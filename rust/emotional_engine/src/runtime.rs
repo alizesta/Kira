@@ -202,7 +202,7 @@ mod tests {
             MemoryCreateOutcome::Created
         );
         assert_eq!(kira.emotional_memory_count(&kira_id, 100).unwrap(), 1);
-        assert!(kira.recall_emotional_memories(&kira_id, None, 100, 4).unwrap().len() == 1);
+        assert_eq!(kira.recall_emotional_memories(&kira_id, None, 100, 4).unwrap().len(), 1);
 
         assert_eq!(
             kira.emotional_memory_count(&ren_id, 100),
