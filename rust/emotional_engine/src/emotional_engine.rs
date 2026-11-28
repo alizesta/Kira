@@ -302,10 +302,13 @@ mod tests {
     fn serialization_round_trip_preserves_state() {
         let mut engine = EmotionalEngine::new(1_000.0);
         engine.observe_signal("praise", 1_001.0).unwrap();
+        engine.observe_relationship_signals(vec!["thanks".into()], true).unwrap();
         let encoded = engine.to_json().unwrap();
         let restored = EmotionalEngine::from_json(&encoded).unwrap();
         assert_eq!(restored.state.emotions, engine.state.emotions);
         assert_eq!(restored.state.energy, engine.state.energy);
+        assert_eq!(restored.state.relationship.closeness, engine.state.relationship.closeness);
+        assert_eq!(restored.state.relationship.familiarity, engine.state.relationship.familiarity);
     }
 
     #[test]
