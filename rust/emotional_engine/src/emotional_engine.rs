@@ -5,7 +5,7 @@
 
 use std::collections::BTreeMap;
 use pyo3::prelude::*;
-use pyo3::types::PyDict;
+use pyo3::types::{PyDict, PyList};
 use serde::{Deserialize, Serialize};
 use crate::events::{FeedbackCategory, UserSignal};
 use crate::RelationshipState;
@@ -51,6 +51,13 @@ fn signal_effects(signal: &str) -> Option<SignalEffects> {
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
+struct RecentEvent {
+    name: String,
+    at: f64,
+    detail: String,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
 struct EmotionalState {
     schema: u32,
     updated_at: f64,
@@ -59,6 +66,12 @@ struct EmotionalState {
     energy: f64,
     relationship: RelationshipState,
     last_signal: String,
+    #[serde(default)]
+    last_interaction: f64,
+    #[serde(default)]
+    last_user_signals: Vec<String>,
+    #[serde(default)]
+    recent_events: Vec<RecentEvent>,
 }
 
 impl Default for EmotionalState {
@@ -76,6 +89,9 @@ impl Default for EmotionalState {
             energy: 76.0,
             relationship: RelationshipState::default(),
             last_signal: String::new(),
+            last_interaction: 0.0,
+            last_user_signals: Vec::new(),
+            recent_events: Vec::new(),
         }
     }
 }
@@ -104,6 +120,10 @@ struct RuntimeConfig {
     user_message_energy_cost: f64,
     reply_energy_cost: f64,
     relationship_tension_recovery_per_day: f64,
+    wait_after_s: f64,
+    away_after_s: f64,
+    very_long_away_s: f64,
+    event_limit: usize,
 }
 
 impl Default for RuntimeConfig {
@@ -115,6 +135,10 @@ impl Default for RuntimeConfig {
             user_message_energy_cost: 0.7,
             reply_energy_cost: 0.35,
             relationship_tension_recovery_per_day: 2.0,
+            wait_after_s: 2_700.0,
+            away_after_s: 21_600.0,
+            very_long_away_s: 86_400.0,
+            event_limit: 80,
         }
     }
 }
@@ -145,7 +169,29 @@ impl RuntimeConfig {
                 ));
             }
         }
-        Ok(self)
+        let absence_thresholds = [
+            ("wait_after_s", self.wait_after_s),
+            ("away_after_s", self.away_after_s),
+            ("very_long_away_s", self.very_long_away_s),
+        ];
+        for (name, value) in absence_thresholds {
+            if !value.is_finite() || value < 0.0 {
+                return Err(pyo3::exceptions::PyValueError::new_err(
+                    format!("{name} must be a finite non-negative number"),
+                ));
+            }
+        }
+        if self.wait_after_s > self.away_after_s
+            || self.away_after_s > self.very_long_away_s
+        {
+            return Err(pyo3::exceptions::PyValueError::new_err(
+                "absence thresholds must satisfy wait_after_s <= away_after_s <= very_long_away_s",
+            ));
+        }
+        Ok(Self {
+            event_limit: self.event_limit.clamp(1, 80),
+            ..self
+        })
     }
 }
 
