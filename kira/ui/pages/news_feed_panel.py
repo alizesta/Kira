@@ -39,6 +39,14 @@ _THEMES = {
 }
 _THEMES["default"] = _THEMES["kira"]
 
+# Good news: the whole card is green (border, cover frame, button, text tints), not only a thin outline.
+_POSITIVE_THEME = {
+    "bg": "8, 32, 21", "edge": "53, 208, 127", "meta": "#7ff0b3", "title": "#effff6", "body": "#cdeedc",
+    "cover_a": "#14583a", "cover_b": "#08241a", "cover_edge": "53, 208, 127", "cover_text": "#9bf5c4",
+    "btn": "30, 140, 88", "btn_edge": "53, 208, 127", "btn_hover": "45, 175, 112",
+    "handle": "#2fae6c", "handle_hover": "#4cd48b", "chip": "#8af2b9", "chip_bg": "30, 140, 88", "chip_edge": "53, 208, 127",
+}
+
 # Ren's cards carry a mark for the direction of the news: red = bad news, green = good news.
 SENTIMENT_MARKS = {
     "negative": ("▼  خبر منفی", "#ff5964", "255, 89, 100"),
@@ -72,15 +80,16 @@ def guess_sentiment(text: str) -> str:
     return "negative" if bad > good else "positive" if good > bad else "neutral"
 
 
-def _card_style(cid: str) -> str:
-    t = _THEMES.get(cid, _THEMES["default"])
+def _card_style(cid: str, sentiment: str | None = None) -> str:
+    positive = sentiment == "positive"
+    t = _POSITIVE_THEME if positive else _THEMES.get(cid, _THEMES["default"])
+    border = "2px solid rgb(53, 208, 127)" if positive else f"1px solid rgba({t['edge']}, 150)"
     return f"""
 QFrame#newsStoryCard {{
     background: rgba({t['bg']}, 238);
-    border: 1px solid rgba({t['edge']}, 150);
+    border: {border};
     border-radius: 18px;
 }}
-QFrame#newsStoryCard[sentiment="positive"] {{ border: 1px solid rgba(53, 208, 127, 190); }}
 QLabel#newsCardCategory {{ color: {t['meta']}; font-size: 11px; font-weight: 600; }}
 QLabel#newsCardTitle {{ color: {t['title']}; font-size: 17px; font-weight: 700; }}
 QLabel#newsCardBody {{ color: {t['body']}; font-size: 13px; line-height: 1.5; }}
@@ -287,14 +296,14 @@ class _NewsCard(QFrame):
         super().__init__(parent)
         self.setObjectName("newsStoryCard")
         cid = str(getattr(panel, "_character_id", "") or "kira")
-        theme = _THEMES.get(cid, _THEMES["default"])
         summary, sentiment = split_sentiment(str(item.get("summary") or ""))
         item = {**item, "summary": summary}
         if cid == "ren" and sentiment is None:
             sentiment = guess_sentiment(f"{item.get('title') or ''} {summary}")
         self.sentiment = sentiment if cid == "ren" else None
         self.setProperty("sentiment", self.sentiment or "")
-        self.setStyleSheet(_card_style(cid))
+        theme = _POSITIVE_THEME if self.sentiment == "positive" else _THEMES.get(cid, _THEMES["default"])
+        self.setStyleSheet(_card_style(cid, self.sentiment))
         self.setMinimumWidth(0)
         self.setMinimumHeight(0)
         self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
