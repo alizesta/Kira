@@ -341,6 +341,36 @@ mod tests {
     }
 
     #[test]
+    fn all_sixteen_legacy_signals_match_python_primary_effects_and_energy_cost() {
+        let cases = [
+            ("down", "sad", 15.0, "gentle", 16.0),
+            ("stressed", "fearful", 5.0, "focused", 18.0),
+            ("hostile", "angry", 16.0, "stubborn", 12.0),
+            ("frustrated", "frustrated", 18.0, "focused", 18.0),
+            ("praise", "proud", 18.0, "cheerful", 12.0),
+            ("flirt", "flirty", 20.0, "flirty", 18.0),
+            ("thanks", "grateful", 12.0, "gentle", 8.0),
+            ("excited", "excited", 22.0, "energetic", 14.0),
+            ("joke", "laughing", 18.0, "playful", 20.0),
+            ("apology", "relieved", 8.0, "gentle", 12.0),
+            ("goodbye", "sad", 5.0, "quiet", 8.0),
+            ("jealous", "jealous", 20.0, "sulking", 16.0),
+            ("bored", "playful", 16.0, "playful", 16.0),
+            ("achievement", "proud", 22.0, "cheerful", 14.0),
+            ("hurt", "guilty", 20.0, "gentle", 16.0),
+            ("gaming", "excited", 18.0, "energetic", 14.0),
+        ];
+        for (signal, emotion, emotion_value, behavior, behavior_value) in cases {
+            let mut engine = EmotionalEngine::new(50_000.0);
+            engine.observe_signal(signal, 50_000.0).unwrap();
+            assert_eq!(engine.state.emotions.get(emotion), Some(&emotion_value), "{signal}:emotion");
+            let baseline = if behavior == "playful" { 15.0 } else { 0.0 };
+            assert_eq!(engine.state.behaviors.get(behavior), Some(&(baseline + behavior_value)), "{signal}:behavior");
+            assert!((engine.state.energy - 75.3).abs() < 0.0001, "{signal}:energy");
+        }
+    }
+
+    #[test]
     fn python_parity_signal_effects_cover_extra_emotions_and_suppressions() {
         let cases: &[(&str, &[(&str, f64)], &[(&str, f64)], &[(&str, f64)])] = &[
             ("praise", &[("proud",18.0),("happy",10.0),("shy",8.0),("smug",8.0),("embarrassed",6.0),("arrogant",4.0)], &[("cheerful",12.0),("playful",8.0)], &[]),
