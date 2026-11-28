@@ -813,8 +813,7 @@ mod tests {
     #[test]
     fn configured_policy_and_batched_message_match_python_runtime_rules() {
         let mut engine = EmotionalEngine::with_config(
-            1_000.0, 60.0, 120.0, 0.01, 2.5, 1.25, 4.0, 2_700.0, 21_600.0, 86_400.0, 80,
-        ).unwrap();
+            1_000.0, 60.0, 120.0, 0.01, 2.5, 1.25, 4.0, 2_700.0, 21_600.0, 86_400.0, 80, "{}").unwrap();
         engine.observe_user_message(
             vec!["down".into(), "thanks".into(), "praise".into(), "thanks".into()],
             1_000.0,
@@ -854,20 +853,16 @@ mod tests {
     #[test]
     fn runtime_config_rejects_invalid_values_and_can_be_restored() {
         assert!(EmotionalEngine::with_config(
-            1_000.0, 0.0, 3_300.0, 0.0032, 0.7, 0.35, 2.0, 2_700.0, 21_600.0, 86_400.0, 80,
-        ).is_err());
+            1_000.0, 0.0, 3_300.0, 0.0032, 0.7, 0.35, 2.0, 2_700.0, 21_600.0, 86_400.0, 80, "{}").is_err());
         assert!(EmotionalEngine::with_config(
-            1_000.0, 1_320.0, 3_300.0, f64::NAN, 0.7, 0.35, 2.0, 2_700.0, 21_600.0, 86_400.0, 80,
-        ).is_err());
+            1_000.0, 1_320.0, 3_300.0, f64::NAN, 0.7, 0.35, 2.0, 2_700.0, 21_600.0, 86_400.0, 80, "{}").is_err());
 
         let mut engine = EmotionalEngine::with_config(
-            1_000.0, 60.0, 120.0, 0.01, 2.5, 1.25, 4.0, 2_700.0, 21_600.0, 86_400.0, 80,
-        ).unwrap();
+            1_000.0, 60.0, 120.0, 0.01, 2.5, 1.25, 4.0, 2_700.0, 21_600.0, 86_400.0, 80, "{}").unwrap();
         engine.observe_signal("excited", 1_000.0).unwrap();
         let payload = engine.to_json().unwrap();
         let mut restored = EmotionalEngine::from_json_with_config(
-            &payload, 60.0, 120.0, 0.01, 2.5, 1.25, 4.0, 2_700.0, 21_600.0, 86_400.0, 80,
-        ).unwrap();
+            &payload, 60.0, 120.0, 0.01, 2.5, 1.25, 4.0, 2_700.0, 21_600.0, 86_400.0, 80, "{}").unwrap();
         restored.advance(1_060.0).unwrap();
         assert!((restored.state.emotions["excited"] - 11.0).abs() < 0.001);
         assert!((restored.state.energy - (76.0 - 2.5 + 0.6)).abs() < 0.0001);
@@ -1025,8 +1020,7 @@ mod tests {
     fn recent_events_obey_configured_capacity_and_restore_defaults() {
         let mut engine = EmotionalEngine::with_config(
             1_000.0, 1_320.0, 3_300.0, 0.0032, 0.7, 0.35, 2.0,
-            2_700.0, 21_600.0, 86_400.0, 2,
-        ).unwrap();
+            2_700.0, 21_600.0, 86_400.0, 2, "{}").unwrap();
         engine.observe_user_message(Vec::new(), 1_000.0).unwrap();
         engine.observe_user_message(Vec::new(), 1_001.0).unwrap();
         engine.observe_user_message(Vec::new(), 1_002.0).unwrap();
@@ -1045,12 +1039,10 @@ mod tests {
     fn away_policy_requires_ordered_finite_thresholds() {
         assert!(EmotionalEngine::with_config(
             1_000.0, 1_320.0, 3_300.0, 0.0032, 0.7, 0.35, 2.0,
-            21_600.0, 2_700.0, 86_400.0, 80,
-        ).is_err());
+            21_600.0, 2_700.0, 86_400.0, 80, "{}").is_err());
         assert!(EmotionalEngine::with_config(
             1_000.0, 1_320.0, 3_300.0, 0.0032, 0.7, 0.35, 2.0,
-            2_700.0, f64::INFINITY, 86_400.0, 80,
-        ).is_err());
+            2_700.0, f64::INFINITY, 86_400.0, 80, "{}").is_err());
     }
 
 
