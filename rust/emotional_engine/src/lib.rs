@@ -13,7 +13,7 @@ pub use identity::{CharacterId, CharacterProfile};
 pub use introspection::{CapabilityEstimate, EvidenceStatus, ReflectionHint, SelfModel};
 pub use memory::{
     EmotionalMemory, EmotionalMemoryStore, MemoryCreateOutcome, MemoryError, MemoryKind,
-    MemorySpeaker,
+    MemoryProvenance, MemorySpeaker,
 };
 pub use relationship::{RelationshipDeltas, RelationshipState};
 pub use runtime::{CharacterRegistry, CharacterState};
