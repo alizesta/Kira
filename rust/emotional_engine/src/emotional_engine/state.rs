@@ -30,21 +30,21 @@ pub(super) struct EmotionalState {
 impl Default for EmotionalState {
     fn default() -> Self {
         Self {
-            pub(super) schema: 1,
-            pub(super) updated_at: 0.0,
-            pub(super) emotions: BTreeMap::new(),
-            pub(super) behaviors: BTreeMap::from([
+            schema: 1,
+            updated_at: 0.0,
+            emotions: BTreeMap::new(),
+            behaviors: BTreeMap::from([
                 ("playful".to_string(), 15.0),
                 ("affectionate".to_string(), 14.0),
                 ("teasing".to_string(), 8.0),
                 ("sarcastic".to_string(), 6.0),
             ]),
-            pub(super) energy: 76.0,
-            pub(super) relationship: RelationshipState::default(),
-            pub(super) last_signal: String::new(),
-            pub(super) last_interaction: 0.0,
-            pub(super) last_user_signals: Vec::new(),
-            pub(super) recent_events: Vec::new(),
+            energy: 76.0,
+            relationship: RelationshipState::default(),
+            last_signal: String::new(),
+            last_interaction: 0.0,
+            last_user_signals: Vec::new(),
+            recent_events: Vec::new(),
         }
     }
 }
