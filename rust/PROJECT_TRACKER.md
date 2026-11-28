@@ -157,14 +157,13 @@ Do not paste code, long explanations, full test output, repeated project backgro
 ## 7. Latest handoff
 
 ### 2026-11-29 — KR-02A — pure transition extraction — Agent: Tina
-- **Result:** Moved deterministic transitions and state decoding to PyO3-free modules; policy validation is also pure. Existing engine/PyO3 signatures, JSON schema and snapshot keys remain unchanged. Added 4 direct domain tests.
-- **Files:** `emotional_engine.rs`, `emotional_engine/{transitions,state,config}.rs`, `emotional_engine/tests.rs`, `ARCHITECTURE.md`.
-- **API:** None; existing public signatures preserved.
-- **Deps:** None.
-- **Checks:** Static API/snapshot comparison; verified domain modules have no PyO3 imports, no production unwrap/expect/todo, balanced Rust delimiters, and 34 engine + 5 relationship tests authored.
-- **Not run:** Cargo check/test/fmt/Clippy; all exit 127 because cargo is absent. rustc/rustfmt also unavailable.
-- **Status:** PARTIAL — no native compilation evidence.
-- **Next:** Run `cargo check --manifest-path rust/Cargo.toml --workspace` on Rust 1.85+, then fmt, tests and Clippy; resolve every native failure before KR-02B feature work.
+- **Result:** Extracted pure transitions, state decoding and policy validation from PyO3. Existing engine signatures, state schema and snapshot keys are preserved. Added 4 domain tests.
+- **Files:** `emotional_engine.rs`, `emotional_engine/{transitions,state,config,tests}.rs`, `ARCHITECTURE.md`.
+- **API:** None; public signatures unchanged. **Deps:** None.
+- **Checks:** Static API/snapshot and dependency review; 34 engine and 5 relationship tests authored; Rust delimiters balanced; no production unwrap/expect/todo.
+- **Not run:** Cargo check/test/fmt/Clippy (exit 127: cargo missing); rustc/rustfmt unavailable.
+- **Status:** PARTIAL — native compilation not verified.
+- **Next:** On Rust 1.85+, run workspace cargo check, fmt, tests and Clippy; fix failures before KR-02B feature work.
 
 ### Previous handoffs — compact archive
 - KR-02A initial extraction: signal policy, state, config and tests separated; native checks pending.
