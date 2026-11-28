@@ -119,7 +119,7 @@ impl CharacterRegistry {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::memory::{MemoryKind, MemorySpeaker};
+    use crate::memory::MemoryKind;
     use std::collections::BTreeMap;
 
     fn profile(id: &str, name: &str) -> CharacterProfile {
@@ -220,6 +220,5 @@ mod tests {
             Err(MemoryError::ScopeMismatch)
         );
         assert_eq!(ren.emotional_memory_count(&ren_id, 100).unwrap(), 0);
-        assert_eq!(MemorySpeaker::User, MemorySpeaker::User);
     }
 }
