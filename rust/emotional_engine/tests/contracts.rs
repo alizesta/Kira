@@ -202,3 +202,49 @@ fn character_state_progression_rejects_wrong_scope_and_backwards_time() {
     assert!(kira.advance(&kira_id, 99).is_err());
     assert!(kira.advance(&kira_id, -1).is_err());
 }
+
+
+#[test]
+fn character_snapshot_preserves_validated_runtime_policy_on_new_registry_restore() {
+    let kira_id = CharacterId::new("kira").unwrap();
+    let default_engine = EmotionalEngine::new(0.0);
+    let state_json = default_engine.to_state_json().unwrap();
+    let mut policy: serde_json::Value =
+        serde_json::from_str(&default_engine.to_runtime_config_json().unwrap()).unwrap();
+    policy["emotion_half_life_s"] = serde_json::json!(900.0);
+    policy["behavior_half_life_s"] = serde_json::json!(1800.0);
+    let policy_json = serde_json::to_string(&policy).unwrap();
+    let configured_engine =
+        EmotionalEngine::from_snapshot_parts(&state_json, &policy_json, 0.0).unwrap();
+    let expected_policy = configured_engine.to_runtime_config_json().unwrap();
+    let mut state = CharacterState::new_with_engine(profile("kira", "Kira"), configured_engine)
+        .unwrap();
+
+    let snapshot = state.snapshot_json(&kira_id, 100).unwrap();
+    let mut registry = CharacterRegistry::default();
+    registry.restore_snapshot_json(&kira_id, &snapshot, 200).unwrap();
+
+    let restored = registry.get(&kira_id).unwrap();
+    assert_eq!(
+        restored.emotional_engine.to_runtime_config_json().unwrap(),
+        expected_policy
+    );
+}
+
+#[test]
+fn character_snapshot_rejects_invalid_or_unknown_runtime_policy_fields() {
+    let kira_id = CharacterId::new("kira").unwrap();
+    let mut state = CharacterState::new(profile("kira", "Kira")).unwrap();
+    let payload = state.snapshot_json(&kira_id, 100).unwrap();
+    let mut snapshot: serde_json::Value = serde_json::from_str(&payload).unwrap();
+
+    snapshot["runtime_config_json"] =
+        serde_json::Value::String("{\"emotion_half_life_s\":0}".to_string());
+    let invalid_value = serde_json::to_string(&snapshot).unwrap();
+    assert!(CharacterSnapshot::from_json(&invalid_value, &kira_id, 200).is_err());
+
+    snapshot["runtime_config_json"] =
+        serde_json::Value::String("{\"unexpected\":1}".to_string());
+    let unknown_field = serde_json::to_string(&snapshot).unwrap();
+    assert!(CharacterSnapshot::from_json(&unknown_field, &kira_id, 200).is_err());
+}
