@@ -1,6 +1,6 @@
 //! Bounded relationship continuity rules ported from kira/character/relationship.py.
 use crate::events::{FeedbackCategory, UserSignal};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 /// Per-profile relationship impulse configuration.
 ///
@@ -82,7 +82,7 @@ impl RelationshipDeltas {
     }
 }
 
-#[derive(Clone, Debug, Deserialize, PartialEq)]
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub struct RelationshipState {
     pub trust: f64,
     pub closeness: f64,
