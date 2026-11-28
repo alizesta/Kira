@@ -126,7 +126,12 @@ def build_rust_state_json(python_state: Mapping[str, Any], now: float, library: 
     relationship = {
         key: max(
             0.0,
-            min(100.0, finite_number(relationship_source.get(key, default))),
+            min(
+                100.0,
+                finite_number(
+                    relationship_source[key] if key in relationship_source else default
+                ),
+            ),
         )
         for key, default in relationship_defaults.items()
     }
@@ -162,7 +167,7 @@ def build_rust_state_json(python_state: Mapping[str, Any], now: float, library: 
         "updated_at": updated_at,
         "emotions": score_map("emotions", EMOTIONS),
         "behaviors": score_map("behaviors", BEHAVIORS),
-        "energy": max(0.0, min(100.0, finite_number(python_state.get("energy", 76.0), 76.0))),
+        "energy": max(0.0, min(100.0, finite_number(python_state.get("energy", 76.0)))),
         "relationship": relationship,
         "last_signal": "",
         "last_interaction": last_interaction,
