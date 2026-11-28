@@ -45,6 +45,7 @@ impl<'de> Deserialize<'de> for CharacterProfile {
         D: Deserializer<'de>,
     {
         #[derive(Deserialize)]
+        #[serde(deny_unknown_fields)]
         struct RawCharacterProfile {
             id: CharacterId,
             display_name: String,
@@ -100,6 +101,7 @@ mod tests {
             r#"{"id":"kira","display_name":"Kira","identity_version":0,"baseline_traits":{}}"#,
             r#"{"id":"kira","display_name":"Kira","identity_version":1,"baseline_traits":{"warmth":1.1}}"#,
             r#"{"id":"kira","display_name":"Kira","identity_version":1,"baseline_traits":{" ":0.5}}"#,
+            r#"{"id":"kira","display_name":"Kira","identity_version":1,"baseline_traits":{},"unexpected":"ignored-before"}"#,
         ];
 
         for payload in invalid_profiles {
