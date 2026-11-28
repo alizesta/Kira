@@ -310,7 +310,7 @@ impl EmotionalEngine {
                 self.bump_behavior(name, amount);
             }
             for (name, amount) in suppressions {
-                self.bump_behavior(name, amount);
+                self.adjust_behavior(name, amount);
             }
             self.state.last_signal = signal.clone();
         }
@@ -342,6 +342,60 @@ impl EmotionalEngine {
         if signals.is_empty() {
             self.state.last_signal.clear();
         }
+        Ok(())
+    }
+
+
+    /// Apply additional user signals inferred by the language model.
+    ///
+    /// Signals already classified for the current user message are ignored. This
+    /// path deliberately does not charge message energy or count another message.
+    #[pyo3(signature = (signals, now, weight=0.6))]
+    pub fn on_model_signals(
+        &mut self,
+        signals: Vec<String>,
+        now: f64,
+        weight: f64,
+    ) -> PyResult<()> {
+        self.advance(now)?;
+
+        let already_seen: std::collections::HashSet<String> =
+            self.state.last_user_signals.iter().cloned().collect();
+        let mut submitted = std::collections::HashSet::new();
+        let mut new_signals = Vec::new();
+        let mut parsed_signals = Vec::new();
+
+        for signal in signals {
+            if !submitted.insert(signal.clone()) || already_seen.contains(&signal) {
+                continue;
+            }
+            let Some(parsed) = UserSignal::parse(&signal) else {
+                continue;
+            };
+            let Some((emotions, behaviors, suppressions)) = signal_effects(&signal) else {
+                continue;
+            };
+
+            for (name, amount) in emotions {
+                self.bump_emotion(name, amount * weight);
+            }
+            for (name, amount) in behaviors {
+                self.bump_behavior(name, amount * weight);
+            }
+            for (name, amount) in suppressions {
+                self.adjust_behavior(name, amount * weight);
+            }
+            new_signals.push(signal);
+            parsed_signals.push(parsed);
+        }
+
+        if new_signals.is_empty() {
+            return Ok(());
+        }
+
+        self.state.last_user_signals.extend(new_signals.iter().cloned());
+        self.record_event("model_user_signal", now, new_signals.join(","));
+        self.state.relationship.on_user_signals(&parsed_signals, false);
         Ok(())
     }
 
@@ -558,6 +612,13 @@ impl EmotionalEngine {
     }
 
     fn bump_behavior(&mut self, name: &str, amount: f64) {
+        if !BEHAVIORS.contains(&name) { return; }
+        let value = self.state.behaviors.entry(name.to_string()).or_insert(0.0);
+        *value = (clamp(*value + amount) * 1000.0).round() / 1000.0;
+    }
+
+    /// Apply suppressive/cooling impulses, matching Python's direct clamp path.
+    fn adjust_behavior(&mut self, name: &str, amount: f64) {
         if !BEHAVIORS.contains(&name) { return; }
         let value = self.state.behaviors.entry(name.to_string()).or_insert(0.0);
         *value = clamp(*value + amount);
@@ -790,6 +851,104 @@ mod tests {
         assert!((restored.state.energy - (76.0 - 2.5 + 0.6)).abs() < 0.0001);
     }
 
+
+
+    #[test]
+    fn model_signals_apply_reduced_effects_without_energy_or_message_count() {
+        let mut engine = EmotionalEngine::new(1_000.0);
+        engine.on_model_signals(vec!["down".into()], 1_000.0, 0.6).unwrap();
+
+        assert_eq!(engine.state.emotions["sad"], 9.0);
+        assert_eq!(engine.state.emotions["affectionate"], 14.4);
+        assert_eq!(engine.state.emotions["protective"], 10.8);
+        assert_eq!(engine.state.behaviors["gentle"], 9.6);
+        assert_eq!(engine.state.behaviors["quiet"], 7.2);
+        assert_eq!(engine.state.behaviors["playful"], 7.8);
+        assert_eq!(engine.state.behaviors["teasing"], 0.0);
+        assert_eq!(engine.state.behaviors["sarcastic"], 0.0);
+        assert_eq!(engine.state.energy, 76.0);
+        assert_eq!(engine.state.relationship.familiarity, 12.0);
+        assert_eq!(engine.state.last_signal, "");
+        assert_eq!(engine.state.last_user_signals, vec!["down"]);
+        assert_eq!(engine.state.recent_events.len(), 1);
+        assert_eq!(engine.state.recent_events[0].name, "model_user_signal");
+        assert_eq!(engine.state.recent_events[0].detail, "down");
+    }
+
+    #[test]
+    fn model_signals_skip_message_signals_and_deduplicate_new_signals() {
+        let mut engine = EmotionalEngine::new(1_000.0);
+        engine.observe_user_message(vec!["down".into()], 1_000.0).unwrap();
+        let energy_after_message = engine.state.energy;
+        let familiarity_after_message = engine.state.relationship.familiarity;
+
+        engine.on_model_signals(
+            vec!["down".into(), "thanks".into(), "thanks".into(), "unknown".into()],
+            1_000.0,
+            0.6,
+        ).unwrap();
+
+        assert_eq!(engine.state.emotions["sad"], 15.0);
+        assert_eq!(engine.state.emotions["grateful"], 7.2);
+        assert_eq!(engine.state.emotions["happy"], 4.8);
+        assert_eq!(engine.state.emotions["content"], 4.8);
+        assert_eq!(engine.state.last_user_signals, vec!["down", "thanks"]);
+        assert_eq!(engine.state.energy, energy_after_message);
+        assert_eq!(engine.state.relationship.familiarity, familiarity_after_message);
+        assert!((engine.state.relationship.closeness - 28.12).abs() < 0.0001);
+        assert!((engine.state.relationship.comfort - 45.10).abs() < 0.0001);
+        assert_eq!(engine.state.recent_events.last().unwrap().detail, "thanks");
+    }
+
+    #[test]
+    fn repeated_or_unknown_model_signals_do_not_add_events_or_mutate_state() {
+        let mut engine = EmotionalEngine::new(1_000.0);
+        engine.on_model_signals(
+            vec!["gaming".into(), "not_a_signal".into(), "joke".into(), "gaming".into()],
+            1_000.0,
+            0.6,
+        ).unwrap();
+        assert_eq!(engine.state.last_user_signals, vec!["gaming", "joke"]);
+        assert_eq!(engine.state.recent_events[0].detail, "gaming,joke");
+        let before = engine.state.clone();
+
+        engine.on_model_signals(
+            vec!["joke".into(), "gaming".into(), "not_a_signal".into()],
+            1_000.0,
+            0.6,
+        ).unwrap();
+
+        assert_eq!(engine.state.emotions, before.emotions);
+        assert_eq!(engine.state.behaviors, before.behaviors);
+        assert_eq!(engine.state.relationship, before.relationship);
+        assert_eq!(engine.state.energy, before.energy);
+        assert_eq!(engine.state.last_user_signals, before.last_user_signals);
+        assert_eq!(engine.state.recent_events.len(), before.recent_events.len());
+    }
+
+    #[test]
+    fn zero_weight_model_signals_keep_relationship_semantics() {
+        let mut engine = EmotionalEngine::new(1_000.0);
+        engine.on_model_signals(vec!["thanks".into()], 1_000.0, 0.0).unwrap();
+
+        assert!(engine.state.emotions.is_empty());
+        assert_eq!(engine.state.relationship.closeness, 28.12);
+        assert_eq!(engine.state.relationship.comfort, 45.1);
+        assert_eq!(engine.state.relationship.familiarity, 12.0);
+        assert_eq!(engine.state.energy, 76.0);
+        assert_eq!(engine.state.recent_events[0].name, "model_user_signal");
+    }
+
+    #[test]
+    fn invalid_model_signal_timestamp_is_rejected_before_mutation() {
+        let mut engine = EmotionalEngine::new(1_000.0);
+        let before = engine.state.clone();
+        assert!(engine.on_model_signals(vec!["down".into()], -1.0, 0.6).is_err());
+        assert_eq!(engine.state.updated_at, before.updated_at);
+        assert_eq!(engine.state.energy, before.energy);
+        assert_eq!(engine.state.emotions, before.emotions);
+        assert_eq!(engine.state.last_user_signals, before.last_user_signals);
+    }
 
     #[test]
     fn first_interaction_does_not_apply_absence_effects() {
