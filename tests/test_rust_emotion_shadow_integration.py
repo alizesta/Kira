@@ -11,6 +11,7 @@ skipped and never wire Rust into the production runtime.
 """
 from __future__ import annotations
 
+import copy
 import json
 import tempfile
 import unittest
@@ -153,6 +154,115 @@ class RustEmotionShadowIntegrationTests(unittest.TestCase):
         python.on_user_message("long absence boundary", [], now=long_away_at)
         rust.observe_user_message([], long_away_at)
         self.assert_parity(python, rust, long_away_at)
+
+    def test_persisted_restart_and_followup_operations_stay_in_shadow(self) -> None:
+        library = FixtureEmotionLibrary(rules={"emotional_runtime": {
+            "emotion_half_life_s": 900.0,
+            "behavior_half_life_s": 1_800.0,
+            "energy_recovery_per_second": 0.01,
+            "user_message_energy_cost": 0.8,
+            "reply_energy_cost": 0.4,
+            "relationship_tension_recovery_per_day": 3.0,
+            "wait_after_s": 60.0,
+            "away_after_s": 120.0,
+            "very_long_away_s": 240.0,
+            "event_limit": 40,
+            "relationship_deltas": {"thanks_closeness": "0.5"},
+        }})
+        with tempfile.TemporaryDirectory(prefix="kira-rust-restart-") as directory:
+            state_path = Path(directory) / "emotion-state.json"
+            original = EmotionalRuntime(
+                library=library,
+                path=state_path,
+                clock=lambda: NOW,
+            )
+            original.on_user_message("persist me", ["thanks", "praise"], now=NOW)
+            original.on_reply(["happy", "playful"], intensity=65.0, now=NOW + 30.0)
+            original.observe_feedback("liked_support", now=NOW + 40.0)
+            event = next(iter(library.events))
+            original.trigger(event, detail="persisted event", now=NOW + 50.0)
+
+            self.assertTrue(state_path.is_file())
+            restarted = EmotionalRuntime(
+                library=library,
+                path=state_path,
+                clock=lambda: NOW + 60.0,
+            )
+            rust = RustEmotionShadow.create(
+                library,
+                NOW + 60.0,
+                python_state=restarted._state,
+            )
+            self.assert_parity(restarted, rust, NOW + 60.0)
+
+            def apply_pair(
+                python_operation: Any,
+                rust_operation: Any,
+                *,
+                compare_events: bool = True,
+                at: float,
+            ) -> None:
+                python_operation()
+                python_state_after_python = copy.deepcopy(restarted._state)
+                persisted_after_python = state_path.read_bytes()
+                rust_operation()
+                # A shadow invocation may not mutate Python state or its persistence.
+                self.assertEqual(restarted._state, python_state_after_python)
+                self.assertEqual(state_path.read_bytes(), persisted_after_python)
+                self.assert_parity(
+                    restarted,
+                    rust,
+                    at,
+                    compare_events=compare_events,
+                )
+
+            user_at = NOW + 90.0
+            apply_pair(
+                lambda: restarted.on_user_message(
+                    "after restart", ["down", "stressed"], now=user_at
+                ),
+                lambda: rust.observe_user_message(["down", "stressed"], user_at),
+                at=user_at,
+            )
+
+            model_at = NOW + 100.0
+            apply_pair(
+                lambda: restarted.on_model_signals(["gaming", "down"], now=model_at),
+                lambda: rust.on_model_signals(["gaming", "down"], model_at),
+                at=model_at,
+            )
+
+            reply_at = NOW + 110.0
+            apply_pair(
+                lambda: restarted.on_reply(
+                    ["happy", "affectionate"], intensity=62.5, now=reply_at
+                ),
+                lambda: rust.observe_reply(
+                    ["happy", "affectionate"], reply_at, intensity=62.5
+                ),
+                at=reply_at,
+            )
+
+            feedback_at = NOW + 120.0
+            apply_pair(
+                lambda: restarted.observe_feedback("liked_curiosity", now=feedback_at),
+                lambda: rust.observe_feedback("liked_curiosity", feedback_at),
+                compare_events=False,
+                at=feedback_at,
+            )
+
+            trigger_at = NOW + 130.0
+            continued_event = next(iter(library.events))
+            apply_pair(
+                lambda: restarted.trigger(
+                    continued_event, detail="continued after restart", now=trigger_at
+                ),
+                lambda: rust.trigger(
+                    continued_event, trigger_at, detail="continued after restart"
+                ),
+                compare_events=False,
+                at=trigger_at,
+            )
 
     def test_non_default_policy_and_python_state_restore_match(self) -> None:
         library = FixtureEmotionLibrary(rules={"emotional_runtime": {
