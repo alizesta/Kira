@@ -931,7 +931,9 @@ mod tests {
         let mut engine = EmotionalEngine::new(1_000.0);
         engine.on_model_signals(vec!["thanks".into()], 1_000.0, 0.0).unwrap();
 
-        assert!(engine.state.emotions.is_empty());
+        assert_eq!(engine.state.emotions["grateful"], 0.0);
+        assert_eq!(engine.state.emotions["happy"], 0.0);
+        assert_eq!(engine.state.emotions["content"], 0.0);
         assert_eq!(engine.state.relationship.closeness, 28.12);
         assert_eq!(engine.state.relationship.comfort, 45.1);
         assert_eq!(engine.state.relationship.familiarity, 12.0);
