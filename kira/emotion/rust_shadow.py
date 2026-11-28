@@ -58,6 +58,8 @@ RUST_CHARACTER_SNAPSHOT_SCHEMA = 2
 
 
 def _snapshot_timestamp(now: float) -> int:
+    if isinstance(now, bool):
+        raise ValueError("snapshot time must be numeric, not boolean")
     try:
         timestamp = float(now)
     except (TypeError, ValueError, OverflowError) as exc:
@@ -157,6 +159,8 @@ class RustCharacterStatePersistence:
                 or not isinstance(previous_snapshot, dict)
                 or previous_snapshot.get("character_id") != self.character_id
                 or previous_snapshot.get("schema_version") != RUST_CHARACTER_SNAPSHOT_SCHEMA
+                or isinstance(previous_snapshot.get("captured_at"), bool)
+                or not isinstance(previous_snapshot.get("captured_at"), int)
                 or previous_snapshot.get("captured_at") != previous_at
             ):
                 raise RustSnapshotPersistenceError("existing snapshot envelope is invalid; refusing overwrite")
