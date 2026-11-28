@@ -136,6 +136,12 @@ The facade coordinates modules; it does not implement their policies. No module 
 - Recall preserves the Python score policy: impact × 0.22, 14-day recency half-life, +5 for selected high-signal memories, +24 per query-token overlap, and a strict score threshold above 8. Persian character/number normalization and the baseline synonym/trigram expansion are implemented without new dependencies.
 - The Rust JSON representation is character-stamped and rejects cross-character restore. The Python persistence adapter and legacy-state migration remain separate migration work; Python remains authoritative.
 
+### KR-04 self-state snapshots and progression
+
+- `CharacterState::advance(&CharacterId, i64)` is the explicit-time progression boundary for one character. It advances the existing emotional/relationship engine, expires reflection hints and prunes expired emotional memories; scope mismatch, negative time and backwards engine time are rejected.
+- Version-1 `CharacterSnapshot` captures the validated profile/character ID, capture timestamp, serialized emotional domain state, self-model and live emotional-memory records. Snapshot validation rejects foreign identity, unsupported schema, future capture/state timestamps, invalid self-model/state/memory payloads and memory-capacity overflow.
+- `CharacterRegistry::snapshot_json` and `restore_snapshot_json` operate on one validated `CharacterId`; restore is assembled and validated before replacing an existing aggregate. Existing aggregates retain their configured runtime policy while restoring state. A newly constructed aggregate uses the default Rust policy, so the Python adapter must reapply its validated runtime policy before restore when non-default policy is required.
+- The snapshot is a domain-state checkpoint, not a replacement for the Python persistence adapter or a migration of legacy Python files. Python remains authoritative; no production wiring or rollout is implied.
 ### Character state boundaries
 
 - One shared implementation serves Kira, Ren and Mika; each receives a distinct `CharacterState` instance.
