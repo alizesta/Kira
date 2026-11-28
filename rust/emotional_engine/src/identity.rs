@@ -62,10 +62,10 @@ impl std::error::Error for IdentityError {}
 mod tests {
     use super::*;
     #[test] fn serde_rejects_noncanonical_character_ids() {
-        assert!(serde_json::from_str::<CharacterId>("\\"Kira\\"").is_err());
-        assert!(serde_json::from_str::<CharacterId>("\\"../kira\\"").is_err());
-        assert!(serde_json::from_str::<CharacterId>("\\"\\"").is_err());
-        assert_eq!(serde_json::from_str::<CharacterId>("\\"mika\\"").unwrap().as_str(), "mika");
+        assert!(serde_json::from_str::<CharacterId>("\"Kira\"").is_err());
+        assert!(serde_json::from_str::<CharacterId>("\"../kira\"").is_err());
+        assert!(serde_json::from_str::<CharacterId>("\"\"").is_err());
+        assert_eq!(serde_json::from_str::<CharacterId>("\"mika\"").unwrap().as_str(), "mika");
     }
 
     #[test] fn ids_are_canonical_and_bounded() {
