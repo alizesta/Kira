@@ -1,0 +1,318 @@
+//! Pure deterministic state transitions; this module has no Python/PyO3 dependency.
+use crate::events::{FeedbackCategory, UserSignal};
+use crate::relationship::RelationshipDeltas;
+use super::config::RuntimeConfig;
+use super::signal_effects::{signal_effects, SignalEffects, BEHAVIORS, EMOTIONS};
+use super::state::{clamp, decay, EmotionalState, RecentEvent};
+use std::collections::HashSet;
+
+pub(super) fn advance(
+    state: &mut EmotionalState,
+    config: &RuntimeConfig,
+    now: f64,
+) -> Result<(), String> {
+    if !now.is_finite() || now < 0.0 {
+        return Err("now must be a finite non-negative timestamp".to_string());
+    }
+    if state.updated_at <= 0.0 {
+        state.updated_at = now;
+        return Ok(());
+    }
+
+    let elapsed = (now - state.updated_at).max(0.0);
+    decay(&mut state.emotions, elapsed, config.emotion_half_life_s, &[]);
+    decay(
+        &mut state.behaviors,
+        elapsed,
+        config.behavior_half_life_s,
+        &[
+            ("playful", 15.0),
+            ("affectionate", 14.0),
+            ("teasing", 8.0),
+            ("sarcastic", 6.0),
+        ],
+    );
+    state.energy = clamp(state.energy + elapsed * config.energy_recovery_per_second);
+    state.relationship.advance_with_recovery(
+        elapsed,
+        config.relationship_tension_recovery_per_day,
+    );
+    state.updated_at = state.updated_at.max(now);
+    Ok(())
+}
+
+pub(super) fn observe_user_message(
+    state: &mut EmotionalState,
+    config: &RuntimeConfig,
+    signals: Vec<String>,
+    now: f64,
+) -> Result<(), String> {
+    let mut seen = HashSet::new();
+    let signals: Vec<String> = signals
+        .into_iter()
+        .filter(|signal| seen.insert(signal.clone()))
+        .collect();
+
+    let parsed: Option<Vec<UserSignal>> =
+        signals.iter().map(|signal| UserSignal::parse(signal)).collect();
+    let parsed = parsed.ok_or_else(|| "unsupported user signal".to_string())?;
+    let effects: Option<Vec<SignalEffects>> =
+        signals.iter().map(|signal| signal_effects(signal)).collect();
+    let effects = effects.ok_or_else(|| "unsupported user signal".to_string())?;
+
+    advance(state, config, now)?;
+    state.energy = clamp(state.energy - config.user_message_energy_cost);
+    for (signal, (emotions, behaviors, suppressions)) in signals.iter().zip(effects) {
+        for (name, amount) in emotions {
+            bump_emotion(state, name, amount);
+        }
+        for (name, amount) in behaviors {
+            bump_behavior(state, name, amount);
+        }
+        for (name, amount) in suppressions {
+            adjust_behavior(state, name, amount);
+        }
+        state.last_signal = signal.clone();
+    }
+
+    let gap = if state.last_interaction > 0.0 {
+        (now - state.last_interaction).max(0.0)
+    } else {
+        0.0
+    };
+    if gap >= config.away_after_s {
+        bump_emotion(state, "affectionate", 12.0);
+        bump_emotion(state, "lonely", 5.0);
+        bump_behavior(state, "clingy", 5.0);
+        if gap >= config.very_long_away_s {
+            bump_emotion(state, "nostalgic", 10.0);
+        }
+        record_event(
+            state,
+            config,
+            "reunion_after_absence",
+            now,
+            format!("{:.1}", gap / 3_600.0),
+        );
+    } else if gap >= config.wait_after_s {
+        bump_emotion(state, "bored", 6.0);
+    }
+
+    state.last_interaction = now;
+    state.last_user_signals = signals.clone();
+    record_event(state, config, "user_message", now, signals.join(","));
+    state.relationship.on_user_signals(&parsed, true, &config.relationship_deltas);
+    if signals.is_empty() {
+        state.last_signal.clear();
+    }
+    Ok(())
+}
+
+pub(super) fn on_model_signals(
+    state: &mut EmotionalState,
+    config: &RuntimeConfig,
+    signals: Vec<String>,
+    now: f64,
+    weight: f64,
+) -> Result<(), String> {
+    advance(state, config, now)?;
+
+    let already_seen: HashSet<String> = state.last_user_signals.iter().cloned().collect();
+    let mut submitted = HashSet::new();
+    let mut new_signals = Vec::new();
+    let mut parsed_signals = Vec::new();
+
+    for signal in signals {
+        if !submitted.insert(signal.clone()) || already_seen.contains(&signal) {
+            continue;
+        }
+        let Some(parsed) = UserSignal::parse(&signal) else {
+            continue;
+        };
+        let Some((emotions, behaviors, suppressions)) = signal_effects(&signal) else {
+            continue;
+        };
+
+        for (name, amount) in emotions {
+            bump_emotion(state, name, amount * weight);
+        }
+        for (name, amount) in behaviors {
+            bump_behavior(state, name, amount * weight);
+        }
+        for (name, amount) in suppressions {
+            adjust_behavior(state, name, amount * weight);
+        }
+        new_signals.push(signal);
+        parsed_signals.push(parsed);
+    }
+
+    if new_signals.is_empty() {
+        return Ok(());
+    }
+
+    state.last_user_signals.extend(new_signals.iter().cloned());
+    record_event(
+        state,
+        config,
+        "model_user_signal",
+        now,
+        new_signals.join(","),
+    );
+    state.relationship.on_user_signals(
+        &parsed_signals,
+        false,
+        &config.relationship_deltas,
+    );
+    Ok(())
+}
+
+pub(super) fn advance_relationship(
+    state: &mut EmotionalState,
+    config: &RuntimeConfig,
+    elapsed_seconds: f64,
+) {
+    state.relationship.advance_with_recovery(
+        elapsed_seconds,
+        config.relationship_tension_recovery_per_day,
+    );
+}
+
+pub(super) fn observe_relationship_signals(
+    state: &mut EmotionalState,
+    config: &RuntimeConfig,
+    signals: Vec<String>,
+    count_message: bool,
+) -> Result<(), String> {
+    let parsed: Option<Vec<UserSignal>> =
+        signals.iter().map(|value| UserSignal::parse(value)).collect();
+    let parsed = parsed.ok_or_else(|| "unsupported relationship signal".to_string())?;
+    state.relationship.on_user_signals(
+        &parsed,
+        count_message,
+        &config.relationship_deltas,
+    );
+    Ok(())
+}
+
+pub(super) fn observe_relationship_reply(
+    state: &mut EmotionalState,
+    config: &RuntimeConfig,
+    emotions: Vec<String>,
+) {
+    state.relationship.on_reply(&emotions, &config.relationship_deltas);
+}
+
+pub(super) fn observe_relationship_feedback(
+    state: &mut EmotionalState,
+    config: &RuntimeConfig,
+    category: &str,
+) -> Result<(), String> {
+    let parsed = FeedbackCategory::parse(category)
+        .ok_or_else(|| "unsupported feedback category".to_string())?;
+    let effects: &[(&str, f64)] = match parsed {
+        FeedbackCategory::DislikedTeasing => &[("guilty", 12.0), ("disappointed", 6.0)],
+        FeedbackCategory::LikedTeasing => &[("smug", 14.0), ("teasing", 10.0)],
+        FeedbackCategory::LikedSupport => &[("content", 14.0), ("affectionate", 6.0)],
+        FeedbackCategory::DislikedFormality => &[("playful", 8.0), ("embarrassed", 6.0)],
+        FeedbackCategory::LikedCuriosity => &[("curious", 12.0), ("hopeful", 6.0)],
+        FeedbackCategory::AccuracyCorrection => &[("embarrassed", 14.0), ("guilty", 8.0)],
+    };
+    for (emotion, amount) in effects {
+        bump_emotion(state, emotion, *amount);
+    }
+    state.relationship.on_feedback(parsed, &config.relationship_deltas);
+    Ok(())
+}
+
+pub(super) fn observe_reply(
+    state: &mut EmotionalState,
+    config: &RuntimeConfig,
+    emotions: Vec<String>,
+    intensity: f64,
+    now: f64,
+) -> Result<(), String> {
+    advance(state, config, now)?;
+    let level = clamp(intensity);
+    let weights = [0.88, 0.58, 0.40];
+    let valid: Vec<&String> = emotions
+        .iter()
+        .filter(|emotion| EMOTIONS.contains(&emotion.as_str()) && emotion.as_str() != "neutral")
+        .take(3)
+        .collect();
+
+    for (index, emotion) in valid.into_iter().enumerate() {
+        let value = clamp(level * weights[index]);
+        let current = state.emotions.entry(emotion.clone()).or_insert(0.0);
+        *current = current.max(value);
+        let behaviors: &[(&str, f64)] = match emotion.as_str() {
+            "happy" => &[("cheerful", 8.0)],
+            "sad" => &[("quiet", 8.0), ("gentle", 10.0)],
+            "angry" => &[("stubborn", 6.0)],
+            "fearful" => &[("reserved", 8.0), ("quiet", 6.0)],
+            "disgusted" => &[("reserved", 5.0)],
+            "proud" => &[("playful", 6.0)],
+            "smug" => &[("teasing", 9.0)],
+            "playful" => &[("playful", 10.0)],
+            "teasing" => &[("teasing", 10.0)],
+            "tsundere" => &[("tsundere", 10.0), ("stubborn", 5.0)],
+            "affectionate" => &[("affectionate", 10.0), ("gentle", 6.0)],
+            "flirty" => &[("flirty", 10.0)],
+            "shy" | "embarrassed" => &[("reserved", 6.0)],
+            "jealous" => &[("sulking", 8.0)],
+            "laughing" => &[("playful", 10.0)],
+            "protective" => &[("protective", 10.0)],
+            "excited" => &[("energetic", 10.0), ("cheerful", 8.0)],
+            "thinking" => &[("focused", 8.0)],
+            "calm" => &[("gentle", 6.0)],
+            _ => &[],
+        };
+        for (name, amount) in behaviors {
+            bump_behavior(state, name, amount * (level / 60.0));
+        }
+    }
+    state.energy = clamp(state.energy - config.reply_energy_cost);
+    Ok(())
+}
+
+fn record_event(
+    state: &mut EmotionalState,
+    config: &RuntimeConfig,
+    name: &str,
+    at: f64,
+    detail: String,
+) {
+    let detail: String = detail.chars().take(180).collect();
+    state.recent_events.push(RecentEvent {
+        name: name.chars().take(80).collect(),
+        at,
+        detail,
+    });
+    let excess = state.recent_events.len().saturating_sub(config.event_limit);
+    if excess > 0 {
+        state.recent_events.drain(0..excess);
+    }
+}
+
+fn bump_emotion(state: &mut EmotionalState, name: &str, amount: f64) {
+    if !EMOTIONS.contains(&name) {
+        return;
+    }
+    let value = state.emotions.entry(name.to_string()).or_insert(0.0);
+    *value = (clamp(*value + amount) * 1000.0).round() / 1000.0;
+}
+
+fn bump_behavior(state: &mut EmotionalState, name: &str, amount: f64) {
+    if !BEHAVIORS.contains(&name) {
+        return;
+    }
+    let value = state.behaviors.entry(name.to_string()).or_insert(0.0);
+    *value = (clamp(*value + amount) * 1000.0).round() / 1000.0;
+}
+
+fn adjust_behavior(state: &mut EmotionalState, name: &str, amount: f64) {
+    if !BEHAVIORS.contains(&name) {
+        return;
+    }
+    let value = state.behaviors.entry(name.to_string()).or_insert(0.0);
+    *value = clamp(*value + amount);
+}
