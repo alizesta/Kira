@@ -328,7 +328,7 @@ fn bump_behavior(state: &mut EmotionalState, name: &str, amount: f64) {
         return;
     }
     let value = state.behaviors.entry(name.to_string()).or_insert(0.0);
-    *value = (clamp(*value + amount) * 1000.0).round() / 1000.0;
+    *value = round_three(clamp(*value + amount));
 }
 
 fn adjust_behavior(state: &mut EmotionalState, name: &str, amount: f64) {
