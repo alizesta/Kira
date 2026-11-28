@@ -279,6 +279,10 @@ impl EmotionalEngine {
             ("playful", 15.0), ("affectionate", 14.0), ("teasing", 8.0), ("sarcastic", 6.0),
         ]);
         self.state.energy = clamp(self.state.energy + elapsed * self.config.energy_recovery_per_second);
+        self.state.relationship.advance_with_recovery(
+            elapsed,
+            self.config.relationship_tension_recovery_per_day,
+        );
         self.state.updated_at = self.state.updated_at.max(now);
         Ok(())
     }
@@ -937,10 +941,9 @@ mod tests {
 
         restored.observe_relationship_signals(vec!["hostile".into()], false).unwrap();
         assert_eq!(restored.state.relationship.tension, 3.1);
-        restored.advance_relationship(86_400.0);
-        assert_eq!(restored.state.relationship.tension, 0.0);
 
         restored.advance(1_060.0).unwrap();
+        assert!((restored.state.relationship.tension - (3.1 - 4.0 * 60.0 / 86_400.0)).abs() < 0.0001);
         assert!((restored.state.energy - 74.1).abs() < 0.0001);
         restored.observe_user_message(Vec::new(), 1_100.0).unwrap();
         assert_eq!(restored.state.emotions["bored"], 6.0);
@@ -969,7 +972,6 @@ mod tests {
         assert!((engine.state.energy - 72.25).abs() < 0.0001);
         engine.state.relationship.tension = 8.0;
         engine.advance(1_060.0).unwrap();
-        engine.advance_relationship(60.0);
         assert!((engine.state.emotions["sad"] - 7.5).abs() < 0.001);
         assert!((engine.state.energy - 72.85).abs() < 0.0001);
         assert!((engine.state.relationship.tension - (8.0 - 4.0 * 60.0 / 86_400.0)).abs() < 0.0001);
