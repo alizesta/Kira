@@ -1,6 +1,5 @@
 //! Pure deterministic state transitions; this module has no Python/PyO3 dependency.
 use crate::events::{FeedbackCategory, UserSignal};
-use crate::relationship::RelationshipDeltas;
 use super::config::RuntimeConfig;
 use super::signal_effects::{signal_effects, SignalEffects, BEHAVIORS, EMOTIONS};
 use super::state::{clamp, decay, EmotionalState, RecentEvent};
