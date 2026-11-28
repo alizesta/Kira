@@ -100,6 +100,6 @@ mod tests {
             .get(&CharacterId::new("mika").unwrap())
             .unwrap()
             .emotional_engine;
-        assert!(mika.state.emotions.is_empty());
+        assert!(mika.to_json().unwrap().contains("\"emotions\":{}"));
     }
 }
