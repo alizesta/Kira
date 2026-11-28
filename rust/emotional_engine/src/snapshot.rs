@@ -16,6 +16,7 @@ pub struct CharacterSnapshot {
     pub profile: CharacterProfile,
     pub captured_at: i64,
     pub emotional_engine_json: String,
+    pub runtime_config_json: String,
     pub self_model: SelfModel,
     pub emotional_memories: Vec<EmotionalMemory>,
 }
@@ -51,8 +52,11 @@ impl CharacterSnapshot {
         if !self.self_model.validate(self.captured_at) {
             return Err(SnapshotError::InvalidSelfModel);
         }
-        EmotionalEngine::from_state_json(&self.emotional_engine_json, self.captured_at as f64)
-            .map_err(SnapshotError::InvalidEmotionalState)?;
+        EmotionalEngine::from_snapshot_parts(
+            &self.emotional_engine_json,
+            &self.runtime_config_json,
+            self.captured_at as f64,
+        ).map_err(SnapshotError::InvalidEmotionalState)?;
         if self.emotional_memories.len() > MAX_MEMORIES {
             return Err(SnapshotError::InvalidMemories("snapshot exceeds memory capacity".to_string()));
         }
