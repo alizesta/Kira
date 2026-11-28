@@ -13,6 +13,7 @@ pub enum EvidenceStatus {
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
 pub struct CapabilityEstimate {
     pub capability: String,
     pub confidence: f64,
@@ -27,9 +28,14 @@ impl CapabilityEstimate {
             && self.last_verified_at >= 0
             && (self.evidence_status != EvidenceStatus::Verified || self.evidence_count > 0)
     }
+
+    pub fn validate_at(&self, now: i64) -> bool {
+        now >= 0 && self.last_verified_at <= now && self.validate()
+    }
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
 pub struct ReflectionHint {
     pub text: String,
     pub evidence_ids: Vec<String>,
@@ -43,11 +49,12 @@ impl ReflectionHint {
             && self.evidence_ids.iter().all(|id| !id.trim().is_empty() && id.len() <= 96)
             && self.created_at >= 0 && self.expires_at >= self.created_at
             && self.expires_at.saturating_sub(self.created_at) <= MAX_REFLECTION_TTL_SECONDS
-            && now <= self.expires_at
+            && self.created_at <= now && now <= self.expires_at
     }
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
 pub struct SelfModel {
     pub capabilities: Vec<CapabilityEstimate>,
     pub active_hint: Option<ReflectionHint>,
@@ -56,7 +63,7 @@ pub struct SelfModel {
 }
 impl SelfModel {
     pub fn validate(&self, now: i64) -> bool {
-        self.capabilities.iter().all(CapabilityEstimate::validate)
+        self.capabilities.iter().all(|capability| capability.validate_at(now))
             && self.active_hint.as_ref().map_or(true, |hint| hint.validate(now))
     }
 }
