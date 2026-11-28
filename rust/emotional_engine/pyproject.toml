@@ -1,0 +1,13 @@
+[build-system]
+requires = ["maturin>=1.7,<2"]
+build-backend = "maturin"
+
+[project]
+name = "kira-emotional-engine"
+version = "0.1.0"
+description = "Deterministic Rust emotional-state engine for Kira characters"
+requires-python = ">=3.9"
+
+[tool.maturin]
+features = ["pyo3/extension-module"]
+module-name = "kira_emotional_engine"
