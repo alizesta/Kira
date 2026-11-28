@@ -528,3 +528,72 @@ use super::*;
             1_000.0, 1_320.0, 3_300.0, 0.0032, 0.7, 0.35, 2.0,
             2_700.0, f64::INFINITY, 86_400.0, 80, "{}").is_err());
     }
+
+#[test]
+fn pure_transition_advance_updates_emotion_energy_and_relationship_together() {
+    let mut state = EmotionalState::default();
+    state.updated_at = 1_000.0;
+    state.emotions.insert("sad".to_string(), 20.0);
+    state.relationship.tension = 8.0;
+    let config = RuntimeConfig {
+        emotion_half_life_s: 60.0,
+        energy_recovery_per_second: 0.01,
+        relationship_tension_recovery_per_day: 4.0,
+        ..RuntimeConfig::default()
+    };
+
+    super::transitions::advance(&mut state, &config, 1_060.0).unwrap();
+
+    assert_eq!(state.emotions["sad"], 10.0);
+    assert!((state.energy - 76.6).abs() < 0.0001);
+    assert!((state.relationship.tension - (8.0 - 4.0 * 60.0 / 86_400.0)).abs() < 0.0001);
+    assert_eq!(state.updated_at, 1_060.0);
+}
+
+#[test]
+fn pure_user_message_transition_preserves_single_charge_and_relationship_count() {
+    let mut state = EmotionalState::default();
+    state.updated_at = 1_000.0;
+    let config = RuntimeConfig::default();
+
+    super::transitions::observe_user_message(
+        &mut state,
+        &config,
+        vec!["thanks".to_string(), "thanks".to_string()],
+        1_000.0,
+    ).unwrap();
+
+    assert_eq!(state.emotions["grateful"], 12.0);
+    assert!((state.energy - 75.3).abs() < 0.0001);
+    assert!((state.relationship.closeness - 28.12).abs() < 0.0001);
+    assert!((state.relationship.familiarity - 12.025).abs() < 0.0001);
+    assert_eq!(state.recent_events.len(), 1);
+    assert_eq!(state.recent_events[0].name, "user_message");
+}
+
+#[test]
+fn pure_state_decoder_rejects_unknown_emotions_and_out_of_range_relationships() {
+    let valid = r#"{"schema":1,"updated_at":1000.0,"emotions":{},"behaviors":{},"energy":76.0,"relationship":{"trust":50.0,"closeness":28.0,"familiarity":12.0,"comfort":45.0,"tension":0.0},"last_signal":""}"#;
+    assert!(super::state::decode(valid).is_ok());
+
+    let unknown_emotion = valid.replace(
+        "\"emotions\":{}",
+        "\"emotions\":{\"unsupported\":1.0}",
+    );
+    assert!(super::state::decode(&unknown_emotion).is_err());
+
+    let invalid_relationship = valid.replace("\"tension\":0.0", "\"tension\":101.0");
+    assert!(super::state::decode(&invalid_relationship).is_err());
+}
+
+#[test]
+fn pure_runtime_policy_validation_rejects_invalid_values_without_python() {
+    let invalid = RuntimeConfig {
+        wait_after_s: 21_600.0,
+        away_after_s: 2_700.0,
+        ..RuntimeConfig::default()
+    };
+    assert!(invalid.validate().is_err());
+    assert!(RuntimeConfig::default().validate().is_ok());
+}
+
