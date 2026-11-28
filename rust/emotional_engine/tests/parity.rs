@@ -170,7 +170,11 @@ fn all_sixteen_python_signals_batch_once_and_preserve_order_and_relationship_cou
     );
     assert_eq!(state["last_signal"].as_str(), Some("gaming"));
     assert_eq!(state["recent_events"].as_array().unwrap().len(), 1);
-    assert_eq!(state["recent_events"][0]["detail"].as_str(), Some(&signals.join(",")));
+    let expected_detail = signals.join(",");
+    assert_eq!(
+        state["recent_events"][0]["detail"].as_str(),
+        Some(expected_detail.as_str())
+    );
     assert_close(state["relationship"]["closeness"].as_f64().unwrap(), 28.12, "closeness");
     assert_close(state["relationship"]["comfort"].as_f64().unwrap(), 44.98, "comfort");
     assert_close(state["relationship"]["tension"].as_f64().unwrap(), 0.5, "tension");
@@ -339,9 +343,9 @@ fn configured_event_effects_ignore_unknown_keys_and_reject_invalid_input_atomica
 #[test]
 fn python_decimal_rounding_fixtures_match_runtime_event_impulses() {
     let fixture = fixture();
-    for (input, expected) in fixture["python_rounding"].as_array().unwrap() {
-        let input = input.as_f64().unwrap();
-        let expected = expected.as_f64().unwrap();
+    for case in fixture["python_rounding"].as_array().unwrap() {
+        let input = case[0].as_f64().unwrap();
+        let expected = case[1].as_f64().unwrap();
         let effects = serde_json::json!({
             "runtime_emotions": {"happy": input}
         });
