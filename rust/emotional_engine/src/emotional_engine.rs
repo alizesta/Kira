@@ -1,0 +1,287 @@
+//! Deterministic emotional-state core shared by Kira, Ren, and Mika.
+//!
+//! The engine owns numerical state transitions. Language models may interpret
+//! context and suggest expression, but they never directly mutate this state.
+
+use std::collections::BTreeMap;
+use pyo3::prelude::*;
+use pyo3::types::PyDict;
+use serde::{Deserialize, Serialize};
+
+const EMOTIONS: &[&str] = &[
+    "neutral", "happy", "sad", "angry", "fearful", "disgusted", "surprised",
+    "curious", "proud", "arrogant", "smug", "playful", "teasing", "tsundere",
+    "bored", "frustrated", "affectionate", "flirty", "shy", "embarrassed",
+    "jealous", "laughing", "annoyed", "protective", "excited", "thinking",
+    "calm", "hopeful", "disappointed", "lonely", "guilty", "grateful",
+    "nostalgic", "confident", "confused", "relieved", "content",
+];
+const BEHAVIORS: &[&str] = &[
+    "playful", "teasing", "tsundere", "sarcastic", "quiet", "affectionate",
+    "clingy", "stubborn", "sulking", "cheerful", "reserved", "protective",
+    "focused", "flirty", "curious", "gentle", "formal", "energetic",
+];
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+struct EmotionalState {
+    schema: u32,
+    updated_at: f64,
+    emotions: BTreeMap<String, f64>,
+    behaviors: BTreeMap<String, f64>,
+    energy: f64,
+    relationship: BTreeMap<String, f64>,
+    last_signal: String,
+}
+
+impl Default for EmotionalState {
+    fn default() -> Self {
+        Self {
+            schema: 1,
+            updated_at: 0.0,
+            emotions: BTreeMap::new(),
+            behaviors: BTreeMap::new(),
+            energy: 76.0,
+            relationship: BTreeMap::from([
+                ("trust".into(), 50.0),
+                ("closeness".into(), 28.0),
+                ("familiarity".into(), 12.0),
+                ("comfort".into(), 45.0),
+                ("tension".into(), 0.0),
+            ]),
+            last_signal: String::new(),
+        }
+    }
+}
+
+fn clamp(value: f64) -> f64 {
+    if value.is_finite() { value.clamp(0.0, 100.0) } else { 0.0 }
+}
+
+fn decay(values: &mut BTreeMap<String, f64>, elapsed: f64, half_life: f64) {
+    let factor = 0.5_f64.powf(elapsed.max(0.0) / half_life);
+    values.retain(|_, value| {
+        *value = clamp(*value * factor);
+        *value >= 0.8
+    });
+}
+
+#[pyclass]
+pub struct EmotionalEngine {
+    state: EmotionalState,
+    emotion_half_life: f64,
+    behavior_half_life: f64,
+    energy_recovery_per_second: f64,
+}
+
+#[pymethods]
+impl EmotionalEngine {
+    #[new]
+    #[pyo3(signature = (now=0.0))]
+    pub fn new(now: f64) -> Self {
+        let mut state = EmotionalState::default();
+        if now.is_finite() && now > 0.0 { state.updated_at = now; }
+        Self {
+            state,
+            emotion_half_life: 1320.0,
+            behavior_half_life: 3300.0,
+            energy_recovery_per_second: 0.0032,
+        }
+    }
+
+    /// Advance decay and energy recovery using a caller-supplied Unix timestamp.
+    pub fn advance(&mut self, now: f64) -> PyResult<()> {
+        if !now.is_finite() || now < 0.0 {
+            return Err(pyo3::exceptions::PyValueError::new_err("now must be a finite non-negative timestamp"));
+        }
+        if self.state.updated_at <= 0.0 {
+            self.state.updated_at = now;
+            return Ok(());
+        }
+        let elapsed = (now - self.state.updated_at).max(0.0);
+        decay(&mut self.state.emotions, elapsed, self.emotion_half_life);
+        decay(&mut self.state.behaviors, elapsed, self.behavior_half_life);
+        self.state.energy = clamp(self.state.energy + elapsed * self.energy_recovery_per_second);
+        self.state.updated_at = self.state.updated_at.max(now);
+        Ok(())
+    }
+
+    /// Apply a classified user signal. Unknown signals are rejected, never guessed.
+    fn observe_signal(&mut self, signal: &str, now: f64) -> PyResult<()> {
+        self.advance(now)?;
+        let (emotions, behaviors, energy_cost): (&[(&str, f64)], &[(&str, f64)], f64) = match signal {
+            "down" => (&[("sad", 15.0), ("affectionate", 24.0), ("protective", 18.0)], &[("gentle", 16.0), ("quiet", 12.0)], 0.55),
+            "stressed" => (&[("fearful", 5.0), ("protective", 22.0), ("calm", 12.0)], &[("focused", 18.0), ("gentle", 10.0)], 0.55),
+            "hostile" => (&[("angry", 16.0), ("annoyed", 18.0), ("sad", 5.0)], &[("stubborn", 12.0), ("reserved", 12.0), ("sulking", 10.0)], 0.55),
+            "frustrated" => (&[("frustrated", 18.0), ("protective", 14.0)], &[("focused", 18.0), ("protective", 10.0)], 0.55),
+            "praise" => (&[("proud", 18.0), ("happy", 10.0), ("shy", 8.0)], &[("cheerful", 12.0), ("playful", 8.0)], 0.55),
+            "flirt" => (&[("affectionate", 16.0), ("flirty", 20.0), ("shy", 8.0)], &[("flirty", 18.0), ("affectionate", 12.0)], 0.55),
+            "thanks" => (&[("grateful", 12.0), ("happy", 8.0)], &[("gentle", 8.0), ("affectionate", 8.0)], 0.55),
+            "excited" => (&[("excited", 22.0), ("happy", 14.0)], &[("energetic", 14.0), ("cheerful", 12.0)], 0.55),
+            "joke" => (&[("laughing", 18.0), ("playful", 16.0)], &[("playful", 20.0), ("teasing", 12.0)], 0.55),
+            "apology" => (&[("relieved", 8.0), ("affectionate", 10.0)], &[("gentle", 12.0)], 0.55),
+            "goodbye" => (&[("sad", 5.0), ("affectionate", 10.0)], &[("quiet", 8.0)], 0.55),
+            "jealous" => (&[("jealous", 20.0), ("annoyed", 6.0)], &[("sulking", 16.0), ("clingy", 10.0)], 0.55),
+            "bored" => (&[("playful", 16.0), ("curious", 12.0), ("excited", 8.0)], &[("playful", 16.0), ("energetic", 14.0)], 0.55),
+            "achievement" => (&[("proud", 22.0), ("happy", 14.0), ("excited", 10.0)], &[("cheerful", 14.0), ("playful", 8.0)], 0.55),
+            "hurt" => (&[("guilty", 20.0), ("disappointed", 6.0), ("sad", 8.0), ("affectionate", 10.0)], &[("gentle", 16.0), ("quiet", 10.0)], 0.55),
+            "gaming" => (&[("excited", 18.0), ("playful", 12.0), ("curious", 8.0), ("hopeful", 10.0)], &[("energetic", 14.0), ("playful", 12.0)], 0.55),
+            _ => return Err(pyo3::exceptions::PyValueError::new_err(format!("unsupported signal: {signal}"))),
+        };
+        for (name, amount) in emotions { self.bump_emotion(name, *amount); }
+        for (name, amount) in behaviors { self.bump_behavior(name, *amount); }
+        self.state.energy = clamp(self.state.energy - energy_cost);
+        self.state.last_signal = signal.to_string();
+        Ok(())
+    }
+
+    /// Carry forward emotions selected for the character's last reply.
+    #[pyo3(signature = (emotions, intensity=35.0, now=0.0))]
+    pub fn observe_reply(&mut self, emotions: Vec<String>, intensity: f64, now: f64) -> PyResult<()> {
+        self.advance(now)?;
+        let level = clamp(intensity);
+        let weights = [0.85, 0.60, 0.42];
+        for (index, emotion) in emotions.iter().take(3).enumerate() {
+            if !EMOTIONS.contains(&emotion.as_str()) || emotion == "neutral" { continue; }
+            let value = clamp(level * weights[index]);
+            let current = self.state.emotions.entry(emotion.clone()).or_insert(0.0);
+            *current = current.max(value);
+            let behavior = match emotion.as_str() {
+                "happy" | "excited" => Some(("cheerful", 8.0)),
+                "sad" => Some(("quiet", 8.0)),
+                "smug" | "teasing" => Some(("teasing", 9.0)),
+                "playful" | "laughing" => Some(("playful", 10.0)),
+                "affectionate" | "flirty" => Some(("affectionate", 10.0)),
+                "thinking" => Some(("focused", 8.0)),
+                _ => None,
+            };
+            if let Some((name, amount)) = behavior { self.bump_behavior(name, amount * (level / 60.0)); }
+        }
+        self.state.energy = clamp(self.state.energy - 0.35);
+        Ok(())
+    }
+
+    fn snapshot(&mut self, py: Python<'_>, now: f64) -> PyResult<Py<PyDict>> {
+        self.advance(now)?;
+        let emotions = PyDict::new(py);
+        for (key, value) in &self.state.emotions { emotions.set_item(key, value)?; }
+        let behaviors = PyDict::new(py);
+        for (key, value) in &self.state.behaviors { behaviors.set_item(key, value)?; }
+        let relationship = PyDict::new(py);
+        for (key, value) in &self.state.relationship { relationship.set_item(key, value)?; }
+        let result = PyDict::new(py);
+        result.set_item("schema", self.state.schema)?;
+        result.set_item("updated_at", self.state.updated_at)?;
+        result.set_item("emotions", emotions)?;
+        result.set_item("behaviors", behaviors)?;
+        result.set_item("energy", self.state.energy)?;
+        result.set_item("relationship", relationship)?;
+        result.set_item("last_signal", &self.state.last_signal)?;
+        Ok(result.into())
+    }
+
+    fn to_json(&self) -> PyResult<String> {
+        serde_json::to_string(&self.state)
+            .map_err(|error| pyo3::exceptions::PyValueError::new_err(error.to_string()))
+    }
+
+    #[staticmethod]
+    fn from_json(payload: &str) -> PyResult<Self> {
+        let state: EmotionalState = serde_json::from_str(payload)
+            .map_err(|error| pyo3::exceptions::PyValueError::new_err(error.to_string()))?;
+        let invalid_emotions = state.emotions.iter().any(|(key, value)| {
+            !EMOTIONS.contains(&key.as_str()) || !value.is_finite() || !(0.0..=100.0).contains(value)
+        });
+        let invalid_behaviors = state.behaviors.iter().any(|(key, value)| {
+            !BEHAVIORS.contains(&key.as_str()) || !value.is_finite() || !(0.0..=100.0).contains(value)
+        });
+        let valid_relationship_keys = ["trust", "closeness", "familiarity", "comfort", "tension"];
+        let invalid_relationship = state.relationship.iter().any(|(key, value)| {
+            !valid_relationship_keys.contains(&key.as_str()) || !value.is_finite() || !(0.0..=100.0).contains(value)
+        });
+        if state.schema != 1
+            || !state.updated_at.is_finite()
+            || state.updated_at < 0.0
+            || !state.energy.is_finite()
+            || !(0.0..=100.0).contains(&state.energy)
+            || invalid_emotions
+            || invalid_behaviors
+            || invalid_relationship
+        {
+            return Err(pyo3::exceptions::PyValueError::new_err("invalid emotional state payload"));
+        }
+        Ok(Self {
+            state,
+            emotion_half_life: 1320.0,
+            behavior_half_life: 3300.0,
+            energy_recovery_per_second: 0.0032,
+        })
+    }
+}
+
+impl EmotionalEngine {
+    fn bump_emotion(&mut self, name: &str, amount: f64) {
+        if !EMOTIONS.contains(&name) { return; }
+        let value = self.state.emotions.entry(name.to_string()).or_insert(0.0);
+        *value = clamp(*value + amount);
+    }
+
+    fn bump_behavior(&mut self, name: &str, amount: f64) {
+        if !BEHAVIORS.contains(&name) { return; }
+        let value = self.state.behaviors.entry(name.to_string()).or_insert(0.0);
+        *value = clamp(*value + amount);
+    }
+}
+
+#[pymodule]
+fn kira_emotional_engine(module: &Bound<'_, PyModule>) -> PyResult<()> {
+    module.add_class::<EmotionalEngine>()?;
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn signal_updates_emotion_behavior_and_energy() {
+        let mut engine = EmotionalEngine::new(1_000.0);
+        engine.observe_signal("down", 1_001.0).unwrap();
+        assert_eq!(engine.state.emotions.get("sad"), Some(&15.0));
+        assert_eq!(engine.state.behaviors.get("gentle"), Some(&16.0));
+        assert!(engine.state.energy < 76.0);
+    }
+
+    #[test]
+    fn decay_is_gradual_and_energy_recovers() {
+        let mut engine = EmotionalEngine::new(1_000.0);
+        engine.observe_signal("excited", 1_000.0).unwrap();
+        engine.advance(1_000.0 + 1_320.0).unwrap();
+        assert!((engine.state.emotions["excited"] - 11.0).abs() < 0.001);
+        assert!(engine.state.energy > 75.0);
+    }
+
+    #[test]
+    fn unknown_signals_are_rejected_without_mutation() {
+        let mut engine = EmotionalEngine::new(1_000.0);
+        assert!(engine.observe_signal("invented", 1_001.0).is_err());
+        assert!(engine.state.emotions.is_empty());
+    }
+
+    #[test]
+    fn serialization_round_trip_preserves_state() {
+        let mut engine = EmotionalEngine::new(1_000.0);
+        engine.observe_signal("praise", 1_001.0).unwrap();
+        let encoded = engine.to_json().unwrap();
+        let restored = EmotionalEngine::from_json(&encoded).unwrap();
+        assert_eq!(restored.state.emotions, engine.state.emotions);
+        assert_eq!(restored.state.energy, engine.state.energy);
+    }
+
+    #[test]
+    fn timestamps_cannot_create_negative_decay() {
+        let mut engine = EmotionalEngine::new(2_000.0);
+        engine.observe_signal("joke", 1_000.0).unwrap();
+        assert_eq!(engine.state.emotions["laughing"], 18.0);
+        assert_eq!(engine.state.updated_at, 2_000.0);
+    }
+}
