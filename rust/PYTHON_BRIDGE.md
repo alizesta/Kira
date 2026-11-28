@@ -2,7 +2,16 @@
 
 ## Current state
 
-The crate declares a PyO3 extension module named `kira_emotional_engine`. The current extension exposes the first `EmotionalEngine` API. The new identity, event, memory, reflection and registry modules are Rust domain contracts; they are not yet exposed as Python classes and are not yet called by `kira/mood.py`.
+The crate declares a PyO3 extension module named `kira_emotional_engine`. The `EmotionalEngine` PyO3 surface now includes configured numeric trigger effects through `trigger_event`; other identity, memory, reflection and registry types remain Rust domain contracts and are not yet exposed as Python classes. The optional helper `kira/emotion/rust_shadow.py` can construct an isolated Rust mirror and compare projections, but it is not wired into `kira/mood.py` or the production chat path.
+
+
+## Optional shadow adapter utility
+
+- `RustEmotionShadow.create(library, now)` imports `kira_emotional_engine` only when explicitly called and constructs one engine with the full `emotional_runtime` policy and partial `relationship_deltas` mapping. Import/config errors are raised to the caller; this helper does not silently fall back or activate itself.
+- Mirror each accepted Python operation using the corresponding method: batched `observe_user_message`; optional `on_model_signals`; reply `observe_reply` followed once by `observe_relationship_reply`; feedback `observe_feedback`; `advance`; and `trigger`.
+- `trigger` serializes only `runtime_emotions` and `runtime_behaviors` from the selected `library.events[event]` rule and calls `trigger_event(event, now, effects_json, detail)`. UI flags, avatar reactions, releases and animation data remain Python-owned.
+- `compare_snapshots` checks shared emotion/behavior/energy/relationship, age, user-state and recent-event projections. Feedback event history may be excluded while trait learning remains Python-owned (`compare_events=False`).
+- The helper is an explicit shadow utility only. It does not write persistence, mutate the Python runtime, change prompts/avatar output, or enable Rust authority.
 
 ## Required adapter behavior
 
@@ -19,6 +28,7 @@ The crate declares a PyO3 extension module named `kira_emotional_engine`. The cu
 11. Shadow mode runs both implementations on the same input, compares normalized snapshots, and allows only Python output to affect the user-visible application.
 12. Per-character feature flags permit rollback without changing another character's runtime.
 13. No legacy mood/emotional state file is deleted until backup, migration, restore, and rollback tests pass.
+14. For a Python emotion-library event, pass only its numeric `runtime_emotions` and `runtime_behaviors` maps to `trigger_event(event, now, effects_json, detail)`. Rust validates finite numeric values, applies allowlisted emotion/behavior impulses, and records the event. Python remains responsible for event lookup, face/reaction, pulse, listening/speaking flags, releases, and animation.
 
 ## Compatibility and schema policy
 
