@@ -1,6 +1,7 @@
 use kira_emotional_engine::{
-    CharacterId, CharacterProfile, CharacterRegistry, CharacterState, EmotionalMemory,
-    MemoryCreateOutcome, MemoryError, MemoryKind, MemoryProvenance, ReflectionHint, UserSignal,
+    CharacterId, CharacterProfile, CharacterRegistry, CharacterSnapshot, CharacterState,
+    EmotionalEngine, EmotionalMemory, MemoryCreateOutcome, MemoryError, MemoryKind,
+    MemoryProvenance, ReflectionHint, UserSignal,
 };
 use std::collections::BTreeMap;
 
