@@ -60,6 +60,13 @@ impl EmotionalMemory {
         created_at: i64,
         signal: Option<UserSignal>,
     ) -> Result<Self, MemoryError> {
+        if created_at < 0 {
+            return Err(MemoryError::InvalidTimestamp);
+        }
+        if !impact.is_finite() || !(0.0..=100.0).contains(&impact) {
+            return Err(MemoryError::InvalidImpact);
+        }
+        let text: String = text.into();
         let memory = Self {
             character_id,
             id: id.into(),
@@ -68,7 +75,7 @@ impl EmotionalMemory {
                 MemoryKind::Interaction => MemoryProvenance::UserInteraction { signal },
                 MemoryKind::CharacterEmotion => MemoryProvenance::CharacterReply,
             },
-            text: text.into().trim().chars().take(280).collect(),
+            text: text.trim().chars().take(280).collect(),
             created_at,
             reinforced_at: created_at,
             last_recalled_at: 0,
@@ -82,9 +89,6 @@ impl EmotionalMemory {
         };
         if !memory.validate() {
             return Err(MemoryError::InvalidRecord);
-        }
-        if created_at < 0 {
-            return Err(MemoryError::InvalidTimestamp);
         }
         Ok(memory)
     }
