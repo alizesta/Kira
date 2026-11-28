@@ -6,6 +6,7 @@ pub mod introspection;
 pub mod memory;
 pub mod relationship;
 pub mod runtime;
+mod snapshot;
 
 pub use emotional_engine::EmotionalEngine;
 pub use events::{FeedbackCategory, ReplyEmotion, RuntimeEventEffects, UserSignal};
@@ -17,3 +18,4 @@ pub use memory::{
 };
 pub use relationship::{RelationshipDeltas, RelationshipState};
 pub use runtime::{CharacterRegistry, CharacterState};
+pub use snapshot::{CharacterSnapshot, SnapshotError, CHARACTER_SNAPSHOT_SCHEMA};
