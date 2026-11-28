@@ -4,9 +4,9 @@ This directory is the Rust migration boundary for Kira's deterministic character
 
 ## Workspace
 
-- `emotional_engine/`: first crate; PyO3 emotion engine plus typed identity, user/reply/feedback events, emotional-memory provenance, relationship continuity, evidence-bounded self-model, and a per-character runtime registry.
+- `emotional_engine/`: first crate; PyO3 emotion engine and per-character `CharacterState` snapshot bridge plus typed identity, events, emotional memory, relationship continuity and evidence-bounded self-model.
 - `ARCHITECTURE.md`: verified Python source inventory, target ownership, invariants, rollout and acceptance gates.
-- `PYTHON_BRIDGE.md`: adapter, compatibility, shadow-mode and rollback contract.
+- `PYTHON_BRIDGE.md`: adapter, compatibility, character-scoped sidecar persistence, shadow-mode and rollback contract.
 - `PARITY_MATRIX.md`: explicit list of existing Python behaviors and current Rust parity gaps.
 - `SELF_AWARENESS_EVALUATION.md`: measurable ten-dimension evaluation rubric.
 
@@ -56,6 +56,7 @@ The crate is being organized as a modular domain core rather than a single all-p
 - `emotional_engine/signal_effects.rs`: signal vocabulary and deterministic impulses.
 - `emotional_engine/state.rs`: serializable state and numeric transition helpers.
 - `emotional_engine/tests.rs`: focused engine behavior and parity tests.
-- `events.rs`, `identity.rs`, `relationship.rs`, `memory.rs`, `introspection.rs`, `runtime.rs`: independent domain contracts and per-character state boundary.
+- `events.rs`, `identity.rs`, `relationship.rs`, `memory.rs`, `introspection.rs`, `runtime.rs`, `snapshot.rs`: independent domain contracts and per-character state boundary.
+- `python_bridge.rs`: narrow PyO3 wrapper; persistence remains an explicit Python adapter and is not production-wired.
 
 The broader `self_awareness` coordinator and dedicated behavior/learning modules are architectural targets, not yet completed implementations. See `ARCHITECTURE.md` for ownership rules and migration boundaries. Do not interpret a planned module or a data contract as a finished capability.
