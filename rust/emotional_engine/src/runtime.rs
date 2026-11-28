@@ -8,7 +8,7 @@ use crate::EmotionalEngine;
 use std::collections::HashMap;
 
 pub struct CharacterState {
-    pub profile: CharacterProfile,
+    profile: CharacterProfile,
     pub emotional_engine: EmotionalEngine,
     pub self_model: SelfModel,
     emotional_memories: EmotionalMemoryStore,
@@ -16,6 +16,11 @@ pub struct CharacterState {
 }
 
 impl CharacterState {
+    /// Read the immutable identity associated with this character state.
+    pub fn profile(&self) -> &CharacterProfile {
+        &self.profile
+    }
+
     pub fn new(profile: CharacterProfile) -> Result<Self, &'static str> {
         profile.validate().map_err(|_| "invalid character profile")?;
         Ok(Self {
