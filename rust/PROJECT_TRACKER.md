@@ -123,33 +123,36 @@ GitHub Actions/hosted CI are excluded by owner decision. Run local checks whenev
 1. Read this entire tracker, then the latest relevant handoff and only the source files required for the selected task.
 2. Inspect the current branch, latest commit and relevant source/worktree state; preserve concurrent changes.
 3. Claim exactly one unowned task/subtask. Before touching implementation files, add or update its tracker entry as `[IN_PROGRESS] Agent: <model name>`, with scope and acceptance condition. Never overlap another agent's claim.
-4. Inspect existing `mod.rs`, `lib.rs`, shared types and call sites before using any API. Never guess function signatures, struct fields or module paths.
-5. Scope changes strictly to files required by the claimed task. No unrelated refactors or behavior changes.
+4. Inspect the crate's `lib.rs`, relevant `mod.rs`/module declarations, shared structs/enums and actual call sites before using any API. Never guess function signatures, fields, visibility or module paths.
+5. **Token/context economy:** read only this tracker, the selected task's latest handoff, crate `lib.rs`, relevant module declarations and source files needed for that task. Do not reread unrelated modules or historical handoffs unless a concrete dependency requires them.
+6. Scope changes strictly to files required by the claimed task. Do not refactor unrelated files or redesign architecture. If a necessary out-of-scope change is discovered, stop and record the dependency/blocker in the tracker before expanding scope.
 
 **Implementation and safety**
-6. Production Rust code must not use `.unwrap()` or `.expect()`; propagate errors with `Result` and `?`, or handle them explicitly where recovery is appropriate. Tests may use them when suitable.
-7. Never leave `todo!()`, `unimplemented!()`, mocks or placeholder logic in a task marked DONE.
-8. Any new crate added to a `Cargo.toml` must be recorded in the dependency ledger below with a one-line reason. Check the ledger first to avoid duplicate libraries.
+7. Production Rust code must not use `.unwrap()` or `.expect()`; propagate errors with `Result` and `?`, or handle them explicitly where recovery is appropriate. Tests may use them when suitable.
+8. Never leave `todo!()`, `unimplemented!()`, mocks or placeholder logic in a task marked DONE.
+9. Before adding a crate, inspect every relevant workspace/package `Cargo.toml` and this ledger to avoid duplicate functionality. Add only a necessary dependency; record its exact crate name, version/spec, affected `Cargo.toml`, task, one-line reason and introducing agent. Do not add a dependency merely to satisfy a suggested implementation pattern.
 
 **Verification gate**
-9. A task cannot be marked DONE until `cargo check --manifest-path rust/Cargo.toml --workspace` passes with zero errors and, when tests exist, `cargo test --manifest-path rust/Cargo.toml --workspace` passes. Run relevant formatting/Clippy checks when available.
-10. If the Rust toolchain or environment is unavailable, report the exact blocker and mark PARTIAL/BLOCKED; never imply compilation or tests passed.
+10. A task cannot be marked DONE until `cargo check --manifest-path rust/Cargo.toml --workspace` passes with zero errors and, when tests exist, `cargo test --manifest-path rust/Cargo.toml --workspace` passes. Report warnings as well as errors; do not describe a warning-bearing build as warning-free. Run relevant formatting/Clippy checks when available.
+11. If the Rust toolchain or environment is unavailable, report the exact blocker and mark PARTIAL/BLOCKED; never imply compilation or tests passed.
 
 ### Dependency ledger
-| Crate | Task / Cargo.toml | Reason |
-|---|---|---|
-| *(no additions recorded)* | — | — |
+| Crate | Version/spec | Task / Cargo.toml | Reason | Added by |
+|---|---|---|---|---|
+| *(no additions recorded)* | — | — | — | — |
 
 ### At completion
-Update the same task entry. **Keep the complete handoff to 150 words maximum** (target 80–120). Include these fields:
-- `Result:` what changed.
-- `Files:` modified/created paths.
-- `API:` public structs/functions exposed, with exact signatures; write `None` if no public API changed.
-- `Deps:` new crates and one-line reasons, or `None`.
-- `Checks:` exact commands and outcomes; distinguish executed checks from static inspection.
-- `Not run:` checks not executed and the concrete reason.
+Update the same task entry and place the newest handoff first. **Keep each handoff to 150 words maximum** (target 80–120). Include:
+- `Result:` concise change summary.
+- `Files:` exact modified/created paths.
+- `API:` added/changed public structs and functions with exact Rust signatures; otherwise `None`.
+- `Deps:` exact crate/version and reason; otherwise `None`.
+- `Checks:` exact commands, exit/result and warning count; distinguish execution from static inspection.
+- `Not run:` checks omitted and concrete reason.
 - `Status:` DONE / PARTIAL / BLOCKED / FAILED.
-- `Next:` one precise next action or blocker.
+- `Next:` one exact next action or blocker.
+
+For a claim, use `[IN_PROGRESS] Agent: <model>` plus task ID, scope and acceptance condition. For completion/blocking, update that same task record and prepend one compact timestamped handoff. Keep facts and signatures only; no code dumps or repeated project background.
 
 Do not paste code, long explanations, full test output, repeated project background or copied tracker sections. Put durable design decisions in `ARCHITECTURE.md`; put detailed test output in the relevant test artifact or concise command result, not this tracker. Update roadmap status only when evidence supports it. Never claim DONE if a required verification gate is missing.
 
