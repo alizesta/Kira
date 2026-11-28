@@ -8,6 +8,9 @@ from __future__ import annotations
 import importlib
 import json
 import math
+import os
+import re
+from pathlib import Path
 from collections.abc import Mapping, Sequence
 from typing import Any
 
@@ -27,6 +30,131 @@ _DEFAULTS: dict[str, float | int] = {
 
 class RustEmotionUnavailable(RuntimeError):
     """Raised when an explicitly requested Rust shadow engine cannot be loaded."""
+
+
+class RustSnapshotPersistenceError(RuntimeError):
+    """Raised when a character-scoped Rust snapshot cannot be saved or restored."""
+
+
+RUST_CHARACTER_SNAPSHOT_SCHEMA = 2
+
+
+def _snapshot_timestamp(now: float) -> int:
+    try:
+        timestamp = float(now)
+    except (TypeError, ValueError, OverflowError) as exc:
+        raise ValueError("snapshot time must be numeric") from exc
+    if not math.isfinite(timestamp) or timestamp < 0:
+        raise ValueError("snapshot time must be finite and non-negative")
+    return int(timestamp)
+
+
+def build_runtime_config_json(library: object | None, now: float) -> str:
+    """Serialize the exact validated Python runtime policy for a Rust character aggregate."""
+    policy = build_runtime_kwargs(library, now)
+    policy.pop("now")
+    deltas = policy.pop("relationship_deltas_json")
+    policy["relationship_deltas"] = json.loads(deltas)
+    return json.dumps(policy, ensure_ascii=False, allow_nan=False, separators=(",", ":"))
+
+
+class RustCharacterStatePersistence:
+    """Explicit opt-in, per-character sidecar persistence for Rust shadow state.
+
+    This never changes EmotionalRuntime's authoritative Python persistence file.
+    """
+
+    ENVELOPE_SCHEMA = 1
+
+    def __init__(self, directory: str | Path, character_id: str) -> None:
+        if not isinstance(character_id, str) or not re.fullmatch(r"[a-z0-9-]{1,32}", character_id):
+            raise ValueError("character_id must be a canonical lowercase ID")
+        self.character_id = character_id
+        self.path = Path(directory) / f"{character_id}.snapshot.json"
+
+    def save(self, character_state: object, now: float) -> Path:
+        timestamp = _snapshot_timestamp(now)
+        if getattr(character_state, "character_id", None) != self.character_id:
+            raise RustSnapshotPersistenceError("character state does not match persistence scope")
+        try:
+            snapshot = json.loads(str(character_state.snapshot_json(timestamp)))
+        except (TypeError, ValueError, OSError) as exc:
+            raise RustSnapshotPersistenceError("Rust character snapshot could not be serialized") from exc
+        if not isinstance(snapshot, dict):
+            raise RustSnapshotPersistenceError("Rust snapshot must be a JSON object")
+        if snapshot.get("schema_version") != RUST_CHARACTER_SNAPSHOT_SCHEMA:
+            raise RustSnapshotPersistenceError("unsupported Rust character snapshot schema")
+        if snapshot.get("character_id") != self.character_id:
+            raise RustSnapshotPersistenceError("Rust snapshot character scope mismatch")
+        captured_at = snapshot.get("captured_at")
+        if isinstance(captured_at, bool) or not isinstance(captured_at, int) or captured_at != timestamp:
+            raise RustSnapshotPersistenceError("Rust snapshot capture timestamp mismatch")
+
+        if self.path.exists():
+            try:
+                previous = json.loads(self.path.read_text(encoding="utf-8"))
+            except (OSError, ValueError, TypeError) as exc:
+                raise RustSnapshotPersistenceError("existing snapshot is unreadable; refusing overwrite") from exc
+            previous_at = previous.get("captured_at") if isinstance(previous, dict) else None
+            if isinstance(previous_at, int) and not isinstance(previous_at, bool) and previous_at > timestamp:
+                raise RustSnapshotPersistenceError("refusing to overwrite a newer character snapshot")
+
+        envelope = {
+            "schema_version": self.ENVELOPE_SCHEMA,
+            "character_id": self.character_id,
+            "captured_at": timestamp,
+            "snapshot": snapshot,
+        }
+        try:
+            encoded = json.dumps(envelope, ensure_ascii=False, allow_nan=False, separators=(",", ":"))
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+            temporary = self.path.with_name(self.path.name + ".tmp")
+            try:
+                with temporary.open("w", encoding="utf-8") as stream:
+                    stream.write(encoded)
+                    stream.flush()
+                    os.fsync(stream.fileno())
+                os.replace(temporary, self.path)
+            except OSError:
+                try:
+                    temporary.unlink(missing_ok=True)
+                except OSError:
+                    pass
+                raise
+        except (OSError, TypeError, ValueError) as exc:
+            raise RustSnapshotPersistenceError("atomic Rust snapshot write failed") from exc
+        return self.path
+
+    def restore(self, character_state: object, now: float) -> int:
+        timestamp = _snapshot_timestamp(now)
+        if getattr(character_state, "character_id", None) != self.character_id:
+            raise RustSnapshotPersistenceError("character state does not match persistence scope")
+        try:
+            envelope = json.loads(self.path.read_text(encoding="utf-8"))
+        except (OSError, ValueError, TypeError) as exc:
+            raise RustSnapshotPersistenceError("character snapshot is missing or unreadable") from exc
+        if not isinstance(envelope, dict) or envelope.get("schema_version") != self.ENVELOPE_SCHEMA:
+            raise RustSnapshotPersistenceError("unsupported persistence envelope")
+        if envelope.get("character_id") != self.character_id:
+            raise RustSnapshotPersistenceError("persisted character scope mismatch")
+        captured_at = envelope.get("captured_at")
+        if isinstance(captured_at, bool) or not isinstance(captured_at, int) or not 0 <= captured_at <= timestamp:
+            raise RustSnapshotPersistenceError("persisted snapshot timestamp is invalid or in the future")
+        snapshot = envelope.get("snapshot")
+        if not isinstance(snapshot, dict) or snapshot.get("character_id") != self.character_id:
+            raise RustSnapshotPersistenceError("persisted snapshot payload has the wrong character scope")
+        if snapshot.get("schema_version") != RUST_CHARACTER_SNAPSHOT_SCHEMA:
+            raise RustSnapshotPersistenceError("unsupported Rust character snapshot schema")
+        if snapshot.get("captured_at") != captured_at:
+            raise RustSnapshotPersistenceError("envelope and snapshot timestamps differ")
+        try:
+            character_state.restore_snapshot_json(
+                json.dumps(snapshot, ensure_ascii=False, allow_nan=False, separators=(",", ":")),
+                timestamp,
+            )
+        except (TypeError, ValueError, RuntimeError) as exc:
+            raise RustSnapshotPersistenceError("Rust rejected the persisted character snapshot") from exc
+        return captured_at
 
 
 def _library_runtime_rules(library: object | None) -> Mapping[str, Any]:
