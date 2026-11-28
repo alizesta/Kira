@@ -61,3 +61,79 @@ Move deterministic character-state logic from Python to Rust without changing th
 - Character isolation tests prove no cross-character state leakage.
 - Existing Python implementation remains the fallback until the Rust path is explicitly accepted.
 - Self-awareness is evaluated as observable engineering capabilities (self-state accuracy, uncertainty calibration, memory provenance, self-correction and identity consistency), not as proof of subjective consciousness.
+
+
+## Modular Self-Awareness Architecture (owner-approved design)
+
+### Architectural style
+
+Use a **modular monolith with hexagonal boundaries**, not microservices. The Rust crate is the deterministic domain core; Python remains the application/composition adapter until parity and rollout gates pass. Modules communicate through typed domain data and narrow APIs. A module must not reach into another module's private state.
+
+The dependency direction is:
+
+```text
+Python application / UI / providers
+              |
+       Python adapter
+              |
+    SelfAwarenessRuntime (planned facade)
+              |
+       CharacterRegistry
+              |
+      CharacterState (one per character)
+       /      |       \
+ Emotion  Identity  SelfModel
+    |        |          |
+Behavior  Relationship Introspection
+    |        |          |
+Signal    Emotional   Learning
+Policy     Memory     (bounded)
+       \      |       /
+        typed events + snapshots
+```
+
+The facade coordinates modules; it does not implement their policies. No module may depend on the UI, provider clients, filesystem globals, or another character's state.
+
+### Module ownership and implementation status
+
+| Module | Responsibility | Status |
+|---|---|---|
+| `emotional_engine::signal_effects` | Signal vocabulary and signal-to-emotion/behavior impulses | Implemented; extracted from the engine |
+| `emotional_engine::state` | Serializable emotion state, recent events, clamp and decay primitives | Implemented; extracted from the engine |
+| `emotional_engine::config` | Validated runtime policy and relationship-delta configuration | Implemented; extracted from the engine |
+| `emotional_engine` | Existing deterministic transitions and backward-compatible PyO3 surface | Implemented; orchestration/API file remains a future split target |
+| `events` | Typed user signals, reply emotions and feedback categories | Implemented |
+| `relationship` | Character-owned relationship state and bounded drift | Implemented |
+| `identity` | Stable character identity and profile validation | Contract implemented; richer identity policy pending |
+| `memory` | Character-owned emotional memory data and retention primitives | Contract/primitives implemented; lifecycle pending |
+| `introspection` | Self-model, evidence status, capability estimates and expiring reflection hints | Contract implemented; assessment lifecycle pending |
+| `runtime` | Per-character aggregate and registry/isolation boundary | Initial aggregate implemented |
+| `behavior` | Delivery disposition, suppression and priority resolution | Planned; currently represented inside emotion transitions |
+| `self_awareness` | Public facade coordinating identity, state, emotion, memory, introspection and learning | Planned; must not duplicate domain logic |
+| `learning` | Explicit-feedback trait updates, thresholds, cooldown and provenance | Planned |
+| Python adapter | Persistence, timestamps, projections, feature flag, shadow mode and fallback | Planned |
+
+### Character state boundaries
+
+- One shared implementation serves Kira, Ren and Mika; each receives a distinct `CharacterState` instance.
+- Identity, emotional state, relationship, emotional memories, self-model and learning state are character-owned and must never be shared between registry entries.
+- Shared user evidence memory remains application-owned and outside this crate.
+- Cross-module communication uses explicit input/output structs or typed events; it must not pass mutable references to another module's internal maps.
+- LLM output is untrusted input. It may propose typed signals or reflection evidence, but only validated Rust APIs may mutate deterministic state.
+
+### Code organization rules
+
+- Keep production modules focused on one domain responsibility. Aim for 150–300 lines per production module; above 400 lines requires a documented reason and a split plan.
+- Keep unit tests beside their owning module only when small; larger behavioral suites belong in dedicated `tests.rs` or integration-test files.
+- Keep public exports centralized in `lib.rs`; implementation modules and mutable fields stay private by default.
+- Prefer structs for cohesive policy/configuration groups and typed enums over stringly-typed internal state.
+- Avoid circular dependencies. Shared contracts belong in `events` or small domain types, not in the runtime coordinator.
+- The runtime/facade may orchestrate transitions but must not own emotion tables, memory retention algorithms, identity rules or learning thresholds.
+- Do not split code into tiny files solely to satisfy line counts; each file must have a meaningful responsibility and stable boundary.
+
+### Migration and compatibility rules
+
+- Preserve the existing Python extension import name and public method signatures during structural refactors.
+- Structural extraction must not change constants, transition ordering, serialization schema, error behavior or Python-visible snapshots.
+- The existing `emotional_engine.rs` remains the compatibility surface for now. Separating pure domain operations from PyO3 wrappers is a follow-up once the current extracted-module boundary passes local Rust checks.
+- Python remains authoritative. No Rust activation, Python behavior deletion or production rollout is permitted until all parity, persistence, Windows build/import, isolation and rollback gates pass.
