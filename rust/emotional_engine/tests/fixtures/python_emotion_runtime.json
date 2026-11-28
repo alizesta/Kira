@@ -325,7 +325,10 @@
         "focused": 5
       }
     },
-    "response_finished": {},
+    "response_finished": {
+      "runtime_emotions": {},
+      "runtime_behaviors": {}
+    },
     "response_failed": {
       "runtime_emotions": {
         "frustrated": 10
@@ -334,16 +337,21 @@
         "focused": 5
       }
     },
-    "response_cancelled": {},
+    "response_cancelled": {
+      "runtime_emotions": {},
+      "runtime_behaviors": {}
+    },
     "tts_started": {
       "runtime_emotions": {
         "confident": 3
-      }
+      },
+      "runtime_behaviors": {}
     },
     "tts_stopped": {
       "runtime_emotions": {
         "calm": 2
-      }
+      },
+      "runtime_behaviors": {}
     },
     "user_interrupt": {
       "runtime_emotions": {
@@ -353,8 +361,14 @@
         "reserved": 4
       }
     },
-    "listening_started": {},
-    "listening_stopped": {},
+    "listening_started": {
+      "runtime_emotions": {},
+      "runtime_behaviors": {}
+    },
+    "listening_stopped": {
+      "runtime_emotions": {},
+      "runtime_behaviors": {}
+    },
     "game_player_died": {
       "runtime_emotions": {
         "protective": 16,
