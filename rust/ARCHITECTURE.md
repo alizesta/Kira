@@ -30,16 +30,17 @@ Move deterministic character-state logic from Python to Rust without changing th
 
 ## Ownership and isolation invariants
 
-1. Kira, Ren and Mika have separate runtime instances and separate state namespaces.
+1. Kira, Ren and Mika have separate runtime instances and separate state namespaces. Every character-owned state, memory, reflection, self-model and learning record carries a validated `character_id`; storage keys and scoped lookups include that ID (for example, `(character_id, record_id)`). Unscoped character-private reads or mutations are forbidden.
 2. Shared user facts/evidence memory remain application-owned and are never copied into character-private emotional memory without an explicit policy.
 3. Character profile identity and baseline traits are distinct from transient emotion and learned trait deltas.
-4. Learned traits are clamped to the existing Python policy: baseline offsets in [-0.12, +0.12], direct feedback only, threshold 2, cooldown 8 hours.
-5. The existing emotion and behavior half-lives remain 22 and 55 minutes; energy recovery remains 0.0032 points/second until parity evidence authorizes a change.
-6. Emotional memories retain their current kinds and TTL policy (interaction 45 days, character-emotion 90 days), bounded by the current 120-memory cap.
-7. Reflection output is a short, expiring, evidence-linked hint for a later turn. It is not a claim about private thought, consciousness, or a guaranteed correction.
-8. Rust never invents user intent. It accepts typed signals produced by the existing Python detector until a separate classifier migration is approved.
-9. Every state-changing API takes an explicit timestamp or injected clock. Tests must not depend on wall-clock sleeps.
-10. No legacy Python state is deleted or rewritten during shadow mode.
+4. Learned traits are clamped to the existing Python policy: baseline offsets in [-0.12, +0.12], direct feedback only, threshold 2, cooldown 8 hours. Rust learning policy must additionally declare and test a maximum per-update delta; changes to these baseline limits require explicit parity evidence and owner approval.
+5. Each character's learned profile is versioned/snapshot-capable. Rollback restores that character's prior learning profile only, without modifying other characters or requiring an application downgrade.
+6. The existing emotion and behavior half-lives remain 22 and 55 minutes; energy recovery remains 0.0032 points/second until parity evidence authorizes a change.
+7. Emotional memories retain their current kinds and TTL policy (interaction 45 days, character-emotion 90 days), bounded by the current 120-memory cap.
+8. Reflection output is a short, expiring, evidence-linked hint for a later turn. It is not a claim about private thought, consciousness, or a guaranteed correction.
+9. Rust never invents user intent. It accepts typed signals produced by the existing Python detector until a separate classifier migration is approved.
+10. Every state-changing API takes an explicit timestamp or injected clock. Tests must not depend on wall-clock sleeps.
+11. No legacy Python state is deleted or rewritten during shadow mode.
 
 ## Migration sequence and release gates
 
