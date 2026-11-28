@@ -115,6 +115,9 @@ pub(super) fn on_model_signals(
     now: f64,
     weight: f64,
 ) -> Result<(), String> {
+    if !weight.is_finite() {
+        return Err("model signal weight must be finite".to_string());
+    }
     advance(state, config, now)?;
 
     let already_seen: HashSet<String> = state.last_user_signals.iter().cloned().collect();
