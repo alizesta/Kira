@@ -155,7 +155,7 @@ Do not paste code, long explanations, full test output, repeated project backgro
 
 ## Active task claim
 
-### KR-02A — Pure transition/domain extraction — [IN_PROGRESS] Agent: GPT-6
+### KR-02A — Pure transition/domain extraction — [IN_PROGRESS] Agent: Tina
 - **Scope:** Move deterministic state transitions, event/bump helpers and state payload validation out of the PyO3-facing `emotional_engine.rs` into a pure Rust module. Remove PyO3 from runtime-policy validation; keep Python conversion and snapshot projection at the boundary.
 - **Files:** `emotional_engine.rs`, `emotional_engine/transitions.rs`, `emotional_engine/config.rs`, `emotional_engine/state.rs`, `emotional_engine/tests.rs`, `ARCHITECTURE.md`.
 - **Acceptance:** Existing PyO3 and public Rust method names/signatures remain unchanged; serialized schema and snapshot keys remain unchanged; pure transitions/config/state compile without PyO3 imports; no duplicated domain rules; deterministic tests preserved and added for boundary error mapping/transition delegation.
