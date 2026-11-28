@@ -2,14 +2,12 @@
 use crate::identity::{CharacterId, CharacterProfile};
 use crate::introspection::SelfModel;
 use crate::memory::EmotionalMemory;
-use crate::RelationshipState;
 use crate::EmotionalEngine;
 use std::collections::HashMap;
 
 pub struct CharacterState {
     pub profile: CharacterProfile,
     pub emotional_engine: EmotionalEngine,
-    pub relationship: RelationshipState,
     pub self_model: SelfModel,
     pub emotional_memories: Vec<EmotionalMemory>,
     pub schema_version: u32,
@@ -21,7 +19,6 @@ impl CharacterState {
         Ok(Self {
             profile,
             emotional_engine: EmotionalEngine::new(0.0),
-            relationship: RelationshipState::default(),
             self_model: SelfModel::default(),
             emotional_memories: Vec::new(),
             schema_version: 1,
