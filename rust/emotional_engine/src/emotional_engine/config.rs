@@ -1,5 +1,4 @@
 //! Runtime policy configuration for the deterministic emotional engine.
-use pyo3::prelude::*;
 use crate::relationship::RelationshipDeltas;
 
 #[derive(Clone, Copy, Debug)]
@@ -36,19 +35,15 @@ impl Default for RuntimeConfig {
 }
 
 impl RuntimeConfig {
-    pub(super) fn validate(self) -> PyResult<Self> {
-        self.relationship_deltas
-            .validate()
-            .map_err(|error| pyo3::exceptions::PyValueError::new_err(error))?;
+    pub(super) fn validate(self) -> Result<Self, String> {
+        self.relationship_deltas.validate()?;
         let positive = [
             ("emotion_half_life_s", self.emotion_half_life_s),
             ("behavior_half_life_s", self.behavior_half_life_s),
         ];
         for (name, value) in positive {
             if !value.is_finite() || value <= 0.0 {
-                return Err(pyo3::exceptions::PyValueError::new_err(
-                    format!("{name} must be a finite positive number"),
-                ));
+                return Err(format!("{name} must be a finite positive number"));
             }
         }
         let non_negative = [
@@ -59,9 +54,7 @@ impl RuntimeConfig {
         ];
         for (name, value) in non_negative {
             if !value.is_finite() || value < 0.0 {
-                return Err(pyo3::exceptions::PyValueError::new_err(
-                    format!("{name} must be a finite non-negative number"),
-                ));
+                return Err(format!("{name} must be a finite non-negative number"));
             }
         }
         let absence_thresholds = [
@@ -71,17 +64,15 @@ impl RuntimeConfig {
         ];
         for (name, value) in absence_thresholds {
             if !value.is_finite() || value < 0.0 {
-                return Err(pyo3::exceptions::PyValueError::new_err(
-                    format!("{name} must be a finite non-negative number"),
-                ));
+                return Err(format!("{name} must be a finite non-negative number"));
             }
         }
         if self.wait_after_s > self.away_after_s
             || self.away_after_s > self.very_long_away_s
         {
-            return Err(pyo3::exceptions::PyValueError::new_err(
-                "absence thresholds must satisfy wait_after_s <= away_after_s <= very_long_away_s",
-            ));
+            return Err(
+                "absence thresholds must satisfy wait_after_s <= away_after_s <= very_long_away_s".to_string()
+            );
         }
         Ok(Self {
             event_limit: self.event_limit.clamp(1, 80),
