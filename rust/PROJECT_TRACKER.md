@@ -79,7 +79,7 @@ Architecture is a constraint across all tasks, not a separate feature to postpon
 | KR-02A | Modular engine decomposition | Split signal policy, state, config, tests and pure transitions from PyO3; stable API and behavior | PARTIAL — pure domain transitions/state/config are separated; native verification pending |
 | KR-02B | Emotion engine parity | Complete signal/reply/feedback/decay/energy/relationship/absence parity and Python fixtures | PARTIAL — 16-signal/6-feedback/20-reply/17-trigger fixtures, parity tests, typed APIs and opt-in Python shadow helper authored; native Rust verification and real PyO3 integration remain blocked |
 | KR-03 | Emotional memory | Character-scoped create/provenance/reinforce/recall/expiry/capacity/serialization/isolation | PARTIAL — scoped lifecycle and tests authored; native Rust verification blocked |
-| KR-04 | Self-state model | Reliable per-character state snapshots, time progression, projections and persistence | NOT STARTED |
+| KR-04 | Self-state model | Reliable per-character state snapshots, time progression, projections and persistence | [IN_PROGRESS] Agent: Hana — implement validated character-scoped snapshots and explicit-time progression/persistence contracts; acceptance: supported state round-trips and recovers without cross-character leakage or duplicated domain policy; public contracts cover invalid timestamps/payloads and isolation |
 | KR-05 | Identity & self-model | Stable identity, capabilities/limits, verified/inferred/unknown evidence, trait separation | NOT STARTED — initial identity contract |
 | KR-06 | Introspection & reflection | Bounded evidence-linked error/uncertainty reflection, TTL/rate limits | NOT STARTED — initial contract |
 | KR-07 | Adaptive learning | Explicit-feedback updates, thresholds, cooldown, bounded deltas and provenance | NOT STARTED |
@@ -186,6 +186,16 @@ Do not paste code, long explanations, full test output, repeated project backgro
 
 
 ## 7. Latest handoff
+
+### 2026-11-29 — KR-04 — claim — Agent: Hana
+- **Result:** Claimed KR-04 for character-scoped self-state snapshots, explicit-time progression and persistence/recovery contracts. Scope is limited to the existing Rust domain crate; Python remains authoritative.
+- **Files:** Tracker claim only; implementation files not yet changed.
+- **API:** To be determined after inspecting current state, emotion, relationship and introspection contracts.
+- **Deps:** None planned; inspect existing manifests before any addition.
+- **Checks:** Freshly fetched tracker, architecture and relevant crate entry points; KR-02B remains owned by Tina.
+- **Not run:** Cargo checks/tests/fmt/Clippy; local toolchain unavailable in the recorded environment. No GitHub Actions/hosted CI and no user-PC tests.
+- **Status:** IN_PROGRESS.
+- **Next:** Inspect only KR-04 dependencies and implement the smallest complete snapshot/progression/persistence slice with public regression coverage.
 
 ### 2026-11-29 — KR-02B — emotion parity fixtures and trigger bridge — Agent: Tina
 - **Result:** Frozen 16 signal, 6 feedback, 20 reply and 17 event maps; added generic configured triggers, Python rounding/timestamp fixes, native typed signal APIs and explicit opt-in shadow adapter.
