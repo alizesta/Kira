@@ -14,6 +14,7 @@ mod transitions;
 
 use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyList};
+use crate::events::RuntimeEventEffects;
 use crate::relationship::RelationshipDeltas;
 use self::config::RuntimeConfig;
 use self::state::EmotionalState;
@@ -144,6 +145,29 @@ impl EmotionalEngine {
     pub fn observe_relationship_feedback(&mut self, category: &str) -> PyResult<()> {
         transitions::observe_relationship_feedback(&mut self.state, &self.config, category)
             .map_err(pyo3::exceptions::PyValueError::new_err)
+    }
+
+    /// Apply a configured emotion-library event through its numeric runtime effects.
+    /// The caller passes the event's `runtime_emotions` / `runtime_behaviors` object as JSON.
+    #[pyo3(signature = (event, detail, now, effects_json="{}"))]
+    pub fn trigger_event(
+        &mut self,
+        event: &str,
+        detail: Option<&str>,
+        now: f64,
+        effects_json: &str,
+    ) -> PyResult<()> {
+        let effects = RuntimeEventEffects::from_json(effects_json)
+            .map_err(pyo3::exceptions::PyValueError::new_err)?;
+        transitions::trigger_event(
+            &mut self.state,
+            &self.config,
+            event,
+            detail,
+            now,
+            &effects,
+        )
+        .map_err(pyo3::exceptions::PyValueError::new_err)
     }
 
     /// Carry forward emotions selected for the character's last reply.
