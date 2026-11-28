@@ -390,7 +390,7 @@ mod tests {
             for (name, value) in *suppressions {
                 let expected = (if ["playful","affectionate","teasing","sarcastic"].contains(name) {
                     match *name { "playful" => 15.0, "affectionate" => 14.0, "teasing" => 8.0, "sarcastic" => 6.0, _ => 0.0 }
-                } else { 0.0 } + value).max(0.0);
+                } else { 0.0 } + *value).max(0.0);
                 assert_eq!(engine.state.behaviors.get(*name), Some(&expected), "{signal}:{name}");
             }
             assert!((engine.state.energy - 75.3).abs() < 0.0001);
