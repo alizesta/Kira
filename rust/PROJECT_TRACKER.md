@@ -1,0 +1,158 @@
+# Kira Rust — Project Charter, Progress & Agent Handoff Log
+
+> **Single source of truth:** Every coding agent working on Kira Rust MUST read and update this file. Keep the history; append handoff entries instead of deleting previous results.
+
+## 1. Why this project exists
+
+Kira Rust exists to migrate Kira's deterministic character-state systems from Python to a reliable, testable Rust core while preserving current behavior.
+
+The goals are to:
+- Build a maintainable Rust foundation for emotional state, behavior, relationships, emotional memory, identity and bounded introspection.
+- Keep Kira, Ren and Mika isolated from one another while sharing the same engine implementation.
+- Improve determinism, performance, type safety and testability without changing the user-visible personality unexpectedly.
+- Establish evidence-based self-model capabilities: accurate state reporting, known limitations, traceable memories, error detection and bounded self-correction.
+- Keep Python as the application/composition layer and authoritative fallback until parity, persistence, Windows packaging and rollout gates are proven.
+
+**Important boundary:** This project measures observable engineering capabilities. It does not claim that software has subjective feelings or consciousness. The Rust engine models emotional state computationally.
+
+## 2. Non-negotiable engineering rules
+
+1. Work only on branch `کیرا-rust` unless the project owner explicitly changes the target.
+2. Never commit directly to `main` or `new-main`; do not merge or rebase shared branches without explicit approval.
+3. Before editing, inspect the current branch, latest commit, working-tree changes and the exact files involved. Preserve other agents' work.
+4. Read this tracker and the relevant architecture/parity documents before choosing work.
+5. Python remains authoritative. Do not activate Rust in the application or remove/replace Python behavior before acceptance gates pass.
+6. Do not use stubs, silent fallbacks, skipped tests or hard-coded values to disguise missing behavior. Record genuine limitations.
+7. Use deterministic clocks/timestamps in tests; do not rely on sleeps or wall-clock timing.
+8. Preserve per-character isolation: Kira, Ren and Mika must never share private emotional state, relationship state or emotional memories.
+9. Shared user evidence memory is a separate application-owned domain; do not merge it with character-owned emotional memory.
+10. Run relevant formatting, compilation, tests and parity checks when the environment supports them. If a toolchain or environment is missing, report that explicitly; never mark an unexecuted check as passing.
+11. Keep changes scoped to the selected task. Do not start another task unless the owner or the handoff explicitly authorizes it.
+12. Update this file at task start and task completion. A task is not complete until its result and verification status are recorded here.
+
+## 3. Mandatory agent work protocol
+
+### Before starting any work
+Every agent MUST:
+1. Read this entire file and inspect the latest repository state.
+2. Select exactly one task (or one explicitly identified subtask).
+3. Add a new entry under **Agent Work Log**, setting status to `IN_PROGRESS`, before changing code.
+4. State the task ID, exact scope, intended files/modules, and acceptance criteria.
+5. Check the previous agent's handoff and avoid repeating or overwriting completed work.
+
+If the selected task is already owned and marked `IN_PROGRESS`, do not work on it concurrently. Select another unblocked task or report the blocker.
+
+### At the end of the task
+The same agent MUST update its work-log entry with:
+- Actual files and behavior changed.
+- Implementation details and important decisions.
+- Tests/checks actually executed, with exact commands and outcomes.
+- Checks not run and the concrete reason.
+- Known gaps, risks and follow-up work.
+- Final status: `DONE`, `PARTIAL`, `BLOCKED` or `FAILED`.
+- A concise handoff telling the next agent exactly what to inspect/do next.
+
+Never write `DONE` if compilation, tests or required acceptance evidence are missing. Use `PARTIAL` where code exists but verification is incomplete.
+
+### Agent handoff rule
+The next agent MUST read the previous entry, verify the repository state independently, then add its own task-selection entry before editing. The tracker is a handoff record, not a substitute for source-code inspection.
+
+## 4. Roadmap and current progress
+
+Percentages below are **rough implementation estimates**, not test pass rates or production readiness. A task can contain implemented code and still remain unaccepted until its verification gates pass.
+
+| ID | Task | Scope / completion criteria | Status | Est. |
+|---|---|---|---|---:|
+| KR-01 | Rust Foundation & Contracts | Workspace/crate, module boundaries, PyO3 bridge contract, architecture, isolation invariants, parity matrix and evaluation rubric. Build and packaging gates must still be verified. | PARTIAL — foundation files exist; native verification pending | 70% |
+| KR-02 | Deterministic Emotional Engine | Port emotion/behavior state, all user signals, reply carry-over, decay, energy, feedback effects and relationship transitions with Python parity fixtures. | IN_PROGRESS — initial parity implementation and tests written; gaps and execution remain | 35% |
+| KR-03 | Emotional Memory | Implement character-scoped emotional memories: creation, provenance, reinforcement, recall, expiry, capacity limits, serialization and isolation. | NOT_STARTED — contract/data types only | 0% |
+| KR-04 | Self-State Model | Implement reliable per-character current-state model, energy/behavior/state snapshots, time progression, away-time behavior and persistence-safe projections. | NOT_STARTED | 0% |
+| KR-05 | Self-Model & Identity | Implement stable character identity, capability/limitation awareness, evidence states (verified/inferred/unknown) and separation of identity from transient mood. | NOT_STARTED — initial identity contract exists | 0% |
+| KR-06 | Introspection & Reflection | Implement bounded, evidence-linked reflection for errors, contradictions, failed tools and uncertainty; enforce TTL/rate limits and no hidden chain-of-thought storage. | NOT_STARTED — initial contract exists | 0% |
+| KR-07 | Adaptive Learning | Implement explicit-feedback trait learning, thresholds, cooldowns, bounded deltas, correction provenance and resistance to noisy/repeated feedback. | NOT_STARTED | 0% |
+| KR-08 | Unified Self-Awareness & Production Rollout | Integrate the modules, Python adapter, persistence compatibility, shadow mode, parity evaluation, Windows packaging, per-character rollout and rollback. | NOT_STARTED | 0% |
+
+### Progress snapshot
+
+- Roadmap tasks: **8**
+- Fully accepted tasks: **0**
+- In progress: **1** (KR-02)
+- Partial foundation: **1** (KR-01)
+- Not started: **6**
+- Overall implementation estimate: **about 13%** (simple average of the eight rough task estimates; not a quality score).
+- Production readiness: **NOT ACCEPTED**. Python remains authoritative.
+
+## 5. Known implementation state at tracker creation
+
+The following is the handoff baseline, not a claim that the Rust crate has compiled:
+
+### Present in the branch
+- Workspace and `emotional_engine` crate.
+- Typed identity, event, memory, relationship, introspection and runtime modules.
+- Per-character runtime registry contract.
+- PyO3 bridge/build documentation and migration/rollback contract.
+- Architecture, parity matrix and self-awareness evaluation rubric.
+- Initial Rust implementation for user signal effects, reply emotion carry-over, emotion/behavior decay, feedback effects and relationship integration.
+- Rust tests have been authored for representative signal, reply, decay, feedback and isolation behavior.
+
+### Known gaps / unverified items
+- Rust compilation, formatting, Clippy and tests have **not** been executed in the previous working environment because `cargo` and `rustc` were unavailable.
+- Windows PyO3 build/import and Python round-trip are unverified.
+- KR-02 still needs exact parity coverage for configured energy costs, all mappings, away-time behavior, memory/event lifecycle, feedback learning/cooldown and timestamp/rounding edge cases.
+- Emotional-memory lifecycle, complete persistence compatibility, Python adapter, shadow mode and production rollout remain incomplete.
+- No production Rust authority switch is permitted until all required gates pass.
+
+## 6. Global acceptance gates
+
+The project is not production-ready until all applicable gates below have objective evidence:
+
+- [ ] `cargo fmt --manifest-path rust/Cargo.toml --all -- --check`
+- [ ] `cargo test --manifest-path rust/Cargo.toml --workspace`
+- [ ] `cargo clippy --manifest-path rust/Cargo.toml --workspace --all-targets -- -D warnings`
+- [ ] Python-vs-Rust parity fixtures cover every supported signal, reply, feedback, decay, relationship, memory and away-time rule.
+- [ ] Persistence schema migration and round-trip/recovery tests pass without deleting legacy Python data.
+- [ ] Kira/Ren/Mika interleaving, restart and persistence tests prove strict isolation.
+- [ ] PyO3 builds and imports on the supported Windows/Python environment.
+- [ ] Shadow mode compares Rust and Python on the same events without allowing Rust to affect user-visible output.
+- [ ] Per-character feature flag, fallback and rollback are verified.
+- [ ] Evaluation scores are backed by reproducible tests; no score is inferred from code presence or model self-report.
+
+If a command cannot run, leave its checkbox unchecked and document the environment limitation in the current agent log.
+
+## 7. Agent Work Log
+
+Append new entries at the top of this section. Do not erase or rewrite previous agents' completed history.
+
+### Entry template — copy for every task
+
+#### [DATE/TIME UTC] — [AGENT NAME] — [TASK ID]
+- **Selection:** I select [KR-XX] because ...
+- **Status at start:** IN_PROGRESS
+- **Scope:** ...
+- **Files/modules expected:** ...
+- **Acceptance criteria:** ...
+- **Repository baseline:** branch, starting commit, and any pre-existing modifications.
+- **Work performed:** (complete this before handoff)
+- **Files changed:** ...
+- **Tests/checks executed:** exact commands and actual outcomes.
+- **Not executed:** checks and reasons.
+- **Known gaps/risks:** ...
+- **Final status:** DONE / PARTIAL / BLOCKED / FAILED
+- **Next-agent handoff:** exact next action and files to inspect.
+
+### Initial tracker entry
+#### 2026-11-29 — Project setup — KR-01/KR-02 baseline
+- **Selection:** Establish the project charter, roadmap, progress snapshot and mandatory agent handoff protocol.
+- **Status at start:** IN_PROGRESS
+- **Scope:** Documentation only; no source-code changes.
+- **Repository baseline:** `کیرا-rust`, compared against `new-main`; branch was 59 commits ahead and 0 behind at inspection time.
+- **Work performed:** Created this tracker to centralize purpose, eight-task roadmap, known implementation state, acceptance gates and agent accountability.
+- **Files changed:** `rust/PROJECT_TRACKER.md` (this file).
+- **Tests/checks executed:** Confirmed the branch comparison and read the current Rust README, architecture, parity matrix and evaluation rubric.
+- **Not executed:** Rust build/tests; this documentation-only change does not establish compile or runtime validity, and the previous environment lacked Cargo/Rustc.
+- **Known gaps/risks:** KR-02 parity implementation is incomplete and uncompiled. Progress estimates are provisional.
+- **Final status:** DONE — tracker documentation established; project tasks remain subject to their own acceptance criteria.
+- **Next-agent handoff:** Resume KR-02. Inspect current Rust source and Python reference implementations, close parity gaps with deterministic fixtures, and do not claim tests pass until they have actually run.
+
+---
+**Owner decision required for scope changes:** Any change to roadmap order, production authority, character isolation, or acceptance gates must be recorded explicitly here before implementation.
