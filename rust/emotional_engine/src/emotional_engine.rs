@@ -657,6 +657,40 @@ fn kira_emotional_engine(module: &Bound<'_, PyModule>) -> PyResult<()> {
 mod tests {
     use super::*;
 
+    const CUSTOM_RELATIONSHIP_DELTAS_JSON: &str = r#"{
+        "thanks_closeness": 1.5,
+        "thanks_comfort": 0.7,
+        "apology_tension": -2.0,
+        "apology_trust": 0.9,
+        "hostile_tension": 3.1,
+        "hostile_comfort": -0.4,
+        "familiarity_per_message": 0.6,
+        "reply_closeness": 0.8,
+        "liked_feedback_comfort": 1.1,
+        "liked_feedback_trust": 1.2,
+        "disliked_teasing_comfort": 2.2,
+        "disliked_teasing_trust": 2.3,
+        "disliked_teasing_tension": -0.9,
+        "accuracy_correction_trust": -1.3
+    }"#;
+
+    fn configured_engine_with_relationship_deltas() -> EmotionalEngine {
+        EmotionalEngine::with_config(
+            1_000.0,
+            1_320.0,
+            3_300.0,
+            0.0032,
+            0.7,
+            0.35,
+            2.0,
+            2_700.0,
+            21_600.0,
+            86_400.0,
+            80,
+            CUSTOM_RELATIONSHIP_DELTAS_JSON,
+        ).unwrap()
+    }
+
     #[test]
     fn python_parity_feedback_updates_emotion_and_relationship() {
         let cases: &[(&str, &[(&str, f64)])] = &[
@@ -810,6 +844,111 @@ mod tests {
         assert_eq!(engine.state.emotions["laughing"], 18.0);
         assert_eq!(engine.state.updated_at, 2_000.0);
     }
+
+    #[test]
+    fn configured_relationship_deltas_apply_to_all_relationship_paths() {
+        let mut engine = configured_engine_with_relationship_deltas();
+        engine.observe_user_message(vec!["thanks".into()], 1_000.0).unwrap();
+        engine.observe_relationship_signals(
+            vec!["apology".into(), "hostile".into()],
+            false,
+        ).unwrap();
+
+        assert_eq!(engine.state.relationship.closeness, 29.5);
+        assert!((engine.state.relationship.comfort - 45.3).abs() < 0.0001);
+        assert_eq!(engine.state.relationship.trust, 50.9);
+        assert_eq!(engine.state.relationship.tension, 3.1);
+        assert_eq!(engine.state.relationship.familiarity, 12.6);
+
+        engine.observe_relationship_reply(vec!["happy".into()]);
+        assert!((engine.state.relationship.closeness - 30.3).abs() < 0.0001);
+
+        engine.observe_relationship_feedback("liked_support").unwrap();
+        assert!((engine.state.relationship.comfort - 46.4).abs() < 0.0001);
+        assert!((engine.state.relationship.trust - 52.1).abs() < 0.0001);
+
+        engine.observe_relationship_feedback("disliked_teasing").unwrap();
+        assert!((engine.state.relationship.comfort - 48.6).abs() < 0.0001);
+        assert!((engine.state.relationship.trust - 54.4).abs() < 0.0001);
+        assert!((engine.state.relationship.tension - 2.2).abs() < 0.0001);
+
+        engine.observe_relationship_feedback("accuracy_correction").unwrap();
+        assert!((engine.state.relationship.trust - 53.1).abs() < 0.0001);
+    }
+
+    #[test]
+    fn model_inferred_signals_use_configured_relationship_deltas_without_counting_message() {
+        let mut engine = configured_engine_with_relationship_deltas();
+        engine.on_model_signals(vec!["thanks".into()], 1_000.0, 0.6).unwrap();
+
+        assert_eq!(engine.state.relationship.closeness, 29.5);
+        assert!((engine.state.relationship.comfort - 45.7).abs() < 0.0001);
+        assert_eq!(engine.state.relationship.familiarity, 12.0);
+    }
+
+    #[test]
+    fn partial_relationship_delta_json_keeps_python_defaults_and_ignores_unknown_keys() {
+        let mut engine = EmotionalEngine::with_config(
+            1_000.0, 1_320.0, 3_300.0, 0.0032, 0.7, 0.35, 2.0,
+            2_700.0, 21_600.0, 86_400.0, 80,
+            r#"{"thanks_closeness":0.5,"unknown_policy_key":99}"#,
+        ).unwrap();
+        engine.observe_user_message(vec!["thanks".into()], 1_000.0).unwrap();
+
+        assert_eq!(engine.state.relationship.closeness, 28.5);
+        assert_eq!(engine.state.relationship.comfort, 45.1);
+        assert!((engine.state.relationship.familiarity - 12.025).abs() < 0.0001);
+    }
+
+    #[test]
+    fn invalid_relationship_delta_json_is_rejected_by_both_constructors() {
+        assert!(EmotionalEngine::with_config(
+            1_000.0, 1_320.0, 3_300.0, 0.0032, 0.7, 0.35, 2.0,
+            2_700.0, 21_600.0, 86_400.0, 80, "{",
+        ).is_err());
+        assert!(EmotionalEngine::with_config(
+            1_000.0, 1_320.0, 3_300.0, 0.0032, 0.7, 0.35, 2.0,
+            2_700.0, 21_600.0, 86_400.0, 80, r#"{"thanks_closeness":1e999}"#,
+        ).is_err());
+
+        let mut engine = configured_engine_with_relationship_deltas();
+        let payload = engine.to_json().unwrap();
+        assert!(EmotionalEngine::from_json_with_config(
+            &payload, 1_320.0, 3_300.0, 0.0032, 0.7, 0.35, 2.0,
+            2_700.0, 21_600.0, 86_400.0, 80, "{",
+        ).is_err());
+    }
+
+    #[test]
+    fn restore_keeps_full_runtime_and_relationship_delta_policy() {
+        let mut engine = EmotionalEngine::with_config(
+            1_000.0, 60.0, 120.0, 0.01, 2.5, 1.25, 4.0,
+            100.0, 200.0, 300.0, 2, CUSTOM_RELATIONSHIP_DELTAS_JSON,
+        ).unwrap();
+        engine.observe_user_message(vec!["thanks".into()], 1_000.0).unwrap();
+        let payload = engine.to_json().unwrap();
+
+        let mut restored = EmotionalEngine::from_json_with_config(
+            &payload, 60.0, 120.0, 0.01, 2.5, 1.25, 4.0,
+            100.0, 200.0, 300.0, 2, CUSTOM_RELATIONSHIP_DELTAS_JSON,
+        ).unwrap();
+        restored.observe_relationship_signals(vec!["thanks".into()], false).unwrap();
+        assert_eq!(restored.state.relationship.closeness, 31.0);
+
+        restored.observe_relationship_signals(vec!["hostile".into()], false).unwrap();
+        assert_eq!(restored.state.relationship.tension, 3.1);
+        restored.advance_relationship(86_400.0);
+        assert_eq!(restored.state.relationship.tension, 0.0);
+
+        restored.advance(1_060.0).unwrap();
+        assert!((restored.state.energy - 74.1).abs() < 0.0001);
+        restored.observe_user_message(Vec::new(), 1_100.0).unwrap();
+        assert_eq!(restored.state.emotions["bored"], 6.0);
+        restored.observe_user_message(Vec::new(), 1_101.0).unwrap();
+        restored.observe_user_message(Vec::new(), 1_102.0).unwrap();
+        assert_eq!(restored.state.recent_events.len(), 2);
+    }
+
     #[test]
     fn configured_policy_and_batched_message_match_python_runtime_rules() {
         let mut engine = EmotionalEngine::with_config(
