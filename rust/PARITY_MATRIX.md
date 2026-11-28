@@ -5,10 +5,10 @@ Baseline inspected on branch `کیرا-rust`. Python remains authoritative until
 | Capability | Existing Python owner | Rust status | Required parity evidence |
 |---|---|---|---|
 | Emotion vocabulary and bounds | `kira/emotion/runtime.py` | Initial list present | all supported tags, unknown-tag rejection |
-| User signal effects (16 signals) | `EmotionalRuntime.USER_EFFECTS` | Initial mapping exists but incomplete vs Python side effects | exact per-signal emotion, behavior, suppression and energy snapshots |
-| Reply emotion carry-over | `REPLY_BEHAVIORS` + runtime reply method | Partial mapping | ordered multi-tag fixtures and exact intensity scaling |
-| Emotion decay | runtime constants and `_decay` | half-life primitive present | baseline floors, threshold, elapsed and backwards-time fixtures |
-| Behavior decay | runtime constants and `_decay` | half-life primitive present | behavior baseline and decay fixtures |
+| User signal effects (16 signals) | `EmotionalRuntime.on_user_message` | Ported explicit emotion, behavior, suppression and 0.7 energy-cost effects; away/memory/event lifecycle still pending | all 16 table-driven snapshots, relationship count semantics and configured-cost cases |
+| Reply emotion carry-over | `EmotionalRuntime.on_reply` | Ported all 20 legacy behavior mappings and weights 0.88/0.58/0.40 | ordered valid-tag filtering, full mapping matrix, configured energy cost and emotional-memory cases |
+| Emotion decay | `_advance` + `_decay` | Half-life and 0.8 threshold ported; behavior baselines now enforced | exact rounding, baseline floor, elapsed, zero/backwards-time and configured half-life fixtures |
+| Behavior decay | `_advance` + `_decay` | 55-minute half-life and four personality baselines ported | exact Python rounding and all baseline/threshold fixtures |
 | Energy | runtime constants | recovery/cost primitive present | start, per-user cost, per-reply cost, cap and elapsed fixtures |
 | Relationship drift | `character/relationship.py` | Initial rules ported; integrated into per-character engine | interaction and absence timeline fixtures |
 | Emotional memories | runtime memory methods | Contract only | create, reinforce, recall, expiry, cap and serialization fixtures |
