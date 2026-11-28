@@ -4,11 +4,13 @@ pub mod events;
 pub mod identity;
 pub mod introspection;
 pub mod memory;
+pub mod relationship;
 pub mod runtime;
 
 pub use emotional_engine::EmotionalEngine;
-pub use events::{ReplyEmotion, UserSignal};
+pub use events::{FeedbackCategory, ReplyEmotion, UserSignal};
 pub use identity::{CharacterId, CharacterProfile};
-pub use introspection::{CapabilityEstimate, ReflectionHint, SelfModel};
-pub use memory::{EmotionalMemory, MemoryKind};
+pub use introspection::{CapabilityEstimate, EvidenceStatus, ReflectionHint, SelfModel};
+pub use memory::{EmotionalMemory, MemoryKind, MemorySpeaker};
+pub use relationship::RelationshipState;
 pub use runtime::{CharacterRegistry, CharacterState};
