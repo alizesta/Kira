@@ -109,7 +109,8 @@ The facade coordinates modules; it does not implement their policies. No module 
 | `identity` | Stable character identity and profile validation | Contract implemented; richer identity policy pending |
 | `memory` | Character-owned emotional memories, typed provenance, scoped lifecycle and recall | Implemented; Python adapter and legacy migration pending |
 | `introspection` | Self-model, evidence status, capability estimates and expiring reflection hints | Contract implemented; assessment lifecycle pending |
-| `runtime` | Per-character aggregate and registry/isolation boundary | Initial aggregate implemented |
+| `runtime` | Per-character aggregate, explicit-time progression and scoped snapshot recovery | Implemented; Python persistence adapter pending |
+| `snapshot` | Versioned, validated per-character domain-state checkpoints | Implemented; Python persistence integration pending |
 | `behavior` | Delivery disposition, suppression and priority resolution | Planned; currently represented inside emotion transitions |
 | `self_awareness` | Public facade coordinating identity, state, emotion, memory, introspection and learning | Planned; must not duplicate domain logic |
 | `learning` | Explicit-feedback trait updates, thresholds, cooldown and provenance | Planned |
