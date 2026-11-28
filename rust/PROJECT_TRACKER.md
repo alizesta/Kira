@@ -26,9 +26,10 @@ The goals are to:
 7. Use deterministic clocks/timestamps in tests; do not rely on sleeps or wall-clock timing.
 8. Preserve per-character isolation: Kira, Ren and Mika must never share private emotional state, relationship state or emotional memories.
 9. Shared user evidence memory is a separate application-owned domain; do not merge it with character-owned emotional memory.
-10. Run relevant formatting, compilation, tests and parity checks when the environment supports them. If a toolchain or environment is missing, report that explicitly; never mark an unexecuted check as passing.
-11. Keep changes scoped to the selected task. Do not start another task unless the owner or the handoff explicitly authorizes it.
-12. Update this file at task start and task completion. A task is not complete until its result and verification status are recorded here.
+10. Run relevant formatting, compilation, tests and parity checks locally when the environment supports them. If a toolchain or environment is missing, report that explicitly; never mark an unexecuted check as passing.
+11. **GitHub Actions are explicitly excluded from the project's progress and acceptance workflow.** Do not trigger, wait for, or require GitHub Actions results to continue. Use local tests and checks instead; record any unavailable local toolchain honestly. This does not remove the requirement to run relevant local checks when supported.
+12. Keep changes scoped to the selected task. Do not start another task unless the owner or the handoff explicitly authorizes it.
+13. Update this file at task start and task completion. A task is not complete until its result and verification status are recorded here.
 
 ## 3. Mandatory agent work protocol
 
@@ -119,9 +120,27 @@ The project is not production-ready until all applicable gates below have object
 
 If a command cannot run, leave its checkbox unchecked and document the environment limitation in the current agent log.
 
+**CI policy:** GitHub Actions / hosted CI runs are intentionally not used as a gate for this project. Agents must not wait for Actions results; perform and report local validation directly.
+
 ## 7. Agent Work Log
 
 Append new entries at the top of this section. Do not erase or rewrite previous agents' completed history.
+
+#### 2026-11-29 — Coding agent — KR-02 (configured runtime policy and batched user signals)
+- **Selection:** Continue KR-02, the only active implementation task and the explicit previous-agent handoff. The highest-value bounded parity gap is configurable runtime timing/energy policy plus the Python user-message contract for processing multiple classified signals with one message energy charge.
+- **Status at start:** IN_PROGRESS
+- **Scope:** Preserve the existing one-signal API while adding a validated configurable constructor path and an atomic multi-signal user-message operation. A single user message must advance time and charge its configured energy cost once, apply all signal effects, and update relationship message familiarity once. Do not implement emotional-memory lifecycle, away-time behavior, trait learning, Python production wiring or rollout in this subtask.
+- **Files/modules expected:** `rust/emotional_engine/src/emotional_engine.rs`, `rust/PARITY_MATRIX.md`, and this tracker.
+- **Acceptance criteria:** Defaults match Python constants; custom half-lives and energy recovery/user/reply costs are applied; invalid config or unknown signal inputs fail without partial state mutation; multiple signals are applied deterministically with one user-message energy charge and one relationship message count; existing public constructor remains compatible; tests/checks are run locally where the toolchain permits.
+- **Repository baseline:** Branch `کیرا-rust`, starting commit `81bfca2c66db0e06dd57fe09fbc0bfbbbeea1e85`; 60 commits ahead and 0 behind `new-main`. No shared branch or default-branch changes made.
+- **Work performed:** Read the full project charter, roadmap, previous handoff, parity matrix, architecture, current Rust engine and relationship/event modules, and Python reference implementations. Recorded the owner's explicit GitHub Actions exclusion in the project rules and acceptance policy.
+- **Files changed:** `rust/PROJECT_TRACKER.md` (task-start entry and validation policy only).
+- **Tests/checks executed:** Repository branch/head and tree inspected; no source tests run yet at task start.
+- **Not executed:** GitHub Actions (explicitly excluded); local Rust checks pending source implementation and toolchain availability check.
+- **Known gaps/risks:** Away-time behavior, emotional memory/event lifecycle, trait learning/cooldown and full persistence/adapter parity remain out of this scope.
+- **Final status:** IN_PROGRESS
+- **Next-agent handoff:** This entry will be completed after the source change and local validation. Do not implement another roadmap task in parallel.
+
 
 ### Entry template — copy for every task
 
