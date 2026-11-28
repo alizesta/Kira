@@ -59,8 +59,8 @@ impl PyCharacterState {
     }
 
     #[getter]
-    pub fn character_id(&self) -> &str {
-        self.character_id.as_str()
+    pub fn character_id(&self) -> String {
+        self.character_id.as_str().to_owned()
     }
 
     pub fn advance(&mut self, now: i64) -> PyResult<()> {
