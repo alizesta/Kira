@@ -162,6 +162,17 @@ impl EmotionalEngine {
     pub fn observe_relationship_feedback(&mut self, category: &str) -> PyResult<()> {
         let parsed = FeedbackCategory::parse(category)
             .ok_or_else(|| pyo3::exceptions::PyValueError::new_err("unsupported feedback category"))?;
+        let effects: &[(&str, f64)] = match parsed {
+            FeedbackCategory::DislikedTeasing => &[("guilty", 12.0), ("disappointed", 6.0)],
+            FeedbackCategory::LikedTeasing => &[("smug", 14.0), ("teasing", 10.0)],
+            FeedbackCategory::LikedSupport => &[("content", 14.0), ("affectionate", 6.0)],
+            FeedbackCategory::DislikedFormality => &[("playful", 8.0), ("embarrassed", 6.0)],
+            FeedbackCategory::LikedCuriosity => &[("curious", 12.0), ("hopeful", 6.0)],
+            FeedbackCategory::AccuracyCorrection => &[("embarrassed", 14.0), ("guilty", 8.0)],
+        };
+        for (emotion, amount) in effects {
+            self.bump_emotion(emotion, *amount);
+        }
         self.state.relationship.on_feedback(parsed);
         Ok(())
     }
@@ -180,29 +191,31 @@ impl EmotionalEngine {
             let value = clamp(level * weights[index]);
             let current = self.state.emotions.entry(emotion.clone()).or_insert(0.0);
             *current = current.max(value);
-            let behavior = match emotion.as_str() {
-                "happy" => Some(("cheerful", 8.0)),
-                "sad" => Some(("quiet", 8.0)),
-                "angry" => Some(("stubborn", 6.0)),
-                "fearful" => Some(("reserved", 8.0)),
-                "disgusted" => Some(("reserved", 5.0)),
-                "proud" => Some(("playful", 6.0)),
-                "smug" => Some(("teasing", 9.0)),
-                "playful" => Some(("playful", 10.0)),
-                "teasing" => Some(("teasing", 10.0)),
-                "tsundere" => Some(("tsundere", 10.0)),
-                "affectionate" => Some(("affectionate", 10.0)),
-                "flirty" => Some(("flirty", 10.0)),
-                "shy" | "embarrassed" => Some(("reserved", 6.0)),
-                "jealous" => Some(("sulking", 8.0)),
-                "laughing" => Some(("playful", 10.0)),
-                "protective" => Some(("protective", 10.0)),
-                "excited" => Some(("energetic", 10.0)),
-                "thinking" => Some(("focused", 8.0)),
-                "calm" => Some(("gentle", 6.0)),
-                _ => None,
+            let behaviors: &[(&str, f64)] = match emotion.as_str() {
+                "happy" => &[("cheerful", 8.0)],
+                "sad" => &[("quiet", 8.0), ("gentle", 10.0)],
+                "angry" => &[("stubborn", 6.0)],
+                "fearful" => &[("reserved", 8.0), ("quiet", 6.0)],
+                "disgusted" => &[("reserved", 5.0)],
+                "proud" => &[("playful", 6.0)],
+                "smug" => &[("teasing", 9.0)],
+                "playful" => &[("playful", 10.0)],
+                "teasing" => &[("teasing", 10.0)],
+                "tsundere" => &[("tsundere", 10.0), ("stubborn", 5.0)],
+                "affectionate" => &[("affectionate", 10.0), ("gentle", 6.0)],
+                "flirty" => &[("flirty", 10.0)],
+                "shy" | "embarrassed" => &[("reserved", 6.0)],
+                "jealous" => &[("sulking", 8.0)],
+                "laughing" => &[("playful", 10.0)],
+                "protective" => &[("protective", 10.0)],
+                "excited" => &[("energetic", 10.0), ("cheerful", 8.0)],
+                "thinking" => &[("focused", 8.0)],
+                "calm" => &[("gentle", 6.0)],
+                _ => &[],
             };
-            if let Some((name, amount)) = behavior { self.bump_behavior(name, amount * (level / 60.0)); }
+            for (name, amount) in behaviors {
+                self.bump_behavior(name, amount * (level / 60.0));
+            }
         }
         self.state.energy = clamp(self.state.energy - 0.35);
         Ok(())
