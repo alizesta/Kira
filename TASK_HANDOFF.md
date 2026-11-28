@@ -1,3 +1,8 @@
+## Read-only self-diagnosis (`kira_files`) — handoff (2026-11-28 23:55 Iran)
+- Branch: `claude/self-diagnosis-readonly`, based on `new-main` 402e203. Not merged, no PR, no Actions.
+- Verified here (Linux): `tests/test_selfdiag_readonly.py` passes; `test_tool_registry_validation`, `test_task_triage`, `test_fast_commands` have exactly the same failures as on the base. Not verified: Windows, a real model choosing the tool (the trigger words are in `GATES["selfdiag"]` and may need tuning), real program/log paths.
+- Limit: the program folder is whatever `program_root` is on the user's machine; logs are only `DATA_DIR/logs`. Chat history, memory and settings stay unreachable on purpose.
+
 ## Web search order — handoff (2026-11-28 23:35 Iran)
 - Branch: `claude/web-search-google-first`, based on `new-main`. Not merged, no PR, no Actions run.
 - Verified here (Linux): `test_websearch`, `test_webintel_netguard`, `test_web_search_wiring`, `test_news_feed` pass. Not verified: Windows, a real Gemini grounding call, the `ddgs` package against live DuckDuckGo (it falls back to the HTML request on any failure).

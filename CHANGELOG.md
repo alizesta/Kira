@@ -1,3 +1,9 @@
+## 2026-11-28 23:55 Iran — Kira can read her own files (read-only self-diagnosis)
+- New tool `kira_files` (`kira/tools/selfdiag.py`, level READ, topic `selfdiag`): `tree` (list a folder), `read` (numbered lines), `search` (text/regex in code), `logs` (tail of `DATA_DIR/logs/*`, optional filter word). One tool with an `action` argument, so the catalog grows by one short line; the topic is only offered when the message mentions logs / errors / her own code (`GATES["selfdiag"]` in `protocol.py`).
+- Allowed: the program folder and `DATA_DIR/logs`. Blocked: settings, keys, chat history and memory (data folder outside `logs`), `.git`, caches/venv, secret-looking names (`SENSITIVE_NAME_RX`), paths and symlinks that resolve outside the root. Output is scrubbed of key-like strings (AIza, tvly-, sk-, gsk_, Bearer, `api_key=...`) and capped (12k chars).
+- Read-only by construction: files are opened only with `rb`; no write/delete path exists. A test asserts the module has none and that files are unchanged after every action.
+- Tests: `tests/test_selfdiag_readonly.py` (8). Existing registry/triage/fast-command tests: same failures as before the change. No Actions, no Windows run.
+
 ## 2026-11-28 23:35 Iran — Web search order: Google first, DuckDuckGo through `ddgs`
 - `kira/websearch.py` `research()`: Google (Gemini grounding) -> Tavily -> DuckDuckGo; the next engine runs only when the previous one failed. Exact-phrase searches (lyrics/quotes, mode `phrase`) still start with Tavily because Google grounding gives no page text. With `fallback=False` only Tavily runs (unchanged meaning of the setting). `kira/webintel/engine.py` `_backends` uses the same order.
 - `ddg_search` uses the `ddgs` package (`_ddgs_results`); if it is missing or fails, the old HTML request runs. `requirements.txt` gets `ddgs>=9.0,<10`.

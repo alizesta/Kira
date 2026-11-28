@@ -7,6 +7,7 @@ from .apps import AppTools
 from .audio import AudioTools
 from .bluetooth import BluetoothTools
 from .fileagent import register_file_agent
+from .selfdiag import SelfDiagTools
 from .fileops import FileTools
 from .registry import ToolRegistry, Tool, Param, ToolError, READ, ACTION, SENSITIVE
 from .webtools import register_web_tools
@@ -73,6 +74,16 @@ def build_registry(policy: PathPolicy) -> ToolRegistry:
                       (Param("path", "string", "full file path", True), Param("max_chars", "integer", "default 6000, max 12000", False, 6000),
                        Param("start", "integer", "character offset to continue from", False, 0)),
                       READ, ("files",), memo=lambda a, t: f"read_file → {a.get('path')}", max_chars=13000))
+
+    reg.register(Tool("kira_files", "READ-ONLY look at Kira's own program files and logs to find the cause of a bug (action: tree | read | search | logs)",
+                      SelfDiagTools(policy).run,
+                      (Param("action", "string", "tree=list a folder, read=file lines, search=find text in code, logs=tail of a trace log", True, "tree",
+                             ("tree", "read", "search", "logs")),
+                       Param("path", "string", "relative to the program folder, e.g. kira/websearch.py; for logs a file name like gemini_trace.jsonl"),
+                       Param("query", "string", "text/regex for search, or a word to filter log lines"),
+                       Param("start_line", "integer", "first line for read", False, 1), Param("max_lines", "integer", "lines to return (read 150, logs 40)", False, 150),
+                       Param("max_results", "integer", "search hits, default 25", False, 25)),
+                      READ, ("selfdiag",), max_chars=13000))
 
     # ---------------- level 2: ordinary actions ----------------
     reg.register(Tool("open_path", "open a file (default program) or a folder (File Explorer) inside the allowed folders", apps.open_path,

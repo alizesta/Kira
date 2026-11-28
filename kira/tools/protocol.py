@@ -170,7 +170,7 @@ USE_TOOLS = "use_tools"            # pseudo-call of the triage round: "this turn
 _INDEX_GLOSS = {
     "time": "clock and date", "system": "PC specs and live usage", "files": "find, read and organize files and folders",
     "apps": "launch, close and inspect programs", "audio": "volume and media", "bluetooth": "Bluetooth devices",
-    "desktop": "see and operate windows, keyboard and mouse", "web": "search, read and research the internet, download",
+    "desktop": "see and operate windows, keyboard and mouse", "selfdiag": "read-only look at Kira's own code and logs", "web": "search, read and research the internet, download",
 }
 
 INDEX_HEAD = """\
@@ -334,6 +334,8 @@ def is_actionable_intent(text: str) -> bool:
 
 
 GATES = {
+    "selfdiag": _rx(r"لاگ", r"\blogs?\b", r"traceback", r"عیب\s*یابی", r"خود\s*عیب", r"باگ", r"ارور", r"\bcrash", r"کرش",
+                    r"کد\s*(?:خودت|کیرا)", r"سورس\s*(?:کیرا|خودت)", r"your\s+(?:own\s+)?(?:code|logs)", r"فایل\s*(?:ها\s*)?ی?\s*خودت", r"چرا\s*(?:کار\s*نمی|خراب|هنگ|کند)"),
     "time": _rx(r"ساعت", r"تاریخ", r"امروز\s*چند", r"چندمه", r"چندم", r"چه\s*روزی", r"روز\s*هفته", r"منطقه\s*زمانی", r"زمان\s*(?:محلی|فعلی)", r"\btime\b", r"\bdate\b", r"what\s*day",
                 r"timezone", r"time\s*zone", r"o'?clock"),
     "system": _rx(r"\bram\b", r"رم\b", r"\bcpu\b", r"سی\s*پی\s*یو", r"پردازنده", r"\bgpu\b", r"گرافیک", r"باتری", r"battery", r"ویندوز", r"windows",
