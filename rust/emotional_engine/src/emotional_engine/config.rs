@@ -1,0 +1,91 @@
+//! Runtime policy configuration for the deterministic emotional engine.
+use pyo3::prelude::*;
+use crate::relationship::RelationshipDeltas;
+
+#[derive(Clone, Copy, Debug)]
+struct RuntimeConfig {
+    emotion_half_life_s: f64,
+    behavior_half_life_s: f64,
+    energy_recovery_per_second: f64,
+    user_message_energy_cost: f64,
+    reply_energy_cost: f64,
+    relationship_tension_recovery_per_day: f64,
+    relationship_deltas: RelationshipDeltas,
+    wait_after_s: f64,
+    away_after_s: f64,
+    very_long_away_s: f64,
+    event_limit: usize,
+}
+
+impl Default for RuntimeConfig {
+    fn default() -> Self {
+        Self {
+            emotion_half_life_s: 1_320.0,
+            behavior_half_life_s: 3_300.0,
+            energy_recovery_per_second: 0.0032,
+            user_message_energy_cost: 0.7,
+            reply_energy_cost: 0.35,
+            relationship_tension_recovery_per_day: 2.0,
+            relationship_deltas: RelationshipDeltas::default(),
+            wait_after_s: 2_700.0,
+            away_after_s: 21_600.0,
+            very_long_away_s: 86_400.0,
+            event_limit: 80,
+        }
+    }
+}
+
+impl RuntimeConfig {
+    fn validate(self) -> PyResult<Self> {
+        self.relationship_deltas
+            .validate()
+            .map_err(|error| pyo3::exceptions::PyValueError::new_err(error))?;
+        let positive = [
+            ("emotion_half_life_s", self.emotion_half_life_s),
+            ("behavior_half_life_s", self.behavior_half_life_s),
+        ];
+        for (name, value) in positive {
+            if !value.is_finite() || value <= 0.0 {
+                return Err(pyo3::exceptions::PyValueError::new_err(
+                    format!("{name} must be a finite positive number"),
+                ));
+            }
+        }
+        let non_negative = [
+            ("energy_recovery_per_second", self.energy_recovery_per_second),
+            ("user_message_energy_cost", self.user_message_energy_cost),
+            ("reply_energy_cost", self.reply_energy_cost),
+            ("relationship_tension_recovery_per_day", self.relationship_tension_recovery_per_day),
+        ];
+        for (name, value) in non_negative {
+            if !value.is_finite() || value < 0.0 {
+                return Err(pyo3::exceptions::PyValueError::new_err(
+                    format!("{name} must be a finite non-negative number"),
+                ));
+            }
+        }
+        let absence_thresholds = [
+            ("wait_after_s", self.wait_after_s),
+            ("away_after_s", self.away_after_s),
+            ("very_long_away_s", self.very_long_away_s),
+        ];
+        for (name, value) in absence_thresholds {
+            if !value.is_finite() || value < 0.0 {
+                return Err(pyo3::exceptions::PyValueError::new_err(
+                    format!("{name} must be a finite non-negative number"),
+                ));
+            }
+        }
+        if self.wait_after_s > self.away_after_s
+            || self.away_after_s > self.very_long_away_s
+        {
+            return Err(pyo3::exceptions::PyValueError::new_err(
+                "absence thresholds must satisfy wait_after_s <= away_after_s <= very_long_away_s",
+            ));
+        }
+        Ok(Self {
+            event_limit: self.event_limit.clamp(1, 80),
+            ..self
+        })
+    }
+}
