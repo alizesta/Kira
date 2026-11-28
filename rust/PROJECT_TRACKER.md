@@ -83,10 +83,31 @@ Architecture is a constraint across all tasks, not a separate feature to postpon
 | KR-05 | Identity & self-model | Stable identity, capabilities/limits, verified/inferred/unknown evidence, trait separation | NOT STARTED — initial identity contract |
 | KR-06 | Introspection & reflection | Bounded evidence-linked error/uncertainty reflection, TTL/rate limits | NOT STARTED — initial contract |
 | KR-07 | Adaptive learning | Explicit-feedback updates, thresholds, cooldown, bounded deltas and provenance | NOT STARTED |
-| KR-08 | Unified Self-Awareness | Facade, typed orchestration, Python adapter, persistence compatibility and shadow mode | NOT STARTED |
+| KR-08 | Unified Self-Awareness | Facade, typed orchestration, Python adapter, persistence compatibility and shadow mode; Rust authority only after all migration gates pass | NOT STARTED |
 | KR-09 | Production rollout | Windows/PyO3 packaging, parity acceptance, per-character rollout, feature flags and rollback | NOT STARTED |
 
-**Progress:** 9 roadmap items; 0 accepted. KR-01 partial; KR-02A partial; KR-02B in progress; KR-03..09 not started. Overall progress is intentionally not estimated until task weights and evidence are defined. Production readiness: **NOT ACCEPTED**. Python remains authoritative.
+**Progress:** 10 roadmap tasks (KR-01, KR-02A, KR-02B, KR-03–KR-09); 0 accepted. KR-01 partial; KR-02A partial; KR-02B in progress; KR-03..09 not started. Overall progress is intentionally not estimated until task weights and evidence are defined. Production readiness: **NOT ACCEPTED**. Python remains authoritative.
+
+## 3A. Definition of Done (DoD) — mandatory per task
+
+A task is DONE only when its task-specific criteria below and the global verification gate in Section 5 are satisfied. Tests must exercise public contracts and failure/invalid-input paths, not only internal happy paths.
+
+| Task | Objective acceptance criteria |
+|---|---|
+| KR-01 — Rust Foundation | Workspace passes `cargo check`; typed PyO3 boundary and documented build procedure exist; foundational contracts use a validated `character_id`; native build limitations are recorded rather than waived. |
+| KR-02A — Modular Engine Decomposition | Domain transitions are PyO3-free and tested natively; existing Python-visible API, serialization and snapshots remain compatible; no domain module imports Python/PyO3. |
+| KR-02B — Emotion Engine Parity | Supported Python signals, replies, feedback, energy, relationship and absence behavior match frozen fixtures; mismatch-free parity is demonstrated; validated emotion/signal outputs are consumable by Self-Awareness. |
+| KR-03 — Emotional Memory | Every operation is character-scoped; create, provenance, reinforce, recall, expiry, capacity and serialization are tested; cross-character reads/writes are proven impossible through public APIs. |
+| KR-04 — Self-State Model | Character-scoped state transitions and snapshots use explicit time; persistence round-trip and restart recovery preserve the complete supported state; interleaved characters remain isolated. |
+| KR-05 — Identity & Self-Model | Stable identity, capabilities/limits and verified/inferred/unknown evidence are represented per character; tests prove unknown or inferred facts are never exposed as verified facts. |
+| KR-06 — Introspection & Reflection | Reflection is bounded, evidence-linked, traceable and expiring; rate/recursion guards prevent unbounded loops; uncertainty and error edge cases are tested. |
+| KR-07 — Adaptive Learning | Updates require a valid character scope and qualifying evidence; per-step delta caps, confidence/repetition thresholds and cooldown are explicit policy; profile snapshots support data-level rollback; tests prove bounds, isolation and rollback. Preserve the existing Python baseline until parity evidence authorizes policy changes. |
+| KR-08 — Unified Self-Awareness | KR-02B–KR-07 modules are coordinated through one typed facade without duplicated domain rules; Python integration and persistence compatibility pass; shadow mode proves parity. Rust becomes authoritative only after parity, persistence, isolation, Windows/PyO3 and rollback gates are accepted. |
+| KR-09 — Production Rollout | Supported Windows/PyO3 build and import pass; character isolation and persistence recovery pass; per-character feature flags, fallback and data/profile rollback are exercised and documented. |
+
+**Character-scope invariant:** Every character-owned memory entry, state snapshot, reflection record, identity/self-model object and learned adjustment must carry a validated `character_id`. Storage and lookup keys must include the character scope (for example, `(character_id, record_id)`); APIs must not expose unscoped bulk mutation or retrieval. Application-owned shared user-evidence memory is explicitly outside this rule and must remain distinct from character-private data.
+
+**Learning-safety invariant:** Learning policy must declare and test its maximum per-update delta, confidence/evidence threshold, repetition threshold and cooldown. Learned values remain within the approved baseline bounds. Rollback restores a prior versioned character learning profile without rolling back unrelated characters or requiring a whole application downgrade.
 
 ## 4. Current implementation facts and blockers
 
@@ -100,7 +121,7 @@ Architecture is a constraint across all tasks, not a separate feature to postpon
 
 ## 5. Acceptance gates
 
-Keep each unchecked until evidence exists:
+Keep each unchecked until evidence exists. These global checks apply to every task before it can be marked DONE; task-specific DoD in Section 3A also applies:
 
 - [ ] `cargo fmt --manifest-path rust/Cargo.toml --all -- --check`
 - [ ] `cargo test --manifest-path rust/Cargo.toml --workspace`
