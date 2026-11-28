@@ -8,7 +8,7 @@ pub mod relationship;
 pub mod runtime;
 
 pub use emotional_engine::EmotionalEngine;
-pub use events::{FeedbackCategory, ReplyEmotion, UserSignal};
+pub use events::{FeedbackCategory, ReplyEmotion, RuntimeEventEffects, UserSignal};
 pub use identity::{CharacterId, CharacterProfile};
 pub use introspection::{CapabilityEstimate, EvidenceStatus, ReflectionHint, SelfModel};
 pub use memory::{
