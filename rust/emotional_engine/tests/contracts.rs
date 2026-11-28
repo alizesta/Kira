@@ -1,7 +1,7 @@
 use kira_emotional_engine::{
     CharacterId, CharacterProfile, CharacterRegistry, CharacterSnapshot, CharacterState,
-    EmotionalEngine, EmotionalMemory, MemoryCreateOutcome, MemoryError, MemoryKind,
-    MemoryProvenance, ReflectionHint, UserSignal,
+    CapabilityEstimate, EmotionalEngine, EmotionalMemory, EvidenceStatus, MemoryCreateOutcome,
+    MemoryError, MemoryKind, MemoryProvenance, ReflectionHint, UserSignal,
 };
 use std::collections::BTreeMap;
 
@@ -248,4 +248,28 @@ fn character_snapshot_rejects_invalid_or_unknown_runtime_policy_fields() {
         serde_json::Value::String("{\"unexpected\":1}".to_string());
     let unknown_field = serde_json::to_string(&snapshot).unwrap();
     assert!(CharacterSnapshot::from_json(&unknown_field, &kira_id, 200).is_err());
+}
+
+
+#[test]
+fn character_snapshot_rejects_future_self_model_evidence_and_reflection() {
+    let kira_id = CharacterId::new("kira").unwrap();
+    let mut state = CharacterState::new(profile("kira", "Kira")).unwrap();
+    state.self_model.capabilities.push(CapabilityEstimate {
+        capability: "tool_verification".to_owned(),
+        confidence: 0.9,
+        evidence_count: 2,
+        evidence_status: EvidenceStatus::Verified,
+        last_verified_at: 101,
+    });
+    assert!(state.snapshot_json(&kira_id, 100).is_err());
+
+    state.self_model.capabilities.clear();
+    state.self_model.active_hint = Some(ReflectionHint {
+        text: "Check the latest tool result".to_owned(),
+        evidence_ids: vec!["event-2".to_owned()],
+        created_at: 101,
+        expires_at: 200,
+    });
+    assert!(state.snapshot_json(&kira_id, 100).is_err());
 }
