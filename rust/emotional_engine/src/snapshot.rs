@@ -47,15 +47,15 @@ impl CharacterSnapshot {
             return Err(SnapshotError::ScopeMismatch);
         }
         self.profile.validate().map_err(|_| SnapshotError::InvalidProfile)?;
-        if !self.self_model.validate(now) {
+        if !self.self_model.validate(self.captured_at) {
             return Err(SnapshotError::InvalidSelfModel);
         }
-        EmotionalEngine::from_state_json(&self.emotional_engine_json, now as f64)
+        EmotionalEngine::from_state_json(&self.emotional_engine_json, self.captured_at as f64)
             .map_err(SnapshotError::InvalidEmotionalState)?;
         let mut memories = EmotionalMemoryStore::new(self.character_id.clone());
         let payload = serde_json::to_string(&self.emotional_memories)
             .map_err(|error| SnapshotError::Serialization(error.to_string()))?;
-        memories.restore_json(&self.character_id, &payload, now)
+        memories.restore_json(&self.character_id, &payload, self.captured_at)
             .map_err(|error| SnapshotError::InvalidMemories(error.to_string()))?;
         Ok(())
     }
