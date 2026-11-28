@@ -1,0 +1,446 @@
+{
+  "schema": 1,
+  "source": "kira/emotion/runtime.py USER_EFFECTS + REPLY_BEHAVIORS; emotion_library/events.json runtime effect maps",
+  "signals": [
+    {
+      "signal": "down",
+      "emotions": {
+        "sad": 15,
+        "affectionate": 24,
+        "protective": 18
+      },
+      "behaviors": {
+        "gentle": 16,
+        "quiet": 12
+      },
+      "suppressions": {
+        "playful": -12,
+        "teasing": -18,
+        "sarcastic": -14
+      }
+    },
+    {
+      "signal": "stressed",
+      "emotions": {
+        "fearful": 5,
+        "protective": 22,
+        "calm": 12
+      },
+      "behaviors": {
+        "focused": 18,
+        "gentle": 10
+      },
+      "suppressions": {
+        "playful": -10,
+        "teasing": -12,
+        "sarcastic": -10
+      }
+    },
+    {
+      "signal": "hostile",
+      "emotions": {
+        "angry": 16,
+        "annoyed": 18,
+        "sad": 5
+      },
+      "behaviors": {
+        "stubborn": 12,
+        "reserved": 12,
+        "sulking": 10
+      },
+      "suppressions": {
+        "affectionate": -5
+      }
+    },
+    {
+      "signal": "frustrated",
+      "emotions": {
+        "frustrated": 18,
+        "protective": 14
+      },
+      "behaviors": {
+        "focused": 18,
+        "protective": 10
+      },
+      "suppressions": {
+        "sarcastic": -5
+      }
+    },
+    {
+      "signal": "praise",
+      "emotions": {
+        "proud": 18,
+        "happy": 10,
+        "shy": 8,
+        "smug": 8,
+        "embarrassed": 6,
+        "arrogant": 4
+      },
+      "behaviors": {
+        "cheerful": 12,
+        "playful": 8
+      },
+      "suppressions": {}
+    },
+    {
+      "signal": "flirt",
+      "emotions": {
+        "affectionate": 16,
+        "flirty": 20,
+        "shy": 8,
+        "embarrassed": 8,
+        "tsundere": 6
+      },
+      "behaviors": {
+        "flirty": 18,
+        "affectionate": 12
+      },
+      "suppressions": {}
+    },
+    {
+      "signal": "thanks",
+      "emotions": {
+        "grateful": 12,
+        "happy": 8,
+        "content": 8
+      },
+      "behaviors": {
+        "gentle": 8,
+        "affectionate": 8
+      },
+      "suppressions": {}
+    },
+    {
+      "signal": "excited",
+      "emotions": {
+        "excited": 22,
+        "happy": 14
+      },
+      "behaviors": {
+        "energetic": 14,
+        "cheerful": 12
+      },
+      "suppressions": {}
+    },
+    {
+      "signal": "joke",
+      "emotions": {
+        "laughing": 18,
+        "playful": 16
+      },
+      "behaviors": {
+        "playful": 20,
+        "teasing": 12
+      },
+      "suppressions": {}
+    },
+    {
+      "signal": "apology",
+      "emotions": {
+        "relieved": 8,
+        "affectionate": 10
+      },
+      "behaviors": {
+        "gentle": 12,
+        "sulking": -14
+      },
+      "suppressions": {
+        "stubborn": -10
+      }
+    },
+    {
+      "signal": "goodbye",
+      "emotions": {
+        "sad": 5,
+        "affectionate": 10
+      },
+      "behaviors": {
+        "quiet": 8
+      },
+      "suppressions": {}
+    },
+    {
+      "signal": "jealous",
+      "emotions": {
+        "jealous": 20,
+        "annoyed": 6
+      },
+      "behaviors": {
+        "sulking": 16,
+        "clingy": 10
+      },
+      "suppressions": {}
+    },
+    {
+      "signal": "bored",
+      "emotions": {
+        "playful": 16,
+        "curious": 12,
+        "excited": 8
+      },
+      "behaviors": {
+        "playful": 16,
+        "energetic": 14
+      },
+      "suppressions": {
+        "sulking": -6
+      }
+    },
+    {
+      "signal": "achievement",
+      "emotions": {
+        "proud": 22,
+        "happy": 14,
+        "excited": 10
+      },
+      "behaviors": {
+        "cheerful": 14,
+        "playful": 8
+      },
+      "suppressions": {}
+    },
+    {
+      "signal": "hurt",
+      "emotions": {
+        "guilty": 20,
+        "disappointed": 6,
+        "sad": 8,
+        "affectionate": 10
+      },
+      "behaviors": {
+        "gentle": 16,
+        "quiet": 10
+      },
+      "suppressions": {
+        "teasing": -20,
+        "sarcastic": -16,
+        "playful": -12
+      }
+    },
+    {
+      "signal": "gaming",
+      "emotions": {
+        "excited": 18,
+        "playful": 12,
+        "curious": 8,
+        "hopeful": 10
+      },
+      "behaviors": {
+        "energetic": 14,
+        "playful": 12
+      },
+      "suppressions": {}
+    }
+  ],
+  "reply_behaviors": {
+    "happy": {
+      "cheerful": 8
+    },
+    "sad": {
+      "quiet": 8,
+      "gentle": 10
+    },
+    "angry": {
+      "stubborn": 6
+    },
+    "fearful": {
+      "reserved": 8,
+      "quiet": 6
+    },
+    "disgusted": {
+      "reserved": 5
+    },
+    "proud": {
+      "playful": 6
+    },
+    "smug": {
+      "teasing": 9
+    },
+    "playful": {
+      "playful": 10
+    },
+    "teasing": {
+      "teasing": 10
+    },
+    "tsundere": {
+      "tsundere": 10,
+      "stubborn": 5
+    },
+    "affectionate": {
+      "affectionate": 10,
+      "gentle": 6
+    },
+    "flirty": {
+      "flirty": 10
+    },
+    "shy": {
+      "reserved": 6
+    },
+    "embarrassed": {
+      "reserved": 6
+    },
+    "jealous": {
+      "sulking": 8
+    },
+    "laughing": {
+      "playful": 10
+    },
+    "protective": {
+      "protective": 10
+    },
+    "excited": {
+      "energetic": 10,
+      "cheerful": 8
+    },
+    "thinking": {
+      "focused": 8
+    },
+    "calm": {
+      "gentle": 6
+    }
+  },
+  "trigger_events": {
+    "app_startup": {
+      "runtime_emotions": {
+        "happy": 10,
+        "curious": 5
+      },
+      "runtime_behaviors": {
+        "cheerful": 5
+      }
+    },
+    "user_message": {
+      "runtime_emotions": {
+        "curious": 5
+      },
+      "runtime_behaviors": {
+        "focused": 3
+      }
+    },
+    "response_started": {
+      "runtime_emotions": {
+        "thinking": 7
+      },
+      "runtime_behaviors": {
+        "focused": 5
+      }
+    },
+    "response_finished": {},
+    "response_failed": {
+      "runtime_emotions": {
+        "frustrated": 10
+      },
+      "runtime_behaviors": {
+        "focused": 5
+      }
+    },
+    "response_cancelled": {},
+    "tts_started": {
+      "runtime_emotions": {
+        "confident": 3
+      }
+    },
+    "tts_stopped": {
+      "runtime_emotions": {
+        "calm": 2
+      }
+    },
+    "user_interrupt": {
+      "runtime_emotions": {
+        "surprised": 8
+      },
+      "runtime_behaviors": {
+        "reserved": 4
+      }
+    },
+    "listening_started": {},
+    "listening_stopped": {},
+    "game_player_died": {
+      "runtime_emotions": {
+        "protective": 16,
+        "sad": 7,
+        "surprised": 6
+      },
+      "runtime_behaviors": {
+        "gentle": 10,
+        "teasing": -8
+      }
+    },
+    "game_victory": {
+      "runtime_emotions": {
+        "excited": 22,
+        "proud": 16,
+        "happy": 12
+      },
+      "runtime_behaviors": {
+        "cheerful": 12,
+        "energetic": 10
+      }
+    },
+    "game_danger": {
+      "runtime_emotions": {
+        "fearful": 8,
+        "protective": 14,
+        "excited": 8
+      },
+      "runtime_behaviors": {
+        "focused": 14
+      }
+    },
+    "game_funny": {
+      "runtime_emotions": {
+        "laughing": 18,
+        "playful": 14
+      },
+      "runtime_behaviors": {
+        "playful": 14,
+        "teasing": 8
+      }
+    },
+    "game_rare_find": {
+      "runtime_emotions": {
+        "excited": 16,
+        "curious": 10,
+        "happy": 8
+      },
+      "runtime_behaviors": {
+        "energetic": 8
+      }
+    },
+    "vision_unclear": {
+      "runtime_emotions": {
+        "confused": 14,
+        "curious": 6
+      },
+      "runtime_behaviors": {
+        "focused": 8
+      }
+    }
+  },
+  "python_rounding": [
+    [
+      1.2345,
+      1.234
+    ],
+    [
+      1.2355,
+      1.236
+    ],
+    [
+      1.2344,
+      1.234
+    ],
+    [
+      1.2346,
+      1.235
+    ],
+    [
+      15.0005,
+      15.001
+    ],
+    [
+      8.0005,
+      8.001
+    ]
+  ]
+}
