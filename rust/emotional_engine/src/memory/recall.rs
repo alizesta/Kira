@@ -1,5 +1,5 @@
 //! Deterministic, language-aware emotional-memory retrieval scoring.
-use super::{EmotionalMemory, MemoryKind};
+use super::EmotionalMemory;
 use crate::events::UserSignal;
 use std::collections::HashSet;
 
@@ -29,7 +29,7 @@ pub(super) fn rank(
 
         let age_days = now.saturating_sub(memory.reinforced_at).max(0) as f64 / 86_400.0;
         let recency = 12.0 * 0.5_f64.powf(age_days / 14.0);
-        let signal_bonus = match memory.signal {
+        let signal_bonus = match memory.signal() {
             Some(UserSignal::Down | UserSignal::Stressed | UserSignal::Excited | UserSignal::Apology) => 5.0,
             _ => 0.0,
         };
@@ -123,6 +123,7 @@ fn tokens(value: &str) -> HashSet<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::memory::MemoryKind;
 
     #[test]
     fn recall_tokens_normalize_persian_forms_and_synonyms() {
