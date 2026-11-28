@@ -509,7 +509,6 @@ class NewsFeedStore:
 
 
 
-
 def _prepare_character_posts(sources: list[dict], generated: object) -> list[dict]:
     """Bind model-authored posts to real source IDs; never accept model-invented URLs."""
     if not isinstance(generated, list):
@@ -717,18 +716,21 @@ class NewsFeedService:
         if character_id == "mika" and isinstance(region_obj, dict) and region_obj.get("confirmed") is True:
             region = ", ".join(filter(None, (_clean(region_obj.get("city"), 100), _clean(region_obj.get("country"), 100))))
         try:
-            # RSS is the primary collection path for Kira and Mika. Search remains
-            # enabled as a complementary discovery path; Ren intentionally keeps
-            # its existing search-only behaviour until its feed strategy is reviewed.
-            if character_id in ("kira", "mika"):
-                try:
-                    from .news_sources import collect_character_feeds
-                    rss_items, rss_errors = collect_character_feeds(character_id)
-                    collected.extend(rss_items)
-                    errors.extend("RSS " + error for error in rss_errors)
-                except Exception as exc:  # noqa: BLE001 - RSS is optional; keep web-search fallback alive
-                    errors.append(f"RSS collector: {type(exc).__name__}")
-                    _LOG.warning("RSS collection failed for %s; continuing with web search", character_id, exc_info=True)
+            # RSS (curated publishers plus per-character Google News searches) is the primary
+            # collection path for all three characters; web search stays as a complementary path.
+            try:
+                from .news_sources import collect_character_feeds
+                rss_items, rss_errors = collect_character_feeds(character_id)
+                if character_id == "ren":
+                    rss_items = [
+                        item for item in rss_items
+                        if not is_gaming_news(item.get("title"), item.get("summary"))
+                    ]
+                collected.extend(rss_items)
+                errors.extend("RSS " + error for error in rss_errors)
+            except Exception as exc:  # noqa: BLE001 - RSS is optional; keep web-search fallback alive
+                errors.append(f"RSS collector: {type(exc).__name__}")
+                _LOG.warning("RSS collection failed for %s; continuing with web search", character_id, exc_info=True)
 
             from .webintel.engine import Context, search
             context = Context(lambda: settings, _EmptyResearchStore(), lambda: "")
