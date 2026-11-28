@@ -52,7 +52,8 @@ The facade only coordinates. It must not duplicate domain rules or own emotion t
 | `identity` | Stable identity/profile contracts | Initial contract |
 | `memory` | Character-owned emotional memories, typed provenance, scoped lifecycle and recall | Implemented; Python adapter/legacy migration pending |
 | `introspection` | Evidence status, capability estimates, bounded reflection | Initial contract |
-| `runtime` | Character aggregate, registry and isolation | Initial aggregate |
+| `runtime` | Character aggregate, registry, explicit-time progression and scoped snapshot restore | Implemented; native verification and Python persistence adapter pending |
+| `snapshot` | Versioned, validated per-character state checkpoint | Implemented for Rust domain-state snapshots; Python persistence integration pending |
 | `behavior` | Delivery disposition, suppression and priority policy | Planned; partly embedded in engine |
 | `self_awareness` | Public facade coordinating all self-awareness domains | Planned |
 | `learning` | Explicit-feedback learning, bounds, cooldown and provenance | Planned |
@@ -79,14 +80,14 @@ Architecture is a constraint across all tasks, not a separate feature to postpon
 | KR-02A | Modular engine decomposition | Split signal policy, state, config, tests and pure transitions from PyO3; stable API and behavior | PARTIAL — pure domain transitions/state/config are separated; native verification pending |
 | KR-02B | Emotion engine parity | Complete signal/reply/feedback/decay/energy/relationship/absence parity and Python fixtures | [IN_PROGRESS] Agent: Tina — close remaining parity and integration-harness gaps; acceptance: real Python/PyO3 shadow comparison covers all supported operation classes with zero shared-state mismatches; no production wiring or authority change |
 | KR-03 | Emotional memory | Character-scoped create/provenance/reinforce/recall/expiry/capacity/serialization/isolation | PARTIAL — scoped lifecycle and tests authored; native Rust verification blocked |
-| KR-04 | Self-state model | Reliable per-character state snapshots, time progression, projections and persistence | [IN_PROGRESS] Agent: Hana — implement validated character-scoped snapshots and explicit-time progression/persistence contracts; acceptance: supported state round-trips and recovers without cross-character leakage or duplicated domain policy; public contracts cover invalid timestamps/payloads and isolation |
+| KR-04 | Self-state model | Reliable per-character state snapshots, time progression, projections and persistence | PARTIAL — versioned per-character snapshot, explicit-time progression and scoped atomic restore implemented; public tests authored; native verification and Python persistence adapter/restart integration remain |
 | KR-05 | Identity & self-model | Stable identity, capabilities/limits, verified/inferred/unknown evidence, trait separation | NOT STARTED — initial identity contract |
 | KR-06 | Introspection & reflection | Bounded evidence-linked error/uncertainty reflection, TTL/rate limits | NOT STARTED — initial contract |
 | KR-07 | Adaptive learning | Explicit-feedback updates, thresholds, cooldown, bounded deltas and provenance | NOT STARTED |
 | KR-08 | Unified Self-Awareness | Facade, typed orchestration, Python adapter, persistence compatibility and shadow mode; Rust authority only after all migration gates pass | NOT STARTED |
 | KR-09 | Production rollout | Windows/PyO3 packaging, parity acceptance, per-character rollout, feature flags and rollback | NOT STARTED |
 
-**Progress:** 10 roadmap tasks (KR-01, KR-02A, KR-02B, KR-03–KR-09); 0 accepted. KR-01 partial; KR-02A partial; KR-02B in progress (Agent: Tina); KR-03 partial; KR-04 in progress (Agent: Hana); KR-05..09 not started. Overall progress is intentionally not estimated until task weights and evidence are defined. Production readiness: **NOT ACCEPTED**. Python remains authoritative.
+**Progress:** 10 roadmap tasks (KR-01, KR-02A, KR-02B, KR-03–KR-09); 0 accepted. KR-01 partial; KR-02A partial; KR-02B in progress (Agent: Tina); KR-03 partial; KR-04 partial; KR-05..09 not started. Overall progress is intentionally not estimated until task weights and evidence are defined. Production readiness: **NOT ACCEPTED**. Python remains authoritative.
 
 ## 3A. Definition of Done (DoD) — mandatory per task
 
@@ -186,6 +187,16 @@ Do not paste code, long explanations, full test output, repeated project backgro
 
 
 ## 7. Latest handoff
+
+### 2026-11-29 — KR-04 — snapshot/progression implementation — Agent: Hana
+- **Result:** Added versioned character snapshots, explicit-time state progression, scoped registry capture/restore, payload validation and atomic recovery. Existing aggregates retain their runtime policy; Python remains authoritative.
+- **Files:** `snapshot.rs`, `runtime.rs`, `emotional_engine.rs`, `lib.rs`, `tests/contracts.rs`, `ARCHITECTURE.md`, tracker.
+- **API:** Added `CharacterSnapshot`, `SnapshotError`; `CharacterState::{advance,snapshot,snapshot_json,restore_snapshot,from_snapshot}`; `CharacterRegistry::{snapshot_json,restore_snapshot_json}`; native `EmotionalEngine::{advance_native,to_state_json,with_state_json,from_state_json}`.
+- **Deps:** None.
+- **Checks:** Fetch-back/static API review; 2 public integration tests authored for round-trip, isolation, bad scope/time, corrupted payload and atomic failure.
+- **Not run:** Cargo check/test/fmt/Clippy; local Rust toolchain unavailable. No hosted CI or user-PC tests.
+- **Status:** PARTIAL.
+- **Next:** Run workspace native gates on approved Rust 1.85+ environment; then integrate Python persistence adapter and restart recovery.
 
 ### 2026-11-29 — KR-02B — parity completion — claim — Agent: Tina
 - **Result:** Claimed KR-02B after confirming it is unowned; KR-04 remains owned by Hana. Scope: close source-level parity gaps and add a real Python/PyO3 shadow verification harness without production wiring.
