@@ -2,6 +2,7 @@
 use crate::identity::{CharacterId, CharacterProfile};
 use crate::introspection::SelfModel;
 use crate::memory::{EmotionalMemory, MemoryCreateOutcome};
+use crate::events::UserSignal;
 use crate::runtime::CharacterState;
 use crate::EmotionalEngine;
 use pyo3::exceptions::PyValueError;
@@ -78,6 +79,20 @@ impl PyCharacterState {
         self.state
             .restore_snapshot_json(&self.character_id, payload, now)
             .map_err(|error| PyValueError::new_err(error.to_string()))
+    }
+
+    pub fn observe_user_signals_json(&mut self, payload: &str, now: f64) -> PyResult<()> {
+        let signals: Vec<UserSignal> = serde_json::from_str(payload)
+            .map_err(|error| PyValueError::new_err(error.to_string()))?;
+        self.state.emotional_engine
+            .observe_typed_user_message(&signals, now)
+            .map_err(PyValueError::new_err)
+    }
+
+    pub fn emotional_state_json(&self) -> PyResult<String> {
+        self.state.emotional_engine
+            .to_state_json()
+            .map_err(PyValueError::new_err)
     }
 
     pub fn self_model_json(&self) -> PyResult<String> {
