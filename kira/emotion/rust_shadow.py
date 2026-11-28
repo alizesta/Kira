@@ -359,10 +359,12 @@ class RustEmotionShadow:
             else 0.0
         )
         mismatch("age", float(python_snapshot.get("age", 0.0)), rust_age)
+        # Python's on_model_signals merges tags through a set, so ordering is
+        # intentionally unspecified. This field is a membership set, not a sequence.
         mismatch(
             "user_states",
-            list(python_snapshot.get("user_states") or []),
-            list(rust_snapshot.get("user_states") or []),
+            sorted({str(item) for item in (python_snapshot.get("user_states") or [])}),
+            sorted({str(item) for item in (rust_snapshot.get("user_states") or [])}),
         )
         if compare_events:
             mismatch(
