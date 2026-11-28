@@ -41,7 +41,12 @@ impl Default for EmotionalState {
             schema: 1,
             updated_at: 0.0,
             emotions: BTreeMap::new(),
-            behaviors: BTreeMap::new(),
+            behaviors: BTreeMap::from([
+                ("playful".to_string(), 15.0),
+                ("affectionate".to_string(), 14.0),
+                ("teasing".to_string(), 8.0),
+                ("sarcastic".to_string(), 6.0),
+            ]),
             energy: 76.0,
             relationship: RelationshipState::default(),
             last_signal: String::new(),
@@ -53,12 +58,15 @@ fn clamp(value: f64) -> f64 {
     if value.is_finite() { value.clamp(0.0, 100.0) } else { 0.0 }
 }
 
-fn decay(values: &mut BTreeMap<String, f64>, elapsed: f64, half_life: f64) {
+fn decay(values: &mut BTreeMap<String, f64>, elapsed: f64, half_life: f64, baseline: &[(&str, f64)]) {
     let factor = 0.5_f64.powf(elapsed.max(0.0) / half_life);
     values.retain(|_, value| {
-        *value = clamp(*value * factor);
+        *value = (*value * factor).max(0.0);
         *value >= 0.8
     });
+    for (name, floor) in baseline {
+        values.entry((*name).to_string()).or_insert(*floor);
+    }
 }
 
 #[pyclass]
@@ -94,8 +102,10 @@ impl EmotionalEngine {
             return Ok(());
         }
         let elapsed = (now - self.state.updated_at).max(0.0);
-        decay(&mut self.state.emotions, elapsed, self.emotion_half_life);
-        decay(&mut self.state.behaviors, elapsed, self.behavior_half_life);
+        decay(&mut self.state.emotions, elapsed, self.emotion_half_life, &[]);
+        decay(&mut self.state.behaviors, elapsed, self.behavior_half_life, &[
+            ("playful", 15.0), ("affectionate", 14.0), ("teasing", 8.0), ("sarcastic", 6.0),
+        ]);
         self.state.energy = clamp(self.state.energy + elapsed * self.energy_recovery_per_second);
         self.state.updated_at = self.state.updated_at.max(now);
         Ok(())
@@ -103,28 +113,29 @@ impl EmotionalEngine {
 
     /// Apply a classified user signal. Unknown signals are rejected, never guessed.
     pub fn observe_signal(&mut self, signal: &str, now: f64) -> PyResult<()> {
-        let (emotions, behaviors, energy_cost): (&[(&str, f64)], &[(&str, f64)], f64) = match signal {
-            "down" => (&[("sad", 15.0), ("affectionate", 24.0), ("protective", 18.0)], &[("gentle", 16.0), ("quiet", 12.0)], 0.55),
-            "stressed" => (&[("fearful", 5.0), ("protective", 22.0), ("calm", 12.0)], &[("focused", 18.0), ("gentle", 10.0)], 0.55),
-            "hostile" => (&[("angry", 16.0), ("annoyed", 18.0), ("sad", 5.0)], &[("stubborn", 12.0), ("reserved", 12.0), ("sulking", 10.0)], 0.55),
-            "frustrated" => (&[("frustrated", 18.0), ("protective", 14.0)], &[("focused", 18.0), ("protective", 10.0)], 0.55),
-            "praise" => (&[("proud", 18.0), ("happy", 10.0), ("shy", 8.0)], &[("cheerful", 12.0), ("playful", 8.0)], 0.55),
-            "flirt" => (&[("affectionate", 16.0), ("flirty", 20.0), ("shy", 8.0)], &[("flirty", 18.0), ("affectionate", 12.0)], 0.55),
-            "thanks" => (&[("grateful", 12.0), ("happy", 8.0)], &[("gentle", 8.0), ("affectionate", 8.0)], 0.55),
-            "excited" => (&[("excited", 22.0), ("happy", 14.0)], &[("energetic", 14.0), ("cheerful", 12.0)], 0.55),
-            "joke" => (&[("laughing", 18.0), ("playful", 16.0)], &[("playful", 20.0), ("teasing", 12.0)], 0.55),
-            "apology" => (&[("relieved", 8.0), ("affectionate", 10.0)], &[("gentle", 12.0)], 0.55),
-            "goodbye" => (&[("sad", 5.0), ("affectionate", 10.0)], &[("quiet", 8.0)], 0.55),
-            "jealous" => (&[("jealous", 20.0), ("annoyed", 6.0)], &[("sulking", 16.0), ("clingy", 10.0)], 0.55),
-            "bored" => (&[("playful", 16.0), ("curious", 12.0), ("excited", 8.0)], &[("playful", 16.0), ("energetic", 14.0)], 0.55),
-            "achievement" => (&[("proud", 22.0), ("happy", 14.0), ("excited", 10.0)], &[("cheerful", 14.0), ("playful", 8.0)], 0.55),
-            "hurt" => (&[("guilty", 20.0), ("disappointed", 6.0), ("sad", 8.0), ("affectionate", 10.0)], &[("gentle", 16.0), ("quiet", 10.0)], 0.55),
-            "gaming" => (&[("excited", 18.0), ("playful", 12.0), ("curious", 8.0), ("hopeful", 10.0)], &[("energetic", 14.0), ("playful", 12.0)], 0.55),
+        let (emotions, behaviors, suppressions, energy_cost): (&[(&str, f64)], &[(&str, f64)], &[(&str, f64)], f64) = match signal {
+            "down" => (&[("sad", 15.0), ("affectionate", 24.0), ("protective", 18.0)], &[("gentle", 16.0), ("quiet", 12.0)], &[("playful", -12.0), ("teasing", -18.0), ("sarcastic", -14.0)], 0.7),
+            "stressed" => (&[("fearful", 5.0), ("protective", 22.0), ("calm", 12.0)], &[("focused", 18.0), ("gentle", 10.0)], &[("playful", -10.0), ("teasing", -12.0), ("sarcastic", -10.0)], 0.7),
+            "hostile" => (&[("angry", 16.0), ("annoyed", 18.0), ("sad", 5.0)], &[("stubborn", 12.0), ("reserved", 12.0), ("sulking", 10.0)], &[("affectionate", -5.0)], 0.7),
+            "frustrated" => (&[("frustrated", 18.0), ("protective", 14.0)], &[("focused", 18.0), ("protective", 10.0)], &[("sarcastic", -5.0)], 0.7),
+            "praise" => (&[("proud", 18.0), ("happy", 10.0), ("shy", 8.0), ("smug", 8.0), ("embarrassed", 6.0), ("arrogant", 4.0)], &[("cheerful", 12.0), ("playful", 8.0)], &[], 0.7),
+            "flirt" => (&[("affectionate", 16.0), ("flirty", 20.0), ("shy", 8.0), ("embarrassed", 8.0), ("tsundere", 6.0)], &[("flirty", 18.0), ("affectionate", 12.0)], &[], 0.7),
+            "thanks" => (&[("grateful", 12.0), ("happy", 8.0), ("content", 8.0)], &[("gentle", 8.0), ("affectionate", 8.0)], &[], 0.7),
+            "excited" => (&[("excited", 22.0), ("happy", 14.0)], &[("energetic", 14.0), ("cheerful", 12.0)], &[], 0.7),
+            "joke" => (&[("laughing", 18.0), ("playful", 16.0)], &[("playful", 20.0), ("teasing", 12.0)], &[], 0.7),
+            "apology" => (&[("relieved", 8.0), ("affectionate", 10.0)], &[("gentle", 12.0), ("sulking", -14.0)], &[("stubborn", -10.0)], 0.7),
+            "goodbye" => (&[("sad", 5.0), ("affectionate", 10.0)], &[("quiet", 8.0)], &[], 0.7),
+            "jealous" => (&[("jealous", 20.0), ("annoyed", 6.0)], &[("sulking", 16.0), ("clingy", 10.0)], &[], 0.7),
+            "bored" => (&[("playful", 16.0), ("curious", 12.0), ("excited", 8.0)], &[("playful", 16.0), ("energetic", 14.0)], &[("sulking", -6.0)], 0.7),
+            "achievement" => (&[("proud", 22.0), ("happy", 14.0), ("excited", 10.0)], &[("cheerful", 14.0), ("playful", 8.0)], &[], 0.7),
+            "hurt" => (&[("guilty", 20.0), ("disappointed", 6.0), ("sad", 8.0), ("affectionate", 10.0)], &[("gentle", 16.0), ("quiet", 10.0)], &[("teasing", -20.0), ("sarcastic", -16.0), ("playful", -12.0)], 0.7),
+            "gaming" => (&[("excited", 18.0), ("playful", 12.0), ("curious", 8.0), ("hopeful", 10.0)], &[("energetic", 14.0), ("playful", 12.0)], &[], 0.7),
             _ => return Err(pyo3::exceptions::PyValueError::new_err(format!("unsupported signal: {signal}"))),
         };
         self.advance(now)?;
         for (name, amount) in emotions { self.bump_emotion(name, *amount); }
         for (name, amount) in behaviors { self.bump_behavior(name, *amount); }
+        for (name, amount) in suppressions { self.bump_behavior(name, *amount); }
         self.state.energy = clamp(self.state.energy - energy_cost);
         self.state.last_signal = signal.to_string();
         Ok(())
@@ -159,19 +170,32 @@ impl EmotionalEngine {
     pub fn observe_reply(&mut self, emotions: Vec<String>, intensity: f64, now: f64) -> PyResult<()> {
         self.advance(now)?;
         let level = clamp(intensity);
-        let weights = [0.85, 0.60, 0.42];
+        let weights = [0.88, 0.58, 0.40];
         for (index, emotion) in emotions.iter().take(3).enumerate() {
             if !EMOTIONS.contains(&emotion.as_str()) || emotion == "neutral" { continue; }
             let value = clamp(level * weights[index]);
             let current = self.state.emotions.entry(emotion.clone()).or_insert(0.0);
             *current = current.max(value);
             let behavior = match emotion.as_str() {
-                "happy" | "excited" => Some(("cheerful", 8.0)),
+                "happy" => Some(("cheerful", 8.0)),
                 "sad" => Some(("quiet", 8.0)),
-                "smug" | "teasing" => Some(("teasing", 9.0)),
-                "playful" | "laughing" => Some(("playful", 10.0)),
-                "affectionate" | "flirty" => Some(("affectionate", 10.0)),
+                "angry" => Some(("stubborn", 6.0)),
+                "fearful" => Some(("reserved", 8.0)),
+                "disgusted" => Some(("reserved", 5.0)),
+                "proud" => Some(("playful", 6.0)),
+                "smug" => Some(("teasing", 9.0)),
+                "playful" => Some(("playful", 10.0)),
+                "teasing" => Some(("teasing", 10.0)),
+                "tsundere" => Some(("tsundere", 10.0)),
+                "affectionate" => Some(("affectionate", 10.0)),
+                "flirty" => Some(("flirty", 10.0)),
+                "shy" | "embarrassed" => Some(("reserved", 6.0)),
+                "jealous" => Some(("sulking", 8.0)),
+                "laughing" => Some(("playful", 10.0)),
+                "protective" => Some(("protective", 10.0)),
+                "excited" => Some(("energetic", 10.0)),
                 "thinking" => Some(("focused", 8.0)),
+                "calm" => Some(("gentle", 6.0)),
                 _ => None,
             };
             if let Some((name, amount)) = behavior { self.bump_behavior(name, amount * (level / 60.0)); }
@@ -252,7 +276,7 @@ impl EmotionalEngine {
     fn bump_emotion(&mut self, name: &str, amount: f64) {
         if !EMOTIONS.contains(&name) { return; }
         let value = self.state.emotions.entry(name.to_string()).or_insert(0.0);
-        *value = clamp(*value + amount);
+        *value = (clamp(*value + amount) * 1000.0).round() / 1000.0;
     }
 
     fn bump_behavior(&mut self, name: &str, amount: f64) {
