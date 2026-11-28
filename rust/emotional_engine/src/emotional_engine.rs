@@ -24,6 +24,32 @@ const BEHAVIORS: &[&str] = &[
     "focused", "flirty", "curious", "gentle", "formal", "energetic",
 ];
 
+type SignalValues = &'static [(&'static str, f64)];
+type SignalEffects = (SignalValues, SignalValues, SignalValues);
+
+fn signal_effects(signal: &str) -> Option<SignalEffects> {
+    let (emotions, behaviors, suppressions): (SignalValues, SignalValues, SignalValues) = match signal {
+        "down" => (&[("sad", 15.0), ("affectionate", 24.0), ("protective", 18.0)], &[("gentle", 16.0), ("quiet", 12.0)], &[("playful", -12.0), ("teasing", -18.0), ("sarcastic", -14.0)]),
+        "stressed" => (&[("fearful", 5.0), ("protective", 22.0), ("calm", 12.0)], &[("focused", 18.0), ("gentle", 10.0)], &[("playful", -10.0), ("teasing", -12.0), ("sarcastic", -10.0)]),
+        "hostile" => (&[("angry", 16.0), ("annoyed", 18.0), ("sad", 5.0)], &[("stubborn", 12.0), ("reserved", 12.0), ("sulking", 10.0)], &[("affectionate", -5.0)]),
+        "frustrated" => (&[("frustrated", 18.0), ("protective", 14.0)], &[("focused", 18.0), ("protective", 10.0)], &[("sarcastic", -5.0)]),
+        "praise" => (&[("proud", 18.0), ("happy", 10.0), ("shy", 8.0), ("smug", 8.0), ("embarrassed", 6.0), ("arrogant", 4.0)], &[("cheerful", 12.0), ("playful", 8.0)], &[]),
+        "flirt" => (&[("affectionate", 16.0), ("flirty", 20.0), ("shy", 8.0), ("embarrassed", 8.0), ("tsundere", 6.0)], &[("flirty", 18.0), ("affectionate", 12.0)], &[]),
+        "thanks" => (&[("grateful", 12.0), ("happy", 8.0), ("content", 8.0)], &[("gentle", 8.0), ("affectionate", 8.0)], &[]),
+        "excited" => (&[("excited", 22.0), ("happy", 14.0)], &[("energetic", 14.0), ("cheerful", 12.0)], &[]),
+        "joke" => (&[("laughing", 18.0), ("playful", 16.0)], &[("playful", 20.0), ("teasing", 12.0)], &[]),
+        "apology" => (&[("relieved", 8.0), ("affectionate", 10.0)], &[("gentle", 12.0), ("sulking", -14.0)], &[("stubborn", -10.0)]),
+        "goodbye" => (&[("sad", 5.0), ("affectionate", 10.0)], &[("quiet", 8.0)], &[]),
+        "jealous" => (&[("jealous", 20.0), ("annoyed", 6.0)], &[("sulking", 16.0), ("clingy", 10.0)], &[]),
+        "bored" => (&[("playful", 16.0), ("curious", 12.0), ("excited", 8.0)], &[("playful", 16.0), ("energetic", 14.0)], &[("sulking", -6.0)]),
+        "achievement" => (&[("proud", 22.0), ("happy", 14.0), ("excited", 10.0)], &[("cheerful", 14.0), ("playful", 8.0)], &[]),
+        "hurt" => (&[("guilty", 20.0), ("disappointed", 6.0), ("sad", 8.0), ("affectionate", 10.0)], &[("gentle", 16.0), ("quiet", 10.0)], &[("teasing", -20.0), ("sarcastic", -16.0), ("playful", -12.0)]),
+        "gaming" => (&[("excited", 18.0), ("playful", 12.0), ("curious", 8.0), ("hopeful", 10.0)], &[("energetic", 14.0), ("playful", 12.0)], &[]),
+        _ => return None,
+    };
+    Some((emotions, behaviors, suppressions))
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 struct EmotionalState {
     schema: u32,
@@ -70,12 +96,63 @@ fn decay(values: &mut BTreeMap<String, f64>, elapsed: f64, half_life: f64, basel
     }
 }
 
+#[derive(Clone, Copy, Debug)]
+struct RuntimeConfig {
+    emotion_half_life_s: f64,
+    behavior_half_life_s: f64,
+    energy_recovery_per_second: f64,
+    user_message_energy_cost: f64,
+    reply_energy_cost: f64,
+    relationship_tension_recovery_per_day: f64,
+}
+
+impl Default for RuntimeConfig {
+    fn default() -> Self {
+        Self {
+            emotion_half_life_s: 1_320.0,
+            behavior_half_life_s: 3_300.0,
+            energy_recovery_per_second: 0.0032,
+            user_message_energy_cost: 0.7,
+            reply_energy_cost: 0.35,
+            relationship_tension_recovery_per_day: 2.0,
+        }
+    }
+}
+
+impl RuntimeConfig {
+    fn validate(self) -> PyResult<Self> {
+        let positive = [
+            ("emotion_half_life_s", self.emotion_half_life_s),
+            ("behavior_half_life_s", self.behavior_half_life_s),
+        ];
+        for (name, value) in positive {
+            if !value.is_finite() || value <= 0.0 {
+                return Err(pyo3::exceptions::PyValueError::new_err(
+                    format!("{name} must be a finite positive number"),
+                ));
+            }
+        }
+        let non_negative = [
+            ("energy_recovery_per_second", self.energy_recovery_per_second),
+            ("user_message_energy_cost", self.user_message_energy_cost),
+            ("reply_energy_cost", self.reply_energy_cost),
+            ("relationship_tension_recovery_per_day", self.relationship_tension_recovery_per_day),
+        ];
+        for (name, value) in non_negative {
+            if !value.is_finite() || value < 0.0 {
+                return Err(pyo3::exceptions::PyValueError::new_err(
+                    format!("{name} must be a finite non-negative number"),
+                ));
+            }
+        }
+        Ok(self)
+    }
+}
+
 #[pyclass]
 pub struct EmotionalEngine {
     state: EmotionalState,
-    emotion_half_life: f64,
-    behavior_half_life: f64,
-    energy_recovery_per_second: f64,
+    config: RuntimeConfig,
 }
 
 #[pymethods]
@@ -87,10 +164,40 @@ impl EmotionalEngine {
         if now.is_finite() && now > 0.0 { state.updated_at = now; }
         Self {
             state,
-            emotion_half_life: 1320.0,
-            behavior_half_life: 3300.0,
-            energy_recovery_per_second: 0.0032,
+            config: RuntimeConfig::default(),
         }
+    }
+
+    /// Construct an engine with the same tunable policy keys used by Python EmotionalRuntime.
+    #[staticmethod]
+    #[pyo3(signature = (now=0.0, emotion_half_life_s=1320.0, behavior_half_life_s=3300.0, energy_recovery_per_second=0.0032, user_message_energy_cost=0.7, reply_energy_cost=0.35, relationship_tension_recovery_per_day=2.0))]
+    pub fn with_config(
+        now: f64,
+        emotion_half_life_s: f64,
+        behavior_half_life_s: f64,
+        energy_recovery_per_second: f64,
+        user_message_energy_cost: f64,
+        reply_energy_cost: f64,
+        relationship_tension_recovery_per_day: f64,
+    ) -> PyResult<Self> {
+        if !now.is_finite() || now < 0.0 {
+            return Err(pyo3::exceptions::PyValueError::new_err(
+                "now must be a finite non-negative timestamp",
+            ));
+        }
+        let mut state = EmotionalState::default();
+        state.updated_at = now;
+        Self::from_state_and_config(
+            state,
+            RuntimeConfig {
+                emotion_half_life_s,
+                behavior_half_life_s,
+                energy_recovery_per_second,
+                user_message_energy_cost,
+                reply_energy_cost,
+                relationship_tension_recovery_per_day,
+            },
+        )
     }
 
     /// Advance decay and energy recovery using a caller-supplied Unix timestamp.
@@ -103,48 +210,66 @@ impl EmotionalEngine {
             return Ok(());
         }
         let elapsed = (now - self.state.updated_at).max(0.0);
-        decay(&mut self.state.emotions, elapsed, self.emotion_half_life, &[]);
-        decay(&mut self.state.behaviors, elapsed, self.behavior_half_life, &[
+        decay(&mut self.state.emotions, elapsed, self.config.emotion_half_life_s, &[]);
+        decay(&mut self.state.behaviors, elapsed, self.config.behavior_half_life_s, &[
             ("playful", 15.0), ("affectionate", 14.0), ("teasing", 8.0), ("sarcastic", 6.0),
         ]);
-        self.state.energy = clamp(self.state.energy + elapsed * self.energy_recovery_per_second);
+        self.state.energy = clamp(self.state.energy + elapsed * self.config.energy_recovery_per_second);
         self.state.updated_at = self.state.updated_at.max(now);
         Ok(())
     }
 
-    /// Apply a classified user signal. Unknown signals are rejected, never guessed.
+    /// Apply a single classified signal using the message-level compatibility path.
     pub fn observe_signal(&mut self, signal: &str, now: f64) -> PyResult<()> {
-        let (emotions, behaviors, suppressions, energy_cost): (&[(&str, f64)], &[(&str, f64)], &[(&str, f64)], f64) = match signal {
-            "down" => (&[("sad", 15.0), ("affectionate", 24.0), ("protective", 18.0)], &[("gentle", 16.0), ("quiet", 12.0)], &[("playful", -12.0), ("teasing", -18.0), ("sarcastic", -14.0)], 0.7),
-            "stressed" => (&[("fearful", 5.0), ("protective", 22.0), ("calm", 12.0)], &[("focused", 18.0), ("gentle", 10.0)], &[("playful", -10.0), ("teasing", -12.0), ("sarcastic", -10.0)], 0.7),
-            "hostile" => (&[("angry", 16.0), ("annoyed", 18.0), ("sad", 5.0)], &[("stubborn", 12.0), ("reserved", 12.0), ("sulking", 10.0)], &[("affectionate", -5.0)], 0.7),
-            "frustrated" => (&[("frustrated", 18.0), ("protective", 14.0)], &[("focused", 18.0), ("protective", 10.0)], &[("sarcastic", -5.0)], 0.7),
-            "praise" => (&[("proud", 18.0), ("happy", 10.0), ("shy", 8.0), ("smug", 8.0), ("embarrassed", 6.0), ("arrogant", 4.0)], &[("cheerful", 12.0), ("playful", 8.0)], &[], 0.7),
-            "flirt" => (&[("affectionate", 16.0), ("flirty", 20.0), ("shy", 8.0), ("embarrassed", 8.0), ("tsundere", 6.0)], &[("flirty", 18.0), ("affectionate", 12.0)], &[], 0.7),
-            "thanks" => (&[("grateful", 12.0), ("happy", 8.0), ("content", 8.0)], &[("gentle", 8.0), ("affectionate", 8.0)], &[], 0.7),
-            "excited" => (&[("excited", 22.0), ("happy", 14.0)], &[("energetic", 14.0), ("cheerful", 12.0)], &[], 0.7),
-            "joke" => (&[("laughing", 18.0), ("playful", 16.0)], &[("playful", 20.0), ("teasing", 12.0)], &[], 0.7),
-            "apology" => (&[("relieved", 8.0), ("affectionate", 10.0)], &[("gentle", 12.0), ("sulking", -14.0)], &[("stubborn", -10.0)], 0.7),
-            "goodbye" => (&[("sad", 5.0), ("affectionate", 10.0)], &[("quiet", 8.0)], &[], 0.7),
-            "jealous" => (&[("jealous", 20.0), ("annoyed", 6.0)], &[("sulking", 16.0), ("clingy", 10.0)], &[], 0.7),
-            "bored" => (&[("playful", 16.0), ("curious", 12.0), ("excited", 8.0)], &[("playful", 16.0), ("energetic", 14.0)], &[("sulking", -6.0)], 0.7),
-            "achievement" => (&[("proud", 22.0), ("happy", 14.0), ("excited", 10.0)], &[("cheerful", 14.0), ("playful", 8.0)], &[], 0.7),
-            "hurt" => (&[("guilty", 20.0), ("disappointed", 6.0), ("sad", 8.0), ("affectionate", 10.0)], &[("gentle", 16.0), ("quiet", 10.0)], &[("teasing", -20.0), ("sarcastic", -16.0), ("playful", -12.0)], 0.7),
-            "gaming" => (&[("excited", 18.0), ("playful", 12.0), ("curious", 8.0), ("hopeful", 10.0)], &[("energetic", 14.0), ("playful", 12.0)], &[], 0.7),
-            _ => return Err(pyo3::exceptions::PyValueError::new_err(format!("unsupported signal: {signal}"))),
-        };
+        self.observe_user_message(vec![signal.to_string()], now)
+    }
+
+    /// Apply all classified signals for one user message.
+    ///
+    /// Time progression, energy cost and relationship message counting happen once
+    /// per message, not once per signal. Inputs are fully validated before mutation.
+    pub fn observe_user_message(&mut self, signals: Vec<String>, now: f64) -> PyResult<()> {
+        let mut seen = std::collections::HashSet::new();
+        let signals: Vec<String> = signals
+            .into_iter()
+            .filter(|signal| seen.insert(signal.clone()))
+            .collect();
+
+        let parsed: Option<Vec<UserSignal>> =
+            signals.iter().map(|signal| UserSignal::parse(signal)).collect();
+        let parsed = parsed.ok_or_else(|| {
+            pyo3::exceptions::PyValueError::new_err("unsupported user signal")
+        })?;
+        let effects: Option<Vec<SignalEffects>> =
+            signals.iter().map(|signal| signal_effects(signal)).collect();
+        let effects = effects.ok_or_else(|| {
+            pyo3::exceptions::PyValueError::new_err("unsupported user signal")
+        })?;
+
         self.advance(now)?;
-        for (name, amount) in emotions { self.bump_emotion(name, *amount); }
-        for (name, amount) in behaviors { self.bump_behavior(name, *amount); }
-        for (name, amount) in suppressions { self.bump_behavior(name, *amount); }
-        self.state.energy = clamp(self.state.energy - energy_cost);
-        self.state.last_signal = signal.to_string();
+        self.state.energy = clamp(self.state.energy - self.config.user_message_energy_cost);
+        for (signal, (emotions, behaviors, suppressions)) in signals.iter().zip(effects) {
+            for (name, amount) in emotions {
+                self.bump_emotion(name, amount);
+            }
+            for (name, amount) in behaviors {
+                self.bump_behavior(name, amount);
+            }
+            for (name, amount) in suppressions {
+                self.bump_behavior(name, amount);
+            }
+            self.state.last_signal = signal.clone();
+        }
+        self.state.relationship.on_user_signals(&parsed, true);
+        if signals.is_empty() {
+            self.state.last_signal.clear();
+        }
         Ok(())
     }
 
     /// Advance relationship tension; trust and closeness intentionally do not decay.
     pub fn advance_relationship(&mut self, elapsed_seconds: f64) {
-        self.state.relationship.advance(elapsed_seconds);
+        self.state.relationship.advance_with_recovery(elapsed_seconds, self.config.relationship_tension_recovery_per_day);
     }
 
     /// Apply already-classified relationship signals. Unknown values are rejected.
@@ -217,7 +342,7 @@ impl EmotionalEngine {
                 self.bump_behavior(name, amount * (level / 60.0));
             }
         }
-        self.state.energy = clamp(self.state.energy - 0.35);
+        self.state.energy = clamp(self.state.energy - self.config.reply_energy_cost);
         Ok(())
     }
 
@@ -251,6 +376,46 @@ impl EmotionalEngine {
 
     #[staticmethod]
     fn from_json(payload: &str) -> PyResult<Self> {
+        let state = Self::decode_state(payload)?;
+        Self::from_state_and_config(state, RuntimeConfig::default())
+    }
+
+    /// Restore persisted state while retaining the caller's current runtime policy.
+    #[staticmethod]
+    #[pyo3(signature = (payload, emotion_half_life_s=1320.0, behavior_half_life_s=3300.0, energy_recovery_per_second=0.0032, user_message_energy_cost=0.7, reply_energy_cost=0.35, relationship_tension_recovery_per_day=2.0))]
+    pub fn from_json_with_config(
+        payload: &str,
+        emotion_half_life_s: f64,
+        behavior_half_life_s: f64,
+        energy_recovery_per_second: f64,
+        user_message_energy_cost: f64,
+        reply_energy_cost: f64,
+        relationship_tension_recovery_per_day: f64,
+    ) -> PyResult<Self> {
+        let state = Self::decode_state(payload)?;
+        Self::from_state_and_config(
+            state,
+            RuntimeConfig {
+                emotion_half_life_s,
+                behavior_half_life_s,
+                energy_recovery_per_second,
+                user_message_energy_cost,
+                reply_energy_cost,
+                relationship_tension_recovery_per_day,
+            },
+        )
+    }
+}
+
+impl EmotionalEngine {
+    fn from_state_and_config(state: EmotionalState, config: RuntimeConfig) -> PyResult<Self> {
+        Ok(Self {
+            state,
+            config: config.validate()?,
+        })
+    }
+
+    fn decode_state(payload: &str) -> PyResult<EmotionalState> {
         let state: EmotionalState = serde_json::from_str(payload)
             .map_err(|error| pyo3::exceptions::PyValueError::new_err(error.to_string()))?;
         let invalid_emotions = state.emotions.iter().any(|(key, value)| {
@@ -280,16 +445,9 @@ impl EmotionalEngine {
         {
             return Err(pyo3::exceptions::PyValueError::new_err("invalid emotional state payload"));
         }
-        Ok(Self {
-            state,
-            emotion_half_life: 1320.0,
-            behavior_half_life: 3300.0,
-            energy_recovery_per_second: 0.0032,
-        })
+        Ok(state)
     }
-}
 
-impl EmotionalEngine {
     fn bump_emotion(&mut self, name: &str, amount: f64) {
         if !EMOTIONS.contains(&name) { return; }
         let value = self.state.emotions.entry(name.to_string()).or_insert(0.0);
@@ -466,4 +624,68 @@ mod tests {
         assert_eq!(engine.state.emotions["laughing"], 18.0);
         assert_eq!(engine.state.updated_at, 2_000.0);
     }
+    #[test]
+    fn configured_policy_and_batched_message_match_python_runtime_rules() {
+        let mut engine = EmotionalEngine::with_config(
+            1_000.0, 60.0, 120.0, 0.01, 2.5, 1.25, 4.0,
+        ).unwrap();
+        engine.observe_user_message(
+            vec!["down".into(), "thanks".into(), "praise".into(), "thanks".into()],
+            1_000.0,
+        ).unwrap();
+
+        // Duplicate signals are ignored; one energy charge and one message count apply.
+        assert!((engine.state.energy - 73.5).abs() < 0.0001);
+        assert!((engine.state.relationship.closeness - 28.12).abs() < 0.0001);
+        assert!((engine.state.relationship.comfort - 45.1).abs() < 0.0001);
+        assert!((engine.state.relationship.familiarity - 12.025).abs() < 0.0001);
+        assert_eq!(engine.state.last_signal, "praise");
+
+        engine.observe_reply(vec!["happy".into()], 40.0, 1_000.0).unwrap();
+        assert!((engine.state.energy - 72.25).abs() < 0.0001);
+        engine.state.relationship.tension = 8.0;
+        engine.advance(1_060.0).unwrap();
+        engine.advance_relationship(60.0);
+        assert!((engine.state.emotions["sad"] - 7.5).abs() < 0.001);
+        assert!((engine.state.energy - 72.85).abs() < 0.0001);
+        assert!((engine.state.relationship.tension - (8.0 - 4.0 * 60.0 / 86_400.0)).abs() < 0.0001);
+    }
+
+    #[test]
+    fn invalid_batched_signal_is_rejected_without_partial_mutation() {
+        let mut engine = EmotionalEngine::new(1_000.0);
+        let before = engine.state.clone();
+        assert!(engine.observe_user_message(
+            vec!["down".into(), "not_a_real_signal".into()],
+            2_000.0,
+        ).is_err());
+        assert_eq!(engine.state.updated_at, before.updated_at);
+        assert_eq!(engine.state.energy, before.energy);
+        assert_eq!(engine.state.emotions, before.emotions);
+        assert_eq!(engine.state.relationship, before.relationship);
+    }
+
+    #[test]
+    fn runtime_config_rejects_invalid_values_and_can_be_restored() {
+        assert!(EmotionalEngine::with_config(
+            1_000.0, 0.0, 3_300.0, 0.0032, 0.7, 0.35, 2.0,
+        ).is_err());
+        assert!(EmotionalEngine::with_config(
+            1_000.0, 1_320.0, 3_300.0, f64::NAN, 0.7, 0.35, 2.0,
+        ).is_err());
+
+        let mut engine = EmotionalEngine::with_config(
+            1_000.0, 60.0, 120.0, 0.01, 2.5, 1.25, 4.0,
+        ).unwrap();
+        engine.observe_signal("excited", 1_000.0).unwrap();
+        let payload = engine.to_json().unwrap();
+        let mut restored = EmotionalEngine::from_json_with_config(
+            &payload, 60.0, 120.0, 0.01, 2.5, 1.25, 4.0,
+        ).unwrap();
+        restored.advance(1_060.0).unwrap();
+        assert!((restored.state.emotions["excited"] - 11.0).abs() < 0.001);
+        assert!((restored.state.energy - (76.0 - 2.5 + 0.6)).abs() < 0.0001);
+    }
+
+
 }
