@@ -79,4 +79,37 @@ mod tests {
         let unsupported = ReflectionHint { evidence_ids:vec![], ..hint };
         assert!(!unsupported.validate(50));
     }
+
+    #[test]
+    fn self_model_rejects_future_evidence_and_future_reflection_creation() {
+        let capability = CapabilityEstimate {
+            capability: "tool_verification".into(),
+            confidence: 0.9,
+            evidence_count: 2,
+            evidence_status: EvidenceStatus::Verified,
+            last_verified_at: 101,
+        };
+        let future_hint = ReflectionHint {
+            text: "Check the latest tool result".into(),
+            evidence_ids: vec!["event-2".into()],
+            created_at: 101,
+            expires_at: 200,
+        };
+        assert!(!capability.validate_at(100));
+        assert!(!future_hint.validate(100));
+
+        let model = SelfModel {
+            capabilities: vec![capability],
+            active_hint: None,
+            uncertainty_count: 0,
+            verified_corrections: 0,
+        };
+        assert!(!model.validate(100));
+    }
+
+    #[test]
+    fn self_model_deserialization_rejects_unknown_fields() {
+        let payload = r#"{\"capabilities\":[],\"active_hint\":null,\"uncertainty_count\":0,\"verified_corrections\":0,\"unexpected\":true}"#;
+        assert!(serde_json::from_str::<SelfModel>(payload).is_err());
+    }
 }
