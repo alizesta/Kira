@@ -730,7 +730,7 @@ mod tests {
     #[test]
     fn configured_policy_and_batched_message_match_python_runtime_rules() {
         let mut engine = EmotionalEngine::with_config(
-            1_000.0, 60.0, 120.0, 0.01, 2.5, 1.25, 4.0,
+            1_000.0, 60.0, 120.0, 0.01, 2.5, 1.25, 4.0, 2_700.0, 21_600.0, 86_400.0, 80,
         ).unwrap();
         engine.observe_user_message(
             vec!["down".into(), "thanks".into(), "praise".into(), "thanks".into()],
@@ -771,23 +771,103 @@ mod tests {
     #[test]
     fn runtime_config_rejects_invalid_values_and_can_be_restored() {
         assert!(EmotionalEngine::with_config(
-            1_000.0, 0.0, 3_300.0, 0.0032, 0.7, 0.35, 2.0,
+            1_000.0, 0.0, 3_300.0, 0.0032, 0.7, 0.35, 2.0, 2_700.0, 21_600.0, 86_400.0, 80,
         ).is_err());
         assert!(EmotionalEngine::with_config(
-            1_000.0, 1_320.0, 3_300.0, f64::NAN, 0.7, 0.35, 2.0,
+            1_000.0, 1_320.0, 3_300.0, f64::NAN, 0.7, 0.35, 2.0, 2_700.0, 21_600.0, 86_400.0, 80,
         ).is_err());
 
         let mut engine = EmotionalEngine::with_config(
-            1_000.0, 60.0, 120.0, 0.01, 2.5, 1.25, 4.0,
+            1_000.0, 60.0, 120.0, 0.01, 2.5, 1.25, 4.0, 2_700.0, 21_600.0, 86_400.0, 80,
         ).unwrap();
         engine.observe_signal("excited", 1_000.0).unwrap();
         let payload = engine.to_json().unwrap();
         let mut restored = EmotionalEngine::from_json_with_config(
-            &payload, 60.0, 120.0, 0.01, 2.5, 1.25, 4.0,
+            &payload, 60.0, 120.0, 0.01, 2.5, 1.25, 4.0, 2_700.0, 21_600.0, 86_400.0, 80,
         ).unwrap();
         restored.advance(1_060.0).unwrap();
         assert!((restored.state.emotions["excited"] - 11.0).abs() < 0.001);
         assert!((restored.state.energy - (76.0 - 2.5 + 0.6)).abs() < 0.0001);
+    }
+
+
+    #[test]
+    fn first_interaction_does_not_apply_absence_effects() {
+        let mut engine = EmotionalEngine::new(1_000.0);
+        engine.observe_user_message(Vec::new(), 1_000.0).unwrap();
+        assert_eq!(engine.state.last_interaction, 1_000.0);
+        assert!(engine.state.emotions.is_empty());
+        assert_eq!(engine.state.behaviors.get("clingy").copied().unwrap_or_default(), 0.0);
+        assert_eq!(engine.state.recent_events.len(), 1);
+        assert_eq!(engine.state.recent_events[0].name, "user_message");
+    }
+
+    #[test]
+    fn waiting_threshold_applies_bored_effect_without_reunion() {
+        let mut engine = EmotionalEngine::new(1_000.0);
+        engine.observe_user_message(Vec::new(), 1_000.0).unwrap();
+        engine.observe_user_message(Vec::new(), 3_700.0).unwrap();
+        assert_eq!(engine.state.emotions["bored"], 6.0);
+        assert!(!engine.state.emotions.contains_key("lonely"));
+        assert!(!engine.state.recent_events.iter().any(|event| event.name == "reunion_after_absence"));
+        assert_eq!(engine.state.recent_events.last().unwrap().name, "user_message");
+    }
+
+    #[test]
+    fn six_hour_absence_applies_reunion_effects_once() {
+        let mut engine = EmotionalEngine::new(1_000.0);
+        engine.observe_user_message(Vec::new(), 1_000.0).unwrap();
+        engine.observe_user_message(Vec::new(), 1_000.0 + 21_600.0).unwrap();
+        assert_eq!(engine.state.emotions["affectionate"], 12.0);
+        assert_eq!(engine.state.emotions["lonely"], 5.0);
+        assert!(!engine.state.emotions.contains_key("nostalgic"));
+        assert_eq!(engine.state.behaviors["clingy"], 5.0);
+        let reunion = engine.state.recent_events.iter()
+            .find(|event| event.name == "reunion_after_absence").unwrap();
+        assert_eq!(reunion.detail, "6.0");
+    }
+
+    #[test]
+    fn twenty_four_hour_absence_adds_nostalgia() {
+        let mut engine = EmotionalEngine::new(1_000.0);
+        engine.observe_user_message(Vec::new(), 1_000.0).unwrap();
+        engine.observe_user_message(Vec::new(), 1_000.0 + 86_400.0).unwrap();
+        assert_eq!(engine.state.emotions["affectionate"], 12.0);
+        assert_eq!(engine.state.emotions["lonely"], 5.0);
+        assert_eq!(engine.state.emotions["nostalgic"], 10.0);
+        assert_eq!(engine.state.behaviors["clingy"], 5.0);
+    }
+
+    #[test]
+    fn recent_events_obey_configured_capacity_and_restore_defaults() {
+        let mut engine = EmotionalEngine::with_config(
+            1_000.0, 1_320.0, 3_300.0, 0.0032, 0.7, 0.35, 2.0,
+            2_700.0, 21_600.0, 86_400.0, 2,
+        ).unwrap();
+        engine.observe_user_message(Vec::new(), 1_000.0).unwrap();
+        engine.observe_user_message(Vec::new(), 1_001.0).unwrap();
+        engine.observe_user_message(Vec::new(), 1_002.0).unwrap();
+        assert_eq!(engine.state.recent_events.len(), 2);
+        assert_eq!(engine.state.recent_events[0].at, 1_001.0);
+        assert_eq!(engine.state.recent_events[1].at, 1_002.0);
+
+        let old_payload = r#"{"schema":1,"updated_at":1000.0,"emotions":{},"behaviors":{},"energy":76.0,"relationship":{"trust":50.0,"closeness":28.0,"familiarity":12.0,"comfort":45.0,"tension":0.0},"last_signal":""}"#;
+        let restored = EmotionalEngine::from_json(old_payload).unwrap();
+        assert_eq!(restored.state.last_interaction, 0.0);
+        assert!(restored.state.last_user_signals.is_empty());
+        assert!(restored.state.recent_events.is_empty());
+    }
+
+    #[test]
+    fn away_policy_requires_ordered_finite_thresholds() {
+        assert!(EmotionalEngine::with_config(
+            1_000.0, 1_320.0, 3_300.0, 0.0032, 0.7, 0.35, 2.0,
+            21_600.0, 2_700.0, 86_400.0, 80,
+        ).is_err());
+        assert!(EmotionalEngine::with_config(
+            1_000.0, 1_320.0, 3_300.0, 0.0032, 0.7, 0.35, 2.0,
+            2_700.0, f64::INFINITY, 86_400.0, 80,
+        ).is_err());
     }
 
 
