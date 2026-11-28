@@ -273,6 +273,18 @@ impl EmotionalEngine {
         serde_json::to_string(&self.state).map_err(|error| error.to_string())
     }
 
+    /// Restore state while retaining this engine's existing validated runtime policy.
+    pub fn with_state_json(&self, payload: &str, now: f64) -> Result<Self, String> {
+        if !now.is_finite() || now < 0.0 {
+            return Err("now must be a finite non-negative timestamp".to_string());
+        }
+        let state = state::decode(payload)?;
+        if state.updated_at > now {
+            return Err("emotional state timestamp is later than restore time".to_string());
+        }
+        Ok(Self { state, config: self.config })
+    }
+
     /// Restore domain state with the current default policy and reject future timestamps.
     pub fn from_state_json(payload: &str, now: f64) -> Result<Self, String> {
         if !now.is_finite() || now < 0.0 {
