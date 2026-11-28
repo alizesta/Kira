@@ -273,3 +273,20 @@ fn character_snapshot_rejects_future_self_model_evidence_and_reflection() {
     });
     assert!(state.snapshot_json(&kira_id, 100).is_err());
 }
+
+
+#[test]
+fn rejected_backwards_progression_does_not_expire_self_model_state() {
+    let kira_id = CharacterId::new("kira").unwrap();
+    let mut state = CharacterState::new(profile("kira", "Kira")).unwrap();
+    state.advance(&kira_id, 100).unwrap();
+    state.self_model.active_hint = Some(ReflectionHint {
+        text: "Retain this until a valid progression is accepted".to_owned(),
+        evidence_ids: vec!["event-3".to_owned()],
+        created_at: 50,
+        expires_at: 80,
+    });
+
+    assert!(state.advance(&kira_id, 90).is_err());
+    assert!(state.self_model.active_hint.is_some());
+}
