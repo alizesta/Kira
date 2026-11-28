@@ -60,8 +60,9 @@ fn clamp(value: f64) -> f64 {
 
 fn decay(values: &mut BTreeMap<String, f64>, elapsed: f64, half_life: f64, baseline: &[(&str, f64)]) {
     let factor = 0.5_f64.powf(elapsed.max(0.0) / half_life);
-    values.retain(|_, value| {
-        *value = (*value * factor).max(0.0);
+    values.retain(|name, value| {
+        let floor = baseline.iter().find(|(key, _)| *key == name.as_str()).map(|(_, floor)| *floor).unwrap_or(0.0);
+        *value = (*value * factor).max(floor);
         *value >= 0.8
     });
     for (name, floor) in baseline {
@@ -295,6 +296,56 @@ fn kira_emotional_engine(module: &Bound<'_, PyModule>) -> PyResult<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn python_parity_signal_effects_cover_extra_emotions_and_suppressions() {
+        let cases: &[(&str, &[(&str, f64)], &[(&str, f64)], &[(&str, f64)])] = &[
+            ("praise", &[("proud",18.0),("happy",10.0),("shy",8.0),("smug",8.0),("embarrassed",6.0),("arrogant",4.0)], &[("cheerful",12.0),("playful",8.0)], &[]),
+            ("flirt", &[("affectionate",16.0),("flirty",20.0),("shy",8.0),("embarrassed",8.0),("tsundere",6.0)], &[("flirty",18.0),("affectionate",12.0)], &[]),
+            ("thanks", &[("grateful",12.0),("happy",8.0),("content",8.0)], &[("gentle",8.0),("affectionate",8.0)], &[]),
+            ("hurt", &[("guilty",20.0),("disappointed",6.0),("sad",8.0),("affectionate",10.0)], &[("gentle",16.0),("quiet",10.0)], &[("teasing",-20.0),("sarcastic",-16.0),("playful",-12.0)]),
+        ];
+        for (signal, emotions, behaviors, suppressions) in cases {
+            let mut engine = EmotionalEngine::new(10_000.0);
+            engine.observe_signal(signal, 10_000.0).unwrap();
+            for (name, value) in *emotions {
+                assert_eq!(engine.state.emotions.get(*name), Some(value), "{signal}:{name}");
+            }
+            for (name, value) in *behaviors {
+                assert_eq!(engine.state.behaviors.get(*name), Some(value), "{signal}:{name}");
+            }
+            for (name, value) in *suppressions {
+                let expected = (if ["playful","affectionate","teasing","sarcastic"].contains(name) {
+                    match *name { "playful" => 15.0, "affectionate" => 14.0, "teasing" => 8.0, "sarcastic" => 6.0, _ => 0.0 }
+                } else { 0.0 } + value).max(0.0);
+                assert_eq!(engine.state.behaviors.get(*name), Some(&expected), "{signal}:{name}");
+            }
+            assert!((engine.state.energy - 75.3).abs() < 0.0001);
+        }
+    }
+
+    #[test]
+    fn python_parity_reply_weights_and_delivery_behaviors() {
+        let mut engine = EmotionalEngine::new(5_000.0);
+        engine.observe_reply(vec!["happy".into(), "sad".into(), "angry".into()], 50.0, 5_000.0).unwrap();
+        assert_eq!(engine.state.emotions["happy"], 44.0);
+        assert_eq!(engine.state.emotions["sad"], 29.0);
+        assert_eq!(engine.state.emotions["angry"], 20.0);
+        assert!((engine.state.behaviors["cheerful"] - 6.6666666667).abs() < 0.001);
+        assert!((engine.state.behaviors["quiet"] - (14.0 + 8.0 * 50.0 / 60.0)).abs() < 0.001);
+        assert!((engine.state.behaviors["stubborn"] - 6.0 * 50.0 / 60.0).abs() < 0.001);
+    }
+
+    #[test]
+    fn behavior_decay_never_crosses_personality_baselines() {
+        let mut engine = EmotionalEngine::new(1_000.0);
+        engine.state.behaviors.insert("playful".into(), 16.0);
+        engine.advance(1_000.0 + 10_000_000.0).unwrap();
+        assert_eq!(engine.state.behaviors["playful"], 15.0);
+        assert_eq!(engine.state.behaviors["affectionate"], 14.0);
+        assert_eq!(engine.state.behaviors["teasing"], 8.0);
+        assert_eq!(engine.state.behaviors["sarcastic"], 6.0);
+    }
 
     #[test]
     fn signal_updates_emotion_behavior_and_energy() {
