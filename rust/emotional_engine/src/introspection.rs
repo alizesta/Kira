@@ -4,11 +4,20 @@ use serde::{Deserialize, Serialize};
 pub const MAX_REFLECTION_HINT_CHARS: usize = 220;
 pub const MAX_REFLECTION_TTL_SECONDS: i64 = 3_600;
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum EvidenceStatus {
+    Verified,
+    Inferred,
+    Unknown,
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub struct CapabilityEstimate {
     pub capability: String,
     pub confidence: f64,
     pub evidence_count: u32,
+    pub evidence_status: EvidenceStatus,
     pub last_verified_at: i64,
 }
 impl CapabilityEstimate {
@@ -16,6 +25,7 @@ impl CapabilityEstimate {
         !self.capability.trim().is_empty() && self.capability.len() <= 64
             && self.confidence.is_finite() && (0.0..=1.0).contains(&self.confidence)
             && self.last_verified_at >= 0
+            && (self.evidence_status != EvidenceStatus::Verified || self.evidence_count > 0)
     }
 }
 
