@@ -273,6 +273,30 @@ impl EmotionalEngine {
         serde_json::to_string(&self.state).map_err(|error| error.to_string())
     }
 
+    /// Serialize the validated runtime policy so a new aggregate can recover exact behavior.
+    pub fn to_runtime_config_json(&self) -> Result<String, String> {
+        serde_json::to_string(&self.config).map_err(|error| error.to_string())
+    }
+
+    /// Rebuild an engine from a snapshot's state and policy without silently defaulting config.
+    pub fn from_snapshot_parts(
+        state_payload: &str,
+        config_payload: &str,
+        now: f64,
+    ) -> Result<Self, String> {
+        if !now.is_finite() || now < 0.0 {
+            return Err("now must be a finite non-negative timestamp".to_string());
+        }
+        let state = state::decode(state_payload)?;
+        if state.updated_at > now {
+            return Err("emotional state timestamp is later than restore time".to_string());
+        }
+        let config: RuntimeConfig = serde_json::from_str(config_payload)
+            .map_err(|error| format!("invalid runtime policy snapshot: {error}"))?;
+        let config = config.validate()?;
+        Ok(Self { state, config })
+    }
+
     /// Restore state while retaining this engine's existing validated runtime policy.
     pub fn with_state_json(&self, payload: &str, now: f64) -> Result<Self, String> {
         if !now.is_finite() || now < 0.0 {
