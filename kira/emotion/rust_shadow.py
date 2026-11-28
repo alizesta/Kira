@@ -241,14 +241,13 @@ class RustEmotionShadow:
         timestamp = float(now)
         if not math.isfinite(timestamp) or timestamp < 0:
             raise ValueError("now must be a finite non-negative timestamp")
-        expected_last_interaction = max(
-            0.0, timestamp - float(python_snapshot.get("age", 0.0))
+        rust_last_interaction = float(rust_snapshot.get("last_interaction", 0.0))
+        rust_age = (
+            max(0.0, timestamp - rust_last_interaction)
+            if rust_last_interaction > 0.0
+            else 0.0
         )
-        mismatch(
-            "last_interaction",
-            expected_last_interaction,
-            float(rust_snapshot.get("last_interaction", 0.0)),
-        )
+        mismatch("age", float(python_snapshot.get("age", 0.0)), rust_age)
         mismatch(
             "user_states",
             list(python_snapshot.get("user_states") or []),
