@@ -77,7 +77,7 @@ Architecture is a constraint across all tasks, not a separate feature to postpon
 |---|---|---|---|
 | KR-01 | Rust foundation | Workspace, contracts, PyO3/build docs, isolation and evaluation gates; native build verified | PARTIAL — CharacterState identity is now immutable through public APIs and covered by a public contract test; workspace/PyO3/docs and identity validation reviewed; native verification remains blocked by unavailable local Rust toolchain |
 | KR-02A | Modular engine decomposition | Split signal policy, state, config, tests and pure transitions from PyO3; stable API and behavior | PARTIAL — pure domain transitions/state/config are separated; native verification pending |
-| KR-02B | Emotion engine parity | Complete signal/reply/feedback/decay/energy/relationship/absence parity and Python fixtures | PARTIAL — 16-signal/6-feedback/20-reply/17-trigger fixtures, parity tests, typed APIs and opt-in Python shadow helper authored; native Rust verification and real PyO3 integration remain blocked |
+| KR-02B | Emotion engine parity | Complete signal/reply/feedback/decay/energy/relationship/absence parity and Python fixtures | [IN_PROGRESS] Agent: Tina — close remaining parity and integration-harness gaps; acceptance: real Python/PyO3 shadow comparison covers all supported operation classes with zero shared-state mismatches; no production wiring or authority change |
 | KR-03 | Emotional memory | Character-scoped create/provenance/reinforce/recall/expiry/capacity/serialization/isolation | PARTIAL — scoped lifecycle and tests authored; native Rust verification blocked |
 | KR-04 | Self-state model | Reliable per-character state snapshots, time progression, projections and persistence | [IN_PROGRESS] Agent: Hana — implement validated character-scoped snapshots and explicit-time progression/persistence contracts; acceptance: supported state round-trips and recovers without cross-character leakage or duplicated domain policy; public contracts cover invalid timestamps/payloads and isolation |
 | KR-05 | Identity & self-model | Stable identity, capabilities/limits, verified/inferred/unknown evidence, trait separation | NOT STARTED — initial identity contract |
@@ -86,7 +86,7 @@ Architecture is a constraint across all tasks, not a separate feature to postpon
 | KR-08 | Unified Self-Awareness | Facade, typed orchestration, Python adapter, persistence compatibility and shadow mode; Rust authority only after all migration gates pass | NOT STARTED |
 | KR-09 | Production rollout | Windows/PyO3 packaging, parity acceptance, per-character rollout, feature flags and rollback | NOT STARTED |
 
-**Progress:** 10 roadmap tasks (KR-01, KR-02A, KR-02B, KR-03–KR-09); 0 accepted. KR-01 partial; KR-02A partial; KR-02B partial; KR-03 partial; KR-04 in progress (Agent: Hana); KR-05..09 not started. Overall progress is intentionally not estimated until task weights and evidence are defined. Production readiness: **NOT ACCEPTED**. Python remains authoritative.
+**Progress:** 10 roadmap tasks (KR-01, KR-02A, KR-02B, KR-03–KR-09); 0 accepted. KR-01 partial; KR-02A partial; KR-02B in progress (Agent: Tina); KR-03 partial; KR-04 in progress (Agent: Hana); KR-05..09 not started. Overall progress is intentionally not estimated until task weights and evidence are defined. Production readiness: **NOT ACCEPTED**. Python remains authoritative.
 
 ## 3A. Definition of Done (DoD) — mandatory per task
 
@@ -186,6 +186,15 @@ Do not paste code, long explanations, full test output, repeated project backgro
 
 
 ## 7. Latest handoff
+
+### 2026-11-29 — KR-02B — parity completion — claim — Agent: Tina
+- **Result:** Claimed KR-02B after confirming it is unowned; KR-04 remains owned by Hana. Scope: close source-level parity gaps and add a real Python/PyO3 shadow verification harness without production wiring.
+- **Files:** Tracker claim only.
+- **API:** None. **Deps:** None.
+- **Checks:** Read current tracker, KR-02B handoff, crate exports, engine boundary, transition/signal modules, parity fixtures/tests, Python runtime, relationship engine and shadow adapter/tests.
+- **Not run:** Cargo/PyO3 checks; local Rust toolchain unavailable in recorded environment. Hosted CI prohibited.
+- **Status:** IN_PROGRESS.
+- **Next:** Inspect remaining baseline behavior and implement focused parity/harness changes; keep Python authoritative.
 
 ### 2026-11-29 — KR-04 — claim — Agent: Hana
 - **Result:** Claimed KR-04 for character-scoped self-state snapshots, explicit-time progression and persistence/recovery contracts. Scope is limited to the existing Rust domain crate; Python remains authoritative.
