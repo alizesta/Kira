@@ -204,7 +204,7 @@ Do not paste code, long explanations, full test output, repeated project backgro
 - **Result:** Normalized unordered model-signal state comparison; added a non-skipping real Python/PyO3 parity harness for 16 signals, batch/model, 20 replies, 6 feedback categories, 17 events, decay/absence and configured restore.
 - **Files:** `kira/emotion/rust_shadow.py`, `tests/test_rust_emotion_shadow.py`, `tests/test_rust_emotion_shadow_integration.py`, `rust/{PYTHON_BRIDGE,PARITY_MATRIX,README,PROJECT_TRACKER}.md`.
 - **API:** No public Rust API change; comparator now treats `user_states` as a set. **Deps:** None.
-- **Checks:** Python 3.13 `py_compile` passed for the 172-line integration harness; fetched-source/static review; 9 adapter unit tests, 7 real integration tests and 11 Rust parity tests authored. Integration requires the actual extension and never skips.
+- **Checks:** Python 3.13 `py_compile` passed for the 173-line integration harness; fetched-source/static review; 9 adapter unit tests, 7 real integration tests and 11 Rust parity tests authored. Integration requires the actual extension and never skips.
 - **Not run:** Cargo fmt/check/test/Clippy, maturin build/import and both Python suites; no local checkout, cargo/rustc/rustfmt or maturin. Hosted CI prohibited.
 - **Status:** PARTIAL — execution evidence required.
 - **Next:** On local Rust 1.85+, run workspace fmt/check/test/Clippy, `maturin develop --features python-extension`, then both documented unittest-discovery commands; fix every mismatch.
