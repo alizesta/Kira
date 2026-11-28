@@ -153,7 +153,7 @@ impl EmotionalEngine {
             .map_err(pyo3::exceptions::PyValueError::new_err)
     }
 
-    fn snapshot(&mut self, py: Python<'_>, now: f64) -> PyResult<Py<PyDict>> {    fn snapshot(&mut self, py: Python<'_>, now: f64) -> PyResult<Py<PyDict>> {
+    fn snapshot(&mut self, py: Python<'_>, now: f64) -> PyResult<Py<PyDict>> {
         self.advance(now)?;
         let emotions = PyDict::new(py);
         for (key, value) in &self.state.emotions { emotions.set_item(key, value)?; }
