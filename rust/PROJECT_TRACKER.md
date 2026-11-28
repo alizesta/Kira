@@ -76,7 +76,7 @@ Architecture is a constraint across all tasks, not a separate feature to postpon
 | ID | Task | Scope / exit condition | Status |
 |---|---|---|---|
 | KR-01 | Rust foundation | Workspace, contracts, PyO3/build docs, isolation and evaluation gates; native build verified | PARTIAL — foundation exists; native verification pending |
-| KR-02A | Modular engine decomposition | Split signal policy, state, config, tests and pure transitions from PyO3; stable API and behavior | PARTIAL — first extraction done; further split + native checks pending |
+| KR-02A | Modular engine decomposition | Split signal policy, state, config, tests and pure transitions from PyO3; stable API and behavior | PARTIAL — pure domain transitions/state/config are separated; native verification pending |
 | KR-02B | Emotion engine parity | Complete signal/reply/feedback/decay/energy/relationship/absence parity and Python fixtures | IN_PROGRESS — major policies implemented; remaining fixtures/trigger events and native validation |
 | KR-03 | Emotional memory | Character-scoped create/provenance/reinforce/recall/expiry/capacity/serialization/isolation | NOT STARTED — contract only |
 | KR-04 | Self-state model | Reliable per-character state snapshots, time progression, projections and persistence | NOT STARTED |
