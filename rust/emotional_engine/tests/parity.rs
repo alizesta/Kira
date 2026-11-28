@@ -1,4 +1,4 @@
-use kira_emotional_engine::EmotionalEngine;
+use kira_emotional_engine::{EmotionalEngine, UserSignal};
 use serde_json::Value;
 use std::collections::BTreeMap;
 
@@ -496,4 +496,38 @@ fn configured_decay_energy_and_absence_boundaries_match_python_defaults() {
         snapshot(&very_long)["emotions"]["nostalgic"].as_f64().unwrap(),
         10.0
     );
+}
+
+#[test]
+fn public_typed_signal_apis_are_consumable_without_string_reparsing() {
+    let now = 50_000.0;
+    let mut user_engine = EmotionalEngine::new(now);
+    user_engine
+        .observe_typed_user_message(&[UserSignal::Thanks, UserSignal::Praise], now)
+        .expect("typed user signals must apply");
+    let user_state = snapshot(&user_engine);
+    assert_eq!(user_state["emotions"]["grateful"].as_f64().unwrap(), 12.0);
+    assert_eq!(user_state["emotions"]["proud"].as_f64().unwrap(), 18.0);
+    assert_eq!(
+        user_state["last_user_signals"],
+        serde_json::json!(["thanks", "praise"])
+    );
+    assert_close(user_state["energy"].as_f64().unwrap(), 75.3, "typed user energy");
+    assert_close(
+        user_state["relationship"]["familiarity"].as_f64().unwrap(),
+        12.025,
+        "typed user familiarity",
+    );
+
+    let mut model_engine = EmotionalEngine::new(now);
+    model_engine
+        .observe_typed_model_signals(&[UserSignal::Down], now, 0.6)
+        .expect("typed model signals must apply");
+    let model_state = snapshot(&model_engine);
+    assert_close(
+        model_state["emotions"]["sad"].as_f64().unwrap(),
+        9.0,
+        "typed model emotion weight",
+    );
+    assert_close(model_state["energy"].as_f64().unwrap(), 76.0, "typed model energy");
 }
