@@ -75,7 +75,7 @@ Architecture is a constraint across all tasks, not a separate feature to postpon
 
 | ID | Task | Scope / exit condition | Status |
 |---|---|---|---|
-| KR-01 | Rust foundation | Workspace, contracts, PyO3/build docs, isolation and evaluation gates; native build verified | [IN_PROGRESS] Agent: Hana — final KR-01 foundation review and close any concrete contract gap; acceptance: public contracts/docs consistent and workspace native cargo check verified |
+| KR-01 | Rust foundation | Workspace, contracts, PyO3/build docs, isolation and evaluation gates; native build verified | PARTIAL — identity/profile Serde validation and public rejection fixtures are present; PyO3/build contracts are consistent; native verification is blocked by unavailable local Rust toolchain |
 | KR-02A | Modular engine decomposition | Split signal policy, state, config, tests and pure transitions from PyO3; stable API and behavior | PARTIAL — pure domain transitions/state/config are separated; native verification pending |
 | KR-02B | Emotion engine parity | Complete signal/reply/feedback/decay/energy/relationship/absence parity and Python fixtures | [IN_PROGRESS] Agent: Tina — complete 16-signal/20-reply fixtures, Python-compatible rounding/timestamp edges, and generic configured trigger-event effects; acceptance: public Rust APIs and tests cover configured effects, exact boundaries and invalid inputs without changing existing snapshots |
 | KR-03 | Emotional memory | Character-scoped create/provenance/reinforce/recall/expiry/capacity/serialization/isolation | PARTIAL — scoped lifecycle and tests authored; native Rust verification blocked |
@@ -182,6 +182,15 @@ Do not paste code, long explanations, full test output, repeated project backgro
 
 
 ## 7. Latest handoff
+
+### 2026-11-29 — KR-01 — final foundation review — Agent: Hana
+- **Result:** Renamed all prior KR-01 tracker agent attributions from GPT-6 to Hana. Re-reviewed workspace/package manifests, public exports, PyO3 registration, bridge/build instructions, identity validation and runtime policy/state boundaries. No additional KR-01 source gap was confirmed; no implementation files changed.
+- **Files:** `rust/PROJECT_TRACKER.md` only.
+- **API:** None. **Deps:** None.
+- **Checks:** GitHub fetch-back/static inspection; confirmed workspace member, crate name, PyO3 module name and maturin module name agree. Confirmed Rust 1.85 minimum and documented build commands.
+- **Not run:** Cargo check/test/fmt/Clippy; `cargo`, `rustc`, `rustfmt` and a local checkout are absent. User PC testing deferred; hosted Actions prohibited.
+- **Status:** PARTIAL — native cargo check remains a mandatory KR-01 DoD gate.
+- **Next:** Once an approved local Rust 1.85+ checkout/toolchain is available, run workspace check/fmt/test/Clippy and fix any failures.
 
 ### 2026-11-29 — KR-01 — strict identity contract review — Agent: Hana
 - **Result:** Identity/profile deserialization now rejects unknown profile fields as well as invalid IDs, blank names, zero versions and invalid traits. Added public integration rejection coverage. Reviewed PyO3 module registration, crate/workspace manifests, bridge contract and documented build commands; module name and build paths are consistent.
