@@ -34,17 +34,20 @@ impl EmotionalMemoryStore {
         }
         self.prune_inner(now);
 
-        if let Some(existing) = self.records.iter_mut().find(|saved| {
+        if let Some(index) = self.records.iter().position(|saved| {
             saved.kind == memory.kind
                 && saved.provenance == memory.provenance
                 && saved.text == memory.text
         }) {
-            if now < existing.reinforced_at {
-                return Err(MemoryError::InvalidTimestamp);
+            {
+                let existing = &mut self.records[index];
+                if now < existing.reinforced_at {
+                    return Err(MemoryError::InvalidTimestamp);
+                }
+                existing.impact = (existing.impact + 4.0).clamp(0.0, 100.0);
+                existing.reinforced_at = now;
+                existing.reinforcements = existing.reinforcements.saturating_add(1);
             }
-            existing.impact = (existing.impact + 4.0).clamp(0.0, 100.0);
-            existing.reinforced_at = now;
-            existing.reinforcements = existing.reinforcements.saturating_add(1);
             self.compact(now);
             return Ok(MemoryCreateOutcome::Reinforced);
         }
@@ -70,17 +73,20 @@ impl EmotionalMemoryStore {
             return Err(MemoryError::InvalidImpact);
         }
         self.prune_inner(now);
-        let memory = self
+        let index = self
             .records
-            .iter_mut()
-            .find(|item| item.id == memory_id)
+            .iter()
+            .position(|item| item.id == memory_id)
             .ok_or(MemoryError::NotFound)?;
-        if now < memory.reinforced_at {
-            return Err(MemoryError::InvalidTimestamp);
+        {
+            let memory = &mut self.records[index];
+            if now < memory.reinforced_at {
+                return Err(MemoryError::InvalidTimestamp);
+            }
+            memory.impact = (memory.impact + impact_delta).clamp(0.0, 100.0);
+            memory.reinforced_at = now;
+            memory.reinforcements = memory.reinforcements.saturating_add(1);
         }
-        memory.impact = (memory.impact + impact_delta).clamp(0.0, 100.0);
-        memory.reinforced_at = now;
-        memory.reinforcements = memory.reinforcements.saturating_add(1);
         self.compact(now);
         Ok(())
     }
@@ -157,13 +163,13 @@ impl EmotionalMemoryStore {
         validate_now(now)?;
         let mut restored: Vec<EmotionalMemory> = serde_json::from_str(payload)
             .map_err(|error| MemoryError::Serialization(error.to_string()))?;
-        let mut ids = HashSet::with_capacity(restored.len());
+        let mut ids: HashSet<String> = HashSet::with_capacity(restored.len());
         for memory in &restored {
             if memory.character_id.as_str() != self.owner.as_str() {
                 return Err(MemoryError::ScopeMismatch);
             }
             validate_record_at(memory, now)?;
-            if !ids.insert(memory.id.as_str()) {
+            if !ids.insert(memory.id.clone()) {
                 return Err(MemoryError::DuplicateId);
             }
         }
