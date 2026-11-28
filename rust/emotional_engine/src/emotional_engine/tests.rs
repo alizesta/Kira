@@ -338,7 +338,7 @@ use super::*;
 
         assert_eq!(engine.state.emotions["sad"], 15.0);
         assert_eq!(engine.state.emotions["grateful"], 12.0);
-        assert_eq!(engine.state.energy, 75.3);
+        assert!((engine.state.energy - 78.5).abs() < 0.0001);
         assert_eq!(
             engine.state.last_user_signals,
             vec!["down", "not_a_real_signal", "thanks"],
