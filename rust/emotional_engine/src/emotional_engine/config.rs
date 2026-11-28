@@ -3,18 +3,18 @@ use pyo3::prelude::*;
 use crate::relationship::RelationshipDeltas;
 
 #[derive(Clone, Copy, Debug)]
-struct RuntimeConfig {
-    emotion_half_life_s: f64,
-    behavior_half_life_s: f64,
-    energy_recovery_per_second: f64,
-    user_message_energy_cost: f64,
-    reply_energy_cost: f64,
-    relationship_tension_recovery_per_day: f64,
-    relationship_deltas: RelationshipDeltas,
-    wait_after_s: f64,
-    away_after_s: f64,
-    very_long_away_s: f64,
-    event_limit: usize,
+pub(super) struct RuntimeConfig {
+    pub(super) emotion_half_life_s: f64,
+    pub(super) behavior_half_life_s: f64,
+    pub(super) energy_recovery_per_second: f64,
+    pub(super) user_message_energy_cost: f64,
+    pub(super) reply_energy_cost: f64,
+    pub(super) relationship_tension_recovery_per_day: f64,
+    pub(super) relationship_deltas: RelationshipDeltas,
+    pub(super) wait_after_s: f64,
+    pub(super) away_after_s: f64,
+    pub(super) very_long_away_s: f64,
+    pub(super) event_limit: usize,
 }
 
 impl Default for RuntimeConfig {
@@ -36,7 +36,7 @@ impl Default for RuntimeConfig {
 }
 
 impl RuntimeConfig {
-    fn validate(self) -> PyResult<Self> {
+    pub(super) fn validate(self) -> PyResult<Self> {
         self.relationship_deltas
             .validate()
             .map_err(|error| pyo3::exceptions::PyValueError::new_err(error))?;
