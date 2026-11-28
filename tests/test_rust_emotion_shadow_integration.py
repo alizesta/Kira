@@ -1,0 +1,168 @@
+"""Real Python/PyO3 shadow parity checks.
+
+Run after building the extension locally:
+    cd rust/emotional_engine
+    maturin develop --features python-extension
+    cd ../..
+    python -m unittest discover -s tests -p "test_rust_emotion_shadow_integration.py"
+
+These tests intentionally fail when the extension is missing; they are not silently
+skipped and never wire Rust into the production runtime.
+"""
+from __future__ import annotations
+
+import json
+import tempfile
+import unittest
+from pathlib import Path
+from types import SimpleNamespace
+from typing import Any
+
+from kira.emotion.runtime import (
+    FEEDBACK_EMOTIONS,
+    REPLY_BEHAVIORS,
+    USER_EFFECTS,
+    EmotionalRuntime,
+)
+from kira.emotion.rust_shadow import RustEmotionShadow
+
+
+ROOT = Path(__file__).resolve().parents[1]
+EVENTS_PATH = ROOT / "emotion_library" / "events.json"
+NOW = 50_000.0
+
+
+class FixtureEmotionLibrary:
+    def __init__(self, *, rules: dict[str, Any] | None = None) -> None:
+        self.rules = {"emotional_runtime": {}, **(rules or {})}
+        payload = json.loads(EVENTS_PATH.read_text(encoding="utf-8"))
+        self.events = payload["events"]
+
+    @staticmethod
+    def in_conflict(_left: str, _right: str) -> bool:
+        return False
+
+    @staticmethod
+    def combination(_left: str, _right: str) -> None:
+        return None
+
+
+class RustEmotionShadowIntegrationTests(unittest.TestCase):
+    def make_pair(
+        self,
+        now: float = NOW,
+        library: FixtureEmotionLibrary | None = None,
+    ) -> tuple[EmotionalRuntime, RustEmotionShadow]:
+        selected_library = library or FixtureEmotionLibrary()
+        temporary = tempfile.TemporaryDirectory(prefix="kira-rust-shadow-")
+        self.addCleanup(temporary.cleanup)
+        python = EmotionalRuntime(
+            library=selected_library,
+            path=Path(temporary.name) / "python-state.json",
+            clock=lambda: now,
+        )
+        rust = RustEmotionShadow.create(selected_library, now)
+        return python, rust
+
+    def assert_parity(
+        self,
+        python: EmotionalRuntime,
+        rust: RustEmotionShadow,
+        now: float,
+        *,
+        compare_events: bool = True,
+    ) -> None:
+        expected = python.snapshot(now)
+        actual = rust.snapshot(now)
+        result = RustEmotionShadow.compare_snapshots(
+            expected, actual, now=now, compare_events=compare_events
+        )
+        self.assertTrue(result["equal"], json.dumps(result["differences"], ensure_ascii=False, sort_keys=True))
+
+    def test_all_sixteen_user_signals_match_real_runtimes(self) -> None:
+        for signal in USER_EFFECTS:
+            with self.subTest(signal=signal):
+                python, rust = self.make_pair()
+                python.on_user_message("parity fixture", [signal], now=NOW)
+                rust.observe_user_message([signal], NOW)
+                self.assert_parity(python, rust, NOW)
+
+    def test_batch_and_model_signal_paths_match_real_runtimes(self) -> None:
+        python, rust = self.make_pair()
+        python.on_user_message("batch fixture", ["thanks", "praise", "thanks"], now=NOW)
+        rust.observe_user_message(["thanks", "praise", "thanks"], NOW)
+        python.on_model_signals(["down", "thanks", "gaming", "down"], now=NOW + 1.0)
+        rust.on_model_signals(["down", "thanks", "gaming", "down"], NOW + 1.0)
+        self.assert_parity(python, rust, NOW + 1.0)
+
+    def test_all_twenty_reply_emotions_match_real_runtimes(self) -> None:
+        for emotion in REPLY_BEHAVIORS:
+            with self.subTest(emotion=emotion):
+                python, rust = self.make_pair()
+                python.on_reply([emotion], intensity=57.5, now=NOW)
+                rust.observe_reply([emotion], NOW, intensity=57.5)
+                self.assert_parity(python, rust, NOW)
+
+    def test_all_six_feedback_categories_match_shared_domain_projection(self) -> None:
+        for category in FEEDBACK_EMOTIONS:
+            with self.subTest(category=category):
+                python, rust = self.make_pair()
+                python.observe_feedback(category, now=NOW)
+                rust.observe_feedback(category, NOW)
+                self.assert_parity(python, rust, NOW, compare_events=False)
+
+    def test_all_seventeen_configured_library_events_match_real_runtimes(self) -> None:
+        library = FixtureEmotionLibrary()
+        for event in library.events:
+            with self.subTest(event=event):
+                python, rust = self.make_pair(library=library)
+                detail = f"parity detail: {event}"
+                python.trigger(event, detail=detail, now=NOW)
+                rust.trigger(event, NOW, detail=detail)
+                self.assert_parity(python, rust, NOW)
+
+    def test_decay_energy_and_absence_thresholds_match_real_runtimes(self) -> None:
+        python, rust = self.make_pair()
+        python.on_user_message("start", ["excited"], now=NOW)
+        rust.observe_user_message(["excited"], NOW)
+        self.assert_parity(python, rust, NOW)
+
+        wait_at = NOW + 2_700.0
+        self.assert_parity(python, rust, wait_at)
+        python.on_user_message("wait boundary", [], now=wait_at)
+        rust.observe_user_message([], wait_at)
+        self.assert_parity(python, rust, wait_at)
+
+        reunion_at = wait_at + 21_600.0
+        python.on_user_message("reunion boundary", [], now=reunion_at)
+        rust.observe_user_message([], reunion_at)
+        self.assert_parity(python, rust, reunion_at)
+
+        long_away_at = reunion_at + 86_400.0
+        python.on_user_message("long absence boundary", [], now=long_away_at)
+        rust.observe_user_message([], long_away_at)
+        self.assert_parity(python, rust, long_away_at)
+
+    def test_non_default_policy_and_python_state_restore_match(self) -> None:
+        library = FixtureEmotionLibrary(rules={"emotional_runtime": {
+            "emotion_half_life_s": 900.0,
+            "behavior_half_life_s": 1_800.0,
+            "energy_recovery_per_second": 0.01,
+            "user_message_energy_cost": 0.8,
+            "reply_energy_cost": 0.4,
+            "relationship_tension_recovery_per_day": 3.0,
+            "wait_after_s": 60.0,
+            "away_after_s": 120.0,
+            "very_long_away_s": 240.0,
+            "event_limit": 40,
+            "relationship_deltas": {"thanks_closeness": 0.5},
+        }})
+        python, _fresh_shadow = self.make_pair(library=library)
+        python.on_user_message("seed", ["thanks"], now=NOW)
+        python_state = dict(python._state)
+        restored = RustEmotionShadow.create(library, NOW + 10.0, python_state=python_state)
+        self.assert_parity(python, restored, NOW + 10.0)
+
+
+if __name__ == "__main__":
+    unittest.main()
