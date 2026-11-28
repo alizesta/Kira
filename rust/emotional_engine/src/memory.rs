@@ -27,12 +27,19 @@ pub enum MemorySpeaker {
     Character,
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MemoryProvenance {
+    UserInteraction { signal: Option<UserSignal> },
+    CharacterReply,
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub struct EmotionalMemory {
     pub character_id: CharacterId,
     pub id: String,
     pub kind: MemoryKind,
-    pub signal: Option<UserSignal>,
+    pub provenance: MemoryProvenance,
     pub text: String,
     pub created_at: i64,
     pub reinforced_at: i64,
@@ -57,7 +64,10 @@ impl EmotionalMemory {
             character_id,
             id: id.into(),
             kind,
-            signal,
+            provenance: match kind {
+                MemoryKind::Interaction => MemoryProvenance::UserInteraction { signal },
+                MemoryKind::CharacterEmotion => MemoryProvenance::CharacterReply,
+            },
             text: text.into().trim().chars().take(280).collect(),
             created_at,
             reinforced_at: created_at,
@@ -79,6 +89,13 @@ impl EmotionalMemory {
         Ok(memory)
     }
 
+    pub fn signal(&self) -> Option<UserSignal> {
+        match self.provenance {
+            MemoryProvenance::UserInteraction { signal } => signal,
+            MemoryProvenance::CharacterReply => None,
+        }
+    }
+
     pub fn validate(&self) -> bool {
         !self.id.trim().is_empty()
             && self.id.len() <= 96
@@ -89,11 +106,10 @@ impl EmotionalMemory {
             && self.last_recalled_at >= 0
             && self.impact.is_finite()
             && (0.0..=100.0).contains(&self.impact)
-            && match self.kind {
-                MemoryKind::Interaction => self.speaker == MemorySpeaker::User,
-                MemoryKind::CharacterEmotion => {
-                    self.speaker == MemorySpeaker::Character && self.signal.is_none()
-                }
+            && match (self.kind, self.speaker, self.provenance) {
+                (MemoryKind::Interaction, MemorySpeaker::User, MemoryProvenance::UserInteraction { .. }) => true,
+                (MemoryKind::CharacterEmotion, MemorySpeaker::Character, MemoryProvenance::CharacterReply) => true,
+                _ => false,
             }
     }
 
@@ -166,14 +182,17 @@ impl EmotionalMemoryStore {
             return Err(MemoryError::ScopeMismatch);
         }
         validate_record_at(&memory, now)?;
+        if memory.expired_at(now) {
+            return Err(MemoryError::InvalidRecord);
+        }
         self.prune_inner(now);
 
         if let Some(existing) = self.records.iter_mut().find(|saved| {
             saved.kind == memory.kind
-                && saved.signal == memory.signal
+                && saved.provenance == memory.provenance
                 && saved.text == memory.text
         }) {
-            if now < existing.created_at {
+            if now < existing.reinforced_at {
                 return Err(MemoryError::InvalidTimestamp);
             }
             existing.impact = (existing.impact + 4.0).clamp(0.0, 100.0);
@@ -209,7 +228,7 @@ impl EmotionalMemoryStore {
             .iter_mut()
             .find(|item| item.id == memory_id)
             .ok_or(MemoryError::NotFound)?;
-        if now < memory.created_at {
+        if now < memory.reinforced_at {
             return Err(MemoryError::InvalidTimestamp);
         }
         memory.impact = (memory.impact + impact_delta).clamp(0.0, 100.0);
