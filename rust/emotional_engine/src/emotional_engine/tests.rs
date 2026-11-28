@@ -610,6 +610,24 @@ fn pure_state_decoder_rejects_unknown_emotions_and_out_of_range_relationships() 
 
     let invalid_relationship = valid.replace("\"tension\":0.0", "\"tension\":101.0");
     assert!(super::state::decode(&invalid_relationship).is_err());
+
+    let invalid_last_interaction = valid.replace(
+        "\\\"last_signal\\\":\\\"\\\"",
+        "\\\"last_signal\\\":\\\"\\\",\\\"last_interaction\\\":-1.0",
+    );
+    assert!(super::state::decode(&invalid_last_interaction).is_err());
+
+    let invalid_event_timestamp = valid.replace(
+        "\\\"last_signal\\\":\\\"\\\"",
+        "\\\"last_signal\\\":\\\"\\\",\\\"recent_events\\\":[{\\\"name\\\":\\\"event\\\",\\\"at\\\":-1.0,\\\"detail\\\":\\\"\\\"}]",
+    );
+    assert!(super::state::decode(&invalid_event_timestamp).is_err());
+
+    let oversized_event_detail = format!(
+        "{{\\\"schema\\\":1,\\\"updated_at\\\":1000.0,\\\"emotions\\\":{{}},\\\"behaviors\\\":{{}},\\\"energy\\\":76.0,\\\"relationship\\\":{{\\\"trust\\\":50.0,\\\"closeness\\\":28.0,\\\"familiarity\\\":12.0,\\\"comfort\\\":45.0,\\\"tension\\\":0.0}},\\\"last_signal\\\":\\\"\\\",\\\"recent_events\\\":[{{\\\"name\\\":\\\"event\\\",\\\"at\\\":1000.0,\\\"detail\\\":\\\"{}\\\"}}]}}",
+        "x".repeat(181),
+    );
+    assert!(super::state::decode(&oversized_event_detail).is_err());
 }
 
 #[test]
