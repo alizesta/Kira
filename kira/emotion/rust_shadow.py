@@ -58,6 +58,38 @@ def build_runtime_config_json(library: object | None, now: float) -> str:
     return json.dumps(policy, ensure_ascii=False, allow_nan=False, separators=(",", ":"))
 
 
+def create_rust_character_state(
+    character_id: str,
+    display_name: str,
+    library: object | None,
+    now: float,
+    *,
+    identity_version: int = 1,
+    baseline_traits: Mapping[str, float] | None = None,
+) -> object:
+    """Explicitly create a Rust-owned per-character aggregate; never wired into production chat."""
+    try:
+        extension = importlib.import_module("kira_emotional_engine")
+    except ImportError as exc:
+        raise RustEmotionUnavailable(
+            "Rust emotional extension is unavailable; Python remains authoritative"
+        ) from exc
+    state_type = getattr(extension, "CharacterState", None)
+    if state_type is None:
+        raise RustEmotionUnavailable("Rust extension has no CharacterState snapshot bridge")
+    traits = dict(baseline_traits or {})
+    try:
+        return state_type(
+            character_id,
+            display_name,
+            int(identity_version),
+            json.dumps(traits, ensure_ascii=False, allow_nan=False, separators=(",", ":")),
+            build_runtime_config_json(library, now),
+        )
+    except (TypeError, ValueError, OverflowError) as exc:
+        raise RustEmotionUnavailable("Rust character state could not be constructed") from exc
+
+
 class RustCharacterStatePersistence:
     """Explicit opt-in, per-character sidecar persistence for Rust shadow state.
 
