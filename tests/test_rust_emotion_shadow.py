@@ -9,12 +9,14 @@ import types
 from kira.emotion.rust_shadow import (
     RustEmotionShadow,
     RustEmotionUnavailable,
-    RustSnapshotPersistenceError,
-    RustCharacterStatePersistence,
-    build_runtime_config_json,
     build_runtime_kwargs,
     build_rust_state_json,
     build_trigger_effects_json,
+)
+from kira.emotion.rust_persistence import (
+    RustCharacterStatePersistence,
+    RustSnapshotPersistenceError,
+    build_runtime_config_json,
     create_rust_character_state,
 )
 
