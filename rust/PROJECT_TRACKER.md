@@ -65,7 +65,7 @@ Percentages below are **rough implementation estimates**, not test pass rates or
 | ID | Task | Scope / completion criteria | Status | Est. |
 |---|---|---|---|---:|
 | KR-01 | Rust Foundation & Contracts | Workspace/crate, module boundaries, PyO3 bridge contract, architecture, isolation invariants, parity matrix and evaluation rubric. Build and packaging gates must still be verified. | PARTIAL — foundation files exist; native verification pending | 70% |
-| KR-02 | Deterministic Emotional Engine | Port emotion/behavior state, all user signals, reply carry-over, decay, energy, feedback effects and relationship transitions with Python parity fixtures. | IN_PROGRESS — configurable runtime policy, batched and model-inferred signals, absence ladder and bounded event history implemented; source tests authored but local Cargo validation remains blocked | 47% |
+| KR-02 | Deterministic Emotional Engine | Port emotion/behavior state, all user signals, reply carry-over, decay, energy, feedback effects and relationship transitions with Python parity fixtures. | IN_PROGRESS — configurable runtime policy, all relationship deltas, automatic relationship-time recovery, batched/model signals, absence ladder and bounded event history implemented; source tests authored but local Cargo validation remains blocked | 50% |
 | KR-03 | Emotional Memory | Implement character-scoped emotional memories: creation, provenance, reinforcement, recall, expiry, capacity limits, serialization and isolation. | NOT_STARTED — contract/data types only | 0% |
 | KR-04 | Self-State Model | Implement reliable per-character current-state model, energy/behavior/state snapshots, time progression, away-time behavior and persistence-safe projections. | NOT_STARTED | 0% |
 | KR-05 | Self-Model & Identity | Implement stable character identity, capability/limitation awareness, evidence states (verified/inferred/unknown) and separation of identity from transient mood. | NOT_STARTED — initial identity contract exists | 0% |
@@ -80,7 +80,7 @@ Percentages below are **rough implementation estimates**, not test pass rates or
 - In progress: **1** (KR-02)
 - Partial foundation: **1** (KR-01)
 - Not started: **6**
-- Overall implementation estimate: **about 15%** (simple average of the eight rough task estimates: (70% + 47%) / 8 = 14.625%; not a quality score).
+- Overall implementation estimate: **about 15%** (simple average of the eight rough task estimates: (70% + 50%) / 8 = 15%; not a quality score).
 - Production readiness: **NOT ACCEPTED**. Python remains authoritative.
 
 ## 5. Known implementation state at tracker creation
@@ -95,19 +95,21 @@ The following is the handoff baseline, not a claim that the Rust crate has compi
 - Architecture, parity matrix and self-awareness evaluation rubric.
 - Initial Rust implementation for user signal effects, reply emotion carry-over, emotion/behavior decay, feedback effects and relationship integration.
 - Runtime policy configuration now supports emotion/behavior half-lives, energy recovery, per-user-message and per-reply energy costs, and relationship tension recovery/day; defaults retain the Python constants.
+- All 14 Python interaction/reply/feedback relationship deltas are represented by typed Rust policy values. Partial `relationship_deltas_json` objects merge over the exact Python defaults, ignore unknown keys and reject malformed/non-finite values. User, model, explicit relationship-signal, reply and feedback paths all use this per-engine policy.
+- `advance(now)` now applies relationship tension recovery with the same elapsed interval as emotion/behavior decay. The separate `advance_relationship` method is reserved for standalone time progression and must not be used for an interval already advanced.
 - `observe_user_message` accepts a complete signal list, de-duplicates it, validates before mutation, applies one energy charge and one relationship message count, and preserves `observe_signal` as a single-signal wrapper.
-- `from_json_with_config` restores state while retaining the active runtime policy.
+- `from_json_with_config` restores state while retaining the complete active runtime policy, including all absence thresholds, event capacity and relationship-delta JSON. Its PyO3 signature and Rust parameters now agree; a prior mismatch that omitted trailing restore parameters is fixed.
 - The 45-minute wait, 6-hour reunion and 24-hour very-long-away effects are ported with configurable thresholds; user/reunion events are stored per engine with configurable 1..80 retention, while snapshots expose the latest 12 entries.
 - `on_model_signals` now ports the Python reduced-weight inference path: default weight 0.6, stable de-duplication, skip of signals already applied to the message, unknown-tag ignore, no additional energy/message charge or text memory, relationship update without message counting, and a bounded `model_user_signal` event.
 - Rust state serialization defaults the new last-interaction, last-user-signal and event-history fields when reading earlier schema-1 payloads.
-- The engine now contains 25 authored unit tests (including five model-signal cases, away boundaries, event capacity and old-payload defaults); the relationship module contains 3 authored tests. None have been executed locally.
+- The engine now contains 30 authored unit tests (including five model-signal and five configurable-relationship cases); the relationship module contains 5 authored tests. None have been executed locally.
 
 ### Known gaps / unverified items
 - Rust compilation, formatting, Clippy and tests have **not** been executed in the current environment because `cargo` and `rustc` are unavailable. The exact local Cargo commands were attempted and each exited 127 with `cargo: command not found`. GitHub Actions are intentionally excluded by owner decision and were not used.
 - Windows PyO3 build/import and Python round-trip are unverified.
-- KR-02 still needs executed local tests, a complete 16-signal combination fixture matrix, full 20-tag reply fixtures, configurable individual relationship-delta parity, timestamp/rounding edge cases, and generic configured trigger-event reactions. The five model-signal tests are authored but not executed.
+- KR-02 still needs executed local tests, a complete 16-signal combination fixture matrix, full 20-tag reply fixtures, exact timestamp/rounding edge cases, and generic configured trigger-event reactions. The 30 engine tests and 5 relationship tests are authored but not executed.
 - Emotional-memory lifecycle remains a contract only and belongs to KR-03. Repeated-feedback trait learning/cooldown belongs to KR-07.
-- The Python adapter remains unimplemented. It must map `library.rules["emotional_runtime"]` into `with_config` (including wait/away thresholds and event_limit), restore with `from_json_with_config`, call `observe_user_message` once per user message, and advance relationship tension with `advance_relationship(elapsed_seconds)`.
+- The Python adapter remains unimplemented. It must map `library.rules["emotional_runtime"]` into both `with_config` and `from_json_with_config`, pass `relationship_deltas` as JSON in `relationship_deltas_json`, call `observe_user_message` once per user message, and use `advance(now)` for emotion/behavior/energy/relationship time progression. It must not also call `advance_relationship` for that same interval.
 - Emotional-memory lifecycle, complete persistence compatibility, Python adapter, shadow mode and production rollout remain incomplete.
 - No production Rust authority switch is permitted until all required gates pass.
 
@@ -150,21 +152,19 @@ Append new entries at the top of this section. Do not erase or rewrite previous 
 
 
 #### 2026-11-29 — Coding agent — KR-02 (configurable relationship-delta parity)
-- **Selection:** Continue the previous KR-02 handoff. The prior task explicitly identifies configurable relationship-delta parity as the next uncompleted deterministic-engine gap; no other task is selected.
+- **Selection:** Continued the previous KR-02 handoff; configurable relationship deltas were the next explicit uncompleted engine gap. No other task was selected or worked concurrently.
 - **Status at start:** IN_PROGRESS
-- **Scope:** Port all Python `DEFAULT_DELTAS` relationship rules into Rust runtime configuration, preserve partial-override/default semantics, apply them consistently to user/model signals, replies, feedback and tension recovery, and correct the restore constructor's full policy signature.
-- **Files/modules expected:** `rust/emotional_engine/src/relationship.rs`, `rust/emotional_engine/src/emotional_engine.rs`, `rust/PARITY_MATRIX.md`, `rust/PYTHON_BRIDGE.md`, and this tracker.
-- **Acceptance criteria:** default values unchanged; every Python relationship delta configurable; partial JSON overrides merge with defaults; invalid JSON/non-finite values rejected before engine creation/state mutation; configured values survive restore; deterministic tests cover user signals, model signals, reply, feedback and tension recovery; PyO3 constructor signatures and all Rust call sites agree.
-- **Repository baseline:** Branch `کیرا-rust`, starting commit `ea0d80f9f4087aaebb29f5738ea9a7440c052079`; full tracker, previous model-signal handoff, Python relationship/runtime and Rust relationship/runtime sources re-read. No concurrent IN_PROGRESS entry exists. No local checkout is available.
-- **Work performed:** Task selected; source files have not yet been modified.
-- **Files changed:** `rust/PROJECT_TRACKER.md` (task-start record only).
-- **Tests/checks executed:** Re-fetched Python `DEFAULT_DELTAS` and every call site; confirmed Rust currently hardcodes relationship deltas and `from_json_with_config` advertises more PyO3 arguments than its Rust function parameters accept.
-- **Not executed:** Local Rust toolchain checks will be probed again; no compile/test result is claimed.
-- **Known gaps/risks:** This changes PyO3 constructor parameters, so defaults and all existing Rust test call sites must be updated atomically. Python remains authoritative.
-- **Final status:** IN_PROGRESS
-- **Next-agent handoff:** Implement the typed delta policy and JSON partial-override parser; update every relationship path and the restore constructor signature; add deterministic policy/restore tests; update parity, bridge and this log. Then re-fetch and cross-check every call site and constructor signature.
- 
-
+- **Scope:** Port Python relationship configuration into Rust for all interaction/reply/feedback transitions, preserve defaults and partial overrides, retain configuration across restore, and ensure relationship time progression stays in parity with the Python runtime.
+- **Files/modules expected:** `rust/emotional_engine/src/relationship.rs`, `rust/emotional_engine/src/emotional_engine.rs`, `rust/emotional_engine/src/lib.rs`, `rust/PARITY_MATRIX.md`, `rust/PYTHON_BRIDGE.md`, and this tracker.
+- **Acceptance criteria:** exact 14 Python interaction/reply/feedback delta names and defaults; separate configured daily tension recovery; partial JSON override/default merge; unknown-key behavior matches Python; malformed/non-finite policy rejected; message/model/explicit-signal/reply/feedback paths use configured values; complete constructor/restore policy; deterministic tests for defaults, overrides, validation and restore.
+- **Repository baseline:** Branch `کیرا-rust`, starting commit `ea0d80f9f4087aaebb29f5738ea9a7440c052079`; tracker and previous handoff re-read; Python relationship/runtime and Rust engine/relationship sources inspected; no concurrent IN_PROGRESS entry; no local repository checkout or Rust toolchain.
+- **Work performed:** Added typed `RelationshipDeltas` with all 14 interaction/reply/feedback values and exact Python defaults. Added partial JSON deserialization with default merging, unknown-key ignore and finite-value validation. Wired the policy through user messages, model signals, explicit relationship signals, reply and feedback. Kept `tension_recovery_per_day` on the existing `relationship_tension_recovery_per_day` setting and made `advance(now)` apply relationship recovery automatically with the same elapsed interval as emotion/behavior decay. Fixed the existing `from_json_with_config` PyO3 mismatch: its signature advertised the full policy, but its Rust function previously accepted only six values; it now accepts/restores all runtime arguments plus relationship-delta JSON. Exported the typed policy and updated bridge/parity docs. Added five engine-level relationship configuration/restore tests and five relationship-module tests covering defaults, every delta, partial overrides and invalid JSON.
+- **Files changed:** `rust/emotional_engine/src/relationship.rs`, `rust/emotional_engine/src/emotional_engine.rs`, `rust/emotional_engine/src/lib.rs`, `rust/PARITY_MATRIX.md`, `rust/PYTHON_BRIDGE.md`, `rust/PROJECT_TRACKER.md`.
+- **Tests/checks executed:** Re-fetched and reviewed all changed files and all other Rust crate source files. Static parity check compared all 14 Python delta names and exact default values against Rust; no missing, extra or mismatched values. Checked all PyO3 annotated method arguments (static constructors match exactly), all 15 native configured-constructor calls (12 arguments each), and every relationship method call site. Confirmed 30 engine tests and 5 relationship tests are authored, serialization derives remain present, all edited Rust source delimiters are balanced, and the bridge/matrix documentation reflects the implementation.
+- **Not executed:** `cargo fmt --manifest-path rust/Cargo.toml --all -- --check`, `cargo test --manifest-path rust/Cargo.toml --workspace`, and `cargo clippy --manifest-path rust/Cargo.toml --workspace --all-targets -- -D warnings` were each attempted after the code changes; each exited 127 with `cargo: command not found`. `rustc` and `rustfmt` are also missing. No Rust test was compiled or run. GitHub Actions were not used.
+- **Known gaps/risks:** Source-level parity is reviewed but not compiler/runtime verified. Complete 16-signal combination and 20-reply fixtures, generic configured trigger-event reactions, exact timestamp/rounding edge cases, Windows PyO3 import and the Python adapter remain incomplete. Python remains authoritative.
+- **Final status:** PARTIAL — relationship-delta policy and automatic relationship time progression are implemented, documented and statically cross-checked; local native validation is blocked by the absent Rust toolchain.
+- **Next-agent handoff:** Continue KR-02 only. Inspect the Python event-library schema and port generic configured trigger-event emotion/behavior impulses without hardcoding event reactions; then finish full 16-signal and 20-reply fixture matrices and exact timestamp/rounding checks. Run local Cargo fmt/test/Clippy when Rust tooling is available. Keep Python authoritative; do not begin KR-03 or enable Rust until acceptance evidence is complete.
 
 #### 2026-11-29 — Coding agent — KR-02 (deduplicated model-inferred user signals)
 - **Selection:** Continued KR-02 from the explicit prior handoff. The preceding away-time subtask was PARTIAL and no active work-log entry existed.
