@@ -11,6 +11,9 @@ pub use emotional_engine::EmotionalEngine;
 pub use events::{FeedbackCategory, ReplyEmotion, UserSignal};
 pub use identity::{CharacterId, CharacterProfile};
 pub use introspection::{CapabilityEstimate, EvidenceStatus, ReflectionHint, SelfModel};
-pub use memory::{EmotionalMemory, MemoryKind, MemorySpeaker};
+pub use memory::{
+    EmotionalMemory, EmotionalMemoryStore, MemoryCreateOutcome, MemoryError, MemoryKind,
+    MemorySpeaker,
+};
 pub use relationship::{RelationshipDeltas, RelationshipState};
 pub use runtime::{CharacterRegistry, CharacterState};
