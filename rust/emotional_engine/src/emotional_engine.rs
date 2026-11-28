@@ -14,7 +14,7 @@ mod transitions;
 
 use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyList};
-use crate::events::RuntimeEventEffects;
+use crate::events::{RuntimeEventEffects, UserSignal};
 use crate::relationship::RelationshipDeltas;
 use self::config::RuntimeConfig;
 use self::state::EmotionalState;
@@ -263,6 +263,33 @@ impl EmotionalEngine {
 }
 
 impl EmotionalEngine {
+    /// Apply validated typed signals from native Rust orchestration without string reparsing.
+    pub fn observe_typed_user_message(
+        &mut self,
+        signals: &[UserSignal],
+        now: f64,
+    ) -> Result<(), String> {
+        let names = signals
+            .iter()
+            .map(|signal| signal.as_str().to_string())
+            .collect();
+        transitions::observe_user_message(&mut self.state, &self.config, names, now)
+    }
+
+    /// Apply additional typed model-inferred signals at a bounded caller-selected weight.
+    pub fn observe_typed_model_signals(
+        &mut self,
+        signals: &[UserSignal],
+        now: f64,
+        weight: f64,
+    ) -> Result<(), String> {
+        let names = signals
+            .iter()
+            .map(|signal| signal.as_str().to_string())
+            .collect();
+        transitions::on_model_signals(&mut self.state, &self.config, names, now, weight)
+    }
+
     fn from_state_and_config(state: EmotionalState, config: RuntimeConfig) -> PyResult<Self> {
         let config = config
             .validate()
