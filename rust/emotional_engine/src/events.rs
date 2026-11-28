@@ -30,6 +30,30 @@ impl UserSignal {
     }
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FeedbackCategory {
+    DislikedTeasing,
+    LikedTeasing,
+    LikedSupport,
+    DislikedFormality,
+    LikedCuriosity,
+    AccuracyCorrection,
+}
+impl FeedbackCategory {
+    pub fn parse(value: &str) -> Option<Self> {
+        Some(match value {
+            "disliked_teasing" => Self::DislikedTeasing,
+            "liked_teasing" => Self::LikedTeasing,
+            "liked_support" => Self::LikedSupport,
+            "disliked_formality" => Self::DislikedFormality,
+            "liked_curiosity" => Self::LikedCuriosity,
+            "accuracy_correction" => Self::AccuracyCorrection,
+            _ => return None,
+        })
+    }
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub struct ReplyEmotion {
     pub name: String,
