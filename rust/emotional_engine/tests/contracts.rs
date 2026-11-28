@@ -139,3 +139,54 @@ fn character_state_exposes_identity_read_only_for_registry_key_stability() {
     assert!(registry.get(&kira_id).is_some());
     assert_eq!(registry.get(&kira_id).unwrap().profile().display_name, "Kira");
 }
+
+
+#[test]
+fn character_snapshot_round_trips_full_state_and_keeps_registry_scopes_isolated() {
+    let kira_id = CharacterId::new("kira").unwrap();
+    let ren_id = CharacterId::new("ren").unwrap();
+    let mut kira = CharacterState::new(profile("kira", "Kira")).unwrap();
+    let mut ren = CharacterState::new(profile("ren", "Ren")).unwrap();
+
+    kira.self_model.uncertainty_count = 4;
+    kira.emotional_engine.observe_signal("praise", 100.0).unwrap();
+    let memory = EmotionalMemory::new(
+        kira_id.clone(),
+        "snapshot-memory-1",
+        MemoryKind::Interaction,
+        "The user shared an important achievement",
+        22.0,
+        150,
+        Some(UserSignal::Achievement),
+    ).unwrap();
+    kira.create_emotional_memory(&kira_id, memory, 150).unwrap();
+
+    let payload = kira.snapshot_json(&kira_id, 200).unwrap();
+    ren.self_model.uncertainty_count = 9;
+    let mut registry = CharacterRegistry::default();
+    registry.insert(ren);
+    registry.restore_snapshot_json(&kira_id, &payload, 300).unwrap();
+
+    let restored_kira = registry.get(&kira_id).unwrap();
+    assert_eq!(restored_kira.self_model.uncertainty_count, 4);
+    assert_eq!(restored_kira.emotional_memory_count(&kira_id, 300).unwrap(), 1);
+    assert!(restored_kira.emotional_engine.to_json().unwrap().contains("\"praise\""));
+    assert_eq!(registry.get(&ren_id).unwrap().self_model.uncertainty_count, 9);
+
+    let wrong_scope = payload.replace("\"character_id\":\"kira\"", "\"character_id\":\"ren\"");
+    assert!(registry.restore_snapshot_json(&kira_id, &wrong_scope, 300).is_err());
+    let future_capture = payload.replace("\"captured_at\":200", "\"captured_at\":500");
+    assert!(registry.restore_snapshot_json(&kira_id, &future_capture, 300).is_err());
+}
+
+#[test]
+fn character_state_progression_rejects_wrong_scope_and_backwards_time() {
+    let kira_id = CharacterId::new("kira").unwrap();
+    let ren_id = CharacterId::new("ren").unwrap();
+    let mut kira = CharacterState::new(profile("kira", "Kira")).unwrap();
+
+    assert!(kira.advance(&ren_id, 100).is_err());
+    kira.advance(&kira_id, 100).unwrap();
+    assert!(kira.advance(&kira_id, 99).is_err());
+    assert!(kira.advance(&kira_id, -1).is_err());
+}
