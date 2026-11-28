@@ -263,6 +263,29 @@ impl EmotionalEngine {
 }
 
 impl EmotionalEngine {
+    /// Advance the deterministic state through the native Rust API.
+    pub fn advance_native(&mut self, now: f64) -> Result<(), String> {
+        transitions::advance(&mut self.state, &self.config, now)
+    }
+
+    /// Serialize only the domain state; runtime policy remains supplied by the adapter.
+    pub fn to_state_json(&self) -> Result<String, String> {
+        serde_json::to_string(&self.state).map_err(|error| error.to_string())
+    }
+
+    /// Restore domain state with the current default policy and reject future timestamps.
+    pub fn from_state_json(payload: &str, now: f64) -> Result<Self, String> {
+        if !now.is_finite() || now < 0.0 {
+            return Err("now must be a finite non-negative timestamp".to_string());
+        }
+        let state = state::decode(payload)?;
+        if state.updated_at > now {
+            return Err("emotional state timestamp is later than restore time".to_string());
+        }
+        let config = RuntimeConfig::default().validate()?;
+        Ok(Self { state, config })
+    }
+
     /// Apply validated typed signals from native Rust orchestration without string reparsing.
     pub fn observe_typed_user_message(
         &mut self,
