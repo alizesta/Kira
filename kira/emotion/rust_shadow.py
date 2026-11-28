@@ -7,12 +7,9 @@ from __future__ import annotations
 
 import importlib
 import json
-import logging
 import math
 from collections.abc import Mapping, Sequence
 from typing import Any
-
-_LOG = logging.getLogger(__name__)
 
 _DEFAULTS: dict[str, float | int] = {
     "emotion_half_life_s": 1_320.0,
@@ -168,7 +165,7 @@ class RustEmotionShadow:
 
     def trigger(self, event: str, now: float, detail: object | None = None) -> None:
         effects = build_trigger_effects_json(self._library, event)
-        event_detail = None if detail is None else str(detail)
+        event_detail = str(detail) if detail else None
         self._engine.trigger_event(
             str(event), float(now), effects, event_detail
         )
