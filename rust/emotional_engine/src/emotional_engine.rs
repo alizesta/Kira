@@ -365,6 +365,7 @@ impl EmotionalEngine {
 #[pymodule]
 fn kira_emotional_engine(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_class::<EmotionalEngine>()?;
+    module.add_class::<crate::python_bridge::PyCharacterState>()?;
     Ok(())
 }
 
