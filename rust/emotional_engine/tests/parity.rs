@@ -390,3 +390,90 @@ fn backward_timestamps_match_python_elapsed_and_updated_timestamp_policy() {
     assert_close(advanced["energy"].as_f64().unwrap(), 78.5, "energy recovery");
     assert_eq!(advanced["updated_at"].as_f64().unwrap(), 2_000.0);
 }
+
+
+#[test]
+fn all_six_python_feedback_fixtures_match_emotion_and_relationship_effects() {
+    let fixture = fixture();
+    let cases = fixture["feedback_emotions"]
+        .as_object()
+        .expect("feedback emotion fixtures");
+    assert_eq!(cases.len(), 6);
+
+    for (category, effects) in cases {
+        let mut engine = EmotionalEngine::new(50_000.0);
+        engine
+            .observe_relationship_feedback(category)
+            .expect("supported Python feedback category must be accepted");
+        let state = snapshot(&engine);
+        assert_eq!(
+            number_map(&state["emotions"]),
+            number_map(effects),
+            "{category}: feedback emotion effects"
+        );
+
+        let (expected_comfort, expected_trust, expected_tension) = match category.as_str() {
+            "disliked_teasing" => (45.10, 50.06, 0.0),
+            "liked_teasing" | "liked_support" | "disliked_formality" | "liked_curiosity" => {
+                (45.08, 50.04, 0.0)
+            }
+            "accuracy_correction" => (45.0, 49.88, 0.0),
+            _ => panic!("fixture contains an unsupported feedback category: {category}"),
+        };
+        assert_close(state["relationship"]["comfort"].as_f64().unwrap(), expected_comfort, category);
+        assert_close(state["relationship"]["trust"].as_f64().unwrap(), expected_trust, category);
+        assert_close(state["relationship"]["tension"].as_f64().unwrap(), expected_tension, category);
+    }
+}
+
+#[test]
+fn configured_decay_energy_and_absence_boundaries_match_python_defaults() {
+    let fixture = fixture();
+    let emotion_half_life = fixture["policy"]["emotion_half_life_s"].as_f64().unwrap();
+    let behavior_half_life = fixture["policy"]["behavior_half_life_s"].as_f64().unwrap();
+    let energy_recovery = fixture["policy"]["energy_recovery_per_second"].as_f64().unwrap();
+    let wait_after = fixture["policy"]["wait_after_s"].as_f64().unwrap();
+    let away_after = fixture["policy"]["away_after_s"].as_f64().unwrap();
+    let very_long_away = fixture["policy"]["very_long_away_s"].as_f64().unwrap();
+
+    assert_eq!(emotion_half_life, 1_320.0);
+    assert_eq!(behavior_half_life, 3_300.0);
+    assert_eq!(wait_after, 2_700.0);
+    assert_eq!(away_after, 21_600.0);
+    assert_eq!(very_long_away, 86_400.0);
+
+    let start = 50_000.0;
+    let mut engine = EmotionalEngine::new(start);
+    engine.observe_signal("excited", start).unwrap();
+    engine.advance(start + emotion_half_life).unwrap();
+    let state = snapshot(&engine);
+    assert_close(state["emotions"]["excited"].as_f64().unwrap(), 11.0, "emotion half-life");
+    assert_close(
+        state["energy"].as_f64().unwrap(),
+        75.3 + emotion_half_life * energy_recovery,
+        "energy recovery",
+    );
+
+    let mut waiting = EmotionalEngine::new(start);
+    waiting.observe_user_message(Vec::new(), start).unwrap();
+    waiting.observe_user_message(Vec::new(), start + wait_after).unwrap();
+    let waiting_state = snapshot(&waiting);
+    assert_eq!(waiting_state["emotions"]["bored"].as_f64().unwrap(), 6.0);
+    assert!(!waiting_state["emotions"].as_object().unwrap().contains_key("lonely"));
+
+    let mut reunion = EmotionalEngine::new(start);
+    reunion.observe_user_message(Vec::new(), start).unwrap();
+    reunion.observe_user_message(Vec::new(), start + away_after).unwrap();
+    let reunion_state = snapshot(&reunion);
+    assert_eq!(reunion_state["emotions"]["affectionate"].as_f64().unwrap(), 12.0);
+    assert_eq!(reunion_state["emotions"]["lonely"].as_f64().unwrap(), 5.0);
+    assert!(!reunion_state["emotions"].as_object().unwrap().contains_key("nostalgic"));
+
+    let mut very_long = EmotionalEngine::new(start);
+    very_long.observe_user_message(Vec::new(), start).unwrap();
+    very_long.observe_user_message(Vec::new(), start + very_long_away).unwrap();
+    assert_eq!(
+        snapshot(&very_long)["emotions"]["nostalgic"].as_f64().unwrap(),
+        10.0
+    );
+}
