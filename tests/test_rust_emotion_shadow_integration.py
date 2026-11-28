@@ -25,9 +25,9 @@ from kira.emotion.runtime import (
     USER_EFFECTS,
     EmotionalRuntime,
 )
-from kira.emotion.rust_shadow import (
+from kira.emotion.rust_shadow import RustEmotionShadow
+from kira.emotion.rust_persistence import (
     RustCharacterStatePersistence,
-    RustEmotionShadow,
     create_rust_character_state,
 )
 
