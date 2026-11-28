@@ -75,7 +75,7 @@ Architecture is a constraint across all tasks, not a separate feature to postpon
 
 | ID | Task | Scope / exit condition | Status |
 |---|---|---|---|
-| KR-01 | Rust foundation | Workspace, contracts, PyO3/build docs, isolation and evaluation gates; native build verified | [IN_PROGRESS] Agent: Hana — audit and close foundational identity/isolation invariant gaps; acceptance: CharacterState identity cannot diverge from its registry key through public APIs, with public regression coverage; native verification remains mandatory |
+| KR-01 | Rust foundation | Workspace, contracts, PyO3/build docs, isolation and evaluation gates; native build verified | PARTIAL — CharacterState identity is now immutable through public APIs and covered by a public contract test; workspace/PyO3/docs and identity validation reviewed; native verification remains blocked by unavailable local Rust toolchain |
 | KR-02A | Modular engine decomposition | Split signal policy, state, config, tests and pure transitions from PyO3; stable API and behavior | PARTIAL — pure domain transitions/state/config are separated; native verification pending |
 | KR-02B | Emotion engine parity | Complete signal/reply/feedback/decay/energy/relationship/absence parity and Python fixtures | [IN_PROGRESS] Agent: Tina — complete 16-signal/20-reply fixtures, Python-compatible rounding/timestamp edges, and generic configured trigger-event effects; acceptance: public Rust APIs and tests cover configured effects, exact boundaries and invalid inputs without changing existing snapshots |
 | KR-03 | Emotional memory | Character-scoped create/provenance/reinforce/recall/expiry/capacity/serialization/isolation | PARTIAL — scoped lifecycle and tests authored; native Rust verification blocked |
@@ -182,6 +182,15 @@ Do not paste code, long explanations, full test output, repeated project backgro
 
 
 ## 7. Latest handoff
+
+### 2026-11-29 — KR-01 — full foundation/isolation re-audit — Agent: Hana
+- **Result:** Found and closed an identity-integrity gap: public mutation of `CharacterState.profile.id` could desynchronize a registry key from its state. Made the profile private and added a read-only accessor plus public contract coverage. Rechecked workspace/PyO3/maturin names, bridge/build docs, ID/profile deserialization and registry call sites. Confirmed finite model-signal weight validation exists in current transitions.
+- **Files:** `runtime.rs`, `tests/contracts.rs`, tracker.
+- **API:** `CharacterState::profile(&self) -> &CharacterProfile`; profile field is now private. **Deps:** None.
+- **Checks:** GitHub fetch-back and static reference scan; no external mutable profile-field call sites found.
+- **Not run:** Cargo check/test/fmt/Clippy; local Rust toolchain absent. User PC deferred; hosted Actions prohibited.
+- **Status:** PARTIAL — native verification remains mandatory.
+- **Next:** Run all workspace gates on approved local Rust 1.85+ environment.
 
 ### 2026-11-29 — KR-01 — final foundation review — Agent: Hana
 - **Result:** All prior KR-01 tracker agent attributions now use Hana. Re-reviewed workspace/package manifests, public exports, PyO3 registration, bridge/build instructions, identity validation and runtime policy/state boundaries. No additional KR-01 source gap was confirmed; no implementation files changed.
