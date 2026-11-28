@@ -314,6 +314,33 @@ mod tests {
     use super::*;
 
     #[test]
+    fn python_parity_feedback_updates_emotion_and_relationship() {
+        let cases: &[(&str, &[(&str, f64)])] = &[
+            ("disliked_teasing", &[("guilty", 12.0), ("disappointed", 6.0)]),
+            ("liked_teasing", &[("smug", 14.0), ("teasing", 10.0)]),
+            ("liked_support", &[("content", 14.0), ("affectionate", 6.0)]),
+            ("disliked_formality", &[("playful", 8.0), ("embarrassed", 6.0)]),
+            ("liked_curiosity", &[("curious", 12.0), ("hopeful", 6.0)]),
+            ("accuracy_correction", &[("embarrassed", 14.0), ("guilty", 8.0)]),
+        ];
+        for (category, effects) in cases {
+            let mut engine = EmotionalEngine::new(1_000.0);
+            engine.observe_relationship_feedback(category).unwrap();
+            for (emotion, amount) in *effects {
+                assert_eq!(engine.state.emotions.get(*emotion), Some(amount), "{category}:{emotion}");
+            }
+        }
+    }
+
+    #[test]
+    fn unknown_feedback_is_rejected_without_state_change() {
+        let mut engine = EmotionalEngine::new(1_000.0);
+        assert!(engine.observe_relationship_feedback("made_up_feedback").is_err());
+        assert!(engine.state.emotions.is_empty());
+        assert_eq!(engine.state.relationship.trust, 50.0);
+    }
+
+    #[test]
     fn python_parity_signal_effects_cover_extra_emotions_and_suppressions() {
         let cases: &[(&str, &[(&str, f64)], &[(&str, f64)], &[(&str, f64)])] = &[
             ("praise", &[("proud",18.0),("happy",10.0),("shy",8.0),("smug",8.0),("embarrassed",6.0),("arrogant",4.0)], &[("cheerful",12.0),("playful",8.0)], &[]),
