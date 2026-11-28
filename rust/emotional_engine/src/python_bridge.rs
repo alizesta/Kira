@@ -27,7 +27,7 @@ impl PyCharacterState {
         runtime_config_json: Option<&str>,
     ) -> PyResult<Self> {
         let id = CharacterId::new(character_id.to_owned())
-            .map_err(PyValueError::new_err)?;
+            .map_err(|error| PyValueError::new_err(error.to_string()))?;
         let baseline_traits: BTreeMap<String, f64> =
             serde_json::from_str(baseline_traits_json)
                 .map_err(|error| PyValueError::new_err(error.to_string()))?;
@@ -37,7 +37,7 @@ impl PyCharacterState {
             identity_version,
             baseline_traits,
         };
-        profile.validate().map_err(PyValueError::new_err)?;
+        profile.validate().map_err(|error| PyValueError::new_err(error.to_string()))?;
 
         let engine = match runtime_config_json {
             Some(config) => {
@@ -51,7 +51,7 @@ impl PyCharacterState {
             None => EmotionalEngine::new(0.0),
         };
         let state = CharacterState::new_with_engine(profile, engine)
-            .map_err(PyValueError::new_err)?;
+            .map_err(|error| PyValueError::new_err(error.to_string()))?;
         Ok(Self {
             character_id: id,
             state,
