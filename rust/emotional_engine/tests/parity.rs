@@ -1,0 +1,384 @@
+use kira_emotional_engine::EmotionalEngine;
+use serde_json::Value;
+use std::collections::BTreeMap;
+
+const PYTHON_FIXTURE: &str = include_str!("fixtures/python_emotion_runtime.json");
+
+fn fixture() -> Value {
+    serde_json::from_str(PYTHON_FIXTURE).expect("Python parity fixture must be valid JSON")
+}
+
+fn snapshot(engine: &EmotionalEngine) -> Value {
+    serde_json::from_str(&engine.to_json().expect("engine state must serialize"))
+        .expect("serialized engine state must be valid JSON")
+}
+
+fn number_map(value: &Value) -> BTreeMap<String, f64> {
+    value
+        .as_object()
+        .expect("fixture/state value must be an object")
+        .iter()
+        .map(|(key, value)| {
+            (
+                key.clone(),
+                value.as_f64().expect("fixture/state values must be numeric"),
+            )
+        })
+        .collect()
+}
+
+fn python_round_three(value: f64) -> f64 {
+    format!("{value:.3}")
+        .parse::<f64>()
+        .expect("formatted numeric value must parse")
+}
+
+fn apply_effects(
+    target: &mut BTreeMap<String, f64>,
+    effects: &Value,
+    scale: f64,
+    round: bool,
+) {
+    for (name, amount) in number_map(effects) {
+        let current = target.entry(name).or_insert(0.0);
+        let next = (*current + amount * scale).clamp(0.0, 100.0);
+        *current = if round {
+            python_round_three(next)
+        } else {
+            next
+        };
+    }
+}
+
+fn default_behaviors() -> BTreeMap<String, f64> {
+    BTreeMap::from([
+        ("playful".to_string(), 15.0),
+        ("affectionate".to_string(), 14.0),
+        ("teasing".to_string(), 8.0),
+        ("sarcastic".to_string(), 6.0),
+    ])
+}
+
+fn assert_close(actual: f64, expected: f64, label: &str) {
+    assert!(
+        (actual - expected).abs() <= 0.000_001,
+        "{label}: expected {expected}, got {actual}"
+    );
+}
+
+#[test]
+fn all_sixteen_python_user_signal_fixtures_match_emotions_behaviors_and_relationship() {
+    let fixture = fixture();
+    let signals = fixture["signals"].as_array().expect("signal fixtures");
+    assert_eq!(signals.len(), 16);
+
+    for case in signals {
+        let signal = case["signal"].as_str().expect("signal name");
+        let mut engine = EmotionalEngine::new(50_000.0);
+        engine
+            .observe_signal(signal, 50_000.0)
+            .expect("supported Python signal must be accepted");
+        let state = snapshot(&engine);
+
+        assert_eq!(
+            number_map(&state["emotions"]),
+            number_map(&case["emotions"]),
+            "{signal}: emotion impulses"
+        );
+
+        let mut expected_behaviors = default_behaviors();
+        apply_effects(&mut expected_behaviors, &case["behaviors"], 1.0, true);
+        apply_effects(&mut expected_behaviors, &case["suppressions"], 1.0, false);
+        assert_eq!(
+            number_map(&state["behaviors"]),
+            expected_behaviors,
+            "{signal}: behavior impulses/suppressions"
+        );
+        assert_close(state["energy"].as_f64().unwrap(), 75.3, signal);
+        assert_close(
+            state["relationship"]["familiarity"].as_f64().unwrap(),
+            12.025,
+            signal,
+        );
+        let expected_closeness = if matches!(signal, "thanks" | "praise") {
+            28.12
+        } else {
+            28.0
+        };
+        let expected_comfort = match signal {
+            "thanks" | "praise" => 45.1,
+            "hostile" => 44.88,
+            _ => 45.0,
+        };
+        let expected_tension = if signal == "hostile" { 0.5 } else { 0.0 };
+        let expected_trust = if signal == "apology" { 50.08 } else { 50.0 };
+        assert_close(
+            state["relationship"]["closeness"].as_f64().unwrap(),
+            expected_closeness,
+            signal,
+        );
+        assert_close(
+            state["relationship"]["comfort"].as_f64().unwrap(),
+            expected_comfort,
+            signal,
+        );
+        assert_close(
+            state["relationship"]["tension"].as_f64().unwrap(),
+            expected_tension,
+            signal,
+        );
+        assert_close(
+            state["relationship"]["trust"].as_f64().unwrap(),
+            expected_trust,
+            signal,
+        );
+        assert_eq!(state["last_signal"].as_str(), Some(signal));
+    }
+}
+
+#[test]
+fn all_sixteen_python_signals_batch_once_and_preserve_order_and_relationship_count() {
+    let fixture = fixture();
+    let cases = fixture["signals"].as_array().expect("signal fixtures");
+    let signals: Vec<String> = cases
+        .iter()
+        .map(|case| case["signal"].as_str().unwrap().to_string())
+        .collect();
+    let mut expected_emotions = BTreeMap::new();
+    let mut expected_behaviors = default_behaviors();
+    for case in cases {
+        apply_effects(&mut expected_emotions, &case["emotions"], 1.0, true);
+        apply_effects(&mut expected_behaviors, &case["behaviors"], 1.0, true);
+        apply_effects(&mut expected_behaviors, &case["suppressions"], 1.0, false);
+    }
+
+    let mut engine = EmotionalEngine::new(50_000.0);
+    engine
+        .observe_user_message(signals.clone(), 50_000.0)
+        .expect("all supported signals must batch");
+    let state = snapshot(&engine);
+
+    assert_eq!(number_map(&state["emotions"]), expected_emotions);
+    assert_eq!(number_map(&state["behaviors"]), expected_behaviors);
+    assert_close(state["energy"].as_f64().unwrap(), 75.3, "single message energy charge");
+    assert_eq!(
+        state["last_user_signals"],
+        serde_json::to_value(&signals).unwrap()
+    );
+    assert_eq!(state["last_signal"].as_str(), Some("gaming"));
+    assert_eq!(state["recent_events"].as_array().unwrap().len(), 1);
+    assert_eq!(state["recent_events"][0]["detail"].as_str(), Some(&signals.join(",")));
+    assert_close(state["relationship"]["closeness"].as_f64().unwrap(), 28.12, "closeness");
+    assert_close(state["relationship"]["comfort"].as_f64().unwrap(), 44.98, "comfort");
+    assert_close(state["relationship"]["tension"].as_f64().unwrap(), 0.5, "tension");
+    assert_close(state["relationship"]["trust"].as_f64().unwrap(), 50.08, "trust");
+    assert_close(state["relationship"]["familiarity"].as_f64().unwrap(), 12.025, "familiarity");
+}
+
+#[test]
+fn all_sixteen_python_model_inferred_signals_use_reduced_effects_without_message_charge() {
+    let fixture = fixture();
+    let cases = fixture["signals"].as_array().expect("signal fixtures");
+    let signals: Vec<String> = cases
+        .iter()
+        .map(|case| case["signal"].as_str().unwrap().to_string())
+        .collect();
+    let mut expected_emotions = BTreeMap::new();
+    let mut expected_behaviors = default_behaviors();
+    for case in cases {
+        apply_effects(&mut expected_emotions, &case["emotions"], 0.6, true);
+        apply_effects(&mut expected_behaviors, &case["behaviors"], 0.6, true);
+        apply_effects(&mut expected_behaviors, &case["suppressions"], 0.6, false);
+    }
+
+    let mut engine = EmotionalEngine::new(50_000.0);
+    engine
+        .on_model_signals(signals.clone(), 50_000.0, 0.6)
+        .expect("all supported inferred signals must be accepted");
+    let state = snapshot(&engine);
+
+    assert_eq!(number_map(&state["emotions"]), expected_emotions);
+    assert_eq!(number_map(&state["behaviors"]), expected_behaviors);
+    assert_close(state["energy"].as_f64().unwrap(), 76.0, "model signal energy");
+    assert_eq!(state["last_signal"].as_str(), Some(""));
+    assert_eq!(
+        state["last_user_signals"],
+        serde_json::to_value(&signals).unwrap()
+    );
+    assert_close(state["relationship"]["closeness"].as_f64().unwrap(), 28.12, "closeness");
+    assert_close(state["relationship"]["comfort"].as_f64().unwrap(), 44.98, "comfort");
+    assert_close(state["relationship"]["tension"].as_f64().unwrap(), 0.5, "tension");
+    assert_close(state["relationship"]["trust"].as_f64().unwrap(), 50.08, "trust");
+    assert_close(state["relationship"]["familiarity"].as_f64().unwrap(), 12.0, "familiarity");
+}
+
+#[test]
+fn all_twenty_python_reply_emotions_match_behavior_effects_and_reply_events() {
+    let fixture = fixture();
+    let cases = fixture["reply_behaviors"]
+        .as_object()
+        .expect("reply behavior fixtures");
+    assert_eq!(cases.len(), 20);
+
+    for (emotion, effects) in cases {
+        let mut engine = EmotionalEngine::new(50_000.0);
+        engine
+            .observe_reply(vec![emotion.clone()], 60.0, 50_000.0)
+            .expect("supported reply emotion must be accepted");
+        let state = snapshot(&engine);
+
+        assert_eq!(
+            number_map(&state["emotions"]),
+            BTreeMap::from([(emotion.clone(), 52.8)]),
+            "{emotion}: reply intensity"
+        );
+        let mut expected_behaviors = default_behaviors();
+        apply_effects(&mut expected_behaviors, effects, 1.0, true);
+        assert_eq!(
+            number_map(&state["behaviors"]),
+            expected_behaviors,
+            "{emotion}: reply behavior"
+        );
+        assert_close(state["energy"].as_f64().unwrap(), 75.65, emotion);
+        assert_eq!(state["recent_events"].as_array().unwrap().len(), 1);
+        assert_eq!(state["recent_events"][0]["name"].as_str(), Some("kira_reply"));
+        assert_eq!(state["recent_events"][0]["detail"].as_str(), Some(emotion));
+
+        let expected_closeness = if matches!(
+            emotion.as_str(),
+            "happy" | "affectionate" | "grateful" | "relieved"
+        ) {
+            28.025
+        } else {
+            28.0
+        };
+        assert_close(
+            state["relationship"]["closeness"].as_f64().unwrap(),
+            expected_closeness,
+            emotion,
+        );
+    }
+}
+
+#[test]
+fn all_seventeen_configured_library_events_apply_runtime_impulses() {
+    let fixture = fixture();
+    let events = fixture["trigger_events"]
+        .as_object()
+        .expect("trigger event fixtures");
+    assert_eq!(events.len(), 17);
+
+    for (event, effects) in events {
+        let mut engine = EmotionalEngine::new(50_000.0);
+        let encoded_effects = serde_json::to_string(effects).unwrap();
+        let detail = format!("fixture detail for {event}");
+        engine
+            .trigger_event(event, 50_000.0, &encoded_effects, Some(&detail))
+            .expect("configured event effects must apply");
+        let state = snapshot(&engine);
+
+        let expected_emotions = number_map(&effects["runtime_emotions"]);
+        assert_eq!(number_map(&state["emotions"]), expected_emotions, "{event}");
+        let mut expected_behaviors = default_behaviors();
+        apply_effects(
+            &mut expected_behaviors,
+            &effects["runtime_behaviors"],
+            1.0,
+            true,
+        );
+        assert_eq!(
+            number_map(&state["behaviors"]),
+            expected_behaviors,
+            "{event}: behavior impulses"
+        );
+        assert_eq!(state["recent_events"].as_array().unwrap().len(), 1);
+        assert_eq!(state["recent_events"][0]["name"].as_str(), Some(event.as_str()));
+        assert_eq!(
+            state["recent_events"][0]["detail"].as_str(),
+            Some(detail.as_str())
+        );
+    }
+}
+
+#[test]
+fn configured_event_effects_ignore_unknown_keys_and_reject_invalid_input_atomically() {
+    let mut engine = EmotionalEngine::new(50_000.0);
+    let before = engine.to_json().unwrap();
+
+    assert!(engine
+        .trigger_event(
+            "bad_json",
+            50_001.0,
+            r#"{"runtime_emotions":{"happy":"not-a-number"}}"#,
+            None,
+        )
+        .is_err());
+    assert_eq!(engine.to_json().unwrap(), before);
+
+    assert!(engine
+        .trigger_event("bad_time", -1.0, "{}", None)
+        .is_err());
+    assert_eq!(engine.to_json().unwrap(), before);
+
+    let effects = r#"{"runtime_emotions":{"not_an_emotion":20},"runtime_behaviors":{"not_a_behavior":20}}"#;
+    engine
+        .trigger_event("unrecognized_effect_keys", 50_000.0, effects, None)
+        .expect("unknown data keys are ignored by allowlisted bump helpers");
+    let state = snapshot(&engine);
+    assert!(state["emotions"].as_object().unwrap().is_empty());
+    assert_eq!(number_map(&state["behaviors"]), default_behaviors());
+    assert_eq!(
+        state["recent_events"][0]["name"].as_str(),
+        Some("unrecognized_effect_keys")
+    );
+}
+
+#[test]
+fn python_decimal_rounding_fixtures_match_runtime_event_impulses() {
+    let fixture = fixture();
+    for (input, expected) in fixture["python_rounding"].as_array().unwrap() {
+        let input = input.as_f64().unwrap();
+        let expected = expected.as_f64().unwrap();
+        let effects = serde_json::json!({
+            "runtime_emotions": {"happy": input}
+        });
+        let mut engine = EmotionalEngine::new(50_000.0);
+        engine
+            .trigger_event(
+                "rounding_fixture",
+                50_000.0,
+                &serde_json::to_string(&effects).unwrap(),
+                None,
+            )
+            .unwrap();
+        let state = snapshot(&engine);
+        assert_close(
+            state["emotions"]["happy"].as_f64().unwrap(),
+            expected,
+            "Python decimal rounding",
+        );
+    }
+}
+
+#[test]
+fn backward_timestamps_match_python_elapsed_and_updated_timestamp_policy() {
+    let mut engine = EmotionalEngine::new(2_000.0);
+    engine.observe_signal("down", 1_000.0).unwrap();
+    let after_backwards_event = snapshot(&engine);
+    assert_eq!(
+        after_backwards_event["updated_at"].as_f64().unwrap(),
+        1_000.0
+    );
+    assert_eq!(after_backwards_event["emotions"]["sad"].as_f64().unwrap(), 15.0);
+
+    engine.advance(2_000.0).unwrap();
+    let advanced = snapshot(&engine);
+    let expected_sad = 15.0 * 0.5_f64.powf(1_000.0 / 1_320.0);
+    assert_close(
+        advanced["emotions"]["sad"].as_f64().unwrap(),
+        python_round_three(expected_sad),
+        "backwards then forward timestamp decay",
+    );
+    assert_close(advanced["energy"].as_f64().unwrap(), 78.5, "energy recovery");
+    assert_eq!(advanced["updated_at"].as_f64().unwrap(), 2_000.0);
+}
