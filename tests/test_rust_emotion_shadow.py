@@ -1,10 +1,14 @@
 import json
 import unittest
 from types import SimpleNamespace
+from unittest.mock import patch
+import sys
+import types
 
 from kira.emotion.rust_shadow import (
     RustEmotionShadow,
     build_runtime_kwargs,
+    build_rust_state_json,
     build_trigger_effects_json,
 )
 
@@ -88,6 +92,103 @@ class RustEmotionShadowTests(unittest.TestCase):
         )
         self.assertTrue(result["equal"])
 
+
+    def test_python_state_seed_projects_only_shared_rust_domain_fields(self):
+        runtime_module = types.ModuleType("kira.emotion.runtime")
+        runtime_module.EMOTIONS = {"happy", "sad"}
+        runtime_module.BEHAVIORS = {"playful", "gentle"}
+        runtime_module.USER_EFFECTS = {"thanks": object()}
+        runtime_module.DEFAULTS = {
+            "relationship": {
+                "trust": 50.0, "closeness": 28.0, "familiarity": 12.0,
+                "comfort": 45.0, "tension": 0.0,
+            }
+        }
+        python_state = {
+            "updated": 1010.0,
+            "last_interaction": 1000.0,
+            "emotions": {"happy": 25.5, "sad": 120.0, "unknown": 10.0},
+            "behaviors": {"playful": 18.5, "unknown": 9.0},
+            "energy": 88.0,
+            "relationship": {"trust": 61.0, "tension": 4.0},
+            "last_user_signals": ["thanks", "unsupported"],
+            "recent_events": [
+                {"name": "user_message", "at": 1005.0, "detail": "ok"},
+                {"name": "x" * 100, "at": 9000.0, "detail": "y" * 300},
+            ],
+            "memories": [{"text": "Python-owned memory"}],
+            "personality_traits": {"curiosity": 0.8},
+            "feedback_evidence": {"liked_support": {"count": 2}},
+        }
+        with patch.dict(sys.modules, {"kira.emotion.runtime": runtime_module}):
+            payload = json.loads(build_rust_state_json(python_state, 2000.0))
+
+        self.assertEqual(payload["schema"], 1)
+        self.assertEqual(payload["updated_at"], 1010.0)
+        self.assertEqual(payload["last_interaction"], 1000.0)
+        self.assertEqual(payload["emotions"], {"happy": 25.5, "sad": 100.0})
+        self.assertEqual(payload["behaviors"], {"playful": 18.5})
+        self.assertEqual(payload["energy"], 88.0)
+        self.assertEqual(payload["relationship"], {
+            "trust": 61.0, "closeness": 28.0, "familiarity": 12.0,
+            "comfort": 45.0, "tension": 4.0,
+        })
+        self.assertEqual(payload["last_user_signals"], ["thanks"])
+        self.assertEqual(payload["recent_events"][0]["name"], "user_message")
+        self.assertEqual(payload["recent_events"][1]["at"], 2000.0)
+        self.assertEqual(len(payload["recent_events"][1]["name"]), 80)
+        self.assertEqual(len(payload["recent_events"][1]["detail"]), 180)
+        self.assertNotIn("memories", payload)
+        self.assertNotIn("personality_traits", payload)
+        self.assertNotIn("feedback_evidence", payload)
+
+    def test_python_state_seed_rejects_bad_time_and_non_mapping(self):
+        runtime_module = types.ModuleType("kira.emotion.runtime")
+        runtime_module.EMOTIONS = set()
+        runtime_module.BEHAVIORS = set()
+        runtime_module.USER_EFFECTS = {}
+        runtime_module.DEFAULTS = {"relationship": {}}
+        with patch.dict(sys.modules, {"kira.emotion.runtime": runtime_module}):
+            with self.assertRaises(ValueError):
+                build_rust_state_json({}, float("nan"))
+            with self.assertRaises(ValueError):
+                build_rust_state_json([], 10.0)
+
+    def test_create_uses_policy_restore_when_python_state_is_supplied(self):
+        calls = {}
+        class FakeEngine:
+            @classmethod
+            def with_config(cls, **kwargs):
+                calls["fresh"] = kwargs
+                return cls()
+            @classmethod
+            def from_json_with_config(cls, payload, **kwargs):
+                calls["restore"] = (json.loads(payload), kwargs)
+                return cls()
+        extension = types.ModuleType("kira_emotional_engine")
+        extension.EmotionalEngine = FakeEngine
+        runtime_module = types.ModuleType("kira.emotion.runtime")
+        runtime_module.EMOTIONS = {"happy"}
+        runtime_module.BEHAVIORS = {"playful"}
+        runtime_module.USER_EFFECTS = {}
+        runtime_module.DEFAULTS = {"relationship": {
+            "trust": 50.0, "closeness": 28.0, "familiarity": 12.0,
+            "comfort": 45.0, "tension": 0.0,
+        }}
+        with patch.dict(sys.modules, {
+            "kira_emotional_engine": extension,
+            "kira.emotion.runtime": runtime_module,
+        }):
+            shadow = RustEmotionShadow.create(
+                SimpleNamespace(rules={}, events={}),
+                1000.0,
+                python_state={"updated": 900.0, "emotions": {"happy": 10.0}},
+            )
+        self.assertIsInstance(shadow, RustEmotionShadow)
+        self.assertEqual(calls["restore"][0]["updated_at"], 900.0)
+        self.assertEqual(calls["restore"][0]["emotions"], {"happy": 10.0})
+        self.assertNotIn("now", calls["restore"][1])
+        self.assertNotIn("fresh", calls)
 
 if __name__ == "__main__":
     unittest.main()
