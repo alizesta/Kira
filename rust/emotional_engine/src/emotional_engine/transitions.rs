@@ -256,13 +256,13 @@ pub(super) fn observe_reply(
     advance(state, config, now)?;
     let level = clamp(intensity);
     let weights = [0.88, 0.58, 0.40];
-    let valid: Vec<&String> = emotions
-        .iter()
+    let valid: Vec<String> = emotions
+        .into_iter()
         .filter(|emotion| EMOTIONS.contains(&emotion.as_str()) && emotion.as_str() != "neutral")
         .take(3)
         .collect();
 
-    for (index, emotion) in valid.into_iter().enumerate() {
+    for (index, emotion) in valid.iter().enumerate() {
         let value = clamp(level * weights[index]);
         let current = state.emotions.entry(emotion.clone()).or_insert(0.0);
         *current = current.max(value);
@@ -293,6 +293,8 @@ pub(super) fn observe_reply(
         }
     }
     state.energy = clamp(state.energy - config.reply_energy_cost);
+    state.relationship.on_reply(&valid, &config.relationship_deltas);
+    record_event(state, config, "kira_reply", now, valid.join("+"));
     Ok(())
 }
 
