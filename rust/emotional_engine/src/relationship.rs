@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 /// The Python implementation merges partial `relationship_deltas` mappings over
 /// these defaults and ignores unknown keys. Serde's struct defaults preserve the
 /// same behavior for partial JSON objects.
-#[derive(Clone, Copy, Debug, Deserialize, PartialEq)]
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq)]
 #[serde(default)]
 pub struct RelationshipDeltas {
     pub thanks_closeness: f64,
