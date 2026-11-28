@@ -1,0 +1,246 @@
+"""Explicit, opt-in shadow adapter for the Rust emotional engine.
+
+This module never changes the active Python runtime. Construct it explicitly from
+a diagnostic/shadow harness; importing this file does not import the PyO3 module.
+"""
+from __future__ import annotations
+
+import importlib
+import json
+import logging
+import math
+from collections.abc import Mapping, Sequence
+from typing import Any
+
+_LOG = logging.getLogger(__name__)
+
+_DEFAULTS: dict[str, float | int] = {
+    "emotion_half_life_s": 1_320.0,
+    "behavior_half_life_s": 3_300.0,
+    "energy_recovery_per_second": 0.0032,
+    "user_message_energy_cost": 0.7,
+    "reply_energy_cost": 0.35,
+    "relationship_tension_recovery_per_day": 2.0,
+    "wait_after_s": 2_700.0,
+    "away_after_s": 21_600.0,
+    "very_long_away_s": 86_400.0,
+    "event_limit": 80,
+}
+
+
+class RustEmotionUnavailable(RuntimeError):
+    """Raised when an explicitly requested Rust shadow engine cannot be loaded."""
+
+
+def _library_runtime_rules(library: object | None) -> Mapping[str, Any]:
+    rules = getattr(library, "rules", {}) if library is not None else {}
+    if not isinstance(rules, Mapping):
+        raise ValueError("emotion library rules must be a mapping")
+    runtime = rules.get("emotional_runtime", {})
+    if not isinstance(runtime, Mapping):
+        raise ValueError("emotional_runtime rules must be a mapping")
+    return runtime
+
+
+def build_runtime_kwargs(library: object | None, now: float) -> dict[str, Any]:
+    """Build the complete PyO3 constructor mapping from the Python policy."""
+    timestamp = float(now)
+    if not math.isfinite(timestamp) or timestamp < 0:
+        raise ValueError("now must be a finite non-negative timestamp")
+
+    rules = _library_runtime_rules(library)
+    kwargs: dict[str, Any] = {"now": timestamp}
+    for key, default in _DEFAULTS.items():
+        value = rules.get(key, default)
+        if key == "event_limit":
+            try:
+                number = float(value)
+            except (TypeError, ValueError, OverflowError) as exc:
+                raise ValueError("event_limit must be numeric") from exc
+            if not math.isfinite(number):
+                raise ValueError("event_limit must be finite")
+            kwargs[key] = max(1, min(80, int(number)))
+            continue
+        try:
+            number = float(value)
+        except (TypeError, ValueError, OverflowError) as exc:
+            raise ValueError(f"{key} must be numeric") from exc
+        if not math.isfinite(number):
+            raise ValueError(f"{key} must be finite")
+        kwargs[key] = number
+
+    deltas = rules.get("relationship_deltas", {})
+    if not isinstance(deltas, Mapping):
+        raise ValueError("relationship_deltas must be a mapping")
+    try:
+        kwargs["relationship_deltas_json"] = json.dumps(
+            dict(deltas),
+            ensure_ascii=False,
+            allow_nan=False,
+            separators=(",", ":"),
+        )
+    except (TypeError, ValueError) as exc:
+        raise ValueError("relationship_deltas must contain JSON-safe finite values") from exc
+    return kwargs
+
+
+def build_trigger_effects_json(library: object | None, event: str) -> str:
+    """Serialize only the data-driven numeric impulses from one library event."""
+    events = getattr(library, "events", {}) if library is not None else {}
+    if not isinstance(events, Mapping):
+        raise ValueError("emotion library events must be a mapping")
+    rule = events.get(str(event)) or {}
+    if not isinstance(rule, Mapping):
+        raise ValueError(f"event rule for {event!r} must be a mapping")
+    effects = {
+        "runtime_emotions": rule.get("runtime_emotions") or {},
+        "runtime_behaviors": rule.get("runtime_behaviors") or {},
+    }
+    for key, value in effects.items():
+        if not isinstance(value, Mapping):
+            raise ValueError(f"{key} must be a mapping")
+        for name, amount in value.items():
+            try:
+                number = float(amount)
+            except (TypeError, ValueError, OverflowError) as exc:
+                raise ValueError(f"{key}.{name} must be numeric") from exc
+            if not math.isfinite(number):
+                raise ValueError(f"{key}.{name} must be finite")
+    return json.dumps(effects, ensure_ascii=False, allow_nan=False, separators=(",", ":"))
+
+
+class RustEmotionShadow:
+    """Per-instance Rust mirror; never owns persistence or user-visible output."""
+
+    def __init__(self, engine: object, library: object | None = None) -> None:
+        self._engine = engine
+        self._library = library
+
+    @classmethod
+    def create(cls, library: object | None, now: float) -> "RustEmotionShadow":
+        """Import and construct the extension only after an explicit caller request."""
+        try:
+            extension = importlib.import_module("kira_emotional_engine")
+        except ImportError as exc:
+            raise RustEmotionUnavailable(
+                "Rust emotional extension is unavailable; Python remains authoritative"
+            ) from exc
+        engine_type = getattr(extension, "EmotionalEngine", None)
+        if engine_type is None or not hasattr(engine_type, "with_config"):
+            raise RustEmotionUnavailable(
+                "Rust extension does not expose EmotionalEngine.with_config"
+            )
+        engine = engine_type.with_config(**build_runtime_kwargs(library, now))
+        return cls(engine, library)
+
+    def advance(self, now: float) -> None:
+        self._engine.advance(float(now))
+
+    def observe_user_message(self, signals: Sequence[str], now: float) -> None:
+        self._engine.observe_user_message([str(item) for item in signals], float(now))
+
+    def on_model_signals(
+        self,
+        signals: Sequence[str],
+        now: float,
+        weight: float = 0.6,
+    ) -> None:
+        self._engine.on_model_signals(
+            [str(item) for item in signals], float(now), float(weight)
+        )
+
+    def observe_reply(
+        self,
+        emotions: Sequence[str],
+        now: float,
+        intensity: float | None = None,
+    ) -> None:
+        names = [str(item) for item in emotions]
+        level = 35.0 if intensity is None else float(intensity)
+        self._engine.observe_reply(names, level, float(now))
+        # The bridge contract deliberately keeps relationship reply handling separate.
+        self._engine.observe_relationship_reply(names)
+
+    def observe_feedback(self, category: str, now: float) -> None:
+        # Feedback must progress decay before applying its immediate emotion/relationship impulse.
+        self._engine.advance(float(now))
+        self._engine.observe_relationship_feedback(str(category))
+
+    def trigger(self, event: str, now: float, detail: object | None = None) -> None:
+        effects = build_trigger_effects_json(self._library, event)
+        event_detail = None if detail is None else str(detail)
+        self._engine.trigger_event(
+            str(event), float(now), effects, event_detail
+        )
+
+    def snapshot(self, now: float) -> Mapping[str, Any]:
+        result = self._engine.snapshot(float(now))
+        if not isinstance(result, Mapping):
+            raise TypeError("Rust snapshot did not return a mapping")
+        return result
+
+    @staticmethod
+    def compare_snapshots(
+        python_snapshot: Mapping[str, Any],
+        rust_snapshot: Mapping[str, Any],
+        *,
+        compare_events: bool = True,
+    ) -> dict[str, Any]:
+        """Compare shared projection fields, rounding Rust score maps like Python.
+
+        Set compare_events=False for operations whose broader event/learning
+        lifecycle still belongs to Python (for example, KR-07 feedback learning).
+        """
+        differences: dict[str, dict[str, Any]] = {}
+
+        def mismatch(key: str, expected: Any, actual: Any) -> None:
+            if expected != actual:
+                differences[key] = {"python": expected, "rust": actual}
+
+        for key in ("emotions",):
+            expected = dict(python_snapshot.get(key) or {})
+            actual = {
+                name: int(round(float(value)))
+                for name, value in (rust_snapshot.get(key) or {}).items()
+            }
+            mismatch(key, expected, actual)
+
+        expected_behaviors = dict(python_snapshot.get("behavior_scores") or {})
+        actual_behaviors = {
+            name: int(round(float(value)))
+            for name, value in (rust_snapshot.get("behaviors") or {}).items()
+        }
+        mismatch("behavior_scores", expected_behaviors, actual_behaviors)
+
+        mismatch(
+            "energy",
+            python_snapshot.get("energy"),
+            int(round(float(rust_snapshot.get("energy", 0.0)))),
+        )
+        mismatch(
+            "relationship",
+            dict(python_snapshot.get("relationship") or {}),
+            dict(rust_snapshot.get("relationship") or {}),
+        )
+        mismatch(
+            "last_interaction",
+            float(python_snapshot.get("age", 0.0))
+            if "last_interaction" not in python_snapshot
+            else float(python_snapshot["last_interaction"]),
+            float(rust_snapshot.get("last_interaction", 0.0)),
+        )
+        mismatch(
+            "user_states",
+            list(python_snapshot.get("user_states") or []),
+            list(rust_snapshot.get("user_states") or []),
+        )
+        if compare_events:
+            mismatch(
+                "recent_events",
+                list(python_snapshot.get("recent_events") or [])[-12:],
+                list(rust_snapshot.get("recent_events") or [])[-12:],
+            )
+        return {"equal": not differences, "differences": differences}
+
+    def to_json(self) -> str:
+        return str(self._engine.to_json())
