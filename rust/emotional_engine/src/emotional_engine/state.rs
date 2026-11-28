@@ -97,15 +97,25 @@ pub(super) fn decode(payload: &str) -> Result<EmotionalState, String> {
     let invalid_relationship = relationship_values
         .iter()
         .any(|value| !value.is_finite() || !(0.0..=100.0).contains(value));
+    let invalid_recent_events = state.recent_events.len() > 80
+        || state.recent_events.iter().any(|event| {
+            !event.at.is_finite()
+                || event.at < 0.0
+                || event.name.chars().count() > 80
+                || event.detail.chars().count() > 180
+        });
 
     if state.schema != 1
         || !state.updated_at.is_finite()
         || state.updated_at < 0.0
+        || !state.last_interaction.is_finite()
+        || state.last_interaction < 0.0
         || !state.energy.is_finite()
         || !(0.0..=100.0).contains(&state.energy)
         || invalid_emotions
         || invalid_behaviors
         || invalid_relationship
+        || invalid_recent_events
     {
         return Err("invalid emotional state payload".to_string());
     }
