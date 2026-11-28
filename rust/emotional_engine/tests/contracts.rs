@@ -87,3 +87,40 @@ fn public_emotional_memory_api_enforces_character_scope_and_round_trips() {
     );
     assert_eq!(ren.emotional_memory_count(&ren_id, 1_001).unwrap(), 0);
 }
+
+#[test]
+fn public_identity_contract_rejects_noncanonical_ids() {
+    for payload in [r#""Kira""#, r#""../kira""#, r#""""#] {
+        assert!(serde_json::from_str::<CharacterId>(payload).is_err());
+    }
+    let id = serde_json::from_str::<CharacterId>(r#""mika""#).unwrap();
+    assert_eq!(id.as_str(), "mika");
+}
+
+#[test]
+fn public_profile_contract_validates_deserialization_and_runtime_construction() {
+    let invalid_payloads = [
+        r#"{"id":"kira","display_name":" ","identity_version":1,"baseline_traits":{}}"#,
+        r#"{"id":"kira","display_name":"Kira","identity_version":0,"baseline_traits":{}}"#,
+        r#"{"id":"kira","display_name":"Kira","identity_version":1,"baseline_traits":{"warmth":1.01}}"#,
+    ];
+    for payload in invalid_payloads {
+        assert!(serde_json::from_str::<CharacterProfile>(payload).is_err());
+    }
+
+    let invalid_profile = CharacterProfile {
+        id: CharacterId::new("kira").unwrap(),
+        display_name: "Kira".to_owned(),
+        identity_version: 1,
+        baseline_traits: BTreeMap::from([("warmth".to_owned(), f64::NAN)]),
+    };
+    assert!(CharacterState::new(invalid_profile).is_err());
+}
+
+#[test]
+fn public_profile_contract_round_trips_valid_identity() {
+    let original = profile("ren", "Ren");
+    let payload = serde_json::to_string(&original).unwrap();
+    let restored = serde_json::from_str::<CharacterProfile>(&payload).unwrap();
+    assert_eq!(restored, original);
+}
