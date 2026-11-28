@@ -6,7 +6,7 @@ use crate::EmotionalEngine;
 use serde::{Deserialize, Serialize};
 use std::fmt;
 
-pub const CHARACTER_SNAPSHOT_SCHEMA: u32 = 1;
+pub const CHARACTER_SNAPSHOT_SCHEMA: u32 = 2;
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 #[serde(deny_unknown_fields)]
