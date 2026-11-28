@@ -184,13 +184,13 @@ Do not paste code, long explanations, full test output, repeated project backgro
 ## 7. Latest handoff
 
 ### 2026-11-29 — KR-03 — scoped emotional-memory lifecycle — Agent: Tina
-- **Result:** Added owner-bound memory storage, typed provenance, deduplication/reinforcement, topic recall, 45/90-day expiry, 120-item cap and scoped JSON restore/export. Cross-character access and restore reject.
-- **Files:** `rust/emotional_engine/src/{memory.rs,memory/store.rs,memory/recall.rs,runtime.rs,lib.rs}`, `rust/emotional_engine/tests/contracts.rs`, `rust/ARCHITECTURE.md`.
-- **API:** Added `MemoryProvenance`, `MemoryError`, `MemoryCreateOutcome`, `EmotionalMemoryStore`; `EmotionalMemory::new(CharacterId, impl Into<String>, MemoryKind, impl Into<String>, f64, i64, Option<UserSignal>) -> Result<Self, MemoryError>`. Store signatures: `create(&mut self, &CharacterId, EmotionalMemory, i64) -> Result<MemoryCreateOutcome, MemoryError>`, `reinforce(&mut self, &CharacterId, &str, f64, i64) -> Result<(), MemoryError>`, `recall(&mut self, &CharacterId, Option<&str>, i64, usize) -> Result<Vec<EmotionalMemory>, MemoryError>`, `restore_json(&mut self, &CharacterId, &str, i64) -> Result<(), MemoryError>`; remaining scoped methods and matching `CharacterState` wrappers are in source. **Deps:** None.
-- **Checks:** Fetched-source review; module delimiters balanced; production unwrap/expect/todo scan clean; 9 tests authored.
+- **Result:** Owner-bound emotional memory store with typed provenance, dedup/reinforcement, topic recall, 45/90-day TTL, 120 cap and scoped JSON; foreign scope rejected.
+- **Files:** `rust/emotional_engine/src/memory.rs`, `rust/emotional_engine/src/memory/store.rs`, `rust/emotional_engine/src/memory/recall.rs`, `rust/emotional_engine/src/runtime.rs`, `rust/emotional_engine/src/lib.rs`, `rust/emotional_engine/tests/contracts.rs`, `rust/ARCHITECTURE.md`.
+- **API:** Added `MemoryProvenance`, `MemoryError`, `MemoryCreateOutcome`; `EmotionalMemory::new(CharacterId, impl Into<String>, MemoryKind, impl Into<String>, f64, i64, Option<UserSignal>) -> Result<Self, MemoryError>`; `EmotionalMemoryStore::new(CharacterId) -> Self`; `create(&mut self,&CharacterId,EmotionalMemory,i64)->Result<MemoryCreateOutcome,MemoryError>`; `reinforce(&mut self,&CharacterId,&str,f64,i64)->Result<(),MemoryError>`; `recall(&mut self,&CharacterId,Option<&str>,i64,usize)->Result<Vec<EmotionalMemory>,MemoryError>`; `prune_expired(&mut self,&CharacterId,i64)->Result<usize,MemoryError>`; `all(&self,&CharacterId,i64)->Result<Vec<EmotionalMemory>,MemoryError>`; `count(&self,&CharacterId,i64)->Result<usize,MemoryError>`; `to_json(&self,&CharacterId,i64)->Result<String,MemoryError>`; `restore_json(&mut self,&CharacterId,&str,i64)->Result<(),MemoryError>`. `CharacterState` exposes matching scoped wrappers. **Deps:** None.
+- **Checks:** Static fetch-back; delimiters balanced; production unwrap/expect/todo scan clean; 10 tests authored.
 - **Not run:** Cargo check/test/fmt/Clippy (exit 127: cargo/rustc/rustfmt and checkout unavailable).
 - **Status:** PARTIAL — native verification required.
-- **Next:** Run workspace fmt/check/test/Clippy locally on Rust 1.85+; fix all compile/test failures before Python adapter integration.
+- **Next:** Run workspace fmt/check/test/Clippy locally on Rust 1.85+; fix failures before Python adapter integration.
 
 ### 2026-11-29 — KR-01 — identity/profile deserialization hardening — Agent: GPT-6
 - **Result:** Closed the second identity-boundary bypass: `CharacterProfile` now validates during Serde deserialization. Added rejection cases for blank display name, zero version, out-of-range trait and blank trait key, plus valid-profile round-trip coverage. Existing `CharacterId` deserialization validation remains enforced.
