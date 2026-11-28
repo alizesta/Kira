@@ -197,14 +197,14 @@ Do not paste code, long explanations, full test output, repeated project backgro
 - **Status:** IN_PROGRESS.
 - **Next:** Inspect only KR-04 dependencies and implement the smallest complete snapshot/progression/persistence slice with public regression coverage.
 
-### 2026-11-29 — KR-02B — emotion parity fixtures and trigger bridge — Agent: Tina
-- **Result:** Frozen 16 signal, 6 feedback, 20 reply and 17 event maps; implemented generic triggers, Python rounding/timestamp fixes, typed signal APIs and opt-in shadow adapter.
-- **Files:** `events.rs`, `emotional_engine/{state,transitions}.rs`, `emotional_engine.rs`, `lib.rs`, `emotional_engine/tests.rs`, `tests/parity.rs`, fixture JSON, `kira/emotion/rust_shadow.py`, Python tests and three Rust docs.
-- **API:** `trigger_event(&mut self, &str, f64, &str, Option<&str>) -> PyResult<()>`; typed methods `observe_typed_user_message(&mut self, &[UserSignal], f64) -> Result<(), String>` and `observe_typed_model_signals(&mut self, &[UserSignal], f64, f64) -> Result<(), String>`. **Deps:** None.
-- **Checks:** Fixture source diff 0 across 16/6/20/17 maps; static delimiter/safety scan clean; Python py_compile and 5 adapter tests passed in isolated copy; 11 Rust parity tests authored.
-- **Not run:** Cargo check/test/fmt/Clippy (each exit 127: `cargo` absent); Windows/PyO3 integration unavailable. Hosted CI prohibited.
-- **Status:** PARTIAL — native Rust acceptance blocked.
-- **Next:** On local Rust 1.85+, run workspace fmt/check/test/Clippy, fix failures, build/import PyO3 and run real shadow comparisons.
+### 2026-11-29 — KR-02B — parity matrix and bridge — Agent: Tina
+- **Result:** Added fixtures for 16 signals, 6 feedback types, 20 replies and 17 events; trigger bridge, Python rounding/time fixes, typed signal APIs and opt-in shadow adapter.
+- **Files:** Rust events/engine/state/transitions/tests, parity fixture/tests, `kira/emotion/rust_shadow.py`, Python tests and bridge/parity/architecture docs.
+- **API:** `trigger_event(&mut self,&str,f64,&str,Option<&str>)->PyResult<()>`; `observe_typed_user_message(&mut self,&[UserSignal],f64)->Result<(),String>`; `observe_typed_model_signals(&mut self,&[UserSignal],f64,f64)->Result<(),String>`. **Deps:** None.
+- **Checks:** Source-fixture diff 0 across 16/6/20/17 maps; delimiters/safety clean; Python py_compile and 5 isolated adapter tests passed; 11 Rust parity tests authored.
+- **Not run:** Cargo check/test/fmt/Clippy (all exit 127: cargo missing); Windows/PyO3 integration. Hosted CI prohibited.
+- **Status:** PARTIAL.
+- **Next:** Run workspace fmt/check/test/Clippy on Rust 1.85+, fix failures, build/import PyO3 and execute real shadow comparisons.
 
 ### 2026-11-29 — KR-01 — full foundation/isolation re-audit — Agent: Hana
 - **Result:** Found and closed an identity-integrity gap: public mutation of `CharacterState.profile.id` could desynchronize a registry key from its state. Made the profile private and added a read-only accessor plus public contract coverage. Rechecked workspace/PyO3/maturin names, bridge/build docs, ID/profile deserialization and registry call sites. Confirmed finite model-signal weight validation exists in current transitions.
