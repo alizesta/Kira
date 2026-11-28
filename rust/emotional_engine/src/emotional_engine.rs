@@ -264,7 +264,18 @@ impl EmotionalEngine {
 
 impl EmotionalEngine {
     /// Advance the deterministic state through the native Rust API.
+    pub fn validate_advance_time(&self, now: f64) -> Result<(), String> {
+        if !now.is_finite() || now < 0.0 {
+            return Err("now must be a finite non-negative timestamp".to_string());
+        }
+        if now < self.state.updated_at {
+            return Err("emotional state timestamp cannot move backwards".to_string());
+        }
+        Ok(())
+    }
+
     pub fn advance_native(&mut self, now: f64) -> Result<(), String> {
+        self.validate_advance_time(now)?;
         transitions::advance(&mut self.state, &self.config, now)
     }
 
