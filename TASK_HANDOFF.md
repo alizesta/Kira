@@ -1,3 +1,8 @@
+## Web search order — handoff (2026-11-28 23:35 Iran)
+- Branch: `claude/web-search-google-first`, based on `new-main`. Not merged, no PR, no Actions run.
+- Verified here (Linux): `test_websearch`, `test_webintel_netguard`, `test_web_search_wiring`, `test_news_feed` pass. Not verified: Windows, a real Gemini grounding call, the `ddgs` package against live DuckDuckGo (it falls back to the HTML request on any failure).
+- Limit: Google grounding returns redirect links and short supported sentences, no page text; the user's Gemini free quota is spent first on every web question.
+
 ## AIWU colours and Ren sentiment marks — handoff (2026-11-28 18:42 Iran)
 - Branch: `claude/aiwu-colors`, based on `new-main` 3c3a8ad. Rendered the real MainWindow offscreen for Ren (red cards, red/green marks), Mika (pink) and Kira (violet).
 - Verified: news test files pass (51). Not verified: Windows; a real model returning `sentiment` (the prompt asks for it; until it does, and for old posts, the keyword guess is used, which can be wrong for mixed news).

@@ -92,18 +92,19 @@ def _tavily_images(query: str, key: str, timeout: float = 25) -> list[dict]:
 
 
 def _backends(ctx: Context, query: str, kind: str):
-    """Yield (engine label, callable) in order: Tavily, Google (Gemini grounding), DuckDuckGo. Fallbacks only when settings allow."""
+    """Yield (engine label, callable) in order: Google (Gemini grounding), Tavily, DuckDuckGo. Google and DuckDuckGo only when settings allow."""
     s = ctx.settings
     key = str(s.get("tavily_api_key", "")).strip()
     depth = s.get("web_depth", "basic")
     mode = "news" if kind == "news" else "fact"
     q = query + (" filetype:pdf" if kind == "docs" else "")
+    fallbacks = s.get("web_fallback", True) or not key
+    gem = ctx.gemini() if fallbacks else None
+    if gem:
+        yield "Google (Gemini)", lambda: websearch.gemini_search(q, gem[0], gem[1])
     if key:
         yield "Tavily", lambda: websearch.tavily_search(q, key, depth, mode=mode)
-    if s.get("web_fallback", True) or not key:
-        gem = ctx.gemini()
-        if gem:
-            yield "Google (Gemini)", lambda: websearch.gemini_search(q, gem[0], gem[1])
+    if fallbacks:
         yield "DuckDuckGo", lambda: websearch.ddg_search(q)
 
 

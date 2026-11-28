@@ -1,5 +1,6 @@
-"""Web search for Kira. Tavily (https://tavily.com) is always tried first; Google (through Gemini grounding) and DuckDuckGo are
-the fallbacks, in that order, when Tavily fails or has no credits left.
+"""Web search for Kira. Order: Google (through Gemini grounding) -> Tavily (https://tavily.com) -> DuckDuckGo. Exception: an
+exact-phrase search (lyrics, quotes) needs page text, which Google grounding does not give, so Tavily goes first there.
+With "fallback" off only Tavily is used. DuckDuckGo uses the `ddgs` package when installed, else a plain HTML request.
 
 Pipeline: decide whether a message needs the web (plan) -> pick a search *mode* (exact phrase / news / plain fact) so only the
 text that is really needed is fetched -> search -> evidence check (does the user's own phrase appear in a source?) -> keep only
@@ -262,20 +263,41 @@ def parse_ddg(page: str) -> list[dict]:
     return out
 
 
+def _ddgs_results(query: str, timeout: float) -> list[dict]:
+    """Results from the `ddgs` package; [] when it is not installed or fails (the caller then uses the HTML request)."""
+    try:
+        from ddgs import DDGS
+    except ImportError:
+        return []
+    try:
+        rows = DDGS(timeout=int(timeout)).text(query[:300], max_results=MAX_RESULTS) or []
+    except Exception:                                                       # noqa: BLE001 - rate limit / network: fall back
+        return []
+    out = []
+    for row in rows:
+        url = str(row.get("href") or row.get("url") or "")
+        if url.startswith("http"):
+            out.append({"title": _tidy(unescape(row.get("title") or ""), 140), "url": url,
+                        "snippet": _tidy(unescape(row.get("body") or ""), 400), "text": ""})
+    return out
+
+
 def ddg_search(query: str, timeout: float = 15):
-    """Free, no key. Snippets only (a page is never downloaded)."""
+    """Free, no key. Snippets only (a page is never downloaded). `ddgs` package first, plain HTML request as the backup."""
     cache_key = ("ddg", query)
     cached = _cache_get(cache_key)
     if cached:
         return cached
-    try:
-        r = requests.post(DDG_URL, data={"q": query[:300], "kl": "wt-wt"}, timeout=timeout,
-                          headers={"User-Agent": _UA, "Accept-Language": "fa,en;q=0.8"})
-    except requests.RequestException as exc:
-        raise SearchError(f"اتصال به DuckDuckGo برقرار نشد ({type(exc).__name__}).") from exc
-    if r.status_code != 200:
-        raise SearchError(f"DuckDuckGo جواب نداد ({r.status_code}؛ ممکن است موقتاً محدود شده باشد).")
-    results = parse_ddg(r.text)
+    results = _ddgs_results(query, timeout)
+    if not results:
+        try:
+            r = requests.post(DDG_URL, data={"q": query[:300], "kl": "wt-wt"}, timeout=timeout,
+                              headers={"User-Agent": _UA, "Accept-Language": "fa,en;q=0.8"})
+        except requests.RequestException as exc:
+            raise SearchError(f"اتصال به DuckDuckGo برقرار نشد ({type(exc).__name__}).") from exc
+        if r.status_code != 200:
+            raise SearchError(f"DuckDuckGo جواب نداد ({r.status_code}؛ ممکن است موقتاً محدود شده باشد).")
+        results = parse_ddg(r.text)
     if not results:
         raise SearchError("DuckDuckGo نتیجه‌ای پیدا نکرد.")
     out = {"query": query, "results": results[:MAX_RESULTS], "date": date.today().isoformat(), "engine": "ddg", "mode": "fact"}
@@ -387,31 +409,33 @@ def _tavily_research(query, api_key, depth, text, mode):
 
 def research(query: str, api_key: str, depth: str = "basic", user_text: str | None = None,
              gemini: tuple[str, str] | None = None, fallback: bool = True):
-    """Tavily first. If it fails (no key, no credits, network, nothing found) the fallbacks run in order: Google through
-    Gemini grounding, then DuckDuckGo. For an exact-phrase search that Tavily could not confirm, DuckDuckGo (free) is asked once
-    more as a second opinion. The result says which engine answered (found['engine']) and why (found['note'])."""
+    """Google (Gemini grounding) -> Tavily -> DuckDuckGo; the next engine runs only when the one before failed (no key, no quota,
+    network, nothing found). Exact-phrase searches start with Tavily (they need page text). With fallback=False only Tavily runs.
+    For a phrase that Tavily could not confirm, DuckDuckGo is asked once more as a second opinion. The result says which engine
+    answered (found['engine']) and why (found['note'])."""
     text = user_text or query
     mode = mode_for(text)
-    errors = []
-    found = None
-    try:
-        found = _tavily_research(query, api_key, depth, text, mode)
-    except SearchError as exc:
-        errors.append(str(exc))
-    if found is None and fallback:
-        engines = []
-        if gemini and gemini[0]:
-            engines.append(("Google (Gemini)", lambda: gemini_search(query, gemini[0], gemini[1])))
-        engines.append(("DuckDuckGo", lambda: ddg_search(query)))
-        for label, run in engines:
-            try:
-                found = run()
-            except SearchError as exc:
-                errors.append(str(exc))
-                continue
+    tavily = ("Tavily", lambda: _tavily_research(query, api_key, depth, text, mode))
+    google = ("Google (Gemini)", lambda: gemini_search(query, gemini[0], gemini[1])) if gemini and gemini[0] else None
+    ddg = ("DuckDuckGo", lambda: ddg_search(query))
+    if not fallback:
+        engines = [tavily]
+    elif google and mode != "phrase":
+        engines = [google, tavily, ddg]
+    else:
+        engines = [tavily] + ([google] if google else []) + [ddg]
+    errors, found = [], None
+    for i, (label, run) in enumerate(engines):
+        try:
+            found = run()
+        except SearchError as exc:
+            errors.append(f"{label}: {exc}")
+            continue
+        if found.get("engine") != "tavily":
             found["assessment"] = assess(found, text)
-            found["note"] = f"Tavily کار نکرد ({errors[0]}) پس با {label} جست‌وجو شد."
-            break
+        if i:
+            found["note"] = f"{engines[0][0]} کار نکرد ({errors[0]}) پس با {label} جست‌وجو شد."
+        break
     if found is None:
         raise SearchError(" | ".join(errors))
     a = found.get("assessment") or {}

@@ -231,7 +231,7 @@ class FallbackTests(unittest.TestCase):
         self.assertEqual(found["results"][0]["snippet"], "the supported sentence")
         self.assertNotIn("MODEL ANSWER", str(found))
 
-    def test_order_tavily_then_google_then_ddg(self):
+    def test_order_google_then_tavily_then_ddg(self):
         calls = []
         ok = lambda eng: {"query": "q", "date": "d", "engine": eng, "results": [{"title": "t", "url": "http://x/1", "snippet": "s", "text": ""}]}
 
@@ -245,9 +245,45 @@ class FallbackTests(unittest.TestCase):
             calls.append("ddg"); return ok("ddg")
         with mock.patch.object(ws, "tavily_search", tav), mock.patch.object(ws, "gemini_search", goo), mock.patch.object(ws, "ddg_search", ddg):
             found = ws.research("قیمت دلار", "k", gemini=("gk", "m"))
-        self.assertEqual(calls, ["tavily", "google", "ddg"])
+        self.assertEqual(calls, ["google", "tavily", "ddg"])
         self.assertEqual(found["engine"], "ddg")
-        self.assertIn("Tavily کار نکرد", found["note"])
+        self.assertIn("Google (Gemini) کار نکرد", found["note"])
+
+    def test_phrase_search_still_starts_with_tavily(self):
+        calls = []
+        good = {"query": "q", "date": "d", "engine": "tavily", "results": [{"title": "t", "url": "http://x/1", "snippet": "s", "text": ""}]}
+        with mock.patch.object(ws, "tavily_search", lambda *a, **k: calls.append("tavily") or dict(good)), \
+                mock.patch.object(ws, "gemini_search", lambda *a, **k: calls.append("google")):
+            ws.research("آهنگ حالا که عشقه تو خورده در دیوار از کیه", "k", gemini=("gk", "m"))
+        self.assertEqual(calls[0], "tavily")
+
+    def test_google_success_skips_tavily(self):
+        calls = []
+        good = {"query": "q", "date": "d", "engine": "google", "results": [{"title": "t", "url": "http://x/1", "snippet": "s", "text": ""}]}
+        with mock.patch.object(ws, "gemini_search", lambda *a, **k: dict(good)), \
+                mock.patch.object(ws, "tavily_search", lambda *a, **k: calls.append("tavily")):
+            found = ws.research("قیمت دلار", "k", gemini=("gk", "m"))
+        self.assertEqual(found["engine"], "google")
+        self.assertEqual(calls, [])
+
+    def test_no_fallback_uses_tavily_only(self):
+        calls = []
+        with mock.patch.object(ws, "gemini_search", lambda *a, **k: calls.append("google")), \
+                mock.patch.object(ws, "tavily_search", lambda *a, **k: (_ for _ in ()).throw(ws.SearchError("x"))):
+            with self.assertRaises(ws.SearchError):
+                ws.research("قیمت دلار", "k", gemini=("gk", "m"), fallback=False)
+        self.assertEqual(calls, [])
+
+    def test_ddg_uses_ddgs_package_then_html_backup(self):
+        ws._CACHE.clear()
+        rows = [{"title": "T", "href": "https://example.com/a", "body": "B"}]
+        with mock.patch.object(ws, "_ddgs_results", lambda q, t: [{"title": "T", "url": rows[0]["href"], "snippet": "B", "text": ""}]), \
+                mock.patch.object(ws.requests, "post", side_effect=AssertionError("html must not be used")):
+            self.assertEqual(ws.ddg_search("q1")["results"][0]["url"], "https://example.com/a")
+        ws._CACHE.clear()
+        resp = mock.Mock(status_code=200, text=DDG_PAGE)
+        with mock.patch.object(ws, "_ddgs_results", lambda q, t: []), mock.patch.object(ws.requests, "post", return_value=resp):
+            self.assertTrue(ws.ddg_search("q2")["results"])
 
     def test_tavily_success_skips_fallbacks(self):
         calls = []

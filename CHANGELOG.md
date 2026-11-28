@@ -1,3 +1,8 @@
+## 2026-11-28 23:35 Iran — Web search order: Google first, DuckDuckGo through `ddgs`
+- `kira/websearch.py` `research()`: Google (Gemini grounding) -> Tavily -> DuckDuckGo; the next engine runs only when the previous one failed. Exact-phrase searches (lyrics/quotes, mode `phrase`) still start with Tavily because Google grounding gives no page text. With `fallback=False` only Tavily runs (unchanged meaning of the setting). `kira/webintel/engine.py` `_backends` uses the same order.
+- `ddg_search` uses the `ddgs` package (`_ddgs_results`); if it is missing or fails, the old HTML request runs. `requirements.txt` gets `ddgs>=9.0,<10`.
+- Tests: `tests/test_websearch.py` (new order, phrase-first, Google success skips Tavily, no-fallback, ddgs then HTML backup). No GitHub Actions run, no Windows run.
+
 ## 2026-11-28 18:42 Iran — AIWU: card colours per character, Ren's red/green news marks
 - `kira/ui/pages/news_feed_panel.py`: card, cover, button, caption chip, scrollbar and empty-state colours come from `_THEMES` (Kira violet, Ren red, Mika pink) through `_card_style(cid)`; the panel restyles itself in `set_character`.
 - Ren only: each card gets a pill under the picture, red `▼ خبر منفی` for bad news and green `▲ خبر مثبت` for good news (positive cards also get a green border); neutral news has no mark. Kira and Mika cards have no marks.
