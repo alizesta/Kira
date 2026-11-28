@@ -107,7 +107,7 @@ The facade coordinates modules; it does not implement their policies. No module 
 | `events` | Typed user signals, reply emotions and feedback categories | Implemented |
 | `relationship` | Character-owned relationship state and bounded drift | Implemented |
 | `identity` | Stable character identity and profile validation | Contract implemented; richer identity policy pending |
-| `memory` | Character-owned emotional memory data and retention primitives | Contract/primitives implemented; lifecycle pending |
+| `memory` | Character-owned emotional memories, typed provenance, scoped lifecycle and recall | Implemented; Python adapter and legacy migration pending |
 | `introspection` | Self-model, evidence status, capability estimates and expiring reflection hints | Contract implemented; assessment lifecycle pending |
 | `runtime` | Per-character aggregate and registry/isolation boundary | Initial aggregate implemented |
 | `behavior` | Delivery disposition, suppression and priority resolution | Planned; currently represented inside emotion transitions |
