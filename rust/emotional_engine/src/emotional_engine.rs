@@ -172,8 +172,11 @@ impl EmotionalEngine {
         self.advance(now)?;
         let level = clamp(intensity);
         let weights = [0.88, 0.58, 0.40];
-        for (index, emotion) in emotions.iter().take(3).enumerate() {
-            if !EMOTIONS.contains(&emotion.as_str()) || emotion == "neutral" { continue; }
+        let valid: Vec<&String> = emotions.iter()
+            .filter(|emotion| EMOTIONS.contains(&emotion.as_str()) && emotion.as_str() != "neutral")
+            .take(3)
+            .collect();
+        for (index, emotion) in valid.into_iter().enumerate() {
             let value = clamp(level * weights[index]);
             let current = self.state.emotions.entry(emotion.clone()).or_insert(0.0);
             *current = current.max(value);
@@ -332,7 +335,7 @@ mod tests {
         assert_eq!(engine.state.emotions["sad"], 29.0);
         assert_eq!(engine.state.emotions["angry"], 20.0);
         assert!((engine.state.behaviors["cheerful"] - 6.6666666667).abs() < 0.001);
-        assert!((engine.state.behaviors["quiet"] - (14.0 + 8.0 * 50.0 / 60.0)).abs() < 0.001);
+        assert!((engine.state.behaviors["quiet"] - (8.0 * 50.0 / 60.0)).abs() < 0.001);
         assert!((engine.state.behaviors["stubborn"] - 6.0 * 50.0 / 60.0).abs() < 0.001);
     }
 
