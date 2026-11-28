@@ -6,9 +6,8 @@ from unittest.mock import patch
 import sys
 import types
 
-from kira.emotion.rust_shadow import (
-    RustEmotionShadow,
-    RustEmotionUnavailable,
+from kira.emotion.rust_shadow import RustEmotionShadow, RustEmotionUnavailable
+from kira.emotion.rust_policy import (
     build_runtime_kwargs,
     build_rust_state_json,
     build_trigger_effects_json,
