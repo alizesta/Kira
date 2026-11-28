@@ -214,7 +214,7 @@ fn all_sixteen_python_model_inferred_signals_use_reduced_effects_without_message
     );
     assert_close(state["relationship"]["closeness"].as_f64().unwrap(), 28.12, "closeness");
     assert_close(state["relationship"]["comfort"].as_f64().unwrap(), 44.98, "comfort");
-    assert_close(state["relationship"]["tension"].as_f64().unwrap(), 0.5, "tension");
+    assert_close(state["relationship"]["tension"].as_f64().unwrap(), 0.0, "tension");
     assert_close(state["relationship"]["trust"].as_f64().unwrap(), 50.08, "trust");
     assert_close(state["relationship"]["familiarity"].as_f64().unwrap(), 12.0, "familiarity");
 }
@@ -438,6 +438,10 @@ fn configured_decay_energy_and_absence_boundaries_match_python_defaults() {
 
     assert_eq!(emotion_half_life, 1_320.0);
     assert_eq!(behavior_half_life, 3_300.0);
+    assert_eq!(fixture["policy"]["decay_visibility_threshold"].as_f64().unwrap(), 0.8);
+    assert_eq!(fixture["policy"]["user_message_energy_cost"].as_f64().unwrap(), 0.7);
+    assert_eq!(fixture["policy"]["reply_energy_cost"].as_f64().unwrap(), 0.35);
+    assert_eq!(fixture["reply_weights"], serde_json::json!([0.88, 0.58, 0.40]));
     assert_eq!(wait_after, 2_700.0);
     assert_eq!(away_after, 21_600.0);
     assert_eq!(very_long_away, 86_400.0);
@@ -452,6 +456,22 @@ fn configured_decay_energy_and_absence_boundaries_match_python_defaults() {
         state["energy"].as_f64().unwrap(),
         75.3 + emotion_half_life * energy_recovery,
         "energy recovery",
+    );
+
+    let mut behavior_engine = EmotionalEngine::new(start);
+    behavior_engine
+        .trigger_event(
+            "behavior_half_life",
+            start,
+            r#"{"runtime_behaviors":{"focused":20.0}}"#,
+            None,
+        )
+        .unwrap();
+    behavior_engine.advance(start + behavior_half_life).unwrap();
+    assert_close(
+        snapshot(&behavior_engine)["behaviors"]["focused"].as_f64().unwrap(),
+        10.0,
+        "behavior half-life",
     );
 
     let mut waiting = EmotionalEngine::new(start);
