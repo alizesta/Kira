@@ -159,9 +159,13 @@ class RustEmotionShadowIntegrationTests(unittest.TestCase):
         }})
         python, _fresh_shadow = self.make_pair(library=library)
         python.on_user_message("seed", ["thanks"], now=NOW)
+        python._state["relationship"]["tension"] = 20.0
         python_state = dict(python._state)
-        restored = RustEmotionShadow.create(library, NOW + 10.0, python_state=python_state)
-        self.assert_parity(python, restored, NOW + 10.0)
+        restore_at = NOW + 900.0
+        restored = RustEmotionShadow.create(library, restore_at, python_state=python_state)
+        # 900s distinguishes the configured 900s/1800s half-lives from defaults,
+        # and verifies the custom 3-points/day relationship tension recovery.
+        self.assert_parity(python, restored, restore_at)
 
 
 if __name__ == "__main__":
