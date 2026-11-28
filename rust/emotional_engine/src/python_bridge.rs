@@ -1,0 +1,124 @@
+//! PyO3 adapters for the pure-Rust per-character runtime and snapshot contracts.
+use crate::identity::{CharacterId, CharacterProfile};
+use crate::introspection::SelfModel;
+use crate::memory::{EmotionalMemory, MemoryCreateOutcome};
+use crate::runtime::CharacterState;
+use crate::EmotionalEngine;
+use pyo3::exceptions::PyValueError;
+use pyo3::prelude::*;
+use std::collections::BTreeMap;
+
+#[pyclass(name = "CharacterState")]
+pub struct PyCharacterState {
+    character_id: CharacterId,
+    state: CharacterState,
+}
+
+#[pymethods]
+impl PyCharacterState {
+    #[new]
+    #[pyo3(signature = (character_id, display_name, identity_version=1, baseline_traits_json="{}", runtime_config_json=None))]
+    pub fn new(
+        character_id: &str,
+        display_name: &str,
+        identity_version: u32,
+        baseline_traits_json: &str,
+        runtime_config_json: Option<&str>,
+    ) -> PyResult<Self> {
+        let id = CharacterId::new(character_id.to_owned())
+            .map_err(PyValueError::new_err)?;
+        let baseline_traits: BTreeMap<String, f64> =
+            serde_json::from_str(baseline_traits_json)
+                .map_err(|error| PyValueError::new_err(error.to_string()))?;
+        let profile = CharacterProfile {
+            id: id.clone(),
+            display_name: display_name.to_owned(),
+            identity_version,
+            baseline_traits,
+        };
+        profile.validate().map_err(PyValueError::new_err)?;
+
+        let engine = match runtime_config_json {
+            Some(config) => {
+                let default_engine = EmotionalEngine::new(0.0);
+                let state_json = default_engine
+                    .to_state_json()
+                    .map_err(PyValueError::new_err)?;
+                EmotionalEngine::from_snapshot_parts(&state_json, config, 0.0)
+                    .map_err(PyValueError::new_err)?
+            }
+            None => EmotionalEngine::new(0.0),
+        };
+        let state = CharacterState::new_with_engine(profile, engine)
+            .map_err(PyValueError::new_err)?;
+        Ok(Self {
+            character_id: id,
+            state,
+        })
+    }
+
+    #[getter]
+    pub fn character_id(&self) -> &str {
+        self.character_id.as_str()
+    }
+
+    pub fn advance(&mut self, now: i64) -> PyResult<()> {
+        self.state
+            .advance(&self.character_id, now)
+            .map_err(|error| PyValueError::new_err(error.to_string()))
+    }
+
+    pub fn snapshot_json(&mut self, now: i64) -> PyResult<String> {
+        self.state
+            .snapshot_json(&self.character_id, now)
+            .map_err(|error| PyValueError::new_err(error.to_string()))
+    }
+
+    pub fn restore_snapshot_json(&mut self, payload: &str, now: i64) -> PyResult<()> {
+        self.state
+            .restore_snapshot_json(&self.character_id, payload, now)
+            .map_err(|error| PyValueError::new_err(error.to_string()))
+    }
+
+    pub fn self_model_json(&self) -> PyResult<String> {
+        serde_json::to_string(&self.state.self_model)
+            .map_err(|error| PyValueError::new_err(error.to_string()))
+    }
+
+    pub fn replace_self_model_json(&mut self, payload: &str, now: i64) -> PyResult<()> {
+        if now < 0 {
+            return Err(PyValueError::new_err("now must be non-negative"));
+        }
+        let model: SelfModel = serde_json::from_str(payload)
+            .map_err(|error| PyValueError::new_err(error.to_string()))?;
+        if !model.validate(now) {
+            return Err(PyValueError::new_err("invalid self-model payload"));
+        }
+        self.state.self_model = model;
+        Ok(())
+    }
+
+    pub fn create_emotional_memory_json(&mut self, payload: &str, now: i64) -> PyResult<String> {
+        let memory: EmotionalMemory = serde_json::from_str(payload)
+            .map_err(|error| PyValueError::new_err(error.to_string()))?;
+        let outcome = self.state
+            .create_emotional_memory(&self.character_id, memory, now)
+            .map_err(|error| PyValueError::new_err(error.to_string()))?;
+        Ok(match outcome {
+            MemoryCreateOutcome::Created => "created".to_owned(),
+            MemoryCreateOutcome::Reinforced => "reinforced".to_owned(),
+        })
+    }
+
+    pub fn emotional_memories_json(&self, now: i64) -> PyResult<String> {
+        self.state
+            .serialize_emotional_memories(&self.character_id, now)
+            .map_err(|error| PyValueError::new_err(error.to_string()))
+    }
+
+    pub fn runtime_config_json(&self) -> PyResult<String> {
+        self.state.emotional_engine
+            .to_runtime_config_json()
+            .map_err(PyValueError::new_err)
+    }
+}
