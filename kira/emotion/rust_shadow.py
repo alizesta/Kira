@@ -6,7 +6,6 @@ a diagnostic/shadow harness; importing this file does not import the PyO3 module
 from __future__ import annotations
 
 import importlib
-import json
 import math
 from collections.abc import Mapping, Sequence
 from typing import Any
