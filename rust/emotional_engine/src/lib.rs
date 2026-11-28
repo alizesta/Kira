@@ -4,6 +4,7 @@ pub mod events;
 pub mod identity;
 pub mod introspection;
 pub mod memory;
+pub mod python_bridge;
 pub mod relationship;
 pub mod runtime;
 mod snapshot;
@@ -17,5 +18,6 @@ pub use memory::{
     MemoryProvenance, MemorySpeaker,
 };
 pub use relationship::{RelationshipDeltas, RelationshipState};
+pub use python_bridge::PyCharacterState;
 pub use runtime::{CharacterRegistry, CharacterState};
 pub use snapshot::{CharacterSnapshot, SnapshotError, CHARACTER_SNAPSHOT_SCHEMA};
