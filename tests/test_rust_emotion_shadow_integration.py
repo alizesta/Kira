@@ -99,6 +99,13 @@ class RustEmotionShadowIntegrationTests(unittest.TestCase):
                 rust.observe_user_message([signal], NOW)
                 self.assert_parity(python, rust, NOW)
 
+    def test_unknown_user_signals_are_ignored_like_python(self) -> None:
+        python, rust = self.make_pair()
+        signals = ["down", "not_a_real_signal", "down", "thanks"]
+        python.on_user_message("mixed classifier output", signals, now=NOW)
+        rust.observe_user_message(signals, NOW)
+        self.assert_parity(python, rust, NOW)
+
     def test_batch_and_model_signal_paths_match_real_runtimes(self) -> None:
         python, rust = self.make_pair()
         python.on_user_message("batch fixture", ["thanks", "praise", "thanks"], now=NOW)
