@@ -178,7 +178,7 @@ impl EmotionalMemoryStore {
     ) -> Result<MemoryCreateOutcome, MemoryError> {
         self.ensure_scope(character_id)?;
         validate_now(now)?;
-        if &memory.character_id != &self.owner {
+        if memory.character_id.as_str() != self.owner.as_str() {
             return Err(MemoryError::ScopeMismatch);
         }
         validate_record_at(&memory, now)?;
@@ -312,7 +312,7 @@ impl EmotionalMemoryStore {
             .map_err(|error| MemoryError::Serialization(error.to_string()))?;
         let mut ids = HashSet::with_capacity(restored.len());
         for memory in &restored {
-            if &memory.character_id != &self.owner {
+            if memory.character_id.as_str() != self.owner.as_str() {
                 return Err(MemoryError::ScopeMismatch);
             }
             validate_record_at(memory, now)?;
@@ -330,7 +330,7 @@ impl EmotionalMemoryStore {
     }
 
     fn ensure_scope(&self, character_id: &CharacterId) -> Result<(), MemoryError> {
-        if character_id == &self.owner {
+        if character_id.as_str() == self.owner.as_str() {
             Ok(())
         } else {
             Err(MemoryError::ScopeMismatch)
@@ -469,7 +469,7 @@ mod tests {
     #[test]
     fn retention_uses_strict_kind_specific_ttl_and_capacity() {
         let owner = id("mika");
-        let mut store = EmotionalMemoryStore::new(owner.clone());
+        let mut ttl_store = EmotionalMemoryStore::new(owner.clone());
         let interaction = memory(
             &owner,
             "interaction",
@@ -479,10 +479,11 @@ mod tests {
             0,
             None,
         );
-        store.create(&owner, interaction, 0).unwrap();
-        assert_eq!(store.count(&owner, INTERACTION_TTL_SECONDS).unwrap(), 1);
-        assert_eq!(store.count(&owner, INTERACTION_TTL_SECONDS + 1).unwrap(), 0);
+        ttl_store.create(&owner, interaction, 0).unwrap();
+        assert_eq!(ttl_store.count(&owner, INTERACTION_TTL_SECONDS).unwrap(), 1);
+        assert_eq!(ttl_store.count(&owner, INTERACTION_TTL_SECONDS + 1).unwrap(), 0);
 
+        let mut store = EmotionalMemoryStore::new(owner.clone());
         for index in 0..(MAX_MEMORIES + 1) {
             let item = memory(
                 &owner,
