@@ -146,7 +146,21 @@ class RustCharacterStatePersistence:
             except (OSError, ValueError, TypeError) as exc:
                 raise RustSnapshotPersistenceError("existing snapshot is unreadable; refusing overwrite") from exc
             previous_at = previous.get("captured_at") if isinstance(previous, dict) else None
-            if isinstance(previous_at, int) and not isinstance(previous_at, bool) and previous_at > timestamp:
+            previous_snapshot = previous.get("snapshot") if isinstance(previous, dict) else None
+            if (
+                not isinstance(previous, dict)
+                or isinstance(previous.get("schema_version"), bool)
+                or previous.get("schema_version") != self.ENVELOPE_SCHEMA
+                or previous.get("character_id") != self.character_id
+                or isinstance(previous_at, bool)
+                or not isinstance(previous_at, int)
+                or not isinstance(previous_snapshot, dict)
+                or previous_snapshot.get("character_id") != self.character_id
+                or previous_snapshot.get("schema_version") != RUST_CHARACTER_SNAPSHOT_SCHEMA
+                or previous_snapshot.get("captured_at") != previous_at
+            ):
+                raise RustSnapshotPersistenceError("existing snapshot envelope is invalid; refusing overwrite")
+            if previous_at > timestamp:
                 raise RustSnapshotPersistenceError("refusing to overwrite a newer character snapshot")
 
         envelope = {
@@ -183,7 +197,11 @@ class RustCharacterStatePersistence:
             envelope = json.loads(self.path.read_text(encoding="utf-8"))
         except (OSError, ValueError, TypeError) as exc:
             raise RustSnapshotPersistenceError("character snapshot is missing or unreadable") from exc
-        if not isinstance(envelope, dict) or envelope.get("schema_version") != self.ENVELOPE_SCHEMA:
+        if (
+            not isinstance(envelope, dict)
+            or isinstance(envelope.get("schema_version"), bool)
+            or envelope.get("schema_version") != self.ENVELOPE_SCHEMA
+        ):
             raise RustSnapshotPersistenceError("unsupported persistence envelope")
         if envelope.get("character_id") != self.character_id:
             raise RustSnapshotPersistenceError("persisted character scope mismatch")
@@ -193,9 +211,13 @@ class RustCharacterStatePersistence:
         snapshot = envelope.get("snapshot")
         if not isinstance(snapshot, dict) or snapshot.get("character_id") != self.character_id:
             raise RustSnapshotPersistenceError("persisted snapshot payload has the wrong character scope")
-        if snapshot.get("schema_version") != RUST_CHARACTER_SNAPSHOT_SCHEMA:
+        if (
+            isinstance(snapshot.get("schema_version"), bool)
+            or snapshot.get("schema_version") != RUST_CHARACTER_SNAPSHOT_SCHEMA
+        ):
             raise RustSnapshotPersistenceError("unsupported Rust character snapshot schema")
-        if snapshot.get("captured_at") != captured_at:
+        snapshot_at = snapshot.get("captured_at")
+        if isinstance(snapshot_at, bool) or not isinstance(snapshot_at, int) or snapshot_at != captured_at:
             raise RustSnapshotPersistenceError("envelope and snapshot timestamps differ")
         try:
             character_state.restore_snapshot_json(
