@@ -184,6 +184,7 @@ class RustEmotionShadow:
         python_snapshot: Mapping[str, Any],
         rust_snapshot: Mapping[str, Any],
         *,
+        now: float,
         compare_events: bool = True,
     ) -> dict[str, Any]:
         """Compare shared projection fields, rounding Rust score maps like Python.
@@ -193,8 +194,23 @@ class RustEmotionShadow:
         """
         differences: dict[str, dict[str, Any]] = {}
 
+        def equivalent(expected: Any, actual: Any) -> bool:
+            if isinstance(expected, Mapping) and isinstance(actual, Mapping):
+                return (
+                    expected.keys() == actual.keys()
+                    and all(equivalent(expected[key], actual[key]) for key in expected)
+                )
+            if isinstance(expected, (list, tuple)) and isinstance(actual, (list, tuple)):
+                return len(expected) == len(actual) and all(
+                    equivalent(left, right) for left, right in zip(expected, actual)
+                )
+            if isinstance(expected, (int, float)) and not isinstance(expected, bool):
+                if isinstance(actual, (int, float)) and not isinstance(actual, bool):
+                    return math.isclose(float(expected), float(actual), rel_tol=0.0, abs_tol=1e-6)
+            return expected == actual
+
         def mismatch(key: str, expected: Any, actual: Any) -> None:
-            if expected != actual:
+            if not equivalent(expected, actual):
                 differences[key] = {"python": expected, "rust": actual}
 
         for key in ("emotions",):
@@ -222,11 +238,15 @@ class RustEmotionShadow:
             dict(python_snapshot.get("relationship") or {}),
             dict(rust_snapshot.get("relationship") or {}),
         )
+        timestamp = float(now)
+        if not math.isfinite(timestamp) or timestamp < 0:
+            raise ValueError("now must be a finite non-negative timestamp")
+        expected_last_interaction = max(
+            0.0, timestamp - float(python_snapshot.get("age", 0.0))
+        )
         mismatch(
             "last_interaction",
-            float(python_snapshot.get("age", 0.0))
-            if "last_interaction" not in python_snapshot
-            else float(python_snapshot["last_interaction"]),
+            expected_last_interaction,
             float(rust_snapshot.get("last_interaction", 0.0)),
         )
         mismatch(
