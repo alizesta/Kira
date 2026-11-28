@@ -134,6 +134,22 @@ If a command cannot run, leave its checkbox unchecked and document the environme
 
 Append new entries at the top of this section. Do not erase or rewrite previous agents' completed history.
 
+#### 2026-11-29 — Coding agent — KR-02 (configurable relationship-delta parity)
+- **Selection:** Continue the previous KR-02 handoff. The prior task explicitly identifies configurable relationship-delta parity as the next uncompleted deterministic-engine gap; no other task is selected.
+- **Status at start:** IN_PROGRESS
+- **Scope:** Port all Python `DEFAULT_DELTAS` relationship rules into Rust runtime configuration, preserve partial-override/default semantics, apply them consistently to user/model signals, replies, feedback and tension recovery, and correct the restore constructor's full policy signature.
+- **Files/modules expected:** `rust/emotional_engine/src/relationship.rs`, `rust/emotional_engine/src/emotional_engine.rs`, `rust/PARITY_MATRIX.md`, `rust/PYTHON_BRIDGE.md`, and this tracker.
+- **Acceptance criteria:** default values unchanged; every Python relationship delta configurable; partial JSON overrides merge with defaults; invalid JSON/non-finite values rejected before engine creation/state mutation; configured values survive restore; deterministic tests cover user signals, model signals, reply, feedback and tension recovery; PyO3 constructor signatures and all Rust call sites agree.
+- **Repository baseline:** Branch `کیرا-rust`, starting commit `ea0d80f9f4087aaebb29f5738ea9a7440c052079`; full tracker, previous model-signal handoff, Python relationship/runtime and Rust relationship/runtime sources re-read. No concurrent IN_PROGRESS entry exists. No local checkout is available.
+- **Work performed:** Task selected; source files have not yet been modified.
+- **Files changed:** `rust/PROJECT_TRACKER.md` (task-start record only).
+- **Tests/checks executed:** Re-fetched Python `DEFAULT_DELTAS` and every call site; confirmed Rust currently hardcodes relationship deltas and `from_json_with_config` advertises more PyO3 arguments than its Rust function parameters accept.
+- **Not executed:** Local Rust toolchain checks will be probed again; no compile/test result is claimed.
+- **Known gaps/risks:** This changes PyO3 constructor parameters, so defaults and all existing Rust test call sites must be updated atomically. Python remains authoritative.
+- **Final status:** IN_PROGRESS
+- **Next-agent handoff:** Implement the typed delta policy and JSON partial-override parser; update every relationship path and the restore constructor signature; add deterministic policy/restore tests; update parity, bridge and this log. Then re-fetch and cross-check every call site and constructor signature.
+ 
+
 
 #### 2026-11-29 — Coding agent — KR-02 (deduplicated model-inferred user signals)
 - **Selection:** Continued KR-02 from the explicit prior handoff. The preceding away-time subtask was PARTIAL and no active work-log entry existed.
