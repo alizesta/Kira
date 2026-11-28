@@ -7,6 +7,7 @@ The crate declares a PyO3 extension module named `kira_emotional_engine`. It exp
 
 ## Optional shadow adapter utility
 
+- `rust_policy.py` owns canonical policy/state projection helpers. `rust_shadow.py` owns the in-memory emotion mirror. `rust_persistence.py` owns the explicit character-state factory and sidecar persistence.
 - `create_rust_character_state(character_id, display_name, library, now, ...)` creates one Rust `CharacterState` bridge with the exact validated Python runtime policy. The bridge exposes `snapshot_json(now)`, `restore_snapshot_json(payload, now)`, typed signal input, validated self-model JSON and scoped emotional-memory JSON.
 - `RustCharacterStatePersistence(directory, character_id)` stores a versioned sidecar at `<directory>/<character_id>.snapshot.json`. It validates the character scope/schema/time, rejects stale overwrites, writes through fsync + atomic replace, and restores only into a bridge with the same ID/profile. Kira, Ren and Mika use separate files.
 - Snapshot schema v2 includes both engine state and the complete validated runtime policy. New-aggregate recovery no longer silently falls back to default half-lives, thresholds, event limits or relationship deltas.
@@ -17,7 +18,7 @@ The crate declares a PyO3 extension module named `kira_emotional_engine`. It exp
 - Mirror each accepted Python operation using the corresponding method: batched `observe_user_message`; optional `on_model_signals`; reply `observe_reply` followed once by `observe_relationship_reply`; feedback `observe_feedback`; `advance`; and `trigger`.
 - `trigger` serializes only `runtime_emotions` and `runtime_behaviors` from the selected `library.events[event]` rule and calls `trigger_event(event, now, effects_json, detail)`. UI flags, avatar reactions, releases and animation data remain Python-owned.
 - `compare_snapshots` checks shared emotion/behavior/energy/relationship, age, user-state and recent-event projections. Feedback event history may be excluded while trait learning remains Python-owned (`compare_events=False`).
-- The helper is an explicit shadow utility only. It does not write persistence, mutate the Python runtime, change prompts/avatar output, or enable Rust authority.
+- `RustEmotionShadow` remains an explicit in-memory mirror. `RustCharacterStatePersistence` is a separate opt-in sidecar for the Rust `CharacterState` bridge; neither utility mutates the authoritative Python runtime, changes prompts/avatar output, nor enables Rust authority.
 
 ## Required adapter behavior
 
