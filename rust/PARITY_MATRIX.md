@@ -5,7 +5,7 @@ Baseline inspected on branch `کیرا-rust`. Python remains authoritative until
 | Capability | Existing Python owner | Rust status | Required parity evidence |
 |---|---|---|---|
 | Emotion vocabulary and bounds | `kira/emotion/runtime.py` | Initial list present | all supported tags, unknown-tag rejection |
-| User signal effects (16 signals) | `EmotionalRuntime.on_user_message` | All 16 signal effect tables ported; batched API charges configured user-message energy once and applies relationship message count once; duplicate signals are de-duplicated and validation occurs before mutation | Run full 16-signal multi-signal fixture matrix; away/memory/event lifecycle remains pending |
+| User signal effects (16 signals) | `EmotionalRuntime.on_user_message` | All 16 signal tables ported; batched API charges once, de-duplicates signals, applies relationship count once; last user signals and user-message event are retained | Run full 16-signal combination matrix; Python model-signal de-duplication and away/memory details remain pending |
 | Reply emotion carry-over | `EmotionalRuntime.on_reply` | All 20 behavior mappings and 0.88/0.58/0.40 weights ported; representative Rust parity tests added | Run mapping matrix; add full 20-tag matrix and configured energy/memory cases |
 | Emotion decay | `_advance` + `_decay` | Configurable emotion half-life (default 22 minutes) and 0.8 threshold ported | exact rounding, baseline floor, elapsed, zero/backwards-time and configured half-life fixtures |
 | Behavior decay | `_advance` + `_decay` | Configurable behavior half-life (default 55 minutes) and four personality baselines ported | exact Python rounding and all baseline/threshold fixtures |
@@ -13,7 +13,7 @@ Baseline inspected on branch `کیرا-rust`. Python remains authoritative until
 | Relationship drift | `character/relationship.py` | Batched user-message path applies relationship signals once; tension recovery/day is configurable (default 2.0) | all interaction/feedback/reply and absence timeline fixtures; configurable individual relationship deltas remain pending |
 | Emotional memories | runtime memory methods | Contract only | create, reinforce, recall, expiry, cap and serialization fixtures |
 | Personality trait learning | `character/traits.py`, `character/learning.py` | Not implemented | direct feedback, threshold, cooldown and ±0.12 clamp fixtures |
-| Away-time behavior | `mood.py` and runtime | Not implemented | 6-hour, long-away and very-long-away fixtures |
+| Away-time behavior | `EmotionalRuntime.on_user_message` | 45-minute bored impulse, 6-hour reunion impulse (affectionate/lonely/clingy), and 24-hour nostalgic impulse implemented with configurable thresholds; user/reunion event history capped at 1..80, snapshot exposes latest 12 | Execute exact-boundary parity fixtures, verify event timestamps/details and restart continuity; generic trigger-event reaction rules remain pending |
 | Per-character isolation | `mood.py` active-character cache | Registry contract added | interleaved Kira/Ren/Mika events and persistence namespaces |
 | Prompt/avatar projections | `mood.py` | Python adapter not started | byte/semantic-compatible output snapshots |
 | Rule reflection | `brain.py` | Evidence-bounded data contract only | false tool claim, hidden failure, contradiction, TTL and rate-limit fixtures |
