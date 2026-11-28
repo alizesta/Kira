@@ -13,7 +13,7 @@ Build a maintainable Rust core for Kira, Ren and Mika's deterministic character-
 - Shared user-evidence memory is application-owned; it is not character emotional memory.
 - Use explicit timestamps, typed contracts, deterministic tests and narrow module APIs.
 - No stubs, hidden fallbacks, skipped tests or claims of unrun checks.
-- Do not use GitHub Actions/hosted CI; validate locally and report unavailable tooling honestly.
+- **Owner decision — GitHub Actions budget is reserved for Kira Android.** Kira Rust must never use GitHub Actions or any GitHub-hosted runner: do not add/enable workflows, trigger runs, rerun jobs, or spend Actions minutes/usage on Rust. This prohibition remains in force even after the quota/limit resets. All Rust verification must run locally; if the local toolchain/environment is unavailable, report the exact blocker and leave the task PARTIAL/BLOCKED—never substitute hosted CI or claim unrun checks passed.
 - One agent owns one task/subtask at a time. Never edit a task already claimed as `[IN_PROGRESS]`; every claim must name the agent/model.
 
 ## 2. Target architecture — required design
