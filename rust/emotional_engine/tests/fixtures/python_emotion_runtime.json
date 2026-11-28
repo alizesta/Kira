@@ -456,5 +456,31 @@
       8.0005,
       8.001
     ]
-  ]
+  ],
+  "feedback_emotions": {
+    "disliked_teasing": {
+      "guilty": 12,
+      "disappointed": 6
+    },
+    "liked_teasing": {
+      "smug": 14,
+      "teasing": 10
+    },
+    "liked_support": {
+      "content": 14,
+      "affectionate": 6
+    },
+    "disliked_formality": {
+      "playful": 8,
+      "embarrassed": 6
+    },
+    "liked_curiosity": {
+      "curious": 12,
+      "hopeful": 6
+    },
+    "accuracy_correction": {
+      "embarrassed": 14,
+      "guilty": 8
+    }
+  }
 }
