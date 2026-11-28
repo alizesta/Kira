@@ -101,7 +101,22 @@ impl CharacterState {
         if snapshot.profile != self.profile {
             return Err(SnapshotError::IdentityChanged);
         }
-        let restored = Self::from_snapshot(expected_id, snapshot, now)?;
+        let emotional_engine = self.emotional_engine
+            .with_state_json(&snapshot.emotional_engine_json, snapshot.captured_at as f64)
+            .map_err(SnapshotError::InvalidEmotionalState)?;
+        let mut emotional_memories = EmotionalMemoryStore::new(expected_id.clone());
+        let memories_json = serde_json::to_string(&snapshot.emotional_memories)
+            .map_err(|error| SnapshotError::Serialization(error.to_string()))?;
+        emotional_memories.restore_json(expected_id, &memories_json, snapshot.captured_at)
+            .map_err(|error| SnapshotError::InvalidMemories(error.to_string()))?;
+        let mut restored = Self {
+            profile: self.profile.clone(),
+            emotional_engine,
+            self_model: snapshot.self_model,
+            emotional_memories,
+            schema_version: snapshot.schema_version,
+        };
+        restored.advance(expected_id, now)?;
         *self = restored;
         Ok(())
     }
