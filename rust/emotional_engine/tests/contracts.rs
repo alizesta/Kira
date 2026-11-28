@@ -125,3 +125,17 @@ fn public_profile_contract_round_trips_valid_identity() {
     let restored = serde_json::from_str::<CharacterProfile>(&payload).unwrap();
     assert_eq!(restored, original);
 }
+
+
+#[test]
+fn character_state_exposes_identity_read_only_for_registry_key_stability() {
+    let kira_id = CharacterId::new("kira").unwrap();
+    let state = CharacterState::new(profile("kira", "Kira")).unwrap();
+
+    assert_eq!(state.profile().id, kira_id);
+
+    let mut registry = CharacterRegistry::default();
+    registry.insert(state);
+    assert!(registry.get(&kira_id).is_some());
+    assert_eq!(registry.get(&kira_id).unwrap().profile().display_name, "Kira");
+}
