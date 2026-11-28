@@ -19,7 +19,7 @@ Move deterministic character-state logic from Python to Rust without changing th
 | Module | Owns | Must not own |
 |---|---|---|
 | `identity` | stable character IDs, immutable profile identity, baseline trait validation | prompt construction, user facts |
-| `events` | typed user/reply/feedback events and validated event metadata | language-model interpretation |
+| `events` | typed user/reply/feedback events plus validated numeric runtime-trigger effects | language-model interpretation |
 | `emotion` | deterministic emotional state transitions and decay | response wording |
 | `behavior` | delivery dispositions, suppression and priority resolution | factual answer content |
 | `relationship` | per-character relationship state and bounded drift | shared user memory |
@@ -103,8 +103,8 @@ The facade coordinates modules; it does not implement their policies. No module 
 | `emotional_engine::state` | Serializable emotion state, recent events, state decoding, clamp and decay primitives | Implemented; pure Rust, no PyO3 dependency |
 | `emotional_engine::config` | Validated runtime policy and relationship-delta configuration | Implemented; pure Rust validation, no PyO3 dependency |
 | `emotional_engine::transitions` | Pure deterministic state transitions, relationship updates, away-time effects and event retention | Implemented; no PyO3 dependency; reached through boundary wrappers |
-| `emotional_engine` | Backward-compatible PyO3 API, error conversion and Python snapshot projection | Implemented as a thin compatibility boundary delegating domain changes to `transitions` |
-| `events` | Typed user signals, reply emotions and feedback categories | Implemented |
+| `emotional_engine` | Backward-compatible PyO3 API, error conversion, snapshot projection and generic `trigger_event` bridge | Implemented as a thin compatibility boundary delegating domain changes to `transitions` |
+| `events` | Typed user signals, reply emotions, feedback categories and finite-validated runtime event effects | Implemented |
 | `relationship` | Character-owned relationship state and bounded drift | Implemented |
 | `identity` | Stable character identity and profile validation | Contract implemented; richer identity policy pending |
 | `memory` | Character-owned emotional memories, typed provenance, scoped lifecycle and recall | Implemented; Python adapter and legacy migration pending |
@@ -116,6 +116,15 @@ The facade coordinates modules; it does not implement their policies. No module 
 | Python adapter | Persistence, timestamps, projections, feature flag, shadow mode and fallback | Planned |
 
 
+
+
+### Emotion parity fixtures and generic event bridge
+
+- `rust/emotional_engine/tests/fixtures/python_emotion_runtime.json` freezes 16 `USER_EFFECTS` maps, 20 `REPLY_BEHAVIORS` maps, six feedback emotion maps, 17 `emotion_library/events.json` runtime-effect definitions, default timing/energy policy and Python decimal-rounding examples.
+- `tests/parity.rs` exercises single, batched and model-inferred signals; all reply tags; feedback emotion/relationship effects; user/reply energy; decay half-lives; absence thresholds; event maps; invalid trigger payloads; and backwards timestamps. The tests are authored but not accepted until run locally on Rust 1.85+.
+- `RuntimeEventEffects` is a validated data contract for the two numeric maps. `EmotionalEngine::trigger_event(event, now, effects_json, detail)` delegates to a pure transition that applies existing emotion/behavior allowlists and records a bounded event. Rust does not load the emotion library or execute avatar/UI flags.
+- Reply state and relationship continuity intentionally remain separate operations: call `observe_reply` and then `observe_relationship_reply` once for the same accepted tags. Do not duplicate the relationship delta inside the reply transition.
+- `kira/emotion/rust_shadow.py` is an explicit opt-in bridge helper only; it is not wired into production chat. Python remains authoritative and alone controls persistence, prompts, avatar output and fallback.
 
 ### Emotional memory lifecycle
 
