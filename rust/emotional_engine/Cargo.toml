@@ -1,0 +1,17 @@
+[package]
+name = "kira-emotional-engine"
+version = "0.1.0"
+edition = "2021"
+description = "Deterministic Rust emotional-state engine for Kira characters"
+license = "MIT"
+
+[lib]
+name = "kira_emotional_engine"
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+pyo3 = { version = "0.23", features = ["extension-module"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[dev-dependencies]
