@@ -14,6 +14,24 @@ from pathlib import Path
 from collections.abc import Mapping, Sequence
 from typing import Any
 
+_RELATIONSHIP_DELTA_KEYS = (
+    "thanks_closeness",
+    "thanks_comfort",
+    "apology_tension",
+    "apology_trust",
+    "hostile_tension",
+    "hostile_comfort",
+    "familiarity_per_message",
+    "reply_closeness",
+    "liked_feedback_comfort",
+    "liked_feedback_trust",
+    "disliked_teasing_comfort",
+    "disliked_teasing_trust",
+    "disliked_teasing_tension",
+    "accuracy_correction_trust",
+)
+
+
 _DEFAULTS: dict[str, float | int] = {
     "emotion_half_life_s": 1_320.0,
     "behavior_half_life_s": 3_300.0,
@@ -229,15 +247,23 @@ def build_runtime_kwargs(library: object | None, now: float) -> dict[str, Any]:
     deltas = rules.get("relationship_deltas", {})
     if not isinstance(deltas, Mapping):
         raise ValueError("relationship_deltas must be a mapping")
-    try:
-        kwargs["relationship_deltas_json"] = json.dumps(
-            dict(deltas),
-            ensure_ascii=False,
-            allow_nan=False,
-            separators=(",", ":"),
-        )
-    except (TypeError, ValueError) as exc:
-        raise ValueError("relationship_deltas must contain JSON-safe finite values") from exc
+    normalized_deltas: dict[str, float] = {}
+    for key in _RELATIONSHIP_DELTA_KEYS:
+        if key not in deltas:
+            continue
+        try:
+            number = float(deltas[key])
+        except (TypeError, ValueError, OverflowError) as exc:
+            raise ValueError(f"relationship_deltas.{key} must be numeric") from exc
+        if not math.isfinite(number):
+            raise ValueError(f"relationship_deltas.{key} must be finite")
+        normalized_deltas[key] = number
+    kwargs["relationship_deltas_json"] = json.dumps(
+        normalized_deltas,
+        ensure_ascii=False,
+        allow_nan=False,
+        separators=(",", ":"),
+    )
     return kwargs
 
 
@@ -345,20 +371,27 @@ def build_trigger_effects_json(library: object | None, event: str) -> str:
     rule = events.get(str(event)) or {}
     if not isinstance(rule, Mapping):
         raise ValueError(f"event rule for {event!r} must be a mapping")
-    effects = {
+    raw_effects = {
         "runtime_emotions": rule.get("runtime_emotions") or {},
         "runtime_behaviors": rule.get("runtime_behaviors") or {},
     }
-    for key, value in effects.items():
+    effects: dict[str, dict[str, float]] = {}
+    for key, value in raw_effects.items():
         if not isinstance(value, Mapping):
             raise ValueError(f"{key} must be a mapping")
+        normalized: dict[str, float] = {}
         for name, amount in value.items():
+            # Python's allowlisted bump helpers ignore non-string/unknown names.
+            if not isinstance(name, str):
+                continue
             try:
                 number = float(amount)
             except (TypeError, ValueError, OverflowError) as exc:
                 raise ValueError(f"{key}.{name} must be numeric") from exc
             if not math.isfinite(number):
                 raise ValueError(f"{key}.{name} must be finite")
+            normalized[name] = number
+        effects[key] = normalized
     return json.dumps(effects, ensure_ascii=False, allow_nan=False, separators=(",", ":"))
 
 
