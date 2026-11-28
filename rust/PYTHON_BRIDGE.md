@@ -2,11 +2,12 @@
 
 ## Current state
 
-The crate declares a PyO3 extension module named `kira_emotional_engine`. The `EmotionalEngine` PyO3 surface now includes configured numeric trigger effects through `trigger_event`; other identity, memory, reflection and registry types remain Rust domain contracts and are not yet exposed as Python classes. The optional helper `kira/emotion/rust_shadow.py` can construct an isolated Rust mirror and compare projections, but it is not wired into `kira/mood.py` or the production chat path.
+The crate declares a PyO3 extension module named `kira_emotional_engine`. The `EmotionalEngine` PyO3 surface now includes configured numeric trigger effects through `trigger_event`. Native Rust orchestration can consume the public `UserSignal` enum directly through `observe_typed_user_message` and `observe_typed_model_signals`; other identity, memory, reflection and registry types remain Rust domain contracts and are not yet exposed as Python classes. The optional helper `kira/emotion/rust_shadow.py` can construct an isolated Rust mirror and compare projections, but it is not wired into `kira/mood.py` or the production chat path.
 
 
 ## Optional shadow adapter utility
 
+- Native Rust callers such as the future Self-Awareness facade should prefer `EmotionalEngine::observe_typed_user_message(&[UserSignal], now) -> Result<(), String>` and `EmotionalEngine::observe_typed_model_signals(&[UserSignal], now, weight) -> Result<(), String>`. The PyO3 adapter continues to use the string-compatible Python methods and validates all names before mutation.
 - `RustEmotionShadow.create(library, now)` imports `kira_emotional_engine` only when explicitly called and constructs one engine with the full `emotional_runtime` policy and partial `relationship_deltas` mapping. Import/config errors are raised to the caller; this helper does not silently fall back or activate itself.
 - Mirror each accepted Python operation using the corresponding method: batched `observe_user_message`; optional `on_model_signals`; reply `observe_reply` followed once by `observe_relationship_reply`; feedback `observe_feedback`; `advance`; and `trigger`.
 - `trigger` serializes only `runtime_emotions` and `runtime_behaviors` from the selected `library.events[event]` rule and calls `trigger_event(event, now, effects_json, detail)`. UI flags, avatar reactions, releases and animation data remain Python-owned.
