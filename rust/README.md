@@ -35,3 +35,16 @@ maturin develop --features python-extension
 The workspace, module boundaries, per-character isolation contract, typed event vocabulary, memory/relationship/self-model data contracts, bridge contract, parity matrix, and evaluation rubric are present on branch `کیرا-rust`.
 
 **Not yet accepted:** cargo compilation/tests, Windows PyO3 wheel/import, full Python parity fixtures, persistence migration, and production wiring. The Python implementation remains authoritative. Do not enable the Rust path in the application until those gates pass.
+
+## Modular domain layout
+
+The crate is being organized as a modular domain core rather than a single all-purpose engine:
+
+- `emotional_engine.rs`: stable engine/PyO3 compatibility surface.
+- `emotional_engine/config.rs`: validated runtime policy.
+- `emotional_engine/signal_effects.rs`: signal vocabulary and deterministic impulses.
+- `emotional_engine/state.rs`: serializable state and numeric transition helpers.
+- `emotional_engine/tests.rs`: focused engine behavior and parity tests.
+- `events.rs`, `identity.rs`, `relationship.rs`, `memory.rs`, `introspection.rs`, `runtime.rs`: independent domain contracts and per-character state boundary.
+
+The broader `self_awareness` coordinator and dedicated behavior/learning modules are architectural targets, not yet completed implementations. See `ARCHITECTURE.md` for ownership rules and migration boundaries. Do not interpret a planned module or a data contract as a finished capability.
