@@ -8,6 +8,7 @@ from .audio import AudioTools
 from .bluetooth import BluetoothTools
 from .fileagent import register_file_agent
 from .selfdiag import SelfDiagTools
+from .selffix import SelfFixTools
 from .fileops import FileTools
 from .registry import ToolRegistry, Tool, Param, ToolError, READ, ACTION, SENSITIVE
 from .webtools import register_web_tools
@@ -84,6 +85,16 @@ def build_registry(policy: PathPolicy) -> ToolRegistry:
                        Param("start_line", "integer", "first line for read", False, 1), Param("max_lines", "integer", "lines to return (read 150, logs 40)", False, 150),
                        Param("max_results", "integer", "search hits, default 25", False, 25)),
                       READ, ("selfdiag",), max_chars=13000))
+
+    reg.register(Tool("kira_fix", "prepare a FIX for Kira's own code in a separate folder (kira_fixes/); the running program is never changed, the user copies the files over",
+                      SelfFixTools(policy).run,
+                      (Param("action", "string", "copy=copy a program file there, edit=replace one exact text in the copy, write=whole new content, diff=show changes, list=packages", True, "list",
+                             ("copy", "edit", "write", "diff", "list")),
+                       Param("path", "string", "program file, e.g. kira/websearch.py"),
+                       Param("old", "string", "edit: exact current text (must occur once)"), Param("new", "string", "edit: replacement text"),
+                       Param("content", "string", "write: complete file text"),
+                       Param("name", "string", "fix package folder name, default latest", False, "latest")),
+                      ACTION, ("selfdiag",), max_chars=13000))
 
     # ---------------- level 2: ordinary actions ----------------
     reg.register(Tool("open_path", "open a file (default program) or a folder (File Explorer) inside the allowed folders", apps.open_path,

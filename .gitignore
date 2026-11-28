@@ -36,3 +36,6 @@ secrets.json
 
 # Generated, target-specific dependency locks (rebuilt by install.bat)
 dependency-locks/
+
+# Kira self-repair staging (user copies files over by hand)
+kira_fixes/

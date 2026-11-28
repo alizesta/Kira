@@ -1,3 +1,8 @@
+## Self-fix staging (`kira_fix`) — handoff (2026-11-29 00:10 Iran)
+- Branch: `claude/self-fix-staging`, based on `new-main` 324a6fc (includes `kira_files`). Not merged, no PR, no Actions.
+- Verified here (Linux): `tests/test_selffix_staging.py` + `test_selfdiag_readonly.py` pass; related existing suites unchanged. Not verified: Windows, a real model producing good patches, how the release package treats a `kira_fixes/` folder (it is not in `scripts/release-allowlist.json`, so it should not ship).
+- Limit: Kira cannot apply her own fix; the user copies files by hand. She cannot run tests on the copy.
+
 ## Read-only self-diagnosis (`kira_files`) — handoff (2026-11-28 23:55 Iran)
 - Branch: `claude/self-diagnosis-readonly`, based on `new-main` 402e203. Not merged, no PR, no Actions.
 - Verified here (Linux): `tests/test_selfdiag_readonly.py` passes; `test_tool_registry_validation`, `test_task_triage`, `test_fast_commands` have exactly the same failures as on the base. Not verified: Windows, a real model choosing the tool (the trigger words are in `GATES["selfdiag"]` and may need tuning), real program/log paths.
