@@ -130,6 +130,22 @@ If a command cannot run, leave its checkbox unchecked and document the environme
 
 Append new entries at the top of this section. Do not erase or rewrite previous agents' completed history.
 
+#### 2026-11-29 — Coding agent — KR-02 (away-time transitions and bounded event history)
+- **Selection:** Continue the existing KR-02 handoff. The prior task is marked PARTIAL and no other task is owned. Cargo/rustc were checked locally and are absent, so record the toolchain blocker and continue with a source-scoped parity implementation rather than waiting on hosted CI.
+- **Status at start:** IN_PROGRESS
+- **Scope:** Port the Python emotional runtime's deterministic absence ladder into the Rust engine: 45-minute waiting/bored effect, 6-hour reunion/affectionate+lonely+clingy effects, 24-hour nostalgic effect. Add per-engine last-interaction timestamp, last user signal snapshot and bounded recent event history for user/reunion events. Preserve the existing Python-compatible defaults and persist these fields in Rust JSON state with defaults for older schema-1 payloads. Do not implement emotional-memory lifecycle, trait learning, generic event reaction rules, Python production adapter or rollout in this subtask.
+- **Files/modules expected:** `rust/emotional_engine/src/emotional_engine.rs`, `rust/PARITY_MATRIX.md`, `rust/PYTHON_BRIDGE.md`, and this tracker.
+- **Acceptance criteria:** deterministic exact-boundary tests for wait/away/very-long-away thresholds; no away effect on the first interaction; correct emotion/behavior impulses and event names/details; event history respects configurable 1..80 cap and snapshots expose only the latest 12; old serialized payloads without new fields still deserialize; tests use injected timestamps only.
+- **Repository baseline:** Branch `کیرا-rust`, starting commit `7ba5bfe3f162c3dfe3d66db1fecadd746fd55154`; 66 commits ahead and 0 behind `new-main`. Previous task entry is PARTIAL. No concurrent IN_PROGRESS entry and no branch changes made before this start record.
+- **Work performed:** Re-read the complete tracker, previous handoff, parity matrix, bridge contract, Rust engine/runtime modules and Python `EmotionalRuntime`. Verified exact Python absence thresholds/effects and event behavior. Checked local toolchain availability: `cargo` and `rustc` are not installed; no source validation is claimed yet.
+- **Files changed:** `rust/PROJECT_TRACKER.md` (this task-start entry only).
+- **Tests/checks executed:** Verified branch head and compared against `new-main`; inspected Python source and existing Rust APIs. Toolchain probes: `command -v cargo`, `command -v rustc`, `cargo --version`, and `rustc --version` confirmed both tools missing.
+- **Not executed:** Cargo formatting/build/test/Clippy because both `cargo` and `rustc` are unavailable locally. GitHub Actions remain explicitly excluded.
+- **Known gaps/risks:** The Python source event list supports generic trigger events and memory lifecycle beyond the planned user/reunion records; those remain out of scope. Rust code must remain unaccepted until local compilation and tests run in an environment with Rust 1.85+.
+- **Final status:** IN_PROGRESS
+- **Next-agent handoff:** This entry will be completed after the source and documentation updates. Continue KR-02 only; do not activate Rust or start KR-03.
+
+
 #### 2026-11-29 — Coding agent — KR-02 (configured runtime policy and batched user signals)
 - **Selection:** Continue KR-02, the only active implementation task and the explicit previous-agent handoff. The highest-value bounded parity gap is configurable runtime timing/energy policy plus the Python user-message contract for processing multiple classified signals with one message energy charge.
 - **Status at start:** IN_PROGRESS
