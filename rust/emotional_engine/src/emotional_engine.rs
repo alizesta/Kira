@@ -9,14 +9,14 @@ mod config;
 mod signal_effects;
 #[path = "emotional_engine/state.rs"]
 mod state;
+#[path = "emotional_engine/transitions.rs"]
+mod transitions;
 
 use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyList};
-use crate::events::{FeedbackCategory, UserSignal};
 use crate::relationship::RelationshipDeltas;
 use self::config::RuntimeConfig;
-use self::signal_effects::{signal_effects, SignalEffects, BEHAVIORS, EMOTIONS};
-use self::state::{clamp, decay, EmotionalState, RecentEvent};
+use self::state::EmotionalState;
 
 #[pyclass]
 pub struct EmotionalEngine {
@@ -83,25 +83,8 @@ impl EmotionalEngine {
 
     /// Advance decay and energy recovery using a caller-supplied Unix timestamp.
     pub fn advance(&mut self, now: f64) -> PyResult<()> {
-        if !now.is_finite() || now < 0.0 {
-            return Err(pyo3::exceptions::PyValueError::new_err("now must be a finite non-negative timestamp"));
-        }
-        if self.state.updated_at <= 0.0 {
-            self.state.updated_at = now;
-            return Ok(());
-        }
-        let elapsed = (now - self.state.updated_at).max(0.0);
-        decay(&mut self.state.emotions, elapsed, self.config.emotion_half_life_s, &[]);
-        decay(&mut self.state.behaviors, elapsed, self.config.behavior_half_life_s, &[
-            ("playful", 15.0), ("affectionate", 14.0), ("teasing", 8.0), ("sarcastic", 6.0),
-        ]);
-        self.state.energy = clamp(self.state.energy + elapsed * self.config.energy_recovery_per_second);
-        self.state.relationship.advance_with_recovery(
-            elapsed,
-            self.config.relationship_tension_recovery_per_day,
-        );
-        self.state.updated_at = self.state.updated_at.max(now);
-        Ok(())
+        transitions::advance(&mut self.state, &self.config, now)
+            .map_err(pyo3::exceptions::PyValueError::new_err)
     }
 
     /// Apply a single classified signal using the message-level compatibility path.
@@ -114,68 +97,9 @@ impl EmotionalEngine {
     /// Time progression, energy cost and relationship message counting happen once
     /// per message, not once per signal. Inputs are fully validated before mutation.
     pub fn observe_user_message(&mut self, signals: Vec<String>, now: f64) -> PyResult<()> {
-        let mut seen = std::collections::HashSet::new();
-        let signals: Vec<String> = signals
-            .into_iter()
-            .filter(|signal| seen.insert(signal.clone()))
-            .collect();
-
-        let parsed: Option<Vec<UserSignal>> =
-            signals.iter().map(|signal| UserSignal::parse(signal)).collect();
-        let parsed = parsed.ok_or_else(|| {
-            pyo3::exceptions::PyValueError::new_err("unsupported user signal")
-        })?;
-        let effects: Option<Vec<SignalEffects>> =
-            signals.iter().map(|signal| signal_effects(signal)).collect();
-        let effects = effects.ok_or_else(|| {
-            pyo3::exceptions::PyValueError::new_err("unsupported user signal")
-        })?;
-
-        self.advance(now)?;
-        self.state.energy = clamp(self.state.energy - self.config.user_message_energy_cost);
-        for (signal, (emotions, behaviors, suppressions)) in signals.iter().zip(effects) {
-            for (name, amount) in emotions {
-                self.bump_emotion(name, amount);
-            }
-            for (name, amount) in behaviors {
-                self.bump_behavior(name, amount);
-            }
-            for (name, amount) in suppressions {
-                self.adjust_behavior(name, amount);
-            }
-            self.state.last_signal = signal.clone();
-        }
-        let gap = if self.state.last_interaction > 0.0 {
-            (now - self.state.last_interaction).max(0.0)
-        } else {
-            0.0
-        };
-        if gap >= self.config.away_after_s {
-            self.bump_emotion("affectionate", 12.0);
-            self.bump_emotion("lonely", 5.0);
-            self.bump_behavior("clingy", 5.0);
-            if gap >= self.config.very_long_away_s {
-                self.bump_emotion("nostalgic", 10.0);
-            }
-            self.record_event(
-                "reunion_after_absence",
-                now,
-                format!("{:.1}", gap / 3_600.0),
-            );
-        } else if gap >= self.config.wait_after_s {
-            self.bump_emotion("bored", 6.0);
-        }
-
-        self.state.last_interaction = now;
-        self.state.last_user_signals = signals.clone();
-        self.record_event("user_message", now, signals.join(","));
-        self.state.relationship.on_user_signals(&parsed, true, &self.config.relationship_deltas);
-        if signals.is_empty() {
-            self.state.last_signal.clear();
-        }
-        Ok(())
+        transitions::observe_user_message(&mut self.state, &self.config, signals, now)
+            .map_err(pyo3::exceptions::PyValueError::new_err)
     }
-
 
     /// Apply additional user signals inferred by the language model.
     ///
@@ -188,129 +112,48 @@ impl EmotionalEngine {
         now: f64,
         weight: f64,
     ) -> PyResult<()> {
-        self.advance(now)?;
-
-        let already_seen: std::collections::HashSet<String> =
-            self.state.last_user_signals.iter().cloned().collect();
-        let mut submitted = std::collections::HashSet::new();
-        let mut new_signals = Vec::new();
-        let mut parsed_signals = Vec::new();
-
-        for signal in signals {
-            if !submitted.insert(signal.clone()) || already_seen.contains(&signal) {
-                continue;
-            }
-            let Some(parsed) = UserSignal::parse(&signal) else {
-                continue;
-            };
-            let Some((emotions, behaviors, suppressions)) = signal_effects(&signal) else {
-                continue;
-            };
-
-            for (name, amount) in emotions {
-                self.bump_emotion(name, amount * weight);
-            }
-            for (name, amount) in behaviors {
-                self.bump_behavior(name, amount * weight);
-            }
-            for (name, amount) in suppressions {
-                self.adjust_behavior(name, amount * weight);
-            }
-            new_signals.push(signal);
-            parsed_signals.push(parsed);
-        }
-
-        if new_signals.is_empty() {
-            return Ok(());
-        }
-
-        self.state.last_user_signals.extend(new_signals.iter().cloned());
-        self.record_event("model_user_signal", now, new_signals.join(","));
-        self.state.relationship.on_user_signals(&parsed_signals, false, &self.config.relationship_deltas);
-        Ok(())
+        transitions::on_model_signals(&mut self.state, &self.config, signals, now, weight)
+            .map_err(pyo3::exceptions::PyValueError::new_err)
     }
 
     /// Manually advance relationship time only when `advance(now)` has not already
     /// processed the same elapsed interval. Never apply the same interval twice.
     pub fn advance_relationship(&mut self, elapsed_seconds: f64) {
-        self.state.relationship.advance_with_recovery(elapsed_seconds, self.config.relationship_tension_recovery_per_day);
+        transitions::advance_relationship(&mut self.state, &self.config, elapsed_seconds);
     }
 
     /// Apply already-classified relationship signals. Unknown values are rejected.
-    pub fn observe_relationship_signals(&mut self, signals: Vec<String>, count_message: bool) -> PyResult<()> {
-        let parsed: Option<Vec<UserSignal>> = signals.iter().map(|value| UserSignal::parse(value)).collect();
-        let parsed = parsed.ok_or_else(|| pyo3::exceptions::PyValueError::new_err("unsupported relationship signal"))?;
-        self.state.relationship.on_user_signals(&parsed, count_message, &self.config.relationship_deltas);
-        Ok(())
+    pub fn observe_relationship_signals(
+        &mut self,
+        signals: Vec<String>,
+        count_message: bool,
+    ) -> PyResult<()> {
+        transitions::observe_relationship_signals(
+            &mut self.state,
+            &self.config,
+            signals,
+            count_message,
+        )
+        .map_err(pyo3::exceptions::PyValueError::new_err)
     }
 
     pub fn observe_relationship_reply(&mut self, emotions: Vec<String>) {
-        self.state.relationship.on_reply(&emotions, &self.config.relationship_deltas);
+        transitions::observe_relationship_reply(&mut self.state, &self.config, emotions);
     }
 
     pub fn observe_relationship_feedback(&mut self, category: &str) -> PyResult<()> {
-        let parsed = FeedbackCategory::parse(category)
-            .ok_or_else(|| pyo3::exceptions::PyValueError::new_err("unsupported feedback category"))?;
-        let effects: &[(&str, f64)] = match parsed {
-            FeedbackCategory::DislikedTeasing => &[("guilty", 12.0), ("disappointed", 6.0)],
-            FeedbackCategory::LikedTeasing => &[("smug", 14.0), ("teasing", 10.0)],
-            FeedbackCategory::LikedSupport => &[("content", 14.0), ("affectionate", 6.0)],
-            FeedbackCategory::DislikedFormality => &[("playful", 8.0), ("embarrassed", 6.0)],
-            FeedbackCategory::LikedCuriosity => &[("curious", 12.0), ("hopeful", 6.0)],
-            FeedbackCategory::AccuracyCorrection => &[("embarrassed", 14.0), ("guilty", 8.0)],
-        };
-        for (emotion, amount) in effects {
-            self.bump_emotion(emotion, *amount);
-        }
-        self.state.relationship.on_feedback(parsed, &self.config.relationship_deltas);
-        Ok(())
+        transitions::observe_relationship_feedback(&mut self.state, &self.config, category)
+            .map_err(pyo3::exceptions::PyValueError::new_err)
     }
 
     /// Carry forward emotions selected for the character's last reply.
     #[pyo3(signature = (emotions, intensity=35.0, now=0.0))]
     pub fn observe_reply(&mut self, emotions: Vec<String>, intensity: f64, now: f64) -> PyResult<()> {
-        self.advance(now)?;
-        let level = clamp(intensity);
-        let weights = [0.88, 0.58, 0.40];
-        let valid: Vec<&String> = emotions.iter()
-            .filter(|emotion| EMOTIONS.contains(&emotion.as_str()) && emotion.as_str() != "neutral")
-            .take(3)
-            .collect();
-        for (index, emotion) in valid.into_iter().enumerate() {
-            let value = clamp(level * weights[index]);
-            let current = self.state.emotions.entry(emotion.clone()).or_insert(0.0);
-            *current = current.max(value);
-            let behaviors: &[(&str, f64)] = match emotion.as_str() {
-                "happy" => &[("cheerful", 8.0)],
-                "sad" => &[("quiet", 8.0), ("gentle", 10.0)],
-                "angry" => &[("stubborn", 6.0)],
-                "fearful" => &[("reserved", 8.0), ("quiet", 6.0)],
-                "disgusted" => &[("reserved", 5.0)],
-                "proud" => &[("playful", 6.0)],
-                "smug" => &[("teasing", 9.0)],
-                "playful" => &[("playful", 10.0)],
-                "teasing" => &[("teasing", 10.0)],
-                "tsundere" => &[("tsundere", 10.0), ("stubborn", 5.0)],
-                "affectionate" => &[("affectionate", 10.0), ("gentle", 6.0)],
-                "flirty" => &[("flirty", 10.0)],
-                "shy" | "embarrassed" => &[("reserved", 6.0)],
-                "jealous" => &[("sulking", 8.0)],
-                "laughing" => &[("playful", 10.0)],
-                "protective" => &[("protective", 10.0)],
-                "excited" => &[("energetic", 10.0), ("cheerful", 8.0)],
-                "thinking" => &[("focused", 8.0)],
-                "calm" => &[("gentle", 6.0)],
-                _ => &[],
-            };
-            for (name, amount) in behaviors {
-                self.bump_behavior(name, amount * (level / 60.0));
-            }
-        }
-        self.state.energy = clamp(self.state.energy - self.config.reply_energy_cost);
-        Ok(())
+        transitions::observe_reply(&mut self.state, &self.config, emotions, intensity, now)
+            .map_err(pyo3::exceptions::PyValueError::new_err)
     }
 
-    fn snapshot(&mut self, py: Python<'_>, now: f64) -> PyResult<Py<PyDict>> {
+    fn snapshot(&mut self, py: Python<'_>, now: f64) -> PyResult<Py<PyDict>> {    fn snapshot(&mut self, py: Python<'_>, now: f64) -> PyResult<Py<PyDict>> {
         self.advance(now)?;
         let emotions = PyDict::new(py);
         for (key, value) in &self.state.emotions { emotions.set_item(key, value)?; }
@@ -396,77 +239,17 @@ impl EmotionalEngine {
 }
 
 impl EmotionalEngine {
-    fn record_event(&mut self, name: &str, at: f64, detail: String) {
-        let detail: String = detail.chars().take(180).collect();
-        self.state.recent_events.push(RecentEvent {
-            name: name.chars().take(80).collect(),
-            at,
-            detail,
-        });
-        let excess = self.state.recent_events.len().saturating_sub(self.config.event_limit);
-        if excess > 0 {
-            self.state.recent_events.drain(0..excess);
-        }
-    }
-
     fn from_state_and_config(state: EmotionalState, config: RuntimeConfig) -> PyResult<Self> {
-        Ok(Self {
-            state,
-            config: config.validate()?,
-        })
+        let config = config
+            .validate()
+            .map_err(pyo3::exceptions::PyValueError::new_err)?;
+        Ok(Self { state, config })
     }
 
     fn decode_state(payload: &str) -> PyResult<EmotionalState> {
-        let state: EmotionalState = serde_json::from_str(payload)
-            .map_err(|error| pyo3::exceptions::PyValueError::new_err(error.to_string()))?;
-        let invalid_emotions = state.emotions.iter().any(|(key, value)| {
-            !EMOTIONS.contains(&key.as_str()) || !value.is_finite() || !(0.0..=100.0).contains(value)
-        });
-        let invalid_behaviors = state.behaviors.iter().any(|(key, value)| {
-            !BEHAVIORS.contains(&key.as_str()) || !value.is_finite() || !(0.0..=100.0).contains(value)
-        });
-        let relationship_values = [
-            state.relationship.trust,
-            state.relationship.closeness,
-            state.relationship.familiarity,
-            state.relationship.comfort,
-            state.relationship.tension,
-        ];
-        let invalid_relationship = relationship_values.iter().any(|value| {
-            !value.is_finite() || !(0.0..=100.0).contains(value)
-        });
-        if state.schema != 1
-            || !state.updated_at.is_finite()
-            || state.updated_at < 0.0
-            || !state.energy.is_finite()
-            || !(0.0..=100.0).contains(&state.energy)
-            || invalid_emotions
-            || invalid_behaviors
-            || invalid_relationship
-        {
-            return Err(pyo3::exceptions::PyValueError::new_err("invalid emotional state payload"));
-        }
-        Ok(state)
+        state::decode(payload).map_err(pyo3::exceptions::PyValueError::new_err)
     }
 
-    fn bump_emotion(&mut self, name: &str, amount: f64) {
-        if !EMOTIONS.contains(&name) { return; }
-        let value = self.state.emotions.entry(name.to_string()).or_insert(0.0);
-        *value = (clamp(*value + amount) * 1000.0).round() / 1000.0;
-    }
-
-    fn bump_behavior(&mut self, name: &str, amount: f64) {
-        if !BEHAVIORS.contains(&name) { return; }
-        let value = self.state.behaviors.entry(name.to_string()).or_insert(0.0);
-        *value = (clamp(*value + amount) * 1000.0).round() / 1000.0;
-    }
-
-    /// Apply suppressive/cooling impulses, matching Python's direct clamp path.
-    fn adjust_behavior(&mut self, name: &str, amount: f64) {
-        if !BEHAVIORS.contains(&name) { return; }
-        let value = self.state.behaviors.entry(name.to_string()).or_insert(0.0);
-        *value = clamp(*value + amount);
-    }
 }
 
 #[pymodule]
