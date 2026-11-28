@@ -133,6 +133,22 @@ If a command cannot run, leave its checkbox unchecked and document the environme
 
 Append new entries at the top of this section. Do not erase or rewrite previous agents' completed history.
 
+
+#### 2026-11-29 — Coding agent — KR-02 (deduplicated model-inferred user signals)
+- **Selection:** Continue the existing KR-02 handoff; the prior away-time subtask is recorded PARTIAL and no active agent entry exists.
+- **Status at start:** IN_PROGRESS
+- **Scope:** Port `EmotionalRuntime.on_model_signals` to Rust, matching its reduced-weight effects, last-message de-duplication, no-extra-energy/no-memory semantics, event recording and relationship update without incrementing message familiarity.
+- **Files/modules expected:** `rust/emotional_engine/src/emotional_engine.rs`, `rust/PARITY_MATRIX.md`, and this tracker.
+- **Acceptance criteria:** deterministic tests for weight scaling, duplicate/unknown/previously-seen signals, no-op behavior, no additional energy/message count, stable stored signal order and event details; validate inputs before state mutation.
+- **Repository baseline:** Branch `کیرا-rust`, starting commit `e98aac31a807e5e70f2ac1cbb0bbc055f3043d86`; tracker and previous handoff re-read; no concurrent active work-log entry found. Remote branch state is clean by commit-based inspection; no local checkout is available.
+- **Work performed:** Task selected; source implementation has not yet been changed.
+- **Files changed:** `rust/PROJECT_TRACKER.md` (task-start record only).
+- **Tests/checks executed:** Re-fetched Python runtime, Rust engine, typed signal definitions and relationship module; verified the Python reference method and exact 16 signal definitions.
+- **Not executed:** Cargo checks not yet run; local Rust toolchain availability will be rechecked.
+- **Known gaps/risks:** Rust relationship deltas remain default-only; this subtask will preserve current configured-delta limitation rather than expand the scope. Python remains authoritative.
+- **Final status:** IN_PROGRESS
+- **Next-agent handoff:** Implement and statically verify the method and deterministic tests, update the parity matrix and complete this entry. Do not start another KR task or enable Rust authority.
+ 
 #### 2026-11-29 — Coding agent — KR-02 (away-time transitions and bounded event history)
 - **Selection:** Continued KR-02 from the previous explicit handoff. No other task was owned. Cargo/rustc were checked locally and are absent, so the task proceeded as a bounded source parity implementation without using hosted CI.
 - **Status at start:** IN_PROGRESS
