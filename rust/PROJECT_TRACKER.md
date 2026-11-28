@@ -46,8 +46,8 @@ The facade only coordinates. It must not duplicate domain rules or own emotion t
 | `emotional_engine::state` | Serializable state, event history, state decoding, decay/clamp primitives | Extracted; pure Rust, no PyO3 |
 | `emotional_engine::config` | Validated runtime policy and relationship deltas | Extracted; pure Rust, no PyO3 |
 | `emotional_engine::transitions` | Pure state, signal, reply, relationship and away-time transitions | Implemented; no PyO3; called through boundary wrappers |
-| `emotional_engine` | Backward-compatible PyO3 API, error conversion and snapshot projection | Thin compatibility boundary delegating state changes to `transitions` |
-| `events` | Typed user/reply/feedback events | Implemented |
+| `emotional_engine` | Backward-compatible PyO3 API, error conversion, snapshot projection and generic trigger-event bridge | Thin boundary delegating mutations to `transitions`; native typed signal methods are also public |
+| `events` | Typed user/reply/feedback events and finite-validated runtime trigger effects | Implemented; `UserSignal` is consumed by native typed engine methods |
 | `relationship` | Per-character relationship state and drift | Implemented |
 | `identity` | Stable identity/profile contracts | Initial contract |
 | `memory` | Character-owned emotional memories, typed provenance, scoped lifecycle and recall | Implemented; Python adapter/legacy migration pending |
@@ -56,7 +56,7 @@ The facade only coordinates. It must not duplicate domain rules or own emotion t
 | `behavior` | Delivery disposition, suppression and priority policy | Planned; partly embedded in engine |
 | `self_awareness` | Public facade coordinating all self-awareness domains | Planned |
 | `learning` | Explicit-feedback learning, bounds, cooldown and provenance | Planned |
-| Python adapter | Persistence, timestamps, projections, feature flag, shadow/fallback | Planned |
+| Python adapter | Persistence, timestamps, projections, feature flag, shadow/fallback | Explicit `RustEmotionShadow` helper and projection comparator added; production wiring/persistence/rollout pending |
 
 ### Dependency and code rules
 
@@ -77,7 +77,7 @@ Architecture is a constraint across all tasks, not a separate feature to postpon
 |---|---|---|---|
 | KR-01 | Rust foundation | Workspace, contracts, PyO3/build docs, isolation and evaluation gates; native build verified | PARTIAL — CharacterState identity is now immutable through public APIs and covered by a public contract test; workspace/PyO3/docs and identity validation reviewed; native verification remains blocked by unavailable local Rust toolchain |
 | KR-02A | Modular engine decomposition | Split signal policy, state, config, tests and pure transitions from PyO3; stable API and behavior | PARTIAL — pure domain transitions/state/config are separated; native verification pending |
-| KR-02B | Emotion engine parity | Complete signal/reply/feedback/decay/energy/relationship/absence parity and Python fixtures | [IN_PROGRESS] Agent: Tina — complete 16-signal/20-reply fixtures, Python-compatible rounding/timestamp edges, and generic configured trigger-event effects; acceptance: public Rust APIs and tests cover configured effects, exact boundaries and invalid inputs without changing existing snapshots |
+| KR-02B | Emotion engine parity | Complete signal/reply/feedback/decay/energy/relationship/absence parity and Python fixtures | PARTIAL — 16-signal/6-feedback/20-reply/17-trigger fixtures, parity tests, typed APIs and opt-in Python shadow helper authored; native Rust verification and real PyO3 integration remain blocked |
 | KR-03 | Emotional memory | Character-scoped create/provenance/reinforce/recall/expiry/capacity/serialization/isolation | PARTIAL — scoped lifecycle and tests authored; native Rust verification blocked |
 | KR-04 | Self-state model | Reliable per-character state snapshots, time progression, projections and persistence | NOT STARTED |
 | KR-05 | Identity & self-model | Stable identity, capabilities/limits, verified/inferred/unknown evidence, trait separation | NOT STARTED — initial identity contract |
@@ -86,7 +86,7 @@ Architecture is a constraint across all tasks, not a separate feature to postpon
 | KR-08 | Unified Self-Awareness | Facade, typed orchestration, Python adapter, persistence compatibility and shadow mode; Rust authority only after all migration gates pass | NOT STARTED |
 | KR-09 | Production rollout | Windows/PyO3 packaging, parity acceptance, per-character rollout, feature flags and rollback | NOT STARTED |
 
-**Progress:** 10 roadmap tasks (KR-01, KR-02A, KR-02B, KR-03–KR-09); 0 accepted. KR-01 partial; KR-02A partial; KR-02B in progress; KR-03 partial; KR-04..09 not started. Overall progress is intentionally not estimated until task weights and evidence are defined. Production readiness: **NOT ACCEPTED**. Python remains authoritative.
+**Progress:** 10 roadmap tasks (KR-01, KR-02A, KR-02B, KR-03–KR-09); 0 accepted. KR-01 partial; KR-02A partial; KR-02B partial; KR-03 partial; KR-04..09 not started. Overall progress is intentionally not estimated until task weights and evidence are defined. Production readiness: **NOT ACCEPTED**. Python remains authoritative.
 
 ## 3A. Definition of Done (DoD) — mandatory per task
 
@@ -111,14 +111,18 @@ A task is DONE only when its task-specific criteria below and the global verific
 
 ## 4. Current implementation facts and blockers
 
-- Engine modules now include `config.rs`, `signal_effects.rs`, `state.rs`, `transitions.rs` and `tests.rs`; `emotional_engine.rs` is a 263-line PyO3 boundary.
-- Authored tests present: 34 engine tests and 5 relationship tests. They have **not** been compiled or run.
+- Engine modules include `config.rs`, `signal_effects.rs`, `state.rs`, `transitions.rs` and `tests.rs`; `emotional_engine.rs` is a 287-line PyO3 boundary with generic trigger-event handling and native typed signal entry points.
+- Authored Rust tests present: 35 engine tests, 5 relationship tests, 11 parity integration tests, 2 state rounding/threshold tests and 2 typed event tests. They have **not** been compiled or run.
 - Existing KR-02 behavior includes configurable runtime policy and all 14 relationship deltas, automatic relationship-time recovery, batched/model signals, 45-minute/6-hour/24-hour absence effects, bounded event history and backward-compatible state defaults.
-- Remaining KR-02 work includes full 16-signal combination and 20-reply fixtures, exact timestamp/rounding edges, generic configured trigger-event reactions, Python adapter and executed native checks.
+- KR-02B fixture coverage now includes 16 Python user-signal maps, 6 feedback-emotion maps, 20 reply-behavior maps, 17 configured library-event maps and default timing/energy/rounding policy. A static source comparison found zero mapping differences against `kira/emotion/runtime.py` and `emotion_library/events.json`.
 - `memory` now has a private owner-bound store, typed user/character provenance, scoped create/reinforce/recall/expiry/count/JSON APIs, 45/90-day retention and a 120-record cap; foreign-scope restore is rejected.
 - Character memory storage is private inside `CharacterState`; callers must supply the matching validated `CharacterId` for every operation. Python memory persistence/legacy migration is not yet connected.
 - Added 10 memory/runtime contract tests (6 in `memory.rs`, 2 in `memory/recall.rs`, 1 in `runtime.rs`, 1 public API test in `tests/contracts.rs`); they have **not** been compiled or run.
-- Pure transitions, state decoding and runtime-policy validation are now PyO3-free. The engine wrapper retains the existing method signatures, error conversion and Python snapshot projection.
+- Pure transitions, state decoding, runtime-policy validation and trigger-effect application remain PyO3-free. `RuntimeEventEffects` is JSON-validatable; `EmotionalEngine::trigger_event(&mut self, event: &str, now: f64, effects_json: &str, detail: Option<&str>) -> PyResult<()>` exposes the configured event path. Native consumers can call `observe_typed_user_message(&mut self, signals: &[UserSignal], now: f64) -> Result<(), String>` and `observe_typed_model_signals(&mut self, signals: &[UserSignal], now: f64, weight: f64) -> Result<(), String>`; the existing PyO3 string methods and reply/relationship split are preserved.
+- Added `rust/emotional_engine/tests/parity.rs` with 11 integration tests covering single/batch/model signals, all reply and feedback categories, event library impulses, decay/energy/absence boundaries, rounding, invalid trigger input and backward timestamps. Added two typed-signal contract calls for future Self-Awareness consumers.
+- `kira/emotion/rust_shadow.py` is an explicit opt-in helper: it maps runtime policy, mirrors user/model/reply/feedback/trigger/advance calls and compares shared snapshots. It is not wired into production, writes no persistence and never changes Python-visible output. Five pure adapter contract tests passed in an isolated copy of the fetched source; the PyO3 extension itself was not loaded.
+- Static comparison of frozen fixture maps against Python and emotion-library source returned zero differences for 16 signals, 6 feedback categories, 20 reply mappings and 17 events. Rust source delimiters are balanced and production modules have no `.unwrap()`, `.expect()`, `todo!` or `unimplemented!`.
+- Remaining KR-02B acceptance gates: native Rust fmt/check/test/Clippy, actual PyO3 build/import, and running the shadow adapter against both real runtimes. Python remains authoritative and no application wiring/rollout was enabled.
 - Last recorded environment limitation: `cargo`, `rustc` and `rustfmt` unavailable. Do not mark formatting, compilation, tests or Clippy as passing until run on a Rust 1.85+ environment.
 - Windows PyO3 build/import, Python round-trip, persistence recovery and Kira/Ren/Mika interleaving/restart isolation remain unverified.
 
@@ -182,6 +186,15 @@ Do not paste code, long explanations, full test output, repeated project backgro
 
 
 ## 7. Latest handoff
+
+### 2026-11-29 — KR-02B — emotion parity fixtures and trigger bridge — Agent: Tina
+- **Result:** Frozen 16 signal, 6 feedback, 20 reply and 17 event maps; added generic configured triggers, Python rounding/timestamp fixes, native typed signal APIs and explicit opt-in shadow adapter.
+- **Files:** `events.rs`, `emotional_engine/{state,transitions}.rs`, `emotional_engine.rs`, `lib.rs`, `emotional_engine/tests.rs`, `tests/parity.rs`, fixture JSON, `kira/emotion/rust_shadow.py`, its Python tests, bridge/parity/architecture docs.
+- **API:** `trigger_event(&mut self, &str, f64, &str, Option<&str>) -> PyResult<()>`; typed methods `observe_typed_user_message(&mut self, &[UserSignal], f64) -> Result<(), String>` and `observe_typed_model_signals(&mut self, &[UserSignal], f64, f64) -> Result<(), String>`. **Deps:** None.
+- **Checks:** Source-fixture diff 0 across 4 maps; delimiters/safety scan clean; Python adapter py_compile passed and 5 isolated tests passed; 11 Rust parity tests authored.
+- **Not run:** Cargo check/test/fmt/Clippy (each exit 127: `cargo` absent); Windows/PyO3 integration not available. Hosted CI prohibited.
+- **Status:** PARTIAL — native Rust acceptance blocked.
+- **Next:** On local Rust 1.85+, run workspace fmt/check/test/Clippy, fix failures, build/import PyO3, then execute real Python/Rust shadow comparisons.
 
 ### 2026-11-29 — KR-01 — full foundation/isolation re-audit — Agent: Hana
 - **Result:** Found and closed an identity-integrity gap: public mutation of `CharacterState.profile.id` could desynchronize a registry key from its state. Made the profile private and added a read-only accessor plus public contract coverage. Rechecked workspace/PyO3/maturin names, bridge/build docs, ID/profile deserialization and registry call sites. Confirmed finite model-signal weight validation exists in current transitions.
