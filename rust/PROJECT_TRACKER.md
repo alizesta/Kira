@@ -75,7 +75,7 @@ Architecture is a constraint across all tasks, not a separate feature to postpon
 
 | ID | Task | Scope / exit condition | Status |
 |---|---|---|---|
-| KR-01 | Rust foundation | Workspace, contracts, PyO3/build docs, isolation and evaluation gates; native build verified | [IN_PROGRESS] Agent: GPT-6 — harden validated identity deserialization and foundational contract tests; acceptance: invalid IDs cannot enter through constructors or serde, and native verification status is explicit |
+| KR-01 | Rust foundation | Workspace, contracts, PyO3/build docs, isolation and evaluation gates; native build verified | PARTIAL — identity deserialization now enforces canonical IDs; native workspace verification still blocked |
 | KR-02A | Modular engine decomposition | Split signal policy, state, config, tests and pure transitions from PyO3; stable API and behavior | PARTIAL — pure domain transitions/state/config are separated; native verification pending |
 | KR-02B | Emotion engine parity | Complete signal/reply/feedback/decay/energy/relationship/absence parity and Python fixtures | IN_PROGRESS — major policies implemented; remaining fixtures/trigger events and native validation |
 | KR-03 | Emotional memory | Character-scoped create/provenance/reinforce/recall/expiry/capacity/serialization/isolation | NOT STARTED — contract only |
@@ -179,6 +179,16 @@ Do not paste code, long explanations, full test output, repeated project backgro
 
 
 ## 7. Latest handoff
+
+### 2026-11-29 — KR-01 — identity boundary hardening — Agent: GPT-6
+- **Result:** Closed a validation bypass: `CharacterId` now validates during Serde deserialization, not only through `new()`. Added tests for uppercase, path-like, empty and valid IDs.
+- **Files:** `rust/emotional_engine/src/identity.rs`.
+- **API:** No public signature changes. **Deps:** None.
+- **Checks:** Fetched the committed source back from `کیرا-rust` and inspected the corrected test literals; this is static verification only.
+- **Not run:** Cargo fmt/check/test/Clippy; no local checkout or Rust toolchain in this execution environment. Hosted Actions remain prohibited.
+- **Status:** PARTIAL — code change committed; native verification remains a required KR-01 acceptance gate.
+- **Next:** Run workspace fmt/check/test/Clippy in the approved local Rust 1.85+ environment; resolve any compile or test failures.
+
 
 ### 2026-11-29 — KR-02A — native verification environment check — Agent: Tina
 - **Result:** Rechecked the verification prerequisite; no source changes. KR-02A remains PARTIAL.
