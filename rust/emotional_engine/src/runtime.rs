@@ -95,11 +95,20 @@ mod tests {
             .emotional_engine
             .observe_signal("praise", 100.0)
             .unwrap();
+        registry
+            .get_mut(&CharacterId::new("kira").unwrap())
+            .unwrap()
+            .emotional_engine
+            .observe_relationship_signals(vec!["thanks".into()], true)
+            .unwrap();
 
         let mika = &registry
             .get(&CharacterId::new("mika").unwrap())
             .unwrap()
             .emotional_engine;
-        assert!(mika.to_json().unwrap().contains("\"emotions\":{}"));
+        let mika_json = mika.to_json().unwrap();
+        assert!(mika_json.contains("\"emotions\":{}"));
+        assert!(mika_json.contains("\"closeness\":28.0"));
+        assert!(mika_json.contains("\"familiarity\":12.0"));
     }
 }
