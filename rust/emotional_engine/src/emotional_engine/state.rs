@@ -73,6 +73,22 @@ pub(super) fn decay(values: &mut BTreeMap<String, f64>, elapsed: f64, half_life:
     }
 }
 
+impl EmotionalState {
+    /// Reject persisted timestamps that lie beyond an explicit restore boundary.
+    pub(super) fn validate_at(&self, now: f64) -> Result<(), String> {
+        if !now.is_finite() || now < 0.0 {
+            return Err("now must be a finite non-negative timestamp".to_string());
+        }
+        if self.updated_at > now
+            || self.last_interaction > now
+            || self.recent_events.iter().any(|event| event.at > now)
+        {
+            return Err("emotional state contains timestamps later than restore time".to_string());
+        }
+        Ok(())
+    }
+}
+
 /// Decode and validate persisted emotional state independently of the Python boundary.
 pub(super) fn decode(payload: &str) -> Result<EmotionalState, String> {
     let state: EmotionalState =
