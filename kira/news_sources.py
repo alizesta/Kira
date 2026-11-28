@@ -6,6 +6,7 @@ import re
 import xml.etree.ElementTree as ET
 from html.parser import HTMLParser
 from typing import NamedTuple
+from urllib.parse import urlencode
 
 
 class FeedSource(NamedTuple):
@@ -15,6 +16,47 @@ class FeedSource(NamedTuple):
     url: str
     health_filter: bool = False
 
+
+GOOGLE_NEWS_PREFIX = "https://news.google.com/rss/search?"
+_GOOGLE_LANGS = {
+    "en": {"hl": "en-US", "gl": "US", "ceid": "US:en"},
+    "fa": {"hl": "fa", "gl": "IR", "ceid": "IR:fa"},
+}
+
+
+def google_news_source(character: str, category: str, label: str, query: str, lang: str = "en") -> FeedSource:
+    """One Google News RSS search feed (last 7 days) tuned to a character's topics."""
+    params = {"q": f"{query} when:7d", **_GOOGLE_LANGS[lang]}
+    return FeedSource(character, category, f"Google News · {label}", GOOGLE_NEWS_PREFIX + urlencode(params))
+
+
+def _is_google_news(source: FeedSource) -> bool:
+    return source.url.startswith(GOOGLE_NEWS_PREFIX)
+
+
+# Google News searches: each character only asks for the topics that fit its personality.
+GOOGLE_NEWS_SOURCES = (
+    # Kira: games, releases, hardware, leaks.
+    google_news_source("kira", "gaming_news", "game industry", "video game industry news studios publishers"),
+    google_news_source("kira", "game_releases", "releases and deals", "new video game releases OR free games OR game update OR game sale"),
+    google_news_source("kira", "gaming_hardware", "gaming hardware", "gaming PC OR graphics card OR GPU OR PlayStation OR Xbox OR Nintendo Switch"),
+    google_news_source("kira", "gaming_rumor", "leaks", "video game leak OR rumor OR reportedly"),
+    google_news_source("kira", "gaming_news", "اخبار بازی", "اخبار بازی ویدیویی", "fa"),
+    # Ren: economy, markets, crypto, business technology (no gaming).
+    google_news_source("ren", "economy_markets", "economy", "economy OR inflation OR central bank OR interest rates OR stock market"),
+    google_news_source("ren", "economy_markets", "forex and commodities", "forex OR exchange rate OR gold price OR oil price"),
+    google_news_source("ren", "crypto", "crypto", "Bitcoin OR Ethereum OR cryptocurrency OR crypto ETF"),
+    google_news_source("ren", "digital_technology", "technology", 'AI OR semiconductor OR cybersecurity OR fintech OR telecom -gaming -"video games"'),
+    google_news_source("ren", "economy_markets", "اقتصاد و بازار", "اقتصاد بازار بورس دلار طلا", "fa"),
+    google_news_source("ren", "crypto", "ارز دیجیتال", "ارز دیجیتال بیت کوین", "fa"),
+    # Mika: weather, nutrition, medicine, public health, seasonal wellness.
+    google_news_source("mika", "weather", "weather", "weather forecast OR cold wave OR heat wave OR storm warning"),
+    google_news_source("mika", "nutrition", "nutrition", "nutrition OR healthy eating OR vitamins OR diet research"),
+    google_news_source("mika", "medical_science", "medical science", "medical research OR clinical trial OR vaccine OR public health OR WHO"),
+    google_news_source("mika", "seasonal_wellness", "wellness", "sleep OR hydration OR immune health OR flu season prevention"),
+    google_news_source("mika", "medical_science", "سلامت و پزشکی", "سلامت پزشکی تغذیه بیماری", "fa"),
+    google_news_source("mika", "weather", "هواشناسی", "هواشناسی پیش بینی هوا", "fa"),
+)
 
 # Kira deliberately mixes publishers, community discussion, and X accounts.
 # FxEmbed exposes RSS for public X profiles; it is a best-effort bridge, not an X API.
@@ -49,7 +91,7 @@ FEED_SOURCES = (
     FeedSource("mika", "iran_health", "ایرنا", "https://www.irna.ir/rss", True),
     FeedSource("mika", "iran_health", "تابناک", "https://www.tabnak.ir/fa/rss/allnews", True),
     FeedSource("mika", "iran_health", "عصر ایران", "https://www.asriran.com/fa/rss/allnews", True),
-)
+) + GOOGLE_NEWS_SOURCES
 
 _HEALTH_TERMS = re.compile(
     r"سلامت|بهداشت|پزشک|پزشکی|درمان|بیمار|بیماری|دارو|دارویی|"
@@ -187,6 +229,16 @@ def parse_feed(xml_data: bytes | str, source: FeedSource, *, limit: int = 20) ->
         summary = _plain_text(summary_raw, 900)
         image_url = _entry_image(entry, summary_raw)
         published = _child_text(entry, ("pubdate", "published", "updated", "date", "created"))
+        source_label = source.label
+        if _is_google_news(source):
+            # Google titles end with " - Publisher" and the description only repeats the headline as links.
+            publisher = _plain_text(_child_text(entry, ("source",)), 80)
+            if publisher:
+                source_label = f"{publisher} (Google News)"
+                if title.endswith(" - " + publisher):
+                    title = title[: -len(publisher) - 3].rstrip()
+            summary = ""
+            image_url = ""
         if not title or not link.startswith(("http://", "https://")):
             continue
         if source.health_filter and not _HEALTH_TERMS.search(title + " " + summary):
@@ -198,7 +250,7 @@ def parse_feed(xml_data: bytes | str, source: FeedSource, *, limit: int = 20) ->
             "url": link,
             "published_at": published,
             "category": source.category,
-            "source_label": source.label,
+            "source_label": source_label,
         })
     return results
 
