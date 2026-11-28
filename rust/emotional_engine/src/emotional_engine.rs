@@ -150,7 +150,7 @@ impl RuntimeConfig {
     fn validate(self) -> PyResult<Self> {
         self.relationship_deltas
             .validate()
-            .map_err(pyo3::exceptions::PyValueError::new_err)?;
+            .map_err(|error| pyo3::exceptions::PyValueError::new_err(error))?;
         let positive = [
             ("emotion_half_life_s", self.emotion_half_life_s),
             ("behavior_half_life_s", self.behavior_half_life_s),
@@ -243,7 +243,7 @@ impl EmotionalEngine {
             ));
         }
         let relationship_deltas = RelationshipDeltas::from_json(relationship_deltas_json)
-            .map_err(pyo3::exceptions::PyValueError::new_err)?;
+            .map_err(|error| pyo3::exceptions::PyValueError::new_err(error))?;
         let mut state = EmotionalState::default();
         state.updated_at = now;
         Self::from_state_and_config(
@@ -552,7 +552,7 @@ impl EmotionalEngine {
         relationship_deltas_json: &str,
     ) -> PyResult<Self> {
         let relationship_deltas = RelationshipDeltas::from_json(relationship_deltas_json)
-            .map_err(pyo3::exceptions::PyValueError::new_err)?;
+            .map_err(|error| pyo3::exceptions::PyValueError::new_err(error))?;
         let state = Self::decode_state(payload)?;
         Self::from_state_and_config(
             state,
