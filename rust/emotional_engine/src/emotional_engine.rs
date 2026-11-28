@@ -62,7 +62,7 @@ fn decay(values: &mut BTreeMap<String, f64>, elapsed: f64, half_life: f64, basel
     let factor = 0.5_f64.powf(elapsed.max(0.0) / half_life);
     values.retain(|name, value| {
         let floor = baseline.iter().find(|(key, _)| *key == name.as_str()).map(|(_, floor)| *floor).unwrap_or(0.0);
-        *value = (*value * factor).max(floor);
+        *value = ((*value * factor).max(floor) * 1000.0).round() / 1000.0;
         *value >= 0.8
     });
     for (name, floor) in baseline {
