@@ -162,8 +162,6 @@ impl fmt::Display for MemoryError {
 }
 impl std::error::Error for MemoryError {}
 
-/// A character-bound collection. The owner and records are private; every public
-/// operation requires the caller to present the matching validated character ID.
 #[cfg(test)]
 mod tests {
     use super::*;
