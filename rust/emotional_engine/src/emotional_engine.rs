@@ -314,6 +314,30 @@ impl EmotionalEngine {
             }
             self.state.last_signal = signal.clone();
         }
+        let gap = if self.state.last_interaction > 0.0 {
+            (now - self.state.last_interaction).max(0.0)
+        } else {
+            0.0
+        };
+        if gap >= self.config.away_after_s {
+            self.bump_emotion("affectionate", 12.0);
+            self.bump_emotion("lonely", 5.0);
+            self.bump_behavior("clingy", 5.0);
+            if gap >= self.config.very_long_away_s {
+                self.bump_emotion("nostalgic", 10.0);
+            }
+            self.record_event(
+                "reunion_after_absence",
+                now,
+                format!("{:.1}", gap / 3_600.0),
+            );
+        } else if gap >= self.config.wait_after_s {
+            self.bump_emotion("bored", 6.0);
+        }
+
+        self.state.last_interaction = now;
+        self.state.last_user_signals = signals.clone();
+        self.record_event("user_message", now, signals.join(","));
         self.state.relationship.on_user_signals(&parsed, true);
         if signals.is_empty() {
             self.state.last_signal.clear();
@@ -420,6 +444,18 @@ impl EmotionalEngine {
         result.set_item("energy", self.state.energy)?;
         result.set_item("relationship", relationship)?;
         result.set_item("last_signal", &self.state.last_signal)?;
+        result.set_item("last_interaction", self.state.last_interaction)?;
+        result.set_item("user_states", &self.state.last_user_signals)?;
+        let recent_events = PyList::empty(py);
+        let event_start = self.state.recent_events.len().saturating_sub(12);
+        for event in self.state.recent_events.iter().skip(event_start) {
+            let item = PyDict::new(py);
+            item.set_item("name", &event.name)?;
+            item.set_item("at", event.at)?;
+            item.set_item("detail", &event.detail)?;
+            recent_events.append(item)?;
+        }
+        result.set_item("recent_events", recent_events)?;
         Ok(result.into())
     }
 
@@ -462,6 +498,19 @@ impl EmotionalEngine {
 }
 
 impl EmotionalEngine {
+    fn record_event(&mut self, name: &str, at: f64, detail: String) {
+        let detail: String = detail.chars().take(180).collect();
+        self.state.recent_events.push(RecentEvent {
+            name: name.chars().take(80).collect(),
+            at,
+            detail,
+        });
+        let excess = self.state.recent_events.len().saturating_sub(self.config.event_limit);
+        if excess > 0 {
+            self.state.recent_events.drain(0..excess);
+        }
+    }
+
     fn from_state_and_config(state: EmotionalState, config: RuntimeConfig) -> PyResult<Self> {
         Ok(Self {
             state,
