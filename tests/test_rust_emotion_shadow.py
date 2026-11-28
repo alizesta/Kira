@@ -7,6 +7,7 @@ import types
 
 from kira.emotion.rust_shadow import (
     RustEmotionShadow,
+    RustEmotionUnavailable,
     build_runtime_kwargs,
     build_rust_state_json,
     build_trigger_effects_json,
@@ -168,6 +169,15 @@ class RustEmotionShadowTests(unittest.TestCase):
                 build_rust_state_json({}, float("nan"))
             with self.assertRaises(ValueError):
                 build_rust_state_json([], 10.0)
+
+
+    def test_create_fails_explicitly_without_extension_and_never_falls_back(self):
+        with patch(
+            "kira.emotion.rust_shadow.importlib.import_module",
+            side_effect=ImportError("extension missing"),
+        ):
+            with self.assertRaises(RustEmotionUnavailable):
+                RustEmotionShadow.create(SimpleNamespace(rules={}, events={}), 10.0)
 
     def test_create_uses_policy_restore_when_python_state_is_supplied(self):
         calls = {}
