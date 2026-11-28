@@ -75,7 +75,7 @@ Architecture is a constraint across all tasks, not a separate feature to postpon
 
 | ID | Task | Scope / exit condition | Status |
 |---|---|---|---|
-| KR-01 | Rust foundation | Workspace, contracts, PyO3/build docs, isolation and evaluation gates; native build verified | PARTIAL — identity deserialization now enforces canonical IDs; native workspace verification still blocked |
+| KR-01 | Rust foundation | Workspace, contracts, PyO3/build docs, isolation and evaluation gates; native build verified | [IN_PROGRESS] Agent: GPT-6 — close identity-profile deserialization validation bypass; acceptance: invalid profiles are rejected at the serde boundary and valid profiles round-trip; native verification remains mandatory |
 | KR-02A | Modular engine decomposition | Split signal policy, state, config, tests and pure transitions from PyO3; stable API and behavior | PARTIAL — pure domain transitions/state/config are separated; native verification pending |
 | KR-02B | Emotion engine parity | Complete signal/reply/feedback/decay/energy/relationship/absence parity and Python fixtures | IN_PROGRESS — major policies implemented; remaining fixtures/trigger events and native validation |
 | KR-03 | Emotional memory | Character-scoped create/provenance/reinforce/recall/expiry/capacity/serialization/isolation | [IN_PROGRESS] Agent: Tina — implement scoped memory lifecycle and CharacterState APIs; acceptance: every memory carries validated CharacterId, cross-character operations reject, lifecycle/retention/serialization are covered by tests |
