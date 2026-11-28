@@ -58,5 +58,6 @@ The crate is being organized as a modular domain core rather than a single all-p
 - `emotional_engine/tests.rs`: focused engine behavior and parity tests.
 - `events.rs`, `identity.rs`, `relationship.rs`, `memory.rs`, `introspection.rs`, `runtime.rs`, `snapshot.rs`: independent domain contracts and per-character state boundary.
 - `python_bridge.rs`: narrow PyO3 wrapper; persistence remains an explicit Python adapter and is not production-wired.
+- `kira/emotion/rust_policy.py`, `rust_shadow.py`, `rust_persistence.py`: policy projection, in-memory shadow and opt-in per-character sidecar persistence.
 
 The broader `self_awareness` coordinator and dedicated behavior/learning modules are architectural targets, not yet completed implementations. See `ARCHITECTURE.md` for ownership rules and migration boundaries. Do not interpret a planned module or a data contract as a finished capability.
