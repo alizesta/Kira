@@ -61,7 +61,14 @@ class RustEmotionShadowIntegrationTests(unittest.TestCase):
             path=Path(temporary.name) / "python-state.json",
             clock=lambda: now,
         )
-        rust = RustEmotionShadow.create(selected_library, now)
+        # Seed Rust from the exact in-memory state Python loaded. A fresh Python
+        # runtime intentionally starts with updated=0; constructing Rust at the
+        # current timestamp would skip Python's initial elapsed-time progression.
+        rust = RustEmotionShadow.create(
+            selected_library,
+            now,
+            python_state=python._state,
+        )
         return python, rust
 
     def assert_parity(
