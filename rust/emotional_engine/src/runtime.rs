@@ -23,11 +23,18 @@ impl CharacterState {
     }
 
     pub fn new(profile: CharacterProfile) -> Result<Self, &'static str> {
+        Self::new_with_engine(profile, EmotionalEngine::new(0.0))
+    }
+
+    pub fn new_with_engine(
+        profile: CharacterProfile,
+        emotional_engine: EmotionalEngine,
+    ) -> Result<Self, &'static str> {
         profile.validate().map_err(|_| "invalid character profile")?;
         Ok(Self {
             emotional_memories: EmotionalMemoryStore::new(profile.id.clone()),
             profile,
-            emotional_engine: EmotionalEngine::new(0.0),
+            emotional_engine,
             self_model: SelfModel::default(),
             schema_version: 1,
         })
@@ -68,6 +75,9 @@ impl CharacterState {
         let emotional_engine_json = self.emotional_engine
             .to_state_json()
             .map_err(SnapshotError::InvalidEmotionalState)?;
+        let runtime_config_json = self.emotional_engine
+            .to_runtime_config_json()
+            .map_err(SnapshotError::InvalidEmotionalState)?;
         let emotional_memories = self.emotional_memories
             .all(character_id, now)
             .map_err(|error| SnapshotError::InvalidMemories(error.to_string()))?;
@@ -77,6 +87,7 @@ impl CharacterState {
             profile: self.profile.clone(),
             captured_at: now,
             emotional_engine_json,
+            runtime_config_json,
             self_model: self.self_model.clone(),
             emotional_memories,
         })
@@ -101,9 +112,11 @@ impl CharacterState {
         if snapshot.profile != self.profile {
             return Err(SnapshotError::IdentityChanged);
         }
-        let emotional_engine = self.emotional_engine
-            .with_state_json(&snapshot.emotional_engine_json, snapshot.captured_at as f64)
-            .map_err(SnapshotError::InvalidEmotionalState)?;
+        let emotional_engine = EmotionalEngine::from_snapshot_parts(
+            &snapshot.emotional_engine_json,
+            &snapshot.runtime_config_json,
+            snapshot.captured_at as f64,
+        ).map_err(SnapshotError::InvalidEmotionalState)?;
         let mut emotional_memories = EmotionalMemoryStore::new(expected_id.clone());
         let memories_json = serde_json::to_string(&snapshot.emotional_memories)
             .map_err(|error| SnapshotError::Serialization(error.to_string()))?;
@@ -127,8 +140,9 @@ impl CharacterState {
         now: i64,
     ) -> Result<Self, SnapshotError> {
         snapshot.validate_for(expected_id, now)?;
-        let emotional_engine = EmotionalEngine::from_state_json(
+        let emotional_engine = EmotionalEngine::from_snapshot_parts(
             &snapshot.emotional_engine_json,
+            &snapshot.runtime_config_json,
             snapshot.captured_at as f64,
         ).map_err(SnapshotError::InvalidEmotionalState)?;
         let mut emotional_memories = EmotionalMemoryStore::new(expected_id.clone());
