@@ -1,5 +1,6 @@
 //! Typed inputs crossing from Python classifiers into the deterministic core.
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
+use std::collections::BTreeMap;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -66,6 +67,46 @@ impl ReplyEmotion {
     }
 }
 
+
+/// Numeric runtime effects from one trusted emotion-library event definition.
+/// Unknown emotion/behavior keys are retained for auditability and ignored by the
+/// transition layer, matching the Python runtime's allowlisted bump helpers.
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct RuntimeEventEffects {
+    #[serde(deserialize_with = "deserialize_map_or_empty")]
+    pub runtime_emotions: BTreeMap<String, f64>,
+    #[serde(deserialize_with = "deserialize_map_or_empty")]
+    pub runtime_behaviors: BTreeMap<String, f64>,
+}
+
+fn deserialize_map_or_empty<'de, D>(
+    deserializer: D,
+) -> Result<BTreeMap<String, f64>, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    Ok(Option::<BTreeMap<String, f64>>::deserialize(deserializer)?.unwrap_or_default())
+}
+
+impl RuntimeEventEffects {
+    pub fn from_json(payload: &str) -> Result<Self, String> {
+        let effects: Self = serde_json::from_str(payload)
+            .map_err(|error| format!("invalid runtime event effects JSON: {error}"))?;
+        effects.validate()?;
+        Ok(effects)
+    }
+
+    pub fn validate(&self) -> Result<(), String> {
+        for (name, value) in self.runtime_emotions.iter().chain(self.runtime_behaviors.iter()) {
+            if !value.is_finite() {
+                return Err(format!("runtime event effect '{name}' must be finite"));
+            }
+        }
+        Ok(())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -74,5 +115,15 @@ mod tests {
             "joke","apology","goodbye","jealous","bored","achievement","hurt","gaming"];
         for name in names { assert_eq!(UserSignal::parse(name).unwrap().as_str(), name); }
         assert!(UserSignal::parse("guess").is_none());
+    }
+
+    #[test]
+    fn runtime_event_effects_accept_null_maps_and_reject_non_finite_values() {
+        let effects = RuntimeEventEffects::from_json(
+            r#"{"runtime_emotions":{"happy":12.0},"runtime_behaviors":null}"#,
+        ).unwrap();
+        assert_eq!(effects.runtime_emotions["happy"], 12.0);
+        assert!(effects.runtime_behaviors.is_empty());
+        assert!(RuntimeEventEffects::from_json(r#"{"runtime_emotions":{"happy":1e999}}"#).is_err());
     }
 }
