@@ -75,7 +75,7 @@ Architecture is a constraint across all tasks, not a separate feature to postpon
 
 | ID | Task | Scope / exit condition | Status |
 |---|---|---|---|
-| KR-01 | Rust foundation | Workspace, contracts, PyO3/build docs, isolation and evaluation gates; native build verified | [IN_PROGRESS] Agent: GPT-6 — complete public identity-contract coverage and verify the foundation boundary; acceptance: public integration tests cover canonical IDs and profile validation, typed PyO3/build contracts are confirmed, and native cargo check passes |
+| KR-01 | Rust foundation | Workspace, contracts, PyO3/build docs, isolation and evaluation gates; native build verified | PARTIAL — public identity contracts and build instructions hardened; cargo check remains blocked because Rust toolchain is unavailable in this execution environment |
 | KR-02A | Modular engine decomposition | Split signal policy, state, config, tests and pure transitions from PyO3; stable API and behavior | PARTIAL — pure domain transitions/state/config are separated; native verification pending |
 | KR-02B | Emotion engine parity | Complete signal/reply/feedback/decay/energy/relationship/absence parity and Python fixtures | IN_PROGRESS — major policies implemented; remaining fixtures/trigger events and native validation |
 | KR-03 | Emotional memory | Character-scoped create/provenance/reinforce/recall/expiry/capacity/serialization/isolation | PARTIAL — scoped lifecycle and tests authored; native Rust verification blocked |
@@ -182,6 +182,16 @@ Do not paste code, long explanations, full test output, repeated project backgro
 
 
 ## 7. Latest handoff
+
+### 2026-11-29 — KR-01 — public identity contracts and build procedure — Agent: GPT-6
+- **Result:** Added public integration coverage for canonical ID deserialization, invalid profile rejection, runtime-construction validation and valid profile round-trip. Added the missing workspace `cargo check` command to the build guide. Confirmed PyO3 remains at the engine boundary; inspected domain modules for PyO3 imports.
+- **Files:** `rust/emotional_engine/tests/contracts.rs`, `rust/README.md`, `rust/PROJECT_TRACKER.md`.
+- **API:** None. **Deps:** None.
+- **Checks:** GitHub fetch-back verified all edits and branch head. Static scan found no PyO3 imports in identity/events/introspection/memory/relationship/runtime.
+- **Not run:** `cargo check`, fmt, test and Clippy; `cargo`, `rustc` and `rustfmt` are absent in the available execution environment. Hosted Actions prohibited.
+- **Status:** PARTIAL.
+- **Next:** Run workspace cargo check and required local verification in a Rust 1.85+ environment; resolve any failures.
+
 
 ### 2026-11-29 — KR-03 — scoped emotional-memory lifecycle — Agent: Tina
 - **Result:** Owner-bound emotional memory store with typed provenance, dedup/reinforcement, topic recall, 45/90-day TTL, 120 cap and scoped JSON; foreign scope rejected.
