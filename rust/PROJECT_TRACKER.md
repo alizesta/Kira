@@ -184,7 +184,7 @@ Do not paste code, long explanations, full test output, repeated project backgro
 ## 7. Latest handoff
 
 ### 2026-11-29 — KR-01 — final foundation review — Agent: Hana
-- **Result:** Renamed all prior KR-01 tracker agent attributions from GPT-6 to Hana. Re-reviewed workspace/package manifests, public exports, PyO3 registration, bridge/build instructions, identity validation and runtime policy/state boundaries. No additional KR-01 source gap was confirmed; no implementation files changed.
+- **Result:** All prior KR-01 tracker agent attributions now use Hana. Re-reviewed workspace/package manifests, public exports, PyO3 registration, bridge/build instructions, identity validation and runtime policy/state boundaries. No additional KR-01 source gap was confirmed; no implementation files changed.
 - **Files:** `rust/PROJECT_TRACKER.md` only.
 - **API:** None. **Deps:** None.
 - **Checks:** GitHub fetch-back/static inspection; confirmed workspace member, crate name, PyO3 module name and maturin module name agree. Confirmed Rust 1.85 minimum and documented build commands.
