@@ -482,5 +482,16 @@
       "embarrassed": 14,
       "guilty": 8
     }
+  },
+  "policy": {
+    "emotion_half_life_s": 1320,
+    "behavior_half_life_s": 3300,
+    "energy_recovery_per_second": 0.0032,
+    "user_message_energy_cost": 0.7,
+    "reply_energy_cost": 0.35,
+    "wait_after_s": 2700,
+    "away_after_s": 21600,
+    "very_long_away_s": 86400,
+    "decay_visibility_threshold": 0.8
   }
 }
