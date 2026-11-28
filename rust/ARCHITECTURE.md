@@ -115,6 +115,17 @@ The facade coordinates modules; it does not implement their policies. No module 
 | `learning` | Explicit-feedback trait updates, thresholds, cooldown and provenance | Planned |
 | Python adapter | Persistence, timestamps, projections, feature flag, shadow mode and fallback | Planned |
 
+
+
+### Emotional memory lifecycle
+
+- Each `CharacterState` owns a private `EmotionalMemoryStore` pinned to its validated `CharacterId`. Each serialized `EmotionalMemory` also carries that ID and typed provenance (`UserInteraction` with an optional typed signal, or `CharacterReply`).
+- Create, reinforce, recall, expiry, count, enumeration and JSON restore/export APIs all require the matching `CharacterId`. A mismatched scope or foreign record is rejected; callers receive owned copies rather than mutable access to the internal collection.
+- Repeated identical experiences (same kind, provenance and text) reinforce the existing record by +4 impact, capped at 100. Explicit reinforcement is also finite, non-negative and capped.
+- Interaction memories expire after 45 days; character-emotion memories after 90 days. Expiration uses the Python baseline's strict `age > TTL` boundary. The store retains at most 120 most recently reinforced records.
+- Recall preserves the Python score policy: impact × 0.22, 14-day recency half-life, +5 for selected high-signal memories, +24 per query-token overlap, and a strict score threshold above 8. Persian character/number normalization and the baseline synonym/trigram expansion are implemented without new dependencies.
+- The Rust JSON representation is character-stamped and rejects cross-character restore. The Python persistence adapter and legacy-state migration remain separate migration work; Python remains authoritative.
+
 ### Character state boundaries
 
 - One shared implementation serves Kira, Ren and Mika; each receives a distinct `CharacterState` instance.
