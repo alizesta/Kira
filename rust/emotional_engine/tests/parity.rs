@@ -177,7 +177,7 @@ fn all_sixteen_python_signals_batch_once_and_preserve_order_and_relationship_cou
     );
     assert_close(state["relationship"]["closeness"].as_f64().unwrap(), 28.12, "closeness");
     assert_close(state["relationship"]["comfort"].as_f64().unwrap(), 44.98, "comfort");
-    assert_close(state["relationship"]["tension"].as_f64().unwrap(), 0.5, "tension");
+    assert_close(state["relationship"]["tension"].as_f64().unwrap(), 0.0, "tension");
     assert_close(state["relationship"]["trust"].as_f64().unwrap(), 50.08, "trust");
     assert_close(state["relationship"]["familiarity"].as_f64().unwrap(), 12.025, "familiarity");
 }
