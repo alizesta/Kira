@@ -56,7 +56,7 @@ pub(super) fn clamp(value: f64) -> f64 {
 
 /// Match Python's round(value, 3) tie-to-even behavior for state impulses.
 pub(super) fn round_three(value: f64) -> f64 {
-    (value * 1_000.0).round_ties_even() / 1_000.0
+    format!("{value:.3}").parse::<f64>().unwrap_or(value)
 }
 
 pub(super) fn decay(values: &mut BTreeMap<String, f64>, elapsed: f64, half_life: f64, baseline: &[(&str, f64)]) {
@@ -112,3 +112,34 @@ pub(super) fn decode(payload: &str) -> Result<EmotionalState, String> {
     Ok(state)
 }
 
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn decimal_rounding_matches_python_three_digit_cases() {
+        let cases = [
+            (1.2345, 1.234),
+            (1.2355, 1.236),
+            (1.2344, 1.234),
+            (1.2346, 1.235),
+            (15.0005, 15.001),
+            (8.0005, 8.001),
+        ];
+        for (input, expected) in cases {
+            assert_eq!(round_three(input), expected, "{input}");
+        }
+    }
+
+    #[test]
+    fn decay_visibility_uses_unrounded_threshold_value() {
+        let mut values = BTreeMap::from([
+            ("below".to_string(), 0.7999),
+            ("at".to_string(), 0.8),
+        ]);
+        decay(&mut values, 0.0, 1_320.0, &[]);
+        assert!(!values.contains_key("below"));
+        assert_eq!(values.get("at"), Some(&0.8));
+    }
+}
