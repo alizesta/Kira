@@ -1,0 +1,60 @@
+//! Character identity and profile contracts. Identity is stable data, not mood.
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+use std::fmt;
+
+#[derive(Clone, Debug, Eq, PartialEq, Ord, PartialOrd, Hash, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct CharacterId(String);
+
+impl CharacterId {
+    pub fn new(value: impl Into<String>) -> Result<Self, IdentityError> {
+        let value = value.into();
+        let valid = !value.is_empty()
+            && value.len() <= 32
+            && value.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-');
+        if !valid { return Err(IdentityError::InvalidId); }
+        Ok(Self(value))
+    }
+    pub fn as_str(&self) -> &str { &self.0 }
+}
+impl fmt::Display for CharacterId {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result { f.write_str(&self.0) }
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+pub struct CharacterProfile {
+    pub id: CharacterId,
+    pub display_name: String,
+    pub identity_version: u32,
+    pub baseline_traits: BTreeMap<String, f64>,
+}
+impl CharacterProfile {
+    pub fn validate(&self) -> Result<(), IdentityError> {
+        if self.display_name.trim().is_empty() || self.display_name.len() > 80 || self.identity_version == 0 {
+            return Err(IdentityError::InvalidProfile);
+        }
+        if self.baseline_traits.iter().any(|(k, v)| k.trim().is_empty() || !v.is_finite() || !(0.0..=1.0).contains(v)) {
+            return Err(IdentityError::InvalidTraits);
+        }
+        Ok(())
+    }
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum IdentityError { InvalidId, InvalidProfile, InvalidTraits }
+impl fmt::Display for IdentityError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result { write!(f, "{self:?}") }
+}
+impl std::error::Error for IdentityError {}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test] fn ids_are_canonical_and_bounded() {
+        assert!(CharacterId::new("kira").is_ok());
+        assert!(CharacterId::new("Mika").is_err());
+        assert!(CharacterId::new("../kira").is_err());
+        assert!(CharacterId::new("").is_err());
+    }
+}
