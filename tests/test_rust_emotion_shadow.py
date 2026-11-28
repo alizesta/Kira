@@ -351,7 +351,7 @@ class RustEmotionShadowTests(unittest.TestCase):
             store.save(state, 100)
             original = store.path.read_text(encoding="utf-8")
             state.value = 2
-            with patch("kira.emotion.rust_shadow.os.replace", side_effect=OSError("disk failure")):
+            with patch("kira.emotion.rust_persistence.os.replace", side_effect=OSError("disk failure")):
                 with self.assertRaises(RustSnapshotPersistenceError):
                     store.save(state, 200)
             self.assertEqual(store.path.read_text(encoding="utf-8"), original)
