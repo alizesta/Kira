@@ -9,7 +9,8 @@ import re
 from collections.abc import Mapping
 from pathlib import Path
 
-from .rust_shadow import RustEmotionUnavailable, build_runtime_kwargs
+from .rust_shadow import RustEmotionUnavailable
+from .rust_policy import build_runtime_kwargs
 
 class RustSnapshotPersistenceError(RuntimeError):
     """Raised when a character-scoped Rust snapshot cannot be saved or restored."""
