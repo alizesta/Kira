@@ -14,6 +14,9 @@ fn snapshot(engine: &EmotionalEngine) -> Value {
 }
 
 fn number_map(value: &Value) -> BTreeMap<String, f64> {
+    if value.is_null() {
+        return BTreeMap::new();
+    }
     value
         .as_object()
         .expect("fixture/state value must be an object")
