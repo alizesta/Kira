@@ -48,12 +48,16 @@ impl CharacterState {
         if now < 0 {
             return Err(SnapshotError::InvalidTimestamp);
         }
-        if self.self_model.active_hint.as_ref()
+        self.emotional_engine
+            .validate_advance_time(now as f64)
+            .map_err(SnapshotError::InvalidEmotionalState)?;
+        let mut next_self_model = self.self_model.clone();
+        if next_self_model.active_hint.as_ref()
             .map_or(false, |hint| hint.expires_at < now)
         {
-            self.self_model.active_hint = None;
+            next_self_model.active_hint = None;
         }
-        if !self.self_model.validate(now) {
+        if !next_self_model.validate(now) {
             return Err(SnapshotError::InvalidSelfModel);
         }
         self.emotional_engine
@@ -62,6 +66,7 @@ impl CharacterState {
         self.emotional_memories
             .prune_expired(character_id, now)
             .map_err(|error| SnapshotError::InvalidMemories(error.to_string()))?;
+        self.self_model = next_self_model;
         Ok(())
     }
 
