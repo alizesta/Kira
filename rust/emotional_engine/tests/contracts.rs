@@ -177,6 +177,13 @@ fn character_snapshot_round_trips_full_state_and_keeps_registry_scopes_isolated(
     assert!(registry.restore_snapshot_json(&kira_id, &wrong_scope, 300).is_err());
     let future_capture = payload.replace("\"captured_at\":200", "\"captured_at\":500");
     assert!(registry.restore_snapshot_json(&kira_id, &future_capture, 300).is_err());
+
+    let before = registry.get(&kira_id).unwrap().self_model.uncertainty_count;
+    let mut corrupted: serde_json::Value = serde_json::from_str(&payload).unwrap();
+    corrupted["emotional_engine_json"] = serde_json::Value::String("{}".to_string());
+    let corrupted = serde_json::to_string(&corrupted).unwrap();
+    assert!(registry.restore_snapshot_json(&kira_id, &corrupted, 300).is_err());
+    assert_eq!(registry.get(&kira_id).unwrap().self_model.uncertainty_count, before);
 }
 
 #[test]
