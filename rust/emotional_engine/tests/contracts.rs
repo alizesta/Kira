@@ -103,6 +103,7 @@ fn public_profile_contract_validates_deserialization_and_runtime_construction() 
         r#"{"id":"kira","display_name":" ","identity_version":1,"baseline_traits":{}}"#,
         r#"{"id":"kira","display_name":"Kira","identity_version":0,"baseline_traits":{}}"#,
         r#"{"id":"kira","display_name":"Kira","identity_version":1,"baseline_traits":{"warmth":1.01}}"#,
+        r#"{"id":"kira","display_name":"Kira","identity_version":1,"baseline_traits":{},"unknown":"field"}"#,
     ];
     for payload in invalid_payloads {
         assert!(serde_json::from_str::<CharacterProfile>(payload).is_err());
