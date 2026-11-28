@@ -149,13 +149,13 @@ impl EmotionalEngine {
 
     /// Apply a configured emotion-library event through its numeric runtime effects.
     /// The caller passes the event's `runtime_emotions` / `runtime_behaviors` object as JSON.
-    #[pyo3(signature = (event, detail, now, effects_json="{}"))]
+    #[pyo3(signature = (event, now, effects_json="{}", detail=None))]
     pub fn trigger_event(
         &mut self,
         event: &str,
-        detail: Option<&str>,
         now: f64,
         effects_json: &str,
+        detail: Option<&str>,
     ) -> PyResult<()> {
         let effects = RuntimeEventEffects::from_json(effects_json)
             .map_err(pyo3::exceptions::PyValueError::new_err)?;
