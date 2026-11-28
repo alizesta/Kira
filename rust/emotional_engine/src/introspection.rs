@@ -32,7 +32,7 @@ impl ReflectionHint {
             && !self.evidence_ids.is_empty() && self.evidence_ids.len() <= 12
             && self.evidence_ids.iter().all(|id| !id.trim().is_empty() && id.len() <= 96)
             && self.created_at >= 0 && self.expires_at >= self.created_at
-            && self.expires_at - self.created_at <= MAX_REFLECTION_TTL_SECONDS
+            && self.expires_at.saturating_sub(self.created_at) <= MAX_REFLECTION_TTL_SECONDS
             && now <= self.expires_at
     }
 }
