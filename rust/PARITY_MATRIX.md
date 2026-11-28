@@ -5,12 +5,12 @@ Baseline inspected on branch `کیرا-rust`. Python remains authoritative until
 | Capability | Existing Python owner | Rust status | Required parity evidence |
 |---|---|---|---|
 | Emotion vocabulary and bounds | `kira/emotion/runtime.py` | Initial list present | all supported tags, unknown-tag rejection |
-| User signal effects (16 signals) | `EmotionalRuntime.on_user_message` | Explicit emotion, behavior, suppression and 0.7 energy-cost rules ported; table-driven Rust tests added; away/memory/event lifecycle pending | Run all 16 parity tests, then add configured-cost, away and memory lifecycle fixtures |
+| User signal effects (16 signals) | `EmotionalRuntime.on_user_message` | All 16 signal effect tables ported; batched API charges configured user-message energy once and applies relationship message count once; duplicate signals are de-duplicated and validation occurs before mutation | Run full 16-signal multi-signal fixture matrix; away/memory/event lifecycle remains pending |
 | Reply emotion carry-over | `EmotionalRuntime.on_reply` | All 20 behavior mappings and 0.88/0.58/0.40 weights ported; representative Rust parity tests added | Run mapping matrix; add full 20-tag matrix and configured energy/memory cases |
-| Emotion decay | `_advance` + `_decay` | Half-life and 0.8 threshold ported; behavior baselines now enforced | exact rounding, baseline floor, elapsed, zero/backwards-time and configured half-life fixtures |
-| Behavior decay | `_advance` + `_decay` | 55-minute half-life and four personality baselines ported | exact Python rounding and all baseline/threshold fixtures |
-| Energy | runtime constants | recovery/cost primitive present | start, per-user cost, per-reply cost, cap and elapsed fixtures |
-| Relationship drift | `character/relationship.py` | Initial rules ported; integrated into per-character engine | interaction and absence timeline fixtures |
+| Emotion decay | `_advance` + `_decay` | Configurable emotion half-life (default 22 minutes) and 0.8 threshold ported | exact rounding, baseline floor, elapsed, zero/backwards-time and configured half-life fixtures |
+| Behavior decay | `_advance` + `_decay` | Configurable behavior half-life (default 55 minutes) and four personality baselines ported | exact Python rounding and all baseline/threshold fixtures |
+| Energy | `emotional_runtime` config | Configurable recovery, per-user-message cost and per-reply cost; defaults preserve 0.0032 / 0.7 / 0.35 | start, configured values, multi-signal one-charge behavior, cap and elapsed fixtures |
+| Relationship drift | `character/relationship.py` | Batched user-message path applies relationship signals once; tension recovery/day is configurable (default 2.0) | all interaction/feedback/reply and absence timeline fixtures; configurable individual relationship deltas remain pending |
 | Emotional memories | runtime memory methods | Contract only | create, reinforce, recall, expiry, cap and serialization fixtures |
 | Personality trait learning | `character/traits.py`, `character/learning.py` | Not implemented | direct feedback, threshold, cooldown and ±0.12 clamp fixtures |
 | Away-time behavior | `mood.py` and runtime | Not implemented | 6-hour, long-away and very-long-away fixtures |
