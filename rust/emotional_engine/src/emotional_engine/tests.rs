@@ -324,17 +324,28 @@ use super::*;
     }
 
     #[test]
-    fn invalid_batched_signal_is_rejected_without_partial_mutation() {
+    fn unknown_batched_signals_are_ignored_like_python_without_dropping_the_message() {
         let mut engine = EmotionalEngine::new(1_000.0);
-        let before = engine.state.clone();
-        assert!(engine.observe_user_message(
-            vec!["down".into(), "not_a_real_signal".into()],
+        engine.observe_user_message(
+            vec![
+                "down".into(),
+                "not_a_real_signal".into(),
+                "down".into(),
+                "thanks".into(),
+            ],
             2_000.0,
-        ).is_err());
-        assert_eq!(engine.state.updated_at, before.updated_at);
-        assert_eq!(engine.state.energy, before.energy);
-        assert_eq!(engine.state.emotions, before.emotions);
-        assert_eq!(engine.state.relationship, before.relationship);
+        ).unwrap();
+
+        assert_eq!(engine.state.emotions["sad"], 15.0);
+        assert_eq!(engine.state.emotions["grateful"], 12.0);
+        assert_eq!(engine.state.energy, 75.3);
+        assert_eq!(
+            engine.state.last_user_signals,
+            vec!["down", "not_a_real_signal", "thanks"],
+        );
+        assert_eq!(engine.state.recent_events.last().unwrap().detail, "down,not_a_real_signal,thanks");
+        // Unknown tags do not block the normal one-message familiarity increment.
+        assert!((engine.state.relationship.familiarity - 12.025).abs() < 0.0001);
     }
 
     #[test]
