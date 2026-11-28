@@ -101,8 +101,7 @@ impl CharacterState {
         if snapshot.profile != self.profile {
             return Err(SnapshotError::IdentityChanged);
         }
-        let mut restored = Self::from_snapshot(expected_id, snapshot, now)?;
-        restored.advance(expected_id, now)?;
+        let restored = Self::from_snapshot(expected_id, snapshot, now)?;
         *self = restored;
         Ok(())
     }
