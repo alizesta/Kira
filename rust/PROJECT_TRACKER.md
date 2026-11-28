@@ -117,7 +117,7 @@ A task is DONE only when its task-specific criteria below and the global verific
 - Remaining KR-02 work includes full 16-signal combination and 20-reply fixtures, exact timestamp/rounding edges, generic configured trigger-event reactions, Python adapter and executed native checks.
 - `memory` now has a private owner-bound store, typed user/character provenance, scoped create/reinforce/recall/expiry/count/JSON APIs, 45/90-day retention and a 120-record cap; foreign-scope restore is rejected.
 - Character memory storage is private inside `CharacterState`; callers must supply the matching validated `CharacterId` for every operation. Python memory persistence/legacy migration is not yet connected.
-- Added 9 memory/runtime unit tests (6 in `memory.rs`, 2 in `memory/recall.rs`, 1 in `runtime.rs`); they have **not** been compiled or run.
+- Added 10 memory/runtime contract tests (6 in `memory.rs`, 2 in `memory/recall.rs`, 1 in `runtime.rs`, 1 public API test in `tests/contracts.rs`); they have **not** been compiled or run.
 - Pure transitions, state decoding and runtime-policy validation are now PyO3-free. The engine wrapper retains the existing method signatures, error conversion and Python snapshot projection.
 - Last recorded environment limitation: `cargo`, `rustc` and `rustfmt` unavailable. Do not mark formatting, compilation, tests or Clippy as passing until run on a Rust 1.85+ environment.
 - Windows PyO3 build/import, Python round-trip, persistence recovery and Kira/Ren/Mika interleaving/restart isolation remain unverified.
@@ -185,8 +185,8 @@ Do not paste code, long explanations, full test output, repeated project backgro
 
 ### 2026-11-29 — KR-03 — scoped emotional-memory lifecycle — Agent: Tina
 - **Result:** Added owner-bound memory storage, typed provenance, deduplication/reinforcement, topic recall, 45/90-day expiry, 120-item cap and scoped JSON restore/export. Cross-character access and restore reject.
-- **Files:** `emotional_engine/{memory.rs,memory/store.rs,memory/recall.rs,runtime.rs,lib.rs}`, `ARCHITECTURE.md`.
-- **API:** Added `MemoryProvenance`, `MemoryError`, `MemoryCreateOutcome`, `EmotionalMemoryStore`; `CharacterState` exposes scoped create/reinforce/recall/prune/count/serialize/restore methods. **Deps:** None.
+- **Files:** `rust/emotional_engine/src/{memory.rs,memory/store.rs,memory/recall.rs,runtime.rs,lib.rs}`, `rust/emotional_engine/tests/contracts.rs`, `rust/ARCHITECTURE.md`.
+- **API:** Added `MemoryProvenance`, `MemoryError`, `MemoryCreateOutcome`, `EmotionalMemoryStore`; `EmotionalMemory::new(CharacterId, impl Into<String>, MemoryKind, impl Into<String>, f64, i64, Option<UserSignal>) -> Result<Self, MemoryError>`. Store signatures: `create(&mut self, &CharacterId, EmotionalMemory, i64) -> Result<MemoryCreateOutcome, MemoryError>`, `reinforce(&mut self, &CharacterId, &str, f64, i64) -> Result<(), MemoryError>`, `recall(&mut self, &CharacterId, Option<&str>, i64, usize) -> Result<Vec<EmotionalMemory>, MemoryError>`, `restore_json(&mut self, &CharacterId, &str, i64) -> Result<(), MemoryError>`; remaining scoped methods and matching `CharacterState` wrappers are in source. **Deps:** None.
 - **Checks:** Fetched-source review; module delimiters balanced; production unwrap/expect/todo scan clean; 9 tests authored.
 - **Not run:** Cargo check/test/fmt/Clippy (exit 127: cargo/rustc/rustfmt and checkout unavailable).
 - **Status:** PARTIAL — native verification required.
