@@ -32,13 +32,38 @@ impl fmt::Display for CharacterId {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result { f.write_str(&self.0) }
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[derive(Clone, Debug, Serialize, PartialEq)]
 pub struct CharacterProfile {
     pub id: CharacterId,
     pub display_name: String,
     pub identity_version: u32,
     pub baseline_traits: BTreeMap<String, f64>,
 }
+impl<'de> Deserialize<'de> for CharacterProfile {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: Deserializer<'de>,
+    {
+        #[derive(Deserialize)]
+        struct RawCharacterProfile {
+            id: CharacterId,
+            display_name: String,
+            identity_version: u32,
+            baseline_traits: BTreeMap<String, f64>,
+        }
+
+        let raw = RawCharacterProfile::deserialize(deserializer)?;
+        let profile = Self {
+            id: raw.id,
+            display_name: raw.display_name,
+            identity_version: raw.identity_version,
+            baseline_traits: raw.baseline_traits,
+        };
+        profile.validate().map_err(serde::de::Error::custom)?;
+        Ok(profile)
+    }
+}
+
 impl CharacterProfile {
     pub fn validate(&self) -> Result<(), IdentityError> {
         if self.display_name.trim().is_empty() || self.display_name.len() > 80 || self.identity_version == 0 {
@@ -66,6 +91,34 @@ mod tests {
         assert!(serde_json::from_str::<CharacterId>("\"../kira\"").is_err());
         assert!(serde_json::from_str::<CharacterId>("\"\"").is_err());
         assert_eq!(serde_json::from_str::<CharacterId>("\"mika\"").unwrap().as_str(), "mika");
+    }
+
+    #[test]
+    fn serde_rejects_invalid_character_profiles() {
+        let invalid_profiles = [
+            r#"{"id":"kira","display_name":" ","identity_version":1,"baseline_traits":{}}"#,
+            r#"{"id":"kira","display_name":"Kira","identity_version":0,"baseline_traits":{}}"#,
+            r#"{"id":"kira","display_name":"Kira","identity_version":1,"baseline_traits":{"warmth":1.1}}"#,
+            r#"{"id":"kira","display_name":"Kira","identity_version":1,"baseline_traits":{" ":0.5}}"#,
+        ];
+
+        for payload in invalid_profiles {
+            assert!(serde_json::from_str::<CharacterProfile>(payload).is_err());
+        }
+    }
+
+    #[test]
+    fn serde_round_trips_valid_character_profiles() {
+        let profile = CharacterProfile {
+            id: CharacterId::new("ren").unwrap(),
+            display_name: "Ren".to_owned(),
+            identity_version: 1,
+            baseline_traits: BTreeMap::from([("warmth".to_owned(), 0.7)]),
+        };
+
+        let payload = serde_json::to_string(&profile).unwrap();
+        let restored = serde_json::from_str::<CharacterProfile>(&payload).unwrap();
+        assert_eq!(restored, profile);
     }
 
     #[test] fn ids_are_canonical_and_bounded() {
