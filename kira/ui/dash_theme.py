@@ -137,6 +137,8 @@ def retheme(page) -> None:
     """Repaint every icon and inline style of the page for the active character."""
     from PySide6.QtWidgets import QWidget
     for widget in page.findChildren(QWidget):
+        if widget.property("dashSheen"):
+            widget.update()                                  # card sheen reads the palette when it paints
         if widget.property("dashIconSpec"):
             _paint_icon(widget)
         sheet = widget.property("dashCss")
