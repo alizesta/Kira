@@ -152,7 +152,6 @@ Update the same task entry. **Keep the complete handoff to 150 words maximum** (
 
 Do not paste code, long explanations, full test output, repeated project background or copied tracker sections. Put durable design decisions in `ARCHITECTURE.md`; put detailed test output in the relevant test artifact or concise command result, not this tracker. Update roadmap status only when evidence supports it. Never claim DONE if a required verification gate is missing.
 
-Do not paste code, long explanations, full test output, repeated project background or copied tracker sections. Put durable design decisions in `ARCHITECTURE.md`; put detailed test output in the relevant test/CI artifact or concise command result, not this tracker. Update the roadmap status only when evidence supports it. Never claim DONE if required verification is missing.
 
 ## 7. Latest handoff
 
