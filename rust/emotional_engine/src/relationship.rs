@@ -20,8 +20,13 @@ impl RelationshipState {
         if value.is_finite() { value.clamp(0.0, 100.0) } else { 0.0 }
     }
     pub fn advance(&mut self, elapsed_seconds: f64) {
+        self.advance_with_recovery(elapsed_seconds, 2.0);
+    }
+
+    pub fn advance_with_recovery(&mut self, elapsed_seconds: f64, recovery_per_day: f64) {
         let elapsed = if elapsed_seconds.is_finite() { elapsed_seconds.max(0.0) } else { 0.0 };
-        self.tension = Self::clamp(self.tension - elapsed * 2.0 / 86_400.0);
+        let recovery = if recovery_per_day.is_finite() { recovery_per_day.max(0.0) } else { 0.0 };
+        self.tension = Self::clamp(self.tension - elapsed * recovery / 86_400.0);
     }
     pub fn on_user_signals(&mut self, signals: &[UserSignal], count_message: bool) {
         if signals.iter().any(|s| matches!(s, UserSignal::Thanks | UserSignal::Praise)) {
@@ -82,4 +87,12 @@ mod tests {
         assert!((state.closeness - 28.12).abs() < 0.0001);
         assert!((state.familiarity - 12.025).abs() < 0.0001);
     }
+    #[test]
+    fn configured_tension_recovery_rate_is_respected() {
+        let mut state = RelationshipState { tension: 20.0, ..Default::default() };
+        state.advance_with_recovery(86_400.0, 4.0);
+        assert_eq!(state.tension, 16.0);
+    }
+
+
 }
