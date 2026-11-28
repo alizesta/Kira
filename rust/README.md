@@ -31,6 +31,16 @@ python -m pip install maturin
 maturin develop --features python-extension
 ```
 
+After the local extension build, run the real Python/Rust parity harness from the repository root:
+
+```powershell
+python -m unittest discover -s tests -p "test_rust_emotion_shadow_integration.py"
+python -m unittest discover -s tests -p "test_rust_emotion_shadow.py"
+```
+
+The integration suite requires the actual PyO3 module and fails explicitly if it is unavailable; it never silently skips.
+
+
 ## Prebuild status
 
 The workspace, module boundaries, per-character isolation contract, typed event vocabulary, memory/relationship/self-model data contracts, bridge contract, parity matrix, and evaluation rubric are present on branch `کیرا-rust`.
