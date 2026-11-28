@@ -230,7 +230,8 @@ impl EmotionalEngine {
         Ok(())
     }
 
-    /// Advance relationship tension; trust and closeness intentionally do not decay.
+    /// Manually advance relationship time only when `advance(now)` has not already
+    /// processed the same elapsed interval. Never apply the same interval twice.
     pub fn advance_relationship(&mut self, elapsed_seconds: f64) {
         self.state.relationship.advance_with_recovery(elapsed_seconds, self.config.relationship_tension_recovery_per_day);
     }
