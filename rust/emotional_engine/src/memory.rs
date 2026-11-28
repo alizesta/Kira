@@ -66,6 +66,9 @@ impl EmotionalMemory {
         if !impact.is_finite() || !(0.0..=100.0).contains(&impact) {
             return Err(MemoryError::InvalidImpact);
         }
+        if kind == MemoryKind::CharacterEmotion && signal.is_some() {
+            return Err(MemoryError::InvalidRecord);
+        }
         let text: String = text.into();
         let memory = Self {
             character_id,
@@ -418,9 +421,12 @@ mod tests {
         );
         assert!(valid.validate());
 
-        let mut invalid = valid;
+        let mut invalid = valid.clone();
         invalid.speaker = MemorySpeaker::Character;
         assert!(!invalid.validate());
+        let mut invalid_provenance = valid;
+        invalid_provenance.provenance = MemoryProvenance::CharacterReply;
+        assert!(!invalid_provenance.validate());
         assert!(EmotionalMemory::new(
             owner,
             "m-2",
@@ -488,6 +494,26 @@ mod tests {
         assert_eq!(ttl_store.count(&owner, INTERACTION_TTL_SECONDS + 1).unwrap(), 0);
 
         let mut store = EmotionalMemoryStore::new(owner.clone());
+        let mut character_emotion_store = EmotionalMemoryStore::new(owner.clone());
+        let character_emotion = memory(
+            &owner,
+            "character-emotion",
+            MemoryKind::CharacterEmotion,
+            "a character response",
+            40.0,
+            0,
+            None,
+        );
+        character_emotion_store.create(&owner, character_emotion, 0).unwrap();
+        assert_eq!(
+            character_emotion_store.count(&owner, CHARACTER_EMOTION_TTL_SECONDS).unwrap(),
+            1
+        );
+        assert_eq!(
+            character_emotion_store.count(&owner, CHARACTER_EMOTION_TTL_SECONDS + 1).unwrap(),
+            0
+        );
+
         for index in 0..(MAX_MEMORIES + 1) {
             let item = memory(
                 &owner,
