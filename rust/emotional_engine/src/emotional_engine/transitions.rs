@@ -293,7 +293,6 @@ pub(super) fn observe_reply(
         }
     }
     state.energy = clamp(state.energy - config.reply_energy_cost);
-    state.relationship.on_reply(&valid, &config.relationship_deltas);
     record_event(state, config, "kira_reply", now, valid.join("+"));
     Ok(())
 }
