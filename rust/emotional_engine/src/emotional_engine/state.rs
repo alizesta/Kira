@@ -54,12 +54,19 @@ pub(super) fn clamp(value: f64) -> f64 {
     if value.is_finite() { value.clamp(0.0, 100.0) } else { 0.0 }
 }
 
+/// Match Python's round(value, 3) tie-to-even behavior for state impulses.
+pub(super) fn round_three(value: f64) -> f64 {
+    (value * 1_000.0).round_ties_even() / 1_000.0
+}
+
 pub(super) fn decay(values: &mut BTreeMap<String, f64>, elapsed: f64, half_life: f64, baseline: &[(&str, f64)]) {
     let factor = 0.5_f64.powf(elapsed.max(0.0) / half_life);
     values.retain(|name, value| {
         let floor = baseline.iter().find(|(key, _)| *key == name.as_str()).map(|(_, floor)| *floor).unwrap_or(0.0);
-        *value = ((*value * factor).max(floor) * 1000.0).round() / 1000.0;
-        *value >= 0.8
+        let decayed = (*value * factor).max(floor);
+        let remains_visible = decayed >= 0.8;
+        *value = round_three(decayed);
+        remains_visible
     });
     for (name, floor) in baseline {
         values.entry((*name).to_string()).or_insert(*floor);
