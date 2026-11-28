@@ -1,0 +1,3 @@
+[workspace]
+members = ["emotional_engine"]
+resolver = "2"
