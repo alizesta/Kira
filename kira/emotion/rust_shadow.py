@@ -47,6 +47,194 @@ class RustEmotionUnavailable(RuntimeError):
     """Raised when an explicitly requested Rust shadow engine cannot be loaded."""
 
 
+def _library_runtime_rules(library: object | None) -> Mapping[str, Any]:
+    rules = getattr(library, "rules", {}) if library is not None else {}
+    if not isinstance(rules, Mapping):
+        raise ValueError("emotion library rules must be a mapping")
+    runtime = rules.get("emotional_runtime", {})
+    if not isinstance(runtime, Mapping):
+        raise ValueError("emotional_runtime rules must be a mapping")
+    return runtime
+
+
+def build_runtime_kwargs(library: object | None, now: float) -> dict[str, Any]:
+    """Build the complete PyO3 constructor mapping from the Python policy."""
+    timestamp = float(now)
+    if not math.isfinite(timestamp) or timestamp < 0:
+        raise ValueError("now must be a finite non-negative timestamp")
+
+    rules = _library_runtime_rules(library)
+    kwargs: dict[str, Any] = {"now": timestamp}
+    for key, default in _DEFAULTS.items():
+        value = rules.get(key, default)
+        if key == "event_limit":
+            try:
+                number = float(value)
+            except (TypeError, ValueError, OverflowError) as exc:
+                raise ValueError("event_limit must be numeric") from exc
+            if not math.isfinite(number):
+                raise ValueError("event_limit must be finite")
+            kwargs[key] = max(1, min(80, int(number)))
+            continue
+        try:
+            number = float(value)
+        except (TypeError, ValueError, OverflowError) as exc:
+            raise ValueError(f"{key} must be numeric") from exc
+        if not math.isfinite(number):
+            raise ValueError(f"{key} must be finite")
+        kwargs[key] = number
+
+    deltas = rules.get("relationship_deltas", {})
+    if not isinstance(deltas, Mapping):
+        raise ValueError("relationship_deltas must be a mapping")
+    normalized_deltas: dict[str, float] = {}
+    for key in _RELATIONSHIP_DELTA_KEYS:
+        if key not in deltas:
+            continue
+        try:
+            number = float(deltas[key])
+        except (TypeError, ValueError, OverflowError) as exc:
+            raise ValueError(f"relationship_deltas.{key} must be numeric") from exc
+        if not math.isfinite(number):
+            raise ValueError(f"relationship_deltas.{key} must be finite")
+        normalized_deltas[key] = number
+    kwargs["relationship_deltas_json"] = json.dumps(
+        normalized_deltas,
+        ensure_ascii=False,
+        allow_nan=False,
+        separators=(",", ":"),
+    )
+    return kwargs
+
+
+
+def build_rust_state_json(python_state: Mapping[str, Any], now: float, library: object | None = None) -> str:
+    """Project an already-loaded Python runtime state into the Rust schema.
+
+    Memories, learned traits and feedback evidence remain Python-owned and are
+    intentionally excluded. This function never reads/writes persistence.
+    """
+    timestamp = float(now)
+    if not math.isfinite(timestamp) or timestamp < 0:
+        raise ValueError("now must be a finite non-negative timestamp")
+    if not isinstance(python_state, Mapping):
+        raise ValueError("python_state must be a mapping")
+
+    # Reuse the canonical Python allowlists/default relationship instead of
+    # maintaining a second emotion vocabulary in the shadow adapter.
+    from .runtime import BEHAVIORS, DEFAULTS, EMOTIONS, USER_EFFECTS
+
+    def finite_number(value: object, default: float = 0.0) -> float:
+        try:
+            number = float(value)
+        except (TypeError, ValueError, OverflowError):
+            return default
+        return number if math.isfinite(number) else default
+
+    def score_map(name: str, allowed: set[str]) -> dict[str, float]:
+        raw = python_state.get(name, {})
+        if not isinstance(raw, Mapping):
+            return {}
+        return {
+            str(key): max(0.0, min(100.0, finite_number(value)))
+            for key, value in raw.items()
+            if str(key) in allowed
+        }
+
+    updated_at = max(0.0, min(timestamp, finite_number(python_state.get("updated", timestamp))))
+    last_interaction = max(
+        0.0, min(timestamp, finite_number(python_state.get("last_interaction", 0.0)))
+    )
+    relationship_source = python_state.get("relationship", {})
+    if not isinstance(relationship_source, Mapping):
+        relationship_source = {}
+    relationship_defaults = DEFAULTS["relationship"]
+    relationship = {
+        key: max(
+            0.0,
+            min(
+                100.0,
+                finite_number(
+                    relationship_source[key] if key in relationship_source else default
+                ),
+            ),
+        )
+        for key, default in relationship_defaults.items()
+    }
+
+    raw_signals = python_state.get("last_user_signals", [])
+    if not isinstance(raw_signals, (list, tuple)):
+        raw_signals = []
+    valid_signals = list(USER_EFFECTS)
+    valid_set = set(valid_signals)
+    last_user_signals = [
+        str(signal) for signal in raw_signals if str(signal) in valid_set
+    ][-len(valid_signals):]
+
+    event_limit = int(build_runtime_kwargs(library, timestamp)["event_limit"])
+    raw_events = python_state.get("recent_events", [])
+    if not isinstance(raw_events, (list, tuple)):
+        raw_events = []
+    recent_events = []
+    for item in raw_events[-event_limit:]:
+        if not isinstance(item, Mapping):
+            continue
+        name = str(item.get("name") or "").strip()
+        if not name:
+            continue
+        recent_events.append({
+            "name": name[:80],
+            "at": max(0.0, min(timestamp, finite_number(item.get("at", timestamp), timestamp))),
+            "detail": str(item.get("detail") or "")[:180],
+        })
+
+    state = {
+        "schema": 1,
+        "updated_at": updated_at,
+        "emotions": score_map("emotions", EMOTIONS),
+        "behaviors": score_map("behaviors", BEHAVIORS),
+        "energy": max(0.0, min(100.0, finite_number(python_state.get("energy", 76.0)))),
+        "relationship": relationship,
+        "last_signal": "",
+        "last_interaction": last_interaction,
+        "last_user_signals": last_user_signals,
+        "recent_events": recent_events,
+    }
+    return json.dumps(state, ensure_ascii=False, allow_nan=False, separators=(",", ":"))
+
+
+def build_trigger_effects_json(library: object | None, event: str) -> str:
+    """Serialize only the data-driven numeric impulses from one library event."""
+    events = getattr(library, "events", {}) if library is not None else {}
+    if not isinstance(events, Mapping):
+        raise ValueError("emotion library events must be a mapping")
+    rule = events.get(str(event)) or {}
+    if not isinstance(rule, Mapping):
+        raise ValueError(f"event rule for {event!r} must be a mapping")
+    raw_effects = {
+        "runtime_emotions": rule.get("runtime_emotions") or {},
+        "runtime_behaviors": rule.get("runtime_behaviors") or {},
+    }
+    effects: dict[str, dict[str, float]] = {}
+    for key, value in raw_effects.items():
+        if not isinstance(value, Mapping):
+            raise ValueError(f"{key} must be a mapping")
+        normalized: dict[str, float] = {}
+        for name, amount in value.items():
+            # Python's allowlisted bump helpers ignore non-string/unknown names.
+            if not isinstance(name, str):
+                continue
+            try:
+                number = float(amount)
+            except (TypeError, ValueError, OverflowError) as exc:
+                raise ValueError(f"{key}.{name} must be numeric") from exc
+            if not math.isfinite(number):
+                raise ValueError(f"{key}.{name} must be finite")
+            normalized[name] = number
+        effects[key] = normalized
+    return json.dumps(effects, ensure_ascii=False, allow_nan=False, separators=(",", ":"))
+
+
 class RustEmotionShadow:
     """Per-instance Rust mirror; never owns persistence or user-visible output."""
 
