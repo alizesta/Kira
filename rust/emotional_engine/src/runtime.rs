@@ -1,12 +1,13 @@
 //! Character runtime registry: the hard isolation boundary for Kira, Ren and Mika.
 use crate::identity::{CharacterId, CharacterProfile};
+use crate::EmotionalEngine;
 use crate::introspection::SelfModel;
 use crate::memory::EmotionalMemory;
 use std::collections::HashMap;
 
 #[derive(Clone, Debug)]
 pub struct CharacterState {
-    pub profile: CharacterProfile,
+    pub profile: CharacterProfile,\n    pub emotional_engine: EmotionalEngine,
     pub self_model: SelfModel,
     pub emotional_memories: Vec<EmotionalMemory>,
     pub schema_version: u32,
@@ -14,7 +15,7 @@ pub struct CharacterState {
 impl CharacterState {
     pub fn new(profile: CharacterProfile) -> Result<Self, &'static str> {
         profile.validate().map_err(|_| "invalid character profile")?;
-        Ok(Self { profile, self_model: SelfModel::default(), emotional_memories: Vec::new(), schema_version: 1 })
+        Ok(Self { profile, emotional_engine: EmotionalEngine::new(0.0), self_model: SelfModel::default(), emotional_memories: Vec::new(), schema_version: 1 })
     }
 }
 
