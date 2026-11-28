@@ -14,7 +14,7 @@ Build a maintainable Rust core for Kira, Ren and Mika's deterministic character-
 - Use explicit timestamps, typed contracts, deterministic tests and narrow module APIs.
 - No stubs, hidden fallbacks, skipped tests or claims of unrun checks.
 - Do not use GitHub Actions/hosted CI; validate locally and report unavailable tooling honestly.
-- One agent owns one task/subtask at a time. Never edit a task already marked `IN_PROGRESS`.
+- One agent owns one task/subtask at a time. Never edit a task already claimed as `[IN_PROGRESS]`; every claim must name the agent/model.
 
 ## 2. Target architecture — required design
 
@@ -116,21 +116,41 @@ GitHub Actions/hosted CI are excluded by owner decision. Run local checks whenev
 
 ## 6. Agent protocol — compact handoffs are mandatory
 
-### Before editing
-1. Read sections 1–6, the latest relevant handoff, and only the selected task's source files.
-2. Inspect branch, latest commit and relevant working-tree/source state.
-3. Select exactly one unowned task/subtask.
-4. Add an `IN_PROGRESS` entry below **before** editing, including task ID, scope and acceptance condition.
-5. If another agent owns it, do not overlap; choose another unblocked task or report blocked.
+### STRICT AGENT RULES — MANDATORY
+
+**Before editing**
+1. Read this entire tracker, then the latest relevant handoff and only the source files required for the selected task.
+2. Inspect the current branch, latest commit and relevant source/worktree state; preserve concurrent changes.
+3. Claim exactly one unowned task/subtask. Before touching implementation files, add or update its tracker entry as `[IN_PROGRESS] Agent: <model name>`, with scope and acceptance condition. Never overlap another agent's claim.
+4. Inspect existing `mod.rs`, `lib.rs`, shared types and call sites before using any API. Never guess function signatures, struct fields or module paths.
+5. Scope changes strictly to files required by the claimed task. No unrelated refactors or behavior changes.
+
+**Implementation and safety**
+6. Production Rust code must not use `.unwrap()` or `.expect()`; propagate errors with `Result` and `?`, or handle them explicitly where recovery is appropriate. Tests may use them when suitable.
+7. Never leave `todo!()`, `unimplemented!()`, mocks or placeholder logic in a task marked DONE.
+8. Any new crate added to a `Cargo.toml` must be recorded in the dependency ledger below with a one-line reason. Check the ledger first to avoid duplicate libraries.
+
+**Verification gate**
+9. A task cannot be marked DONE until `cargo check --manifest-path rust/Cargo.toml --workspace` passes with zero errors and, when tests exist, `cargo test --manifest-path rust/Cargo.toml --workspace` passes. Run relevant formatting/Clippy checks when available.
+10. If the Rust toolchain or environment is unavailable, report the exact blocker and mark PARTIAL/BLOCKED; never imply compilation or tests passed.
+
+### Dependency ledger
+| Crate | Task / Cargo.toml | Reason |
+|---|---|---|
+| *(no additions recorded)* | — | — |
 
 ### At completion
-Update the same entry. **Keep the handoff compact: target 80–120 words, hard limit 150 words.** Use these six lines only:
-- `Result:` what changed (1–2 sentences).
-- `Files:` changed paths.
-- `Checks:` exact commands/checks and outcomes; distinguish static inspection from executed tests.
-- `Not run:` checks and concrete reason.
+Update the same task entry. **Keep the complete handoff to 150 words maximum** (target 80–120). Include these fields:
+- `Result:` what changed.
+- `Files:` modified/created paths.
+- `API:` public structs/functions exposed, with exact signatures; write `None` if no public API changed.
+- `Deps:` new crates and one-line reasons, or `None`.
+- `Checks:` exact commands and outcomes; distinguish executed checks from static inspection.
+- `Not run:` checks not executed and the concrete reason.
 - `Status:` DONE / PARTIAL / BLOCKED / FAILED.
-- `Next:` one precise next action.
+- `Next:` one precise next action or blocker.
+
+Do not paste code, long explanations, full test output, repeated project background or copied tracker sections. Put durable design decisions in `ARCHITECTURE.md`; put detailed test output in the relevant test artifact or concise command result, not this tracker. Update roadmap status only when evidence supports it. Never claim DONE if a required verification gate is missing.
 
 Do not paste code, long explanations, full test output, repeated project background or copied tracker sections. Put durable design decisions in `ARCHITECTURE.md`; put detailed test output in the relevant test/CI artifact or concise command result, not this tracker. Update the roadmap status only when evidence supports it. Never claim DONE if required verification is missing.
 
