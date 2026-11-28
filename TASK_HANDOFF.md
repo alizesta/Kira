@@ -1,3 +1,8 @@
+## Chat skin like the reference — handoff (2026-11-29 00:40 Iran)
+- Branch: `claude/chat-ui-reference`, based on `new-main` ef04225. Not merged, no PR, no Actions.
+- Look on Windows: rim bar and gradient on the sidebar/right cards, acrylic chat card over the character background, Poppins/Vazirmatn text, whole-page RTL (Persian) layout of the new sidebar card. If the sheen costs frame rate or looks wrong over a bright background, `card_sheen.py` alone controls it (remove the `card sheen` step to disable).
+- Not done: the reference's Quick People block and other layout differences; only colours, depth and fonts were matched.
+
 ## Self-fix staging (`kira_fix`) — handoff (2026-11-29 00:10 Iran)
 - Branch: `claude/self-fix-staging`, based on `new-main` 324a6fc (includes `kira_files`). Not merged, no PR, no Actions.
 - Verified here (Linux): `tests/test_selffix_staging.py` + `test_selfdiag_readonly.py` pass; related existing suites unchanged. Not verified: Windows, a real model producing good patches, how the release package treats a `kira_fixes/` folder (it is not in `scripts/release-allowlist.json`, so it should not ship).

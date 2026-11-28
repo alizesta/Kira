@@ -34,7 +34,7 @@ from PySide6.QtWidgets import (
 
 from ..config import ROOT
 from ..ui_icons import make_icon
-from . import dash_theme
+from . import card_sheen, dash_theme
 
 _LOG = logging.getLogger("kira.ui")
 KIRA_PORTRAIT = ROOT / "assets" / "dashboard" / "kira_portrait.jpg"
@@ -84,7 +84,7 @@ NAV = (
 
 STYLE = """
 QWidget#chatPage { background: qlineargradient(x1:0, y1:0, x2:1, y2:1, stop:0 #09050f, stop:1 #140a2b); }
-QScrollArea#dashLeftScroll, QWidget#dashLeft { background: transparent; border: none; }
+QScrollArea#dashLeftScroll { background: transparent; border: none; }
 QLabel#dashBrand { color: #c4a6ff; font-size: 26px; font-weight: 800; letter-spacing: 2px; }
 QLabel#dashBrandSub { color: #c9b8f5; font-size: 12px; font-weight: 500; padding: 0 2px 4px 2px; }
 QPushButton#navItem { background: transparent; color: #cbbcff; border: none; border-radius: 12px; padding: 10px 14px;
@@ -92,9 +92,10 @@ QPushButton#navItem { background: transparent; color: #cbbcff; border: none; bor
 QPushButton#navItem:hover { background: #1a1038; }
 QPushButton#navItem:checked { color: #ffffff; background: qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 #4b2bb8, stop:1 #6d3fe0); }
 QFrame#dashProfile, QFrame#dashPlaylist, QFrame#dashQuote, QFrame#statCard, QFrame#dashActions {
-    background: rgba(18, 10, 38, 178); border: 1px solid rgba(91, 63, 150, 150); border-radius: 16px; }
-QFrame#avatarCard { background: rgba(15, 8, 36, 168); border: 1px solid rgba(91, 63, 150, 150); border-radius: 20px; }
-QFrame#chatCard { background: rgba(18, 10, 38, 92); border: 1px solid rgba(91, 63, 150, 135); border-radius: 20px; }
+    background: rgba(12, 6, 28, 214); border: 1px solid rgba(91, 63, 150, 150); border-radius: 16px; }
+QWidget#dashLeft { background: rgba(11, 5, 26, 225); border: 1px solid rgba(91, 63, 150, 150); border-radius: 20px; }
+QFrame#avatarCard { background: rgba(10, 5, 24, 196); border: 1px solid rgba(91, 63, 150, 150); border-radius: 20px; }
+QFrame#chatCard { background: rgba(14, 7, 32, 150); border: 1px solid rgba(91, 63, 150, 135); border-radius: 20px; }
 QLabel#dashSection { color: #9a86c9; font-size: 12px; padding: 2px 6px; }
 QLabel#dashName { color: #f4f0ff; font-size: 15px; font-weight: 600; }
 QLabel#dashOnline { color: #46e08a; font-size: 11px; }
@@ -597,6 +598,7 @@ def apply_chat_shell(context) -> bool:
         ("character pictures", lambda: _wrap_tabs(context, controller)),
         ("conversation rows", lambda: _wrap_rows(controller, conversation_list)),
         ("mood card", lambda: _wrap_mood(context, controller, parts)),
+        ("card sheen", lambda: card_sheen.install(page)),
         ("top bar", lambda: _hide_bar_on_chat(context)),
     )
     for name, step in steps:
