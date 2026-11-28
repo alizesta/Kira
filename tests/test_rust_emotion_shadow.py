@@ -8,9 +8,13 @@ import types
 from kira.emotion.rust_shadow import (
     RustEmotionShadow,
     RustEmotionUnavailable,
+    RustSnapshotPersistenceError,
+    RustCharacterStatePersistence,
+    build_runtime_config_json,
     build_runtime_kwargs,
     build_rust_state_json,
     build_trigger_effects_json,
+    create_rust_character_state,
 )
 
 
@@ -214,6 +218,129 @@ class RustEmotionShadowTests(unittest.TestCase):
         self.assertEqual(calls["restore"][0]["emotions"], {"happy": 10.0})
         self.assertNotIn("now", calls["restore"][1])
         self.assertNotIn("fresh", calls)
+
+
+
+    def test_runtime_config_json_preserves_complete_policy_shape(self):
+        library = SimpleNamespace(rules={"emotional_runtime": {
+            "emotion_half_life_s": 900.0,
+            "event_limit": 40,
+            "relationship_deltas": {"thanks_closeness": 0.5},
+        }})
+        config = json.loads(build_runtime_config_json(library, 100.0))
+        self.assertEqual(config["emotion_half_life_s"], 900.0)
+        self.assertEqual(config["event_limit"], 40)
+        self.assertEqual(config["relationship_deltas"], {"thanks_closeness": 0.5})
+        self.assertNotIn("now", config)
+
+    def test_character_snapshot_persistence_round_trips_each_character_separately(self):
+        class FakeCharacterState:
+            def __init__(self, character_id, value):
+                self.character_id = character_id
+                self.value = value
+
+            def snapshot_json(self, now):
+                return json.dumps({
+                    "schema_version": 2,
+                    "character_id": self.character_id,
+                    "captured_at": now,
+                    "value": self.value,
+                })
+
+            def restore_snapshot_json(self, payload, now):
+                snapshot = json.loads(payload)
+                if snapshot["character_id"] != self.character_id:
+                    raise ValueError("scope mismatch")
+                if snapshot["captured_at"] > now:
+                    raise ValueError("future snapshot")
+                self.value = snapshot["value"]
+
+        with tempfile.TemporaryDirectory() as directory:
+            kira_store = RustCharacterStatePersistence(directory, "kira")
+            ren_store = RustCharacterStatePersistence(directory, "ren")
+            kira_store.save(FakeCharacterState("kira", {"uncertainty": 7}), 100)
+            ren_store.save(FakeCharacterState("ren", {"uncertainty": 2}), 110)
+            self.assertNotEqual(kira_store.path, ren_store.path)
+
+            kira_restored = FakeCharacterState("kira", {})
+            ren_restored = FakeCharacterState("ren", {})
+            self.assertEqual(kira_store.restore(kira_restored, 200), 100)
+            self.assertEqual(ren_store.restore(ren_restored, 200), 110)
+            self.assertEqual(kira_restored.value, {"uncertainty": 7})
+            self.assertEqual(ren_restored.value, {"uncertainty": 2})
+
+    def test_character_snapshot_persistence_rejects_foreign_future_and_stale_state(self):
+        class FakeCharacterState:
+            character_id = "kira"
+            def snapshot_json(self, now):
+                return json.dumps({
+                    "schema_version": 2, "character_id": "kira",
+                    "captured_at": now, "value": 1,
+                })
+            def restore_snapshot_json(self, payload, now):
+                raise AssertionError("invalid envelope must be rejected before Rust restore")
+
+        with tempfile.TemporaryDirectory() as directory:
+            store = RustCharacterStatePersistence(directory, "kira")
+            state = FakeCharacterState()
+            store.save(state, 100)
+            with self.assertRaises(RustSnapshotPersistenceError):
+                store.save(state, 99)
+
+            envelope = json.loads(store.path.read_text(encoding="utf-8"))
+            envelope["character_id"] = "ren"
+            store.path.write_text(json.dumps(envelope), encoding="utf-8")
+            with self.assertRaises(RustSnapshotPersistenceError):
+                store.restore(state, 200)
+
+            envelope["character_id"] = "kira"
+            envelope["captured_at"] = 300
+            envelope["snapshot"]["captured_at"] = 300
+            store.path.write_text(json.dumps(envelope), encoding="utf-8")
+            with self.assertRaises(RustSnapshotPersistenceError):
+                store.restore(state, 200)
+
+    def test_character_snapshot_atomic_write_failure_keeps_previous_file(self):
+        class FakeCharacterState:
+            character_id = "mika"
+            value = 1
+            def snapshot_json(self, now):
+                return json.dumps({
+                    "schema_version": 2, "character_id": "mika",
+                    "captured_at": now, "value": self.value,
+                })
+
+        with tempfile.TemporaryDirectory() as directory:
+            store = RustCharacterStatePersistence(directory, "mika")
+            state = FakeCharacterState()
+            store.save(state, 100)
+            original = store.path.read_text(encoding="utf-8")
+            state.value = 2
+            with patch("kira.emotion.rust_shadow.os.replace", side_effect=OSError("disk failure")):
+                with self.assertRaises(RustSnapshotPersistenceError):
+                    store.save(state, 200)
+            self.assertEqual(store.path.read_text(encoding="utf-8"), original)
+            self.assertFalse(store.path.with_name(store.path.name + ".tmp").exists())
+
+    def test_character_snapshot_persistence_validates_character_ids(self):
+        for invalid in ("", "../kira", "Kira", "a" * 33):
+            with self.assertRaises(ValueError):
+                RustCharacterStatePersistence("unused", invalid)
+
+    def test_create_rust_character_state_uses_snapshot_bridge_and_runtime_policy(self):
+        calls = {}
+        class FakeCharacterState:
+            def __init__(self, *args):
+                calls["args"] = args
+        extension = types.ModuleType("kira_emotional_engine")
+        extension.CharacterState = FakeCharacterState
+        library = SimpleNamespace(rules={"emotional_runtime": {"emotion_half_life_s": 900.0}})
+        with patch.dict(sys.modules, {"kira_emotional_engine": extension}):
+            state = create_rust_character_state("kira", "Kira", library, 100.0)
+        self.assertIsInstance(state, FakeCharacterState)
+        self.assertEqual(calls["args"][0:3], ("kira", "Kira", 1))
+        self.assertEqual(json.loads(calls["args"][4])["emotion_half_life_s"], 900.0)
+
 
 if __name__ == "__main__":
     unittest.main()
