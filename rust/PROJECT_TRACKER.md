@@ -65,7 +65,7 @@ Percentages below are **rough implementation estimates**, not test pass rates or
 | ID | Task | Scope / completion criteria | Status | Est. |
 |---|---|---|---|---:|
 | KR-01 | Rust Foundation & Contracts | Workspace/crate, module boundaries, PyO3 bridge contract, architecture, isolation invariants, parity matrix and evaluation rubric. Build and packaging gates must still be verified. | PARTIAL — foundation files exist; native verification pending | 70% |
-| KR-02 | Deterministic Emotional Engine | Port emotion/behavior state, all user signals, reply carry-over, decay, energy, feedback effects and relationship transitions with Python parity fixtures. | IN_PROGRESS — initial parity implementation and tests written; gaps and execution remain | 35% |
+| KR-02 | Deterministic Emotional Engine | Port emotion/behavior state, all user signals, reply carry-over, decay, energy, feedback effects and relationship transitions with Python parity fixtures. | IN_PROGRESS — configurable timing/energy policy and batched user-message semantics implemented; source tests authored but not executed; away/memory/event and full parity coverage remain | 40% |
 | KR-03 | Emotional Memory | Implement character-scoped emotional memories: creation, provenance, reinforcement, recall, expiry, capacity limits, serialization and isolation. | NOT_STARTED — contract/data types only | 0% |
 | KR-04 | Self-State Model | Implement reliable per-character current-state model, energy/behavior/state snapshots, time progression, away-time behavior and persistence-safe projections. | NOT_STARTED | 0% |
 | KR-05 | Self-Model & Identity | Implement stable character identity, capability/limitation awareness, evidence states (verified/inferred/unknown) and separation of identity from transient mood. | NOT_STARTED — initial identity contract exists | 0% |
@@ -80,7 +80,7 @@ Percentages below are **rough implementation estimates**, not test pass rates or
 - In progress: **1** (KR-02)
 - Partial foundation: **1** (KR-01)
 - Not started: **6**
-- Overall implementation estimate: **about 13%** (simple average of the eight rough task estimates; not a quality score).
+- Overall implementation estimate: **about 14%** (simple average of the eight rough task estimates: (70% + 40%) / 8; not a quality score).
 - Production readiness: **NOT ACCEPTED**. Python remains authoritative.
 
 ## 5. Known implementation state at tracker creation
@@ -94,12 +94,16 @@ The following is the handoff baseline, not a claim that the Rust crate has compi
 - PyO3 bridge/build documentation and migration/rollback contract.
 - Architecture, parity matrix and self-awareness evaluation rubric.
 - Initial Rust implementation for user signal effects, reply emotion carry-over, emotion/behavior decay, feedback effects and relationship integration.
-- Rust tests have been authored for representative signal, reply, decay, feedback and isolation behavior.
+- Runtime policy configuration now supports emotion/behavior half-lives, energy recovery, per-user-message and per-reply energy costs, and relationship tension recovery/day; defaults retain the Python constants.
+- `observe_user_message` accepts a complete signal list, de-duplicates it, validates before mutation, applies one energy charge and one relationship message count, and preserves `observe_signal` as a single-signal wrapper.
+- `from_json_with_config` restores state while retaining the active runtime policy.
+- Rust unit tests have been authored for representative signal, reply, decay, feedback and isolation behavior, plus configured-policy/batched-message and invalid-input cases.
 
 ### Known gaps / unverified items
-- Rust compilation, formatting, Clippy and tests have **not** been executed in the previous working environment because `cargo` and `rustc` were unavailable.
+- Rust compilation, formatting, Clippy and tests have **not** been executed in the current environment because `cargo` and `rustc` are unavailable. The exact local Cargo commands were attempted and each exited 127 with `cargo: command not found`. GitHub Actions are intentionally excluded by owner decision and were not used.
 - Windows PyO3 build/import and Python round-trip are unverified.
-- KR-02 still needs exact parity coverage for configured energy costs, all mappings, away-time behavior, memory/event lifecycle, feedback learning/cooldown and timestamp/rounding edge cases.
+- KR-02 still needs executed local tests, a complete 16-signal multi-signal fixture matrix, away-time behavior, emotional-memory/event lifecycle, feedback learning/cooldown, configurable relationship-delta parity and timestamp/rounding edge cases.
+- The Python adapter remains unimplemented. It must map `library.rules["emotional_runtime"]` into `with_config`, restore with `from_json_with_config`, call `observe_user_message` once per user message, and advance relationship tension with `advance_relationship(elapsed_seconds)`.
 - Emotional-memory lifecycle, complete persistence compatibility, Python adapter, shadow mode and production rollout remain incomplete.
 - No production Rust authority switch is permitted until all required gates pass.
 
@@ -133,13 +137,13 @@ Append new entries at the top of this section. Do not erase or rewrite previous 
 - **Files/modules expected:** `rust/emotional_engine/src/emotional_engine.rs`, `rust/PARITY_MATRIX.md`, and this tracker.
 - **Acceptance criteria:** Defaults match Python constants; custom half-lives and energy recovery/user/reply costs are applied; invalid config or unknown signal inputs fail without partial state mutation; multiple signals are applied deterministically with one user-message energy charge and one relationship message count; existing public constructor remains compatible; tests/checks are run locally where the toolchain permits.
 - **Repository baseline:** Branch `کیرا-rust`, starting commit `81bfca2c66db0e06dd57fe09fbc0bfbbbeea1e85`; 60 commits ahead and 0 behind `new-main`. No shared branch or default-branch changes made.
-- **Work performed:** Read the full project charter, roadmap, previous handoff, parity matrix, architecture, current Rust engine and relationship/event modules, and Python reference implementations. Recorded the owner's explicit GitHub Actions exclusion in the project rules and acceptance policy.
-- **Files changed:** `rust/PROJECT_TRACKER.md` (task-start entry and validation policy only).
-- **Tests/checks executed:** Repository branch/head and tree inspected; no source tests run yet at task start.
-- **Not executed:** GitHub Actions (explicitly excluded); local Rust checks pending source implementation and toolchain availability check.
-- **Known gaps/risks:** Away-time behavior, emotional memory/event lifecycle, trait learning/cooldown and full persistence/adapter parity remain out of this scope.
-- **Final status:** IN_PROGRESS
-- **Next-agent handoff:** This entry will be completed after the source change and local validation. Do not implement another roadmap task in parallel.
+- **Work performed:** Added `RuntimeConfig` with validation and Python-compatible defaults; exposed `with_config` and `from_json_with_config`; parameterized emotion/behavior decay, energy recovery, user-message/reply energy costs and relationship tension recovery. Added `observe_user_message` to de-duplicate and pre-validate the full signal list, charge energy once, apply all signal effects and update relationship message count once. Kept `new(now)` and `observe_signal` available. Added a configurable tension-recovery method and updated the Python bridge contract, parity matrix and local-only validation policy.
+- **Files changed:** `rust/emotional_engine/src/emotional_engine.rs`, `rust/emotional_engine/src/relationship.rs`, `rust/PARITY_MATRIX.md`, `rust/PYTHON_BRIDGE.md`, `rust/PROJECT_TRACKER.md`.
+- **Tests/checks executed:** Inspected the committed source and bridge contract. Static consistency checks confirmed all 16 unique user-signal mapping cases, the existing constructor, the new batch/config/restore APIs, and 14 engine tests plus 3 relationship tests in source. These are source inspections, not executed Rust tests. Compared the final branch against `new-main`: 65 commits ahead, 0 behind.
+- **Not executed:** `cargo fmt --manifest-path rust/Cargo.toml --all -- --check`, `cargo test --manifest-path rust/Cargo.toml --workspace`, and `cargo clippy --manifest-path rust/Cargo.toml --workspace --all-targets -- -D warnings` were each attempted locally and could not start because `cargo` is not installed (exit 127). `rustc` is also unavailable. GitHub Actions were not triggered or used, per the owner's explicit project policy.
+- **Known gaps/risks:** Rust code is committed but not compiled or executed in this environment. Python production wiring is not implemented. `advance_relationship(elapsed_seconds)` remains a separate adapter call. Away-time behavior, emotional memory/event lifecycle, trait learning/cooldown, configurable individual relationship deltas, complete reply/feedback parity and full fixture coverage remain outstanding. Python remains authoritative; no production switch was made.
+- **Final status:** PARTIAL — implementation and source tests committed; compilation/test evidence is blocked by the missing local Rust toolchain.
+- **Next-agent handoff:** Read this entry and verify the current `کیرا-rust` head first. Continue KR-02 only. When a local Rust 1.85+ toolchain is available, run the three Cargo commands above (do not wait for or use GitHub Actions), fix any compile/format/test failures, then complete the 16-signal and reply parity matrices and the away-time/memory/event/feedback gaps. Implement Python adapter wiring only after the core API and parity are locally verified; do not activate Rust authority or begin KR-03 while KR-02 is still incomplete.
 
 
 ### Entry template — copy for every task
