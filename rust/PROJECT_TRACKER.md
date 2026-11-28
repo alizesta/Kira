@@ -78,7 +78,7 @@ Architecture is a constraint across all tasks, not a separate feature to postpon
 |---|---|---|---|
 | KR-01 | Rust foundation | Workspace, contracts, PyO3/build docs, isolation and evaluation gates; native build verified | PARTIAL — CharacterState identity is now immutable through public APIs and covered by a public contract test; workspace/PyO3/docs and identity validation reviewed; native verification remains blocked by unavailable local Rust toolchain |
 | KR-02A | Modular engine decomposition | Split signal policy, state, config, tests and pure transitions from PyO3; stable API and behavior | PARTIAL — pure domain transitions/state/config are separated; native verification pending |
-| KR-02B | Emotion engine parity | Complete signal/reply/feedback/decay/energy/relationship/absence parity and Python fixtures | [IN_PROGRESS] Agent: Tina — close remaining parity and integration-harness gaps; acceptance: real Python/PyO3 shadow comparison covers all supported operation classes with zero shared-state mismatches; no production wiring or authority change |
+| KR-02B | Emotion engine parity | Complete signal/reply/feedback/decay/energy/relationship/absence parity and Python fixtures | PARTIAL — executable real Python/PyO3 shadow harness added for all supported operation classes; native Rust build, PyO3 import and zero-mismatch run remain unverified |
 | KR-03 | Emotional memory | Character-scoped create/provenance/reinforce/recall/expiry/capacity/serialization/isolation | PARTIAL — scoped lifecycle and tests authored; native Rust verification blocked |
 | KR-04 | Self-state model | Reliable per-character state snapshots, time progression, projections and persistence | PARTIAL — versioned per-character snapshot, explicit-time progression and scoped atomic restore implemented; public tests authored; native verification and Python persistence adapter/restart integration remain |
 | KR-05 | Identity & self-model | Stable identity, capabilities/limits, verified/inferred/unknown evidence, trait separation | NOT STARTED — initial identity contract |
@@ -87,7 +87,7 @@ Architecture is a constraint across all tasks, not a separate feature to postpon
 | KR-08 | Unified Self-Awareness | Facade, typed orchestration, Python adapter, persistence compatibility and shadow mode; Rust authority only after all migration gates pass | NOT STARTED |
 | KR-09 | Production rollout | Windows/PyO3 packaging, parity acceptance, per-character rollout, feature flags and rollback | NOT STARTED |
 
-**Progress:** 10 roadmap tasks (KR-01, KR-02A, KR-02B, KR-03–KR-09); 0 accepted. KR-01 partial; KR-02A partial; KR-02B in progress (Agent: Tina); KR-03 partial; KR-04 partial; KR-05..09 not started. Overall progress is intentionally not estimated until task weights and evidence are defined. Production readiness: **NOT ACCEPTED**. Python remains authoritative.
+**Progress:** 10 roadmap tasks (KR-01, KR-02A, KR-02B, KR-03–KR-09); 0 accepted. KR-01 partial; KR-02A partial; KR-02B partial; KR-03 partial; KR-04 partial; KR-05..09 not started. Overall progress is intentionally not estimated until task weights and evidence are defined. Production readiness: **NOT ACCEPTED**. Python remains authoritative.
 
 ## 3A. Definition of Done (DoD) — mandatory per task
 
@@ -116,6 +116,8 @@ A task is DONE only when its task-specific criteria below and the global verific
 - Authored Rust tests present: 35 engine tests, 5 relationship tests, 11 parity integration tests, 2 state rounding/threshold tests and 2 typed event tests. They have **not** been compiled or run.
 - Existing KR-02 behavior includes configurable runtime policy and all 14 relationship deltas, automatic relationship-time recovery, batched/model signals, 45-minute/6-hour/24-hour absence effects, bounded event history and backward-compatible state defaults.
 - KR-02B fixture coverage now includes 16 Python user-signal maps, 6 feedback-emotion maps, 20 reply-behavior maps, 17 configured library-event maps and default timing/energy/rounding policy. A static source comparison found zero mapping differences against `kira/emotion/runtime.py` and `emotion_library/events.json`.
+- KR-02B now has a real, non-skipping PyO3 integration harness at `tests/test_rust_emotion_shadow_integration.py`: 7 tests exercise all 16 signals, batch/model signals, all 20 replies, all 6 feedback categories, all 17 library events, decay/energy/absence boundaries and configured Python-state restore. It compares live Python and extension snapshots but has **not** been run because no local checkout/toolchain is available.
+- `RustEmotionShadow.compare_snapshots` treats `user_states` as an unordered membership set, matching the Python baseline's `set` merge in `on_model_signals`; a regression test covers order-independent comparison. The helper suite now contains 9 tests; none were run in this execution.
 - `memory` now has a private owner-bound store, typed user/character provenance, scoped create/reinforce/recall/expiry/count/JSON APIs, 45/90-day retention and a 120-record cap; foreign-scope restore is rejected.
 - Character memory storage is private inside `CharacterState`; callers must supply the matching validated `CharacterId` for every operation. Python memory persistence/legacy migration is not yet connected.
 - Added 10 memory/runtime contract tests (6 in `memory.rs`, 2 in `memory/recall.rs`, 1 in `runtime.rs`, 1 public API test in `tests/contracts.rs`); they have **not** been compiled or run.
@@ -123,7 +125,7 @@ A task is DONE only when its task-specific criteria below and the global verific
 - Added `rust/emotional_engine/tests/parity.rs` with 11 integration tests covering single/batch/model signals, all reply and feedback categories, event library impulses, decay/energy/absence boundaries, rounding, invalid trigger input and backward timestamps. Added two typed-signal contract calls for future Self-Awareness consumers.
 - `kira/emotion/rust_shadow.py` is an explicit opt-in helper: it maps runtime policy, mirrors user/model/reply/feedback/trigger/advance calls and compares shared snapshots. It is not wired into production, writes no persistence and never changes Python-visible output. Five pure adapter contract tests passed in an isolated copy of the fetched source; the PyO3 extension itself was not loaded.
 - Static comparison of frozen fixture maps against Python and emotion-library source returned zero differences for 16 signals, 6 feedback categories, 20 reply mappings and 17 events. Rust source delimiters are balanced and production modules have no `.unwrap()`, `.expect()`, `todo!` or `unimplemented!`.
-- Remaining KR-02B acceptance gates: native Rust fmt/check/test/Clippy, actual PyO3 build/import, and running the shadow adapter against both real runtimes. Python remains authoritative and no application wiring/rollout was enabled.
+- Remaining KR-02B acceptance gates: local Rust fmt/check/test/Clippy, actual PyO3 build/import, and a zero-mismatch run of both Python shadow suites. The real integration harness is authored but unrun. Python remains authoritative; no application wiring/rollout was enabled.
 - Last recorded environment limitation: `cargo`, `rustc` and `rustfmt` unavailable. Do not mark formatting, compilation, tests or Clippy as passing until run on a Rust 1.85+ environment.
 - Windows PyO3 build/import, Python round-trip, persistence recovery and Kira/Ren/Mika interleaving/restart isolation remain unverified.
 
@@ -198,14 +200,14 @@ Do not paste code, long explanations, full test output, repeated project backgro
 - **Status:** PARTIAL.
 - **Next:** Run workspace native gates on approved Rust 1.85+ environment; then integrate Python persistence adapter and restart recovery.
 
-### 2026-11-29 — KR-02B — parity completion — claim — Agent: Tina
-- **Result:** Claimed KR-02B after confirming it is unowned; KR-04 remains owned by Hana. Scope: close source-level parity gaps and add a real Python/PyO3 shadow verification harness without production wiring.
-- **Files:** Tracker claim only.
-- **API:** None. **Deps:** None.
-- **Checks:** Read current tracker, KR-02B handoff, crate exports, engine boundary, transition/signal modules, parity fixtures/tests, Python runtime, relationship engine and shadow adapter/tests.
-- **Not run:** Cargo/PyO3 checks; local Rust toolchain unavailable in recorded environment. Hosted CI prohibited.
-- **Status:** IN_PROGRESS.
-- **Next:** Inspect remaining baseline behavior and implement focused parity/harness changes; keep Python authoritative.
+### 2026-11-29 — KR-02B — real shadow harness and comparator fix — Agent: Tina
+- **Result:** Normalized unordered model-signal state comparison; added a non-skipping real Python/PyO3 parity harness for 16 signals, batch/model, 20 replies, 6 feedback categories, 17 events, decay/absence and configured restore.
+- **Files:** `kira/emotion/rust_shadow.py`, `tests/test_rust_emotion_shadow.py`, `tests/test_rust_emotion_shadow_integration.py`, `rust/{PYTHON_BRIDGE,PARITY_MATRIX,README,PROJECT_TRACKER}.md`.
+- **API:** No public Rust API change; comparator now treats `user_states` as a set. **Deps:** None.
+- **Checks:** Fetched-source/static review; 9 adapter unit tests, 7 real integration tests and 11 Rust parity tests authored; integration requires actual extension and never skips.
+- **Not run:** Cargo fmt/check/test/Clippy, maturin build/import and both Python suites; no local checkout, cargo/rustc/rustfmt or maturin. Hosted CI prohibited.
+- **Status:** PARTIAL — execution evidence required.
+- **Next:** On local Rust 1.85+, run workspace fmt/check/test/Clippy, `maturin develop --features python-extension`, then both documented unittest-discovery commands; fix every mismatch.
 
 ### 2026-11-29 — KR-04 — claim — Agent: Hana
 - **Result:** Claimed KR-04 for character-scoped self-state snapshots, explicit-time progression and persistence/recovery contracts. Scope is limited to the existing Rust domain crate; Python remains authoritative.
