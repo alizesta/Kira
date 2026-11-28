@@ -12,5 +12,5 @@ pub use events::{FeedbackCategory, ReplyEmotion, UserSignal};
 pub use identity::{CharacterId, CharacterProfile};
 pub use introspection::{CapabilityEstimate, EvidenceStatus, ReflectionHint, SelfModel};
 pub use memory::{EmotionalMemory, MemoryKind, MemorySpeaker};
-pub use relationship::RelationshipState;
+pub use relationship::{RelationshipDeltas, RelationshipState};
 pub use runtime::{CharacterRegistry, CharacterState};
