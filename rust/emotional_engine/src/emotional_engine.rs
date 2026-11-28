@@ -975,6 +975,10 @@ mod tests {
         assert!((engine.state.emotions["sad"] - 7.5).abs() < 0.001);
         assert!((engine.state.energy - 72.85).abs() < 0.0001);
         assert!((engine.state.relationship.tension - (8.0 - 4.0 * 60.0 / 86_400.0)).abs() < 0.0001);
+        let tension_after_elapsed = engine.state.relationship.tension;
+        engine.advance(1_060.0).unwrap();
+        engine.advance(1_000.0).unwrap();
+        assert_eq!(engine.state.relationship.tension, tension_after_elapsed);
     }
 
     #[test]
