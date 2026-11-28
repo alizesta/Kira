@@ -188,7 +188,25 @@ impl EmotionalEngine {
     fn from_json(payload: &str) -> PyResult<Self> {
         let state: EmotionalState = serde_json::from_str(payload)
             .map_err(|error| pyo3::exceptions::PyValueError::new_err(error.to_string()))?;
-        if state.schema != 1 || !state.energy.is_finite() || state.emotions.values().any(|v| !v.is_finite()) {
+        let invalid_emotions = state.emotions.iter().any(|(key, value)| {
+            !EMOTIONS.contains(&key.as_str()) || !value.is_finite() || !(0.0..=100.0).contains(value)
+        });
+        let invalid_behaviors = state.behaviors.iter().any(|(key, value)| {
+            !BEHAVIORS.contains(&key.as_str()) || !value.is_finite() || !(0.0..=100.0).contains(value)
+        });
+        let valid_relationship_keys = ["trust", "closeness", "familiarity", "comfort", "tension"];
+        let invalid_relationship = state.relationship.iter().any(|(key, value)| {
+            !valid_relationship_keys.contains(&key.as_str()) || !value.is_finite() || !(0.0..=100.0).contains(value)
+        });
+        if state.schema != 1
+            || !state.updated_at.is_finite()
+            || state.updated_at < 0.0
+            || !state.energy.is_finite()
+            || !(0.0..=100.0).contains(&state.energy)
+            || invalid_emotions
+            || invalid_behaviors
+            || invalid_relationship
+        {
             return Err(pyo3::exceptions::PyValueError::new_err("invalid emotional state payload"));
         }
         Ok(Self {
