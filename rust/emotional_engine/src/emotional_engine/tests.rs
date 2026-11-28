@@ -446,6 +446,18 @@ use super::*;
     }
 
     #[test]
+    fn non_finite_model_signal_weight_is_rejected_without_state_change() {
+        for weight in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+            let mut engine = EmotionalEngine::new(1_000.0);
+            let before = engine.to_json().unwrap();
+            assert!(engine
+                .on_model_signals(vec!["down".into()], 2_000.0, weight)
+                .is_err());
+            assert_eq!(engine.to_json().unwrap(), before);
+        }
+    }
+
+    #[test]
     fn invalid_model_signal_timestamp_is_rejected_before_mutation() {
         let mut engine = EmotionalEngine::new(1_000.0);
         let before = engine.state.clone();
