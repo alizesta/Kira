@@ -75,7 +75,7 @@ Architecture is a constraint across all tasks, not a separate feature to postpon
 
 | ID | Task | Scope / exit condition | Status |
 |---|---|---|---|
-| KR-01 | Rust foundation | Workspace, contracts, PyO3/build docs, isolation and evaluation gates; native build verified | [IN_PROGRESS] Agent: GPT-6 — complete remaining KR-01 foundation review: verify typed PyO3 boundary/build contract and close any concrete contract gaps; acceptance: public boundary/build docs are consistent and workspace cargo check is verified locally |
+| KR-01 | Rust foundation | Workspace, contracts, PyO3/build docs, isolation and evaluation gates; native build verified | PARTIAL — identity/profile Serde boundaries and public rejection tests hardened; build/PyO3 docs consistent; cargo check blocked because Rust toolchain is unavailable here |
 | KR-02A | Modular engine decomposition | Split signal policy, state, config, tests and pure transitions from PyO3; stable API and behavior | PARTIAL — pure domain transitions/state/config are separated; native verification pending |
 | KR-02B | Emotion engine parity | Complete signal/reply/feedback/decay/energy/relationship/absence parity and Python fixtures | [IN_PROGRESS] Agent: Tina — complete 16-signal/20-reply fixtures, Python-compatible rounding/timestamp edges, and generic configured trigger-event effects; acceptance: public Rust APIs and tests cover configured effects, exact boundaries and invalid inputs without changing existing snapshots |
 | KR-03 | Emotional memory | Character-scoped create/provenance/reinforce/recall/expiry/capacity/serialization/isolation | PARTIAL — scoped lifecycle and tests authored; native Rust verification blocked |
@@ -182,6 +182,16 @@ Do not paste code, long explanations, full test output, repeated project backgro
 
 
 ## 7. Latest handoff
+
+### 2026-11-29 — KR-01 — strict identity contract review — Agent: GPT-6
+- **Result:** Identity/profile deserialization now rejects unknown profile fields as well as invalid IDs, blank names, zero versions and invalid traits. Added public integration rejection coverage. Reviewed PyO3 module registration, crate/workspace manifests, bridge contract and documented build commands; module name and build paths are consistent.
+- **Files:** `rust/emotional_engine/src/identity.rs`, `rust/emotional_engine/tests/contracts.rs`, `rust/PROJECT_TRACKER.md`.
+- **API:** None. **Deps:** None.
+- **Checks:** GitHub fetch-back confirmed both code changes and public fixtures; static review only.
+- **Not run:** `cargo check --manifest-path rust/Cargo.toml --workspace`, fmt, test, Clippy; `cargo`, `rustc` and `rustfmt` are absent in this execution environment. Hosted Actions prohibited.
+- **Status:** PARTIAL — native compilation is a mandatory DoD gate.
+- **Next:** Run workspace cargo check and local fmt/test/Clippy on Rust 1.85+; fix all failures before marking KR-01 DONE.
+
 
 ### 2026-11-29 — KR-01 — public identity contracts and build procedure — Agent: GPT-6
 - **Result:** Added public integration coverage for canonical ID deserialization, invalid profile rejection, runtime-construction validation and valid profile round-trip. Added the missing workspace `cargo check` command to the build guide. Confirmed PyO3 remains at the engine boundary; inspected domain modules for PyO3 imports.
