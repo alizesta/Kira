@@ -216,7 +216,7 @@ impl EmotionalEngine {
 
     /// Construct an engine with the same tunable policy keys used by Python EmotionalRuntime.
     #[staticmethod]
-    #[pyo3(signature = (now=0.0, emotion_half_life_s=1320.0, behavior_half_life_s=3300.0, energy_recovery_per_second=0.0032, user_message_energy_cost=0.7, reply_energy_cost=0.35, relationship_tension_recovery_per_day=2.0))]
+    #[pyo3(signature = (now=0.0, emotion_half_life_s=1320.0, behavior_half_life_s=3300.0, energy_recovery_per_second=0.0032, user_message_energy_cost=0.7, reply_energy_cost=0.35, relationship_tension_recovery_per_day=2.0, wait_after_s=2700.0, away_after_s=21600.0, very_long_away_s=86400.0, event_limit=80))]
     pub fn with_config(
         now: f64,
         emotion_half_life_s: f64,
@@ -225,6 +225,10 @@ impl EmotionalEngine {
         user_message_energy_cost: f64,
         reply_energy_cost: f64,
         relationship_tension_recovery_per_day: f64,
+        wait_after_s: f64,
+        away_after_s: f64,
+        very_long_away_s: f64,
+        event_limit: usize,
     ) -> PyResult<Self> {
         if !now.is_finite() || now < 0.0 {
             return Err(pyo3::exceptions::PyValueError::new_err(
@@ -242,6 +246,10 @@ impl EmotionalEngine {
                 user_message_energy_cost,
                 reply_energy_cost,
                 relationship_tension_recovery_per_day,
+                wait_after_s,
+                away_after_s,
+                very_long_away_s,
+                event_limit,
             },
         )
     }
@@ -428,7 +436,7 @@ impl EmotionalEngine {
 
     /// Restore persisted state while retaining the caller's current runtime policy.
     #[staticmethod]
-    #[pyo3(signature = (payload, emotion_half_life_s=1320.0, behavior_half_life_s=3300.0, energy_recovery_per_second=0.0032, user_message_energy_cost=0.7, reply_energy_cost=0.35, relationship_tension_recovery_per_day=2.0))]
+    #[pyo3(signature = (payload, emotion_half_life_s=1320.0, behavior_half_life_s=3300.0, energy_recovery_per_second=0.0032, user_message_energy_cost=0.7, reply_energy_cost=0.35, relationship_tension_recovery_per_day=2.0, wait_after_s=2700.0, away_after_s=21600.0, very_long_away_s=86400.0, event_limit=80))]
     pub fn from_json_with_config(
         payload: &str,
         emotion_half_life_s: f64,
