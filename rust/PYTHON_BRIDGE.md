@@ -2,10 +2,15 @@
 
 ## Current state
 
-The crate declares a PyO3 extension module named `kira_emotional_engine`. The `EmotionalEngine` PyO3 surface now includes configured numeric trigger effects through `trigger_event`. Native Rust orchestration can consume the public `UserSignal` enum directly through `observe_typed_user_message` and `observe_typed_model_signals`; other identity, memory, reflection and registry types remain Rust domain contracts and are not yet exposed as Python classes. The optional helper `kira/emotion/rust_shadow.py` can construct an isolated Rust mirror and compare projections, but it is not wired into `kira/mood.py` or the production chat path.
+The crate declares a PyO3 extension module named `kira_emotional_engine`. It exposes `EmotionalEngine` plus a boundary-only `CharacterState` Python class backed by the pure-Rust per-character aggregate. The bridge supports validated profile construction, typed signal application, self-model replacement, scoped emotional-memory operations, versioned snapshot capture and atomic snapshot restore. Native domain modules remain PyO3-free; only `python_bridge.rs` owns the additional Python wrapper. The bridge is opt-in and is not wired into `kira/mood.py` or production chat.
 
 
 ## Optional shadow adapter utility
+
+- `create_rust_character_state(character_id, display_name, library, now, ...)` creates one Rust `CharacterState` bridge with the exact validated Python runtime policy. The bridge exposes `snapshot_json(now)`, `restore_snapshot_json(payload, now)`, typed signal input, validated self-model JSON and scoped emotional-memory JSON.
+- `RustCharacterStatePersistence(directory, character_id)` stores a versioned sidecar at `<directory>/<character_id>.snapshot.json`. It validates the character scope/schema/time, rejects stale overwrites, writes through fsync + atomic replace, and restores only into a bridge with the same ID/profile. Kira, Ren and Mika use separate files.
+- Snapshot schema v2 includes both engine state and the complete validated runtime policy. New-aggregate recovery no longer silently falls back to default half-lives, thresholds, event limits or relationship deltas.
+- This sidecar is diagnostic/shadow persistence only. It is separate from the authoritative Python emotional-state file, does not migrate or overwrite it, and does not activate Rust in the production runtime.
 
 - Native Rust callers such as the future Self-Awareness facade should prefer `EmotionalEngine::observe_typed_user_message(&[UserSignal], now) -> Result<(), String>` and `EmotionalEngine::observe_typed_model_signals(&[UserSignal], now, weight) -> Result<(), String>`. The PyO3 adapter continues to use the string-compatible Python methods and validates all names before mutation.
 - `RustEmotionShadow.create(library, now, python_state=None)` imports `kira_emotional_engine` only when explicitly called and constructs one engine with the full `emotional_runtime` policy and partial `relationship_deltas` mapping. When `python_state` is supplied, `build_rust_state_json` projects only shared Rust-owned fields and `from_json_with_config` restores them while retaining the active policy. Memories, learned traits and feedback evidence remain Python-owned. Import/config errors are raised; there is no silent fallback or activation. The bridge normalizes the 14 supported relationship deltas and event impulses to finite numeric values before JSON/PyO3 transfer; unknown Python-ignored delta keys and non-string effect keys are excluded.
@@ -47,7 +52,7 @@ This harness is diagnostic only. It does not modify production wiring or make Ru
 ## Compatibility and schema policy
 
 - Keep the existing Python schema-2 emotional runtime readable during the first Rust rollout.
-- Define explicit versioned Rust serialization before enabling Rust persistence.
+- Rust `CharacterSnapshot` schema v2 is explicit and includes validated runtime policy; the Python sidecar envelope has its own schema version. Legacy Python schema-2 files remain untouched.
 - Unknown fields may be ignored only when the schema version permits it; invalid numeric values, unknown emotion names, and impossible timestamps must be rejected or quarantined.
 - Never silently replace a corrupted persisted state with a new default without recording a recovery diagnostic.
 - Keep shared evidence memory separate from character emotional memories.
