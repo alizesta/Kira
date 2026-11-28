@@ -115,7 +115,7 @@ The facade coordinates modules; it does not implement their policies. No module 
 | `behavior` | Delivery disposition, suppression and priority resolution | Planned; currently represented inside emotion transitions |
 | `self_awareness` | Public facade coordinating identity, state, emotion, memory, introspection and learning | Planned; must not duplicate domain logic |
 | `learning` | Explicit-feedback trait updates, thresholds, cooldown and provenance | Planned |
-| Python adapter | Persistence, timestamps, projections, feature flag, shadow mode and fallback | Planned |
+| Python adapter | Per-character Rust snapshot sidecar, timestamps, projections and shadow-only persistence | Implemented as opt-in adapter; no production wiring or authority change |
 
 
 
@@ -140,10 +140,12 @@ The facade coordinates modules; it does not implement their policies. No module 
 
 ### KR-04 self-state snapshots and progression
 
-- `CharacterState::advance(&CharacterId, i64)` is the explicit-time progression boundary for one character. It advances the existing emotional/relationship engine, expires reflection hints and prunes expired emotional memories; scope mismatch, negative time and backwards engine time are rejected.
-- Version-2 `CharacterSnapshot` captures the validated profile/character ID, capture timestamp, serialized emotional domain state, self-model and live emotional-memory records. Snapshot validation rejects foreign identity, unsupported schema, future capture/state timestamps, invalid self-model/state/memory payloads and memory-capacity overflow.
-- `CharacterRegistry::snapshot_json` and `restore_snapshot_json` operate on one validated `CharacterId`; restore is assembled and validated before replacing an existing aggregate. The snapshot includes the complete validated runtime policy (including half-lives, energy costs, absence thresholds, event capacity and relationship deltas), so both existing and newly constructed aggregates restore the same behavior.
-- `python_bridge.rs` exposes the aggregate through a narrow PyO3 `CharacterState` class. `RustCharacterStatePersistence` writes a separate, versioned, per-character sidecar with fsync + atomic replace and rejects stale/cross-character/corrupt restores. It is opt-in shadow persistence only; Python's existing persistence file remains authoritative and untouched.
+- `CharacterState::advance(&CharacterId, i64)` is the explicit-time progression boundary for one character. It advances the emotional/relationship engine, expires reflection hints and prunes expired emotional memories; scope mismatch, negative time and backwards engine time are rejected.
+- Version-2 `CharacterSnapshot` captures the validated profile/character ID, capture timestamp, serialized emotional domain state, complete validated runtime policy, self-model and live emotional-memory records. Unknown fields, future capability evidence/reflection timestamps, unsupported schema, invalid config, future capture/state timestamps, invalid memory payloads and capacity overflow are rejected.
+- `CharacterRegistry::snapshot_json` and `restore_snapshot_json` operate on one validated `CharacterId`; restore is assembled and validated before replacing an existing aggregate. Runtime policy is part of the snapshot, so restoring into a new aggregate preserves half-lives, thresholds, event limits and relationship deltas.
+- `python_bridge.rs` exposes the aggregate through a narrow PyO3 `CharacterState` class. `rust_policy.py` projects the validated Python runtime policy; `rust_persistence.py` writes a versioned per-character sidecar with fsync + atomic replace and rejects stale/cross-character/corrupt restores.
+- Sidecar persistence is opt-in shadow infrastructure only. It does not touch the authoritative Python emotional-state file or production wiring. Python remains authoritative until all migration gates pass.
+
 ### Character state boundaries
 
 - One shared implementation serves Kira, Ren and Mika; each receives a distinct `CharacterState` instance.
