@@ -181,10 +181,13 @@ use super::*;
     }
 
     #[test]
-    fn timestamps_cannot_create_negative_decay() {
+    fn backward_timestamp_clamps_elapsed_but_records_supplied_time_like_python() {
         let mut engine = EmotionalEngine::new(2_000.0);
         engine.observe_signal("joke", 1_000.0).unwrap();
         assert_eq!(engine.state.emotions["laughing"], 18.0);
+        assert_eq!(engine.state.updated_at, 1_000.0);
+        engine.advance(2_000.0).unwrap();
+        assert!(engine.state.emotions["laughing"] < 18.0);
         assert_eq!(engine.state.updated_at, 2_000.0);
     }
 
