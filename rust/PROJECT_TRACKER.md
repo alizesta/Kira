@@ -134,6 +134,21 @@ If a command cannot run, leave its checkbox unchecked and document the environme
 
 Append new entries at the top of this section. Do not erase or rewrite previous agents' completed history.
 
+#### 2026-11-29 — Coding agent — KR-02-MOD (owner-authorized modularization)
+- **Selection:** The project owner explicitly requested a structural architecture refactor to prevent code concentration and preserve modular boundaries. This is a dedicated KR-02 subtask; it preserves the active configurable-relationship-delta implementation and does not change its behavior or acceptance scope.
+- **Status at start:** IN_PROGRESS
+- **Scope:** Extract emotional signal policy, state/serialization types, runtime configuration and unit tests from the oversized `emotional_engine.rs` into focused modules; retain the existing public Rust/PyO3 API and per-character isolation. Update architecture documentation with explicit ownership/dependency rules and module-size guidance.
+- **Files/modules expected:** `rust/emotional_engine/src/emotional_engine.rs`, new `signal_effects.rs`, `state.rs`, `config.rs`, `tests.rs`, `lib.rs`, `ARCHITECTURE.md`, and this tracker.
+- **Acceptance criteria:** No behavior or default-policy changes; all existing tests remain present; no circular module dependencies; Python extension exports remain compatible; each extracted module has one clear responsibility; documentation distinguishes implemented modules from planned self-awareness modules.
+- **Repository baseline:** Branch `کیرا-rust`; branch is 92 commits ahead and 0 behind `new-main`; current `emotional_engine.rs` is 1,191 lines including tests. Existing KR-02 relationship-delta work-log entry is retained; its implementation and tests are treated as protected behavior during this structural refactor.
+- **Work performed:** Task selected and recorded before source changes. No source code changed yet.
+- **Tests/checks executed:** Re-read the tracker, architecture, crate manifest, public module exports, full engine source outline and method boundaries; inspected the current relationship-delta implementation and its tests.
+- **Not executed:** Cargo formatting, compilation, tests and Clippy are not yet run; toolchain availability must be checked before reporting verification.
+- **Known gaps/risks:** The current execution environment may not have Rust tooling. PyO3 compatibility and private test access must be preserved while moving code.
+- **Final status:** IN_PROGRESS
+- **Next-agent handoff:** Extract modules mechanically without changing behavior; compare all public signatures and test counts before/after; run available Rust checks and record any environment limitation honestly.
+
+
 #### 2026-11-29 — Coding agent — KR-02 (configurable relationship-delta parity)
 - **Selection:** Continue the previous KR-02 handoff. The prior task explicitly identifies configurable relationship-delta parity as the next uncompleted deterministic-engine gap; no other task is selected.
 - **Status at start:** IN_PROGRESS
