@@ -153,6 +153,15 @@ Update the same task entry. **Keep the complete handoff to 150 words maximum** (
 Do not paste code, long explanations, full test output, repeated project background or copied tracker sections. Put durable design decisions in `ARCHITECTURE.md`; put detailed test output in the relevant test artifact or concise command result, not this tracker. Update roadmap status only when evidence supports it. Never claim DONE if a required verification gate is missing.
 
 
+## Active task claim
+
+### KR-02A — Pure transition/domain extraction — [IN_PROGRESS] Agent: GPT-6
+- **Scope:** Move deterministic state transitions, event/bump helpers and state payload validation out of the PyO3-facing `emotional_engine.rs` into a pure Rust module. Remove PyO3 from runtime-policy validation; keep Python conversion and snapshot projection at the boundary.
+- **Files:** `emotional_engine.rs`, `emotional_engine/transitions.rs`, `emotional_engine/config.rs`, `emotional_engine/state.rs`, `emotional_engine/tests.rs`, `ARCHITECTURE.md`.
+- **Acceptance:** Existing PyO3 and public Rust method names/signatures remain unchanged; serialized schema and snapshot keys remain unchanged; pure transitions/config/state compile without PyO3 imports; no duplicated domain rules; deterministic tests preserved and added for boundary error mapping/transition delegation.
+- **Verification:** Native `cargo check`, tests, fmt and Clippy are required for DONE. If Rust tooling is unavailable, statically verify module dependencies, call sites and API and mark PARTIAL.
+- **Baseline:** Branch `کیرا-rust`, head `e4e7713b7772f1ae504e05611b4a5663008f8964`; tracker and latest KR-02A handoff read; no existing named active claim found. Local environment has no `cargo`, `rustc` or repository checkout.
+ 
 ## 7. Latest handoff
 
 ### 2026-11-29 — KR-02A — modular engine extraction
