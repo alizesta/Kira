@@ -99,9 +99,10 @@ The facade coordinates modules; it does not implement their policies. No module 
 | Module | Responsibility | Status |
 |---|---|---|
 | `emotional_engine::signal_effects` | Signal vocabulary and signal-to-emotion/behavior impulses | Implemented; extracted from the engine |
-| `emotional_engine::state` | Serializable emotion state, recent events, clamp and decay primitives | Implemented; extracted from the engine |
-| `emotional_engine::config` | Validated runtime policy and relationship-delta configuration | Implemented; extracted from the engine |
-| `emotional_engine` | Existing deterministic transitions and backward-compatible PyO3 surface | Implemented; orchestration/API file remains a future split target |
+| `emotional_engine::state` | Serializable emotion state, recent events, state decoding, clamp and decay primitives | Implemented; pure Rust, no PyO3 dependency |
+| `emotional_engine::config` | Validated runtime policy and relationship-delta configuration | Implemented; pure Rust validation, no PyO3 dependency |
+| `emotional_engine::transitions` | Pure deterministic state transitions, relationship updates, away-time effects and event retention | Implemented; no PyO3 dependency; reached through boundary wrappers |
+| `emotional_engine` | Backward-compatible PyO3 API, error conversion and Python snapshot projection | Implemented as a thin compatibility boundary delegating domain changes to `transitions` |
 | `events` | Typed user signals, reply emotions and feedback categories | Implemented |
 | `relationship` | Character-owned relationship state and bounded drift | Implemented |
 | `identity` | Stable character identity and profile validation | Contract implemented; richer identity policy pending |
@@ -135,5 +136,5 @@ The facade coordinates modules; it does not implement their policies. No module 
 
 - Preserve the existing Python extension import name and public method signatures during structural refactors.
 - Structural extraction must not change constants, transition ordering, serialization schema, error behavior or Python-visible snapshots.
-- The existing `emotional_engine.rs` remains the compatibility surface for now. Separating pure domain operations from PyO3 wrappers is a follow-up once the current extracted-module boundary passes local Rust checks.
+- `emotional_engine.rs` is the compatibility boundary: it owns PyO3 signatures, Python error conversion and snapshot projection. Pure state transitions live in `emotional_engine::transitions`; policy validation lives in `config`; state decoding/decay primitives live in `state`. These domain modules must not import PyO3. Preserve Python-visible signatures, serialization schema, transition ordering and snapshot keys during future changes.
 - Python remains authoritative. No Rust activation, Python behavior deletion or production rollout is permitted until all parity, persistence, Windows build/import, isolation and rollback gates pass.
