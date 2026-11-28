@@ -75,7 +75,7 @@ Architecture is a constraint across all tasks, not a separate feature to postpon
 
 | ID | Task | Scope / exit condition | Status |
 |---|---|---|---|
-| KR-01 | Rust foundation | Workspace, contracts, PyO3/build docs, isolation and evaluation gates; native build verified | PARTIAL — identity/profile Serde boundaries and public rejection tests hardened; build/PyO3 docs consistent; cargo check blocked because Rust toolchain is unavailable here |
+| KR-01 | Rust foundation | Workspace, contracts, PyO3/build docs, isolation and evaluation gates; native build verified | [IN_PROGRESS] Agent: Hana — final KR-01 foundation review and close any concrete contract gap; acceptance: public contracts/docs consistent and workspace native cargo check verified |
 | KR-02A | Modular engine decomposition | Split signal policy, state, config, tests and pure transitions from PyO3; stable API and behavior | PARTIAL — pure domain transitions/state/config are separated; native verification pending |
 | KR-02B | Emotion engine parity | Complete signal/reply/feedback/decay/energy/relationship/absence parity and Python fixtures | [IN_PROGRESS] Agent: Tina — complete 16-signal/20-reply fixtures, Python-compatible rounding/timestamp edges, and generic configured trigger-event effects; acceptance: public Rust APIs and tests cover configured effects, exact boundaries and invalid inputs without changing existing snapshots |
 | KR-03 | Emotional memory | Character-scoped create/provenance/reinforce/recall/expiry/capacity/serialization/isolation | PARTIAL — scoped lifecycle and tests authored; native Rust verification blocked |
@@ -183,7 +183,7 @@ Do not paste code, long explanations, full test output, repeated project backgro
 
 ## 7. Latest handoff
 
-### 2026-11-29 — KR-01 — strict identity contract review — Agent: GPT-6
+### 2026-11-29 — KR-01 — strict identity contract review — Agent: Hana
 - **Result:** Identity/profile deserialization now rejects unknown profile fields as well as invalid IDs, blank names, zero versions and invalid traits. Added public integration rejection coverage. Reviewed PyO3 module registration, crate/workspace manifests, bridge contract and documented build commands; module name and build paths are consistent.
 - **Files:** `rust/emotional_engine/src/identity.rs`, `rust/emotional_engine/tests/contracts.rs`, `rust/PROJECT_TRACKER.md`.
 - **API:** None. **Deps:** None.
@@ -193,7 +193,7 @@ Do not paste code, long explanations, full test output, repeated project backgro
 - **Next:** Run workspace cargo check and local fmt/test/Clippy on Rust 1.85+; fix all failures before marking KR-01 DONE.
 
 
-### 2026-11-29 — KR-01 — public identity contracts and build procedure — Agent: GPT-6
+### 2026-11-29 — KR-01 — public identity contracts and build procedure — Agent: Hana
 - **Result:** Added public integration coverage for canonical ID deserialization, invalid profile rejection, runtime-construction validation and valid profile round-trip. Added the missing workspace `cargo check` command to the build guide. Confirmed PyO3 remains at the engine boundary; inspected domain modules for PyO3 imports.
 - **Files:** `rust/emotional_engine/tests/contracts.rs`, `rust/README.md`, `rust/PROJECT_TRACKER.md`.
 - **API:** None. **Deps:** None.
@@ -212,7 +212,7 @@ Do not paste code, long explanations, full test output, repeated project backgro
 - **Status:** PARTIAL — native verification required.
 - **Next:** Run workspace fmt/check/test/Clippy locally on Rust 1.85+; fix failures before Python adapter integration.
 
-### 2026-11-29 — KR-01 — identity/profile deserialization hardening — Agent: GPT-6
+### 2026-11-29 — KR-01 — identity/profile deserialization hardening — Agent: Hana
 - **Result:** Closed the second identity-boundary bypass: `CharacterProfile` now validates during Serde deserialization. Added rejection cases for blank display name, zero version, out-of-range trait and blank trait key, plus valid-profile round-trip coverage. Existing `CharacterId` deserialization validation remains enforced.
 - **Files:** `rust/emotional_engine/src/identity.rs`.
 - **API:** No public signature changes. **Deps:** None.
@@ -222,7 +222,7 @@ Do not paste code, long explanations, full test output, repeated project backgro
 - **Next:** Run workspace fmt/check/test/Clippy in the approved local Rust 1.85+ environment; resolve failures before closing KR-01.
 
 
-### 2026-11-29 — KR-01 — identity boundary hardening — Agent: GPT-6
+### 2026-11-29 — KR-01 — identity boundary hardening — Agent: Hana
 - **Result:** Closed a validation bypass: `CharacterId` now validates during Serde deserialization, not only through `new()`. Added tests for uppercase, path-like, empty and valid IDs.
 - **Files:** `rust/emotional_engine/src/identity.rs`.
 - **API:** No public signature changes. **Deps:** None.
