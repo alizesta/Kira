@@ -145,8 +145,10 @@ fn character_state_exposes_identity_read_only_for_registry_key_stability() {
 fn character_snapshot_round_trips_full_state_and_keeps_registry_scopes_isolated() {
     let kira_id = CharacterId::new("kira").unwrap();
     let ren_id = CharacterId::new("ren").unwrap();
+    let mika_id = CharacterId::new("mika").unwrap();
     let mut kira = CharacterState::new(profile("kira", "Kira")).unwrap();
     let mut ren = CharacterState::new(profile("ren", "Ren")).unwrap();
+    let mut mika = CharacterState::new(profile("mika", "Mika")).unwrap();
 
     kira.self_model.uncertainty_count = 4;
     kira.emotional_engine.observe_signal("praise", 100.0).unwrap();
@@ -163,8 +165,10 @@ fn character_snapshot_round_trips_full_state_and_keeps_registry_scopes_isolated(
 
     let payload = kira.snapshot_json(&kira_id, 200).unwrap();
     ren.self_model.uncertainty_count = 9;
+    mika.self_model.uncertainty_count = 12;
     let mut registry = CharacterRegistry::default();
     registry.insert(ren);
+    registry.insert(mika);
     registry.restore_snapshot_json(&kira_id, &payload, 300).unwrap();
 
     let restored_kira = registry.get(&kira_id).unwrap();
@@ -172,6 +176,7 @@ fn character_snapshot_round_trips_full_state_and_keeps_registry_scopes_isolated(
     assert_eq!(restored_kira.emotional_memory_count(&kira_id, 300).unwrap(), 1);
     assert!(restored_kira.emotional_engine.to_json().unwrap().contains("\"praise\""));
     assert_eq!(registry.get(&ren_id).unwrap().self_model.uncertainty_count, 9);
+    assert_eq!(registry.get(&mika_id).unwrap().self_model.uncertainty_count, 12);
 
     let wrong_scope = payload.replace("\"character_id\":\"kira\"", "\"character_id\":\"ren\"");
     assert!(registry.restore_snapshot_json(&kira_id, &wrong_scope, 300).is_err());
