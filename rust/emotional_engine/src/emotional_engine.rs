@@ -7,6 +7,8 @@ use std::collections::BTreeMap;
 use pyo3::prelude::*;
 use pyo3::types::PyDict;
 use serde::{Deserialize, Serialize};
+use crate::events::{FeedbackCategory, UserSignal};
+use crate::RelationshipState;
 
 const EMOTIONS: &[&str] = &[
     "neutral", "happy", "sad", "angry", "fearful", "disgusted", "surprised",
@@ -29,7 +31,7 @@ struct EmotionalState {
     emotions: BTreeMap<String, f64>,
     behaviors: BTreeMap<String, f64>,
     energy: f64,
-    relationship: BTreeMap<String, f64>,
+    relationship: RelationshipState,
     last_signal: String,
 }
 
@@ -41,13 +43,7 @@ impl Default for EmotionalState {
             emotions: BTreeMap::new(),
             behaviors: BTreeMap::new(),
             energy: 76.0,
-            relationship: BTreeMap::from([
-                ("trust".into(), 50.0),
-                ("closeness".into(), 28.0),
-                ("familiarity".into(), 12.0),
-                ("comfort".into(), 45.0),
-                ("tension".into(), 0.0),
-            ]),
+            relationship: RelationshipState::default(),
             last_signal: String::new(),
         }
     }
@@ -66,7 +62,7 @@ fn decay(values: &mut BTreeMap<String, f64>, elapsed: f64, half_life: f64) {
 }
 
 #[pyclass]
-pub pub struct EmotionalEngine {
+pub struct EmotionalEngine {
     state: EmotionalState,
     emotion_half_life: f64,
     behavior_half_life: f64,
@@ -134,6 +130,30 @@ impl EmotionalEngine {
         Ok(())
     }
 
+    /// Advance relationship tension; trust and closeness intentionally do not decay.
+    pub fn advance_relationship(&mut self, elapsed_seconds: f64) {
+        self.state.relationship.advance(elapsed_seconds);
+    }
+
+    /// Apply already-classified relationship signals. Unknown values are rejected.
+    pub fn observe_relationship_signals(&mut self, signals: Vec<String>, count_message: bool) -> PyResult<()> {
+        let parsed: Option<Vec<UserSignal>> = signals.iter().map(|value| UserSignal::parse(value)).collect();
+        let parsed = parsed.ok_or_else(|| pyo3::exceptions::PyValueError::new_err("unsupported relationship signal"))?;
+        self.state.relationship.on_user_signals(&parsed, count_message);
+        Ok(())
+    }
+
+    pub fn observe_relationship_reply(&mut self, emotions: Vec<String>) {
+        self.state.relationship.on_reply(&emotions);
+    }
+
+    pub fn observe_relationship_feedback(&mut self, category: &str) -> PyResult<()> {
+        let parsed = FeedbackCategory::parse(category)
+            .ok_or_else(|| pyo3::exceptions::PyValueError::new_err("unsupported feedback category"))?;
+        self.state.relationship.on_feedback(parsed);
+        Ok(())
+    }
+
     /// Carry forward emotions selected for the character's last reply.
     #[pyo3(signature = (emotions, intensity=35.0, now=0.0))]
     pub fn observe_reply(&mut self, emotions: Vec<String>, intensity: f64, now: f64) -> PyResult<()> {
@@ -167,7 +187,11 @@ impl EmotionalEngine {
         let behaviors = PyDict::new(py);
         for (key, value) in &self.state.behaviors { behaviors.set_item(key, value)?; }
         let relationship = PyDict::new(py);
-        for (key, value) in &self.state.relationship { relationship.set_item(key, value)?; }
+        relationship.set_item("trust", self.state.relationship.trust)?;
+        relationship.set_item("closeness", self.state.relationship.closeness)?;
+        relationship.set_item("familiarity", self.state.relationship.familiarity)?;
+        relationship.set_item("comfort", self.state.relationship.comfort)?;
+        relationship.set_item("tension", self.state.relationship.tension)?;
         let result = PyDict::new(py);
         result.set_item("schema", self.state.schema)?;
         result.set_item("updated_at", self.state.updated_at)?;
@@ -194,9 +218,15 @@ impl EmotionalEngine {
         let invalid_behaviors = state.behaviors.iter().any(|(key, value)| {
             !BEHAVIORS.contains(&key.as_str()) || !value.is_finite() || !(0.0..=100.0).contains(value)
         });
-        let valid_relationship_keys = ["trust", "closeness", "familiarity", "comfort", "tension"];
-        let invalid_relationship = state.relationship.iter().any(|(key, value)| {
-            !valid_relationship_keys.contains(&key.as_str()) || !value.is_finite() || !(0.0..=100.0).contains(value)
+        let relationship_values = [
+            state.relationship.trust,
+            state.relationship.closeness,
+            state.relationship.familiarity,
+            state.relationship.comfort,
+            state.relationship.tension,
+        ];
+        let invalid_relationship = relationship_values.iter().any(|value| {
+            !value.is_finite() || !(0.0..=100.0).contains(value)
         });
         if state.schema != 1
             || !state.updated_at.is_finite()
