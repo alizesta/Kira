@@ -2,6 +2,7 @@
 use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 use crate::relationship::RelationshipState;
+use super::signal_effects::{BEHAVIORS, EMOTIONS};
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub(super) struct RecentEvent {
@@ -64,3 +65,43 @@ pub(super) fn decay(values: &mut BTreeMap<String, f64>, elapsed: f64, half_life:
         values.entry((*name).to_string()).or_insert(*floor);
     }
 }
+
+/// Decode and validate persisted emotional state independently of the Python boundary.
+pub(super) fn decode(payload: &str) -> Result<EmotionalState, String> {
+    let state: EmotionalState =
+        serde_json::from_str(payload).map_err(|error| error.to_string())?;
+    let invalid_emotions = state.emotions.iter().any(|(key, value)| {
+        !EMOTIONS.contains(&key.as_str())
+            || !value.is_finite()
+            || !(0.0..=100.0).contains(value)
+    });
+    let invalid_behaviors = state.behaviors.iter().any(|(key, value)| {
+        !BEHAVIORS.contains(&key.as_str())
+            || !value.is_finite()
+            || !(0.0..=100.0).contains(value)
+    });
+    let relationship_values = [
+        state.relationship.trust,
+        state.relationship.closeness,
+        state.relationship.familiarity,
+        state.relationship.comfort,
+        state.relationship.tension,
+    ];
+    let invalid_relationship = relationship_values
+        .iter()
+        .any(|value| !value.is_finite() || !(0.0..=100.0).contains(value));
+
+    if state.schema != 1
+        || !state.updated_at.is_finite()
+        || state.updated_at < 0.0
+        || !state.energy.is_finite()
+        || !(0.0..=100.0).contains(&state.energy)
+        || invalid_emotions
+        || invalid_behaviors
+        || invalid_relationship
+    {
+        return Err("invalid emotional state payload".to_string());
+    }
+    Ok(state)
+}
+
