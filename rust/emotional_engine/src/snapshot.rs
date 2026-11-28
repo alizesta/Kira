@@ -1,7 +1,7 @@
 //! Versioned, character-scoped snapshots for complete self-state recovery.
 use crate::identity::{CharacterId, CharacterProfile};
 use crate::introspection::SelfModel;
-use crate::memory::{EmotionalMemory, EmotionalMemoryStore};
+use crate::memory::{EmotionalMemory, EmotionalMemoryStore, MAX_MEMORIES};
 use crate::EmotionalEngine;
 use serde::{Deserialize, Serialize};
 use std::fmt;
@@ -22,6 +22,7 @@ pub struct CharacterSnapshot {
 
 impl CharacterSnapshot {
     pub fn to_json(&self) -> Result<String, SnapshotError> {
+        self.validate_for(&self.character_id, self.captured_at)?;
         serde_json::to_string(self).map_err(|error| SnapshotError::Serialization(error.to_string()))
     }
 
@@ -52,6 +53,9 @@ impl CharacterSnapshot {
         }
         EmotionalEngine::from_state_json(&self.emotional_engine_json, self.captured_at as f64)
             .map_err(SnapshotError::InvalidEmotionalState)?;
+        if self.emotional_memories.len() > MAX_MEMORIES {
+            return Err(SnapshotError::InvalidMemories("snapshot exceeds memory capacity".to_string()));
+        }
         let mut memories = EmotionalMemoryStore::new(self.character_id.clone());
         let payload = serde_json::to_string(&self.emotional_memories)
             .map_err(|error| SnapshotError::Serialization(error.to_string()))?;
