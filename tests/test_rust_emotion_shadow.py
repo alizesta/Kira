@@ -48,6 +48,39 @@ class RustEmotionShadowTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             build_runtime_kwargs(invalid, 10.0)
 
+    def test_relationship_delta_serializer_matches_python_numeric_coercion(self):
+        library = SimpleNamespace(rules={"emotional_runtime": {
+            "relationship_deltas": {
+                "thanks_closeness": "0.5",
+                "tension_recovery_per_day": "9.0",
+                "unknown_python_key": "ignored",
+            },
+        }})
+        kwargs = build_runtime_kwargs(library, 10.0)
+        self.assertEqual(
+            json.loads(kwargs["relationship_deltas_json"]),
+            {"thanks_closeness": 0.5},
+        )
+
+        invalid = SimpleNamespace(rules={"emotional_runtime": {
+            "relationship_deltas": {"thanks_closeness": "not-a-number"},
+        }})
+        with self.assertRaises(ValueError):
+            build_runtime_kwargs(invalid, 10.0)
+
+    def test_event_serializer_normalizes_numeric_values_and_ignores_non_string_keys(self):
+        library = SimpleNamespace(events={"victory": {
+            "runtime_emotions": {"excited": "22.5", 7: 100},
+            "runtime_behaviors": {"cheerful": True},
+        }})
+        self.assertEqual(
+            json.loads(build_trigger_effects_json(library, "victory")),
+            {
+                "runtime_emotions": {"excited": 22.5},
+                "runtime_behaviors": {"cheerful": 1.0},
+            },
+        )
+
     def test_event_serializer_passes_only_numeric_runtime_impulses(self):
         library = SimpleNamespace(events={"victory": {
             "emotion": "excited", "runtime_emotions": {"excited": 22},
