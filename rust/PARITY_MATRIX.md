@@ -10,7 +10,7 @@ Baseline inspected on branch `کیرا-rust`. Python remains authoritative until
 | Emotion decay | runtime constants and `_decay` | half-life primitive present | baseline floors, threshold, elapsed and backwards-time fixtures |
 | Behavior decay | runtime constants and `_decay` | half-life primitive present | behavior baseline and decay fixtures |
 | Energy | runtime constants | recovery/cost primitive present | start, per-user cost, per-reply cost, cap and elapsed fixtures |
-| Relationship drift | `character/relationship.py` | Not implemented | interaction and absence timeline fixtures |
+| Relationship drift | `character/relationship.py` | Initial rules ported; integrated into per-character engine | interaction and absence timeline fixtures |
 | Emotional memories | runtime memory methods | Contract only | create, reinforce, recall, expiry, cap and serialization fixtures |
 | Personality trait learning | `character/traits.py`, `character/learning.py` | Not implemented | direct feedback, threshold, cooldown and ±0.12 clamp fixtures |
 | Away-time behavior | `mood.py` and runtime | Not implemented | 6-hour, long-away and very-long-away fixtures |
