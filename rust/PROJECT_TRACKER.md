@@ -78,7 +78,7 @@ Architecture is a constraint across all tasks, not a separate feature to postpon
 | KR-01 | Rust foundation | Workspace, contracts, PyO3/build docs, isolation and evaluation gates; native build verified | PARTIAL — identity deserialization now enforces canonical IDs; native workspace verification still blocked |
 | KR-02A | Modular engine decomposition | Split signal policy, state, config, tests and pure transitions from PyO3; stable API and behavior | PARTIAL — pure domain transitions/state/config are separated; native verification pending |
 | KR-02B | Emotion engine parity | Complete signal/reply/feedback/decay/energy/relationship/absence parity and Python fixtures | IN_PROGRESS — major policies implemented; remaining fixtures/trigger events and native validation |
-| KR-03 | Emotional memory | Character-scoped create/provenance/reinforce/recall/expiry/capacity/serialization/isolation | NOT STARTED — contract only |
+| KR-03 | Emotional memory | Character-scoped create/provenance/reinforce/recall/expiry/capacity/serialization/isolation | [IN_PROGRESS] Agent: Tina — implement scoped memory lifecycle and CharacterState APIs; acceptance: every memory carries validated CharacterId, cross-character operations reject, lifecycle/retention/serialization are covered by tests |
 | KR-04 | Self-state model | Reliable per-character state snapshots, time progression, projections and persistence | NOT STARTED |
 | KR-05 | Identity & self-model | Stable identity, capabilities/limits, verified/inferred/unknown evidence, trait separation | NOT STARTED — initial identity contract |
 | KR-06 | Introspection & reflection | Bounded evidence-linked error/uncertainty reflection, TTL/rate limits | NOT STARTED — initial contract |
@@ -86,7 +86,7 @@ Architecture is a constraint across all tasks, not a separate feature to postpon
 | KR-08 | Unified Self-Awareness | Facade, typed orchestration, Python adapter, persistence compatibility and shadow mode; Rust authority only after all migration gates pass | NOT STARTED |
 | KR-09 | Production rollout | Windows/PyO3 packaging, parity acceptance, per-character rollout, feature flags and rollback | NOT STARTED |
 
-**Progress:** 10 roadmap tasks (KR-01, KR-02A, KR-02B, KR-03–KR-09); 0 accepted. KR-01 partial; KR-02A partial; KR-02B in progress; KR-03..09 not started. Overall progress is intentionally not estimated until task weights and evidence are defined. Production readiness: **NOT ACCEPTED**. Python remains authoritative.
+**Progress:** 10 roadmap tasks (KR-01, KR-02A, KR-02B, KR-03–KR-09); 0 accepted. KR-01 partial; KR-02A partial; KR-02B in progress; KR-03 in progress (Agent: Tina); KR-04..09 not started. Overall progress is intentionally not estimated until task weights and evidence are defined. Production readiness: **NOT ACCEPTED**. Python remains authoritative.
 
 ## 3A. Definition of Done (DoD) — mandatory per task
 
