@@ -66,7 +66,7 @@ fn decay(values: &mut BTreeMap<String, f64>, elapsed: f64, half_life: f64) {
 }
 
 #[pyclass]
-pub struct EmotionalEngine {
+pub pub struct EmotionalEngine {
     state: EmotionalState,
     emotion_half_life: f64,
     behavior_half_life: f64,
@@ -106,8 +106,7 @@ impl EmotionalEngine {
     }
 
     /// Apply a classified user signal. Unknown signals are rejected, never guessed.
-    fn observe_signal(&mut self, signal: &str, now: f64) -> PyResult<()> {
-        self.advance(now)?;
+    pub fn observe_signal(&mut self, signal: &str, now: f64) -> PyResult<()> {
         let (emotions, behaviors, energy_cost): (&[(&str, f64)], &[(&str, f64)], f64) = match signal {
             "down" => (&[("sad", 15.0), ("affectionate", 24.0), ("protective", 18.0)], &[("gentle", 16.0), ("quiet", 12.0)], 0.55),
             "stressed" => (&[("fearful", 5.0), ("protective", 22.0), ("calm", 12.0)], &[("focused", 18.0), ("gentle", 10.0)], 0.55),
@@ -127,6 +126,7 @@ impl EmotionalEngine {
             "gaming" => (&[("excited", 18.0), ("playful", 12.0), ("curious", 8.0), ("hopeful", 10.0)], &[("energetic", 14.0), ("playful", 12.0)], 0.55),
             _ => return Err(pyo3::exceptions::PyValueError::new_err(format!("unsupported signal: {signal}"))),
         };
+        self.advance(now)?;
         for (name, amount) in emotions { self.bump_emotion(name, *amount); }
         for (name, amount) in behaviors { self.bump_behavior(name, *amount); }
         self.state.energy = clamp(self.state.energy - energy_cost);
@@ -265,6 +265,7 @@ mod tests {
         let mut engine = EmotionalEngine::new(1_000.0);
         assert!(engine.observe_signal("invented", 1_001.0).is_err());
         assert!(engine.state.emotions.is_empty());
+        assert_eq!(engine.state.updated_at, 1_000.0);
     }
 
     #[test]
