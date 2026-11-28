@@ -5,8 +5,8 @@ Baseline inspected on branch `کیرا-rust`. Python remains authoritative until
 | Capability | Existing Python owner | Rust status | Required parity evidence |
 |---|---|---|---|
 | Emotion vocabulary and bounds | `kira/emotion/runtime.py` | Initial list present | all supported tags, unknown-tag rejection |
-| User signal effects (16 signals) | `EmotionalRuntime.on_user_message` | Ported explicit emotion, behavior, suppression and 0.7 energy-cost effects; away/memory/event lifecycle still pending | all 16 table-driven snapshots, relationship count semantics and configured-cost cases |
-| Reply emotion carry-over | `EmotionalRuntime.on_reply` | Ported all 20 legacy behavior mappings and weights 0.88/0.58/0.40 | ordered valid-tag filtering, full mapping matrix, configured energy cost and emotional-memory cases |
+| User signal effects (16 signals) | `EmotionalRuntime.on_user_message` | Explicit emotion, behavior, suppression and 0.7 energy-cost rules ported; table-driven Rust tests added; away/memory/event lifecycle pending | Run all 16 parity tests, then add configured-cost, away and memory lifecycle fixtures |
+| Reply emotion carry-over | `EmotionalRuntime.on_reply` | All 20 behavior mappings and 0.88/0.58/0.40 weights ported; representative Rust parity tests added | Run mapping matrix; add full 20-tag matrix and configured energy/memory cases |
 | Emotion decay | `_advance` + `_decay` | Half-life and 0.8 threshold ported; behavior baselines now enforced | exact rounding, baseline floor, elapsed, zero/backwards-time and configured half-life fixtures |
 | Behavior decay | `_advance` + `_decay` | 55-minute half-life and four personality baselines ported | exact Python rounding and all baseline/threshold fixtures |
 | Energy | runtime constants | recovery/cost primitive present | start, per-user cost, per-reply cost, cap and elapsed fixtures |
