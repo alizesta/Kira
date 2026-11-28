@@ -36,6 +36,7 @@ pub enum MemoryProvenance {
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
 pub struct EmotionalMemory {
     pub character_id: CharacterId,
     pub id: String,
