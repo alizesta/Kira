@@ -81,6 +81,97 @@ def build_runtime_kwargs(library: object | None, now: float) -> dict[str, Any]:
     return kwargs
 
 
+
+def build_rust_state_json(python_state: Mapping[str, Any], now: float, library: object | None = None) -> str:
+    """Project an already-loaded Python runtime state into the Rust schema.
+
+    Memories, learned traits and feedback evidence remain Python-owned and are
+    intentionally excluded. This function never reads/writes persistence.
+    """
+    timestamp = float(now)
+    if not math.isfinite(timestamp) or timestamp < 0:
+        raise ValueError("now must be a finite non-negative timestamp")
+    if not isinstance(python_state, Mapping):
+        raise ValueError("python_state must be a mapping")
+
+    # Reuse the canonical Python allowlists/default relationship instead of
+    # maintaining a second emotion vocabulary in the shadow adapter.
+    from .runtime import BEHAVIORS, DEFAULTS, EMOTIONS, USER_EFFECTS
+
+    def finite_number(value: object, default: float = 0.0) -> float:
+        try:
+            number = float(value)
+        except (TypeError, ValueError, OverflowError):
+            return default
+        return number if math.isfinite(number) else default
+
+    def score_map(name: str, allowed: set[str]) -> dict[str, float]:
+        raw = python_state.get(name, {})
+        if not isinstance(raw, Mapping):
+            return {}
+        return {
+            str(key): max(0.0, min(100.0, finite_number(value)))
+            for key, value in raw.items()
+            if str(key) in allowed
+        }
+
+    updated_at = max(0.0, min(timestamp, finite_number(python_state.get("updated", timestamp))))
+    last_interaction = max(
+        0.0, min(timestamp, finite_number(python_state.get("last_interaction", 0.0)))
+    )
+    relationship_source = python_state.get("relationship", {})
+    if not isinstance(relationship_source, Mapping):
+        relationship_source = {}
+    relationship_defaults = DEFAULTS["relationship"]
+    relationship = {
+        key: max(
+            0.0,
+            min(100.0, finite_number(relationship_source.get(key, default))),
+        )
+        for key, default in relationship_defaults.items()
+    }
+
+    raw_signals = python_state.get("last_user_signals", [])
+    if not isinstance(raw_signals, (list, tuple)):
+        raw_signals = []
+    valid_signals = list(USER_EFFECTS)
+    valid_set = set(valid_signals)
+    last_user_signals = [
+        str(signal) for signal in raw_signals if str(signal) in valid_set
+    ][-len(valid_signals):]
+
+    event_limit = int(build_runtime_kwargs(library, timestamp)["event_limit"])
+    raw_events = python_state.get("recent_events", [])
+    if not isinstance(raw_events, (list, tuple)):
+        raw_events = []
+    recent_events = []
+    for item in raw_events[-event_limit:]:
+        if not isinstance(item, Mapping):
+            continue
+        name = str(item.get("name") or "").strip()
+        if not name:
+            continue
+        recent_events.append({
+            "name": name[:80],
+            "at": max(0.0, min(timestamp, finite_number(item.get("at", timestamp), timestamp))),
+            "detail": str(item.get("detail") or "")[:180],
+        })
+
+    state = {
+        "schema": 1,
+        "updated_at": updated_at,
+        "emotions": score_map("emotions", EMOTIONS),
+        "behaviors": score_map("behaviors", BEHAVIORS),
+        "energy": max(0.0, min(100.0, finite_number(python_state.get("energy", 76.0), 76.0))),
+        "relationship": relationship,
+        "last_signal": "",
+        "last_interaction": last_interaction,
+        "last_user_signals": last_user_signals,
+        "recent_events": recent_events,
+    }
+    return json.dumps(state, ensure_ascii=False, allow_nan=False, separators=(",", ":"))
+
+
 def build_trigger_effects_json(library: object | None, event: str) -> str:
     """Serialize only the data-driven numeric impulses from one library event."""
     events = getattr(library, "events", {}) if library is not None else {}
@@ -114,8 +205,13 @@ class RustEmotionShadow:
         self._library = library
 
     @classmethod
-    def create(cls, library: object | None, now: float) -> "RustEmotionShadow":
-        """Import and construct the extension only after an explicit caller request."""
+    def create(
+        cls,
+        library: object | None,
+        now: float,
+        python_state: Mapping[str, Any] | None = None,
+    ) -> "RustEmotionShadow":
+        """Explicitly create a fresh mirror or seed it from loaded Python state."""
         try:
             extension = importlib.import_module("kira_emotional_engine")
         except ImportError as exc:
@@ -123,11 +219,24 @@ class RustEmotionShadow:
                 "Rust emotional extension is unavailable; Python remains authoritative"
             ) from exc
         engine_type = getattr(extension, "EmotionalEngine", None)
-        if engine_type is None or not hasattr(engine_type, "with_config"):
-            raise RustEmotionUnavailable(
-                "Rust extension does not expose EmotionalEngine.with_config"
-            )
-        engine = engine_type.with_config(**build_runtime_kwargs(library, now))
+        if engine_type is None:
+            raise RustEmotionUnavailable("Rust extension has no EmotionalEngine class")
+
+        policy = build_runtime_kwargs(library, now)
+        if python_state is None:
+            if not hasattr(engine_type, "with_config"):
+                raise RustEmotionUnavailable(
+                    "Rust extension does not expose EmotionalEngine.with_config"
+                )
+            engine = engine_type.with_config(**policy)
+        else:
+            if not hasattr(engine_type, "from_json_with_config"):
+                raise RustEmotionUnavailable(
+                    "Rust extension does not expose EmotionalEngine.from_json_with_config"
+                )
+            payload = build_rust_state_json(python_state, now, library)
+            policy.pop("now")
+            engine = engine_type.from_json_with_config(payload, **policy)
         return cls(engine, library)
 
     def advance(self, now: float) -> None:
