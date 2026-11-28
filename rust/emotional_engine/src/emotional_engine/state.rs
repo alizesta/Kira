@@ -1,0 +1,66 @@
+//! Serializable emotional state and deterministic numeric transition helpers.
+use std::collections::BTreeMap;
+use serde::{Deserialize, Serialize};
+use crate::relationship::RelationshipState;
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub(super) struct RecentEvent {
+    pub(super) name: String,
+    pub(super) at: f64,
+    pub(super) detail: String,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub(super) struct EmotionalState {
+    pub(super) schema: u32,
+    pub(super) updated_at: f64,
+    pub(super) emotions: BTreeMap<String, f64>,
+    pub(super) behaviors: BTreeMap<String, f64>,
+    pub(super) energy: f64,
+    pub(super) relationship: RelationshipState,
+    pub(super) last_signal: String,
+    #[serde(default)]
+    pub(super) last_interaction: f64,
+    #[serde(default)]
+    pub(super) last_user_signals: Vec<String>,
+    #[serde(default)]
+    pub(super) recent_events: Vec<RecentEvent>,
+}
+
+impl Default for EmotionalState {
+    fn default() -> Self {
+        Self {
+            pub(super) schema: 1,
+            pub(super) updated_at: 0.0,
+            pub(super) emotions: BTreeMap::new(),
+            pub(super) behaviors: BTreeMap::from([
+                ("playful".to_string(), 15.0),
+                ("affectionate".to_string(), 14.0),
+                ("teasing".to_string(), 8.0),
+                ("sarcastic".to_string(), 6.0),
+            ]),
+            pub(super) energy: 76.0,
+            pub(super) relationship: RelationshipState::default(),
+            pub(super) last_signal: String::new(),
+            pub(super) last_interaction: 0.0,
+            pub(super) last_user_signals: Vec::new(),
+            pub(super) recent_events: Vec::new(),
+        }
+    }
+}
+
+pub(super) fn clamp(value: f64) -> f64 {
+    if value.is_finite() { value.clamp(0.0, 100.0) } else { 0.0 }
+}
+
+pub(super) fn decay(values: &mut BTreeMap<String, f64>, elapsed: f64, half_life: f64, baseline: &[(&str, f64)]) {
+    let factor = 0.5_f64.powf(elapsed.max(0.0) / half_life);
+    values.retain(|name, value| {
+        let floor = baseline.iter().find(|(key, _)| *key == name.as_str()).map(|(_, floor)| *floor).unwrap_or(0.0);
+        *value = ((*value * factor).max(floor) * 1000.0).round() / 1000.0;
+        *value >= 0.8
+    });
+    for (name, floor) in baseline {
+        values.entry((*name).to_string()).or_insert(*floor);
+    }
+}
