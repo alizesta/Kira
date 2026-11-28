@@ -1,0 +1,65 @@
+//! Evidence-bounded self-model primitives. These describe observable system state, not consciousness.
+use serde::{Deserialize, Serialize};
+
+pub const MAX_REFLECTION_HINT_CHARS: usize = 220;
+pub const MAX_REFLECTION_TTL_SECONDS: i64 = 3_600;
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+pub struct CapabilityEstimate {
+    pub capability: String,
+    pub confidence: f64,
+    pub evidence_count: u32,
+    pub last_verified_at: i64,
+}
+impl CapabilityEstimate {
+    pub fn validate(&self) -> bool {
+        !self.capability.trim().is_empty() && self.capability.len() <= 64
+            && self.confidence.is_finite() && (0.0..=1.0).contains(&self.confidence)
+            && self.last_verified_at >= 0
+    }
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+pub struct ReflectionHint {
+    pub text: String,
+    pub evidence_ids: Vec<String>,
+    pub created_at: i64,
+    pub expires_at: i64,
+}
+impl ReflectionHint {
+    pub fn validate(&self, now: i64) -> bool {
+        !self.text.trim().is_empty() && self.text.chars().count() <= MAX_REFLECTION_HINT_CHARS
+            && !self.evidence_ids.is_empty() && self.evidence_ids.len() <= 12
+            && self.evidence_ids.iter().all(|id| !id.trim().is_empty() && id.len() <= 96)
+            && self.created_at >= 0 && self.expires_at >= self.created_at
+            && self.expires_at - self.created_at <= MAX_REFLECTION_TTL_SECONDS
+            && now <= self.expires_at
+    }
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
+pub struct SelfModel {
+    pub capabilities: Vec<CapabilityEstimate>,
+    pub active_hint: Option<ReflectionHint>,
+    pub uncertainty_count: u64,
+    pub verified_corrections: u64,
+}
+impl SelfModel {
+    pub fn validate(&self, now: i64) -> bool {
+        self.capabilities.iter().all(CapabilityEstimate::validate)
+            && self.active_hint.as_ref().map_or(true, |hint| hint.validate(now))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test] fn reflection_requires_evidence_and_expires() {
+        let hint = ReflectionHint { text:"Check tool result before claiming success".into(),
+            evidence_ids:vec!["event-1".into()], created_at:10, expires_at:100 };
+        assert!(hint.validate(50));
+        assert!(!hint.validate(101));
+        let unsupported = ReflectionHint { evidence_ids:vec![], ..hint };
+        assert!(!unsupported.validate(50));
+    }
+}
