@@ -52,12 +52,13 @@ The facade only coordinates. It must not duplicate domain rules or own emotion t
 | `identity` | Stable identity/profile contracts | Initial contract |
 | `memory` | Character-owned emotional memories, typed provenance, scoped lifecycle and recall | Implemented; Python adapter/legacy migration pending |
 | `introspection` | Evidence status, capability estimates, bounded reflection | Initial contract |
-| `runtime` | Character aggregate, registry, explicit-time progression and scoped snapshot restore | Implemented; native verification and Python persistence adapter pending |
-| `snapshot` | Versioned, validated per-character state checkpoint | Implemented for Rust domain-state snapshots; Python persistence integration pending |
+| `runtime` | Character aggregate, registry, explicit-time progression and scoped snapshot restore | Implemented; native verification pending |
+| `snapshot` | Versioned, validated per-character state checkpoint including runtime policy | Implemented; schema v2 |
+| `python_bridge` | Thin PyO3 bridge for scoped CharacterState snapshots and self-model/memory operations | Implemented; opt-in, no production wiring |
 | `behavior` | Delivery disposition, suppression and priority policy | Planned; partly embedded in engine |
 | `self_awareness` | Public facade coordinating all self-awareness domains | Planned |
 | `learning` | Explicit-feedback learning, bounds, cooldown and provenance | Planned |
-| Python adapter | Persistence, timestamps, projections, feature flag, shadow/fallback | Explicit `RustEmotionShadow` helper and projection comparator added; production wiring/persistence/rollout pending |
+| Python adapter | Per-character Rust snapshot sidecar, timestamps, policy projection and shadow mode | `rust_policy.py`, `rust_shadow.py`, `rust_persistence.py` implemented; opt-in only, no production wiring |
 
 ### Dependency and code rules
 
@@ -80,7 +81,7 @@ Architecture is a constraint across all tasks, not a separate feature to postpon
 | KR-02A | Modular engine decomposition | Split signal policy, state, config, tests and pure transitions from PyO3; stable API and behavior | PARTIAL — PyO3-free transition/config/state/signal modules and wrapper API contract are source-reviewed; only native workspace verification remains |
 | KR-02B | Emotion engine parity | Complete signal/reply/feedback/decay/energy/relationship/absence parity and Python fixtures | PARTIAL — supported mappings/operations, normalized policy/event bridge and persisted restart-continuation shadow scenario are implemented; only native Rust/PyO3 execution and zero-mismatch verification remain |
 | KR-03 | Emotional memory | Character-scoped create/provenance/reinforce/recall/expiry/capacity/serialization/isolation | PARTIAL — scoped lifecycle and tests authored; native Rust verification blocked |
-| KR-04 | Self-state model | Reliable per-character state snapshots, time progression, projections and persistence | PARTIAL — versioned per-character snapshot, explicit-time progression and scoped atomic restore implemented; public tests authored; native verification and Python persistence adapter/restart integration remain |
+| KR-04 | Self-state model | Reliable per-character state snapshots, time progression, projections and persistence | PARTIAL — schema-v2 snapshots preserve validated runtime policy; PyO3 CharacterState bridge and atomic per-character Python sidecar adapter added; hostile timestamp/scope/payload and Kira/Ren/Mika restart tests authored; native/PyO3 execution remains unverified |
 | KR-05 | Identity & self-model | Stable identity, capabilities/limits, verified/inferred/unknown evidence, trait separation | NOT STARTED — initial identity contract |
 | KR-06 | Introspection & reflection | Bounded evidence-linked error/uncertainty reflection, TTL/rate limits | NOT STARTED — initial contract |
 | KR-07 | Adaptive learning | Explicit-feedback updates, thresholds, cooldown, bounded deltas and provenance | NOT STARTED |
@@ -120,6 +121,11 @@ A task is DONE only when its task-specific criteria below and the global verific
 - `RustEmotionShadow.compare_snapshots` treats `user_states` as an unordered membership set, matching Python's set-based model-signal merge. A regression test covers order-independent comparison. The current helper unit-test file contains 18 tests; the current branch version has not been run.
 - `memory` now has a private owner-bound store, typed user/character provenance, scoped create/reinforce/recall/expiry/count/JSON APIs, 45/90-day retention and a 120-record cap; foreign-scope restore is rejected.
 - Character memory storage is private inside `CharacterState`; callers must supply the matching validated `CharacterId` for every operation. Python memory persistence/legacy migration is not yet connected.
+- KR-04 snapshot schema v2 captures profile/identity, explicit capture time, emotional state, full validated runtime policy, self-model and live emotional memories. Runtime policy is serialized and revalidated on restore, including new-registry recovery; unknown fields and invalid config are rejected.
+- The PyO3 boundary exposes `CharacterState` via `python_bridge.rs` for explicit per-character construction, typed signals, validated self-model updates, emotional-memory operations and snapshot capture/restore. Domain modules remain PyO3-free.
+- `kira/emotion/rust_policy.py`, `rust_shadow.py` and `rust_persistence.py` separate policy projection, in-memory shadow mirroring and opt-in per-character snapshot sidecar persistence. The sidecar uses fsync + atomic replace, schema/scope/time validation and stale-write rejection; it never writes the authoritative Python state file.
+- Self-model snapshot validation now rejects capability evidence or reflection hints dated in the future; strict deserialization rejects unknown self-model and emotional-memory fields.
+- KR-04 tests authored: 5 public Rust contract tests, 2 introspection unit tests, 6 Python adapter tests and 2 real PyO3 restart/isolation integration tests. No Cargo or actual extension suite has run.
 - Added 10 memory/runtime contract tests (6 in `memory.rs`, 2 in `memory/recall.rs`, 1 in `runtime.rs`, 1 public API test in `tests/contracts.rs`); they have **not** been compiled or run.
 - Pure transitions, state decoding, runtime-policy validation and trigger-effect application remain PyO3-free. `RuntimeEventEffects` is JSON-validatable; `EmotionalEngine::trigger_event(&mut self, event: &str, now: f64, effects_json: &str, detail: Option<&str>) -> PyResult<()>` exposes the configured event path. Native consumers can call `observe_typed_user_message(&mut self, signals: &[UserSignal], now: f64) -> Result<(), String>` and `observe_typed_model_signals(&mut self, signals: &[UserSignal], now: f64, weight: f64) -> Result<(), String>`; the existing PyO3 string methods and reply/relationship split are preserved.
 - Added `rust/emotional_engine/tests/parity.rs` with 11 integration tests covering single/batch/model signals, all reply and feedback categories, event library impulses, decay/energy/absence boundaries, rounding, invalid trigger input and backward timestamps. Added two typed-signal contract calls for future Self-Awareness consumers.
@@ -190,6 +196,15 @@ Do not paste code, long explanations, full test output, repeated project backgro
 
 ## 7. Latest handoff
 
+### 2026-11-29 — KR-04 — snapshot v2, PyO3 bridge and sidecar persistence — Agent: Hana
+- **Result:** Snapshots now preserve validated runtime policy; future-dated self-model evidence is rejected. Added a narrow PyO3 `CharacterState` bridge and atomic per-character Python sidecar persistence; Python authority and production files remain untouched.
+- **Files:** Rust snapshot/runtime/config/relationship/introspection/memory/bridge/lib/contracts; Python `rust_policy.py`, `rust_shadow.py`, `rust_persistence.py`, two shadow test files; architecture, bridge, README and tracker docs.
+- **API:** `CharacterSnapshot` schema v2; `PyCharacterState::{new,advance,snapshot_json,restore_snapshot_json,observe_user_signals_json,replace_self_model_json,create_emotional_memory_json}`; `RustCharacterStatePersistence::{save,restore}`; `create_rust_character_state`.
+- **Deps:** None.
+- **Checks:** Fetch-back/static API review; Python syntax compile of added blocks passed; isolated persistence smoke checks passed for per-character round-trip, stale-write rejection and atomic-write failure preservation. Authored 5 Rust contract, 2 introspection, 6 Python unit and 2 PyO3 integration tests.
+- **Not run:** Cargo fmt/check/test/Clippy, maturin build/import, full Python suites; no local checkout/toolchain/network. No hosted CI or user-PC tests.
+- **Status:** PARTIAL.
+- **Next:** Run workspace gates and both Python suites on an approved local Rust 1.85+ checkout; fix compile/import/runtime failures before closing KR-04.
 ### 2026-11-29 — KR-02B — parity implementation close-out — Agent: Tina
 - **Result:** Frozen 16 signal, 6 feedback, 20 reply and 17 event maps; added generic triggers, Python-compatible rounding/time boundaries, typed Rust signal APIs and opt-in state-seeded shadow harness.
 - **Files:** Rust `events.rs`, engine state/transitions/boundary, parity fixture/tests; `kira/emotion/rust_shadow.py`, its unit/integration tests and bridge/parity docs.
