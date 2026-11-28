@@ -43,9 +43,10 @@ The facade only coordinates. It must not duplicate domain rules or own emotion t
 | Module | Owns | Current status |
 |---|---|---|
 | `emotional_engine::signal_effects` | Signal vocabulary and deterministic emotion/behavior impulses | Extracted |
-| `emotional_engine::state` | Serializable emotional state, event history, decay/clamp primitives | Extracted |
-| `emotional_engine::config` | Validated runtime policy and relationship deltas | Extracted |
-| `emotional_engine` | Existing transitions and backward-compatible PyO3 surface | Exists; still needs internal split |
+| `emotional_engine::state` | Serializable state, event history, state decoding, decay/clamp primitives | Extracted; pure Rust, no PyO3 |
+| `emotional_engine::config` | Validated runtime policy and relationship deltas | Extracted; pure Rust, no PyO3 |
+| `emotional_engine::transitions` | Pure state, signal, reply, relationship and away-time transitions | Implemented; no PyO3; called through boundary wrappers |
+| `emotional_engine` | Backward-compatible PyO3 API, error conversion and snapshot projection | Thin compatibility boundary delegating state changes to `transitions` |
 | `events` | Typed user/reply/feedback events | Implemented |
 | `relationship` | Per-character relationship state and drift | Implemented |
 | `identity` | Stable identity/profile contracts | Initial contract |
@@ -89,11 +90,11 @@ Architecture is a constraint across all tasks, not a separate feature to postpon
 
 ## 4. Current implementation facts and blockers
 
-- The engine was mechanically split into `config.rs`, `signal_effects.rs`, `state.rs` and `tests.rs`; `emotional_engine.rs` reduced from about 1,191 to 480 lines.
-- Authored tests present: 30 engine tests and 5 relationship tests. They have **not** been compiled or run.
+- Engine modules now include `config.rs`, `signal_effects.rs`, `state.rs`, `transitions.rs` and `tests.rs`; `emotional_engine.rs` is a 263-line PyO3 boundary.
+- Authored tests present: 34 engine tests and 5 relationship tests. They have **not** been compiled or run.
 - Existing KR-02 behavior includes configurable runtime policy and all 14 relationship deltas, automatic relationship-time recovery, batched/model signals, 45-minute/6-hour/24-hour absence effects, bounded event history and backward-compatible state defaults.
 - Remaining KR-02 work includes full 16-signal combination and 20-reply fixtures, exact timestamp/rounding edges, generic configured trigger-event reactions, Python adapter and executed native checks.
-- `emotional_engine.rs` still combines PyO3 surface and transition orchestration. Next structural step: separate pure domain transitions from PyO3 wrappers without changing signatures or serialized/Python-visible behavior.
+- Pure transitions, state decoding and runtime-policy validation are now PyO3-free. The engine wrapper retains the existing method signatures, error conversion and Python snapshot projection.
 - Last recorded environment limitation: `cargo`, `rustc` and `rustfmt` unavailable. Do not mark formatting, compilation, tests or Clippy as passing until run on a Rust 1.85+ environment.
 - Windows PyO3 build/import, Python round-trip, persistence recovery and Kira/Ren/Mika interleaving/restart isolation remain unverified.
 
@@ -153,30 +154,22 @@ Update the same task entry. **Keep the complete handoff to 150 words maximum** (
 Do not paste code, long explanations, full test output, repeated project background or copied tracker sections. Put durable design decisions in `ARCHITECTURE.md`; put detailed test output in the relevant test artifact or concise command result, not this tracker. Update roadmap status only when evidence supports it. Never claim DONE if a required verification gate is missing.
 
 
-## Active task claim
-
-### KR-02A — Pure transition/domain extraction — [IN_PROGRESS] Agent: Tina
-- **Scope:** Move deterministic state transitions, event/bump helpers and state payload validation out of the PyO3-facing `emotional_engine.rs` into a pure Rust module. Remove PyO3 from runtime-policy validation; keep Python conversion and snapshot projection at the boundary.
-- **Files:** `emotional_engine.rs`, `emotional_engine/transitions.rs`, `emotional_engine/config.rs`, `emotional_engine/state.rs`, `emotional_engine/tests.rs`, `ARCHITECTURE.md`.
-- **Acceptance:** Existing PyO3 and public Rust method names/signatures remain unchanged; serialized schema and snapshot keys remain unchanged; pure transitions/config/state compile without PyO3 imports; no duplicated domain rules; deterministic tests preserved and added for boundary error mapping/transition delegation.
-- **Verification:** Native `cargo check`, tests, fmt and Clippy are required for DONE. If Rust tooling is unavailable, statically verify module dependencies, call sites and API and mark PARTIAL.
-- **Baseline:** Branch `کیرا-rust`, head `e4e7713b7772f1ae504e05611b4a5663008f8964`; tracker and latest KR-02A handoff read; no existing named active claim found. Local environment has no `cargo`, `rustc` or repository checkout.
- 
 ## 7. Latest handoff
 
-### 2026-11-29 — KR-02A — modular engine extraction
-- **Result:** Extracted signal effects, emotional state, runtime config and 30 engine tests into focused modules; documented modular-monolith boundaries. Main engine file reduced from ~1,191 to ~480 lines.
-- **Files:** `emotional_engine.rs`, `emotional_engine/{config,state,signal_effects,tests}.rs`, `ARCHITECTURE.md`, `README.md`.
-- **Checks:** Re-fetched modules/docs; confirmed 30 engine tests and 5 relationship tests remain authored, PyO3 surface/module paths remain, and architecture docs are present. Static inspection only.
-- **Not run:** Cargo fmt/test/Clippy; Rust toolchain unavailable in that environment.
-- **Status:** PARTIAL — not compiler-verified; further PyO3/domain split pending.
-- **Next:** Run native checks on Rust 1.85+, fix failures, then separate pure transitions from PyO3 wrappers.
+### 2026-11-29 — KR-02A — pure transition extraction — Agent: Tina
+- **Result:** Moved deterministic transitions and state decoding to PyO3-free modules; policy validation is also pure. Existing engine/PyO3 signatures, JSON schema and snapshot keys remain unchanged. Added 4 direct domain tests.
+- **Files:** `emotional_engine.rs`, `emotional_engine/{transitions,state,config}.rs`, `emotional_engine/tests.rs`, `ARCHITECTURE.md`.
+- **API:** None; existing public signatures preserved.
+- **Deps:** None.
+- **Checks:** Static API/snapshot comparison; verified domain modules have no PyO3 imports, no production unwrap/expect/todo, balanced Rust delimiters, and 34 engine + 5 relationship tests authored.
+- **Not run:** Cargo check/test/fmt/Clippy; all exit 127 because cargo is absent. rustc/rustfmt also unavailable.
+- **Status:** PARTIAL — no native compilation evidence.
+- **Next:** Run `cargo check --manifest-path rust/Cargo.toml --workspace` on Rust 1.85+, then fmt, tests and Clippy; resolve every native failure before KR-02B feature work.
 
-### Previous KR-02 handoffs — compact archive
-- Configurable relationship deltas: all 14 Python values/defaults, partial JSON overrides and time recovery implemented; native checks unavailable.
-- Model-inferred signals: reduced-weight path, deduplication and no-extra-message/energy semantics implemented; five tests authored.
-- Absence/event history: 45m/6h/24h thresholds, configurable bounded history and backward-compatible defaults implemented.
-- Historical handoff detail remains in Git history; consult it only if a specific implementation decision is unclear.
+### Previous handoffs — compact archive
+- KR-02A initial extraction: signal policy, state, config and tests separated; native checks pending.
+- KR-02B: all 14 relationship deltas, model-inferred signals and absence/event behavior ported; complete parity fixtures and generic configured triggers remain.
+- Python remains authoritative; production Rust activation is not approved.
 
 ---
 **Owner approval required** for changes to authority, rollout gates, character isolation or roadmap scope.
