@@ -1,7 +1,9 @@
 //! Runtime policy configuration for the deterministic emotional engine.
 use crate::relationship::RelationshipDeltas;
+use serde::{Deserialize, Serialize};
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub(super) struct RuntimeConfig {
     pub(super) emotion_half_life_s: f64,
     pub(super) behavior_half_life_s: f64,
