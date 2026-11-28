@@ -8,7 +8,7 @@ The crate declares a PyO3 extension module named `kira_emotional_engine`. The `E
 ## Optional shadow adapter utility
 
 - Native Rust callers such as the future Self-Awareness facade should prefer `EmotionalEngine::observe_typed_user_message(&[UserSignal], now) -> Result<(), String>` and `EmotionalEngine::observe_typed_model_signals(&[UserSignal], now, weight) -> Result<(), String>`. The PyO3 adapter continues to use the string-compatible Python methods and validates all names before mutation.
-- `RustEmotionShadow.create(library, now)` imports `kira_emotional_engine` only when explicitly called and constructs one engine with the full `emotional_runtime` policy and partial `relationship_deltas` mapping. Import/config errors are raised to the caller; this helper does not silently fall back or activate itself.
+- `RustEmotionShadow.create(library, now, python_state=None)` imports `kira_emotional_engine` only when explicitly called and constructs one engine with the full `emotional_runtime` policy and partial `relationship_deltas` mapping. When `python_state` is supplied, `build_rust_state_json` projects only shared Rust-owned fields and `from_json_with_config` restores them while retaining the active policy. Memories, learned traits and feedback evidence remain Python-owned. Import/config errors are raised; there is no silent fallback or activation.
 - Mirror each accepted Python operation using the corresponding method: batched `observe_user_message`; optional `on_model_signals`; reply `observe_reply` followed once by `observe_relationship_reply`; feedback `observe_feedback`; `advance`; and `trigger`.
 - `trigger` serializes only `runtime_emotions` and `runtime_behaviors` from the selected `library.events[event]` rule and calls `trigger_event(event, now, effects_json, detail)`. UI flags, avatar reactions, releases and animation data remain Python-owned.
 - `compare_snapshots` checks shared emotion/behavior/energy/relationship, age, user-state and recent-event projections. Feedback event history may be excluded while trait learning remains Python-owned (`compare_events=False`).
@@ -30,6 +30,19 @@ The crate declares a PyO3 extension module named `kira_emotional_engine`. The `E
 12. Per-character feature flags permit rollback without changing another character's runtime.
 13. No legacy mood/emotional state file is deleted until backup, migration, restore, and rollback tests pass.
 14. For a Python emotion-library event, pass only its numeric `runtime_emotions` and `runtime_behaviors` maps to `trigger_event(event, now, effects_json, detail)`. Rust validates finite numeric values, applies allowlisted emotion/behavior impulses, and records the event. Python remains responsible for event lookup, face/reaction, pulse, listening/speaking flags, releases, and animation.
+
+## Real shadow parity harness
+
+After installing a local Rust 1.85+ toolchain and building the extension with `maturin develop --features python-extension`, run the real integration suite from the repository root:
+
+```powershell
+python -m unittest discover -s tests -p "test_rust_emotion_shadow_integration.py"
+python -m unittest discover -s tests -p "test_rust_emotion_shadow.py"
+```
+
+The integration suite imports the actual `kira_emotional_engine` extension; it does not skip when the extension is missing. It runs both real runtimes against the same timestamped operations: all 16 user signals, batched and model-inferred signals, all 20 reply tags, all 6 feedback categories, all 17 configured library events, decay/energy/absence boundaries, non-default policy and restore from a loaded Python state. It compares only shared domain projections; Python-owned memory, learning evidence and feedback event history are excluded by design. Model-signal `user_states` are compared as a set because the Python baseline merges them through an unordered set.
+
+This harness is diagnostic only. It does not modify production wiring or make Rust authoritative. Record the exact command result and any per-field mismatch before changing the parity status.
 
 ## Compatibility and schema policy
 
