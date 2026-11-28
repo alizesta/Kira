@@ -1,8 +1,8 @@
 //! Pure deterministic state transitions; this module has no Python/PyO3 dependency.
-use crate::events::{FeedbackCategory, UserSignal};
+use crate::events::{FeedbackCategory, RuntimeEventEffects, UserSignal};
 use super::config::RuntimeConfig;
 use super::signal_effects::{signal_effects, SignalEffects, BEHAVIORS, EMOTIONS};
-use super::state::{clamp, decay, EmotionalState, RecentEvent};
+use super::state::{clamp, decay, round_three, EmotionalState, RecentEvent};
 use std::collections::HashSet;
 
 pub(super) fn advance(
@@ -36,7 +36,8 @@ pub(super) fn advance(
         elapsed,
         config.relationship_tension_recovery_per_day,
     );
-    state.updated_at = state.updated_at.max(now);
+    // Python EmotionalRuntime stores the supplied timestamp even when time moves backward.
+    state.updated_at = now;
     Ok(())
 }
 
@@ -223,6 +224,28 @@ pub(super) fn observe_relationship_feedback(
     Ok(())
 }
 
+
+/// Apply data-driven emotion/behavior impulses from a validated emotion-library event.
+pub(super) fn trigger_event(
+    state: &mut EmotionalState,
+    config: &RuntimeConfig,
+    event: &str,
+    detail: Option<&str>,
+    now: f64,
+    effects: &RuntimeEventEffects,
+) -> Result<(), String> {
+    effects.validate()?;
+    advance(state, config, now)?;
+    for (name, amount) in &effects.runtime_emotions {
+        bump_emotion(state, name, *amount);
+    }
+    for (name, amount) in &effects.runtime_behaviors {
+        bump_behavior(state, name, *amount);
+    }
+    record_event(state, config, event, now, detail.unwrap_or_default().to_string());
+    Ok(())
+}
+
 pub(super) fn observe_reply(
     state: &mut EmotionalState,
     config: &RuntimeConfig,
@@ -297,7 +320,7 @@ fn bump_emotion(state: &mut EmotionalState, name: &str, amount: f64) {
         return;
     }
     let value = state.emotions.entry(name.to_string()).or_insert(0.0);
-    *value = (clamp(*value + amount) * 1000.0).round() / 1000.0;
+    *value = round_three(clamp(*value + amount));
 }
 
 fn bump_behavior(state: &mut EmotionalState, name: &str, amount: f64) {
