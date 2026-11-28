@@ -50,7 +50,7 @@ The facade only coordinates. It must not duplicate domain rules or own emotion t
 | `events` | Typed user/reply/feedback events | Implemented |
 | `relationship` | Per-character relationship state and drift | Implemented |
 | `identity` | Stable identity/profile contracts | Initial contract |
-| `memory` | Character-owned emotional memories and retention | Data contract/primitives; lifecycle pending |
+| `memory` | Character-owned emotional memories, typed provenance, scoped lifecycle and recall | Implemented; Python adapter/legacy migration pending |
 | `introspection` | Evidence status, capability estimates, bounded reflection | Initial contract |
 | `runtime` | Character aggregate, registry and isolation | Initial aggregate |
 | `behavior` | Delivery disposition, suppression and priority policy | Planned; partly embedded in engine |
@@ -78,7 +78,7 @@ Architecture is a constraint across all tasks, not a separate feature to postpon
 | KR-01 | Rust foundation | Workspace, contracts, PyO3/build docs, isolation and evaluation gates; native build verified | PARTIAL — CharacterId and CharacterProfile now validate at Serde boundaries; native workspace verification remains blocked |
 | KR-02A | Modular engine decomposition | Split signal policy, state, config, tests and pure transitions from PyO3; stable API and behavior | PARTIAL — pure domain transitions/state/config are separated; native verification pending |
 | KR-02B | Emotion engine parity | Complete signal/reply/feedback/decay/energy/relationship/absence parity and Python fixtures | IN_PROGRESS — major policies implemented; remaining fixtures/trigger events and native validation |
-| KR-03 | Emotional memory | Character-scoped create/provenance/reinforce/recall/expiry/capacity/serialization/isolation | [IN_PROGRESS] Agent: Tina — implement scoped memory lifecycle and CharacterState APIs; acceptance: every memory carries validated CharacterId, cross-character operations reject, lifecycle/retention/serialization are covered by tests |
+| KR-03 | Emotional memory | Character-scoped create/provenance/reinforce/recall/expiry/capacity/serialization/isolation | PARTIAL — scoped lifecycle and tests authored; native Rust verification blocked |
 | KR-04 | Self-state model | Reliable per-character state snapshots, time progression, projections and persistence | NOT STARTED |
 | KR-05 | Identity & self-model | Stable identity, capabilities/limits, verified/inferred/unknown evidence, trait separation | NOT STARTED — initial identity contract |
 | KR-06 | Introspection & reflection | Bounded evidence-linked error/uncertainty reflection, TTL/rate limits | NOT STARTED — initial contract |
@@ -86,7 +86,7 @@ Architecture is a constraint across all tasks, not a separate feature to postpon
 | KR-08 | Unified Self-Awareness | Facade, typed orchestration, Python adapter, persistence compatibility and shadow mode; Rust authority only after all migration gates pass | NOT STARTED |
 | KR-09 | Production rollout | Windows/PyO3 packaging, parity acceptance, per-character rollout, feature flags and rollback | NOT STARTED |
 
-**Progress:** 10 roadmap tasks (KR-01, KR-02A, KR-02B, KR-03–KR-09); 0 accepted. KR-01 partial; KR-02A partial; KR-02B in progress; KR-03 in progress (Agent: Tina); KR-04..09 not started. Overall progress is intentionally not estimated until task weights and evidence are defined. Production readiness: **NOT ACCEPTED**. Python remains authoritative.
+**Progress:** 10 roadmap tasks (KR-01, KR-02A, KR-02B, KR-03–KR-09); 0 accepted. KR-01 partial; KR-02A partial; KR-02B in progress; KR-03 partial; KR-04..09 not started. Overall progress is intentionally not estimated until task weights and evidence are defined. Production readiness: **NOT ACCEPTED**. Python remains authoritative.
 
 ## 3A. Definition of Done (DoD) — mandatory per task
 
@@ -115,6 +115,9 @@ A task is DONE only when its task-specific criteria below and the global verific
 - Authored tests present: 34 engine tests and 5 relationship tests. They have **not** been compiled or run.
 - Existing KR-02 behavior includes configurable runtime policy and all 14 relationship deltas, automatic relationship-time recovery, batched/model signals, 45-minute/6-hour/24-hour absence effects, bounded event history and backward-compatible state defaults.
 - Remaining KR-02 work includes full 16-signal combination and 20-reply fixtures, exact timestamp/rounding edges, generic configured trigger-event reactions, Python adapter and executed native checks.
+- `memory` now has a private owner-bound store, typed user/character provenance, scoped create/reinforce/recall/expiry/count/JSON APIs, 45/90-day retention and a 120-record cap; foreign-scope restore is rejected.
+- Character memory storage is private inside `CharacterState`; callers must supply the matching validated `CharacterId` for every operation. Python memory persistence/legacy migration is not yet connected.
+- Added 9 memory/runtime unit tests (6 in `memory.rs`, 2 in `memory/recall.rs`, 1 in `runtime.rs`); they have **not** been compiled or run.
 - Pure transitions, state decoding and runtime-policy validation are now PyO3-free. The engine wrapper retains the existing method signatures, error conversion and Python snapshot projection.
 - Last recorded environment limitation: `cargo`, `rustc` and `rustfmt` unavailable. Do not mark formatting, compilation, tests or Clippy as passing until run on a Rust 1.85+ environment.
 - Windows PyO3 build/import, Python round-trip, persistence recovery and Kira/Ren/Mika interleaving/restart isolation remain unverified.
@@ -179,6 +182,15 @@ Do not paste code, long explanations, full test output, repeated project backgro
 
 
 ## 7. Latest handoff
+
+### 2026-11-29 — KR-03 — scoped emotional-memory lifecycle — Agent: Tina
+- **Result:** Added owner-bound memory storage, typed provenance, deduplication/reinforcement, topic recall, 45/90-day expiry, 120-item cap and scoped JSON restore/export. Cross-character access and restore reject.
+- **Files:** `emotional_engine/{memory.rs,memory/store.rs,memory/recall.rs,runtime.rs,lib.rs}`, `ARCHITECTURE.md`.
+- **API:** Added `MemoryProvenance`, `MemoryError`, `MemoryCreateOutcome`, `EmotionalMemoryStore`; `CharacterState` exposes scoped create/reinforce/recall/prune/count/serialize/restore methods. **Deps:** None.
+- **Checks:** Fetched-source review; module delimiters balanced; production unwrap/expect/todo scan clean; 9 tests authored.
+- **Not run:** Cargo check/test/fmt/Clippy (exit 127: cargo/rustc/rustfmt and checkout unavailable).
+- **Status:** PARTIAL — native verification required.
+- **Next:** Run workspace fmt/check/test/Clippy locally on Rust 1.85+; fix all compile/test failures before Python adapter integration.
 
 ### 2026-11-29 — KR-01 — identity/profile deserialization hardening — Agent: GPT-6
 - **Result:** Closed the second identity-boundary bypass: `CharacterProfile` now validates during Serde deserialization. Added rejection cases for blank display name, zero version, out-of-range trait and blank trait key, plus valid-profile round-trip coverage. Existing `CharacterId` deserialization validation remains enforced.
