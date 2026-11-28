@@ -8,14 +8,15 @@ The crate declares a PyO3 extension module named `kira_emotional_engine`. The cu
 
 1. Python selects the active character profile and supplies its stable ID (`kira`, `ren`, or `mika`).
 2. The adapter obtains exactly one runtime for that ID. It must not use a process-global shared emotional state.
-3. Python continues to own text classification initially and passes one of the 16 explicit `UserSignal` values. Rust must reject unknown values.
+3. Python continues to own text classification initially and passes the complete, de-duplicated list of the 16 explicit `UserSignal` values to `observe_user_message` once per `on_user_message` call. Rust rejects unknown values before changing state. Do not loop over `observe_signal` for one multi-signal message and do not also call `observe_relationship_signals` for that same message; the batched method applies relationship signal effects and message familiarity itself. `observe_signal` remains a one-signal compatibility wrapper.
 4. Python passes validated reply emotion tags and explicit timestamps. Rust must not infer user intent from raw text during the first migration.
-5. The adapter maps Rust snapshots to the existing prompt and avatar projection without changing their public shape.
-6. Persistence is injected by Python. The Rust domain crate must not choose `DATA_DIR`, open application databases, or access Qt.
-7. Import, schema, or runtime errors trigger the existing Python implementation and are observable in diagnostics; they must never break chat.
-8. Shadow mode runs both implementations on the same input, compares normalized snapshots, and allows only Python output to affect the user-visible application.
-9. Per-character feature flags permit rollback without changing another character's runtime.
-10. No legacy mood/emotional state file is deleted until backup, migration, restore, and rollback tests pass.
+5. The adapter must map `library.rules["emotional_runtime"]` into `with_config` using the matching keys: `emotion_half_life_s`, `behavior_half_life_s`, `energy_recovery_per_second`, `user_message_energy_cost`, `reply_energy_cost`, and `relationship_tension_recovery_per_day`. Use `from_json_with_config` on restore so runtime policy is not silently reset to defaults. `advance_relationship(elapsed_seconds)` applies the configured tension recovery for that interval.
+6. The adapter maps Rust snapshots to the existing prompt and avatar projection without changing their public shape.
+7. Persistence is injected by Python. The Rust domain crate must not choose `DATA_DIR`, open application databases, or access Qt.
+8. Import, schema, or runtime errors trigger the existing Python implementation and are observable in diagnostics; they must never break chat.
+9. Shadow mode runs both implementations on the same input, compares normalized snapshots, and allows only Python output to affect the user-visible application.
+10. Per-character feature flags permit rollback without changing another character's runtime.
+11. No legacy mood/emotional state file is deleted until backup, migration, restore, and rollback tests pass.
 
 ## Compatibility and schema policy
 
