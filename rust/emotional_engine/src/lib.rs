@@ -81,7 +81,7 @@ fn decay(values: &mut BTreeMap<String, f64>, elapsed: f64, half_life: f64) {
 }
 
 #[pyclass]
-struct EmotionalEngine {
+pub struct EmotionalEngine {
     state: EmotionalState,
     emotion_half_life: f64,
     behavior_half_life: f64,
@@ -92,7 +92,7 @@ struct EmotionalEngine {
 impl EmotionalEngine {
     #[new]
     #[pyo3(signature = (now=0.0))]
-    fn new(now: f64) -> Self {
+    pub fn new(now: f64) -> Self {
         let mut state = EmotionalState::default();
         if now.is_finite() && now > 0.0 { state.updated_at = now; }
         Self {
@@ -104,7 +104,7 @@ impl EmotionalEngine {
     }
 
     /// Advance decay and energy recovery using a caller-supplied Unix timestamp.
-    fn advance(&mut self, now: f64) -> PyResult<()> {
+    pub fn advance(&mut self, now: f64) -> PyResult<()> {
         if !now.is_finite() || now < 0.0 {
             return Err(pyo3::exceptions::PyValueError::new_err("now must be a finite non-negative timestamp"));
         }
@@ -151,7 +151,7 @@ impl EmotionalEngine {
 
     /// Carry forward emotions selected for the character's last reply.
     #[pyo3(signature = (emotions, intensity=35.0, now=0.0))]
-    fn observe_reply(&mut self, emotions: Vec<String>, intensity: f64, now: f64) -> PyResult<()> {
+    pub fn observe_reply(&mut self, emotions: Vec<String>, intensity: f64, now: f64) -> PyResult<()> {
         self.advance(now)?;
         let level = clamp(intensity);
         let weights = [0.85, 0.60, 0.42];
