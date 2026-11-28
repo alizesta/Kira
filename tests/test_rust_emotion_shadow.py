@@ -93,6 +93,21 @@ class RustEmotionShadowTests(unittest.TestCase):
         self.assertTrue(result["equal"])
 
 
+
+    def test_shadow_comparison_treats_model_signal_state_as_unordered(self):
+        python = {
+            "emotions": {}, "behavior_scores": {}, "energy": 76,
+            "relationship": {}, "age": 0.0, "user_states": ["thanks", "down", "gaming"],
+            "recent_events": [],
+        }
+        rust = {
+            "emotions": {}, "behaviors": {}, "energy": 76.0,
+            "relationship": {}, "last_interaction": 10.0,
+            "user_states": ["gaming", "thanks", "down"], "recent_events": [],
+        }
+        result = RustEmotionShadow.compare_snapshots(python, rust, now=10.0)
+        self.assertTrue(result["equal"], result["differences"])
+
     def test_python_state_seed_projects_only_shared_rust_domain_fields(self):
         runtime_module = types.ModuleType("kira.emotion.runtime")
         runtime_module.EMOTIONS = {"happy", "sad"}
