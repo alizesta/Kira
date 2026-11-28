@@ -9,6 +9,7 @@ pub const CHARACTER_EMOTION_TTL_SECONDS: i64 = 90 * 86_400;
 #[serde(rename_all = "snake_case")]
 pub enum MemoryKind {
     Interaction,
+    #[serde(rename = "kira_emotion")]
     CharacterEmotion,
 }
 
@@ -16,6 +17,7 @@ pub enum MemoryKind {
 #[serde(rename_all = "snake_case")]
 pub enum MemorySpeaker {
     User,
+    #[serde(rename = "assistant")]
     Character,
 }
 
