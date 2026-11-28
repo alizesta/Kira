@@ -53,16 +53,23 @@ pub(super) fn observe_user_message(
         .filter(|signal| seen.insert(signal.clone()))
         .collect();
 
-    let parsed: Option<Vec<UserSignal>> =
-        signals.iter().map(|signal| UserSignal::parse(signal)).collect();
-    let parsed = parsed.ok_or_else(|| "unsupported user signal".to_string())?;
-    let effects: Option<Vec<SignalEffects>> =
-        signals.iter().map(|signal| signal_effects(signal)).collect();
-    let effects = effects.ok_or_else(|| "unsupported user signal".to_string())?;
+    // Python EmotionalRuntime ignores unrecognized classifier tags but still
+    // records the message, charges energy once and counts one relationship message.
+    // Keep the original deduplicated tag list for snapshot parity; only recognized
+    // tags participate in the typed relationship and emotion transitions.
+    let recognized: Vec<(String, UserSignal, SignalEffects)> = signals
+        .iter()
+        .filter_map(|signal| {
+            let parsed = UserSignal::parse(signal)?;
+            let effects = signal_effects(signal)?;
+            Some((signal.clone(), parsed, effects))
+        })
+        .collect();
+    let parsed: Vec<UserSignal> = recognized.iter().map(|(_, parsed, _)| *parsed).collect();
 
     advance(state, config, now)?;
     state.energy = clamp(state.energy - config.user_message_energy_cost);
-    for (signal, (emotions, behaviors, suppressions)) in signals.iter().zip(effects) {
+    for (signal, _parsed, (emotions, behaviors, suppressions)) in recognized {
         for (name, amount) in emotions {
             bump_emotion(state, name, amount);
         }
@@ -72,7 +79,7 @@ pub(super) fn observe_user_message(
         for (name, amount) in suppressions {
             adjust_behavior(state, name, amount);
         }
-        state.last_signal = signal.clone();
+        state.last_signal = signal;
     }
 
     let gap = if state.last_interaction > 0.0 {
