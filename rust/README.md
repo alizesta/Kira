@@ -20,7 +20,9 @@ cargo test --manifest-path rust/Cargo.toml --workspace
 cargo clippy --manifest-path rust/Cargo.toml --workspace --all-targets -- -D warnings
 ```
 
-The crate requires Rust 1.85 or newer (PyO3 0.30.1) and Python 3.9 or newer. PyO3 0.30.1 is selected because it includes confirmed Python 3.15 support.\n\nBuild the Python extension from the crate directory with maturin:
+The crate requires Rust 1.85 or newer (PyO3 0.30.1) and Python 3.9 or newer. PyO3 0.30.1 is selected because it includes confirmed Python 3.15 support.
+
+Build the Python extension from the crate directory with maturin:
 
 ```powershell
 cd rust/emotional_engine
