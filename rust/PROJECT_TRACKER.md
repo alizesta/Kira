@@ -112,22 +112,22 @@ A task is DONE only when its task-specific criteria below and the global verific
 
 ## 4. Current implementation facts and blockers
 
-- Engine modules include `config.rs`, `signal_effects.rs`, `state.rs`, `transitions.rs` and `tests.rs`; `emotional_engine.rs` is a 287-line PyO3 boundary with generic trigger-event handling and native typed signal entry points.
+- Engine modules include `config.rs`, `signal_effects.rs`, `state.rs`, `transitions.rs` and `tests.rs`; the PyO3 boundary exposes generic configured trigger events and native typed signal entry points.
 - Authored Rust tests present: 35 engine tests, 5 relationship tests, 11 parity integration tests, 2 state rounding/threshold tests and 2 typed event tests. They have **not** been compiled or run.
 - Existing KR-02 behavior includes configurable runtime policy and all 14 relationship deltas, automatic relationship-time recovery, batched/model signals, 45-minute/6-hour/24-hour absence effects, bounded event history and backward-compatible state defaults.
 - KR-02B fixture coverage now includes 16 Python user-signal maps, 6 feedback-emotion maps, 20 reply-behavior maps, 17 configured library-event maps and default timing/energy/rounding policy. A static source comparison found zero mapping differences against `kira/emotion/runtime.py` and `emotion_library/events.json`.
-- KR-02B now has a real, non-skipping PyO3 integration harness at `tests/test_rust_emotion_shadow_integration.py`: it exercises all 16 signals, batch/model signals, all 20 replies, all 6 feedback categories, all 17 library events, decay/energy/absence boundaries and configured Python-state restore. A persisted-restart scenario reloads Python state, restores Rust, continues transitions and checks that shadow calls do not mutate Python memory or persistence. It compares live Python and extension snapshots but has **not** been run because no local checkout/toolchain is available.
-- `RustEmotionShadow.compare_snapshots` treats `user_states` as an unordered membership set, matching the Python baseline's `set` merge in `on_model_signals`; a regression test covers order-independent comparison. The helper suite now contains 9 tests; none were run in this execution.
+- KR-02B has a real, non-skipping PyO3 harness at `tests/test_rust_emotion_shadow_integration.py` with 10 tests total: 8 KR-02B scenarios cover the 16 signals, batch/model paths, 20 replies, 6 feedback types, 17 library events, decay/absence, state restore and restart continuation; 2 additional KR-04 persistence/isolation tests belong to Hana. The harness compares live Python and extension snapshots but remains unrun because the extension/toolchain is unavailable.
+- `RustEmotionShadow.compare_snapshots` treats `user_states` as an unordered membership set, matching Python's set-based model-signal merge. A regression test covers order-independent comparison. The current helper unit-test file contains 18 tests; the current branch version has not been run.
 - `memory` now has a private owner-bound store, typed user/character provenance, scoped create/reinforce/recall/expiry/count/JSON APIs, 45/90-day retention and a 120-record cap; foreign-scope restore is rejected.
 - Character memory storage is private inside `CharacterState`; callers must supply the matching validated `CharacterId` for every operation. Python memory persistence/legacy migration is not yet connected.
 - Added 10 memory/runtime contract tests (6 in `memory.rs`, 2 in `memory/recall.rs`, 1 in `runtime.rs`, 1 public API test in `tests/contracts.rs`); they have **not** been compiled or run.
 - Pure transitions, state decoding, runtime-policy validation and trigger-effect application remain PyO3-free. `RuntimeEventEffects` is JSON-validatable; `EmotionalEngine::trigger_event(&mut self, event: &str, now: f64, effects_json: &str, detail: Option<&str>) -> PyResult<()>` exposes the configured event path. Native consumers can call `observe_typed_user_message(&mut self, signals: &[UserSignal], now: f64) -> Result<(), String>` and `observe_typed_model_signals(&mut self, signals: &[UserSignal], now: f64, weight: f64) -> Result<(), String>`; the existing PyO3 string methods and reply/relationship split are preserved.
 - Added `rust/emotional_engine/tests/parity.rs` with 11 integration tests covering single/batch/model signals, all reply and feedback categories, event library impulses, decay/energy/absence boundaries, rounding, invalid trigger input and backward timestamps. Added two typed-signal contract calls for future Self-Awareness consumers.
-- `kira/emotion/rust_shadow.py` is an explicit opt-in helper: it maps runtime policy, mirrors user/model/reply/feedback/trigger/advance calls and compares shared snapshots. It is not wired into production, writes no persistence and never changes Python-visible output. Five pure adapter contract tests passed in an isolated copy of the fetched source; the PyO3 extension itself was not loaded.
+- `kira/emotion/rust_shadow.py` is an explicit opt-in helper: it maps runtime policy, mirrors user/model/reply/feedback/trigger/advance calls, seeds from loaded Python state and compares shared snapshots. It is not wired into production or the active chat path. An earlier isolated staging copy passed 10/10 adapter tests plus `py_compile`; its helper/test blob hashes differ from the current branch, so this is not evidence that the current 18-test suite passes.
 - Static comparison of frozen fixture maps against Python and emotion-library source returned zero differences for 16 signals, 6 feedback categories, 20 reply mappings and 17 events. Rust source delimiters are balanced and production modules have no `.unwrap()`, `.expect()`, `todo!` or `unimplemented!`.
 - Remaining KR-02B acceptance gates: local Rust fmt/check/test/Clippy, actual PyO3 build/import, and a zero-mismatch run of both Python shadow suites. The real integration harness is authored but unrun. Python remains authoritative; no application wiring/rollout was enabled.
-- Last recorded environment limitation: `cargo`, `rustc` and `rustfmt` unavailable. Do not mark formatting, compilation, tests or Clippy as passing until run on a Rust 1.85+ environment.
-- Windows PyO3 build/import, Python round-trip, persistence recovery and Kira/Ren/Mika interleaving/restart isolation remain unverified.
+- Rechecked locally: `cargo check`, `cargo test`, `cargo fmt --check`, `cargo clippy` and `maturin develop` each exit 127 (`cargo`/`maturin` not found); importing `kira_emotional_engine` raises `ModuleNotFoundError`. Do not mark native formatting, compilation, tests, Clippy or PyO3 integration as passing until run on Rust 1.85+.
+- Current-branch Python unit/integration suites and all native Rust/PyO3 verification remain unrun; Windows extension build/import, persistence recovery and Kira/Ren/Mika restart isolation are not accepted.
 
 ## 5. Acceptance gates
 
@@ -190,14 +190,14 @@ Do not paste code, long explanations, full test output, repeated project backgro
 
 ## 7. Latest handoff
 
-### 2026-11-29 — KR-02A/02B — implementation close-out — Agent: Tina
-- **Result:** Finalized bridge policy/event numeric normalization (finite floats; Python-ignored delta keys and non-string effect keys excluded). Added persisted Python restart → Rust restore → continued-transition coverage and assertions that shadow calls leave Python state/persistence unchanged. Reconfirmed PyO3-free domain modules and wrapper API signatures.
-- **Files:** `kira/emotion/rust_shadow.py`, `tests/test_rust_emotion_shadow.py`, `tests/test_rust_emotion_shadow_integration.py`, `rust/PYTHON_BRIDGE.md`, tracker.
-- **API:** None. **Deps:** None.
-- **Checks:** GitHub fetch-back and static review only; no test/build execution.
-- **Not run:** Cargo fmt/check/test/Clippy, maturin build/import and both Python shadow suites; no local checkout or Rust toolchain. Hosted Actions prohibited.
-- **Status:** PARTIAL/BLOCKED — implementation is ready for native verification, not accepted.
-- **Next:** Run local Rust 1.85+ workspace gates, build/import PyO3 and execute both shadow suites; fix every failure.
+### 2026-11-29 — KR-02B — parity implementation close-out — Agent: Tina
+- **Result:** Frozen 16 signal, 6 feedback, 20 reply and 17 event maps; added generic triggers, Python-compatible rounding/time boundaries, typed Rust signal APIs and opt-in state-seeded shadow harness.
+- **Files:** Rust `events.rs`, engine state/transitions/boundary, parity fixture/tests; `kira/emotion/rust_shadow.py`, its unit/integration tests and bridge/parity docs.
+- **API:** `trigger_event(&mut self,&str,f64,&str,Option<&str>)->PyResult<()>`; typed `observe_typed_user_message(&mut self,&[UserSignal],f64)->Result<(),String>` and `observe_typed_model_signals(&mut self,&[UserSignal],f64,f64)->Result<(),String>`. **Deps:** None.
+- **Checks:** Source-fixture diff 0 across 16/6/20/17 maps; Rust static delimiters/safety scan clean. Earlier non-identical staging copy: 10/10 adapter tests and `py_compile` passed; not current-branch evidence.
+- **Not run:** Current 18 adapter/10 integration tests; Cargo fmt/check/test/Clippy and maturin (exit 127); extension import fails. Hosted Actions prohibited.
+- **Status:** PARTIAL/BLOCKED — native acceptance remains mandatory.
+- **Next:** On local Rust 1.85+, run workspace gates, build/import PyO3, run both current Python suites and resolve all diffs.
 
 ### 2026-11-29 — KR-02B — source parity and boundary audit — Agent: Tina
 - **Result:** Re-audited the current branch and adapter contract. Static normalized comparison found zero differences across 16 user-signal maps, 20 reply-behavior mappings, 6 feedback maps, 17 configured event maps and 14 relationship deltas.
