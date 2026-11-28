@@ -24,7 +24,11 @@ from kira.emotion.runtime import (
     USER_EFFECTS,
     EmotionalRuntime,
 )
-from kira.emotion.rust_shadow import RustEmotionShadow
+from kira.emotion.rust_shadow import (
+    RustCharacterStatePersistence,
+    RustEmotionShadow,
+    create_rust_character_state,
+)
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -173,6 +177,97 @@ class RustEmotionShadowIntegrationTests(unittest.TestCase):
         # 900s distinguishes the configured 900s/1800s half-lives from defaults,
         # and verifies the custom 3-points/day relationship tension recovery.
         self.assert_parity(python, restored, restore_at)
+
+
+    def test_character_snapshot_bridge_persists_self_model_memory_and_runtime_policy(self) -> None:
+        library = FixtureEmotionLibrary(rules={"emotional_runtime": {
+            "emotion_half_life_s": 900.0,
+            "behavior_half_life_s": 1800.0,
+            "event_limit": 40,
+        }})
+        with tempfile.TemporaryDirectory(prefix="kira-character-state-") as directory:
+            original = create_rust_character_state(
+                "kira", "Kira", library, NOW, baseline_traits={"warmth": 0.7}
+            )
+            original.observe_user_signals_json(json.dumps(["praise"]), NOW)
+            original.replace_self_model_json(json.dumps({
+                "capabilities": [{
+                    "capability": "tool_verification",
+                    "confidence": 0.9,
+                    "evidence_count": 3,
+                    "evidence_status": "verified",
+                    "last_verified_at": int(NOW),
+                }],
+                "active_hint": None,
+                "uncertainty_count": 7,
+                "verified_corrections": 2,
+            }), int(NOW))
+            original.create_emotional_memory_json(json.dumps({
+                "character_id": "kira",
+                "id": "kira-memory-1",
+                "kind": "interaction",
+                "provenance": {"user_interaction": {"signal": "achievement"}},
+                "text": "The user shared an important achievement",
+                "created_at": int(NOW),
+                "reinforced_at": int(NOW),
+                "last_recalled_at": 0,
+                "recall_count": 0,
+                "reinforcements": 0,
+                "speaker": "user",
+                "impact": 22.0,
+            }), int(NOW))
+
+            store = RustCharacterStatePersistence(directory, "kira")
+            store.save(original, NOW)
+
+            restored = create_rust_character_state(
+                "kira", "Kira", library, NOW + 60.0, baseline_traits={"warmth": 0.7}
+            )
+            self.assertEqual(store.restore(restored, NOW + 60.0), int(NOW))
+            self.assertEqual(
+                json.loads(restored.self_model_json())["uncertainty_count"], 7
+            )
+            self.assertEqual(
+                len(json.loads(restored.emotional_memories_json(int(NOW + 60.0)))), 1
+            )
+            self.assertEqual(
+                json.loads(restored.runtime_config_json())["emotion_half_life_s"], 900.0
+            )
+            self.assertIn("praise", restored.emotional_state_json())
+
+    def test_character_snapshot_bridge_keeps_kira_ren_mika_isolated_after_restart(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="kira-character-isolation-") as directory:
+            states = {}
+            for character_id, display_name, uncertainty, signal in (
+                ("kira", "Kira", 3, "praise"),
+                ("ren", "Ren", 5, "thanks"),
+                ("mika", "Mika", 8, "achievement"),
+            ):
+                state = create_rust_character_state(
+                    character_id, display_name, FixtureEmotionLibrary(), NOW
+                )
+                state.observe_user_signals_json(json.dumps([signal]), NOW)
+                state.replace_self_model_json(json.dumps({
+                    "capabilities": [],
+                    "active_hint": None,
+                    "uncertainty_count": uncertainty,
+                    "verified_corrections": 0,
+                }), int(NOW))
+                RustCharacterStatePersistence(directory, character_id).save(state, NOW)
+                states[character_id] = (display_name, uncertainty, signal)
+
+            for character_id, (display_name, uncertainty, signal) in states.items():
+                restored = create_rust_character_state(
+                    character_id, display_name, FixtureEmotionLibrary(), NOW + 1.0
+                )
+                RustCharacterStatePersistence(directory, character_id).restore(
+                    restored, NOW + 1.0
+                )
+                self.assertEqual(
+                    json.loads(restored.self_model_json())["uncertainty_count"], uncertainty
+                )
+                self.assertIn(signal, restored.emotional_state_json())
+
 
 
 if __name__ == "__main__":
