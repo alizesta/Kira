@@ -4,6 +4,7 @@ use crate::introspection::SelfModel;
 use crate::memory::{
     EmotionalMemory, EmotionalMemoryStore, MemoryCreateOutcome, MemoryError,
 };
+use crate::snapshot::{CharacterSnapshot, SnapshotError};
 use crate::EmotionalEngine;
 use std::collections::HashMap;
 
@@ -29,6 +30,115 @@ impl CharacterState {
             emotional_engine: EmotionalEngine::new(0.0),
             self_model: SelfModel::default(),
             schema_version: 1,
+        })
+    }
+
+    /// Advance this character's complete supported state using an explicit Unix timestamp.
+    pub fn advance(&mut self, character_id: &CharacterId, now: i64) -> Result<(), SnapshotError> {
+        if &self.profile.id != character_id {
+            return Err(SnapshotError::ScopeMismatch);
+        }
+        if now < 0 {
+            return Err(SnapshotError::InvalidTimestamp);
+        }
+        self.emotional_engine
+            .advance_native(now as f64)
+            .map_err(SnapshotError::InvalidEmotionalState)?;
+        self.emotional_memories
+            .prune_expired(character_id, now)
+            .map_err(|error| SnapshotError::InvalidMemories(error.to_string()))?;
+        if self.self_model.active_hint.as_ref()
+            .map_or(false, |hint| hint.expires_at < now)
+        {
+            self.self_model.active_hint = None;
+        }
+        if !self.self_model.validate(now) {
+            return Err(SnapshotError::InvalidSelfModel);
+        }
+        Ok(())
+    }
+
+    /// Capture a consistent, versioned snapshot after applying elapsed-time transitions.
+    pub fn snapshot(
+        &mut self,
+        character_id: &CharacterId,
+        now: i64,
+    ) -> Result<CharacterSnapshot, SnapshotError> {
+        self.advance(character_id, now)?;
+        let emotional_engine_json = self.emotional_engine
+            .to_state_json()
+            .map_err(SnapshotError::InvalidEmotionalState)?;
+        let emotional_memories = self.emotional_memories
+            .all(character_id, now)
+            .map_err(|error| SnapshotError::InvalidMemories(error.to_string()))?;
+        Ok(CharacterSnapshot {
+            schema_version: crate::snapshot::CHARACTER_SNAPSHOT_SCHEMA,
+            character_id: character_id.clone(),
+            profile: self.profile.clone(),
+            captured_at: now,
+            emotional_engine_json,
+            self_model: self.self_model.clone(),
+            emotional_memories,
+        })
+    }
+
+    pub fn snapshot_json(
+        &mut self,
+        character_id: &CharacterId,
+        now: i64,
+    ) -> Result<String, SnapshotError> {
+        self.snapshot(character_id, now)?.to_json()
+    }
+
+    /// Atomically restore a snapshot without permitting identity replacement.
+    pub fn restore_snapshot(
+        &mut self,
+        expected_id: &CharacterId,
+        snapshot: CharacterSnapshot,
+        now: i64,
+    ) -> Result<(), SnapshotError> {
+        snapshot.validate_for(expected_id, now)?;
+        if snapshot.profile != self.profile {
+            return Err(SnapshotError::IdentityChanged);
+        }
+        let emotional_engine = EmotionalEngine::from_state_json(
+            &snapshot.emotional_engine_json,
+            now as f64,
+        ).map_err(SnapshotError::InvalidEmotionalState)?;
+        let mut emotional_memories = EmotionalMemoryStore::new(expected_id.clone());
+        let memories_json = serde_json::to_string(&snapshot.emotional_memories)
+            .map_err(|error| SnapshotError::Serialization(error.to_string()))?;
+        emotional_memories.restore_json(expected_id, &memories_json, now)
+            .map_err(|error| SnapshotError::InvalidMemories(error.to_string()))?;
+
+        self.emotional_engine = emotional_engine;
+        self.emotional_memories = emotional_memories;
+        self.self_model = snapshot.self_model;
+        self.schema_version = snapshot.schema_version;
+        Ok(())
+    }
+
+    pub fn from_snapshot(
+        expected_id: &CharacterId,
+        snapshot: CharacterSnapshot,
+        now: i64,
+    ) -> Result<Self, SnapshotError> {
+        snapshot.validate_for(expected_id, now)?;
+        let emotional_engine = EmotionalEngine::from_state_json(
+            &snapshot.emotional_engine_json,
+            now as f64,
+        ).map_err(SnapshotError::InvalidEmotionalState)?;
+        let mut emotional_memories = EmotionalMemoryStore::new(expected_id.clone());
+        let memories_json = serde_json::to_string(&snapshot.emotional_memories)
+            .map_err(|error| SnapshotError::Serialization(error.to_string()))?;
+        emotional_memories.restore_json(expected_id, &memories_json, now)
+            .map_err(|error| SnapshotError::InvalidMemories(error.to_string()))?;
+        Ok(Self {
+            profile: snapshot.profile,
+            emotional_engine,
+            self_model: snapshot.self_model,
+            emotional_memories,
+            schema_version: snapshot.schema_version,
         })
     }
 
@@ -113,6 +223,34 @@ impl CharacterRegistry {
     pub fn get_mut(&mut self, id: &CharacterId) -> Option<&mut CharacterState> {
         self.states.get_mut(id)
     }
+    /// Serialize one character's current state without exposing registry internals.
+    pub fn snapshot_json(
+        &mut self,
+        id: &CharacterId,
+        now: i64,
+    ) -> Result<String, SnapshotError> {
+        self.states.get_mut(id)
+            .ok_or(SnapshotError::MissingCharacter)?
+            .snapshot_json(id, now)
+    }
+
+    /// Restore one character atomically; the snapshot cannot be installed under another ID.
+    pub fn restore_snapshot_json(
+        &mut self,
+        id: &CharacterId,
+        payload: &str,
+        now: i64,
+    ) -> Result<(), SnapshotError> {
+        let snapshot = CharacterSnapshot::from_json(payload, id, now)?;
+        if let Some(state) = self.states.get_mut(id) {
+            state.restore_snapshot(id, snapshot, now)
+        } else {
+            let state = CharacterState::from_snapshot(id, snapshot, now)?;
+            self.states.insert(id.clone(), state);
+            Ok(())
+        }
+    }
+
     pub fn len(&self) -> usize {
         self.states.len()
     }
