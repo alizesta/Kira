@@ -179,7 +179,7 @@ impl EmotionalEngine {
         Ok(result.into())
     }
 
-    fn to_json(&self) -> PyResult<String> {
+    pub fn to_json(&self) -> PyResult<String> {
         serde_json::to_string(&self.state)
             .map_err(|error| pyo3::exceptions::PyValueError::new_err(error.to_string()))
     }
