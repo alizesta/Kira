@@ -728,6 +728,104 @@ mod tests {
     }
 
     #[test]
+    fn reset_clears_every_private_domain_for_only_the_target_character() {
+        let kira_id = CharacterId::new("kira").unwrap();
+        let ren_id = CharacterId::new("ren").unwrap();
+        let mut registry = CharacterRegistry::default();
+        registry
+            .insert(CharacterState::new(profile("kira", "Kira")).unwrap())
+            .unwrap();
+        registry
+            .insert(CharacterState::new(profile("ren", "Ren")).unwrap())
+            .unwrap();
+
+        let kira_memory = EmotionalMemory::new(
+            kira_id.clone(),
+            "kira-reset-memory",
+            MemoryKind::Interaction,
+            "Kira private memory",
+            12.0,
+            100,
+            None,
+        )
+        .unwrap();
+        let ren_memory = EmotionalMemory::new(
+            ren_id.clone(),
+            "ren-preserved-memory",
+            MemoryKind::Interaction,
+            "Ren private memory",
+            14.0,
+            100,
+            None,
+        )
+        .unwrap();
+
+        let kira = registry.get_mut(&kira_id).unwrap();
+        kira.record_uncertainty(&kira_id).unwrap();
+        kira.observe_feedback_and_learn(
+            &kira_id,
+            crate::events::FeedbackCategory::LikedSupport,
+            100.0,
+        )
+        .unwrap();
+        kira.create_emotional_memory(&kira_id, kira_memory, 100).unwrap();
+        kira.emotional_engine_mut(&kira_id)
+            .unwrap()
+            .observe_signal("praise", 100.0)
+            .unwrap();
+
+        let ren = registry.get_mut(&ren_id).unwrap();
+        for _ in 0..3 {
+            ren.record_uncertainty(&ren_id).unwrap();
+        }
+        ren.create_emotional_memory(&ren_id, ren_memory, 100).unwrap();
+        ren.emotional_engine_mut(&ren_id)
+            .unwrap()
+            .observe_signal("thanks", 100.0)
+            .unwrap();
+
+        let reset = EmotionEvent {
+            event_id: "kira-reset-only".into(),
+            character_id: "kira".into(),
+            occurred_at: 101.0,
+            confidence: 1.0,
+            provenance: crate::events::EventProvenance::System,
+            payload: EmotionEventPayload::Reset,
+        };
+        registry
+            .get_mut(&kira_id)
+            .unwrap()
+            .apply_event(&kira_id, reset)
+            .unwrap();
+
+        let kira_after = registry.get(&kira_id).unwrap();
+        assert_eq!(kira_after.self_model(&kira_id).unwrap().uncertainty_count, 0);
+        assert_eq!(kira_after.emotional_memory_count(&kira_id, 101).unwrap(), 0);
+        assert!(kira_after
+            .learning(&kira_id)
+            .unwrap()
+            .evidence(crate::events::FeedbackCategory::LikedSupport)
+            .is_none());
+        assert_eq!(kira_after.profile().display_name, "Kira");
+
+        let ren_after = registry.get(&ren_id).unwrap();
+        assert_eq!(ren_after.self_model(&ren_id).unwrap().uncertainty_count, 3);
+        assert_eq!(ren_after.emotional_memory_count(&ren_id, 101).unwrap(), 1);
+        assert!(ren_after
+            .learning(&ren_id)
+            .unwrap()
+            .evidence(crate::events::FeedbackCategory::LikedSupport)
+            .is_none());
+        assert_eq!(ren_after.profile().display_name, "Ren");
+        assert!(ren_after
+            .emotional_engine(&ren_id)
+            .unwrap()
+            .to_state_json()
+            .unwrap()
+            .contains("thanks"));
+    }
+
+    #[test]
     fn canonical_events_are_scoped_idempotent_and_rejected_atomically() {
         let id = CharacterId::new("kira").unwrap();
         let mut state = CharacterState::new(profile("kira", "Kira")).unwrap();
