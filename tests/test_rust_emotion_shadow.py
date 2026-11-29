@@ -167,12 +167,12 @@ class RustEmotionShadowTests(unittest.TestCase):
             def __init__(self):
                 self.calls = []
 
-            def apply_event_json(self, character_id, payload):
-                self.calls.append((character_id, json.loads(payload)))
+            def apply_event_json(self, character_id, payload, profile_traits_json):
+                self.calls.append((character_id, json.loads(payload), json.loads(profile_traits_json)))
                 return len(self.calls) == 1
 
         engine = Engine()
-        shadow = RustEmotionShadow(engine, character_id="kira")
+        shadow = RustEmotionShadow(engine, character_id="kira", profile_traits={"warmth": 0.8})
         event = {
             "event_id": "event-1", "character_id": "kira", "occurred_at": 10.0,
             "confidence": 1.0, "provenance": "classifier",
@@ -182,6 +182,7 @@ class RustEmotionShadowTests(unittest.TestCase):
         self.assertFalse(shadow.apply_event(event))
         self.assertEqual(engine.calls[0][0], "kira")
         self.assertEqual(engine.calls[0][1], event)
+        self.assertEqual(engine.calls[0][2], {"warmth": 0.8})
         with self.assertRaises(ValueError):
             shadow.apply_event({**event, "character_id": "ren"})
         self.assertEqual(len(engine.calls), 2)
