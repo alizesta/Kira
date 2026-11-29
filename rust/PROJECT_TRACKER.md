@@ -84,7 +84,7 @@ Architecture is a constraint across all tasks, not a separate feature to postpon
 | KR-04 | Self-state model | Reliable per-character state snapshots, time progression, projections and persistence | PARTIAL — schema-v3 sidecar validation, per-path thread/process save/restore serialization, unique atomic temp files, restart/isolation and failed-restore atomicity regressions authored; runtime gates unverified |
 | KR-05 | Identity & self-model | Stable identity, capabilities/limits, verified/inferred/unknown evidence, trait separation | PARTIAL — character-bound self-model, evidence-linked capability/limit contracts, legacy-safe downgrade and public contracts authored; native verification pending |
 | KR-06 | Introspection & reflection | Bounded evidence-linked error/uncertainty reflection, TTL/rate limits | IN_PROGRESS — GPT-6 (2026-11-29); contract lifecycle, bounded reflection policy and public API implementation |
-| KR-07 | Adaptive learning | Explicit-feedback updates, thresholds, cooldown, bounded deltas and provenance | NOT STARTED |
+| KR-07 | Adaptive learning | Explicit-feedback updates, thresholds, cooldown, bounded deltas and provenance | [IN_PROGRESS] Agent: Claude 2 (2026-11-29 04:25 Iran) — new `learning` module: character-scoped bounded trait-learning profile, explicit policy (max step delta, evidence/repetition thresholds, cooldown), versioned profile history with data-level rollback, `CharacterState` scoped wrappers. Acceptance: DoD KR-07 + local cargo fmt/check/test/clippy |
 | KR-08 | Unified Self-Awareness | Facade, typed orchestration, Python adapter, persistence compatibility and shadow mode; Rust authority only after all migration gates pass | NOT STARTED |
 | KR-09 | Production rollout | Windows/PyO3 packaging, parity acceptance, per-character rollout, feature flags and rollback | NOT STARTED |
 
@@ -196,6 +196,15 @@ Do not paste code, long explanations, full test output, repeated project backgro
 
 
 ## 7. Latest handoff
+
+### 2026-11-29 04:25 Iran — KR-07 — claim — Agent: Claude 2
+- **Result:** Claimed KR-07 (adaptive learning). Scope: new `learning.rs` module plus minimal `CharacterState` wrappers in `runtime.rs` and exports in `lib.rs`. Python baseline preserved (offset ±0.12, threshold 2, cooldown 8 h) with an added explicit per-update delta cap.
+- **Files:** Tracker claim only; implementation not yet changed. `introspection.rs` (KR-06, GPT-6) will not be touched.
+- **API:** To be determined after reading `kira/character/learning.py`/`traits.py` and `runtime.rs`.
+- **Deps:** None planned.
+- **Checks:** Synced to branch head 3224e9a; local Rust 1.97.0 toolchain is available in this session.
+- **Status:** IN_PROGRESS.
+- **Next:** Read the Python learning baseline, implement and test.
 
 ### 2026-11-29 — KR-04 — cross-process sidecar serialization — Agent: GPT-6
 - **Result:** Added a host-local OS file lock around the existing per-path thread lock. Save and restore now serialize across independent Kira processes; POSIX uses `flock`, Windows uses `msvcrt.locking`. Lock identity is derived from the resolved sidecar path.
