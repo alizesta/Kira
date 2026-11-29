@@ -632,3 +632,30 @@ fn unsupported_initiative_kinds_are_rejected_before_character_mutation() {
     assert!(runtime.apply_event(&event).is_err());
     assert_eq!(state_of(&mut runtime, "kira", T0), before);
 }
+
+
+#[test]
+fn zero_strength_checkin_records_initiative_metadata_without_emotion_impulses() {
+    let mut runtime = trio();
+    let before: serde_json::Value =
+        serde_json::from_str(&state_of(&mut runtime, "kira", T0)).unwrap();
+    let event = EmotionEvent {
+        event_id: "checkin-meta-1".into(),
+        character_id: "kira".into(),
+        occurred_at: T0 + 1.0,
+        confidence: 1.0,
+        provenance: EventProvenance::System,
+        payload: EmotionEventPayload::Initiative {
+            kind: "check_in".into(),
+            intensity: 0.0,
+            detail: Some("exam-memory".into()),
+        },
+    };
+    assert!(runtime.apply_event(&event).unwrap());
+    let after: serde_json::Value =
+        serde_json::from_str(&state_of(&mut runtime, "kira", T0 + 1.0)).unwrap();
+    assert_eq!(after["emotions"], before["emotions"]);
+    assert_eq!(after["behaviors"], before["behaviors"]);
+    assert_eq!(after["recent_events"].as_array().unwrap().last().unwrap()["name"], "proactive_check_in");
+    assert_eq!(after["recent_events"].as_array().unwrap().last().unwrap()["detail"], "exam-memory");
+}
