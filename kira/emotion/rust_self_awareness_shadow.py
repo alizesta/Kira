@@ -536,6 +536,7 @@ class RustSelfAwarenessShadow:
         now: float,
         confidence: float = 1.0,
         limit: str | None = None,
+        correction: bool = False,
     ) -> dict[str, Any]:
         """Record evidence only after an explicit user confirmation from a trusted application path."""
         cid = self._id(character_id)
@@ -549,6 +550,7 @@ class RustSelfAwarenessShadow:
             or not name or len(name) > 64
             or not key or len(key) > 96
             or not math.isfinite(certainty) or not 0.0 < certainty <= 1.0
+            or not isinstance(correction, bool)
             or len(description) > 180
         ):
             raise ValueError("invalid user-confirmed capability evidence")
@@ -627,7 +629,8 @@ class RustSelfAwarenessShadow:
             self.replace_self_model_json(
                 cid, json.dumps(model, allow_nan=False, ensure_ascii=False), timestamp
             )
-            self.record_verified_correction(cid, [key], int(timestamp))
+            if correction:
+                self.record_verified_correction(cid, [key], int(timestamp))
             self.save(cid, timestamp)
             return {
                 "character_id": cid,
@@ -635,6 +638,7 @@ class RustSelfAwarenessShadow:
                 "evidence_id": key,
                 "verified": True,
                 "limit_recorded": bool(description),
+                "correction_recorded": correction,
             }
         except Exception as error:
             try:
@@ -644,7 +648,7 @@ class RustSelfAwarenessShadow:
                 raise RustSelfAwarenessUnavailable(
                     "user-confirmed evidence failed and the previous aggregate could not be restored"
                 ) from recovery_error
-            raise error
+            raise
 
     def record_uncertainty(self, character_id: str) -> int:
         return int(self._runtime.record_uncertainty(self._id(character_id)))
