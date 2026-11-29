@@ -389,6 +389,10 @@ impl EmotionalEngine {
                     &mut next, &self.config, names, event.occurred_at, event.confidence,
                 )?;
             }
+            EmotionEventPayload::MemoryCreated { .. }
+            | EmotionEventPayload::MemoryReinforced { .. } => {
+                transitions::advance(&mut next, &self.config, event.occurred_at)?;
+            }
             EmotionEventPayload::Feedback { category, evidence_confidence } => {
                 transitions::advance(&mut next, &self.config, event.occurred_at)?;
                 transitions::observe_relationship_feedback_with_confidence(
