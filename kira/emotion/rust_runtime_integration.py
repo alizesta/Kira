@@ -128,7 +128,17 @@ class RustMoodShadowIntegration:
         try:
             with self._lock_for(character_id):
                 shadow = self._ensure_memory_facade(runtime, now, character_id)
-                shadow.observe_memory(character_id, kind, text, impact, now, signal)
+                emotion_shadow = self._shadows.get(character_id)
+                if emotion_shadow is None:
+                    raise RustRolloutValidationError("typed memory event has no synchronized emotion mirror")
+                shadow.observe_memory(
+                    character_id, kind, text, impact, now, signal,
+                    mirror=emotion_shadow.apply_event,
+                )
+                emotion_state = json.loads(emotion_shadow.export_state()["emotional_state_json"])
+                aggregate_state = json.loads(shadow.view(character_id, now)["emotional_state_json"])
+                if emotion_state != aggregate_state:
+                    raise RustRolloutValidationError("memory event advanced emotion and aggregate engines differently")
                 comparison = shadow.compare_memories(character_id, self._memory_source(runtime), now)
                 if not comparison["equal"]:
                     raise RustRolloutValidationError(
