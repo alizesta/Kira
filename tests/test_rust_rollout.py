@@ -35,15 +35,18 @@ class RustRolloutTests(unittest.TestCase):
         self.assertTrue(rollout.is_enabled("ren"))
         self.assertEqual(logs, ["kira"])
 
-    def test_python_exception_propagates_without_disabling_rust(self):
+    def test_python_fallback_exception_propagates(self):
         rollout = RustRollout({"kira": True})
 
-        def fail():
-            raise ValueError("python error")
+        def rust_fail():
+            raise RuntimeError("native error")
 
-        with self.assertRaisesRegex(ValueError, "python error"):
-            rollout.dispatch("kira", fail, lambda: "rs", lambda _value: True)
-        self.assertTrue(rollout.is_enabled("kira"))
+        def python_fail():
+            raise ValueError("python fallback error")
+
+        with self.assertRaisesRegex(ValueError, "python fallback error"):
+            rollout.dispatch("kira", python_fail, rust_fail, lambda _value: True)
+        self.assertFalse(rollout.is_enabled("kira"))
 
     def test_id_and_flag_validation(self):
         rollout = RustRollout()
