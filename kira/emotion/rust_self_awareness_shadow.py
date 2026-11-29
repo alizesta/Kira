@@ -16,7 +16,7 @@ from pathlib import Path
 from typing import Any, Mapping, Sequence
 
 from .rust_policy import build_runtime_kwargs, build_rust_state_json
-from .rust_memory_migration import migrate_legacy_memories
+from .rust_memory_migration import memory_id, migrate_legacy_memories
 
 
 class RustSelfAwarenessUnavailable(RuntimeError):
@@ -112,6 +112,11 @@ class RustSelfAwarenessShadow:
         cid = self._id(character_id)
         timestamp = float(now)
         text_value = str(text or "").strip()[:280]
+        impact_value = float(impact)
+        if not math.isfinite(timestamp) or timestamp < 0:
+            raise ValueError("memory timestamp must be finite and non-negative")
+        if not math.isfinite(impact_value):
+            raise ValueError("memory impact must be finite")
         if not text_value:
             return False
         kind_value = str(kind)
@@ -129,7 +134,7 @@ class RustSelfAwarenessShadow:
             "created_at": created, "reinforced_at": created, "last_recalled_at": 0,
             "recall_count": 0, "reinforcements": 0,
             "speaker": "user" if kind_value == "interaction" else "assistant",
-            "impact": _clamp(impact),
+            "impact": min(100.0, max(0.0, impact_value)),
         }
         event = {
             "event_id": f"memory:{uuid.uuid4().hex}",
