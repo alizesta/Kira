@@ -266,7 +266,7 @@ class RustMoodShadowIntegrationTests(unittest.TestCase):
             }
             captured = {}
 
-            def create(_library, _now, python_state=None, character_id=None):
+            def create(_library, _now, python_state=None, character_id=None, profile_traits=None):
                 captured["state"] = python_state
                 return _Shadow()
 
