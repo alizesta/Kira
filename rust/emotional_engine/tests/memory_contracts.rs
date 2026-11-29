@@ -99,6 +99,37 @@ fn public_memory_lifecycle_preserves_scope_provenance_and_retention() {
 }
 
 #[test]
+fn public_snapshots_preserve_expired_memories_until_explicit_prune() {
+    let kira_id = CharacterId::new("kira").unwrap();
+    let mut original = CharacterState::new(profile("kira", "Kira")).unwrap();
+    let created_at = 1_000_i64;
+    let expires_at = created_at + 45 * 86_400 + 1;
+    let memory = EmotionalMemory::new(
+        kira_id.clone(),
+        "expired-but-retained",
+        MemoryKind::Interaction,
+        "an old but still persisted interaction",
+        100.0,
+        created_at,
+        Some(UserSignal::Stressed),
+    ).unwrap();
+    original.create_emotional_memory(&kira_id, memory, created_at).unwrap();
+
+    let snapshot = original.snapshot_json(&kira_id, expires_at as f64).unwrap();
+    let mut restored = CharacterState::new(profile("kira", "Kira")).unwrap();
+    restored.restore_snapshot_json(&kira_id, &snapshot, (expires_at + 1) as f64).unwrap();
+
+    assert_eq!(restored.emotional_memory_count(&kira_id, expires_at + 1).unwrap(), 1);
+    assert!(restored.recall_emotional_memories(
+        &kira_id, None, expires_at + 1, 4
+    ).unwrap().is_empty());
+    assert_eq!(restored.serialize_emotional_memories(&kira_id, expires_at + 1).unwrap()
+        .contains("expired-but-retained"), true);
+    assert_eq!(restored.prune_expired_memories(&kira_id, expires_at + 1).unwrap(), 1);
+    assert_eq!(restored.emotional_memory_count(&kira_id, expires_at + 1).unwrap(), 0);
+}
+
+#[test]
 fn public_memory_recall_matches_python_synonym_trigrams_and_digit_normalization() {
     let kira_id = CharacterId::new("kira").unwrap();
     let mut kira = CharacterState::new(profile("kira", "Kira")).unwrap();
