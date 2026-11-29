@@ -92,13 +92,17 @@ class RustRollout:
         settings_path: str | Path | None = None,
     ) -> None:
         self._enabled: dict[str, bool] = {}
+        # Persisted flags are rollout intent, never process-local activation.
+        # This prevents a stale on-disk "true" from reactivating Rust after a
+        # crash or a failed durable rollback.
+        self._configured: dict[str, bool] = {}
         self._diagnostic = diagnostic
         self._settings_path = Path(settings_path) if settings_path is not None else None
         self._locks_guard = threading.Lock()
         self._character_locks: dict[str, threading.RLock] = {}
         if self._settings_path is not None:
             try:
-                self._enabled.update(self._read_settings())
+                self._configured.update(self._read_settings())
             except (OSError, ValueError, TypeError, RecursionError) as exc:
                 raise RustRolloutSettingsError(
                     "persistent rollout settings are unreadable or invalid; Rust remains disabled"
@@ -207,6 +211,51 @@ class RustRollout:
         with self._lock_for(cid):
             return self._enabled.get(cid, False)
 
+    def is_configured(self, character_id: str) -> bool:
+        """Return the persisted rollout intent without implying this process is active."""
+        cid = self._validate_id(character_id)
+        with self._lock_for(cid):
+            return self._configured.get(cid, False)
+
+    def activate_persisted(
+        self, character_id: str, preflight: Callable[[], bool]
+    ) -> bool:
+        """Activate a persisted opt-in only after an explicit process-start preflight.
+
+        A missing/false/non-boolean/raising preflight fails closed and attempts to
+        persist the disable. Even if that write fails, this process stays disabled;
+        a later process will again require preflight before using the stale flag.
+        """
+        cid = self._validate_id(character_id)
+        if not callable(preflight):
+            raise TypeError("preflight must be callable")
+        with self._lock_for(cid):
+            self._enabled[cid] = False
+            if not self._configured.get(cid, False):
+                return False
+            try:
+                accepted = preflight()
+                if type(accepted) is not bool or not accepted:
+                    raise RustRolloutValidationError(
+                        "persisted Rust rollout failed startup preflight"
+                    )
+            except Exception as error:
+                self._configured[cid] = False
+                try:
+                    self._persist_flag(cid, False)
+                except RustRolloutSettingsError as persist_error:
+                    error = RustRolloutSettingsError(
+                        f"{error}; additionally failed to persist startup rollback: {persist_error}"
+                    )
+                if self._diagnostic is not None:
+                    try:
+                        self._diagnostic(cid, error)
+                    except Exception:
+                        pass
+                return False
+            self._enabled[cid] = True
+            return True
+
     def set_enabled(self, character_id: str, enabled: bool) -> None:
         cid = self._validate_id(character_id)
         if not isinstance(enabled, bool):
@@ -216,11 +265,14 @@ class RustRollout:
                 # Disable in memory first: a failed disk write must not keep this
                 # process on Rust. The caller still receives the persistence error.
                 self._enabled[cid] = False
+                self._configured[cid] = False
                 self._persist_flag(cid, False)
                 return
-            # A failed re-enable must not leave a previously active flag enabled.
+            # A failed re-enable must not leave a previously active/configured flag.
             self._enabled[cid] = False
+            self._configured[cid] = False
             self._persist_flag(cid, True)
+            self._configured[cid] = True
             self._enabled[cid] = True
 
     def disable(self, character_id: str) -> None:
@@ -261,6 +313,7 @@ class RustRollout:
                 return result, "rust"
             except Exception as error:
                 self._enabled[cid] = False
+                self._configured[cid] = False
                 if self._settings_path is not None:
                     try:
                         self._persist_flag(cid, False)
