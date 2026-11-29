@@ -81,7 +81,7 @@ Architecture is a constraint across all tasks, not a separate feature to postpon
 | KR-02A | Modular engine decomposition | Split signal policy, state, config, tests and pure transitions from PyO3; stable API and behavior | PARTIAL — PyO3-free transition/config/state/signal modules and wrapper API contract are source-reviewed; only native workspace verification remains |
 | KR-02B | Emotion engine parity | Complete signal/reply/feedback/decay/energy/relationship/absence parity and Python fixtures | PARTIAL — supported mappings/operations, normalized policy/event bridge and persisted restart-continuation shadow scenario are implemented; only native Rust/PyO3 execution and zero-mismatch verification remain |
 | KR-03 | Emotional memory | Character-scoped create/provenance/reinforce/recall/expiry/capacity/serialization/isolation | PARTIAL — scoped lifecycle and tests authored; native Rust verification blocked |
-| KR-04 | Self-state model | Reliable per-character state snapshots, time progression, projections and persistence | PARTIAL — schema-v3 sidecar validation, per-path writer serialization, unique atomic temp files and corruption/concurrency regressions authored; runtime gates unverified |
+| KR-04 | Self-state model | Reliable per-character state snapshots, time progression, projections and persistence | PARTIAL — schema-v3 sidecar validation, per-path save/restore serialization, unique atomic temp files, restart/isolation and failed-restore atomicity regressions authored; runtime gates unverified |
 | KR-05 | Identity & self-model | Stable identity, capabilities/limits, verified/inferred/unknown evidence, trait separation | [IN_PROGRESS] Agent: Tina — adding scoped, provenance-backed capability/limit contracts and public rejection tests |
 | KR-06 | Introspection & reflection | Bounded evidence-linked error/uncertainty reflection, TTL/rate limits | NOT STARTED — initial contract |
 | KR-07 | Adaptive learning | Explicit-feedback updates, thresholds, cooldown, bounded deltas and provenance | NOT STARTED |
@@ -121,7 +121,7 @@ A task is DONE only when its task-specific criteria below and the global verific
 - `RustEmotionShadow.compare_snapshots` treats `user_states` as an unordered membership set, matching Python's set-based model-signal merge. A regression test covers order-independent comparison. The current helper unit-test file contains 18 tests; the current branch version has not been run.
 - `memory` now has a private owner-bound store, typed user/character provenance, scoped create/reinforce/recall/expiry/count/JSON APIs, 45/90-day retention and a 120-record cap; foreign-scope restore is rejected.
 - Character memory storage is private inside `CharacterState`; callers must supply the matching validated `CharacterId` for every operation. Python memory persistence/legacy migration is not yet connected.
-- KR-04 snapshot schema v3 captures profile/identity, explicit capture time, emotional state, full validated runtime policy, self-model and live emotional memories. Runtime policy is serialized and revalidated on restore, including new-registry recovery; engine state time must match capture time; unknown fields and invalid config are rejected.
+- KR-04 snapshot schema v3 captures profile/identity, explicit capture time, emotional state, full validated runtime policy, self-model and live emotional memories. Public restore now has an authored atomicity regression: invalid engine payload and identity replacement must leave a populated aggregate's engine, self-model, memories and identity unchanged. Runtime policy is serialized and revalidated on restore, including new-registry recovery; engine state time must match capture time; unknown fields and invalid config are rejected.
 - The PyO3 boundary exposes `CharacterState` via `python_bridge.rs` for explicit per-character construction, typed signals, validated self-model updates, emotional-memory operations and snapshot capture/restore. Domain modules remain PyO3-free.
 - `kira/emotion/rust_policy.py`, `rust_shadow.py` and `rust_persistence.py` separate policy projection, in-memory shadow mirroring and opt-in per-character snapshot sidecar persistence. The sidecar uses fsync + atomic replace, schema/scope/time validation and stale-write rejection; it never writes the authoritative Python state file.
 - Self-model snapshot validation now rejects capability evidence or reflection hints dated in the future; strict deserialization rejects unknown self-model and emotional-memory fields.
@@ -204,6 +204,16 @@ Do not paste code, long explanations, full test output, repeated project backgro
 - **Next:** Implement safe legacy normalization, owner binding, evidence referential integrity, capability limits and public regression coverage.
 
 ## 7. Latest handoff
+
+### 2026-11-29 — KR-04 — failed-restore atomicity contract — Agent: GPT-6
+- **Result:** Added a public Rust contract proving a rejected restore cannot partially replace a populated character aggregate: emotional engine state, self-model, emotional memories and immutable identity are checked across invalid-engine and identity-change failures.
+- **Files:** `rust/emotional_engine/tests/contracts.rs`, tracker.
+- **API:** None. **Deps:** None.
+- **Checks:** Fetched back the public contract source; statically reviewed the test against `CharacterSnapshot::from_json` and `CharacterState::restore_snapshot` APIs.
+- **Not run:** Cargo fmt/check/test/Clippy and Python/PyO3 integration; local checkout/toolchain unavailable. Hosted Actions prohibited.
+- **Status:** PARTIAL — regression authored; execution gates remain open.
+- **Next:** Run the new public contract and complete KR-04 Python/Rust/PyO3 gates on the approved local Rust 1.85+ checkout.
+
 
 ### 2026-11-29 — KR-04 — restore/write serialization — Agent: GPT-6
 - **Result:** Restore now shares the same resolved-path RLock as save, preventing same-process reads/restores from overlapping a writer's preflight, Rust restore and atomic replacement. Native restore I/O errors are normalized to the persistence error.
