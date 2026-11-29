@@ -57,3 +57,11 @@ This harness is diagnostic only. It does not modify production wiring or make Ru
 - Unknown fields may be ignored only when the schema version permits it; invalid numeric values, unknown emotion names, and impossible timestamps must be rejected or quarantined.
 - Never silently replace a corrupted persisted state with a new default without recording a recovery diagnostic.
 - Keep shared evidence memory separate from character emotional memories.
+
+
+## KR-08 facade shadow adapter (opt-in)
+
+- The extension exposes `SelfAwarenessRuntime` through the `PySelfAwarenessRuntime` wrapper. It accepts profile registration, typed JSON user-turn/reply/feedback calls, per-character view and snapshot recovery.
+- KR-07 `LearningState` is owned separately per character inside the bridge and updated only from typed explicit-feedback categories. Its validated version history is serialized separately from the facade snapshot.
+- `kira/emotion/rust_self_awareness_shadow.py` is an explicit diagnostic adapter. It never activates production chat. It saves one atomic sidecar per character containing facade snapshot plus learning JSON and rejects malformed/future envelope timestamps.
+- Regression coverage is in `tests/test_rust_self_awareness_shadow.py`. Native Python/PyO3 execution remains required before this adapter is accepted.
