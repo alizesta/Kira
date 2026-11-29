@@ -173,7 +173,11 @@ impl EmotionEvent {
             | EmotionEventPayload::Initiative { .. }
             | EmotionEventPayload::Reset => EventProvenance::System,
         };
-        if self.provenance != expected {
+        let provenance_matches = match (&self.payload, self.provenance) {
+            (EmotionEventPayload::LibraryEvent { .. }, EventProvenance::EmotionLibrary | EventProvenance::System) => true,
+            _ => self.provenance == expected,
+        };
+        if !provenance_matches {
             return Err("event provenance does not match its payload kind".into());
         }
         match &self.payload {
