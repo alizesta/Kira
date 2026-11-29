@@ -262,7 +262,7 @@ fn character_snapshot_rejects_future_self_model_evidence_and_reflection() {
         evidence_status: EvidenceStatus::Verified,
         last_verified_at: 101,
     });
-    assert!(state.snapshot_json(&kira_id, 100).is_err());
+    assert!(state.snapshot_json(&kira_id, 100.5).is_err());
 
     state.self_model.capabilities.clear();
     state.self_model.active_hint = Some(ReflectionHint {
@@ -271,7 +271,7 @@ fn character_snapshot_rejects_future_self_model_evidence_and_reflection() {
         created_at: 101,
         expires_at: 200,
     });
-    assert!(state.snapshot_json(&kira_id, 100).is_err());
+    assert!(state.snapshot_json(&kira_id, 100.5).is_err());
 }
 
 
