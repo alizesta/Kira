@@ -109,7 +109,16 @@ class RustMoodShadowIntegration:
                 raise RustAuthorityError(
                     "authority activation requires the live Python runtime to capture a durable rollback point"
                 )
-            emotion_shadow.snapshot(now)
+            python_snapshot = runtime.snapshot(now)
+            rust_snapshot = emotion_shadow.snapshot(now)
+            transition_comparison = RustEmotionShadow.compare_snapshots(
+                python_snapshot, rust_snapshot, now=now,
+            )
+            if not transition_comparison["equal"]:
+                raise RustAuthorityError(
+                    "Python and Rust transition projections are not in parity: "
+                    + repr(transition_comparison["differences"])
+                )
             aggregate_view = aggregate.view(character_id, now)
             facade_state = self._emotion_state_projection(
                 aggregate_view["emotional_state_json"]
@@ -128,7 +137,11 @@ class RustMoodShadowIntegration:
             learning = aggregate_view.get("learning", {})
             profile = learning.get("profile", {}) if isinstance(learning, dict) else {}
             rust_traits = profile.get("traits", {}) if isinstance(profile, dict) else {}
-            python_traits = getattr(runtime, "_state", {}).get("personality_traits", {})
+            runtime_lock = getattr(runtime, "_lock", None)
+            if runtime_lock is None:
+                raise RustAuthorityError("Python runtime lock is unavailable for cutover preflight")
+            with runtime_lock:
+                python_traits = dict(getattr(runtime, "_state", {}).get("personality_traits", {}))
             if set(rust_traits) != set(python_traits) or any(
                 abs(float(rust_traits[name]) - float(python_traits[name])) > 0.001
                 for name in rust_traits
