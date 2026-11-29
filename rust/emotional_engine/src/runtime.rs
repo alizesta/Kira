@@ -8,6 +8,8 @@ use crate::snapshot::{CharacterSnapshot, SnapshotError};
 use crate::EmotionalEngine;
 use std::collections::HashMap;
 
+pub const CHARACTER_STATE_SCHEMA: u32 = 1;
+
 pub struct CharacterState {
     profile: CharacterProfile,
     pub emotional_engine: EmotionalEngine,
@@ -36,7 +38,7 @@ impl CharacterState {
             profile,
             emotional_engine,
             self_model: SelfModel::default(),
-            schema_version: 1,
+            schema_version: CHARACTER_STATE_SCHEMA,
         })
     }
 
@@ -132,7 +134,7 @@ impl CharacterState {
             emotional_engine,
             self_model: snapshot.self_model,
             emotional_memories,
-            schema_version: snapshot.schema_version,
+            schema_version: self.schema_version,
         };
         restored.advance(expected_id, now)?;
         *self = restored;
@@ -160,7 +162,7 @@ impl CharacterState {
             emotional_engine,
             self_model: snapshot.self_model,
             emotional_memories,
-            schema_version: snapshot.schema_version,
+            schema_version: CHARACTER_STATE_SCHEMA,
         };
         restored.advance(expected_id, now)?;
         Ok(restored)
