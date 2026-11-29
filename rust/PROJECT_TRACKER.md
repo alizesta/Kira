@@ -96,11 +96,11 @@ When the owner lifts the waiver, run these gates and report exact results. Until
 ### 2026-11-30 — Task 7 (KR-10) — Agent: GPT-6 [PARTIAL]
 - **Result:** Opt-in mood call sites dispatch canonical user/model/reply/library/check-in/reset events to Rust first; Python runs once as parity oracle. Rust never publishes output or owns persistence.
 - **Files:** events.rs, emotional_engine.rs, rust_shadow.py, rust_runtime_integration.py, rust_memory_shadow.py, rust_policy.py, mood.py, runtime.py, focused regression tests, PYTHON_BRIDGE.md.
-- **API:** PyO3 EmotionalEngine.apply_event_json(expected_character_id, payload, profile_traits_json); RustEmotionShadow.apply_event; RustMoodShadowIntegration.verify_event(...).
-- **Details:** Scope/provenance/time/confidence/effect/profile bounds and deduplication are checked in Rust. Reset is timestamp-anchored and reseeds the memory mirror. Typed Initiative dispatch receives the character's approved baseline traits.
+- **API:** PyO3 EmotionalEngine.apply_event_json(expected_character_id, payload, profile_traits_json); RustEmotionShadow.apply_event; RustMoodShadowIntegration.verify_event(...); mood.on_character_initiative(kind, intensity, now).
+- **Details:** Scope/provenance/time/confidence/effect/profile bounds and deduplication are checked in Rust. Positive initiative events use each character's baseline traits; zero-intensity check-ins preserve existing notification semantics. Reset is timestamp-anchored and reseeds the memory mirror.
 - **Deps:** None. **Checks:** GitHub fetch-back/static review only.
 - **Not run:** All tests, fmt, Clippy, native build/import and parity under owner waiver.
-- **Status:** PARTIAL — live proactive policy has not yet emitted a non-zero typed Initiative event; feedback remains KR-11; runtime acceptance awaits parity.
+- **Status:** PARTIAL — proactive callers have not yet selected a non-zero initiative policy; feedback remains KR-11; runtime acceptance awaits parity.
 
 ### 2026-11-29 — Task 6 (KR-07/08/09) — Agent: GPT-6 [SOURCE COMPLETE — VERIFICATION DEFERRED]
 - **Result:** Removed the duplicate PyO3 learning map; feedback, projection, rollback and restore now delegate to the sole `CharacterState` owner. Facade snapshots use schema-v4 aggregates (unchanged v3 nested); v3 restore remains compatible. Python sidecar v2 stores one aggregate and migrates v1 split sidecars. Feedback learning is staged before emotion commit.
