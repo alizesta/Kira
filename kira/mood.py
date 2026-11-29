@@ -40,6 +40,19 @@ _RUNTIME_CACHE: dict[str, EmotionalRuntime] = {"kira": _emotional_runtime}
 _RUNTIME_MIGRATED_IDS: set[str] = set()
 _RUNTIME_CACHE_LOCK = threading.RLock()
 _RUNTIME_INIT_FAILURES: set[str] = set()
+_RUNTIME_TRANSITION_LOCKS: dict[str, threading.RLock] = {}
+_RUNTIME_TRANSITION_LOCKS_GUARD = threading.Lock()
+
+
+def _runtime_transition_lock(character_id=None):
+    """Serialize a complete Python/Rust shadow transition per character."""
+    owner = _safe_character_id(character_id) if character_id is not None else _current_character_id()
+    with _RUNTIME_TRANSITION_LOCKS_GUARD:
+        lock = _RUNTIME_TRANSITION_LOCKS.get(owner)
+        if lock is None:
+            lock = threading.RLock()
+            _RUNTIME_TRANSITION_LOCKS[owner] = lock
+        return lock
 
 FILE_NAME = "kira_mood.json"
 HALF_LIFE = 900.0
@@ -488,18 +501,19 @@ def on_user_message(text, now=None) -> list[str]:
         _save(state)
     try:
         runtime = _runtime_for()
-        rust_shadow = _prepare_rust_shadow(runtime, now)
-        python_snapshot = runtime.on_user_message(text, found, now=now)
-        _verify_rust_shadow(
-            python_snapshot, rust_shadow, now,
-            lambda mirror: mirror.observe_user_message(found, now),
-        )
-        feedback = detect_feedback(text)
-        if feedback:
-            runtime.observe_feedback(feedback, text=text, now=now)
-            # Feedback learning/emotion impulses are not yet a complete Rust mirror
-            # contract; rebuild the disposable mirror from authoritative Python state.
-            _reseed_rust_shadow(runtime, now)
+        with _runtime_transition_lock():
+            rust_shadow = _prepare_rust_shadow(runtime, now)
+            python_snapshot = runtime.on_user_message(text, found, now=now)
+            _verify_rust_shadow(
+                python_snapshot, rust_shadow, now,
+                lambda mirror: mirror.observe_user_message(found, now),
+            )
+            feedback = detect_feedback(text)
+            if feedback:
+                runtime.observe_feedback(feedback, text=text, now=now)
+                # Feedback learning/emotion impulses are not yet a complete Rust mirror
+                # contract; rebuild the disposable mirror from authoritative Python state.
+                _reseed_rust_shadow(runtime, now)
     except Exception:
         _log.warning("Unable to update user mood or feedback", exc_info=True)
     return found
@@ -544,12 +558,13 @@ def on_model_user_states(states, now=None) -> list[str]:
         _save(state)
     try:
         runtime = _runtime_for()
-        rust_shadow = _prepare_rust_shadow(runtime, now)
-        python_snapshot = runtime.on_model_signals(new, now=now)
-        _verify_rust_shadow(
-            python_snapshot, rust_shadow, now,
-            lambda mirror: mirror.on_model_signals(new, now, weight=MODEL_STATE_WEIGHT),
-        )
+        with _runtime_transition_lock():
+            rust_shadow = _prepare_rust_shadow(runtime, now)
+            python_snapshot = runtime.on_model_signals(new, now=now)
+            _verify_rust_shadow(
+                python_snapshot, rust_shadow, now,
+                lambda mirror: mirror.on_model_signals(new, now, weight=MODEL_STATE_WEIGHT),
+            )
     except Exception:
         _log.warning("Unable to apply model-read user state", exc_info=True)
     return new
@@ -583,12 +598,13 @@ def on_reply(emotions, intensity=None, now=None, text=""):
         pass
     try:
         runtime = _runtime_for()
-        rust_shadow = _prepare_rust_shadow(runtime, now)
-        python_snapshot = runtime.on_reply(emotions, intensity, now=now, text=text)
-        _verify_rust_shadow(
-            python_snapshot, rust_shadow, now,
-            lambda mirror: mirror.observe_reply(emotions, now, intensity=level),
-        )
+        with _runtime_transition_lock():
+            rust_shadow = _prepare_rust_shadow(runtime, now)
+            python_snapshot = runtime.on_reply(emotions, intensity, now=now, text=text)
+            _verify_rust_shadow(
+                python_snapshot, rust_shadow, now,
+                lambda mirror: mirror.observe_reply(emotions, now, intensity=level),
+            )
     except Exception:
         _log.warning("Unable to update reply mood", exc_info=True)
 
@@ -601,13 +617,14 @@ def on_event(name, detail=None):
     try:
         runtime = _runtime_for()
         now = time.time()
-        rust_shadow = _prepare_rust_shadow(runtime, now)
-        result = runtime.trigger(name, detail, now=now)
-        _verify_rust_shadow(
-            result, rust_shadow, now,
-            lambda mirror: mirror.trigger(name, now, detail),
-        )
-        return result
+        with _runtime_transition_lock():
+            rust_shadow = _prepare_rust_shadow(runtime, now)
+            result = runtime.trigger(name, detail, now=now)
+            _verify_rust_shadow(
+                result, rust_shadow, now,
+                lambda mirror: mirror.trigger(name, now, detail),
+            )
+            return result
     except Exception:
         _log.warning("Unable to record emotional event %s", name, exc_info=True)
         return None
@@ -618,10 +635,11 @@ def mark_initiative_sent(memory_id=None, now=None):
     try:
         runtime = _runtime_for()
         timestamp = time.time() if now is None else now
-        result = runtime.mark_initiative_sent(memory_id=memory_id, now=timestamp)
-        # Initiative metadata is Python-owned; keep the disposable Rust mirror aligned.
-        _reseed_rust_shadow(runtime, timestamp)
-        return result
+        with _runtime_transition_lock():
+            result = runtime.mark_initiative_sent(memory_id=memory_id, now=timestamp)
+            # Initiative metadata is Python-owned; keep the disposable Rust mirror aligned.
+            _reseed_rust_shadow(runtime, timestamp)
+            return result
     except Exception:
         _log.warning("Unable to persist proactive emotional initiative", exc_info=True)
         return None
@@ -633,8 +651,9 @@ def reset():
                "updated": 0.0, "last_chat": 0.0, "user_states": [], "away_hours": 0.0})
     try:
         runtime = _runtime_for()
-        runtime.reset()
-        _reseed_rust_shadow(runtime, time.time())
+        with _runtime_transition_lock():
+            runtime.reset()
+            _reseed_rust_shadow(runtime, time.time())
     except Exception:
         _log.warning("Unable to reset structured emotional state", exc_info=True)
 
