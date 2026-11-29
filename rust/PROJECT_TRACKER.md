@@ -29,7 +29,7 @@ Execution order: Task 1 → 2 → 3 → 4 → 5 → 6 → 7 → 8 → 9 → 10. 
 | **5** | Identity, self-model and introspection (KR-05/06) | Integrate scoped identity, capability evidence, bounded reflection and uncertainty/correction lifecycle. | IMPLEMENTED — INTEGRATION INCOMPLETE / UNVERIFIED |
 | **6** | Adaptive learning, unified facade and rollout scaffolding (KR-07/08/09) | Single CharacterState learning owner, versioned aggregate persistence, orchestration-only facade and reversible per-character rollout. | SOURCE COMPLETE — NATIVE / PYTHON / PYO3 VERIFICATION DEFERRED |
 | **7** | Rust-owned emotion inputs and transitions (KR-10) | Route all live inputs through one typed, validated, deduplicated, atomic Rust transition boundary; add confidence-scaled momentum, hysteresis, contextual absence/return and profile-governed initiative. | SOURCE IMPLEMENTATION COMPLETE — runtime/parity verification deferred |
-| **8** | Rust-owned feedback and adaptive learning (KR-11) | Route feedback through typed Rust events and the single character-scoped learning owner with bounded updates and rollback. | [IN_PROGRESS] Agent: Hana — typed feedback event + live scoped adapter; exit: Rust owns accepted feedback effects and learning mutation without changing Python authority. |
+| **8** | Rust-owned feedback and adaptive learning (KR-11) | Route feedback through typed Rust events and the single character-scoped learning owner with bounded updates and rollback. | SOURCE IMPLEMENTATION COMPLETE — runtime/parity verification deferred |
 | **9** | Rust-owned emotional memory and relationship lifecycle (KR-12) | Route live memory and relationship lifecycle through CharacterState; loss-aware migration and restart-safe isolation. | NOT STARTED |
 | **10** | Production emotion-authority cutover (KR-13) | Route all production mutations and semantic reads through Rust; prove parity, persistence, Windows/PyO3, isolation and rollback before authority acceptance. | NOT STARTED |
 
@@ -43,6 +43,7 @@ Execution order: Task 1 → 2 → 3 → 4 → 5 → 6 → 7 → 8 → 9 → 10. 
 - Task 5: self-model/introspection contracts and scoped bridge methods exist; live application integration and native verification remain.
 - Task 6: learning is owned by CharacterState; aggregate snapshot/facade/adapter integration and native verification remain. See active handoff below.
 - Task 7: opt-in mood lifecycle now dispatches canonical user/model/reply/library/initiative/reset events to Rust before the Python parity oracle; Python remains authoritative pending parity. Feedback remains a later KR-11 path. See active handoff below.
+- Task 8: classifier-provenance feedback events now apply confidence-scaled emotion/relationship effects and stage learning in the same CharacterState commit; live opt-in feedback uses a per-character facade sidecar, compares learned traits to the Python oracle, and disables only the affected character on failure. Python remains authoritative pending parity.
 - The current execution environment previously lacked `rustc`, `cargo`, `rustfmt` and `maturin`; do not repeat environment probing while the verification waiver is active.
 - Python remains authoritative; shadow mode is diagnostic and must not alter user-visible output or persistence.
 
@@ -92,6 +93,14 @@ When the owner lifts the waiver, run these gates and report exact results. Until
 - Never claim DONE while a required verification gate is deferred.
 
 ## 6. Active handoffs
+
+### 2026-11-30 — Task 8 (KR-11) — Agent: Hana [SOURCE COMPLETE — VERIFICATION DEFERRED]
+- **Result:** Added typed feedback events with evidence confidence; CharacterState stages learning and emotion transitions together, rejects invalid/cross-character evidence, and deduplicates retries. Live opt-in feedback uses a per-character SelfAwareness facade sidecar; trait parity failure disables only that character.
+- **Files:** `events.rs`, `emotional_engine.rs`, `transitions.rs`, `runtime.rs`, `rust_self_awareness_shadow.py`, `rust_runtime_integration.py`, `mood.py`, focused Rust/Python tests, `ARCHITECTURE.md`, `PYTHON_BRIDGE.md`.
+- **API:** `EmotionEventPayload::Feedback`; `SelfAwarenessRuntime.apply_event_json`; `RustSelfAwarenessShadow.apply_event/rollback_learning`; `RustMoodShadowIntegration.verify_feedback_event`.
+- **Deps:** None. **Checks:** GitHub fetch-back and static contract review only.
+- **Not run:** All tests, builds, fmt, Clippy, PyO3 and parity under owner waiver.
+- **Status:** SOURCE IMPLEMENTATION COMPLETE; Python remains authoritative. **Next:** runtime, restart/rollback and Kira/Ren/Mika parity gates after waiver is lifted.
 
 ### 2026-11-30 — Task 7 (KR-10) — Agent: GPT-6 [SOURCE COMPLETE — VERIFICATION DEFERRED]
 - **Result:** Opt-in mood call sites dispatch canonical user/model/reply/library/check-in/reset events to Rust first; Python runs once as parity oracle. Rust never publishes output or owns persistence.
