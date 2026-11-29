@@ -105,7 +105,7 @@ When the owner lifts the waiver, run these gates and report exact results. Until
 - **Shadow routing:** `RustEmotionShadow` now serializes user messages, model proposals, replies, library events, absence, return, initiative and reset through canonical event envelopes; PyO3 `EmotionalEngine.apply_event_json(character_id, payload)` enforces character scope. Event IDs are per-instance and bounded. Added Python adapter regression coverage.
 - **Remaining:** Production chat/application hooks have not yet been migrated to submit the canonical event envelopes end-to-end. Python remains authoritative. Runtime/build/PyO3 verification remains deferred by the active owner waiver.
 - **Regression coverage authored (not executed):** emotion momentum decay and hysteresis switching, profile-specific initiative effects, unsupported initiative atomic rejection, legacy snapshots missing new continuity fields, and Python shadow event serialization for all KR-10 event kinds.
-- **Latest implementation commits:** 6c51d9d, 4f26e94, 83de8d9, 9e74c86, b6dfd5b, 1c19c92, 973ed44, cc087d6, 2d378ad, 68649e2, 5ca9975, ccd9109, 79f2ed8, 86e9128, 1c3daac, 418e0e3, fd3fda6, e9e2128, e3bc05b, 1295f6c.
+- **Latest implementation commits:** 6c51d9d, 4f26e94, 83de8d9, 9e74c86, b6dfd5b, 1c19c92, 973ed44, cc087d6, 2d378ad, 68649e2, 5ca9975, ccd9109, 79f2ed8, 86e9128, 1c3daac, 418e0e3, fd3fda6, e9e2128, e3bc05b, 1295f6c, 497afc1, 22cf7fb, 0709ee4.
 - **Latest implementation commits:** fd62e1e, 0ffab9b, ed2c571, 957f687, d55d7fe, 8602a2d, 4fee164, c9f129b, 99c1b63, a6888c1, a153620, 6b47492, c999e55, 170e726, 594e3bc, 654a70f, 1498e72, 0134b23, bda0a77.
 
 ### 2026-11-29 — Task 6 (KR-07/08/09) — Agent: GPT-6 [SOURCE COMPLETE — VERIFICATION DEFERRED]
