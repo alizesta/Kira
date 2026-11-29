@@ -305,6 +305,7 @@ class RustMoodShadowIntegration:
                     if differences:
                         self._diagnostic(character_id, RuntimeError(f"feedback trait parity mismatch: {differences}"))
                         self._feedback_shadows.pop(character_id, None)
+                        rollout.set_enabled(character_id, False)
                         return result
                 shadow.save(character_id, now)
                 return result
@@ -312,6 +313,10 @@ class RustMoodShadowIntegration:
             with self._lock:
                 self._feedback_shadows.pop(character_id, None)
             self._diagnostic(character_id, error)
+            try:
+                rollout.set_enabled(character_id, False)
+            except Exception:
+                _log.warning("Unable to disable mismatched Rust feedback shadow for %s", character_id, exc_info=True)
             return python_call()
 
     def verify_event(
