@@ -706,7 +706,7 @@ fn verified_corrections_require_existing_evidence_and_character_scope() {
         1
     );
     assert_eq!(
-        kira.record_verified_correction(&ren_id, &vec!["confirmed-correction".into()], 101),
+        kira.record_verified_correction(&ren_id, &["confirmed-correction".to_owned()], 101),
         Err(SelfModelError::ScopeMismatch)
     );
 }
