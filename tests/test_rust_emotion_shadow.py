@@ -279,7 +279,7 @@ class RustEmotionShadowTests(unittest.TestCase):
 
             def snapshot_json(self, now):
                 return json.dumps({
-                    "schema_version": 2,
+                    "schema_version": 3,
                     "character_id": self.character_id,
                     "captured_at": now,
                     "value": self.value,
@@ -312,7 +312,7 @@ class RustEmotionShadowTests(unittest.TestCase):
             character_id = "kira"
             def snapshot_json(self, now):
                 return json.dumps({
-                    "schema_version": 2, "character_id": "kira",
+                    "schema_version": 3, "character_id": "kira",
                     "captured_at": now, "value": 1,
                 })
             def restore_snapshot_json(self, payload, now):
@@ -346,7 +346,7 @@ class RustEmotionShadowTests(unittest.TestCase):
             value = 1
             def snapshot_json(self, now):
                 return json.dumps({
-                    "schema_version": 2, "character_id": "mika",
+                    "schema_version": 3, "character_id": "mika",
                     "captured_at": now, "value": self.value,
                 })
 
