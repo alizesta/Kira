@@ -124,7 +124,13 @@ class RustMoodShadowIntegrationTests(unittest.TestCase):
                     return True
 
                 def view(self, character_id, now):
-                    return {"learning": {"profile": {"traits": {"warmth": 0.76}}}}
+                    return {
+                        "learning": {"profile": {"traits": {"warmth": 0.76}}},
+                        "emotional_state_json": (
+                            '{"emotions":{},"behaviors":{},"energy":75.0,"relationship":{},'
+                            '"last_interaction":0.0,"user_states":[],"recent_events":[]}'
+                        ),
+                    }
 
                 def save(self, character_id, now):
                     order.append(("save", character_id))
@@ -136,7 +142,11 @@ class RustMoodShadowIntegrationTests(unittest.TestCase):
                 "provenance": "classifier",
                 "payload": {"kind": "feedback", "category": "liked_support", "evidence_confidence": 1.0},
             }
-            python_snapshot = {"personality_traits": {"warmth": 0.76}}
+            python_snapshot = {
+                "personality_traits": {"warmth": 0.76},
+                "emotions": {}, "behavior_scores": {}, "energy": 75,
+                "relationship": {}, "age": 0.0, "user_states": [], "recent_events": [],
+            }
             with patch("kira.emotion.rust_runtime_integration.DATA_DIR", Path(directory)), patch(
                 "kira.emotion.rust_runtime_integration.RustSelfAwarenessShadow.create",
                 return_value=facade,
