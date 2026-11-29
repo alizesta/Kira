@@ -3,7 +3,7 @@ use kira_emotional_engine::{
     CapabilityEstimate, CapabilityEvidence, CapabilityLimit, CharacterId, CharacterProfile,
     EmotionalEngine, EmotionalMemory, EvidenceSource, EvidenceStatus, FeedbackCategory, MemoryKind,
     ReplyObservation, SelfAwarenessError, SelfAwarenessRuntime, SelfModel, SelfModelError,
-    SnapshotError, UserSignal, UserTurn, DEFAULT_MODEL_SIGNAL_WEIGHT,
+    AggregateSnapshotError, SnapshotError, UserSignal, UserTurn, DEFAULT_MODEL_SIGNAL_WEIGHT,
 };
 use std::collections::BTreeMap;
 
@@ -298,13 +298,13 @@ fn snapshot_round_trip_recovers_into_a_fresh_runtime_and_rejects_foreign_scope()
     let ren_before = state_of(&mut runtime, "ren", T0 + 60.0);
     assert_eq!(
         runtime.restore_snapshot_json(&id("ren"), &payload, T0 + 60.0),
-        Err(SelfAwarenessError::Snapshot(SnapshotError::ScopeMismatch))
+        Err(SelfAwarenessError::AggregateSnapshot(AggregateSnapshotError::ScopeMismatch))
     );
     assert_eq!(state_of(&mut runtime, "ren", T0 + 60.0), ren_before);
     assert!(matches!(
         recovered.restore_snapshot_json(&kira, &payload, T0 + 1.0),
-        Err(SelfAwarenessError::Snapshot(
-            SnapshotError::InvalidTimestamp
+        Err(SelfAwarenessError::AggregateSnapshot(
+            AggregateSnapshotError::InvalidTimestamp
         ))
     ));
 }
