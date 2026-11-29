@@ -250,10 +250,29 @@ impl CharacterState {
         if envelope.character_id != character_id.as_str() || &self.profile.id != character_id {
             return Err("event character scope mismatch".to_string());
         }
+        // Stage learning independently and commit it only after the same event is
+        // accepted by the emotion engine. Duplicate IDs therefore cannot double-count.
+        let mut next_learning = match &envelope.payload {
+            EmotionEventPayload::Feedback { category } => {
+                let mut staged = self.learning.clone();
+                staged.record_feedback(
+                    character_id,
+                    FeedbackEvidence { category: *category, confidence: envelope.confidence },
+                    envelope.occurred_at,
+                ).map_err(|error| error.to_string())?;
+                Some(staged)
+            }
+            _ => None,
+        };
         let applied = self.emotional_engine.apply_event_with_profile(
             &envelope,
             &self.profile.baseline_traits,
         )?;
+        if applied {
+            if let Some(staged) = next_learning.take() {
+                self.learning = staged;
+            }
+        }
         Ok(if applied { EventApplyOutcome::Applied } else { EventApplyOutcome::Duplicate })
     }
 
