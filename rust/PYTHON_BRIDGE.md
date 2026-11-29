@@ -10,7 +10,7 @@ The crate declares a PyO3 extension module named `kira_emotional_engine`. It exp
 - `rust_policy.py` owns canonical policy/state projection helpers. `rust_shadow.py` owns the in-memory emotion mirror. `rust_persistence.py` owns the explicit character-state factory and sidecar persistence.
 - `create_rust_character_state(character_id, display_name, library, now, ...)` creates one Rust `CharacterState` bridge with the exact validated Python runtime policy. The bridge exposes `snapshot_json(now)`, `restore_snapshot_json(payload, now)`, typed signal input, validated self-model JSON and scoped emotional-memory JSON.
 - `RustCharacterStatePersistence(directory, character_id)` stores a versioned sidecar at `<directory>/<character_id>.snapshot.json`. It validates the character scope/schema/time, rejects stale overwrites, writes through fsync + atomic replace, and restores only into a bridge with the same ID/profile. Kira, Ren and Mika use separate files.
-- Snapshot schema v2 includes both engine state and the complete validated runtime policy. New-aggregate recovery no longer silently falls back to default half-lives, thresholds, event limits or relationship deltas.
+- Snapshot schema v3 includes both engine state and the complete validated runtime policy. New-aggregate recovery no longer silently falls back to default half-lives, thresholds, event limits or relationship deltas.
 - This sidecar is diagnostic/shadow persistence only. It is separate from the authoritative Python emotional-state file, does not migrate or overwrite it, and does not activate Rust in the production runtime.
 
 - Native Rust callers such as the future Self-Awareness facade should prefer `EmotionalEngine::observe_typed_user_message(&[UserSignal], now) -> Result<(), String>` and `EmotionalEngine::observe_typed_model_signals(&[UserSignal], now, weight) -> Result<(), String>`. The PyO3 adapter uses the string-compatible Python methods; typed native entry points use the closed `UserSignal` enum.
@@ -53,7 +53,7 @@ This harness is diagnostic only. It does not modify production wiring or make Ru
 ## Compatibility and schema policy
 
 - Keep the existing Python schema-2 emotional runtime readable during the first Rust rollout.
-- Rust `CharacterSnapshot` schema v2 is explicit and includes validated runtime policy; the Python sidecar envelope has its own schema version. Legacy Python schema-2 files remain untouched.
+- Rust `CharacterSnapshot` schema v3 is explicit and includes validated runtime policy; the Python sidecar envelope has its own schema version. Legacy Python schema-2 files remain untouched.
 - Unknown fields may be ignored only when the schema version permits it; invalid numeric values, unknown emotion names, and impossible timestamps must be rejected or quarantined.
 - Never silently replace a corrupted persisted state with a new default without recording a recovery diagnostic.
 - Keep shared evidence memory separate from character emotional memories.
