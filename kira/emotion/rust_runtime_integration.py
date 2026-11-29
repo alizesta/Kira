@@ -111,6 +111,8 @@ class RustMoodShadowIntegration:
         _log.warning("Rust shadow disabled for %s: %s", character_id, error)
 
     def set_enabled(self, character_id: str, enabled: bool) -> None:
+        if not enabled:
+            self._authority.set_enabled(character_id, False)
         rollout = self._rollout
         if rollout is None:
             raise RustRolloutSettingsError("Rust rollout settings are unavailable")
@@ -190,6 +192,13 @@ class RustMoodShadowIntegration:
     ) -> None:
         """Mirror one accepted Python memory write as a typed aggregate event."""
         rollout = self._rollout
+        if self._authority.is_enabled(character_id):
+            with self._lock_for(character_id):
+                aggregate = self._feedback_shadows.get(character_id)
+                if aggregate is None:
+                    raise RustAuthorityError("authoritative memory aggregate is unavailable")
+                aggregate.observe_memory(character_id, kind, text, impact, now, signal)
+            return
         if rollout is None or not rollout.is_enabled(character_id):
             if hasattr(runtime, "memory_observer"):
                 runtime.memory_observer = None
@@ -228,6 +237,22 @@ class RustMoodShadowIntegration:
                 runtime.memory_observer = None
             if hasattr(runtime, "memory_recall_observer"):
                 runtime.memory_recall_observer = None
+
+    def observe_authoritative_memories(
+        self, character_id: str, text: str, signals: list[str], now: float,
+    ) -> None:
+        """Create Rust-owned memories from the accepted high-signal user event."""
+        if not self._authority.is_enabled(character_id):
+            raise RustAuthorityError("Rust authority is not accepted for this character")
+        aggregate = self._feedback_shadows.get(character_id)
+        if aggregate is None:
+            raise RustAuthorityError("authoritative memory aggregate is unavailable")
+        for signal in dict.fromkeys(signals):
+            if signal in ("down", "stressed", "excited", "apology", "goodbye"):
+                impact = 16.0 if signal in ("down", "stressed") else 9.0
+                aggregate.observe_memory(
+                    character_id, "interaction", text, impact, now, signal,
+                )
 
     def _verify_memory_recall(
         self, character_id: str, runtime: Any, query: str | None,
@@ -455,6 +480,16 @@ class RustMoodShadowIntegration:
     ) -> Any:
         """Apply a typed feedback event through the scoped Rust facade before Python's oracle."""
         rollout = self._rollout
+        if self._authority.is_enabled(character_id):
+            with self._lock_for(character_id):
+                aggregate = self._feedback_shadows.get(character_id)
+                if aggregate is None:
+                    raise RustAuthorityError("authoritative feedback aggregate is unavailable")
+                applied = aggregate.apply_event(event)
+                if applied:
+                    aggregate.save(character_id, now)
+                    return aggregate.production_snapshot(character_id, now)
+                return None
         python_result: dict[str, Any] = {"done": False}
 
         def python_call() -> Any:
@@ -553,6 +588,16 @@ class RustMoodShadowIntegration:
     ) -> Any:
         """Apply the canonical event in Rust first, then execute Python once as the parity oracle."""
         rollout = self._rollout
+        if self._authority.is_enabled(character_id):
+            with self._lock_for(character_id):
+                aggregate = self._feedback_shadows.get(character_id)
+                if aggregate is None:
+                    raise RustAuthorityError("authoritative CharacterState aggregate is unavailable")
+                applied = aggregate.apply_event(event)
+                if applied:
+                    aggregate.save(character_id, now)
+                    return aggregate.production_snapshot(character_id, now)
+                return None
         python_result: dict[str, Any] = {"done": False}
 
         def python_call() -> Any:
