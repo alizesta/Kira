@@ -391,7 +391,7 @@ fn explicit_memory_prune_uses_a_scoped_idempotent_event() {
         "an expired emotional memory", 20.0, 1_000, Some(UserSignal::Stressed),
     ).unwrap();
     kira.create_emotional_memory(&kira_id, memory, 1_000).unwrap();
-    let prune_at = 1_000 + crate::memory::INTERACTION_TTL_SECONDS + 1;
+    let prune_at = 1_000 + kira_emotional_engine::memory::INTERACTION_TTL_SECONDS + 1;
     let event = EmotionEvent {
         event_id: "prune-expired-memories".into(),
         character_id: "kira".into(),
