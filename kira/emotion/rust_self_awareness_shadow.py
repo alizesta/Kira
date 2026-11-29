@@ -1,0 +1,124 @@
+"""Opt-in KR-08 unified-facade shadow adapter and per-character sidecar.
+
+No production chat wiring: Python remains authoritative. Each character has its own
+facade instance registration and atomic diagnostic sidecar; learning is scoped.
+"""
+from __future__ import annotations
+
+import importlib
+import json
+import math
+import os
+import re
+import tempfile
+from pathlib import Path
+from typing import Any, Mapping, Sequence
+
+
+class RustSelfAwarenessUnavailable(RuntimeError):
+    """Raised when the opt-in facade extension cannot be loaded or called."""
+
+
+class RustSelfAwarenessShadow:
+    ENVELOPE_SCHEMA = 1
+
+    def __init__(self, runtime: object, directory: str | Path) -> None:
+        self._runtime = runtime
+        self.directory = Path(directory)
+
+    @classmethod
+    def create(cls, directory: str | Path) -> "RustSelfAwarenessShadow":
+        try:
+            extension = importlib.import_module("kira_emotional_engine")
+        except ImportError as exc:
+            raise RustSelfAwarenessUnavailable("Rust extension unavailable; Python remains authoritative") from exc
+        runtime_type = getattr(extension, "SelfAwarenessRuntime", None)
+        if runtime_type is None:
+            raise RustSelfAwarenessUnavailable("extension lacks SelfAwarenessRuntime")
+        return cls(runtime_type(), directory)
+
+    @staticmethod
+    def _id(character_id: str) -> str:
+        if not isinstance(character_id, str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,80}", character_id):
+            raise ValueError("character_id must be canonical ASCII")
+        return character_id
+
+    def register(self, character_id: str, display_name: str, baseline_traits: Mapping[str, float], now: float) -> None:
+        cid = self._id(character_id)
+        if not math.isfinite(float(now)) or now < 0:
+            raise ValueError("timestamp must be finite and non-negative")
+        payload = {"id": cid, "display_name": str(display_name), "identity_version": 1,
+                   "baseline_traits": dict(baseline_traits)}
+        self._runtime.register_json(json.dumps(payload, allow_nan=False, ensure_ascii=False), float(now))
+
+    def observe_user_turn(self, character_id: str, signals: Sequence[str], model_signals: Sequence[str], weight: float, now: float) -> None:
+        self._runtime.observe_user_turn_json(self._id(character_id), json.dumps(list(signals)), json.dumps(list(model_signals)), float(weight), float(now))
+
+    def observe_reply(self, character_id: str, emotions: Sequence[str], intensity: float, now: float) -> None:
+        self._runtime.observe_reply_json(self._id(character_id), json.dumps(list(emotions)), float(intensity), float(now))
+
+    def observe_feedback(self, character_id: str, category: str, now: float) -> None:
+        self._runtime.observe_feedback(self._id(character_id), str(category), float(now))
+
+    def view(self, character_id: str, now: float) -> dict[str, Any]:
+        result = json.loads(self._runtime.view_json(self._id(character_id), float(now)))
+        if not isinstance(result, dict):
+            raise TypeError("facade view is not a JSON object")
+        return result
+
+    def save(self, character_id: str, now: float) -> Path:
+        cid = self._id(character_id)
+        timestamp = float(now)
+        if not math.isfinite(timestamp) or timestamp < 0:
+            raise ValueError("timestamp must be finite and non-negative")
+        envelope = {"schema_version": self.ENVELOPE_SCHEMA, "character_id": cid,
+                    "captured_at": timestamp,
+                    "snapshot": json.loads(self._runtime.snapshot_json(cid, timestamp)),
+                    "learning": json.loads(self._runtime.learning_json(cid))}
+        path = self.directory / f"{cid}.self_awareness.shadow.json"
+        self.directory.mkdir(parents=True, exist_ok=True)
+        temp_path: Path | None = None
+        try:
+            encoded = json.dumps(envelope, allow_nan=False, ensure_ascii=False, separators=(",", ":"))
+            with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=path.parent,
+                    prefix=f".{path.name}.", suffix=".tmp", delete=False) as stream:
+                temp_path = Path(stream.name)
+                stream.write(encoded)
+                stream.flush()
+                os.fsync(stream.fileno())
+            os.replace(temp_path, path)
+            temp_path = None
+        except (OSError, TypeError, ValueError) as exc:
+            raise RustSelfAwarenessUnavailable("atomic facade shadow save failed") from exc
+        finally:
+            if temp_path is not None:
+                try:
+                    temp_path.unlink(missing_ok=True)
+                except OSError:
+                    pass
+        return path
+
+    def restore(self, character_id: str, now: float) -> float:
+        cid = self._id(character_id)
+        timestamp = float(now)
+        if not math.isfinite(timestamp) or timestamp < 0:
+            raise ValueError("timestamp must be finite and non-negative")
+        path = self.directory / f"{cid}.self_awareness.shadow.json"
+        try:
+            envelope = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError, TypeError) as exc:
+            raise RustSelfAwarenessUnavailable("facade shadow sidecar is missing or unreadable") from exc
+        if (not isinstance(envelope, dict) or set(envelope) !=
+                {"schema_version", "character_id", "captured_at", "snapshot", "learning"} or
+                envelope.get("schema_version") != self.ENVELOPE_SCHEMA or
+                envelope.get("character_id") != cid or
+                isinstance(envelope.get("captured_at"), bool) or
+                not isinstance(envelope.get("captured_at"), (int, float)) or
+                not math.isfinite(float(envelope["captured_at"])) or
+                float(envelope["captured_at"]) > timestamp or
+                not isinstance(envelope.get("snapshot"), dict) or
+                not isinstance(envelope.get("learning"), dict)):
+            raise RustSelfAwarenessUnavailable("facade shadow sidecar envelope is invalid")
+        self._runtime.restore_snapshot_json(cid, json.dumps(envelope["snapshot"], allow_nan=False), timestamp)
+        self._runtime.restore_learning_json(cid, json.dumps(envelope["learning"], allow_nan=False), timestamp)
+        return float(envelope["captured_at"])
