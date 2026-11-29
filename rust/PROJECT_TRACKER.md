@@ -57,7 +57,7 @@ The facade only coordinates. It must not duplicate domain rules or own emotion t
 | `python_bridge` | Thin PyO3 bridge for scoped CharacterState snapshots and self-model/memory operations | Implemented; opt-in, no production wiring |
 | `behavior` | Delivery disposition, suppression and priority policy | Planned; partly embedded in engine |
 | `self_awareness` | Public facade coordinating all self-awareness domains | Planned |
-| `learning` | Explicit-feedback learning, bounds, cooldown and provenance | Planned |
+| `learning` | Character-scoped explicit-feedback trait learning: Python rules, bounds, cooldown, delta cap, confidence floor, versioned history and rollback | Implemented; Python adapter and snapshot persistence pending |
 | Python adapter | Per-character Rust snapshot sidecar, timestamps, policy projection and shadow mode | `rust_policy.py`, `rust_shadow.py`, `rust_persistence.py` implemented; opt-in only, no production wiring |
 
 ### Dependency and code rules
@@ -84,11 +84,11 @@ Architecture is a constraint across all tasks, not a separate feature to postpon
 | KR-04 | Self-state model | Reliable per-character state snapshots, time progression, projections and persistence | PARTIAL — [IN_PROGRESS] Agent: GPT-6 (2026-11-29 07:40 Iran): prevent `CharacterRegistry::insert` from silently replacing an existing character state/profile for the same ID. Acceptance: duplicate insertion returns an explicit error and preserves the original state; public regression covers conflicting profile; native gates remain required |
 | KR-05 | Identity & self-model | Stable identity, capabilities/limits, verified/inferred/unknown evidence, trait separation | PARTIAL — character-bound self-model, evidence-linked capability/limit contracts, legacy-safe downgrade and public contracts authored; native verification pending |
 | KR-06 | Introspection & reflection | Bounded evidence-linked error/uncertainty reflection, TTL/rate limits | PARTIAL — GPT-6 (2026-11-29); scoped evidence/error/uncertainty APIs, TTL reflection lifecycle, 5-minute cooldown, 12-per-24-hour cap, per-window recursion history, snapshot persistence, legacy-hint sanitization and PyO3 bridge authored; local native verification pending |
-| KR-07 | Adaptive learning | Explicit-feedback updates, thresholds, cooldown, bounded deltas and provenance | [IN_PROGRESS] Agent: Claude 2 (2026-11-29 04:25 Iran) — new `learning` module: character-scoped bounded trait-learning profile, explicit policy (max step delta, evidence/repetition thresholds, cooldown), versioned profile history with data-level rollback, `CharacterState` scoped wrappers. Acceptance: DoD KR-07 + local cargo fmt/check/test/clippy |
+| KR-07 | Adaptive learning | Explicit-feedback updates, thresholds, cooldown, bounded deltas and provenance | PARTIAL — Claude 2 (2026-11-29 04:29 Iran); scoped learning module, explicit policy, versioned history, rollback and validated JSON authored; 15 public contract tests pass locally (Rust 1.97); not in snapshot schema v3, no Python adapter; workspace gates blocked by pre-existing failures |
 | KR-08 | Unified Self-Awareness | Facade, typed orchestration, Python adapter, persistence compatibility and shadow mode; Rust authority only after all migration gates pass | NOT STARTED |
 | KR-09 | Production rollout | Windows/PyO3 packaging, parity acceptance, per-character rollout, feature flags and rollback | BLOCKED — KR-08 not started; native and Windows acceptance environments unavailable here |
 
-**Progress:** 10 roadmap tasks (KR-01, KR-02A, KR-02B, KR-03–KR-09); 0 accepted. KR-01 partial; KR-02A partial; KR-02B partial; KR-03 partial; KR-04 partial; KR-05 partial; KR-06 partial; KR-07 in progress; KR-08 not started; KR-09 blocked by KR-08 and native/Windows verification prerequisites. Overall progress is intentionally not estimated until task weights and evidence are defined. Production readiness: **NOT ACCEPTED**. Python remains authoritative.
+**Progress:** 10 roadmap tasks (KR-01, KR-02A, KR-02B, KR-03–KR-09); 0 accepted. KR-01 partial; KR-02A partial; KR-02B partial; KR-03 partial; KR-04 partial; KR-05 partial; KR-06 partial; KR-07 partial; KR-08 not started; KR-09 blocked by KR-08 and native/Windows verification prerequisites. Overall progress is intentionally not estimated until task weights and evidence are defined. Production readiness: **NOT ACCEPTED**. Python remains authoritative.
 
 ## 3A. Definition of Done (DoD) — mandatory per task
 
@@ -136,6 +136,8 @@ A task is DONE only when its task-specific criteria below and the global verific
 - Static comparison of frozen fixture maps against Python and emotion-library source returned zero differences for 16 signals, 6 feedback categories, 20 reply mappings and 17 events. Rust source delimiters are balanced and production modules have no `.unwrap()`, `.expect()`, `todo!` or `unimplemented!`.
 - Remaining KR-02B acceptance gates: local Rust fmt/check/test/Clippy, actual PyO3 build/import, and a zero-mismatch run of both Python shadow suites. A full static audit fixed Python/Rust unknown-user-tag handling, tightened persisted event/interaction timestamp validation (including explicit restore-time bounds), and preserved exact Python recent-event names in the state projection. Python remains authoritative; no application wiring/rollout was enabled.
 - Rechecked locally: `cargo check`, `cargo test`, `cargo fmt --check`, `cargo clippy` and `maturin develop` each exit 127 (`cargo`/`maturin` not found); importing `kira_emotional_engine` raises `ModuleNotFoundError`. Do not mark native formatting, compilation, tests, Clippy or PyO3 integration as passing until run on Rust 1.85+.
+- KR-07 `learning` is character-owned and mutated only through scoped `CharacterState` wrappers. It reproduces the Python trait rules, ±0.12 band, threshold 2 and 8-hour cooldown, and adds a per-update delta cap (0.012), a 0.8 confidence floor (direct explicit feedback carries 1.0), 16 bounded history versions and rollback. It is **not** part of snapshot schema v3: `restore_snapshot` leaves it unchanged and `from_snapshot` starts at baseline. Persisting it needs schema v4 plus a Python sidecar shape change; owner/KR-04 coordination required.
+- Native toolchain: the 2026-11-29 Claude 2 session had Rust 1.97.0. Earlier exit-127 notes describe environments without a toolchain. Real gate results are in the baseline-audit handoff.
 - Current-branch Python unit/integration suites and all native Rust/PyO3 verification remain unrun; Windows extension build/import, persistence recovery and Kira/Ren/Mika restart isolation are not accepted.
 
 ## 5. Acceptance gates
@@ -328,14 +330,22 @@ Do not paste code, long explanations, full test output, repeated project backgro
 - **Next:** Run workspace format/check/test/Clippy and PyO3/shadow suites on an approved local Rust 1.85+ checkout.
 
 
-### 2026-11-29 04:25 Iran — KR-07 — claim — Agent: Claude 2
-- **Result:** Claimed KR-07 (adaptive learning). Scope: new `learning.rs` module plus minimal `CharacterState` wrappers in `runtime.rs` and exports in `lib.rs`. Python baseline preserved (offset ±0.12, threshold 2, cooldown 8 h) with an added explicit per-update delta cap.
-- **Files:** Tracker claim only; implementation not yet changed. `introspection.rs` (KR-06, GPT-6) will not be touched.
-- **API:** To be determined after reading `kira/character/learning.py`/`traits.py` and `runtime.rs`.
-- **Deps:** None planned.
-- **Checks:** Synced to branch head 3224e9a; local Rust 1.97.0 toolchain is available in this session.
-- **Status:** IN_PROGRESS.
-- **Next:** Read the Python learning baseline, implement and test.
+### 2026-11-29 04:29 Iran — KR-07 — adaptive learning module — Agent: Claude 2
+- **Result:** New character-scoped `learning` module: Python rules, ±0.12 band, threshold 2 and 8 h cooldown, plus explicit delta cap, confidence floor, bounded versioned history, rollback and validated atomic JSON restore. Not in snapshot schema v3: `restore_snapshot` keeps it, `from_snapshot` starts at baseline.
+- **Files:** `src/learning.rs`, `src/learning/{profile,codec}.rs`, `tests/learning_contracts.rs`, `runtime.rs`, `lib.rs`.
+- **API:** `CharacterState::{learning, with_learning_policy, record_trait_feedback, rollback_learning, serialize_learning, restore_learning}`; public `LearningState`, `LearningPolicy`, `FeedbackEvidence`, `LearningOutcome`, `LearningError`.
+- **Deps:** None.
+- **Checks:** Rust 1.97: `cargo check` 0 warnings; `cargo test --test learning_contracts` 15/15; three deliberate mutations each failed a test; rustfmt and clippy clean on new files.
+- **Not run:** Workspace test/fmt/clippy: blocked by pre-existing failures.
+- **Status:** PARTIAL.
+- **Next:** Fix baseline items below, then KR-08.
+
+### 2026-11-29 04:29 Iran — KR-01..06 — first native run, baseline audit — Agent: Claude 2
+- **Result:** Library did not compile; fixed minimally: `runtime.rs` cast parse error, three `&f64` arguments in `transitions.rs`, missing `CharacterState::restore_snapshot_json` used by `python_bridge.rs`. Untouched: `tests/contracts.rs` 15 integer-for-`f64` errors; `tests/parity.rs:256` `Option<&String>`; 6 failing `--lib` tests (5 in `emotional_engine/tests.rs`, 1 `memory::recall`); rustfmt fails in all older files; clippy 6 warnings (`emotional_engine.rs`, `memory.rs`).
+- **Files:** `runtime.rs`, `transitions.rs`. **API/Deps:** None.
+- **Checks:** `cargo check` exit 0; per-target `cargo test`: `memory_contracts` 4/4, `--lib` 60 pass/6 fail.
+- **Status:** BLOCKED for Section 5 gates.
+- **Next:** Task owners fix the listed items; then run `cargo test --workspace`.
 
 ### 2026-11-29 — KR-04 — cross-process sidecar serialization — Agent: GPT-6
 - **Result:** Added a host-local OS file lock around the existing per-path thread lock. Save and restore now serialize across independent Kira processes; POSIX uses `flock`, Windows uses `msvcrt.locking`. Lock identity is derived from the resolved sidecar path.

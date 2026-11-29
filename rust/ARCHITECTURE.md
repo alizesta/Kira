@@ -114,7 +114,7 @@ The facade coordinates modules; it does not implement their policies. No module 
 | `python_bridge` | Thin PyO3 wrapper for per-character snapshot and persistence contracts | Implemented; opt-in, no production wiring |
 | `behavior` | Delivery disposition, suppression and priority resolution | Planned; currently represented inside emotion transitions |
 | `self_awareness` | Public facade coordinating identity, state, emotion, memory, introspection and learning | Planned; must not duplicate domain logic |
-| `learning` | Explicit-feedback trait updates, thresholds, cooldown and provenance | Planned |
+| `learning` | Character-scoped explicit-feedback trait updates, thresholds, cooldown, delta cap and versioned rollback | Implemented; Python adapter and snapshot persistence pending |
 | Python adapter | Per-character Rust snapshot sidecar, timestamps, projections and shadow-only persistence | Implemented as opt-in adapter; no production wiring or authority change |
 
 
@@ -153,6 +153,15 @@ The facade coordinates modules; it does not implement their policies. No module 
 - Evidence records identify their source (`DirectObservation`, `ToolResult`, or `UserConfirmation`), stable evidence ID and observation timestamp. IDs are unique per self-model; dangling, duplicate, malformed and future-dated evidence is rejected. Collection and reference counts are bounded.
 - Legacy snapshots that contain only an `evidence_count` but no evidence IDs are accepted for migration only after the estimate is downgraded to `Unknown`; a counter alone is never proof. Snapshot restore binds an unowned legacy self-model to the already-validated enclosing character ID before the aggregate becomes live.
 - Immutable profile identity and baseline traits remain separate from mutable capability estimates and limits. PyO3 may replace a self-model only through the same scoped, timestamp-validated `CharacterState` API; it must not write the model field directly.
+
+### Adaptive learning (KR-07)
+
+- `learning` owns one `LearningState` per `CharacterState`, bound to its `CharacterId`. Callers mutate it only through scoped `CharacterState` wrappers (`record_trait_feedback`, `rollback_learning`, `restore_learning`); a mismatched ID is rejected without change.
+- Policy (`LearningPolicy`) is explicit and validated. Defaults reproduce the Python baseline: ±0.12 band around the profile baseline, threshold 2, 8-hour cooldown (strictly `<`), plus Rust-only guards: per-update delta cap 0.012, 0.8 minimum evidence confidence (direct explicit feedback carries 1.0) and 16 history versions.
+- Evidence is typed (`FeedbackCategory` + confidence); free text is never stored. Time is explicit and may not move backwards relative to recorded state.
+- Every adjustment creates a new version and keeps the previous profile in a bounded history with its cause. Rollback restores traits and evidence of an earlier version as a new, higher version; the pre-rollback profile is kept so a rollback can be undone. Other characters are never touched.
+- JSON export is character-stamped. Restore validates scope, schema, trait bands, evidence shape, timestamps and version ordering first and replaces state atomically.
+- The learning profile is **not** part of `CharacterSnapshot` schema v3 (the Python sidecar validates that exact shape). Persisting it requires schema v4 and a coordinated Python sidecar change; until then use `serialize_learning` / `restore_learning`. Emotion and relationship feedback effects remain in `emotional_engine`; the future facade composes them.
 
 ### Character state boundaries
 
