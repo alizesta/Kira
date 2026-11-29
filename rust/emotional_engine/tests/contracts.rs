@@ -566,3 +566,45 @@ fn identity_baseline_traits_remain_separate_from_mutable_capability_estimates() 
     assert_eq!(state.profile().baseline_traits.get("warmth"), Some(&0.72));
     assert_eq!(state.self_model(&mika_id).unwrap().capabilities[0].evidence_status, EvidenceStatus::Unknown);
 }
+
+#[test]
+fn verified_and_inferred_self_model_claims_require_positive_confidence() {
+    let verified_zero = CapabilityEstimate {
+        capability: "tool_execution".to_owned(),
+        confidence: 0.0,
+        evidence_count: 1,
+        evidence_status: EvidenceStatus::Verified,
+        evidence_ids: vec!["proof-1".to_owned()],
+        last_verified_at: 10,
+    };
+    let inferred_zero = CapabilityEstimate {
+        capability: "planning".to_owned(),
+        confidence: 0.0,
+        evidence_count: 1,
+        evidence_status: EvidenceStatus::Inferred,
+        evidence_ids: vec!["proof-1".to_owned()],
+        last_verified_at: 0,
+    };
+    let verified_limit_zero = CapabilityLimit {
+        capability: "network_access".to_owned(),
+        description: "Network access is unavailable".to_owned(),
+        confidence: 0.0,
+        evidence_status: EvidenceStatus::Verified,
+        evidence_ids: vec!["proof-1".to_owned()],
+        last_verified_at: 10,
+    };
+
+    assert!(!verified_zero.validate_at_time(20.0));
+    assert!(!inferred_zero.validate_at_time(20.0));
+    assert!(!verified_limit_zero.validate_at_time(20.0));
+
+    let unknown = CapabilityEstimate {
+        capability: "offline_execution".to_owned(),
+        confidence: 0.0,
+        evidence_count: 0,
+        evidence_status: EvidenceStatus::Unknown,
+        evidence_ids: vec![],
+        last_verified_at: 0,
+    };
+    assert!(unknown.validate_at_time(20.0));
+}

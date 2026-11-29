@@ -493,3 +493,12 @@ Do not paste code, long explanations, full test output, repeated project backgro
 
 ---
 **Owner approval required** for changes to authority, rollout gates, character isolation or roadmap scope.
+
+### 2026-11-29 — KR-05 — confidence/status consistency hardening — Agent: Tina
+- **Result:** Verified and Inferred capability estimates and limits now require strictly positive confidence. Zero-confidence records cannot be exposed under either status; Unknown remains the valid zero-confidence status. Added public contract regression coverage for estimates, limits and Unknown.
+- **Files:** `rust/emotional_engine/src/introspection.rs`, `rust/emotional_engine/tests/contracts.rs`, tracker.
+- **API:** No signature or dependency changes.
+- **Checks:** Fetched latest branch head and reviewed the current scoped self-model implementation; validated patch anchors and public-test imports before writing.
+- **Not run:** Cargo fmt/check/test/Clippy or PyO3 tests; local Rust toolchain/checkout unavailable. GitHub Actions/hosted runners prohibited.
+- **Status:** PARTIAL — source hardening committed; native verification remains mandatory.
+- **Next:** Run workspace Rustfmt/check/test/Clippy and PyO3/shadow suites on an approved local Rust 1.85+ checkout.
