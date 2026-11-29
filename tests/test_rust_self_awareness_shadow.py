@@ -25,6 +25,24 @@ class FakeFacade:
     def observe_feedback(self, cid, category, now):
         self.snapshots[cid]["feedback"] = [category, now]
 
+    def replace_self_model_json(self, cid, payload, now):
+        self.snapshots[cid]["self_model"] = json.loads(payload)
+
+    def record_uncertainty(self, cid):
+        self.snapshots[cid]["uncertainty"] = self.snapshots[cid].get("uncertainty", 0) + 1
+        return self.snapshots[cid]["uncertainty"]
+
+    def record_error_json(self, cid, evidence, now):
+        self.snapshots[cid]["errors"] = [json.loads(evidence), now]
+        return len(self.snapshots[cid]["errors"][0])
+
+    def record_verified_correction_json(self, cid, evidence, now):
+        self.snapshots[cid]["corrections"] = [json.loads(evidence), now]
+        return len(self.snapshots[cid]["corrections"][0])
+
+    def publish_reflection_json(self, cid, payload, now):
+        self.snapshots[cid]["reflection"] = [json.loads(payload), now]
+
     def view_json(self, cid, now):
         return json.dumps({"character_id": cid, "now": now})
 
@@ -59,6 +77,25 @@ class ShadowAdapterContracts(unittest.TestCase):
         self.assertNotIn("turn", facade.snapshots["ren"])
         self.assertNotIn("reply", facade.snapshots["ren"])
         self.assertNotIn("feedback", facade.snapshots["ren"])
+
+    def test_self_model_and_reflection_adapter_operations_are_scoped(self):
+        facade = FakeFacade()
+        adapter = RustSelfAwarenessShadow(facade, ".")
+        adapter.register("kira", "Kira", {}, 10.0)
+        adapter.register("ren", "Ren", {}, 10.0)
+        model = {"character_id": "kira", "capabilities": []}
+        adapter.replace_self_model("kira", model, 11.0)
+        self.assertEqual(adapter.record_uncertainty("kira"), 1)
+        self.assertEqual(adapter.record_error("kira", ["evidence-1"], 12), 1)
+        self.assertEqual(adapter.record_verified_correction("kira", ["evidence-2"], 13), 1)
+        adapter.publish_reflection("kira", {"evidence_ids": ["evidence-2"], "summary": "corrected"}, 14)
+        self.assertEqual(facade.snapshots["kira"]["self_model"], model)
+        self.assertEqual(facade.snapshots["kira"]["uncertainty"], 1)
+        self.assertEqual(facade.snapshots["kira"]["errors"][0], ["evidence-1"])
+        self.assertEqual(facade.snapshots["kira"]["corrections"][0], ["evidence-2"])
+        self.assertEqual(facade.snapshots["kira"]["reflection"][0]["summary"], "corrected")
+        self.assertNotIn("self_model", facade.snapshots["ren"])
+        self.assertNotIn("uncertainty", facade.snapshots["ren"])
 
     def test_sidecar_round_trip_is_character_scoped(self):
         facade = FakeFacade()
