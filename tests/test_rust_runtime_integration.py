@@ -1,0 +1,114 @@
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+from kira.emotion.rust_runtime_integration import RustMoodShadowIntegration
+from kira.emotion.rust_shadow import RustEmotionShadow
+
+
+class _Runtime:
+    library = None
+    _state = {"updated": 100.0, "emotions": {}, "behaviors": {}, "energy": 75.0}
+
+    def snapshot(self, now):
+        return {
+            "emotions": {},
+            "behavior_scores": {},
+            "energy": 75,
+            "relationship": {},
+            "age": 0.0,
+            "user_states": [],
+            "recent_events": [],
+        }
+
+
+class _Shadow:
+    def __init__(self):
+        self.operations = []
+
+    def snapshot(self, now):
+        return {
+            "emotions": {},
+            "behaviors": {},
+            "energy": 75,
+            "relationship": {},
+            "last_interaction": now,
+            "user_states": [],
+            "recent_events": [],
+        }
+
+
+class RustMoodShadowIntegrationTests(unittest.TestCase):
+    def test_default_off_never_constructs_extension(self):
+        with tempfile.TemporaryDirectory() as directory:
+            integration = RustMoodShadowIntegration(Path(directory) / "flags.json")
+            with patch.object(RustEmotionShadow, "create") as create:
+                self.assertIsNone(integration.prepare("kira", _Runtime(), 100.0))
+                create.assert_not_called()
+
+    def test_explicit_enable_mirrors_and_validates_without_publishing_rust(self):
+        with tempfile.TemporaryDirectory() as directory:
+            integration = RustMoodShadowIntegration(Path(directory) / "flags.json")
+            runtime = _Runtime()
+            shadow = _Shadow()
+            integration.set_enabled("kira", True)
+            with patch.object(RustEmotionShadow, "create", return_value=shadow), patch.object(
+                RustEmotionShadow,
+                "compare_snapshots",
+                return_value={"equal": True, "differences": {}},
+            ):
+                prepared = integration.prepare("kira", runtime, 100.0)
+                self.assertIs(prepared, shadow)
+                accepted = integration.verify(
+                    "kira",
+                    runtime,
+                    prepared,
+                    100.0,
+                    lambda mirror: mirror.operations.append("user-message"),
+                )
+            self.assertTrue(accepted)
+            self.assertEqual(shadow.operations, ["user-message"])
+            self.assertTrue(integration._rollout.is_enabled("kira"))
+
+    def test_parity_mismatch_disables_only_the_affected_character(self):
+        with tempfile.TemporaryDirectory() as directory:
+            integration = RustMoodShadowIntegration(Path(directory) / "flags.json")
+            runtime = _Runtime()
+            kira_shadow = _Shadow()
+            ren_shadow = _Shadow()
+            integration.set_enabled("kira", True)
+            integration.set_enabled("ren", True)
+            with patch.object(
+                RustEmotionShadow, "create", side_effect=[kira_shadow, ren_shadow]
+            ), patch.object(
+                RustEmotionShadow,
+                "compare_snapshots",
+                return_value={"equal": False, "differences": {"energy": {"python": 75, "rust": 74}}},
+            ):
+                kira = integration.prepare("kira", runtime, 100.0)
+                ren = integration.prepare("ren", runtime, 100.0)
+                accepted = integration.verify(
+                    "kira", runtime, kira, 100.0, lambda mirror: None
+                )
+            self.assertFalse(accepted)
+            self.assertFalse(integration._rollout.is_enabled("kira"))
+            self.assertTrue(integration._rollout.is_enabled("ren"))
+
+    def test_persisted_opt_in_is_preflighted_and_seeded_from_python_state(self):
+        with tempfile.TemporaryDirectory() as directory:
+            settings = Path(directory) / "flags.json"
+            first = RustMoodShadowIntegration(settings)
+            first.set_enabled("mika", True)
+
+            restarted = RustMoodShadowIntegration(settings)
+            shadow = _Shadow()
+            with patch.object(RustEmotionShadow, "create", return_value=shadow) as create:
+                prepared = restarted.prepare("mika", _Runtime(), 123.0)
+            self.assertIs(prepared, shadow)
+            create.assert_called_once()
+            self.assertTrue(restarted._rollout.is_enabled("mika"))
+
+
+if __name__ == "__main__":
+    unittest.main()
