@@ -200,10 +200,10 @@ Do not paste code, long explanations, full test output, repeated project backgro
 
 ### 2026-11-29 — KR-06/KR-05 — source-audit regression fixes — Agent: GPT-6
 - **Result:** Restored positive-confidence requirements for Verified/Inferred capability estimates and limits while retaining zero-confidence Unknown; reflection progression now expires hints when `now == expires_at`. Added public regressions for all four confidence cases and exact-boundary expiry. Confirmed timestamp-zero cooldown protection, legacy reflection migration/sanitization and per-window recursion history are already present; left them unchanged.
-- **Files:** `rust/emotional_engine/src/introspection.rs`, `runtime.rs`, `tests/contracts.rs`, tracker.
+- **Files:** `rust/emotional_engine/src/introspection/evidence.rs` (confidence guards), `introspection/reflection.rs` (Reflection policy/sanitizer), `runtime.rs` (expiry), `tests/contracts.rs`, tracker.
 - **API:** No signature or dependency changes.
-- **Checks:** Source assertions and GitHub fetch-back; verified edit anchors and test presence. Concurrent branch movement was handled with fresh HEAD reads and expected-SHA branch updates.
-- **Not run:** Cargo fmt/check/test/Clippy or PyO3/shadow suites; native toolchain/worktree unavailable in this execution environment. Hosted CI prohibited.
+- **Checks:** GitHub fetch-back confirms all four confidence guards, exact expiry comparison, both public regression tests, and `pub(super)` sanitizer visibility after the module split. A static scan across 17 Rust source modules found no production `.unwrap()`, `.expect()`, `panic!`, `todo!` or `unimplemented!`; test-only unwraps remain inside test modules.
+- **Not run:** Cargo fmt/check/test/Clippy or PyO3/shadow suites; this execution container has no `cargo`, `rustc`, `rustfmt`, `maturin` or local checkout. Hosted CI prohibited.
 - **Status:** PARTIAL — native verification remains mandatory.
 - **Next:** Run workspace format/check/test/Clippy and PyO3/shadow suites on an approved local Rust 1.85+ checkout.
 
