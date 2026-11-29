@@ -12,8 +12,12 @@ from typing import Any
 _CHARACTER_ID = re.compile(r"[A-Za-z0-9_-]{1,80}")
 
 
+class RustRolloutValidationError(RuntimeError):
+    """Raised when a Rust result fails the caller-supplied acceptance gate."""
+
+
 class RustRollout:
-    """Opt-in routing policy; Rust failures fall back to Python per invocation."""
+    """Opt-in routing policy; Rust failures fall back to Python per character."""
 
     def __init__(
         self,
@@ -61,14 +65,31 @@ class RustRollout:
         character_id: str,
         python_call: Callable[[], Any],
         rust_call: Callable[[], Any],
+        rust_validator: Callable[[Any], bool] | None = None,
     ) -> tuple[Any, str]:
-        """Return (result, route); serialize transitions independently per character."""
+        """Return (result, route); validation failures disable only this character.
+
+        A validator is optional for compatibility, but rollout integrations should
+        provide one that checks the Rust result against the expected domain contract.
+        Validator exceptions are treated exactly like a rejected Rust result.
+        """
         cid = self._validate_id(character_id)
         with self._lock_for(cid):
             if not self._enabled.get(cid, False):
                 return python_call(), "python"
             try:
-                return rust_call(), "rust"
+                result = rust_call()
+                if rust_validator is not None:
+                    accepted = rust_validator(result)
+                    if not isinstance(accepted, bool):
+                        raise RustRolloutValidationError(
+                            "Rust result validator must return a boolean"
+                        )
+                    if not accepted:
+                        raise RustRolloutValidationError(
+                            "Rust result failed the rollout acceptance gate"
+                        )
+                return result, "rust"
             except Exception as error:
                 # Disable before fallback so a failed Rust route cannot be re-entered.
                 self._enabled[cid] = False
