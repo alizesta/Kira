@@ -105,6 +105,54 @@ class RustMoodShadowIntegrationTests(unittest.TestCase):
             self.assertEqual(order, [("rust", "evt-1"), ("python", "once")])
             self.assertTrue(integration._rollout.is_enabled("kira"))
 
+    def test_typed_feedback_runs_in_facade_before_python_oracle_once(self):
+        with tempfile.TemporaryDirectory() as directory:
+            integration = RustMoodShadowIntegration(Path(directory) / "flags.json")
+            integration.set_enabled("kira", True)
+            order = []
+
+            class Runtime(_Runtime):
+                base_traits = {"warmth": 0.76}
+                library = None
+
+            class Facade:
+                def register(self, character_id, display_name, baseline_traits, now, library):
+                    order.append(("register", character_id))
+
+                def apply_event(self, event):
+                    order.append(("rust", event["payload"]["category"]))
+                    return True
+
+                def view(self, character_id, now):
+                    return {"learning": {"profile": {"traits": {"warmth": 0.76}}}}
+
+                def save(self, character_id, now):
+                    order.append(("save", character_id))
+
+            facade = Facade()
+            event = {
+                "event_id": "feedback-1", "character_id": "kira",
+                "occurred_at": 100.0, "confidence": 1.0,
+                "provenance": "classifier",
+                "payload": {"kind": "feedback", "category": "liked_support"},
+            }
+            python_snapshot = {"personality_traits": {"warmth": 0.76}}
+            with patch("kira.emotion.rust_runtime_integration.DATA_DIR", Path(directory)), patch(
+                "kira.emotion.rust_runtime_integration.RustSelfAwarenessShadow.create",
+                return_value=facade,
+            ):
+                result = integration.verify_feedback_event(
+                    "kira", Runtime(), event, 100.0,
+                    lambda: (order.append(("python", "once")) or python_snapshot),
+                )
+            self.assertIs(result, python_snapshot)
+            self.assertEqual(
+                order,
+                [("register", "kira"), ("rust", "liked_support"),
+                 ("python", "once"), ("save", "kira")],
+            )
+            self.assertTrue(integration._rollout.is_enabled("kira"))
+
     def test_canonical_reset_reseeds_memory_after_python_reset(self):
         with tempfile.TemporaryDirectory() as directory:
             integration = RustMoodShadowIntegration(Path(directory) / "flags.json")
