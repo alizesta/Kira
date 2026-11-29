@@ -14,7 +14,7 @@ mod transitions;
 
 use self::config::RuntimeConfig;
 use self::state::EmotionalState;
-use crate::events::{FeedbackCategory, RuntimeEventEffects, UserSignal};
+use crate::events::{EmotionEvent, EmotionEventPayload, FeedbackCategory, RuntimeEventEffects, UserSignal};
 use crate::relationship::RelationshipDeltas;
 use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyList};
@@ -300,6 +300,65 @@ impl EmotionalEngine {
     pub fn advance_native(&mut self, now: f64) -> Result<(), String> {
         self.validate_advance_time(now)?;
         transitions::advance(&mut self.state, &self.config, now)
+    }
+
+    /// Apply one canonical event exactly once. All validation and transitions happen
+    /// against a staged state; rejected events never partially mutate the live engine.
+    pub fn apply_event(&mut self, event: &EmotionEvent) -> Result<bool, String> {
+        event.validate()?;
+        if self.state.processed_event_ids.iter().any(|seen| seen == &event.event_id) {
+            return Ok(false);
+        }
+
+        let mut next = self.state.clone();
+        match &event.payload {
+            EmotionEventPayload::UserMessage { signals } => {
+                let names = signals.iter().map(|signal| signal.as_str().to_string()).collect();
+                transitions::observe_user_message(&mut next, &self.config, names, event.occurred_at)?;
+            }
+            EmotionEventPayload::ModelSignals { signals, weight } => {
+                let names = signals.iter().map(|signal| signal.as_str().to_string()).collect();
+                transitions::on_model_signals(
+                    &mut next, &self.config, names, event.occurred_at, weight * event.confidence,
+                )?;
+            }
+            EmotionEventPayload::Reply { emotions, intensity } => {
+                transitions::observe_reply(
+                    &mut next, &self.config, emotions.clone(), intensity * event.confidence,
+                    event.occurred_at,
+                )?;
+            }
+            EmotionEventPayload::LibraryEvent { name, detail, effects } => {
+                transitions::trigger_event(
+                    &mut next, &self.config, name, detail.as_deref(), event.occurred_at, effects,
+                )?;
+            }
+            EmotionEventPayload::Absence { elapsed_seconds } => {
+                transitions::observe_absence(
+                    &mut next, &self.config, *elapsed_seconds, event.occurred_at,
+                )?;
+            }
+            EmotionEventPayload::Return => {
+                transitions::observe_return(&mut next, &self.config, event.occurred_at)?;
+            }
+            EmotionEventPayload::Initiative { kind, intensity } => {
+                transitions::observe_initiative(
+                    &mut next, &self.config, kind, *intensity * event.confidence,
+                    event.occurred_at,
+                )?;
+            }
+            EmotionEventPayload::Reset => {
+                transitions::reset(&mut next, event.occurred_at)?;
+            }
+        }
+
+        next.processed_event_ids.push(event.event_id.clone());
+        if next.processed_event_ids.len() > 256 {
+            let excess = next.processed_event_ids.len() - 256;
+            next.processed_event_ids.drain(0..excess);
+        }
+        self.state = next;
+        Ok(true)
     }
 
     pub fn state_updated_at(&self) -> f64 {
