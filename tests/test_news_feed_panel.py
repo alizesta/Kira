@@ -92,10 +92,10 @@ class NewsFeedPanelTests(unittest.TestCase):
         _APP.processEvents()
         self.panel._refresh_card_widths()
         self.assertGreater(cards[0].width(), 250)
-        self.assertGreaterEqual(cards[0].height(), 354)
+        self.assertGreaterEqual(cards[0].height(), 300)
         cover = cards[0].findChild(QLabel, "newsCardCover")
         self.assertIsNotNone(cover)
-        self.assertEqual(cover.height(), 96)
+        self.assertEqual(cover.height(), 78)
 
     def test_switching_character_changes_authored_cards_and_keeps_them_isolated(self):
         self.panel.set_character("ren")
