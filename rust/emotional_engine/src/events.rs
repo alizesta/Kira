@@ -152,7 +152,7 @@ impl EmotionEvent {
         if !self.confidence.is_finite() || !(0.0..=1.0).contains(&self.confidence) {
             return Err("event confidence must be finite and within [0, 1]".into());
         }
-        let expected = match self.payload {
+        let expected = match &self.payload {
             EmotionEventPayload::UserMessage { .. } => EventProvenance::Classifier,
             EmotionEventPayload::ModelSignals { .. } => EventProvenance::ModelInference,
             EmotionEventPayload::Reply { .. } => EventProvenance::CharacterRuntime,
