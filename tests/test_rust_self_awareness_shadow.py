@@ -35,6 +35,12 @@ class FakeFacade:
                     memory["reinforced_at"] = int(event["occurred_at"])
                     memory["reinforcements"] += 1
                     break
+        elif body.get("kind") == "memories_pruned":
+            now = int(event["occurred_at"])
+            self.memories[cid] = [
+                memory for memory in self.memories[cid]
+                if now - memory["reinforced_at"] <= (45 if memory["kind"] == "interaction" else 90) * 86_400
+            ]
         return True
 
     def observe_reply_json(self, cid, emotions, intensity, now):
@@ -184,6 +190,21 @@ class ShadowAdapterContracts(unittest.TestCase):
             aggregate = json.loads(sidecar.read_text(encoding="utf-8"))["aggregate"]
             self.assertEqual(aggregate["schema_version"], 4)
             self.assertEqual(aggregate["character_id"], "kira")
+
+    def test_explicit_memory_prune_uses_typed_event_and_persists(self):
+        facade = FakeFacade()
+        with tempfile.TemporaryDirectory() as directory:
+            adapter = RustSelfAwarenessShadow(facade, directory)
+            adapter.register("kira", "Kira", {}, 1.0)
+            adapter.observe_memory("kira", "interaction", "old exam stress", 16.0, 10.0, "stressed")
+            mirrored = []
+            prune_at = 10.0 + 45 * 86_400 + 1
+            removed = adapter.prune_expired_memories(
+                "kira", prune_at, mirror=lambda event: (mirrored.append(event) or True),
+            )
+            self.assertEqual(removed, 1)
+            self.assertEqual(mirrored[0]["payload"]["kind"], "memories_pruned")
+            self.assertEqual(adapter.memories("kira", prune_at), [])
 
     def test_legacy_memory_import_is_scoped_and_compared_losslessly(self):
         facade = FakeFacade()
