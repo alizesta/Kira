@@ -659,7 +659,7 @@ def on_reply(emotions, intensity=None, now=None, text=""):
                 {"kind": "reply", "emotions": emotions[:3], "intensity": level},
             )
             python_snapshot = _verify_rust_event(
-                runtime, now, rust_shadow, event,
+                now, rust_shadow, event,
                 lambda: runtime.on_reply(emotions, intensity, now=now, text=text),
             )
     except Exception:
