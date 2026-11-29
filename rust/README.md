@@ -53,7 +53,14 @@ The integration suite requires the actual PyO3 module and fails explicitly if it
 
 The workspace, module boundaries, per-character isolation contract, typed event vocabulary, memory/relationship/self-model data contracts, bridge contract, parity matrix, and evaluation rubric are present on branch `کیرا-rust`.
 
-**Not yet accepted:** cargo compilation/tests, Windows PyO3 wheel/import, full Python parity fixtures, persistence migration, and production wiring. The Python implementation remains authoritative. Do not enable the Rust path in the application until those gates pass.
+Run the KR-09 Python rollout and mood integration suites from the repository root:
+
+```powershell
+python -m unittest discover -s tests -p "test_rust_rollout.py"
+python -m unittest discover -s tests -p "test_rust_runtime_integration.py"
+```
+
+**Not yet accepted:** cargo compilation/tests, Windows PyO3 wheel/import, full Python/Rust parity fixtures and Rust authority migration. The diagnostic shadow path is connected to `kira/mood.py` but defaults off and must remain opt-in. Python remains authoritative; do not promote Rust output to prompts, avatar state or persistence until every acceptance gate passes.
 
 ## Modular domain layout
 
@@ -73,4 +80,4 @@ The broader `self_awareness` coordinator and dedicated behavior/learning modules
 
 ## KR-09 rollout scaffold
 
-`kira/emotion/rust_rollout.py` implements an opt-in per-character dispatch controller with default Python routing, isolated feature toggles, disable-on-Rust-error and Python fallback. It is not production-wired; native/PyO3, Windows packaging, state seeding/persistence rollback and parity gates remain unverified. Contract tests are in `tests/test_rust_rollout.py` (not run in this environment).
+`kira/emotion/rust_rollout.py` implements an opt-in per-character dispatch controller with default Python routing, isolated feature toggles, disable-on-Rust-error and Python fallback. `kira/emotion/rust_runtime_integration.py` connects it to the character-scoped mood lifecycle in diagnostic shadow mode; Python remains authoritative. Native/PyO3, Windows packaging and real parity gates remain unverified. Contract tests are in `tests/test_rust_rollout.py` and `tests/test_rust_runtime_integration.py` (not run in this environment).
