@@ -313,9 +313,6 @@ impl SelfAwarenessRuntime {
         Ok(self.state(id)?.serialize_emotional_memories(id, now)?)
     }
 
-    pub fn prune_memories(&mut self, id: &CharacterId, now: i64) -> Result<usize, SelfAwarenessError> {
-        Ok(self.state_mut(id)?.prune_expired_memories(id, now)?)
-    }
 
     /// Atomically replace a character's self-model after scope and evidence validation.
     pub fn replace_self_model(
