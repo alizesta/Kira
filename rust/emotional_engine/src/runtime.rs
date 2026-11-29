@@ -290,6 +290,10 @@ impl CharacterState {
             }
             EmotionEventPayload::Reset => {
                 next_memories = EmotionalMemoryStore::new(character_id.clone());
+                next_learning = LearningState::with_defaults(
+                    character_id.clone(),
+                    &self.profile.baseline_traits,
+                );
             }
             _ => {}
         }
