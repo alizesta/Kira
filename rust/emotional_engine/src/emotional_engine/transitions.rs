@@ -239,32 +239,6 @@ pub(super) fn observe_relationship_reply(
         .on_reply(&emotions, &config.relationship_deltas);
 }
 
-pub(super) fn observe_typed_feedback(
-    state: &mut EmotionalState,
-    config: &RuntimeConfig,
-    category: FeedbackCategory,
-    now: f64,
-    confidence: f64,
-) -> Result<(), String> {
-    if !confidence.is_finite() || !(0.0..=1.0).contains(&confidence) {
-        return Err("feedback confidence must be finite and within [0, 1]".to_string());
-    }
-    advance(state, config, now)?;
-    let effects: &[(&str, f64)] = match category {
-        FeedbackCategory::DislikedTeasing => &[("guilty", 12.0), ("disappointed", 6.0)],
-        FeedbackCategory::LikedTeasing => &[("smug", 14.0), ("teasing", 10.0)],
-        FeedbackCategory::LikedSupport => &[("content", 14.0), ("affectionate", 6.0)],
-        FeedbackCategory::DislikedFormality => &[("playful", 8.0), ("embarrassed", 6.0)],
-        FeedbackCategory::LikedCuriosity => &[("curious", 12.0), ("hopeful", 6.0)],
-        FeedbackCategory::AccuracyCorrection => &[("embarrassed", 14.0), ("guilty", 8.0)],
-    };
-    for (emotion, amount) in effects {
-        bump_emotion(state, emotion, *amount * confidence);
-    }
-    state.relationship.on_feedback(category, &config.relationship_deltas);
-    Ok(())
-}
-
 pub(super) fn observe_relationship_feedback(
     state: &mut EmotionalState,
     config: &RuntimeConfig,
