@@ -220,6 +220,11 @@ class RustCharacterStatePersistence:
         return self.path
 
     def restore(self, character_state: object, now: float) -> float:
+        # Keep readers and writers on this sidecar in one same-process critical section.
+        with _persistence_lock(self.path):
+            return self._restore_locked(character_state, now)
+
+    def _restore_locked(self, character_state: object, now: float) -> float:
         timestamp = _snapshot_timestamp(now)
         if getattr(character_state, "character_id", None) != self.character_id:
             raise RustSnapshotPersistenceError("character state does not match persistence scope")
@@ -266,6 +271,6 @@ class RustCharacterStatePersistence:
                 json.dumps(snapshot, ensure_ascii=False, allow_nan=False, separators=(",", ":")),
                 timestamp,
             )
-        except (TypeError, ValueError, RuntimeError) as exc:
+        except (TypeError, ValueError, RuntimeError, OSError) as exc:
             raise RustSnapshotPersistenceError("Rust rejected the persisted character snapshot") from exc
         return float(captured_at)
