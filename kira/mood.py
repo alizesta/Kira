@@ -363,8 +363,29 @@ def _rust_authoritative_snapshot(now=None, query=None, character_id=None):
     return manager.authoritative_snapshot(owner, timestamp, query)
 
 
+def _apply_authoritative_event(now, provenance, payload):
+    from .emotion.rust_runtime_integration import integration
+
+    owner = _current_character_id()
+    event = _canonical_rust_event(owner, now, provenance, payload)
+    return integration().verify_event(owner, None, event, now, lambda: None)
+
+
+def _apply_authoritative_feedback(now, category):
+    from .emotion.rust_runtime_integration import integration
+
+    owner = _current_character_id()
+    event = _canonical_rust_event(
+        owner, now, "classifier",
+        {"kind": "feedback", "category": category, "evidence_confidence": 1.0},
+    )
+    return integration().verify_feedback_event(owner, None, None, event, now, lambda: None)
+
+
 def set_character_traits(character_id, base_traits=None):
     """Update one character's baseline without changing the visible/default character."""
+    if rust_authority_enabled(character_id) and base_traits is not None:
+        raise RuntimeError("profile trait changes are blocked while Rust authority is active")
     runtime = _runtime_for(character_id)
     if base_traits is not None:
         normalized = runtime._normalise_traits(base_traits)
@@ -548,6 +569,18 @@ def detect_user_states(text) -> list[str]:
 # ---------------- updates ----------------
 @_serialize_character_transition
 def on_user_message(text, now=None) -> list[str]:
+    if rust_authority_enabled():
+        timestamp = time.time() if now is None else float(now)
+        found = detect_user_states(text)
+        _apply_authoritative_event(
+            timestamp, "classifier", {"kind": "user_message", "signals": found},
+        )
+        from .emotion.rust_runtime_integration import integration
+        integration().observe_authoritative_memories(_current_character_id(), text, found, timestamp)
+        feedback = detect_feedback(text)
+        if feedback:
+            _apply_authoritative_feedback(timestamp, feedback)
+        return found
     _ensure_runtime_migration()
     """Called once for every user message. Updates emotional, behavioral and conversational-energy layers."""
     now = time.time() if now is None else now
@@ -624,6 +657,18 @@ MODEL_STATE_WEIGHT = 0.6        # a state inferred by the model is less certain 
 def on_model_user_states(states, now=None) -> list[str]:
     """States the MODEL read from the user's last message (the [user:state] reply tag). Only states the local keyword
     detector did not already find for that message are applied, at reduced strength, without an energy cost."""
+    if rust_authority_enabled():
+        timestamp = time.time() if now is None else float(now)
+        wanted = [s for s in dict.fromkeys(states or ()) if s in USER_STATES]
+        current_state = _rust_authoritative_snapshot(timestamp) or {}
+        seen = set(current_state.get("user_states") or [])
+        new = [signal for signal in wanted if signal not in seen]
+        if new:
+            _apply_authoritative_event(
+                timestamp, "model_inference",
+                {"kind": "model_signals", "signals": new, "weight": MODEL_STATE_WEIGHT},
+            )
+        return new
     _ensure_runtime_migration()
     now = time.time() if now is None else now
     wanted = [s for s in dict.fromkeys(states or ()) if s in USER_STATES]
@@ -674,6 +719,18 @@ def on_model_user_states(states, now=None) -> list[str]:
 
 @_serialize_character_transition
 def on_reply(emotions, intensity=None, now=None, text=""):
+    if rust_authority_enabled():
+        timestamp = time.time() if now is None else float(now)
+        valid = [emotion for emotion in (emotions or []) if emotion in EMOTIONS and emotion != "neutral"][:3]
+        level = max(0.0, min(100.0, float(intensity))) if intensity is not None else 35.0
+        try:
+            repetition.record(_current_character_id(), text)
+        except Exception:
+            pass
+        return _apply_authoritative_event(
+            timestamp, "character_runtime",
+            {"kind": "reply", "emotions": valid, "intensity": level},
+        )
     _ensure_runtime_migration()
     """Carry the active character's reply emotions forward and update their behavioral disposition."""
     now = time.time() if now is None else now
@@ -720,6 +777,16 @@ def on_reply(emotions, intensity=None, now=None, text=""):
 @_serialize_character_transition
 def on_event(name, detail=None):
     """Record application/avatar events in the provider-independent emotional runtime."""
+    if rust_authority_enabled():
+        now = time.time()
+        runtime = _runtime_for()
+        from .emotion.rust_policy import build_trigger_effects_json
+        effects = json.loads(build_trigger_effects_json(runtime.library, name))
+        return _apply_authoritative_event(
+            now, "emotion_library",
+            {"kind": "library_event", "name": str(name), "detail": str(detail) if detail else None,
+             "effects": effects},
+        )
     _ensure_runtime_migration()
     try:
         runtime = _runtime_for()
@@ -745,6 +812,12 @@ def on_event(name, detail=None):
 @_serialize_character_transition
 def on_character_initiative(kind, intensity, now=None):
     """Apply an explicit character initiative through the canonical per-character event boundary."""
+    if rust_authority_enabled():
+        timestamp = time.time() if now is None else float(now)
+        return _apply_authoritative_event(
+            timestamp, "system",
+            {"kind": "initiative", "initiative_kind": str(kind), "intensity": float(intensity)},
+        )
     _ensure_runtime_migration()
     timestamp = time.time() if now is None else float(now)
     try:
@@ -766,6 +839,14 @@ def on_character_initiative(kind, intensity, now=None):
 
 @_serialize_character_transition
 def mark_initiative_sent(memory_id=None, now=None):
+    if rust_authority_enabled():
+        timestamp = time.time() if now is None else float(now)
+        _apply_authoritative_event(
+            timestamp, "system",
+            {"kind": "initiative", "initiative_kind": "check_in", "intensity": 0.0,
+             "detail": str(memory_id)[:64] if memory_id else None},
+        )
+        return timestamp
     _ensure_runtime_migration()
     try:
         runtime = _runtime_for()
@@ -793,6 +874,9 @@ def mark_initiative_sent(memory_id=None, now=None):
 @_serialize_character_transition
 def reset():
     timestamp = time.time()
+    if rust_authority_enabled():
+        _apply_authoritative_event(timestamp, "system", {"kind": "reset"})
+        return
     with _lock:
         _save({"scores": {}, "behavior_scores": {}, "energy": ENERGY_START, "energy_updated": timestamp,
                "updated": timestamp, "last_chat": 0.0, "user_states": [], "away_hours": 0.0})
