@@ -22,6 +22,22 @@ from ..character.relationship import RelationshipEngine
 
 STATE_FILE = "kira_emotional_state.json"
 LOCK = threading.RLock()
+_RUNTIME_LOCKS_GUARD = threading.Lock()
+_RUNTIME_LOCKS: dict[str, threading.RLock] = {}
+
+
+def _runtime_lock(path: str | Path) -> threading.RLock:
+    """Share a lock between runtimes for the same file, but isolate different characters."""
+    key = str(Path(path).resolve())
+    legacy_key = str((Path(DATA_DIR) / STATE_FILE).resolve())
+    if key == legacy_key:
+        return LOCK
+    with _RUNTIME_LOCKS_GUARD:
+        lock = _RUNTIME_LOCKS.get(key)
+        if lock is None:
+            lock = threading.RLock()
+            _RUNTIME_LOCKS[key] = lock
+        return lock
 
 EMOTIONS = {
     "neutral", "happy", "sad", "angry", "fearful", "disgusted", "surprised",
@@ -152,7 +168,7 @@ class EmotionalRuntime:
         self.config = _as_mapping(library.rules.get("emotional_runtime")) if library else {}
         self.path = Path(path) if path else Path(DATA_DIR) / STATE_FILE
         self.clock = clock
-        self._lock = threading.RLock()
+        self._lock = _runtime_lock(self.path)
         self.base_traits = self._normalise_traits(base_traits or BASE_TRAITS)
         self._state = self._load()
         self.relationship_engine = RelationshipEngine(DEFAULTS["relationship"])
