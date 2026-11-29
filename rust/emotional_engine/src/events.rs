@@ -123,6 +123,7 @@ pub enum EmotionEventPayload {
     ModelSignals { signals: Vec<UserSignal>, weight: f64 },
     MemoryCreated { memory: EmotionalMemory },
     MemoryReinforced { memory_id: String, impact_delta: f64 },
+    MemoriesPruned,
     Feedback {
         category: FeedbackCategory,
         #[serde(default = "default_feedback_confidence")]
@@ -191,7 +192,7 @@ impl EmotionEvent {
             EmotionEventPayload::UserMessage { .. } => EventProvenance::Classifier,
             EmotionEventPayload::ModelSignals { .. } => EventProvenance::ModelInference,
             EmotionEventPayload::Feedback { .. } => EventProvenance::Classifier,
-            EmotionEventPayload::MemoryCreated { .. } | EmotionEventPayload::MemoryReinforced { .. } => EventProvenance::System,
+            EmotionEventPayload::MemoryCreated { .. } | EmotionEventPayload::MemoryReinforced { .. } | EmotionEventPayload::MemoriesPruned => EventProvenance::System,
             EmotionEventPayload::Reply { .. } => EventProvenance::CharacterRuntime,
             EmotionEventPayload::LibraryEvent { .. } => EventProvenance::EmotionLibrary,
             EmotionEventPayload::Absence { .. }
