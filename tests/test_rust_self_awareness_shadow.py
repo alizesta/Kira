@@ -11,7 +11,7 @@ class FakeFacade:
         self.snapshots = {}
         self.learning = {}
 
-    def register_json(self, payload, now):
+    def register_json(self, payload, now, runtime_config_json=None):
         data = json.loads(payload)
         self.snapshots[data["id"]] = {"character_id": data["id"], "profile": data, "captured_at": now}
         self.learning[data["id"]] = {"character_id": data["id"]}
@@ -46,12 +46,12 @@ class ShadowAdapterContracts(unittest.TestCase):
     def test_character_scope_and_adapter_calls(self):
         facade = FakeFacade()
         adapter = RustSelfAwarenessShadow(facade, ".")
-        adapter.register("kira", "Kira", {}, 10.0)
+        adapter.register("kira", "Kira", {}, 10.0)\n        adapter.register("ren", "Ren", {}, 10.0)
         adapter.observe_user_turn("kira", ["praise"], ["thanks"], 0.6, 11.0)
         adapter.observe_reply("kira", ["happy"], 35.0, 12.0)
         adapter.observe_feedback("kira", "liked_support", 13.0)
         self.assertEqual(adapter.view("kira", 14.0)["character_id"], "kira")
-        self.assertNotIn("kira", facade.snapshots.get("ren", {}))
+        self.assertNotIn("turn", facade.snapshots["ren"])\n        self.assertNotIn("reply", facade.snapshots["ren"])\n        self.assertNotIn("feedback", facade.snapshots["ren"])
 
     def test_sidecar_round_trip_is_character_scoped(self):
         facade = FakeFacade()
