@@ -341,9 +341,9 @@ Do not paste code, long explanations, full test output, repeated project backgro
 - **Next:** Fix baseline items below, then KR-08.
 
 ### 2026-11-29 04:29 Iran — KR-01..06 — first native run, baseline audit — Agent: Claude 2
-- **Result:** Library did not compile; fixed minimally: `runtime.rs` cast parse error, three `&f64` arguments in `transitions.rs`, missing `CharacterState::restore_snapshot_json` used by `python_bridge.rs`. Untouched: `tests/contracts.rs` 15 integer-for-`f64` errors; `tests/parity.rs:256` `Option<&String>`; 6 failing `--lib` tests (5 in `emotional_engine/tests.rs`, 1 `memory::recall`); rustfmt fails in all older files; clippy 6 warnings (`emotional_engine.rs`, `memory.rs`).
+- **Result:** Library did not compile; fixed minimally: `runtime.rs` cast parse error, three `&f64` arguments in `transitions.rs`, missing `CharacterState::restore_snapshot_json` used by `python_bridge.rs`. Untouched: `tests/contracts.rs` 28 compile errors (integer-for-`f64`); `tests/parity.rs:256` `Option<&String>`; 5 failing `--lib` tests (4 in `emotional_engine/tests.rs`, 1 `memory::recall`); rustfmt fails in all older files; clippy 6 warnings (`emotional_engine.rs`, `memory.rs`).
 - **Files:** `runtime.rs`, `transitions.rs`. **API/Deps:** None.
-- **Checks:** `cargo check` exit 0; per-target `cargo test`: `memory_contracts` 4/4, `--lib` 60 pass/6 fail.
+- **Checks:** `cargo check` exit 0; per-target `cargo test`: `memory_contracts` 5/5, `--lib` 65 pass/5 fail.
 - **Status:** BLOCKED for Section 5 gates.
 - **Next:** Task owners fix the listed items; then run `cargo test --workspace`.
 

@@ -300,6 +300,17 @@ impl CharacterState {
         Ok(())
     }
 
+    /// Parse, validate and atomically restore one scoped snapshot payload.
+    pub fn restore_snapshot_json(
+        &mut self,
+        expected_id: &CharacterId,
+        payload: &str,
+        now: f64,
+    ) -> Result<(), SnapshotError> {
+        let snapshot = CharacterSnapshot::from_json(payload, expected_id, now)?;
+        self.restore_snapshot(expected_id, snapshot, now)
+    }
+
     pub fn from_snapshot(
         expected_id: &CharacterId,
         snapshot: CharacterSnapshot,
