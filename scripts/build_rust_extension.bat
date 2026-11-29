@@ -15,7 +15,7 @@ if errorlevel 1 (
 
 if not defined KIRA_PYTHON (
     if exist ".venv\Scripts\python.exe" (
-        set "KIRA_PYTHON=.venv\Scripts\python.exe"
+        set "KIRA_PYTHON=%CD%\.venv\Scripts\python.exe"
     ) else (
         set "KIRA_PYTHON=python"
     )
@@ -36,6 +36,11 @@ if errorlevel 1 (
     exit /b 1
 )
 
+if not exist "target\wheels\kira_emotional_engine-*.whl" (
+    popd
+    echo ERROR: Maturin did not produce the expected kira_emotional_engine wheel.
+    exit /b 1
+)
 set "KIRA_WHEEL="
 for %%F in (target\wheels\kira_emotional_engine-*.whl) do set "KIRA_WHEEL=%%F"
 if not defined KIRA_WHEEL (
