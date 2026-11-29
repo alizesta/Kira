@@ -734,3 +734,12 @@ Do not paste code, long explanations, full test output, repeated project backgro
 - **Checks:** GitHub fetch-back and static review. Tests not executed; local checkout/toolchain unavailable. No hosted CI or user-PC test used.
 - **Status:** IN_PROGRESS — durable flag infrastructure exists but is not wired into production. Residual failed-durable-disable handling, actual chat integration, Windows extension build/import and native Python/Rust parity remain outstanding.
 - **Next:** Close the durable-disable recovery gap and then add application integration only behind a real parity validator and successful native acceptance checks.
+
+
+### 2026-11-29 — KR-09 — rollout flag failure-path hardening — Agent: GPT-6
+
+- **Result:** Hardened persistent flag transitions so re-enabling an already-active character first drops the in-memory flag and only restores it after durable write succeeds. Constructor validates every supplied initial character ID and boolean before persisting any entry, preventing partial configuration writes on invalid input.
+- **Tests authored:** Failed re-enable of an active character remains disabled; invalid initial mapping produces no partial settings file.
+- **Files:** `kira/emotion/rust_rollout.py`, `tests/test_rust_rollout.py`, tracker.
+- **Checks:** Latest source and test files fetched back from the target branch for static review. Tests not executed; no local checkout/toolchain available. No hosted CI or user-PC test used.
+- **Status:** IN_PROGRESS — per-character persistence and mandatory result validation are implemented as opt-in infrastructure. Production chat wiring remains blocked on native PyO3 verification and a real parity validator. If a disk failure prevents persisting an automatic disable, the current process stays disabled, but the previous persisted enabled flag may survive a restart; this limitation is explicitly documented and must be resolved before production rollout.
