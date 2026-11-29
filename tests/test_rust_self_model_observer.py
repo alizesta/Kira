@@ -24,6 +24,8 @@ class FakeRuntime:
         self.reject_hint = reject_hint
         self.errors = []
         self.hints = []
+        self.corrections = []
+        self.saved = []
         self.replaced = 0
 
     def snapshot_json(self, character_id, now):
@@ -37,17 +39,28 @@ class FakeRuntime:
         self.errors.append(json.loads(payload))
         return len(self.errors)
 
+    def record_verified_correction(self, character_id, evidence_ids, now):
+        self.corrections.append((character_id, list(evidence_ids), now))
+        return len(self.corrections)
+
     def publish_reflection_json(self, character_id, payload, now):
         if self.reject_hint:
             raise ValueError(self.reject_hint)
         self.hints.append(json.loads(payload))
+
+    def save(self, character_id, now):
+        self.saved.append((character_id, now))
 
 
 def test_tool_outcomes_become_evidence_and_failures_count_as_errors():
     runtime = FakeRuntime()
     tools = [{"tool": "web.search", "status": "ok"}, {"tool": "file.read", "status": "error"}]
     report = observer.observe_turn(runtime, "kira", tools, None, 1000.5)
-    assert report == {"evidence": 2, "errors": 1, "hint": None}
+    assert report == {
+        "evidence": 2, "capabilities": 0, "limits": 0,
+        "errors": 1, "verified_corrections": 0, "hint": None,
+    }
+    assert runtime.saved == [("kira", 1000.5)]
     ids = [item["id"] for item in runtime.model["evidence"]]
     assert len(ids) == len(set(ids)) == 2
     assert all(item["source"] == "tool_result" and item["observed_at"] == 1000 for item in runtime.model["evidence"])
@@ -120,8 +133,12 @@ class _Mirror:
         self._feedback_shadows = shadows
         self._lock = threading.RLock()
 
-    def _lock_for(self, character_id):
-        return self._lock
+    def observe_self_model_turn(self, character_id, tools, hint, now):
+        with self._lock:
+            shadow = self._feedback_shadows.get(character_id)
+            if shadow is None:
+                return None
+            return observer.observe_turn(shadow._runtime, character_id, tools, hint, now)
 
 
 def test_finished_turn_uses_only_the_characters_own_live_facade_and_never_raises(monkeypatch):
@@ -137,3 +154,47 @@ def test_finished_turn_uses_only_the_characters_own_live_facade_and_never_raises
     broken.snapshot_json = lambda *_: (_ for _ in ()).throw(RuntimeError("boom"))
     mirror._feedback_shadows["kira"] = _Shadow(broken)
     assert observer.observe_finished_turn("kira", tools, None, 800.0) is None
+
+
+
+def test_explicit_capability_limit_and_verified_correction_evidence_are_scoped_and_persisted():
+    runtime = FakeRuntime()
+    tools = [{
+        "tool": "browser.search",
+        "status": "ok",
+        "capability": "web research",
+        "confidence": 0.9,
+        "source": "user_confirmation",
+        "verified_correction": True,
+        "limit": "Requires network access",
+        "limit_confidence": 0.8,
+    }]
+    report = observer.observe_turn(runtime, "kira", tools, None, 4000.0)
+    assert report["capabilities"] == 1
+    assert report["limits"] == 1
+    assert report["verified_corrections"] == 1
+    assert runtime.model["capabilities"][0]["evidence_status"] == "verified"
+    assert runtime.model["limits"][0]["evidence_status"] == "verified"
+    assert runtime.corrections[0][0] == "kira"
+    assert runtime.saved == [("kira", 4000.0)]
+
+
+def test_inferred_observation_does_not_downgrade_a_verified_capability():
+    model = _model([{"id": "confirmed", "source": "user_confirmation", "observed_at": 10}])
+    model["capabilities"] = [{
+        "capability": "web research",
+        "confidence": 1.0,
+        "evidence_count": 1,
+        "evidence_status": "verified",
+        "evidence_ids": ["confirmed"],
+        "last_verified_at": 10,
+    }]
+    runtime = FakeRuntime(model)
+    observer.observe_turn(
+        runtime, "kira",
+        [{"tool": "browser.search", "status": "ok", "capability": "web research"}],
+        None, 5000.0,
+    )
+    saved = runtime.model["capabilities"][0]
+    assert saved["evidence_status"] == "verified"
+    assert saved["evidence_ids"] == ["confirmed"]
