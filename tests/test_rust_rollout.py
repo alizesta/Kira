@@ -157,8 +157,7 @@ class RustRolloutTests(unittest.TestCase):
             self.assertFalse(restarted.is_enabled("kira"))
             self.assertFalse(restarted.is_configured("kira"))
 
-            # Even if the durable rollback were to fail, a fresh controller
-            # never activates a persisted flag automatically.
+            # A fresh controller remains disabled after the rejected opt-in.
             after_rejection = RustRollout(settings_path=settings)
             self.assertFalse(after_rejection.is_enabled("kira"))
 
