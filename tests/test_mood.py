@@ -106,7 +106,7 @@ class MoodStateTests(unittest.TestCase):
     def test_character_initiative_is_dispatched_as_a_canonical_rust_event(self):
         captured = {}
 
-        def verify(runtime, now, shadow, event, python_operation):
+        def verify(now, shadow, event, python_operation):
             captured["event"] = event
             return python_operation()
 
