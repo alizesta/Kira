@@ -347,21 +347,9 @@ fn failed_restore_preserves_all_existing_character_state_atomically() {
     let before_self_model = serde_json::to_string(&state.self_model).unwrap();
     let before_memories = state.serialize_emotional_memories(&kira_id, 110).unwrap();
 
-    let invalid_snapshot =
-        CharacterSnapshot::from_json(&invalid_engine_snapshot, &kira_id, 120.0).unwrap_err();
-    assert!(matches!(
-        state.restore_snapshot(
-            &kira_id,
-            CharacterSnapshot::from_json(&invalid_engine_snapshot, &kira_id, 120.0)
-                .unwrap_or_else(|_| {
-                    // This branch is unreachable: invalid engine JSON is rejected by snapshot validation.
-                    unreachable!()
-                }),
-            120.0,
-        ),
-        Err(_)
-    ));
-    let _ = invalid_snapshot;
+    let invalid_snapshot: CharacterSnapshot =
+        serde_json::from_str(&invalid_engine_snapshot).unwrap();
+    assert!(state.restore_snapshot(&kira_id, invalid_snapshot, 120.0).is_err());
     assert_eq!(state.emotional_engine.to_json().unwrap(), before_engine);
     assert_eq!(serde_json::to_string(&state.self_model).unwrap(), before_self_model);
     assert_eq!(
