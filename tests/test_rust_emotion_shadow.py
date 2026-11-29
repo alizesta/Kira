@@ -150,6 +150,14 @@ class RustEmotionShadowTests(unittest.TestCase):
             json.loads(build_trigger_effects_json(library, "unknown")),
             {"runtime_emotions": {}, "runtime_behaviors": {}},
         )
+        ignored = SimpleNamespace(events={"unknown": {
+            "runtime_emotions": {"not_an_emotion": 9, "excited": 4},
+            "runtime_behaviors": {"not_a_behavior": 8},
+        }})
+        self.assertEqual(
+            json.loads(build_trigger_effects_json(ignored, "unknown")),
+            {"runtime_emotions": {"excited": 4.0}, "runtime_behaviors": {}},
+        )
         bad = SimpleNamespace(events={"bad": {"runtime_emotions": {"happy": float("nan")}}})
         with self.assertRaises(ValueError):
             build_trigger_effects_json(bad, "bad")
