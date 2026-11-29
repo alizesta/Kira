@@ -96,7 +96,7 @@ class RustMoodShadowIntegration:
     def verify(
         self,
         character_id: str,
-        runtime: Any,
+        python_snapshot: Any,
         shadow: RustEmotionShadow | None,
         now: float,
         operation: Callable[[RustEmotionShadow], Any],
@@ -108,7 +108,8 @@ class RustMoodShadowIntegration:
         if rollout is None or shadow is None or not rollout.is_enabled(character_id):
             return False
         try:
-            python_snapshot = runtime.snapshot(now)
+            if not isinstance(python_snapshot, dict):
+                raise TypeError("Python runtime snapshot must be a mapping")
 
             def rust_call() -> Any:
                 operation(shadow)
