@@ -250,7 +250,10 @@ impl CharacterState {
         if envelope.character_id != character_id.as_str() || &self.profile.id != character_id {
             return Err("event character scope mismatch".to_string());
         }
-        let applied = self.emotional_engine.apply_event(&envelope)?;
+        let applied = self.emotional_engine.apply_event_with_profile(
+            &envelope,
+            &self.profile.baseline_traits,
+        )?;
         Ok(if applied { EventApplyOutcome::Applied } else { EventApplyOutcome::Duplicate })
     }
 
