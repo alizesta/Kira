@@ -205,8 +205,7 @@ impl EmotionEvent {
                 Err("absence duration must be finite and non-negative".into())
             }
             EmotionEventPayload::Initiative { kind, intensity }
-                if kind.trim().is_empty()
-                    || kind.chars().count() > 64
+                if !matches!(kind.as_str(), "check_in" | "comfort" | "celebrate" | "playful_prompt" | "curiosity_prompt" | "protect")
                     || !intensity.is_finite()
                     || !(0.0..=100.0).contains(intensity) =>
             {
