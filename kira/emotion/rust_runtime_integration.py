@@ -6,6 +6,7 @@ authoritative. A Rust mirror is disposable and is rebuilt from the loaded Python
 from __future__ import annotations
 
 import copy
+import json
 import logging
 import threading
 from pathlib import Path
@@ -295,6 +296,23 @@ class RustMoodShadowIntegration:
                     return python_call()
                 result = python_call()
                 rust_view = shadow.view(character_id, now)
+                rust_emotion_payload = rust_view.get("emotional_state_json")
+                if not isinstance(rust_emotion_payload, str):
+                    raise RustRolloutValidationError("feedback facade omitted its emotional-state projection")
+                rust_emotion = json.loads(rust_emotion_payload)
+                if not isinstance(rust_emotion, dict):
+                    raise RustRolloutValidationError("feedback facade emotional-state projection is invalid")
+                emotion_comparison = RustEmotionShadow.compare_snapshots(
+                    result, rust_emotion, now=now, compare_events=False,
+                )
+                if not emotion_comparison["equal"]:
+                    mismatch = RuntimeError(
+                        "feedback emotion parity mismatch: " + repr(emotion_comparison["differences"])
+                    )
+                    self._diagnostic(character_id, mismatch)
+                    self._feedback_shadows.pop(character_id, None)
+                    rollout.set_enabled(character_id, False)
+                    return result
                 rust_learning = rust_view.get("learning", {})
                 rust_profile = rust_learning.get("profile", {}) if isinstance(rust_learning, dict) else {}
                 rust_traits = rust_profile.get("traits", {}) if isinstance(rust_profile, dict) else {}
