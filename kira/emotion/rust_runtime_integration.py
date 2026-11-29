@@ -106,7 +106,10 @@ class RustMoodShadowIntegration:
             if aggregate is None:
                 raise RustAuthorityError("accepted Rust authority aggregate is unavailable")
             try:
-                return aggregate.production_snapshot(character_id, now, query)
+                projection = aggregate.production_snapshot(character_id, now, query)
+                # A semantic read advances time and may expire transient self-model state.
+                self._authority_mutations[character_id] = self._authority_mutations.get(character_id, 0) + 1
+                return projection
             except Exception as error:
                 raise RustAuthorityError(
                     f"Rust authoritative read failed for {character_id}; refusing Python fallback"
