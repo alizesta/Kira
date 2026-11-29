@@ -363,6 +363,14 @@ Do not paste code, long explanations, full test output, repeated project backgro
 - **Next:** Run workspace cargo check and required local verification in a Rust 1.85+ environment; resolve any failures.
 
 
+### 2026-11-29 — KR-03 — static warning cleanup — Agent: Tina
+- **Result:** Removed an unnecessary mutable binding in `EmotionalMemoryStore::all`; the returned collection is only constructed and read. This avoids an `unused_mut` warning becoming a hard Clippy failure under the workspace `-D warnings` gate. Existing public memory contract tests cover the affected method; no behavior/API change.
+- **Files:** `rust/emotional_engine/src/memory/store.rs`, `rust/PROJECT_TRACKER.md`.
+- **Checks:** Source-level diff and fetch-back planned; no Rust compiler/formatter is available in this environment.
+- **Not run:** Cargo fmt/check/test/Clippy; do not infer native success from this warning cleanup.
+- **Status:** PARTIAL — native verification remains mandatory.
+- **Next:** Run all workspace gates locally on Rust 1.85+ and fix compiler/test/Clippy findings before Python adapter integration.
+
 ### 2026-11-29 — KR-03 — scoped emotional-memory lifecycle — Agent: Tina
 - **Result:** Owner-bound emotional memory store with typed provenance, dedup/reinforcement, topic recall, 45/90-day TTL, 120 cap and scoped JSON; foreign scope rejected.
 - **Files:** `rust/emotional_engine/src/memory.rs`, `rust/emotional_engine/src/memory/store.rs`, `rust/emotional_engine/src/memory/recall.rs`, `rust/emotional_engine/src/runtime.rs`, `rust/emotional_engine/src/lib.rs`, `rust/emotional_engine/tests/contracts.rs`, `rust/ARCHITECTURE.md`.

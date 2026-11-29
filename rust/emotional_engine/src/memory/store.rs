@@ -124,7 +124,7 @@ impl EmotionalMemoryStore {
     ) -> Result<Vec<EmotionalMemory>, MemoryError> {
         self.ensure_scope(character_id)?;
         validate_now(now)?;
-        let mut records: Vec<_> = self
+        let records: Vec<_> = self
             .records
             .iter()
             .filter(|memory| !memory.expired_at(now))
