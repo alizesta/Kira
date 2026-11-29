@@ -29,17 +29,21 @@ fn public_memory_lifecycle_preserves_scope_provenance_and_retention() {
         16.0,
         1_000,
         Some(UserSignal::Stressed),
-    ).unwrap();
+    )
+    .unwrap();
     assert_eq!(
         memory.provenance,
-        MemoryProvenance::UserInteraction { signal: Some(UserSignal::Stressed) }
+        MemoryProvenance::UserInteraction {
+            signal: Some(UserSignal::Stressed)
+        }
     );
     assert_eq!(
         kira.create_emotional_memory(&kira_id, memory.clone(), 1_000).unwrap(),
         MemoryCreateOutcome::Created
     );
 
-    kira.reinforce_emotional_memory(&kira_id, "exam-stress-1", 5.0, 1_001).unwrap();
+    kira.reinforce_emotional_memory(&kira_id, "exam-stress-1", 5.0, 1_001)
+        .unwrap();
     let payload = kira.serialize_emotional_memories(&kira_id, 1_001).unwrap();
     let saved: Vec<EmotionalMemory> = serde_json::from_str(&payload).unwrap();
     assert_eq!(saved.len(), 1);
@@ -47,19 +51,41 @@ fn public_memory_lifecycle_preserves_scope_provenance_and_retention() {
     assert_eq!(saved[0].reinforcements, 1);
     assert_eq!(saved[0].reinforced_at, 1_001);
     assert_eq!(
-        kira.recall_emotional_memories(&kira_id, Some("exam"), 1_002, 4).unwrap().len(),
+        kira.recall_emotional_memories(&kira_id, Some("exam"), 1_002, 4)
+            .unwrap()
+            .len(),
         1
     );
 
-    restored_kira.restore_emotional_memories(&kira_id, &payload, 1_002).unwrap();
+    restored_kira
+        .restore_emotional_memories(&kira_id, &payload, 1_002)
+        .unwrap();
     assert_eq!(restored_kira.emotional_memory_count(&kira_id, 1_002).unwrap(), 1);
 
-    assert_eq!(kira.reinforce_emotional_memory(&ren_id, "exam-stress-1", 1.0, 1_002), Err(MemoryError::ScopeMismatch));
-    assert_eq!(kira.recall_emotional_memories(&ren_id, None, 1_002, 4), Err(MemoryError::ScopeMismatch));
-    assert_eq!(kira.prune_expired_memories(&ren_id, 1_002), Err(MemoryError::ScopeMismatch));
-    assert_eq!(kira.serialize_emotional_memories(&ren_id, 1_002), Err(MemoryError::ScopeMismatch));
-    assert_eq!(ren.create_emotional_memory(&ren_id, memory, 1_002), Err(MemoryError::ScopeMismatch));
-    assert_eq!(ren.restore_emotional_memories(&ren_id, &payload, 1_002), Err(MemoryError::ScopeMismatch));
+    assert_eq!(
+        kira.reinforce_emotional_memory(&ren_id, "exam-stress-1", 1.0, 1_002),
+        Err(MemoryError::ScopeMismatch)
+    );
+    assert_eq!(
+        kira.recall_emotional_memories(&ren_id, None, 1_002, 4),
+        Err(MemoryError::ScopeMismatch)
+    );
+    assert_eq!(
+        kira.prune_expired_memories(&ren_id, 1_002),
+        Err(MemoryError::ScopeMismatch)
+    );
+    assert_eq!(
+        kira.serialize_emotional_memories(&ren_id, 1_002),
+        Err(MemoryError::ScopeMismatch)
+    );
+    assert_eq!(
+        ren.create_emotional_memory(&ren_id, memory, 1_002),
+        Err(MemoryError::ScopeMismatch)
+    );
+    assert_eq!(
+        ren.restore_emotional_memories(&ren_id, &payload, 1_002),
+        Err(MemoryError::ScopeMismatch)
+    );
     assert_eq!(ren.emotional_memory_count(&ren_id, 1_002).unwrap(), 0);
 
     let expiry = 1_001 + 45 * 86_400 + 1;
