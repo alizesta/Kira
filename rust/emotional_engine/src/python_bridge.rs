@@ -249,12 +249,17 @@ impl PySelfAwarenessRuntime {
     pub fn view_json(&mut self, id: &str, now: f64) -> PyResult<String> {
         let id = CharacterId::new(id.to_owned()).map_err(|e| PyValueError::new_err(e.to_string()))?;
         let view = self.runtime.view(&id, now).map_err(|e| PyValueError::new_err(e.to_string()))?;
+        let learning = self.learning.get(&id).ok_or_else(|| PyValueError::new_err("character learning profile is not registered"))?;
+        let learning_projection: serde_json::Value = serde_json::from_str(
+            &learning.to_json(&id).map_err(|e| PyValueError::new_err(e.to_string()))?
+        ).map_err(|e| PyValueError::new_err(e.to_string()))?;
         let projection = serde_json::json!({
             "character_id": view.character_id.as_str(), "display_name": view.display_name,
             "identity_version": view.identity_version, "emotional_state_json": view.emotional_state_json,
             "verified_capabilities": view.verified_capabilities, "inferred_capabilities": view.inferred_capabilities,
             "unknown_capabilities": view.unknown_capabilities, "limits": view.limits,
-            "active_reflection": view.active_reflection, "memory_count": view.memory_count
+            "active_reflection": view.active_reflection, "memory_count": view.memory_count,
+            "learning": learning_projection
         });
         serde_json::to_string(&projection).map_err(|e| PyValueError::new_err(e.to_string()))
     }
