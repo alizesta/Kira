@@ -418,6 +418,10 @@ class RustSelfAwarenessShadow:
         baseline_memory_ids = {str(item.get("id")) for item in baseline_memories if isinstance(item, dict)}
         current_learning = json.loads(current_aggregate.get("learning_json", "{}"))
         baseline_learning = json.loads(journal["aggregate"].get("learning_json", "{}"))
+        current_snapshot_copy = copy.deepcopy(current_aggregate)
+        baseline_snapshot_copy = copy.deepcopy(journal["aggregate"])
+        current_snapshot_copy.pop("captured_at", None)
+        baseline_snapshot_copy.pop("captured_at", None)
         report = {
             "character_id": cid,
             "rollback_to": float(journal["captured_at"]),
@@ -425,7 +429,7 @@ class RustSelfAwarenessShadow:
             "discarded_memory_count": len(current_memory_ids - baseline_memory_ids),
             "learning_version_before": int(current_learning.get("revision", {}).get("version", 0)),
             "learning_version_restored": int(baseline_learning.get("revision", {}).get("version", 0)),
-            "discarded_state_changes": current_aggregate != journal["aggregate"],
+            "discarded_state_changes": current_snapshot_copy != baseline_snapshot_copy,
         }
         try:
             self._runtime.restore_snapshot_json(
@@ -435,6 +439,7 @@ class RustSelfAwarenessShadow:
             with runtime_lock:
                 runtime.base_traits = runtime._normalise_traits(journal["base_traits"])
                 runtime._state = copy.deepcopy(journal["python_state"])
+                runtime._advance(timestamp)
                 runtime._save()
                 persisted = json.loads(Path(runtime_path).read_text(encoding="utf-8"))
                 if persisted != runtime._state:
