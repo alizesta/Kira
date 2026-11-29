@@ -144,6 +144,7 @@ class RustMoodShadowIntegration:
                 character_id, runtime, stamp,
             )
         shadow.memory_facade = memory_facade
+        shadow.memory_source = lambda: self._memory_source(runtime)
         return shadow
 
     def prepare(self, character_id: str, runtime: Any, now: float) -> RustEmotionShadow | None:
@@ -251,22 +252,27 @@ class RustMoodShadowIntegration:
                     raise RustRolloutValidationError(
                         "shadow parity mismatch: " + repr(comparison["differences"])
                     )
-                memory = getattr(shadow, "memory", None)
-                if memory is None:
-                    raise RustRolloutValidationError("shadow has no emotional-memory mirror")
-                memory_comparison = memory.compare(now)
+                memory_facade = getattr(shadow, "memory_facade", None)
+                memory_source = getattr(shadow, "memory_source", None)
+                if memory_facade is None or not callable(memory_source):
+                    raise RustRolloutValidationError("shadow has no aggregate emotional-memory store")
+                memory_comparison = memory_facade.compare_memories(
+                    character_id, memory_source(), now,
+                )
                 if not memory_comparison["equal"]:
                     raise RustRolloutValidationError(
-                        "memory parity mismatch: " + repr(memory_comparison["differences"])
+                        "aggregate memory parity mismatch: " + repr(memory_comparison["differences"])
                     )
                 recalled = python_snapshot.get("recalled_memories")
                 if isinstance(recalled, list):
-                    recall_comparison = memory.compare_recall(
-                        recalled, python_snapshot.get("recall_query"), now, limit=4
+                    rust_recalled = memory_facade.recall_memories(
+                        character_id, python_snapshot.get("recall_query"), now, limit=4,
                     )
-                    if not recall_comparison["equal"]:
+                    rust_texts = [item.get("text", "") for item in rust_recalled]
+                    python_texts = [str(item.get("text") or "") for item in recalled]
+                    if rust_texts != python_texts:
                         raise RustRolloutValidationError(
-                            "memory recall mismatch: " + repr(recall_comparison["differences"])
+                            "aggregate memory recall mismatch: " + repr((python_texts, rust_texts))
                         )
                 return True
 
@@ -321,21 +327,7 @@ class RustMoodShadowIntegration:
             return python_call()
         try:
             with self._lock_for(character_id):
-                shadow = self._feedback_shadows.get(character_id)
-                if shadow is None:
-                    directory = DATA_DIR / "rust_feedback_shadow"
-                    shadow = RustSelfAwarenessShadow.create(directory)
-                    shadow.register(
-                        character_id,
-                        character_id,
-                        getattr(runtime, "base_traits", {}),
-                        now,
-                        getattr(runtime, "library", None),
-                    )
-                    sidecar = directory / f"{character_id}.self_awareness.shadow.json"
-                    if sidecar.exists():
-                        shadow.restore(character_id, now)
-                    self._feedback_shadows[character_id] = shadow
+                shadow = self._ensure_memory_facade(runtime, now, character_id)
                 if emotion_shadow is None:
                     raise RustRolloutValidationError("feedback event has no synchronized emotion shadow")
                 learning_applied = shadow.apply_event(event)
