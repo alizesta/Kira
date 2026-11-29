@@ -54,6 +54,19 @@ pub(super) fn observe_user_message(
     signals: Vec<String>,
     now: f64,
 ) -> Result<(), String> {
+    observe_user_message_with_confidence(state, config, signals, now, 1.0)
+}
+
+pub(super) fn observe_user_message_with_confidence(
+    state: &mut EmotionalState,
+    config: &RuntimeConfig,
+    signals: Vec<String>,
+    now: f64,
+    confidence: f64,
+) -> Result<(), String> {
+    if !confidence.is_finite() || !(0.0..=1.0).contains(&confidence) {
+        return Err("classifier confidence must be finite and within [0, 1]".to_string());
+    }
     let mut seen = HashSet::new();
     let signals: Vec<String> = signals
         .into_iter()
@@ -78,13 +91,13 @@ pub(super) fn observe_user_message(
     state.energy = clamp(state.energy - config.user_message_energy_cost);
     for (signal, _parsed, (emotions, behaviors, suppressions)) in recognized {
         for (name, amount) in emotions {
-            bump_emotion(state, name, *amount);
+            bump_emotion(state, name, *amount * confidence);
         }
         for (name, amount) in behaviors {
-            bump_behavior(state, name, *amount);
+            bump_behavior(state, name, *amount * confidence);
         }
         for (name, amount) in suppressions {
-            adjust_behavior(state, name, *amount);
+            adjust_behavior(state, name, *amount * confidence);
         }
         state.last_signal = signal;
     }
