@@ -110,8 +110,9 @@ class RustMoodShadowIntegration:
                     "authority activation requires the live Python runtime to capture a durable rollback point"
                 )
             emotion_shadow.snapshot(now)
+            aggregate_view = aggregate.view(character_id, now)
             facade_state = self._emotion_state_projection(
-                aggregate.view(character_id, now)["emotional_state_json"]
+                aggregate_view["emotional_state_json"]
             )
             emotion_state = self._emotion_state_projection(
                 emotion_shadow.export_state()["emotional_state_json"]
@@ -124,6 +125,15 @@ class RustMoodShadowIntegration:
             memory_comparison = aggregate.compare_memories(character_id, memory_source(), now)
             if not memory_comparison["equal"]:
                 raise RustAuthorityError("Rust aggregate memory projection is not in parity")
+            learning = aggregate_view.get("learning", {})
+            profile = learning.get("profile", {}) if isinstance(learning, dict) else {}
+            rust_traits = profile.get("traits", {}) if isinstance(profile, dict) else {}
+            python_traits = getattr(runtime, "_state", {}).get("personality_traits", {})
+            if set(rust_traits) != set(python_traits) or any(
+                abs(float(rust_traits[name]) - float(python_traits[name])) > 0.001
+                for name in rust_traits
+            ):
+                raise RustAuthorityError("Rust learning profile is not in parity with the Python character profile")
             aggregate.capture_rollback_point(character_id, runtime, now)
             self._authority.set_enabled(character_id, True, acceptance)
         self._authority_mutations[character_id] = 0
