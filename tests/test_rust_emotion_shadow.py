@@ -261,9 +261,15 @@ class RustEmotionShadowTests(unittest.TestCase):
             # into plausible defaults; fail closed before constructing Rust state.
             for invalid_state in (
                 {"emotions": {"happy": float("nan")}},
+                {"emotions": {"happy": None}},
                 {"energy": float("inf")},
+                {"energy": None},
+                {"updated": None},
+                {"last_interaction": None},
                 {"relationship": {"trust": "not-a-number"}},
+                {"relationship": {"trust": None}},
                 {"recent_events": [{"name": "message", "at": float("-inf")}]},
+                {"recent_events": [{"name": "message", "at": None}]},
                 {"emotions": []},
                 {"relationship": []},
                 {"last_user_signals": "thanks"},
