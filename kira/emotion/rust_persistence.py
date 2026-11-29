@@ -31,6 +31,17 @@ def _snapshot_timestamp(now: float) -> float:
     return timestamp
 
 
+
+def _valid_persisted_timestamp(value: object) -> bool:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return False
+    try:
+        timestamp = float(value)
+    except (TypeError, ValueError, OverflowError):
+        return False
+    return math.isfinite(timestamp) and 0 <= timestamp < float(2**63)
+
+
 def build_runtime_config_json(library: object | None, now: float) -> str:
     """Serialize the exact validated Python runtime policy for a Rust character aggregate."""
     policy = build_runtime_kwargs(library, now)
@@ -101,18 +112,21 @@ class RustCharacterStatePersistence:
             previous_snapshot = previous.get("snapshot") if isinstance(previous, dict) else None
             if (
                 not isinstance(previous, dict)
+                or set(previous) != {"schema_version", "character_id", "captured_at", "snapshot"}
                 or isinstance(previous.get("schema_version"), bool)
                 or previous.get("schema_version") != self.ENVELOPE_SCHEMA
                 or previous.get("character_id") != self.character_id
-                or isinstance(previous_at, bool)
-                or not isinstance(previous_at, (int, float))
-                or not math.isfinite(float(previous_at))
+                or not _valid_persisted_timestamp(previous_at)
                 or not isinstance(previous_snapshot, dict)
+                or set(previous_snapshot) != {
+                    "schema_version", "character_id", "profile", "captured_at",
+                    "emotional_engine_json", "runtime_config_json", "self_model",
+                    "emotional_memories",
+                }
                 or previous_snapshot.get("character_id") != self.character_id
+                or isinstance(previous_snapshot.get("schema_version"), bool)
                 or previous_snapshot.get("schema_version") != RUST_CHARACTER_SNAPSHOT_SCHEMA
-                or isinstance(previous_snapshot.get("captured_at"), bool)
-                or not isinstance(previous_snapshot.get("captured_at"), (int, float))
-                or not math.isfinite(float(previous_snapshot.get("captured_at")))
+                or not _valid_persisted_timestamp(previous_snapshot.get("captured_at"))
                 or float(previous_snapshot.get("captured_at")) != float(previous_at)
             ):
                 raise RustSnapshotPersistenceError("existing snapshot envelope is invalid; refusing overwrite")
@@ -178,6 +192,7 @@ class RustCharacterStatePersistence:
             raise RustSnapshotPersistenceError("character snapshot is missing or unreadable") from exc
         if (
             not isinstance(envelope, dict)
+            or set(envelope) != {"schema_version", "character_id", "captured_at", "snapshot"}
             or isinstance(envelope.get("schema_version"), bool)
             or envelope.get("schema_version") != self.ENVELOPE_SCHEMA
         ):
@@ -185,16 +200,19 @@ class RustCharacterStatePersistence:
         if envelope.get("character_id") != self.character_id:
             raise RustSnapshotPersistenceError("persisted character scope mismatch")
         captured_at = envelope.get("captured_at")
-        if (
-            isinstance(captured_at, bool)
-            or not isinstance(captured_at, (int, float))
-            or not math.isfinite(float(captured_at))
-            or not 0 <= float(captured_at) <= timestamp
-        ):
+        if not _valid_persisted_timestamp(captured_at) or float(captured_at) > timestamp:
             raise RustSnapshotPersistenceError("persisted snapshot timestamp is invalid or in the future")
         snapshot = envelope.get("snapshot")
-        if not isinstance(snapshot, dict) or snapshot.get("character_id") != self.character_id:
-            raise RustSnapshotPersistenceError("persisted snapshot payload has the wrong character scope")
+        if (
+            not isinstance(snapshot, dict)
+            or set(snapshot) != {
+                "schema_version", "character_id", "profile", "captured_at",
+                "emotional_engine_json", "runtime_config_json", "self_model",
+                "emotional_memories",
+            }
+            or snapshot.get("character_id") != self.character_id
+        ):
+            raise RustSnapshotPersistenceError("persisted snapshot payload has an invalid shape or character scope")
         if (
             isinstance(snapshot.get("schema_version"), bool)
             or snapshot.get("schema_version") != RUST_CHARACTER_SNAPSHOT_SCHEMA
@@ -202,9 +220,7 @@ class RustCharacterStatePersistence:
             raise RustSnapshotPersistenceError("unsupported Rust character snapshot schema")
         snapshot_at = snapshot.get("captured_at")
         if (
-            isinstance(snapshot_at, bool)
-            or not isinstance(snapshot_at, (int, float))
-            or not math.isfinite(float(snapshot_at))
+            not _valid_persisted_timestamp(snapshot_at)
             or float(snapshot_at) != float(captured_at)
         ):
             raise RustSnapshotPersistenceError("envelope and snapshot timestamps differ")
