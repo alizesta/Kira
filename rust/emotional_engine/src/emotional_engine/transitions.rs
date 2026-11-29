@@ -484,14 +484,14 @@ fn refresh_active_emotion(state: &mut EmotionalState) {
         state.active_emotion = None;
         return;
     };
-    match state.active_emotion.as_ref() {
+    match state.active_emotion.clone() {
         None if candidate_score >= 8.0 => state.active_emotion = Some(candidate),
-        Some(current) if !state.emotions.contains_key(current) => {
+        Some(current) if !state.emotions.contains_key(&current) => {
             state.active_emotion = (candidate_score >= 8.0).then_some(candidate);
         }
-        Some(current) if current == &candidate => {}
+        Some(current) if current == candidate => {}
         Some(current) => {
-            let current_score = state.emotions.get(current).copied().unwrap_or(0.0);
+            let current_score = state.emotions.get(&current).copied().unwrap_or(0.0);
             if candidate_score >= current_score + 8.0 {
                 state.active_emotion = Some(candidate);
             }
