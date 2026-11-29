@@ -559,18 +559,34 @@ class RustMoodShadowIntegrationTests(unittest.TestCase):
             self.assertIs(kira_lock, integration._lock_for("kira"))
             self.assertIsNot(kira_lock, ren_lock)
 
-    def test_extension_creation_failure_disables_only_that_character(self):
+    def test_extension_failure_and_recovery_are_character_local(self):
         with tempfile.TemporaryDirectory() as directory:
             integration = RustMoodShadowIntegration(Path(directory) / "flags.json")
             integration.set_enabled("kira", True)
             integration.set_enabled("ren", True)
+            ren_shadow = _Shadow()
             with patch.object(
-                RustEmotionShadow, "create",
-                side_effect=RuntimeError("extension unavailable"),
+                integration,
+                "_create_shadow",
+                side_effect=[ren_shadow, RuntimeError("Kira extension unavailable")],
             ):
+                self.assertIs(integration.prepare("ren", _Runtime(), 100.0), ren_shadow)
                 self.assertIsNone(integration.prepare("kira", _Runtime(), 100.0))
+
             self.assertFalse(integration._rollout.is_enabled("kira"))
             self.assertTrue(integration._rollout.is_enabled("ren"))
+            self.assertIs(integration._shadows["ren"], ren_shadow)
+            self.assertNotIn("kira", integration._shadows)
+
+            integration.set_enabled("kira", True)
+            kira_recovered = _Shadow()
+            with patch.object(integration, "_create_shadow", return_value=kira_recovered):
+                self.assertIs(integration.prepare("kira", _Runtime(), 101.0), kira_recovered)
+
+            self.assertTrue(integration._rollout.is_enabled("kira"))
+            self.assertTrue(integration._rollout.is_enabled("ren"))
+            self.assertIs(integration._shadows["ren"], ren_shadow)
+            self.assertIs(integration._shadows["kira"], kira_recovered)
 
     def test_failed_rollout_flag_write_discards_stale_shadow(self):
         with tempfile.TemporaryDirectory() as directory:
