@@ -177,9 +177,14 @@ class RustEmotionShadow:
     def observe_return(self, now: float) -> None:
         self._submit_event("return", {"kind": "return"}, now, "system")
 
-    def observe_initiative(self, kind: str, intensity: float, now: float) -> None:
+    def observe_initiative(
+        self, kind: str, intensity: float, now: float, detail: str | None = None
+    ) -> None:
         self._submit_event(
-            "initiative", {"kind": "initiative", "initiative_kind": str(kind), "intensity": float(intensity)},
+            "initiative", {
+                "kind": "initiative", "initiative_kind": str(kind),
+                "intensity": float(intensity), "detail": detail,
+            },
             now, "system",
         )
 
