@@ -134,7 +134,7 @@ class RustMoodShadowIntegrationTests(unittest.TestCase):
                 "event_id": "feedback-1", "character_id": "kira",
                 "occurred_at": 100.0, "confidence": 1.0,
                 "provenance": "classifier",
-                "payload": {"kind": "feedback", "category": "liked_support"},
+                "payload": {"kind": "feedback", "category": "liked_support", "evidence_confidence": 1.0},
             }
             python_snapshot = {"personality_traits": {"warmth": 0.76}}
             with patch("kira.emotion.rust_runtime_integration.DATA_DIR", Path(directory)), patch(
@@ -175,7 +175,7 @@ class RustMoodShadowIntegrationTests(unittest.TestCase):
                 "event_id": "feedback-retry", "character_id": "kira",
                 "occurred_at": 100.0, "confidence": 1.0,
                 "provenance": "classifier",
-                "payload": {"kind": "feedback", "category": "liked_support"},
+                "payload": {"kind": "feedback", "category": "liked_support", "evidence_confidence": 1.0},
             }
             with patch("kira.emotion.rust_runtime_integration.DATA_DIR", Path(directory)), patch(
                 "kira.emotion.rust_runtime_integration.RustSelfAwarenessShadow.create",
