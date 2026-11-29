@@ -105,11 +105,9 @@ def observe_turn(
     taken = {str(item.get("id")) for item in model.get("evidence") or []}
 
     added: list[dict[str, Any]] = []
-    tool_ids: list[str] = []
     failed_ids: list[str] = []
     capability_updates: list[dict[str, Any]] = []
     limit_updates: list[dict[str, Any]] = []
-    correction_ids: list[str] = []
     reflection_ids: list[str] = []
     for index, tool in enumerate(tool_list):
         status = str(tool.get("status", "")).lower()
@@ -118,10 +116,9 @@ def observe_turn(
         source = "tool_result"
         evidence_id = _unique_id("tool", timestamp, index, tool.get("tool"), taken)
         added.append({"id": evidence_id, "source": source, "observed_at": whole})
-        tool_ids.append(evidence_id)
         if failed:
             failed_ids.append(evidence_id)
-        elif source != "user_confirmation":
+        else:
             reflection_ids.append(evidence_id)
         capability = " ".join(str(tool.get("capability") or "").split())[:64]
         if capability and not failed:
@@ -136,9 +133,7 @@ def observe_turn(
                      if str(item.get("capability", "")).casefold() == capability.casefold()),
                     {},
                 )
-                verified = source == "user_confirmation"
-                previous_verified = previous.get("evidence_status") == "verified"
-                if verified or not previous_verified:
+                if previous.get("evidence_status") != "verified":
                     evidence_ids = list(dict.fromkeys(
                         [str(item) for item in previous.get("evidence_ids") or []] + [evidence_id]
                     ))[-MAX_CAPABILITY_EVIDENCE_REFERENCES:]
@@ -146,9 +141,9 @@ def observe_turn(
                         "capability": capability,
                         "confidence": confidence,
                         "evidence_count": len(evidence_ids),
-                        "evidence_status": "verified" if verified else "inferred",
+                        "evidence_status": "inferred",
                         "evidence_ids": evidence_ids,
-                        "last_verified_at": whole if verified else 0,
+                        "last_verified_at": 0,
                     })
 
         limit_description = " ".join(str(tool.get("limit") or "").split())[:180]
@@ -164,9 +159,9 @@ def observe_turn(
                  and str(item.get("description", "")).casefold() == limit_description.casefold()),
                 {},
             )
-            verified = source == "user_confirmation"
-            if math.isfinite(confidence) and 0.0 < confidence <= 1.0 and (
-                verified or previous_limit.get("evidence_status") != "verified"
+            if (
+                math.isfinite(confidence) and 0.0 < confidence <= 1.0
+                and previous_limit.get("evidence_status") != "verified"
             ):
                 previous_ids = [str(item) for item in previous_limit.get("evidence_ids") or []]
                 evidence_ids = list(dict.fromkeys(previous_ids + [evidence_id]))[-MAX_CAPABILITY_EVIDENCE_REFERENCES:]
@@ -174,9 +169,9 @@ def observe_turn(
                     "capability": capability,
                     "description": limit_description,
                     "confidence": confidence,
-                    "evidence_status": "verified" if verified else "inferred",
+                    "evidence_status": "inferred",
                     "evidence_ids": evidence_ids,
-                    "last_verified_at": whole if verified else 0,
+                    "last_verified_at": 0,
                 })
 
     for estimate in capability_updates:
@@ -221,7 +216,6 @@ def observe_turn(
             character_id, json.dumps(failed_ids[:MAX_ERROR_REFERENCES]), whole
         )
         errors = 1
-    corrections = 0
     outcome: str | None = None
     if hint_text:
         payload = {
@@ -243,7 +237,6 @@ def observe_turn(
         "capabilities": len(capability_updates),
         "limits": len(limit_updates),
         "errors": errors,
-        "verified_corrections": corrections,
         "hint": outcome,
     }
 
