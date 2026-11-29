@@ -1,3 +1,4 @@
+import json
 import tempfile
 import threading
 import unittest
@@ -41,6 +42,13 @@ class _Shadow:
             "recent_events": [],
         }
 
+    def export_state(self):
+        return {"emotional_state_json": json.dumps({
+            "emotions": {}, "behaviors": {}, "energy": 75.0,
+            "relationship": {}, "last_interaction": 0.0,
+            "user_states": [], "recent_events": [],
+        })}
+
 
 class _MemoryFacade:
     def __init__(self, order=None):
@@ -49,6 +57,17 @@ class _MemoryFacade:
 
     def register(self, character_id, display_name, baseline_traits, now, library):
         self.order.append(("memory-register", character_id))
+
+    def apply_event(self, event):
+        self.order.append(("aggregate-rust", event["event_id"]))
+        return True
+
+    def view(self, character_id, now):
+        return {"emotional_state_json": json.dumps({
+            "emotions": {}, "behaviors": {}, "energy": 75.0,
+            "relationship": {}, "last_interaction": 0.0,
+            "user_states": [], "recent_events": [],
+        })}
 
     def restore_memories(self, character_id, memories, now):
         self.records = list(memories)
@@ -114,6 +133,7 @@ class RustMoodShadowIntegrationTests(unittest.TestCase):
             memory_facade = _MemoryFacade()
             shadow.memory_facade = memory_facade
             shadow.memory_source = lambda: []
+            integration._feedback_shadows["kira"] = memory_facade
             shadow.apply_event = lambda event: order.append(("rust", event["event_id"]))
             event = {
                 "event_id": "evt-1", "character_id": "kira", "occurred_at": 100.0,
@@ -130,7 +150,7 @@ class RustMoodShadowIntegrationTests(unittest.TestCase):
                     lambda: (order.append(("python", "once")) or python_snapshot),
                 )
             self.assertEqual(result, python_snapshot)
-            self.assertEqual(order, [("rust", "evt-1"), ("python", "once")])
+            self.assertEqual(order, [("rust", "evt-1"), ("aggregate-rust", "evt-1"), ("python", "once")])
             self.assertTrue(integration._rollout.is_enabled("kira"))
 
     def test_typed_feedback_runs_in_facade_before_python_oracle_once(self):
@@ -170,6 +190,12 @@ class RustMoodShadowIntegrationTests(unittest.TestCase):
 
                 def save(self, character_id, now):
                     order.append(("save", character_id))
+
+                def compare_memories(self, character_id, memories, now):
+                    return {"equal": True, "differences": []}
+
+                def recall_memories(self, character_id, query, now, limit=4):
+                    return []
 
             facade = Facade()
             event = {
@@ -222,7 +248,20 @@ class RustMoodShadowIntegrationTests(unittest.TestCase):
                 def restore_memories(self, character_id, memories, now):
                     calls.append(("restore-memories", character_id))
                     self.records = list(memories)
-                    return type("Report", (), {"dropped": [], "adjusted": [], "__dict__": {}})()
+                    return type("Report", (), {"dropped": [], "adjusted": []})()
+
+                def view(self, character_id, now):
+                    return {"emotional_state_json": json.dumps({
+                        "emotions": {}, "behaviors": {}, "energy": 75.0,
+                        "relationship": {}, "last_interaction": 0.0,
+                        "user_states": [], "recent_events": [],
+                    })}
+
+                def compare_memories(self, character_id, memories, now):
+                    return {"equal": True, "differences": []}
+
+                def recall_memories(self, character_id, query, now, limit=4):
+                    return []
 
                 def save(self, character_id, now):
                     calls.append(("save", character_id))
