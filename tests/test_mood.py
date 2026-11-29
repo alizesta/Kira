@@ -126,7 +126,7 @@ class MoodStateTests(unittest.TestCase):
     def test_proactive_checkin_uses_typed_initiative_event(self):
         captured = {}
 
-        def verify(runtime, now, shadow, event, python_operation):
+        def verify(now, shadow, event, python_operation):
             captured["event"] = event
             return python_operation()
 
