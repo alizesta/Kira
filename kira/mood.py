@@ -357,6 +357,7 @@ def set_active_character(character_id, base_traits=None):
         normalized = runtime._normalise_traits(base_traits)
         if runtime.base_traits != normalized:
             runtime.set_base_traits(base_traits)
+            _reseed_rust_shadow(runtime, runtime.clock(), character_id=safe_id)
     with _RUNTIME_CACHE_LOCK:
         _ACTIVE_CHARACTER_ID = safe_id
         _emotional_runtime = runtime
