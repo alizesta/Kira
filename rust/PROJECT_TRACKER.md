@@ -389,6 +389,12 @@ Do not paste code, long explanations, full test output, repeated project backgro
 
 ## 7. Latest handoff
 
+### 2026-11-29 23:55 Iran — Task 6 (KR-07/08/09) — Agent: GPT-6 [IN_PROGRESS]
+- **Scope:** Remove duplicate `LearningState` ownership from `PySelfAwarenessRuntime`; make `CharacterState` the sole learning owner; expose facade-scoped learning APIs/projection; coordinate learning persistence with a versioned aggregate snapshot while preserving legacy schema compatibility. Keep KR-09 opt-in rollout behavior unchanged.
+- **Acceptance:** One authoritative per-character learning state; feedback, view, snapshot/restore and rollback delegate through `CharacterState`; no separate PyO3 learning map; old snapshot compatibility is explicit; authored regressions retained.
+- **Not run:** All tests/builds/formatting/PyO3/CI per active owner waiver.
+
+
 ### 2026-11-29 22:00 Iran — Task 3 (KR-03) — live memory mirror, source work complete — Agent: Claude Sonnet 5.5 [CODING COMPLETE — TESTS NOT RUN]
 - **Result:** Live opt-in memory path done in shadow mode (Python authoritative): `RustMemoryShadow` (new `kira/emotion/rust_memory_shadow.py`) is seeded from Python memories via the loss-aware migration and mirrors every `EmotionalRuntime._memory` call through a new read-only `memory_observer` hook (Rust `create` already matches Python dedup/reinforce +4). The shadow-verification step now also fails closed on memory-store parity (kind/provenance/text/timestamps/reinforcements/impact/order) and ranked-recall parity (`snapshot` now returns `recall_query`). PyO3 `restore_emotional_memories_json` / `recall_emotional_memories_json` added earlier. Observer failure marks the mirror faulted and the character falls back to Python.
 - **Files:** `kira/emotion/rust_memory_shadow.py`, `kira/emotion/rust_memory_migration.py`, `kira/emotion/runtime.py`, `kira/emotion/rust_runtime_integration.py`, `rust/emotional_engine/src/python_bridge.rs`, `tests/test_rust_memory_migration.py`, tracker.
