@@ -73,6 +73,52 @@ class ShadowAdapterContracts(unittest.TestCase):
             self.assertFalse((Path(directory) / "ren.self_awareness.shadow.json").exists())
             self.assertEqual(adapter.restore("kira", 3.0), 2.0)
 
+    def test_rejects_stale_sidecar_overwrite(self):
+        facade = FakeFacade()
+        with tempfile.TemporaryDirectory() as directory:
+            adapter = RustSelfAwarenessShadow(facade, directory)
+            adapter.register("kira", "Kira", {}, 1.0)
+            adapter.save("kira", 5.0)
+            with self.assertRaises(RuntimeError):
+                adapter.save("kira", 4.0)
+
+    def test_rejects_corrupt_existing_sidecar_before_overwrite(self):
+        facade = FakeFacade()
+        with tempfile.TemporaryDirectory() as directory:
+            adapter = RustSelfAwarenessShadow(facade, directory)
+            adapter.register("kira", "Kira", {}, 1.0)
+            path = Path(directory) / "kira.self_awareness.shadow.json"
+            path.write_text("{broken", encoding="utf-8")
+            with self.assertRaises(RuntimeError):
+                adapter.save("kira", 2.0)
+            self.assertEqual(path.read_text(encoding="utf-8"), "{broken")
+
+    def test_restore_rejects_wrong_character_scope(self):
+        facade = FakeFacade()
+        with tempfile.TemporaryDirectory() as directory:
+            adapter = RustSelfAwarenessShadow(facade, directory)
+            adapter.register("kira", "Kira", {}, 1.0)
+            adapter.save("kira", 2.0)
+            path = Path(directory) / "kira.self_awareness.shadow.json"
+            envelope = json.loads(path.read_text(encoding="utf-8"))
+            envelope["snapshot"]["character_id"] = "ren"
+            path.write_text(json.dumps(envelope), encoding="utf-8")
+            with self.assertRaises(RuntimeError):
+                adapter.restore("kira", 3.0)
+
+    def test_restore_rejects_missing_or_extra_envelope_keys(self):
+        facade = FakeFacade()
+        with tempfile.TemporaryDirectory() as directory:
+            adapter = RustSelfAwarenessShadow(facade, directory)
+            adapter.register("kira", "Kira", {}, 1.0)
+            adapter.save("kira", 2.0)
+            path = Path(directory) / "kira.self_awareness.shadow.json"
+            envelope = json.loads(path.read_text(encoding="utf-8"))
+            envelope["unexpected"] = True
+            path.write_text(json.dumps(envelope), encoding="utf-8")
+            with self.assertRaises(RuntimeError):
+                adapter.restore("kira", 3.0)
+
     def test_rejects_invalid_character_ids_and_future_restore(self):
         adapter = RustSelfAwarenessShadow(FakeFacade(), ".")
         with self.assertRaises(ValueError):
