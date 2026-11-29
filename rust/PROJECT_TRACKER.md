@@ -780,3 +780,11 @@ Do not paste code, long explanations, full test output, repeated project backgro
 - **Files:** `kira/emotion/rust_policy.py`, `tests/test_rust_emotion_shadow.py`, tracker.
 - **Verification:** Static patch-anchor validation only. Python tests were not run in this environment; Rust toolchain is also unavailable. No GitHub Actions/hosted runner used.
 - **Status:** PARTIAL — fail-closed projection hardening committed; local Python regression suite and native parity gates remain unverified.
+
+
+### 2026-11-29 — KR-09 — strict shadow-state shape validation — Agent: GPT-6
+- **Result:** Extended fail-closed projection validation to reject malformed container shapes and non-mapping event entries instead of silently dropping them. Valid absent fields still use defaults; unsupported but well-formed vocabulary remains filtered by the established allowlists.
+- **Regression coverage:** Added malformed emotion/relationship containers, signal sequence and event-entry cases.
+- **Files:** `kira/emotion/rust_policy.py`, `tests/test_rust_emotion_shadow.py`, tracker.
+- **Verification:** Static patch-anchor checks and GitHub fetch-back only. Python tests and native Rust gates remain unrun; hosted Actions prohibited.
+- **Status:** PARTIAL — strict projection hardening committed; local test execution remains required.
