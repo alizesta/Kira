@@ -103,6 +103,9 @@ class RustSelfAwarenessShadow:
         timestamp = float(now)
         if not math.isfinite(timestamp) or timestamp < 0:
             raise ValueError("rollback timestamp must be finite and non-negative")
+        # Validate/advance the complete aggregate before mutating learning, so a
+        # backward emotion timestamp cannot leave an unpersistable partial rollback.
+        self._runtime.snapshot_json(cid, timestamp)
         restored_version = int(self._runtime.rollback_learning(cid, int(version), timestamp))
         # Persist the new monotonic revision immediately; a rollback must survive restart.
         self.save(cid, timestamp)
