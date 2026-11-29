@@ -5,6 +5,7 @@ facade instance registration and atomic diagnostic sidecar; learning is scoped.
 """
 from __future__ import annotations
 
+import copy
 import importlib
 import json
 import math
@@ -321,6 +322,139 @@ class RustSelfAwarenessShadow:
             if abs(float(want["impact"]) - float(got["impact"])) > 1e-6:
                 differences.append((f"{index}.impact", (want["impact"], got["impact"])))
         return {"equal": not differences, "differences": differences}
+
+    def capture_rollback_point(self, character_id: str, runtime: Any, now: float) -> Path:
+        """Persist the exact Python fallback state and matching full Rust aggregate before cutover."""
+        cid = self._id(character_id)
+        timestamp = float(now)
+        if not math.isfinite(timestamp) or timestamp < 0:
+            raise ValueError("rollback timestamp must be finite and non-negative")
+        runtime_lock = getattr(runtime, "_lock", None)
+        if runtime_lock is None:
+            raise RustSelfAwarenessUnavailable("Python runtime has no state lock")
+        with runtime_lock:
+            python_state = copy.deepcopy(getattr(runtime, "_state", None))
+            base_traits = copy.deepcopy(getattr(runtime, "base_traits", None))
+        if not isinstance(python_state, dict) or not isinstance(base_traits, Mapping):
+            raise RustSelfAwarenessUnavailable("Python fallback state is unavailable")
+        aggregate = json.loads(self._runtime.snapshot_json(cid, timestamp))
+        if (
+            not isinstance(aggregate, dict)
+            or aggregate.get("schema_version") != 4
+            or aggregate.get("character_id") != cid
+            or aggregate.get("captured_at") != timestamp
+        ):
+            raise RustSelfAwarenessUnavailable("cannot capture a complete scoped Rust rollback aggregate")
+        journal = {
+            "schema_version": 1,
+            "character_id": cid,
+            "captured_at": timestamp,
+            "aggregate": aggregate,
+            "python_state": python_state,
+            "base_traits": dict(base_traits),
+        }
+        encoded = json.dumps(journal, allow_nan=False, ensure_ascii=False, separators=(",", ":"))
+        path = self.directory / f"{cid}.authority.rollback.json"
+        self._atomic_write(path, encoded)
+        try:
+            saved = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError, TypeError) as exc:
+            raise RustSelfAwarenessUnavailable("rollback journal read-back failed") from exc
+        if saved != journal:
+            raise RustSelfAwarenessUnavailable("rollback journal read-back did not match captured state")
+        return path
+
+    def rollback_character(self, character_id: str, runtime: Any, now: float) -> dict[str, Any]:
+        """Restore the pre-cutover Python state and Rust aggregate as one loss-aware operation."""
+        cid = self._id(character_id)
+        timestamp = float(now)
+        if not math.isfinite(timestamp) or timestamp < 0:
+            raise ValueError("rollback timestamp must be finite and non-negative")
+        journal_path = self.directory / f"{cid}.authority.rollback.json"
+        try:
+            journal = json.loads(journal_path.read_text(encoding="utf-8"))
+        except (OSError, ValueError, TypeError) as exc:
+            raise RustSelfAwarenessUnavailable("pre-cutover rollback journal is missing or unreadable") from exc
+        if (
+            not isinstance(journal, dict)
+            or set(journal) != {"schema_version", "character_id", "captured_at", "aggregate", "python_state", "base_traits"}
+            or journal.get("schema_version") != 1
+            or journal.get("character_id") != cid
+            or isinstance(journal.get("captured_at"), bool)
+            or not isinstance(journal.get("captured_at"), (int, float))
+            or not math.isfinite(float(journal["captured_at"]))
+            or float(journal["captured_at"]) > timestamp
+            or not isinstance(journal.get("aggregate"), dict)
+            or journal["aggregate"].get("schema_version") != 4
+            or journal["aggregate"].get("character_id") != cid
+            or not isinstance(journal.get("python_state"), dict)
+            or not isinstance(journal.get("base_traits"), dict)
+        ):
+            raise RustSelfAwarenessUnavailable("pre-cutover rollback journal failed scope/schema validation")
+
+        runtime_lock = getattr(runtime, "_lock", None)
+        runtime_path = getattr(runtime, "path", None)
+        if runtime_lock is None or runtime_path is None or not callable(getattr(runtime, "_save", None)):
+            raise RustSelfAwarenessUnavailable("Python runtime lacks a durable reconciliation interface")
+        current_aggregate = json.loads(self._runtime.snapshot_json(cid, timestamp))
+        with runtime_lock:
+            current_python_state = copy.deepcopy(runtime._state)
+            current_base_traits = copy.deepcopy(runtime.base_traits)
+
+        def event_ids(payload: Mapping[str, Any]) -> set[str]:
+            snapshot = payload.get("snapshot", {})
+            engine_json = snapshot.get("emotional_engine_json", "{}") if isinstance(snapshot, dict) else "{}"
+            try:
+                engine = json.loads(engine_json)
+            except (TypeError, ValueError):
+                return set()
+            return set(str(item) for item in engine.get("processed_event_ids", []))
+
+        current_snapshot = current_aggregate.get("snapshot", {})
+        baseline_snapshot = journal["aggregate"].get("snapshot", {})
+        current_memories = current_snapshot.get("emotional_memories", []) if isinstance(current_snapshot, dict) else []
+        baseline_memories = baseline_snapshot.get("emotional_memories", []) if isinstance(baseline_snapshot, dict) else []
+        current_memory_ids = {str(item.get("id")) for item in current_memories if isinstance(item, dict)}
+        baseline_memory_ids = {str(item.get("id")) for item in baseline_memories if isinstance(item, dict)}
+        current_learning = json.loads(current_aggregate.get("learning_json", "{}"))
+        baseline_learning = json.loads(journal["aggregate"].get("learning_json", "{}"))
+        report = {
+            "character_id": cid,
+            "rollback_to": float(journal["captured_at"]),
+            "discarded_event_count": len(event_ids(current_aggregate) - event_ids(journal["aggregate"])),
+            "discarded_memory_count": len(current_memory_ids - baseline_memory_ids),
+            "learning_version_before": int(current_learning.get("revision", {}).get("version", 0)),
+            "learning_version_restored": int(baseline_learning.get("revision", {}).get("version", 0)),
+            "discarded_state_changes": current_aggregate != journal["aggregate"],
+        }
+        try:
+            self._runtime.restore_snapshot_json(
+                cid, json.dumps(journal["aggregate"], allow_nan=False), timestamp
+            )
+            self.save(cid, timestamp)
+            with runtime_lock:
+                runtime.base_traits = runtime._normalise_traits(journal["base_traits"])
+                runtime._state = copy.deepcopy(journal["python_state"])
+                runtime._save()
+                persisted = json.loads(Path(runtime_path).read_text(encoding="utf-8"))
+                if persisted != runtime._state:
+                    raise RustSelfAwarenessUnavailable("Python rollback projection was not durably reconciled")
+        except Exception as error:
+            try:
+                self._runtime.restore_snapshot_json(
+                    cid, json.dumps(current_aggregate, allow_nan=False), timestamp
+                )
+                self.save(cid, timestamp)
+                with runtime_lock:
+                    runtime.base_traits = current_base_traits
+                    runtime._state = current_python_state
+                    runtime._save()
+            except Exception as recovery_error:
+                raise RustSelfAwarenessUnavailable(
+                    "rollback failed and the pre-rollback state could not be fully recovered"
+                ) from recovery_error
+            raise RustSelfAwarenessUnavailable("full-character rollback was rejected; original state restored") from error
+        return report
 
     def rollback_learning(self, character_id: str, version: int, now: float) -> int:
         cid = self._id(character_id)
