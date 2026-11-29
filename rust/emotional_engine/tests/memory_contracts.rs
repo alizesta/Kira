@@ -383,6 +383,35 @@ fn canonical_memory_events_are_atomic_scoped_and_idempotent() {
 }
 
 #[test]
+fn explicit_memory_prune_uses_a_scoped_idempotent_event() {
+    let kira_id = CharacterId::new("kira").unwrap();
+    let mut kira = CharacterState::new(profile("kira", "Kira")).unwrap();
+    let memory = EmotionalMemory::new(
+        kira_id.clone(), "expired-memory", MemoryKind::Interaction,
+        "an expired emotional memory", 20.0, 1_000, Some(UserSignal::Stressed),
+    ).unwrap();
+    kira.create_emotional_memory(&kira_id, memory, 1_000).unwrap();
+    let prune_at = 1_000 + crate::memory::INTERACTION_TTL_SECONDS + 1;
+    let event = EmotionEvent {
+        event_id: "prune-expired-memories".into(),
+        character_id: "kira".into(),
+        occurred_at: prune_at as f64,
+        confidence: 1.0,
+        provenance: EventProvenance::System,
+        payload: EmotionEventPayload::MemoriesPruned,
+    };
+    assert_eq!(
+        kira.apply_event(&kira_id, event.clone()).unwrap(),
+        EventApplyOutcome::Applied
+    );
+    assert_eq!(kira.emotional_memory_count(&kira_id, prune_at).unwrap(), 0);
+    assert_eq!(
+        kira.apply_event(&kira_id, event).unwrap(),
+        EventApplyOutcome::Duplicate
+    );
+}
+
+#[test]
 fn reset_event_clears_character_learning_alongside_relationship_and_memory() {
     let kira_id = CharacterId::new("kira").unwrap();
     let mut kira = CharacterState::new(profile("kira", "Kira")).unwrap();
