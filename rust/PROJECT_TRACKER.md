@@ -77,7 +77,7 @@ Architecture is a constraint across all tasks, not a separate feature to postpon
 
 | ID | Task | Scope / exit condition | Status |
 |---|---|---|---|
-| KR-01 | Rust foundation | Workspace, contracts, PyO3/build docs, isolation and evaluation gates; native build verified | PARTIAL — CharacterState identity is now immutable through public APIs and covered by a public contract test; workspace/PyO3/docs and identity validation reviewed; native verification remains blocked by unavailable local Rust toolchain |
+| KR-01 | Rust foundation | Workspace, contracts, PyO3/build docs, isolation and evaluation gates; native build verified | PARTIAL — [IN_PROGRESS] Agent: GPT-6 (2026-11-29 07:36 Iran): align CharacterId accepted shape/length with Python profile registry and count Unicode display-name characters instead of UTF-8 bytes. Acceptance: Rust and persistence adapter accept Python-valid IDs, Unicode length regressions pass; native workspace gates remain required |
 | KR-02A | Modular engine decomposition | Split signal policy, state, config, tests and pure transitions from PyO3; stable API and behavior | PARTIAL — PyO3-free transition/config/state/signal modules and wrapper API contract are source-reviewed; only native workspace verification remains |
 | KR-02B | Emotion engine parity | Complete signal/reply/feedback/decay/energy/relationship/absence parity and Python fixtures | PARTIAL — supported mappings/operations, normalized policy/event bridge and persisted restart-continuation shadow scenario are implemented; only native Rust/PyO3 execution and zero-mismatch verification remain |
 | KR-03 | Emotional memory | Character-scoped create/provenance/reinforce/recall/expiry/capacity/serialization/isolation | PARTIAL — [IN_PROGRESS] Agent: GPT-6 (2026-11-29 07:34 Iran): align expiry/retention with Python baseline: expired records remain stored/countable/serializable and only disappear from recall until explicit prune/capacity eviction; duplicate expired experiences must reinforce existing entry. Acceptance: Rust unit/public snapshot regressions and docs updated; native gates remain required |
@@ -198,6 +198,17 @@ Do not paste code, long explanations, full test output, repeated project backgro
 
 
 ## 7. Latest handoff
+
+### 2026-11-29 07:36 Iran — KR-01 — Python profile identity parity — Agent: GPT-6 [IN_PROGRESS]
+- **Result:** Source comparison found Python profile IDs accept ASCII letters/digits/underscore/hyphen up to 80 chars (generated IDs may reach 47), while Rust and the sidecar adapter allow only lowercase alphanumeric/hyphen up to 32. Rust also measures display-name UTF-8 bytes, incorrectly rejecting valid Persian names under the Python 80-character limit. Scope: align the ID contract and use Unicode scalar counts for display names.
+- **Files:** `rust/emotional_engine/src/identity.rs`, `kira/emotion/rust_persistence.py`, their identity/persistence tests, tracker.
+- **API:** No function signature change; accepted CharacterId values broaden to the Python registry contract.
+- **Deps:** None.
+- **Checks:** Compared Python `_normalise_profile`/`_new_id` against Rust ID/profile validation and sidecar regex.
+- **Not run:** Cargo fmt/check/test/Clippy or Python unittest/py_compile; local checkout/toolchains unavailable. Hosted Actions prohibited.
+- **Status:** IN_PROGRESS — implementation not yet changed.
+- **Next:** Update validation and add Unicode/long-ID regressions.
+
 
 ### 2026-11-29 07:34 Iran — KR-03 — expiry vs retention parity — Agent: GPT-6 [IN_PROGRESS]
 - **Result:** Deep comparison found Rust eagerly deletes expired records during advance/create/restore and excludes them from enumeration/count/export. Python keeps them in persisted memory until ordinary capacity eviction; TTL only excludes them from recall. Python also reinforces a matching expired record when the experience repeats. Scope: retain expired records, keep TTL filtering in recall, retain explicit prune as an opt-in operation, and cover duplicate-after-TTL plus snapshot round-trip.
