@@ -34,6 +34,7 @@ class RustMoodShadowIntegration:
         self._shadows: dict[str, RustEmotionShadow] = {}
         self._feedback_shadows: dict[str, RustSelfAwarenessShadow] = {}
         self._authority = RustAuthorityGate()
+        self._authority_activation_supported = False  # KR-13 remains locked pending restart recovery + full rollback.
         self._authority_mutations: dict[str, int] = {}
         try:
             self._rollout: RustRollout | None = RustRollout(
@@ -66,6 +67,10 @@ class RustMoodShadowIntegration:
     def set_authority_enabled(
         self, character_id: str, enabled: bool, acceptance: dict[str, bool] | None = None,
     ) -> None:
+        if enabled and not self._authority_activation_supported:
+            raise RustAuthorityError(
+                "production authority activation is blocked until crash-restart recovery and full character rollback are implemented and verified"
+            )
         if not enabled:
             if self._authority.is_enabled(character_id) and self._authority_mutations.get(character_id, 0) > 0:
                 raise RustAuthorityError(
