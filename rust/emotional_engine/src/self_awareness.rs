@@ -1,0 +1,354 @@
+//! Unified self-awareness facade (KR-08).
+//!
+//! The facade only coordinates. Emotion, relationship, memory and introspection rules stay in
+//! their own modules; this layer owns the registry, scopes every call by `CharacterId`, applies
+//! explicit time and returns typed projections. Characters share implementation, never state.
+use crate::events::{FeedbackCategory, RuntimeEventEffects, UserSignal};
+use crate::identity::{CharacterId, CharacterProfile};
+use crate::introspection::{EvidenceStatus, ReflectionHint, SelfModel, SelfModelError};
+use crate::memory::{EmotionalMemory, MemoryCreateOutcome, MemoryError};
+use crate::runtime::{CharacterRegistry, CharacterState};
+use crate::snapshot::SnapshotError;
+use crate::EmotionalEngine;
+use std::fmt;
+
+/// Mirrors the Python-visible defaults of `on_model_signals` and `observe_reply`.
+pub const DEFAULT_MODEL_SIGNAL_WEIGHT: f64 = 0.6;
+pub const DEFAULT_REPLY_INTENSITY: f64 = 35.0;
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum SelfAwarenessError {
+    UnknownCharacter,
+    DuplicateCharacter,
+    InvalidTimestamp,
+    InvalidProfile(String),
+    Emotion(String),
+    Memory(MemoryError),
+    SelfModel(SelfModelError),
+    Snapshot(SnapshotError),
+}
+
+impl fmt::Display for SelfAwarenessError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::UnknownCharacter => f.write_str("character is not registered"),
+            Self::DuplicateCharacter => f.write_str("character is already registered"),
+            Self::InvalidTimestamp => f.write_str("timestamp must be finite and non-negative"),
+            Self::InvalidProfile(error) => write!(f, "invalid character profile: {error}"),
+            Self::Emotion(error) => write!(f, "emotion rejected: {error}"),
+            Self::Memory(error) => write!(f, "memory rejected: {error:?}"),
+            Self::SelfModel(error) => write!(f, "self-model rejected: {error}"),
+            Self::Snapshot(error) => write!(f, "snapshot rejected: {error}"),
+        }
+    }
+}
+
+impl std::error::Error for SelfAwarenessError {}
+
+impl From<MemoryError> for SelfAwarenessError {
+    fn from(error: MemoryError) -> Self {
+        Self::Memory(error)
+    }
+}
+impl From<SelfModelError> for SelfAwarenessError {
+    fn from(error: SelfModelError) -> Self {
+        Self::SelfModel(error)
+    }
+}
+impl From<SnapshotError> for SelfAwarenessError {
+    fn from(error: SnapshotError) -> Self {
+        Self::Snapshot(error)
+    }
+}
+
+/// One user turn: classified signals, then optional model-inferred signals.
+#[derive(Clone, Debug, PartialEq)]
+pub struct UserTurn {
+    pub signals: Vec<UserSignal>,
+    pub model_signals: Vec<UserSignal>,
+    pub model_weight: f64,
+}
+
+impl Default for UserTurn {
+    fn default() -> Self {
+        Self {
+            signals: Vec::new(),
+            model_signals: Vec::new(),
+            model_weight: DEFAULT_MODEL_SIGNAL_WEIGHT,
+        }
+    }
+}
+
+/// Emotions selected for the character's reply and their shared intensity.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ReplyObservation {
+    pub emotions: Vec<String>,
+    pub intensity: f64,
+}
+
+/// Read-only projection for adapters. Capability lists are grouped by validated evidence
+/// status, so inferred or unknown facts can never appear under `verified_capabilities`.
+#[derive(Clone, Debug, PartialEq)]
+pub struct SelfAwarenessView {
+    pub character_id: CharacterId,
+    pub display_name: String,
+    pub identity_version: u32,
+    pub emotional_state_json: String,
+    pub verified_capabilities: Vec<String>,
+    pub inferred_capabilities: Vec<String>,
+    pub unknown_capabilities: Vec<String>,
+    pub limits: Vec<String>,
+    pub active_reflection: Option<ReflectionHint>,
+    pub memory_count: usize,
+}
+
+#[derive(Default)]
+pub struct SelfAwarenessRuntime {
+    registry: CharacterRegistry,
+}
+
+fn check_time(now: f64) -> Result<(), SelfAwarenessError> {
+    if now.is_finite() && now >= 0.0 && now < i64::MAX as f64 {
+        Ok(())
+    } else {
+        Err(SelfAwarenessError::InvalidTimestamp)
+    }
+}
+
+impl SelfAwarenessRuntime {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Register a character whose engine starts at `now`. Existing characters are never replaced.
+    pub fn register(
+        &mut self,
+        profile: CharacterProfile,
+        now: f64,
+    ) -> Result<(), SelfAwarenessError> {
+        check_time(now)?;
+        let engine = EmotionalEngine::new(now).map_err(SelfAwarenessError::Emotion)?;
+        self.register_with_engine(profile, engine)
+    }
+
+    /// Register a character with a pre-configured engine (for example a validated policy).
+    pub fn register_with_engine(
+        &mut self,
+        profile: CharacterProfile,
+        engine: EmotionalEngine,
+    ) -> Result<(), SelfAwarenessError> {
+        if self.registry.get(&profile.id).is_some() {
+            return Err(SelfAwarenessError::DuplicateCharacter);
+        }
+        let state = CharacterState::new_with_engine(profile, engine)
+            .map_err(|error| SelfAwarenessError::InvalidProfile(error.to_string()))?;
+        self.registry.insert(state)?;
+        Ok(())
+    }
+
+    pub fn contains(&self, id: &CharacterId) -> bool {
+        self.registry.get(id).is_some()
+    }
+
+    pub fn len(&self) -> usize {
+        self.registry.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.registry.is_empty()
+    }
+
+    fn state(&self, id: &CharacterId) -> Result<&CharacterState, SelfAwarenessError> {
+        self.registry
+            .get(id)
+            .ok_or(SelfAwarenessError::UnknownCharacter)
+    }
+
+    fn state_mut(&mut self, id: &CharacterId) -> Result<&mut CharacterState, SelfAwarenessError> {
+        self.registry
+            .get_mut(id)
+            .ok_or(SelfAwarenessError::UnknownCharacter)
+    }
+
+    /// Apply a user turn atomically; a rejected turn leaves the emotional state unchanged.
+    pub fn observe_user_turn(
+        &mut self,
+        id: &CharacterId,
+        turn: &UserTurn,
+        now: f64,
+    ) -> Result<(), SelfAwarenessError> {
+        self.state_mut(id)?
+            .emotional_engine_mut(id)?
+            .observe_typed_turn(&turn.signals, &turn.model_signals, turn.model_weight, now)
+            .map_err(SelfAwarenessError::Emotion)
+    }
+
+    pub fn observe_reply(
+        &mut self,
+        id: &CharacterId,
+        reply: &ReplyObservation,
+        now: f64,
+    ) -> Result<(), SelfAwarenessError> {
+        self.state_mut(id)?
+            .emotional_engine_mut(id)?
+            .observe_typed_reply(&reply.emotions, reply.intensity, now)
+            .map_err(SelfAwarenessError::Emotion)
+    }
+
+    pub fn observe_feedback(
+        &mut self,
+        id: &CharacterId,
+        category: FeedbackCategory,
+        now: f64,
+    ) -> Result<(), SelfAwarenessError> {
+        self.state_mut(id)?
+            .emotional_engine_mut(id)?
+            .observe_typed_feedback(category, now)
+            .map_err(SelfAwarenessError::Emotion)
+    }
+
+    pub fn trigger_event(
+        &mut self,
+        id: &CharacterId,
+        event: &str,
+        detail: Option<&str>,
+        effects: &RuntimeEventEffects,
+        now: f64,
+    ) -> Result<(), SelfAwarenessError> {
+        self.state_mut(id)?
+            .emotional_engine_mut(id)?
+            .trigger_typed_event(event, detail, effects, now)
+            .map_err(SelfAwarenessError::Emotion)
+    }
+
+    /// Advance one character's complete state (emotion, memory expiry, reflection expiry).
+    pub fn advance(&mut self, id: &CharacterId, now: f64) -> Result<(), SelfAwarenessError> {
+        self.state_mut(id)?.advance(id, now)?;
+        Ok(())
+    }
+
+    pub fn create_memory(
+        &mut self,
+        id: &CharacterId,
+        memory: EmotionalMemory,
+        now: i64,
+    ) -> Result<MemoryCreateOutcome, SelfAwarenessError> {
+        Ok(self
+            .state_mut(id)?
+            .create_emotional_memory(id, memory, now)?)
+    }
+
+    pub fn recall_memories(
+        &self,
+        id: &CharacterId,
+        query: Option<&str>,
+        now: i64,
+        limit: usize,
+    ) -> Result<Vec<EmotionalMemory>, SelfAwarenessError> {
+        Ok(self
+            .state(id)?
+            .recall_emotional_memories(id, query, now, limit)?)
+    }
+
+    /// Atomically replace a character's self-model after scope and evidence validation.
+    pub fn replace_self_model(
+        &mut self,
+        id: &CharacterId,
+        model: SelfModel,
+        now: f64,
+    ) -> Result<(), SelfAwarenessError> {
+        Ok(self.state_mut(id)?.replace_self_model(id, model, now)?)
+    }
+
+    pub fn record_uncertainty(&mut self, id: &CharacterId) -> Result<u64, SelfAwarenessError> {
+        Ok(self.state_mut(id)?.record_uncertainty(id)?)
+    }
+
+    pub fn record_error(
+        &mut self,
+        id: &CharacterId,
+        evidence_ids: &[String],
+        now: i64,
+    ) -> Result<u64, SelfAwarenessError> {
+        Ok(self.state_mut(id)?.record_error(id, evidence_ids, now)?)
+    }
+
+    pub fn record_verified_correction(
+        &mut self,
+        id: &CharacterId,
+        evidence_ids: &[String],
+        now: i64,
+    ) -> Result<u64, SelfAwarenessError> {
+        Ok(self
+            .state_mut(id)?
+            .record_verified_correction(id, evidence_ids, now)?)
+    }
+
+    pub fn publish_reflection(
+        &mut self,
+        id: &CharacterId,
+        hint: ReflectionHint,
+        now: i64,
+    ) -> Result<(), SelfAwarenessError> {
+        Ok(self.state_mut(id)?.publish_reflection(id, hint, now)?)
+    }
+
+    /// Advance to `now` and project one character's current state for adapters.
+    pub fn view(
+        &mut self,
+        id: &CharacterId,
+        now: f64,
+    ) -> Result<SelfAwarenessView, SelfAwarenessError> {
+        check_time(now)?;
+        let state = self.state_mut(id)?;
+        state.advance(id, now)?;
+        let model = state.self_model(id)?;
+        let mut view = SelfAwarenessView {
+            character_id: id.clone(),
+            display_name: state.profile().display_name.clone(),
+            identity_version: state.profile().identity_version,
+            emotional_state_json: state
+                .emotional_engine(id)?
+                .to_state_json()
+                .map_err(SelfAwarenessError::Emotion)?,
+            verified_capabilities: Vec::new(),
+            inferred_capabilities: Vec::new(),
+            unknown_capabilities: Vec::new(),
+            limits: model
+                .limits
+                .iter()
+                .map(|limit| limit.capability.clone())
+                .collect(),
+            active_reflection: model.active_hint.clone(),
+            memory_count: 0,
+        };
+        for estimate in &model.capabilities {
+            let name = estimate.capability.clone();
+            match model.capability_status(&name, now) {
+                Some(EvidenceStatus::Verified) => view.verified_capabilities.push(name),
+                Some(EvidenceStatus::Inferred) => view.inferred_capabilities.push(name),
+                _ => view.unknown_capabilities.push(name),
+            }
+        }
+        view.memory_count = state.emotional_memory_count(id, now.floor() as i64)?;
+        Ok(view)
+    }
+
+    pub fn snapshot_json(
+        &mut self,
+        id: &CharacterId,
+        now: f64,
+    ) -> Result<String, SelfAwarenessError> {
+        Ok(self.registry.snapshot_json(id, now)?)
+    }
+
+    /// Restore one character atomically; a snapshot for an unregistered ID installs a new state.
+    pub fn restore_snapshot_json(
+        &mut self,
+        id: &CharacterId,
+        payload: &str,
+        now: f64,
+    ) -> Result<(), SelfAwarenessError> {
+        Ok(self.registry.restore_snapshot_json(id, payload, now)?)
+    }
+}

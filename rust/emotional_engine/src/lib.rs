@@ -8,6 +8,7 @@ pub mod memory;
 pub mod python_bridge;
 pub mod relationship;
 pub mod runtime;
+pub mod self_awareness;
 mod snapshot;
 
 pub use emotional_engine::EmotionalEngine;
@@ -29,4 +30,8 @@ pub use memory::{
 pub use python_bridge::PyCharacterState;
 pub use relationship::{RelationshipDeltas, RelationshipState};
 pub use runtime::{CharacterRegistry, CharacterState};
+pub use self_awareness::{
+    ReplyObservation, SelfAwarenessError, SelfAwarenessRuntime, SelfAwarenessView, UserTurn,
+    DEFAULT_MODEL_SIGNAL_WEIGHT, DEFAULT_REPLY_INTENSITY,
+};
 pub use snapshot::{CharacterSnapshot, SnapshotError, CHARACTER_SNAPSHOT_SCHEMA};
