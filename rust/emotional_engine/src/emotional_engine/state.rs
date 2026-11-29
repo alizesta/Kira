@@ -27,6 +27,9 @@ pub(super) struct EmotionalState {
     pub(super) last_user_signals: Vec<String>,
     #[serde(default)]
     pub(super) recent_events: Vec<RecentEvent>,
+    /// Bounded idempotency ledger for canonical typed event delivery.
+    #[serde(default)]
+    pub(super) processed_event_ids: Vec<String>,
 }
 
 impl Default for EmotionalState {
@@ -47,6 +50,7 @@ impl Default for EmotionalState {
             last_interaction: 0.0,
             last_user_signals: Vec::new(),
             recent_events: Vec::new(),
+            processed_event_ids: Vec::new(),
         }
     }
 }
@@ -133,6 +137,13 @@ pub(super) fn decode(payload: &str) -> Result<EmotionalState, String> {
     let invalid_relationship = relationship_values
         .iter()
         .any(|value| !value.is_finite() || !(0.0..=100.0).contains(value));
+    let mut seen_event_ids = std::collections::HashSet::new();
+    let invalid_event_ids = state.processed_event_ids.len() > 256
+        || state.processed_event_ids.iter().any(|event_id| {
+            event_id.trim().is_empty()
+                || event_id.chars().count() > 128
+                || !seen_event_ids.insert(event_id)
+        });
     let invalid_recent_events = state.recent_events.len() > 80
         || state.recent_events.iter().any(|event| {
             !event.at.is_finite()
@@ -152,6 +163,7 @@ pub(super) fn decode(payload: &str) -> Result<EmotionalState, String> {
         || invalid_behaviors
         || invalid_relationship
         || invalid_recent_events
+        || invalid_event_ids
     {
         return Err("invalid emotional state payload".to_string());
     }
