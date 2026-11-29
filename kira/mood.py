@@ -341,6 +341,20 @@ def set_rust_authority_enabled(character_id, enabled, acceptance=None):
     integration().set_authority_enabled(character_id, enabled, acceptance, runtime=runtime)
 
 
+def record_rust_user_confirmed_capability(
+    character_id, capability, evidence_id, now=None, confidence=1.0, limit=None, correction=False,
+):
+    """Record capability evidence only when the application has explicit user confirmation."""
+    from .emotion.rust_runtime_integration import integration
+
+    owner = _safe_character_id(character_id)
+    timestamp = time.time() if now is None else float(now)
+    return integration().record_user_confirmed_capability(
+        owner, capability, evidence_id, timestamp,
+        confidence=confidence, limit=limit, correction=correction,
+    )
+
+
 def rollback_rust_authority(character_id, now=None):
     """Restore the complete pre-cutover character snapshot into Python and Rust before disabling authority."""
     from .emotion.rust_runtime_integration import integration
