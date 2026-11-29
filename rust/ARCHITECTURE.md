@@ -79,7 +79,7 @@ Python avatar/UI layer:
 - Emotion level remains the canonical bounded score. Each emotion also tracks a signed impulse-momentum value that decays with the emotion half-life; momentum is descriptive continuity, not an extra unbounded source of score.
 - The read-only `active_emotion` projection uses hysteresis: a new leader must exceed the current leader by 8 points, and an empty leader requires a score of at least 8. This prevents near-tie oscillation while allowing strong new evidence to switch the lead.
 - Initiative payloads are closed to `check_in`, `comfort`, `celebrate`, `playful_prompt`, `curiosity_prompt` and `protect`. Rust maps each to bounded emotion/behavior impulses.
-- Initiative strength is scaled by immutable, validated per-character profile dimensions (`warmth`, `supportiveness`, `enthusiasm`, `playfulness`, `curiosity`, `protectiveness`). Missing dimensions use a neutral factor; profile values remain constrained to [0,1]. Kira, Ren and Mika therefore share transition code without sharing their character-specific initiative response.
+- Initiative strength is scaled by immutable, validated per-character profile dimensions (`warmth`, `empathy`, `confidence`, `playfulness`, `curiosity`, `assertiveness`). Missing dimensions use a neutral factor; profile values remain constrained to [0,1]. Kira, Ren and Mika therefore share transition code without sharing their character-specific initiative response.
 - New momentum/hysteresis snapshot fields have serde defaults so pre-KR-10 emotional snapshots remain readable.
 
 ### Ownership rules
