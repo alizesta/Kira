@@ -1,6 +1,9 @@
 //! Character runtime registry: the hard isolation boundary for Kira, Ren and Mika.
 use crate::identity::{CharacterId, CharacterProfile};
 use crate::introspection::{SelfModel, SelfModelError};
+use crate::learning::{
+    FeedbackEvidence, LearningError, LearningOutcome, LearningPolicy, LearningState,
+};
 use crate::memory::{
     EmotionalMemory, EmotionalMemoryStore, MemoryCreateOutcome, MemoryError,
 };
@@ -15,6 +18,7 @@ pub struct CharacterState {
     emotional_engine: EmotionalEngine,
     self_model: SelfModel,
     emotional_memories: EmotionalMemoryStore,
+    learning: LearningState,
     schema_version: u32,
 }
 
@@ -22,6 +26,57 @@ impl CharacterState {
     /// Read the immutable identity associated with this character state.
     pub fn profile(&self) -> &CharacterProfile {
         &self.profile
+    }
+
+    /// Read this character's learning profile only after checking the caller's character scope.
+    pub fn learning(&self, character_id: &CharacterId) -> Result<&LearningState, LearningError> {
+        if &self.profile.id != character_id {
+            return Err(LearningError::ScopeMismatch);
+        }
+        Ok(&self.learning)
+    }
+
+    /// Replace the learning policy. This starts a fresh baseline profile, so call it at construction.
+    pub fn with_learning_policy(mut self, policy: LearningPolicy) -> Result<Self, LearningError> {
+        self.learning = LearningState::new(
+            self.profile.id.clone(),
+            &self.profile.baseline_traits,
+            policy,
+        )?;
+        Ok(self)
+    }
+
+    /// Offer explicit feedback evidence; only this character's own traits can change.
+    pub fn record_trait_feedback(
+        &mut self,
+        character_id: &CharacterId,
+        evidence: FeedbackEvidence,
+        now: f64,
+    ) -> Result<LearningOutcome, LearningError> {
+        self.learning.record_feedback(character_id, evidence, now)
+    }
+
+    /// Restore an earlier learning-profile version of this character only.
+    pub fn rollback_learning(
+        &mut self,
+        character_id: &CharacterId,
+        version: u64,
+        now: f64,
+    ) -> Result<u64, LearningError> {
+        self.learning.rollback(character_id, version, now)
+    }
+
+    pub fn serialize_learning(&self, character_id: &CharacterId) -> Result<String, LearningError> {
+        self.learning.to_json(character_id)
+    }
+
+    pub fn restore_learning(
+        &mut self,
+        character_id: &CharacterId,
+        payload: &str,
+        now: f64,
+    ) -> Result<(), LearningError> {
+        self.learning.restore_json(character_id, payload, now)
     }
 
     /// Read the aggregate schema version without allowing external mutation.
@@ -130,7 +185,9 @@ impl CharacterState {
     ) -> Result<Self, &'static str> {
         profile.validate().map_err(|_| "invalid character profile")?;
         let character_id = profile.id.clone();
+        let learning = LearningState::with_defaults(character_id.clone(), &profile.baseline_traits);
         Ok(Self {
+            learning,
             emotional_memories: EmotionalMemoryStore::new(character_id.clone()),
             profile,
             emotional_engine,
@@ -234,6 +291,8 @@ impl CharacterState {
             emotional_engine,
             self_model,
             emotional_memories,
+            // Snapshot schema v3 does not carry learning, so a restore keeps it unchanged.
+            learning: self.learning.clone(),
             schema_version: self.schema_version,
         };
         restored.advance(expected_id, now)?;
@@ -261,11 +320,15 @@ impl CharacterState {
             .map_err(|error| SnapshotError::Serialization(error.to_string()))?;
         emotional_memories.restore_json(expected_id, &memories_json, snapshot.captured_at.floor() as i64)
             .map_err(|error| SnapshotError::InvalidMemories(error.to_string()))?;
+        // Not part of snapshot schema v3: a character rebuilt from a snapshot starts at baseline.
+        let learning =
+            LearningState::with_defaults(expected_id.clone(), &snapshot.profile.baseline_traits);
         let mut restored = Self {
             profile: snapshot.profile,
             emotional_engine,
             self_model,
             emotional_memories,
+            learning,
             schema_version: CHARACTER_STATE_SCHEMA,
         };
         restored.advance(expected_id, now)?;

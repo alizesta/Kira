@@ -71,13 +71,13 @@ pub(super) fn observe_user_message(
     state.energy = clamp(state.energy - config.user_message_energy_cost);
     for (signal, _parsed, (emotions, behaviors, suppressions)) in recognized {
         for (name, amount) in emotions {
-            bump_emotion(state, name, amount);
+            bump_emotion(state, name, *amount);
         }
         for (name, amount) in behaviors {
-            bump_behavior(state, name, amount);
+            bump_behavior(state, name, *amount);
         }
         for (name, amount) in suppressions {
-            adjust_behavior(state, name, amount);
+            adjust_behavior(state, name, *amount);
         }
         state.last_signal = signal;
     }

@@ -3,6 +3,7 @@ pub mod emotional_engine;
 pub mod events;
 pub mod identity;
 pub mod introspection;
+pub mod learning;
 pub mod memory;
 pub mod python_bridge;
 pub mod relationship;
@@ -16,6 +17,10 @@ pub use introspection::{
     CapabilityEvidence, CapabilityEstimate, CapabilityLimit, EvidenceSource, EvidenceStatus,
     ReflectionHint, SelfModel, SelfModelError, MAX_REFLECTION_EVIDENCE_REFERENCES,
     MAX_REFLECTIONS_PER_WINDOW, REFLECTION_COOLDOWN_SECONDS, REFLECTION_WINDOW_SECONDS,
+};
+pub use learning::{
+    ChangeCause, FeedbackEvidence, FeedbackRecord, LearnedProfile, LearningError, LearningOutcome,
+    LearningPolicy, LearningState, ProfileRevision, ProfileSnapshot, TraitChange,
 };
 pub use memory::{
     EmotionalMemory, EmotionalMemoryStore, MemoryCreateOutcome, MemoryError, MemoryKind,
