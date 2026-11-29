@@ -687,7 +687,12 @@ class EmotionalRuntime:
             lines = ["Practical-task delivery guidance: keep emotional flavor subtle; never reduce accuracy."] + lines[:2]
         return "\n".join(lines)
 
-    def reset(self):
+    def reset(self, now=None):
+        """Reset this character at an explicit timestamp without replaying elapsed time from epoch zero."""
+        timestamp = self.clock() if now is None else float(now)
+        if not math.isfinite(timestamp) or timestamp < 0:
+            raise ValueError("reset timestamp must be finite and non-negative")
         with self._lock:
             self._state = self._fresh()
+            self._state["updated"] = timestamp
             self._save()
