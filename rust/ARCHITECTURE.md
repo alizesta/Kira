@@ -212,7 +212,6 @@ The facade coordinates modules; it does not implement their policies. No module 
 | `python_bridge` | Thin PyO3 wrapper for per-character snapshot and persistence contracts | Implemented; opt-in, no production wiring |
 | `behavior` | Delivery disposition, suppression and priority resolution | Planned; currently represented inside emotion transitions |
 | `self_awareness` | Public facade coordinating identity, state, emotion, memory, introspection and learning | Rust facade + scoped learning APIs + aggregate snapshot integration authored; native/PyO3 verification pending |
-| `learning` | Character-scoped explicit-feedback trait updates, thresholds, cooldown, delta cap and versioned rollback | Solely owned by `CharacterState`; facade/PyO3 delegate; schema-v4 persistence and rollback bridge authored; verification pending |
 | Python adapter | Per-character Rust snapshot sidecar, timestamps, projections and shadow-only persistence | Implemented as opt-in adapter; no production wiring or authority change |
 
 
