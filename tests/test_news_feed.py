@@ -440,6 +440,41 @@ class NewsFeedStoreTests(unittest.TestCase):
             self.assertEqual(service.store.list_unprocessed_items("kira"), [])
             self.assertEqual(service.store.status("kira")["item_count"], 1)
 
+    def test_group_greetings_are_removed_from_new_one_to_one_captions(self):
+        sources = [{
+            "title": "Game update", "summary": "A new patch is announced.",
+            "url": "https://example.com/game-update", "category": "gaming_news",
+        }]
+        cases = (
+            ("سلام بچه‌ها، این آپدیت چند قابلیت تازه اضافه می‌کند.", "این آپدیت"),
+            ("سلام بچه ها! این آپدیت چند قابلیت تازه اضافه می‌کند.", "این آپدیت"),
+            ("سلام دوستان، نسخهٔ تازه منتشر شد.", "نسخهٔ تازه"),
+            ("درود به همه؛ نسخهٔ تازه منتشر شد.", "نسخهٔ تازه"),
+            ("سلام علیرضا، این آپدیت چند قابلیت تازه اضافه می‌کند.", "علیرضا،"),
+        )
+        for body, expected_start in cases:
+            with self.subTest(body=body):
+                posts = _prepare_character_posts(sources, [{
+                    "source_ids": [0], "title": "خبر تازهٔ بازی",
+                    "body": body, "confidence": "reported",
+                }])
+                self.assertEqual(len(posts), 1)
+                self.assertTrue(posts[0]["summary"].startswith(expected_start))
+                self.assertNotRegex(posts[0]["summary"], r"^سلام\s+(?:بچه|دوستان)")
+
+    def test_legacy_group_greetings_are_cleaned_when_posts_are_read(self):
+        self.store.upsert_items("kira", [{
+            "title": "آپدیت تازهٔ بازی",
+            "summary": "سلام بچه‌ها، این آپدیت چند قابلیت تازه اضافه می‌کند.\n\nسطح اطمینان: گزارش‌شده",
+            "url": "https://example.com/legacy-greeting",
+            "category": "gaming_news",
+            "is_post": True,
+        }])
+        posts = self.store.list_posts("kira")
+        self.assertEqual(len(posts), 1)
+        self.assertTrue(posts[0]["summary"].startswith("این آپدیت"))
+        self.assertIn("سطح اطمینان: گزارش‌شده", posts[0]["summary"])
+
     def test_personalized_caption_opening_is_preserved_without_greeting_cleanup(self):
         sources = [{
             "title": "Game update", "summary": "A new patch is announced.",
