@@ -590,3 +590,27 @@ fn identity_baseline_traits_remain_separate_from_mutable_capability_estimates() 
         EvidenceStatus::Unknown
     );
 }
+
+
+#[test]
+fn reflection_public_contract_requires_owned_evidence_and_blocks_recursion() {
+    let kira_id = CharacterId::new("kira").unwrap();
+    let mut kira = CharacterState::new(profile("kira", "Kira")).unwrap();
+    let hint = ReflectionHint {
+        text: "Verify tool outcomes before reporting completion".into(),
+        evidence_ids: vec!["tool-result-1".into()],
+        created_at: 100,
+        expires_at: 700,
+    };
+
+    assert_eq!(
+        kira.publish_reflection(&kira_id, hint.clone(), 100),
+        Err(SelfModelError::InvalidEvidence)
+    );
+    assert!(kira.self_model(&kira_id).unwrap().active_hint.is_none());
+
+    kira.record_uncertainty(&kira_id).unwrap();
+    kira.self_model(&kira_id).unwrap();
+    kira.replace_self_model(&kira_id, SelfModel::for_character(kira_id.clone()), 100).unwrap();
+
+}
