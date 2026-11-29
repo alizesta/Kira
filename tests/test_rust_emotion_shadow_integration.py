@@ -14,6 +14,7 @@ from __future__ import annotations
 import copy
 import json
 import tempfile
+import threading
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
@@ -26,6 +27,7 @@ from kira.emotion.runtime import (
     EmotionalRuntime,
 )
 from kira.emotion.rust_shadow import RustEmotionShadow
+from kira.emotion.rust_self_awareness_shadow import RustSelfAwarenessShadow
 from kira.emotion.rust_persistence import (
     RustCharacterStatePersistence,
     create_rust_character_state,
@@ -351,6 +353,96 @@ class RustEmotionShadowIntegrationTests(unittest.TestCase):
                 json.loads(restored.runtime_config_json())["emotion_half_life_s"], 900.0
             )
             self.assertIn("praise", restored.emotional_state_json())
+
+    def test_shared_self_awareness_registry_isolates_all_private_domains_concurrently(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="kira-rust-three-character-") as directory:
+            facade = RustSelfAwarenessShadow.create(directory)
+            profiles = (
+                ("kira", "Kira", 0.31, "liked_support", "kira_only_capability"),
+                ("ren", "Ren", 0.57, "disliked_teasing", "ren_only_capability"),
+                ("mika", "Mika", 0.83, "liked_curiosity", "mika_only_capability"),
+            )
+            for character_id, display_name, warmth, _feedback, _capability in profiles:
+                facade.register(
+                    character_id,
+                    display_name,
+                    {"warmth": warmth},
+                    NOW,
+                )
+
+            barrier = threading.Barrier(len(profiles))
+            failures: list[BaseException] = []
+
+            def mutate_character(profile: tuple[str, str, float, str, str]) -> None:
+                character_id, _display_name, _warmth, feedback, capability = profile
+                try:
+                    barrier.wait(timeout=3.0)
+                    facade.observe_feedback(character_id, feedback, NOW + 1.0)
+                    facade.record_user_confirmed_capability(
+                        character_id,
+                        capability,
+                        f"{character_id}-confirmation",
+                        NOW + 2.0,
+                        confidence=1.0,
+                        limit=f"{character_id} scoped limit",
+                        correction=True,
+                    )
+                    facade.observe_memory(
+                        character_id,
+                        "interaction",
+                        f"private memory for {character_id}",
+                        12.0,
+                        NOW + 3.0,
+                        "praise",
+                    )
+                except BaseException as error:
+                    failures.append(error)
+
+            workers = [
+                threading.Thread(target=mutate_character, args=(profile,))
+                for profile in profiles
+            ]
+            for worker in workers:
+                worker.start()
+            for worker in workers:
+                worker.join(timeout=5.0)
+
+            self.assertTrue(all(not worker.is_alive() for worker in workers))
+            self.assertEqual(failures, [])
+
+            observed_warmth = set()
+            for character_id, display_name, warmth, _feedback, capability in profiles:
+                view = facade.view(character_id, NOW + 4.0)
+                emotion_state = json.loads(view["emotional_state_json"])
+                learning_traits = view["learning"]["profile"]["traits"]
+                memories = facade.recall_memories(character_id, None, NOW + 4.0, limit=4)
+
+                self.assertEqual(view["character_id"], character_id)
+                self.assertEqual(view["display_name"], display_name)
+                self.assertEqual(view["verified_capabilities"], [capability])
+                self.assertEqual(view["limits"], [capability])
+                self.assertEqual(view["memory_count"], 1)
+                self.assertEqual(view["learning"]["profile"]["character_id"], character_id)
+                self.assertAlmostEqual(learning_traits["warmth"], warmth, places=6)
+                self.assertEqual(
+                    [item["text"] for item in memories],
+                    [f"private memory for {character_id}"],
+                )
+                self.assertEqual(
+                    emotion_state["relationship"]["trust"] >= 0.0,
+                    True,
+                )
+                observed_warmth.add(learning_traits["warmth"])
+
+            self.assertEqual(len(observed_warmth), 3)
+            for character_id, *_ in profiles:
+                other_ids = {item[0] for item in profiles if item[0] != character_id}
+                own_memories = facade.recall_memories(character_id, None, NOW + 4.0, limit=8)
+                self.assertFalse(any(
+                    other_id in item["text"]
+                    for item in own_memories
+                    for other_id in other_ids
+                ))
 
     def test_character_snapshot_bridge_keeps_kira_ren_mika_isolated_after_restart(self) -> None:
         with tempfile.TemporaryDirectory(prefix="kira-character-isolation-") as directory:
