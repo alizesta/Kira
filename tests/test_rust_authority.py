@@ -67,9 +67,8 @@ class RustAuthorityGateTests(unittest.TestCase):
 
             integration._shadows["kira"] = EmotionShadow()
             integration._feedback_shadows["kira"] = Aggregate()
-            integration.set_authority_enabled("kira", True, self.acceptance)
-            self.assertTrue(integration.is_authoritative("kira"))
-            integration.set_authority_enabled("kira", False)
+            with self.assertRaises(RustAuthorityError):
+                integration.set_authority_enabled("kira", True, self.acceptance)
             self.assertFalse(integration.is_authoritative("kira"))
 
     def test_invalid_character_scope_is_rejected(self):
