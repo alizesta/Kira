@@ -123,6 +123,7 @@ pub enum EmotionEventPayload {
     LibraryEvent { name: String, detail: Option<String>, effects: RuntimeEventEffects },
     Absence { elapsed_seconds: f64 },
     Return,
+    Feedback { category: FeedbackCategory },
     Initiative {
         #[serde(rename = "initiative_kind")]
         kind: String,
@@ -185,6 +186,7 @@ impl EmotionEvent {
             | EmotionEventPayload::Return
             | EmotionEventPayload::Initiative { .. }
             | EmotionEventPayload::Reset => EventProvenance::System,
+            EmotionEventPayload::Feedback { .. } => EventProvenance::Classifier,
         };
         let provenance_matches = match (&self.payload, self.provenance) {
             (EmotionEventPayload::LibraryEvent { .. }, EventProvenance::EmotionLibrary | EventProvenance::System) => true,
