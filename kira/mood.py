@@ -333,6 +333,24 @@ def set_rust_rollout_enabled(character_id, enabled):
     set_enabled(character_id, enabled)
 
 
+def set_rust_authority_enabled(character_id, enabled, acceptance=None):
+    """Explicitly accept Rust production authority for one character after every gate passes.
+
+    Authority is process-local and defaults off after restart. Disabling is always allowed.
+    """
+    from .emotion.rust_runtime_integration import integration
+
+    integration().set_authority_enabled(character_id, enabled, acceptance)
+
+
+def rust_authority_enabled(character_id=None):
+    """Return whether this character has an explicitly accepted Rust authority session."""
+    from .emotion.rust_runtime_integration import integration
+
+    owner = _safe_character_id(character_id) if character_id is not None else _current_character_id()
+    return integration().is_authoritative(owner)
+
+
 def set_character_traits(character_id, base_traits=None):
     """Update one character's baseline without changing the visible/default character."""
     runtime = _runtime_for(character_id)
