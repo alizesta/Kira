@@ -386,5 +386,66 @@ class RustEmotionShadowTests(unittest.TestCase):
         self.assertEqual(json.loads(calls["args"][4])["emotion_half_life_s"], 900.0)
 
 
+    def test_character_snapshot_persistence_rejects_negative_or_out_of_range_existing_time(self):
+        class FakeCharacterState:
+            character_id = "kira"
+            snapshot_calls = 0
+            def snapshot_json(self, now):
+                self.snapshot_calls += 1
+                return json.dumps({
+                    "schema_version": 3, "character_id": "kira",
+                    "profile": {}, "captured_at": now,
+                    "emotional_engine_json": "{}", "runtime_config_json": "{}",
+                    "self_model": {}, "emotional_memories": [],
+                })
+            def restore_snapshot_json(self, payload, now):
+                raise AssertionError("invalid envelope must be rejected before Rust restore")
+
+        with tempfile.TemporaryDirectory() as directory:
+            store = RustCharacterStatePersistence(directory, "kira")
+            state = FakeCharacterState()
+            store.save(state, 100)
+            self.assertEqual(state.snapshot_calls, 1)
+            for invalid_time in (-1, 2**63, True):
+                with self.subTest(invalid_time=invalid_time):
+                    envelope = json.loads(store.path.read_text(encoding="utf-8"))
+                    envelope["captured_at"] = invalid_time
+                    envelope["snapshot"]["captured_at"] = invalid_time
+                    store.path.write_text(json.dumps(envelope), encoding="utf-8")
+                    with self.assertRaises(RustSnapshotPersistenceError):
+                        store.save(state, 200)
+                    self.assertEqual(state.snapshot_calls, 1)
+                    with self.assertRaises(RustSnapshotPersistenceError):
+                        store.restore(state, 200)
+
+    def test_character_snapshot_persistence_rejects_unknown_envelope_and_snapshot_fields(self):
+        class FakeCharacterState:
+            character_id = "mika"
+            def snapshot_json(self, now):
+                return json.dumps({
+                    "schema_version": 3, "character_id": "mika",
+                    "profile": {}, "captured_at": now,
+                    "emotional_engine_json": "{}", "runtime_config_json": "{}",
+                    "self_model": {}, "emotional_memories": [],
+                })
+            def restore_snapshot_json(self, payload, now):
+                raise AssertionError("invalid envelope must be rejected before Rust restore")
+
+        with tempfile.TemporaryDirectory() as directory:
+            store = RustCharacterStatePersistence(directory, "mika")
+            state = FakeCharacterState()
+            store.save(state, 100)
+            for target in ("envelope", "snapshot"):
+                with self.subTest(target=target):
+                    payload = json.loads(store.path.read_text(encoding="utf-8"))
+                    (payload if target == "envelope" else payload["snapshot"])["unexpected"] = True
+                    store.path.write_text(json.dumps(payload), encoding="utf-8")
+                    with self.assertRaises(RustSnapshotPersistenceError):
+                        store.restore(state, 200)
+                    with self.assertRaises(RustSnapshotPersistenceError):
+                        store.save(state, 200)
+
+
+
 if __name__ == "__main__":
     unittest.main()
