@@ -432,19 +432,19 @@ impl SelfModel {
         }) {
             return Err(SelfModelError::InvalidEvidence);
         }
-        if self.last_reflection_at > 0
+        if self.reflection_window_count > 0
             && now.saturating_sub(self.last_reflection_at) < REFLECTION_COOLDOWN_SECONDS
         {
             return Err(SelfModelError::RateLimited);
         }
-        let window_is_current = self.reflection_window_started_at > 0
+        let window_is_current = self.reflection_window_count > 0
             && now.saturating_sub(self.reflection_window_started_at) < REFLECTION_WINDOW_SECONDS;
         if window_is_current && self.reflection_window_count >= MAX_REFLECTIONS_PER_WINDOW {
             return Err(SelfModelError::RateLimited);
         }
         let mut current_ids = hint.evidence_ids.clone();
         current_ids.sort();
-        if self.reflection_evidence_history.iter().any(|saved| {
+        if window_is_current && self.reflection_evidence_history.iter().any(|saved| {
             let mut saved_ids = saved.clone();
             saved_ids.sort();
             saved_ids == current_ids
@@ -529,6 +529,7 @@ impl SelfModel {
             || self.reflection_window_count > MAX_REFLECTIONS_PER_WINDOW
             || self.last_reflection_evidence_ids.len() > MAX_REFLECTION_EVIDENCE_REFERENCES
             || self.reflection_evidence_history.len() > MAX_REFLECTIONS_PER_WINDOW as usize
+            || self.reflection_evidence_history.len() != self.reflection_window_count as usize
             || self.reflection_evidence_history.iter().any(|ids| ids.is_empty() || ids.len() > MAX_REFLECTION_EVIDENCE_REFERENCES || ids.iter().collect::<HashSet<_>>().len() != ids.len())
             || self.last_reflection_evidence_ids.iter().any(|id| id.trim().is_empty() || id.len() > 96)
             || self.last_reflection_evidence_ids.iter().collect::<HashSet<_>>().len() != self.last_reflection_evidence_ids.len()
