@@ -41,14 +41,15 @@ impl PyCharacterState {
 
         let engine = match runtime_config_json {
             Some(config) => {
-                let default_engine = EmotionalEngine::new(0.0);
+                let default_engine = EmotionalEngine::new(0.0)
+                    .map_err(PyValueError::new_err)?;
                 let state_json = default_engine
                     .to_state_json()
                     .map_err(PyValueError::new_err)?;
                 EmotionalEngine::from_snapshot_parts(&state_json, config, 0.0)
                     .map_err(PyValueError::new_err)?
             }
-            None => EmotionalEngine::new(0.0),
+            None => EmotionalEngine::new(0.0).map_err(PyValueError::new_err)?,
         };
         let state = CharacterState::new_with_engine(profile, engine)
             .map_err(|error| PyValueError::new_err(error.to_string()))?;
