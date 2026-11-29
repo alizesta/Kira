@@ -1,0 +1,82 @@
+import json
+import tempfile
+import unittest
+from pathlib import Path
+
+from kira.emotion.rust_self_awareness_shadow import RustSelfAwarenessShadow
+
+
+class FakeFacade:
+    def __init__(self):
+        self.snapshots = {}
+        self.learning = {}
+
+    def register_json(self, payload, now):
+        data = json.loads(payload)
+        self.snapshots[data["id"]] = {"character_id": data["id"], "profile": data, "captured_at": now}
+        self.learning[data["id"]] = {"character_id": data["id"]}
+
+    def observe_user_turn_json(self, cid, signals, model, weight, now):
+        self.snapshots[cid]["turn"] = [json.loads(signals), json.loads(model), weight, now]
+
+    def observe_reply_json(self, cid, emotions, intensity, now):
+        self.snapshots[cid]["reply"] = [json.loads(emotions), intensity, now]
+
+    def observe_feedback(self, cid, category, now):
+        self.snapshots[cid]["feedback"] = [category, now]
+
+    def view_json(self, cid, now):
+        return json.dumps({"character_id": cid, "now": now})
+
+    def snapshot_json(self, cid, now):
+        self.snapshots[cid]["captured_at"] = now
+        return json.dumps(self.snapshots[cid])
+
+    def learning_json(self, cid):
+        return json.dumps(self.learning[cid])
+
+    def restore_snapshot_json(self, cid, payload, now):
+        self.snapshots[cid] = json.loads(payload)
+
+    def restore_learning_json(self, cid, payload, now):
+        self.learning[cid] = json.loads(payload)
+
+
+class ShadowAdapterContracts(unittest.TestCase):
+    def test_character_scope_and_adapter_calls(self):
+        facade = FakeFacade()
+        adapter = RustSelfAwarenessShadow(facade, ".")
+        adapter.register("kira", "Kira", {}, 10.0)
+        adapter.observe_user_turn("kira", ["praise"], ["thanks"], 0.6, 11.0)
+        adapter.observe_reply("kira", ["happy"], 35.0, 12.0)
+        adapter.observe_feedback("kira", "liked_support", 13.0)
+        self.assertEqual(adapter.view("kira", 14.0)["character_id"], "kira")
+        self.assertNotIn("kira", facade.snapshots.get("ren", {}))
+
+    def test_sidecar_round_trip_is_character_scoped(self):
+        facade = FakeFacade()
+        with tempfile.TemporaryDirectory() as directory:
+            adapter = RustSelfAwarenessShadow(facade, directory)
+            adapter.register("kira", "Kira", {}, 1.0)
+            adapter.register("ren", "Ren", {}, 1.0)
+            adapter.save("kira", 2.0)
+            path = Path(directory) / "kira.self_awareness.shadow.json"
+            envelope = json.loads(path.read_text(encoding="utf-8"))
+            self.assertEqual(envelope["character_id"], "kira")
+            self.assertFalse((Path(directory) / "ren.self_awareness.shadow.json").exists())
+            self.assertEqual(adapter.restore("kira", 3.0), 2.0)
+
+    def test_rejects_invalid_character_ids_and_future_restore(self):
+        adapter = RustSelfAwarenessShadow(FakeFacade(), ".")
+        with self.assertRaises(ValueError):
+            adapter.register("../kira", "Kira", {}, 0.0)
+        with tempfile.TemporaryDirectory() as directory:
+            adapter = RustSelfAwarenessShadow(FakeFacade(), directory)
+            adapter.register("kira", "Kira", {}, 1.0)
+            adapter.save("kira", 2.0)
+            with self.assertRaises(RuntimeError):
+                adapter.restore("kira", 1.0)
+
+
+if __name__ == "__main__":
+    unittest.main()
