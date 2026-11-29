@@ -304,11 +304,12 @@ def _verify_rust_event(now, shadow, event, python_operation):
     )
 
 
-def _reseed_rust_shadow(runtime, now):
+def _reseed_rust_shadow(runtime, now, character_id=None):
     try:
         from .emotion.rust_runtime_integration import integration
 
-        integration().reseed(_current_character_id(), runtime, now)
+        owner = _safe_character_id(character_id) if character_id is not None else _current_character_id()
+        integration().reseed(owner, runtime, now)
     except Exception:
         _log.warning("Unable to reseed optional Rust mood shadow", exc_info=True)
 
@@ -327,6 +328,7 @@ def set_character_traits(character_id, base_traits=None):
         normalized = runtime._normalise_traits(base_traits)
         if runtime.base_traits != normalized:
             runtime.set_base_traits(base_traits)
+            _reseed_rust_shadow(runtime, runtime.clock(), character_id=character_id)
     return dict(runtime.base_traits)
 
 
