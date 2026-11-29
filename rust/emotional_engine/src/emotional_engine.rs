@@ -422,6 +422,11 @@ impl EmotionalEngine {
             EmotionEventPayload::Return => {
                 transitions::observe_return(&mut next, &self.config, event.occurred_at)?;
             }
+            EmotionEventPayload::Feedback { category } => {
+                transitions::observe_typed_feedback(
+                    &mut next, &self.config, *category, event.occurred_at, event.confidence,
+                )?;
+            }
             EmotionEventPayload::Initiative { kind, intensity, detail } => {
                 transitions::observe_initiative(
                     &mut next, &self.config, profile_traits, kind,
