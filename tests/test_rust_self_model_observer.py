@@ -26,6 +26,7 @@ class FakeRuntime:
         self.hints = []
         self.corrections = []
         self.saved = []
+        self.sealed = []
         self.fail_save_once = False
         self.replaced = 0
 
@@ -68,6 +69,9 @@ class FakeRuntime:
         if self.fail_save_once:
             self.fail_save_once = False
             raise OSError("simulated sidecar failure")
+
+    def seal_recovery_generation(self, character_id):
+        self.sealed.append(character_id)
 
 
 def test_tool_outcomes_become_evidence_and_failures_count_as_errors():
@@ -232,3 +236,4 @@ def test_observer_restores_previous_aggregate_when_persistence_fails():
     assert runtime.model == original
     assert runtime.errors == []
     assert runtime.saved == [("kira", 6000.0), ("kira", 6000.0)]
+    assert runtime.sealed == ["kira"]
