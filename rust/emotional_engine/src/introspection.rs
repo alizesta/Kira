@@ -281,6 +281,35 @@ impl SelfModel {
         match self.character_id.as_ref() {
             Some(owner) => owner == character_id,
             None => {
+                let evidence_by_id: HashMap<&str, &CapabilityEvidence> =
+                    self.evidence.iter().map(|item| (item.id.as_str(), item)).collect();
+                let invalid_hint = self.active_hint.as_ref().is_some_and(|hint| {
+                    hint.evidence_ids.iter().any(|id| {
+                        evidence_by_id.get(id.as_str())
+                            .is_none_or(|evidence| evidence.observed_at > hint.created_at)
+                    })
+                });
+                let invalid_history = self.reflection_evidence_history.iter().flatten()
+                    .any(|id| !evidence_by_id.contains_key(id.as_str()));
+                if invalid_hint || invalid_history {
+                    // Older snapshots could persist hints without their evidence records.
+                    // Drop only the unverifiable reflection state; preserve independent counters.
+                    self.active_hint = None;
+                    self.last_reflection_at = 0;
+                    self.reflection_window_started_at = 0;
+                    self.reflection_window_count = 0;
+                    self.last_reflection_evidence_ids.clear();
+                    self.reflection_evidence_history.clear();
+                } else if let Some(hint) = self.active_hint.as_ref() {
+                    // Migrate a legacy evidence-backed hint into the bounded rate-limit history.
+                    if self.reflection_window_count == 0 {
+                        self.last_reflection_at = hint.created_at;
+                        self.reflection_window_started_at = hint.created_at;
+                        self.reflection_window_count = 1;
+                        self.last_reflection_evidence_ids = hint.evidence_ids.clone();
+                        self.reflection_evidence_history = vec![hint.evidence_ids.clone()];
+                    }
+                }
                 self.character_id = Some(character_id.clone());
                 true
             }
@@ -584,22 +613,24 @@ impl SelfModel {
             return false;
         }
 
-        if let Some(hint) = self.active_hint.as_ref() {
-            if hint.evidence_ids != self.last_reflection_evidence_ids
+        if self.character_id.is_some() {
+            if let Some(hint) = self.active_hint.as_ref() {
+                if hint.evidence_ids != self.last_reflection_evidence_ids
                 || !self.references_are_valid(&hint.evidence_ids, EvidenceStatus::Inferred, 0, now)
                 || hint.evidence_ids.iter().any(|id| {
                     evidence_by_id.get(id.as_str()).is_none_or(|evidence| evidence.observed_at > hint.created_at)
                 })
-            {
-                return false;
+                {
+                    return false;
+                }
             }
         }
-        if !self.last_reflection_evidence_ids.is_empty()
+        if self.character_id.is_some() && !self.last_reflection_evidence_ids.is_empty()
             && self.last_reflection_evidence_ids.iter().any(|id| !evidence_by_id.contains_key(id.as_str()))
         {
             return false;
         }
-        if self.reflection_evidence_history.iter().flatten().any(|id| !evidence_by_id.contains_key(id.as_str())) {
+        if self.character_id.is_some() && self.reflection_evidence_history.iter().flatten().any(|id| !evidence_by_id.contains_key(id.as_str())) {
             return false;
         }
 
