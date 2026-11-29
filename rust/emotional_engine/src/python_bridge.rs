@@ -242,7 +242,14 @@ impl PySelfAwarenessRuntime {
     pub fn view_json(&mut self, id: &str, now: f64) -> PyResult<String> {
         let id = CharacterId::new(id.to_owned()).map_err(|e| PyValueError::new_err(e.to_string()))?;
         let view = self.runtime.view(&id, now).map_err(|e| PyValueError::new_err(e.to_string()))?;
-        serde_json::to_string(&view).map_err(|e| PyValueError::new_err(e.to_string()))
+        let projection = serde_json::json!({
+            "character_id": view.character_id.as_str(), "display_name": view.display_name,
+            "identity_version": view.identity_version, "emotional_state_json": view.emotional_state_json,
+            "verified_capabilities": view.verified_capabilities, "inferred_capabilities": view.inferred_capabilities,
+            "unknown_capabilities": view.unknown_capabilities, "limits": view.limits,
+            "active_reflection": view.active_reflection, "memory_count": view.memory_count
+        });
+        serde_json::to_string(&projection).map_err(|e| PyValueError::new_err(e.to_string()))
     }
 
     pub fn snapshot_json(&mut self, id: &str, now: f64) -> PyResult<String> {
@@ -252,7 +259,11 @@ impl PySelfAwarenessRuntime {
 
     pub fn restore_snapshot_json(&mut self, id: &str, payload: &str, now: f64) -> PyResult<()> {
         let id = CharacterId::new(id.to_owned()).map_err(|e| PyValueError::new_err(e.to_string()))?;
-        self.runtime.restore_snapshot_json(&id, payload, now).map_err(|e| PyValueError::new_err(e.to_string()))
+        let value: serde_json::Value = serde_json::from_str(payload).map_err(|e| PyValueError::new_err(e.to_string()))?;
+        let profile: CharacterProfile = serde_json::from_value(value.get("profile").cloned().ok_or_else(|| PyValueError::new_err("snapshot profile is missing"))?).map_err(|e| PyValueError::new_err(e.to_string()))?;
+        self.runtime.restore_snapshot_json(&id, payload, now).map_err(|e| PyValueError::new_err(e.to_string()))?;
+        self.learning.entry(id.clone()).or_insert_with(|| LearningState::with_defaults(id, &profile.baseline_traits));
+        Ok(())
     }
 
     pub fn learning_json(&self, id: &str) -> PyResult<String> {
