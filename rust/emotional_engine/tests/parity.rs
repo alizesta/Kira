@@ -655,6 +655,75 @@ fn public_typed_signal_apis_are_consumable_without_string_reparsing() {
 }
 
 #[test]
+fn public_typed_turn_deduplicates_model_signals_and_counts_the_user_message_once() {
+    let now = 50_000.0;
+    let mut engine = EmotionalEngine::new(now).unwrap();
+
+    engine
+        .observe_typed_turn(
+            &[UserSignal::Thanks],
+            &[UserSignal::Down, UserSignal::Thanks],
+            0.6,
+            now,
+        )
+        .expect("typed turn should combine classified and model-inferred signals");
+
+    let state = snapshot(&engine);
+    assert_eq!(state["last_user_signals"], serde_json::json!(["thanks", "down"]));
+    assert_eq!(state["last_signal"].as_str(), Some("thanks"));
+    assert_eq!(state["recent_events"].as_array().unwrap().len(), 2);
+    assert_eq!(state["recent_events"][0]["name"].as_str(), Some("user_message"));
+    assert_eq!(state["recent_events"][1]["name"].as_str(), Some("model_user_signal"));
+
+    assert_close(state["emotions"]["grateful"].as_f64().unwrap(), 12.0, "classified thanks");
+    assert_close(state["emotions"]["sad"].as_f64().unwrap(), 9.0, "inferred down");
+    assert_close(
+        state["emotions"]["affectionate"].as_f64().unwrap(),
+        14.4,
+        "inferred down affectionate",
+    );
+    assert_close(state["emotions"]["protective"].as_f64().unwrap(), 10.8, "inferred down protective");
+    assert_close(state["energy"].as_f64().unwrap(), 75.3, "single user-message energy charge");
+    assert_close(
+        state["relationship"]["familiarity"].as_f64().unwrap(),
+        12.025,
+        "single relationship message count",
+    );
+    assert_close(
+        state["relationship"]["closeness"].as_f64().unwrap(),
+        28.12,
+        "classified thanks relationship effect",
+    );
+    assert_close(
+        state["relationship"]["comfort"].as_f64().unwrap(),
+        45.10,
+        "classified thanks comfort effect",
+    );
+}
+
+#[test]
+fn public_typed_turn_rejects_invalid_model_weight_without_partial_user_mutation() {
+    let now = 50_000.0;
+    let mut engine = EmotionalEngine::new(now).unwrap();
+    let before = engine.to_json().unwrap();
+
+    assert!(engine
+        .observe_typed_turn(
+            &[UserSignal::Thanks],
+            &[UserSignal::Down],
+            f64::NAN,
+            now + 1.0,
+        )
+        .is_err());
+
+    assert_eq!(
+        engine.to_json().unwrap(),
+        before,
+        "a rejected mixed typed turn must not retain its user-message half"
+    );
+}
+
+#[test]
 fn public_typed_reply_and_feedback_apis_match_python_emotion_and_relationship_effects() {
     let now = 50_000.0;
 
