@@ -19,16 +19,16 @@ class RustSnapshotPersistenceError(RuntimeError):
 RUST_CHARACTER_SNAPSHOT_SCHEMA = 2
 
 
-def _snapshot_timestamp(now: float) -> int:
+def _snapshot_timestamp(now: float) -> float:
     if isinstance(now, bool):
         raise ValueError("snapshot time must be numeric, not boolean")
     try:
         timestamp = float(now)
     except (TypeError, ValueError, OverflowError) as exc:
         raise ValueError("snapshot time must be numeric") from exc
-    if not math.isfinite(timestamp) or timestamp < 0:
-        raise ValueError("snapshot time must be finite and non-negative")
-    return int(timestamp)
+    if not math.isfinite(timestamp) or timestamp < 0 or timestamp >= float(2**63):
+        raise ValueError("snapshot time must be finite, non-negative and within the supported range")
+    return timestamp
 
 
 def build_runtime_config_json(library: object | None, now: float) -> str:
@@ -101,7 +101,12 @@ class RustCharacterStatePersistence:
         if snapshot.get("character_id") != self.character_id:
             raise RustSnapshotPersistenceError("Rust snapshot character scope mismatch")
         captured_at = snapshot.get("captured_at")
-        if isinstance(captured_at, bool) or not isinstance(captured_at, int) or captured_at != timestamp:
+        if (
+            isinstance(captured_at, bool)
+            or not isinstance(captured_at, (int, float))
+            or not math.isfinite(float(captured_at))
+            or float(captured_at) != timestamp
+        ):
             raise RustSnapshotPersistenceError("Rust snapshot capture timestamp mismatch")
 
         if self.path.exists():
@@ -117,13 +122,15 @@ class RustCharacterStatePersistence:
                 or previous.get("schema_version") != self.ENVELOPE_SCHEMA
                 or previous.get("character_id") != self.character_id
                 or isinstance(previous_at, bool)
-                or not isinstance(previous_at, int)
+                or not isinstance(previous_at, (int, float))
+                or not math.isfinite(float(previous_at))
                 or not isinstance(previous_snapshot, dict)
                 or previous_snapshot.get("character_id") != self.character_id
                 or previous_snapshot.get("schema_version") != RUST_CHARACTER_SNAPSHOT_SCHEMA
                 or isinstance(previous_snapshot.get("captured_at"), bool)
-                or not isinstance(previous_snapshot.get("captured_at"), int)
-                or previous_snapshot.get("captured_at") != previous_at
+                or not isinstance(previous_snapshot.get("captured_at"), (int, float))
+                or not math.isfinite(float(previous_snapshot.get("captured_at")))
+                or float(previous_snapshot.get("captured_at")) != float(previous_at)
             ):
                 raise RustSnapshotPersistenceError("existing snapshot envelope is invalid; refusing overwrite")
             if previous_at > timestamp:
@@ -155,7 +162,7 @@ class RustCharacterStatePersistence:
             raise RustSnapshotPersistenceError("atomic Rust snapshot write failed") from exc
         return self.path
 
-    def restore(self, character_state: object, now: float) -> int:
+    def restore(self, character_state: object, now: float) -> float:
         timestamp = _snapshot_timestamp(now)
         if getattr(character_state, "character_id", None) != self.character_id:
             raise RustSnapshotPersistenceError("character state does not match persistence scope")
@@ -172,7 +179,12 @@ class RustCharacterStatePersistence:
         if envelope.get("character_id") != self.character_id:
             raise RustSnapshotPersistenceError("persisted character scope mismatch")
         captured_at = envelope.get("captured_at")
-        if isinstance(captured_at, bool) or not isinstance(captured_at, int) or not 0 <= captured_at <= timestamp:
+        if (
+            isinstance(captured_at, bool)
+            or not isinstance(captured_at, (int, float))
+            or not math.isfinite(float(captured_at))
+            or not 0 <= float(captured_at) <= timestamp
+        ):
             raise RustSnapshotPersistenceError("persisted snapshot timestamp is invalid or in the future")
         snapshot = envelope.get("snapshot")
         if not isinstance(snapshot, dict) or snapshot.get("character_id") != self.character_id:
@@ -183,7 +195,12 @@ class RustCharacterStatePersistence:
         ):
             raise RustSnapshotPersistenceError("unsupported Rust character snapshot schema")
         snapshot_at = snapshot.get("captured_at")
-        if isinstance(snapshot_at, bool) or not isinstance(snapshot_at, int) or snapshot_at != captured_at:
+        if (
+            isinstance(snapshot_at, bool)
+            or not isinstance(snapshot_at, (int, float))
+            or not math.isfinite(float(snapshot_at))
+            or float(snapshot_at) != float(captured_at)
+        ):
             raise RustSnapshotPersistenceError("envelope and snapshot timestamps differ")
         try:
             character_state.restore_snapshot_json(
