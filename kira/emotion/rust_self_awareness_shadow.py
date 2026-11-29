@@ -63,6 +63,14 @@ class RustSelfAwarenessShadow:
     def observe_user_turn(self, character_id: str, signals: Sequence[str], model_signals: Sequence[str], weight: float, now: float) -> None:
         self._runtime.observe_user_turn_json(self._id(character_id), json.dumps(list(signals)), json.dumps(list(model_signals)), float(weight), float(now))
 
+    def apply_event(self, event: Mapping[str, Any]) -> bool:
+        if not isinstance(event, Mapping):
+            raise TypeError("event must be a mapping")
+        payload = dict(event)
+        self._id(payload.get("character_id"))
+        encoded = json.dumps(payload, allow_nan=False, ensure_ascii=False, separators=(",", ":"))
+        return bool(self._runtime.apply_event_json(encoded))
+
     def observe_reply(self, character_id: str, emotions: Sequence[str], intensity: float, now: float) -> None:
         self._runtime.observe_reply_json(self._id(character_id), json.dumps(list(emotions)), float(intensity), float(now))
 
