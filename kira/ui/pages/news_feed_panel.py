@@ -151,8 +151,8 @@ class _CoverImageLabel(QLabel):
         self._original = QPixmap()
         self.setObjectName("newsCardCover")
         self.setAlignment(Qt.AlignCenter)
-        self.setMinimumHeight(96)
-        self.setFixedHeight(96)
+        self.setMinimumHeight(78)
+        self.setFixedHeight(78)
         self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
 
     def set_cover(self, data: bytes):
@@ -231,13 +231,13 @@ class _NewsCard(QFrame):
         self.setObjectName("newsStoryCard")
         self.setStyleSheet(_CARD_STYLE)
         self.setMinimumWidth(0)
-        self.setMinimumHeight(354)
+        self.setMinimumHeight(300)
         self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Preferred)
         self.setLayoutDirection(Qt.RightToLeft)
 
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(10, 10, 10, 10)
-        layout.setSpacing(6)
+        layout.setContentsMargins(8, 8, 8, 8)
+        layout.setSpacing(5)
 
         self.cover = _CoverImageLabel(self)
         layout.addWidget(self.cover)
@@ -250,21 +250,26 @@ class _NewsCard(QFrame):
             meta_parts.append(when)
         if source:
             meta_parts.append(source)
-        meta = QLabel("  ·  ".join(meta_parts), self)
+        meta_text = "  ·  ".join(meta_parts)
+        if len(meta_text) > 58:
+            meta_text = meta_text[:55].rsplit(" ", 1)[0].rstrip(" ·،؛:") + "…"
+        meta = QLabel(meta_text, self)
         meta.setObjectName("newsCardCategory")
+        meta.setToolTip("  ·  ".join(meta_parts))
         meta.setWordWrap(True)
-        meta.setMaximumHeight(36)
+        meta.setMaximumHeight(28)
         meta.setAlignment(Qt.AlignRight | Qt.AlignTop)
         layout.addWidget(meta)
 
         title_text = str(item.get("title") or "خبر").strip()
-        if len(title_text) > 112:
-            title_text = title_text[:109].rsplit(" ", 1)[0].rstrip(" ،؛:") + "…"
+        if len(title_text) > 76:
+            title_text = title_text[:73].rsplit(" ", 1)[0].rstrip(" ،؛:") + "…"
         title = QLabel(title_text, self)
         title.setObjectName("newsCardTitle")
         title.setWordWrap(True)
-        title.setMaximumHeight(58)
+        title.setMaximumHeight(44)
         title.setAlignment(Qt.AlignRight | Qt.AlignTop)
+        title.setToolTip(str(item.get("title") or "خبر"))
         title.setTextInteractionFlags(Qt.TextSelectableByMouse)
         layout.addWidget(title)
 
@@ -275,12 +280,15 @@ class _NewsCard(QFrame):
             editorial_text, _marker, confidence = editorial_text.partition("سطح اطمینان:")
             confidence = "سطح اطمینان: " + confidence.strip().splitlines()[0]
             editorial_text = editorial_text.strip()
+        if len(editorial_text) > 140:
+            editorial_text = editorial_text[:137].rsplit(" ", 1)[0].rstrip(" ،؛:") + "…"
         body = QLabel(editorial_text, self)
         body.setObjectName("newsCardBody")
         body.setWordWrap(True)
         body.setAlignment(Qt.AlignRight | Qt.AlignTop)
+        body.setToolTip(str(item.get("summary") or ""))
         body.setTextInteractionFlags(Qt.TextSelectableByMouse)
-        body.setMaximumHeight(68)
+        body.setMaximumHeight(52)
         layout.addWidget(body)
         if confidence:
             confidence_label = QLabel(confidence, self)
@@ -290,14 +298,14 @@ class _NewsCard(QFrame):
                 "color:#b9a2ec;font-size:11px;background:rgba(109,72,176,65);"
                 "border:1px solid rgba(139,92,246,90);border-radius:7px;padding:4px 8px;"
             )
-            confidence_label.setMaximumHeight(26)
+            confidence_label.setMaximumHeight(22)
             layout.addWidget(confidence_label)
 
         layout.addStretch(1)
         open_button = QPushButton("مشاهدهٔ گزارش اصلی  ↗", self)
         open_button.setObjectName("newsCardOpen")
-        open_button.setMinimumHeight(30)
-        open_button.setMaximumHeight(30)
+        open_button.setMinimumHeight(28)
+        open_button.setMaximumHeight(28)
         open_button.setCursor(Qt.PointingHandCursor)
         article_url = str(item.get("url") or "").strip()
         open_button.clicked.connect(lambda _checked=False, url=article_url: _open_source(url))
