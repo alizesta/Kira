@@ -62,8 +62,12 @@ class MoodStateServiceTests(unittest.TestCase):
 
     def test_initiative_marker_and_reset_are_forwarded(self):
         with patch("kira.services.mood_service.mood") as backend:
+            self.service.on_character_initiative("check_in", 20.0, now=1234.5)
             self.service.mark_initiative_sent(memory_id="memory-1", now=1234.5)
             self.service.reset()
+        backend.on_character_initiative.assert_called_once_with(
+            "check_in", 20.0, now=1234.5
+        )
         backend.mark_initiative_sent.assert_called_once_with(
             memory_id="memory-1", now=1234.5
         )
@@ -87,6 +91,7 @@ class MoodStateServiceTests(unittest.TestCase):
              patch.object(adapter.mood, "on_reply"), \
              patch.object(adapter.mood, "on_event"), \
              patch.object(adapter.mood, "avatar_hint", return_value=None), \
+             patch.object(adapter.mood, "on_character_initiative"), \
              patch.object(adapter.mood, "mark_initiative_sent"), \
              patch.object(adapter.mood, "reset"):
             self.service.current(character_id="ren", traits={"warmth": 2})
@@ -95,12 +100,13 @@ class MoodStateServiceTests(unittest.TestCase):
             self.service.on_reply(["happy"], character_id="ren", traits={"warmth": 2})
             self.service.on_event("notification", character_id="ren", traits={"warmth": 2})
             self.service.avatar_hint(character_id="ren", traits={"warmth": 2})
+            self.service.on_character_initiative("check_in", 20.0, character_id="ren", traits={"warmth": 2})
             self.service.mark_initiative_sent("memory-1", character_id="ren", traits={"warmth": 2})
             self.service.reset(character_id="ren", traits={"warmth": 2})
 
         self.assertEqual(
             entered,
-            [("ren", {"warmth": 2})] * 8,
+            [("ren", {"warmth": 2})] * 9,
             "every stateful Mood operation must run inside the requested character scope",
         )
 
