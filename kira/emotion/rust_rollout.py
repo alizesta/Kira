@@ -6,6 +6,7 @@ flags are available only when a caller explicitly injects a settings path.
 from __future__ import annotations
 
 import errno
+import hashlib
 import json
 import os
 import re
@@ -46,7 +47,7 @@ def _process_settings_lock(path: Path):
     """Serialize read/modify/replace across independent Kira processes."""
     key = str(path.resolve())
     lock_path = Path(tempfile.gettempdir()) / (
-        "kira-rust-rollout-" + __import__("hashlib").sha256(os.fsencode(key)).hexdigest() + ".lock"
+        "kira-rust-rollout-" + hashlib.sha256(os.fsencode(key)).hexdigest() + ".lock"
     )
     with lock_path.open("a+b") as stream:
         if os.name == "nt":
