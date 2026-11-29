@@ -16,13 +16,10 @@ fn reflection_requires_evidence_and_expires() {
     };
     assert!(!unsupported.validate(50));
     let duplicated = ReflectionHint {
+        text: "Check tool result before claiming success".into(),
         evidence_ids: vec!["event-1".into(), "event-1".into()],
-        ..ReflectionHint {
-            text: "Check tool result before claiming success".into(),
-            evidence_ids: vec!["event-1".into()],
-            created_at: 10,
-            expires_at: 100,
-        }
+        created_at: 10,
+        expires_at: 100,
     };
     assert!(!duplicated.validate(50));
 }
