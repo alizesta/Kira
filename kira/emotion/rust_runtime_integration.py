@@ -256,8 +256,16 @@ class RustMoodShadowIntegration:
     ) -> Any:
         """Apply a typed feedback event through the scoped Rust facade before Python's oracle."""
         rollout = self._rollout
+        python_result: dict[str, Any] = {"done": False}
+
+        def python_call() -> Any:
+            if not python_result["done"]:
+                python_result["done"] = True
+                python_result["value"] = python_operation()
+            return python_result["value"]
+
         if rollout is None or not rollout.is_enabled(character_id):
-            return python_operation()
+            return python_call()
         try:
             with self._lock_for(character_id):
                 shadow = self._feedback_shadows.get(character_id)
@@ -276,11 +284,11 @@ class RustMoodShadowIntegration:
                         shadow.restore(character_id, now)
                     self._feedback_shadows[character_id] = shadow
                 shadow.apply_event(event)
-                python_result = python_operation()
+                result = python_call()
                 rust_view = shadow.view(character_id, now)
                 rust_learning = rust_view.get("learning", {})
                 rust_traits = rust_learning.get("traits", {}) if isinstance(rust_learning, dict) else {}
-                python_traits = python_result.get("personality_traits", {}) if isinstance(python_result, dict) else {}
+                python_traits = result.get("personality_traits", {}) if isinstance(result, dict) else {}
                 if rust_traits and python_traits:
                     names = set(rust_traits) | set(python_traits)
                     differences = {
@@ -291,14 +299,14 @@ class RustMoodShadowIntegration:
                     if differences:
                         self._diagnostic(character_id, RuntimeError(f"feedback trait parity mismatch: {differences}"))
                         self._feedback_shadows.pop(character_id, None)
-                        return python_result
+                        return result
                 shadow.save(character_id, now)
-                return python_result
+                return result
         except Exception as error:
             with self._lock:
                 self._feedback_shadows.pop(character_id, None)
             self._diagnostic(character_id, error)
-            return python_operation()
+            return python_call()
 
     def verify_event(
         self,
