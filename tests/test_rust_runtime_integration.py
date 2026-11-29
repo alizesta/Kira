@@ -74,6 +74,37 @@ class RustMoodShadowIntegrationTests(unittest.TestCase):
             self.assertEqual(shadow.operations, ["user-message"])
             self.assertTrue(integration._rollout.is_enabled("kira"))
 
+    def test_canonical_event_runs_in_rust_before_python_oracle_once(self):
+        with tempfile.TemporaryDirectory() as directory:
+            integration = RustMoodShadowIntegration(Path(directory) / "flags.json")
+            integration.set_enabled("kira", True)
+            shadow = _Shadow()
+            order = []
+
+            class Memory:
+                def compare(self, now):
+                    return {"equal": True, "differences": {}}
+
+            shadow.memory = Memory()
+            shadow.apply_event = lambda event: order.append(("rust", event["event_id"]))
+            event = {
+                "event_id": "evt-1", "character_id": "kira", "occurred_at": 100.0,
+                "confidence": 1.0, "provenance": "classifier",
+                "payload": {"kind": "user_message", "signals": ["praise"]},
+            }
+            python_snapshot = _Runtime().snapshot(100.0)
+            with patch.object(
+                RustEmotionShadow, "compare_snapshots",
+                return_value={"equal": True, "differences": {}},
+            ):
+                result = integration.verify_event(
+                    "kira", shadow, event, 100.0,
+                    lambda: (order.append(("python", "once")) or python_snapshot),
+                )
+            self.assertEqual(result, python_snapshot)
+            self.assertEqual(order, [("rust", "evt-1"), ("python", "once")])
+            self.assertTrue(integration._rollout.is_enabled("kira"))
+
     def test_parity_mismatch_disables_only_the_affected_character(self):
         with tempfile.TemporaryDirectory() as directory:
             integration = RustMoodShadowIntegration(Path(directory) / "flags.json")
