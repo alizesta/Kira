@@ -13,13 +13,15 @@ pub(super) fn advance(
     if !now.is_finite() || now < 0.0 {
         return Err("now must be a finite non-negative timestamp".to_string());
     }
-    // Python EmotionalRuntime._advance still runs decay when updated == 0:
-    // elapsed time is zero, but the behavior baseline must be seeded before
-    // applying the first user/reply/event impulse.
+    if now < state.updated_at {
+        return Err("event timestamp is older than the character state".to_string());
+    }
+    // A fresh Python-loaded state may have updated_at == 0; still materialize
+    // the baseline before applying its first event.
     let elapsed = if state.updated_at <= 0.0 {
         0.0
     } else {
-        (now - state.updated_at).max(0.0)
+        now - state.updated_at
     };
     decay(
         &mut state.emotions,
@@ -42,7 +44,6 @@ pub(super) fn advance(
     state
         .relationship
         .advance_with_recovery(elapsed, config.relationship_tension_recovery_per_day);
-    // Python EmotionalRuntime stores the supplied timestamp even when time moves backward.
     state.updated_at = now;
     Ok(())
 }
@@ -130,8 +131,8 @@ pub(super) fn on_model_signals(
     now: f64,
     weight: f64,
 ) -> Result<(), String> {
-    if !weight.is_finite() {
-        return Err("model signal weight must be finite".to_string());
+    if !weight.is_finite() || !(0.0..=1.0).contains(&weight) {
+        return Err("model signal weight must be finite and within [0, 1]".to_string());
     }
     advance(state, config, now)?;
 
@@ -278,8 +279,11 @@ pub(super) fn observe_reply(
     intensity: f64,
     now: f64,
 ) -> Result<(), String> {
+    if !intensity.is_finite() || !(0.0..=100.0).contains(&intensity) {
+        return Err("reply intensity must be finite and within [0, 100]".to_string());
+    }
     advance(state, config, now)?;
-    let level = clamp(intensity);
+    let level = intensity;
     let weights = [0.88, 0.58, 0.40];
     let valid: Vec<String> = emotions
         .into_iter()
