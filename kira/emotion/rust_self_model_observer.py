@@ -48,6 +48,8 @@ def _referenced_ids(model: Mapping[str, Any]) -> set[str]:
     referenced: set[str] = set()
     for estimate in model.get("capabilities") or []:
         referenced.update(str(item) for item in estimate.get("evidence_ids") or [])
+    for limit in model.get("limits") or []:
+        referenced.update(str(item) for item in limit.get("evidence_ids") or [])
     hint = model.get("active_hint")
     if isinstance(hint, Mapping):
         referenced.update(str(item) for item in hint.get("evidence_ids") or [])
