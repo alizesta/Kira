@@ -75,6 +75,7 @@ class RustMoodShadowIntegration:
             now,
             python_state=state_snapshot,
             character_id=character_id,
+            profile_traits=getattr(runtime, "base_traits", {}),
         )
 
         def memory_source() -> list[Any]:
