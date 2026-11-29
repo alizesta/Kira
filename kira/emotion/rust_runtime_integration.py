@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 from ..config import DATA_DIR
+from .rust_authority import RustAuthorityError, RustAuthorityGate
 from .rust_rollout import (
     RustRollout,
     RustRolloutSettingsError,
@@ -32,6 +33,7 @@ class RustMoodShadowIntegration:
         self._character_locks: dict[str, threading.RLock] = {}
         self._shadows: dict[str, RustEmotionShadow] = {}
         self._feedback_shadows: dict[str, RustSelfAwarenessShadow] = {}
+        self._authority = RustAuthorityGate()
         try:
             self._rollout: RustRollout | None = RustRollout(
                 diagnostic=self._diagnostic,
@@ -40,6 +42,43 @@ class RustMoodShadowIntegration:
         except RustRolloutSettingsError:
             self._rollout = None
             _log.exception("Rust rollout settings invalid; all characters remain on Python")
+
+    def is_authoritative(self, character_id: str) -> bool:
+        return self._authority.is_enabled(character_id)
+
+    def set_authority_enabled(
+        self, character_id: str, enabled: bool, acceptance: dict[str, bool] | None = None,
+    ) -> None:
+        if not enabled:
+            self._authority.set_enabled(character_id, False)
+            return
+        rollout = self._rollout
+        if rollout is None or not rollout.is_enabled(character_id):
+            raise RustAuthorityError("diagnostic shadow must be enabled and active before authority acceptance")
+        with self._lock_for(character_id):
+            emotion_shadow = self._shadows.get(character_id)
+            aggregate = self._feedback_shadows.get(character_id)
+            if emotion_shadow is None or aggregate is None:
+                raise RustAuthorityError("both Rust transition mirrors must be initialized before authority acceptance")
+            facade_state = self._emotion_state_projection(
+                aggregate.view(character_id, time.time())["emotional_state_json"]
+            )
+            emotion_state = self._emotion_state_projection(
+                emotion_shadow.export_state()["emotional_state_json"]
+            )
+            if facade_state != emotion_state:
+                raise RustAuthorityError("Rust aggregate and emotion mirror are not in semantic parity")
+            memory_source = getattr(emotion_shadow, "memory_source", None)
+            if not callable(memory_source):
+                raise RustAuthorityError("character-scoped memory source is unavailable")
+            memory_comparison = aggregate.compare_memories(character_id, memory_source(), time.time())
+            if not memory_comparison["equal"]:
+                raise RustAuthorityError("Rust aggregate memory projection is not in parity")
+            self._authority.set_enabled(character_id, True, acceptance)
+
+    @staticmethod
+    def authority_required_gates() -> tuple[str, ...]:
+        return RustAuthorityGate.required_gates()
 
     def _lock_for(self, character_id: str) -> threading.RLock:
         with self._lock:
