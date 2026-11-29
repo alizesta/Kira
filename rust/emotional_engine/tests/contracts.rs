@@ -2,7 +2,7 @@ use kira_emotional_engine::{
     CharacterId, CharacterProfile, CharacterRegistry, CharacterSnapshot, CharacterState,
     CapabilityEvidence, CapabilityEstimate, CapabilityLimit, EvidenceSource, EvidenceStatus,
     EmotionalEngine, EmotionalMemory, MemoryCreateOutcome,
-    MemoryError, MemoryKind, MemoryProvenance, ReflectionHint, SelfModel, SelfModelError,
+    MemoryError, MemoryKind, MemoryProvenance, ReflectionHint, SelfModel, SelfModelError, SnapshotError,
     UserSignal,
 };
 use std::collections::BTreeMap;
@@ -17,10 +17,28 @@ fn profile(id: &str, name: &str) -> CharacterProfile {
 }
 
 #[test]
+fn public_registry_rejects_duplicate_character_identity_without_replacing_state() {
+    let kira_id = CharacterId::new("kira").unwrap();
+    let mut registry = CharacterRegistry::default();
+    let original = CharacterState::new(profile("kira", "Kira")).unwrap();
+    registry.insert(original).unwrap();
+
+    let replacement = CharacterState::new(profile("kira", "Different profile")).unwrap();
+    assert_eq!(
+        registry.insert(replacement),
+        Err(SnapshotError::DuplicateCharacter)
+    );
+    assert_eq!(
+        registry.get(&kira_id).unwrap().profile().display_name,
+        "Kira"
+    );
+}
+
+#[test]
 fn registry_keeps_character_state_isolated() {
     let mut registry = CharacterRegistry::default();
-    registry.insert(CharacterState::new(profile("kira", "Kira")).unwrap());
-    registry.insert(CharacterState::new(profile("mika", "Mika")).unwrap());
+    registry.insert(CharacterState::new(profile("kira", "Kira")).unwrap()).unwrap();
+    registry.insert(CharacterState::new(profile("mika", "Mika")).unwrap()).unwrap();
 
     let kira_id = CharacterId::new("kira").unwrap();
     for _ in 0..3 { registry.get_mut(&kira_id).unwrap().record_uncertainty(&kira_id).unwrap(); }
@@ -137,7 +155,7 @@ fn character_state_exposes_identity_read_only_for_registry_key_stability() {
     assert_eq!(state.profile().id, kira_id);
 
     let mut registry = CharacterRegistry::default();
-    registry.insert(state);
+    registry.insert(state).unwrap();
     assert!(registry.get(&kira_id).is_some());
     assert_eq!(registry.get(&kira_id).unwrap().profile().display_name, "Kira");
 }
@@ -189,8 +207,8 @@ fn character_snapshot_round_trips_full_state_and_keeps_registry_scopes_isolated(
     for _ in 0..9 { ren.record_uncertainty(&ren_id).unwrap(); }
     for _ in 0..12 { mika.record_uncertainty(&mika_id).unwrap(); }
     let mut registry = CharacterRegistry::default();
-    registry.insert(ren);
-    registry.insert(mika);
+    registry.insert(ren).unwrap();
+    registry.insert(mika).unwrap();
     registry.restore_snapshot_json(&kira_id, &payload, 300).unwrap();
 
     let restored_kira = registry.get(&kira_id).unwrap();
