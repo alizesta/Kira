@@ -95,7 +95,7 @@ When the owner lifts the waiver, run these gates and report exact results. Until
 ## 6. Active handoffs
 
 ### 2026-11-30 — Task 8 (KR-11) — Agent: Hana [SOURCE COMPLETE — VERIFICATION DEFERRED]
-- **Result:** Added typed feedback events with evidence confidence; CharacterState stages learning and emotion transitions together, rejects invalid/cross-character evidence, and deduplicates retries. Live opt-in feedback uses a per-character SelfAwareness facade sidecar; trait parity failure disables only that character.
+- **Result:** Added typed feedback events with evidence confidence; CharacterState stages learning and emotion transitions together, rejects invalid/cross-character evidence, and deduplicates retries. Live opt-in feedback dispatches to the scoped learning facade and synchronized KR-10 emotion mirror, comparing emotion/relationship and learned-trait projections; mismatch disables only that character.
 - **Files:** `events.rs`, `emotional_engine.rs`, `transitions.rs`, `runtime.rs`, `rust_self_awareness_shadow.py`, `rust_runtime_integration.py`, `mood.py`, focused Rust/Python tests, `ARCHITECTURE.md`, `PYTHON_BRIDGE.md`.
 - **API:** `EmotionEventPayload::Feedback`; `SelfAwarenessRuntime.apply_event_json`; `RustSelfAwarenessShadow.apply_event/rollback_learning`; `RustMoodShadowIntegration.verify_feedback_event`.
 - **Deps:** None. **Checks:** GitHub fetch-back and static contract review only.
