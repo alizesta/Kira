@@ -19,6 +19,7 @@ pub(super) struct EmotionalState {
     pub(super) behaviors: BTreeMap<String, f64>,
     pub(super) energy: f64,
     pub(super) relationship: RelationshipState,
+    #[serde(default)]
     pub(super) last_signal: String,
     #[serde(default)]
     pub(super) last_interaction: f64,
@@ -91,8 +92,18 @@ impl EmotionalState {
 
 /// Decode and validate persisted emotional state independently of the Python boundary.
 pub(super) fn decode(payload: &str) -> Result<EmotionalState, String> {
-    let state: EmotionalState =
+    let mut state: EmotionalState =
         serde_json::from_str(payload).map_err(|error| error.to_string())?;
+
+    // Python EmotionalRuntime._normalize removes unsupported persisted classifier tags
+    // and retains only the last 16 supported user signals on restart.
+    state.last_user_signals.retain(|signal| {
+        crate::events::UserSignal::parse(signal).is_some()
+    });
+    if state.last_user_signals.len() > 16 {
+        let excess = state.last_user_signals.len() - 16;
+        state.last_user_signals.drain(0..excess);
+    }
     let invalid_emotions = state.emotions.iter().any(|(key, value)| {
         !EMOTIONS.contains(&key.as_str())
             || !value.is_finite()
@@ -142,6 +153,43 @@ pub(super) fn decode(payload: &str) -> Result<EmotionalState, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn persisted_state_restore_normalizes_legacy_signal_history_like_python() {
+        let mut payload = serde_json::to_value(EmotionalState::default()).unwrap();
+        payload.as_object_mut().unwrap().remove("last_signal");
+        payload["last_user_signals"] = serde_json::json!([
+            "down",
+            "unsupported_old_signal",
+            "thanks",
+            "praise",
+            "stressed",
+            "hostile",
+            "frustrated",
+            "flirt",
+            "excited",
+            "joke",
+            "apology",
+            "goodbye",
+            "jealous",
+            "bored",
+            "achievement",
+            "hurt",
+            "gaming",
+            "down"
+        ]);
+        let restored = decode(&payload.to_string()).unwrap();
+
+        assert_eq!(restored.last_signal, "");
+        assert_eq!(
+            restored.last_user_signals,
+            vec![
+                "thanks", "praise", "stressed", "hostile", "frustrated", "flirt",
+                "excited", "joke", "apology", "goodbye", "jealous", "bored",
+                "achievement", "hurt", "gaming", "down"
+            ]
+        );
+    }
 
     #[test]
     fn decimal_rounding_matches_python_three_digit_cases() {
