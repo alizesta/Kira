@@ -391,7 +391,7 @@ Do not paste code, long explanations, full test output, repeated project backgro
 
 ### 2026-11-29 — Task 6 (KR-07/08/09) — Agent: GPT-6 [SOURCE COMPLETE — VERIFICATION DEFERRED]
 - **Result:** Removed the duplicate PyO3 learning map; feedback, projection, rollback and restore now delegate to the sole `CharacterState` owner. Facade snapshots use schema-v4 aggregates (unchanged v3 nested); v3 restore remains compatible. Python sidecar v2 stores one aggregate and migrates v1 split sidecars. Feedback learning is staged before emotion commit.
-- **Files:** `runtime.rs`, `self_awareness.rs`, `python_bridge.rs`, `tests/self_awareness.rs`, `rust_self_awareness_shadow.py`, `test_rust_self_awareness_shadow.py`, `ARCHITECTURE.md`, tracker.
+- **Files:** `runtime.rs`, `self_awareness.rs`, `python_bridge.rs`, `tests/self_awareness.rs`, `rust_self_awareness_shadow.py`, `test_rust_self_awareness_shadow.py`, `ARCHITECTURE.md`, `PYTHON_BRIDGE.md`, tracker.
 - **API:** `CharacterState::observe_feedback_and_learn(&mut self, &CharacterId, crate::events::FeedbackCategory, f64) -> Result<LearningOutcome, String>`; facade scoped learning/rollback and aggregate snapshot APIs; PyO3 `rollback_learning(&mut self, &str, u64, f64) -> PyResult<u64>`.
 - **Deps:** None. **Checks:** GitHub fetch-back and static ownership/API review only.
 - **Not run:** All tests, builds, fmt, Clippy, PyO3 and Actions under owner waiver.
