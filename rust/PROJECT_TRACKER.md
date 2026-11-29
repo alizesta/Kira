@@ -81,7 +81,7 @@ Architecture is a constraint across all tasks, not a separate feature to postpon
 | KR-02A | Modular engine decomposition | Split signal policy, state, config, tests and pure transitions from PyO3; stable API and behavior | PARTIAL — PyO3-free transition/config/state/signal modules and wrapper API contract are source-reviewed; only native workspace verification remains |
 | KR-02B | Emotion engine parity | Complete signal/reply/feedback/decay/energy/relationship/absence parity and Python fixtures | PARTIAL — supported mappings/operations, normalized policy/event bridge and persisted restart-continuation shadow scenario are implemented; only native Rust/PyO3 execution and zero-mismatch verification remain |
 | KR-03 | Emotional memory | Character-scoped create/provenance/reinforce/recall/expiry/capacity/serialization/isolation | PARTIAL — [IN_PROGRESS] Agent: GPT-6 (2026-11-29 07:34 Iran): align expiry/retention with Python baseline: expired records remain stored/countable/serializable and only disappear from recall until explicit prune/capacity eviction; duplicate expired experiences must reinforce existing entry. Acceptance: Rust unit/public snapshot regressions and docs updated; native gates remain required |
-| KR-04 | Self-state model | Reliable per-character state snapshots, time progression, projections and persistence | PARTIAL — scoped engine/schema access enforced; sidecar preflight now parses embedded engine/config JSON and validates nested containers before overwrite; corruption-preservation regression added. Native/PyO3, Windows and runtime gates still open |
+| KR-04 | Self-state model | Reliable per-character state snapshots, time progression, projections and persistence | PARTIAL — [IN_PROGRESS] Agent: GPT-6 (2026-11-29 07:40 Iran): prevent `CharacterRegistry::insert` from silently replacing an existing character state/profile for the same ID. Acceptance: duplicate insertion returns an explicit error and preserves the original state; public regression covers conflicting profile; native gates remain required |
 | KR-05 | Identity & self-model | Stable identity, capabilities/limits, verified/inferred/unknown evidence, trait separation | PARTIAL — character-bound self-model, evidence-linked capability/limit contracts, legacy-safe downgrade and public contracts authored; native verification pending |
 | KR-06 | Introspection & reflection | Bounded evidence-linked error/uncertainty reflection, TTL/rate limits | PARTIAL — GPT-6 (2026-11-29); scoped evidence/error/uncertainty APIs, TTL reflection lifecycle, 5-minute cooldown, 12-per-24-hour cap, per-window recursion history, snapshot persistence, legacy-hint sanitization and PyO3 bridge authored; local native verification pending |
 | KR-07 | Adaptive learning | Explicit-feedback updates, thresholds, cooldown, bounded deltas and provenance | [IN_PROGRESS] Agent: Claude 2 (2026-11-29 04:25 Iran) — new `learning` module: character-scoped bounded trait-learning profile, explicit policy (max step delta, evidence/repetition thresholds, cooldown), versioned profile history with data-level rollback, `CharacterState` scoped wrappers. Acceptance: DoD KR-07 + local cargo fmt/check/test/clippy |
@@ -198,6 +198,17 @@ Do not paste code, long explanations, full test output, repeated project backgro
 
 
 ## 7. Latest handoff
+
+### 2026-11-29 07:40 Iran — KR-04 — duplicate registry insertion guard — Agent: GPT-6 [IN_PROGRESS]
+- **Result:** Source audit found `CharacterRegistry::insert` delegates to `HashMap::insert`, silently replacing any existing state with the same ID—even if the immutable profile differs. Scope: make insert reject duplicates without changing the existing aggregate; update call sites and add a public isolation regression.
+- **Files:** `rust/emotional_engine/src/runtime.rs`, `snapshot.rs`, `tests/contracts.rs`, runtime unit tests, tracker.
+- **API:** Change `CharacterRegistry::insert` to `Result<(), SnapshotError>`; add `SnapshotError::DuplicateCharacter`.
+- **Deps:** None.
+- **Checks:** Inspected all current registry insert call sites; only Rust tests plus internal restore insertion use the public method.
+- **Not run:** Cargo fmt/check/test/Clippy; local checkout/toolchain unavailable. Hosted Actions prohibited.
+- **Status:** IN_PROGRESS — implementation not yet changed.
+- **Next:** Implement reject-on-duplicate semantics and test that the original character identity/state remains intact.
+
 
 ### 2026-11-29 07:36 Iran — KR-01 — Python profile identity parity — Agent: GPT-6 [IN_PROGRESS]
 - **Result:** Source comparison found Python profile IDs accept ASCII letters/digits/underscore/hyphen up to 80 chars (generated IDs may reach 47), while Rust and the sidecar adapter allow only lowercase alphanumeric/hyphen up to 32. Rust also measures display-name UTF-8 bytes, incorrectly rejecting valid Persian names under the Python 80-character limit. Scope: align the ID contract and use Unicode scalar counts for display names.
