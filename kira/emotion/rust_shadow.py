@@ -283,3 +283,12 @@ class RustEmotionShadow:
 
     def to_json(self) -> str:
         return str(self._engine.to_json())
+
+    def export_state(self) -> dict[str, str]:
+        """Return the exact validated engine state and policy for aggregate-facade seeding."""
+        state = self.to_json()
+        config = str(self._engine.runtime_config_json())
+        if not state or not config:
+            raise RustEmotionUnavailable("Rust engine state or runtime policy is empty")
+        return {"emotional_state_json": state, "runtime_config_json": config}
+
