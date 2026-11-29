@@ -297,6 +297,10 @@ class RustMoodShadowIntegration:
                     raise RustRolloutValidationError(
                         "feedback event deduplication differs between learning and emotion shadows"
                     )
+                if not learning_applied:
+                    # Both durable shadows already accepted this event. The Python oracle was
+                    # committed before their sidecar was saved, so a retry must not apply twice.
+                    return None
                 result = python_call()
                 rust_emotion = emotion_shadow.snapshot(now)
                 emotion_comparison = RustEmotionShadow.compare_snapshots(
