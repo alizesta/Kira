@@ -31,7 +31,12 @@ impl CharacterState {
     }
 
     /// Atomically replace self-model data after validating ownership and all evidence references.
-    pub fn replace_self_model(&mut self, character_id: &CharacterId, mut model: SelfModel, now: f64) -> Result<(), SelfModelError> {
+    pub fn replace_self_model(
+        &mut self,
+        character_id: &CharacterId,
+        mut model: SelfModel,
+        now: f64,
+    ) -> Result<(), SelfModelError> {
         if &self.profile.id != character_id || !model.bind_to(character_id) {
             return Err(SelfModelError::ScopeMismatch);
         }
@@ -41,15 +46,22 @@ impl CharacterState {
         Ok(())
     }
 
-    pub fn record_uncertainty(&mut self, character_id: &CharacterId) -> Result<u64, SelfModelError> {
+    pub fn record_uncertainty(
+        &mut self,
+        character_id: &CharacterId,
+    ) -> Result<u64, SelfModelError> {
         if &self.profile.id != character_id { return Err(SelfModelError::ScopeMismatch); }
         self.self_model.uncertainty_count = self.self_model.uncertainty_count.saturating_add(1);
         Ok(self.self_model.uncertainty_count)
     }
 
-    pub fn record_verified_correction(&mut self, character_id: &CharacterId) -> Result<u64, SelfModelError> {
+    pub fn record_verified_correction(
+        &mut self,
+        character_id: &CharacterId,
+    ) -> Result<u64, SelfModelError> {
         if &self.profile.id != character_id { return Err(SelfModelError::ScopeMismatch); }
-        self.self_model.verified_corrections = self.self_model.verified_corrections.saturating_add(1);
+        self.self_model.verified_corrections =
+            self.self_model.verified_corrections.saturating_add(1);
         Ok(self.self_model.verified_corrections)
     }
 

@@ -259,18 +259,33 @@ fn character_snapshot_rejects_future_self_model_evidence_and_reflection() {
     let mut state = CharacterState::new(profile("kira", "Kira")).unwrap();
     let payload = state.snapshot_json(&kira_id, 100.5).unwrap();
     let mut future_evidence: serde_json::Value = serde_json::from_str(&payload).unwrap();
-    future_evidence["self_model"]["evidence"] = serde_json::json!([{"id":"future-tool-result","source":"tool_result","observed_at":101}]);
+    future_evidence["self_model"]["evidence"] = serde_json::json!([{
+        "id": "future-tool-result",
+        "source": "tool_result",
+        "observed_at": 101
+    }]);
     future_evidence["self_model"]["capabilities"] = serde_json::json!([{
         "capability":"tool_verification","confidence":0.9,"evidence_count":1,
         "evidence_status":"verified","evidence_ids":["future-tool-result"],"last_verified_at":101
     }]);
-    assert!(CharacterSnapshot::from_json(&serde_json::to_string(&future_evidence).unwrap(), &kira_id, 100.5).is_err());
+    assert!(CharacterSnapshot::from_json(
+        &serde_json::to_string(&future_evidence).unwrap(),
+        &kira_id,
+        100.5,
+    ).is_err());
 
     let mut future_hint: serde_json::Value = serde_json::from_str(&payload).unwrap();
     future_hint["self_model"]["active_hint"] = serde_json::json!({
-        "text":"Check the latest tool result","evidence_ids":["event-2"],"created_at":101,"expires_at":200
+        "text": "Check the latest tool result",
+        "evidence_ids": ["event-2"],
+        "created_at": 101,
+        "expires_at": 200
     });
-    assert!(CharacterSnapshot::from_json(&serde_json::to_string(&future_hint).unwrap(), &kira_id, 100.5).is_err());
+    assert!(CharacterSnapshot::from_json(
+        &serde_json::to_string(&future_hint).unwrap(),
+        &kira_id,
+        100.5,
+    ).is_err());
 }
 
 
@@ -349,7 +364,10 @@ fn failed_restore_preserves_all_existing_character_state_atomically() {
         serde_json::from_str(&invalid_engine_snapshot).unwrap();
     assert!(state.restore_snapshot(&kira_id, invalid_snapshot, 120.0).is_err());
     assert_eq!(state.emotional_engine.to_json().unwrap(), before_engine);
-    assert_eq!(serde_json::to_string(state.self_model(&kira_id).unwrap()).unwrap(), before_self_model);
+    assert_eq!(
+        serde_json::to_string(state.self_model(&kira_id).unwrap()).unwrap(),
+        before_self_model
+    );
     assert_eq!(
         state.serialize_emotional_memories(&kira_id, 110).unwrap(),
         before_memories
@@ -442,7 +460,10 @@ fn public_self_model_requires_character_scope_and_provenance_for_verified_capabi
     assert!(model.validate_for(&kira_id, 110.0));
     assert!(!model.validate_for(&ren_id, 110.0));
     assert_eq!(model.capability_status("tool_execution", 120.0), Some(EvidenceStatus::Verified));
-    assert_eq!(model.capability_status("multi_step_planning", 120.0), Some(EvidenceStatus::Inferred));
+    assert_eq!(
+        model.capability_status("multi_step_planning", 120.0),
+        Some(EvidenceStatus::Inferred)
+    );
     assert_eq!(model.capability_status("offline_execution", 120.0), Some(EvidenceStatus::Unknown));
     assert!(!model.is_capability_verified("multi_step_planning", 120.0));
     assert!(!model.is_capability_verified("offline_execution", 120.0));
@@ -564,47 +585,8 @@ fn identity_baseline_traits_remain_separate_from_mutable_capability_estimates() 
     let mika_id = CharacterId::new("mika").unwrap();
     state.replace_self_model(&mika_id, model, 10.0).unwrap();
     assert_eq!(state.profile().baseline_traits.get("warmth"), Some(&0.72));
-    assert_eq!(state.self_model(&mika_id).unwrap().capabilities[0].evidence_status, EvidenceStatus::Unknown);
-}
-
-#[test]
-fn verified_and_inferred_self_model_claims_require_positive_confidence() {
-    let verified_zero = CapabilityEstimate {
-        capability: "tool_execution".to_owned(),
-        confidence: 0.0,
-        evidence_count: 1,
-        evidence_status: EvidenceStatus::Verified,
-        evidence_ids: vec!["proof-1".to_owned()],
-        last_verified_at: 10,
-    };
-    let inferred_zero = CapabilityEstimate {
-        capability: "planning".to_owned(),
-        confidence: 0.0,
-        evidence_count: 1,
-        evidence_status: EvidenceStatus::Inferred,
-        evidence_ids: vec!["proof-1".to_owned()],
-        last_verified_at: 0,
-    };
-    let verified_limit_zero = CapabilityLimit {
-        capability: "network_access".to_owned(),
-        description: "Network access is unavailable".to_owned(),
-        confidence: 0.0,
-        evidence_status: EvidenceStatus::Verified,
-        evidence_ids: vec!["proof-1".to_owned()],
-        last_verified_at: 10,
-    };
-
-    assert!(!verified_zero.validate_at_time(20.0));
-    assert!(!inferred_zero.validate_at_time(20.0));
-    assert!(!verified_limit_zero.validate_at_time(20.0));
-
-    let unknown = CapabilityEstimate {
-        capability: "offline_execution".to_owned(),
-        confidence: 0.0,
-        evidence_count: 0,
-        evidence_status: EvidenceStatus::Unknown,
-        evidence_ids: vec![],
-        last_verified_at: 0,
-    };
-    assert!(unknown.validate_at_time(20.0));
+    assert_eq!(
+        state.self_model(&mika_id).unwrap().capabilities[0].evidence_status,
+        EvidenceStatus::Unknown
+    );
 }

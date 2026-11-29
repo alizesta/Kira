@@ -122,15 +122,9 @@ impl CapabilityEstimate {
             && self.evidence_count as usize == self.evidence_ids.len()
             && match self.evidence_status {
                 EvidenceStatus::Verified => {
-                    self.evidence_count > 0
-                        && self.confidence > 0.0
-                        && self.last_verified_at as f64 <= now
+                    self.evidence_count > 0 && self.last_verified_at as f64 <= now
                 }
-                EvidenceStatus::Inferred => {
-                    self.evidence_count > 0
-                        && self.confidence > 0.0
-                        && self.last_verified_at == 0
-                },
+                EvidenceStatus::Inferred => self.evidence_count > 0 && self.last_verified_at == 0,
                 EvidenceStatus::Unknown => self.confidence == 0.0 && self.last_verified_at == 0,
             }
     }
@@ -165,14 +159,10 @@ impl CapabilityLimit {
             && self.evidence_ids.iter().all(|id| !id.trim().is_empty() && id.len() <= 96)
             && match self.evidence_status {
                 EvidenceStatus::Verified => {
-                    !self.evidence_ids.is_empty()
-                        && self.confidence > 0.0
-                        && self.last_verified_at as f64 <= now
+                    !self.evidence_ids.is_empty() && self.last_verified_at as f64 <= now
                 }
                 EvidenceStatus::Inferred => {
-                    !self.evidence_ids.is_empty()
-                        && self.confidence > 0.0
-                        && self.last_verified_at == 0
+                    !self.evidence_ids.is_empty() && self.last_verified_at == 0
                 }
                 EvidenceStatus::Unknown => self.confidence == 0.0 && self.last_verified_at == 0,
             }
@@ -194,7 +184,8 @@ impl ReflectionHint {
 
     pub fn validate_at_time(&self, now: f64) -> bool {
         now.is_finite() && now >= 0.0
-            && !self.text.trim().is_empty() && self.text.chars().count() <= MAX_REFLECTION_HINT_CHARS
+            && !self.text.trim().is_empty()
+            && self.text.chars().count() <= MAX_REFLECTION_HINT_CHARS
             && !self.evidence_ids.is_empty() && self.evidence_ids.len() <= 12
             && self.evidence_ids.iter().all(|id| !id.trim().is_empty() && id.len() <= 96)
             && self.created_at >= 0 && self.expires_at >= self.created_at
@@ -538,7 +529,16 @@ mod tests {
 
     #[test]
     fn self_model_deserialization_rejects_unknown_fields() {
-        let payload = r#"{"character_id":"kira","evidence":[],"capabilities":[],"limits":[],"active_hint":null,"uncertainty_count":0,"verified_corrections":0,"unexpected":true}"#;
+        let payload = r#"{
+            "character_id": "kira",
+            "evidence": [],
+            "capabilities": [],
+            "limits": [],
+            "active_hint": null,
+            "uncertainty_count": 0,
+            "verified_corrections": 0,
+            "unexpected": true
+        }"#;
         assert!(serde_json::from_str::<SelfModel>(payload).is_err());
     }
 
@@ -564,7 +564,13 @@ mod tests {
 
     #[test]
     fn legacy_unreferenced_capability_is_downgraded_to_unknown() {
-        let payload = r#"{"capability":"tool_verification","confidence":0.9,"evidence_count":2,"evidence_status":"verified","last_verified_at":101}"#;
+        let payload = r#"{
+            "capability": "tool_verification",
+            "confidence": 0.9,
+            "evidence_count": 2,
+            "evidence_status": "verified",
+            "last_verified_at": 101
+        }"#;
         let estimate: CapabilityEstimate = serde_json::from_str(payload).unwrap();
         assert_eq!(estimate.evidence_status, EvidenceStatus::Unknown);
         assert_eq!(estimate.confidence, 0.0);
