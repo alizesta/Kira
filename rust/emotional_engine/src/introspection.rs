@@ -173,6 +173,7 @@ impl CapabilityLimit {
     }
 }
 
+/// A short actionable outcome backed by observed evidence; never a model reasoning trace.
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct ReflectionHint {
