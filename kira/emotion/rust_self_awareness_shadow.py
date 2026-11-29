@@ -69,6 +69,29 @@ class RustSelfAwarenessShadow:
     def observe_feedback(self, character_id: str, category: str, now: float) -> None:
         self._runtime.observe_feedback(self._id(character_id), str(category), float(now))
 
+    def replace_self_model(self, character_id: str, model: Mapping[str, Any], now: float) -> None:
+        cid = self._id(character_id)
+        payload = json.dumps(dict(model), allow_nan=False, ensure_ascii=False)
+        self._runtime.replace_self_model_json(cid, payload, float(now))
+
+    def record_uncertainty(self, character_id: str) -> int:
+        return int(self._runtime.record_uncertainty(self._id(character_id)))
+
+    def record_error(self, character_id: str, evidence_ids: Sequence[str], now: int) -> int:
+        cid = self._id(character_id)
+        payload = json.dumps(list(evidence_ids), allow_nan=False)
+        return int(self._runtime.record_error_json(cid, payload, int(now)))
+
+    def record_verified_correction(self, character_id: str, evidence_ids: Sequence[str], now: int) -> int:
+        cid = self._id(character_id)
+        payload = json.dumps(list(evidence_ids), allow_nan=False)
+        return int(self._runtime.record_verified_correction_json(cid, payload, int(now)))
+
+    def publish_reflection(self, character_id: str, hint: Mapping[str, Any], now: int) -> None:
+        cid = self._id(character_id)
+        payload = json.dumps(dict(hint), allow_nan=False, ensure_ascii=False)
+        self._runtime.publish_reflection_json(cid, payload, int(now))
+
     def view(self, character_id: str, now: float) -> dict[str, Any]:
         result = json.loads(self._runtime.view_json(self._id(character_id), float(now)))
         if not isinstance(result, dict):
