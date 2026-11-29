@@ -1,4 +1,4 @@
-use kira_emotional_engine::{EmotionalEngine, UserSignal};
+use kira_emotional_engine::{EmotionalEngine, FeedbackCategory, UserSignal};
 use serde_json::Value;
 use std::collections::BTreeMap;
 
@@ -652,4 +652,51 @@ fn public_typed_signal_apis_are_consumable_without_string_reparsing() {
         76.0,
         "typed model energy",
     );
+}
+
+#[test]
+fn public_typed_reply_and_feedback_apis_match_python_emotion_and_relationship_effects() {
+    let now = 50_000.0;
+
+    let mut reply_engine = EmotionalEngine::new(now).unwrap();
+    reply_engine
+        .observe_typed_reply(
+            &["happy".to_string(), "affectionate".to_string()],
+            60.0,
+            now,
+        )
+        .expect("typed reply should apply emotion, behavior, energy and relationship effects");
+    let reply = snapshot(&reply_engine);
+
+    assert_eq!(reply["emotions"]["happy"].as_f64().unwrap(), 52.8);
+    assert_eq!(reply["emotions"]["affectionate"].as_f64().unwrap(), 34.8);
+    assert_eq!(reply["behaviors"]["cheerful"].as_f64().unwrap(), 8.0);
+    assert_eq!(reply["behaviors"]["affectionate"].as_f64().unwrap(), 24.0);
+    assert_eq!(reply["behaviors"]["gentle"].as_f64().unwrap(), 6.0);
+    assert_close(reply["energy"].as_f64().unwrap(), 75.65, "typed reply energy");
+    assert_close(
+        reply["relationship"]["closeness"].as_f64().unwrap(),
+        28.025,
+        "typed reply relationship",
+    );
+
+    let mut feedback_engine = EmotionalEngine::new(now).unwrap();
+    feedback_engine
+        .observe_typed_feedback(FeedbackCategory::LikedSupport, now)
+        .expect("typed feedback should apply emotion and relationship effects");
+    let feedback = snapshot(&feedback_engine);
+
+    assert_eq!(feedback["emotions"]["content"].as_f64().unwrap(), 14.0);
+    assert_eq!(feedback["emotions"]["affectionate"].as_f64().unwrap(), 6.0);
+    assert_close(
+        feedback["relationship"]["comfort"].as_f64().unwrap(),
+        45.08,
+        "typed feedback comfort",
+    );
+    assert_close(
+        feedback["relationship"]["trust"].as_f64().unwrap(),
+        50.04,
+        "typed feedback trust",
+    );
+    assert_close(feedback["energy"].as_f64().unwrap(), 76.0, "typed feedback energy");
 }
