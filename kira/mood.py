@@ -685,7 +685,7 @@ def on_event(name, detail=None):
                  "effects": effects},
             )
             return _verify_rust_event(
-                runtime, now, rust_shadow, event,
+                now, rust_shadow, event,
                 lambda: runtime.trigger(name, detail, now=now),
             )
     except Exception:
