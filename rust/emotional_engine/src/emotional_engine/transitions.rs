@@ -465,9 +465,12 @@ fn bump_emotion(state: &mut EmotionalState, name: &str, amount: f64) {
     }
     let value = state.emotions.entry(name.to_string()).or_insert(0.0);
     *value = round_three(clamp(*value + amount));
-    let momentum = state.emotion_momentum.entry(name.to_string()).or_insert(0.0);
-    *momentum = round_three((*momentum * 0.75 + amount * 0.25).clamp(-100.0, 100.0));
-    if momentum.abs() < 0.05 {
+    let remove_momentum = {
+        let momentum = state.emotion_momentum.entry(name.to_string()).or_insert(0.0);
+        *momentum = round_three((*momentum * 0.75 + amount * 0.25).clamp(-100.0, 100.0));
+        momentum.abs() < 0.05
+    };
+    if remove_momentum {
         state.emotion_momentum.remove(name);
     }
     refresh_active_emotion(state);
