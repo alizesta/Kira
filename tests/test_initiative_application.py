@@ -20,6 +20,7 @@ class _Memory:
 class _Mood:
     def __init__(self):
         self.marked = []
+        self.initiatives = []
 
     @contextmanager
     def character_scope(self, character_id, traits=None):
@@ -32,6 +33,9 @@ class _Mood:
             "last_initiative_memory_id": "",
             "recent_events": [],
         }
+
+    def on_character_initiative(self, kind, intensity, now=None):
+        self.initiatives.append((kind, intensity, now))
 
     def mark_initiative_sent(self, memory_id=None, now=None):
         self.marked.append((memory_id, now))
@@ -112,6 +116,7 @@ class InitiativeApplicationServiceTests(unittest.TestCase):
         self.assertEqual(self.chat.messages[0][1]["metadata"]["proactive"], "initiative")
         self.assertEqual(self.chat.messages[0][1]["metadata"]["memory_id"], "memory-1")
         self.assertEqual(self.mood.marked, [("memory-1", self.now)])
+        self.assertEqual(self.mood.initiatives, [("check_in", 20.0, self.now)])
         self.assertEqual(result.history[-1]["memory_id"], "memory-1")
 
     def test_failed_persistence_does_not_mark_mood_or_return_history(self):
@@ -122,6 +127,7 @@ class InitiativeApplicationServiceTests(unittest.TestCase):
         )
         self.assertIsNone(result)
         self.assertEqual(self.mood.marked, [])
+        self.assertEqual(self.mood.initiatives, [])
 
     def test_merge_settings_history_preserves_other_characters_and_recovers_corrupt_value(self):
         from kira.app.initiative_application import InitiativeCheckIn
