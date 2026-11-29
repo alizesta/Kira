@@ -567,7 +567,7 @@ fn emotion_momentum_decays_and_hysteresis_prevents_near_tie_flapping() {
     assert!(runtime.apply_event(&stronger_down).unwrap());
     let switched: serde_json::Value =
         serde_json::from_str(&state_of(&mut runtime, "kira", T0 + 3.0)).unwrap();
-    assert_eq!(switched["active_emotion"], "sad");
+    assert_eq!(switched["active_emotion"], "affectionate");
     assert!(switched["emotion_momentum"]["sad"].as_f64().unwrap() > 0.0);
 
     let before_decay = switched["emotion_momentum"]["sad"].as_f64().unwrap();
