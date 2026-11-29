@@ -55,7 +55,7 @@ impl CharacterSnapshot {
             return Err(SnapshotError::ScopeMismatch);
         }
         self.profile.validate().map_err(|_| SnapshotError::InvalidProfile)?;
-        if !self.self_model.validate(self.captured_at.floor() as i64) {
+        if !self.self_model.validate_at_time(self.captured_at) {
             return Err(SnapshotError::InvalidSelfModel);
         }
         EmotionalEngine::from_snapshot_parts(
