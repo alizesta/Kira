@@ -204,7 +204,7 @@ Do not paste code, long explanations, full test output, repeated project backgro
 ### 2026-11-29 08:00 Iran — KR-08 — facade adapter + learning shadow — Agent: GPT-6 [PARTIAL]
 - **Result:** Registered PyO3 `SelfAwarenessRuntime`; added per-character `LearningState` feedback updates and validated learning JSON restore/export. Adapter supports configured runtime policy via `EmotionalEngine.with_config`; sidecars are atomic and scoped with timestamp/stale-write guards. Added 3 Python adapter tests.
 - **Files:** `python_bridge.rs`, `lib.rs`, `emotional_engine.rs`, `kira/emotion/rust_self_awareness_shadow.py`, `tests/test_rust_self_awareness_shadow.py`, `rust/PYTHON_BRIDGE.md`, `rust/ARCHITECTURE.md`, tracker.
-- **API:** PyO3 `SelfAwarenessRuntime::{register_json,observe_user_turn_json,observe_reply_json,observe_feedback,view_json,snapshot_json,restore_snapshot_json,learning_json,restore_learning_json}`.
+- **API:** PyO3 `SelfAwarenessRuntime::{register_json,observe_user_turn_json,observe_reply_json,observe_feedback,view_json,snapshot_json,restore_snapshot_json,learning_json,restore_learning_json,restore_shadow_json}`.
 - **Checks:** GitHub fetch-back and static API/schema review only; tests authored. No local Rust/Python execution in this environment.
 - **Not run:** cargo fmt/check/test/Clippy, maturin import, Python adapter tests, Windows/PyO3 shadow parity; toolchain/checkouts unavailable. Hosted Actions prohibited.
 - **Status:** PARTIAL — native compilation and adapter runtime execution are mandatory.
