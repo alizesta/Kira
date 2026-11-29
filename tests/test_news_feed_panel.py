@@ -87,10 +87,15 @@ class NewsFeedPanelTests(unittest.TestCase):
         self.assertNotIn("https://source.example/report", text)
         cards = self.panel.cards_container.findChildren(QFrame, "newsStoryCard")
         self.assertEqual(len(cards), 1)
-        self.assertEqual(cards[0].width(), 372)
+        self.panel.resize(1100, 620)
+        self.panel.show()
+        _APP.processEvents()
+        self.panel._refresh_card_widths()
+        self.assertGreater(cards[0].width(), 250)
+        self.assertGreaterEqual(cards[0].height(), 354)
         cover = cards[0].findChild(QLabel, "newsCardCover")
         self.assertIsNotNone(cover)
-        self.assertGreaterEqual(cover.height(), 170)
+        self.assertEqual(cover.height(), 96)
 
     def test_switching_character_changes_authored_cards_and_keeps_them_isolated(self):
         self.panel.set_character("ren")
@@ -98,16 +103,16 @@ class NewsFeedPanelTests(unittest.TestCase):
         self.assertIn("Visible market analysis written by Ren", text)
         self.assertNotIn("Visible character-written headline for Kira", text)
 
-    def test_feed_uses_a_horizontal_scroll_area_for_mouse_swipe(self):
+    def test_feed_uses_a_vertical_scroll_area_and_cards_do_not_overlap(self):
         class ManyPostsStore(_Store):
             def list_posts(self, character_id, limit=12):
                 if character_id != "kira":
                     return []
                 return [{
                     "category": "gaming_industry",
-                    "title": f"روایت شماره {index}",
-                    "summary": "متن روایت‌شده توسط کیرا.",
-                    "source": "Example",
+                    "title": f"روایت شماره {index} با تیتر نسبتاً بلند برای بررسی چیدمان کارت",
+                    "summary": "این متن نمونه برای اطمینان از قرار گرفتن تصویر، تیتر، کپشن و دکمه در فضای مستقل خود کارت نوشته شده است. " * 2,
+                    "source": "Example publisher",
                     "url": f"https://example.com/{index}",
                     "published_at": "2026-11-27T00:00:00Z",
                 } for index in range(6)]
@@ -122,39 +127,87 @@ class NewsFeedPanelTests(unittest.TestCase):
         panel.show()
         panel.set_character("kira")
         _APP.processEvents()
+        panel._refresh_card_widths()
+        _APP.processEvents()
 
         self.assertIsInstance(panel.cards_scroll, _SwipeScrollArea)
-        panel._refresh_card_widths()
         cards = panel.cards_container.findChildren(QFrame, "newsStoryCard")
         self.assertEqual(len(cards), 6)
+        self.assertEqual(panel._grid_columns, 3)
         margins = panel.cards_layout.contentsMargins()
         visible_width = panel.cards_scroll.viewport().width()
         used_width = (
             sum(card.width() for card in cards[:3])
-            + 2 * panel.cards_layout.spacing()
+            + 2 * panel.cards_layout.horizontalSpacing()
             + margins.left() + margins.right()
         )
         self.assertLessEqual(used_width, visible_width)
-        bar = panel.cards_scroll.horizontalScrollBar()
-        self.assertGreater(bar.maximum(), 0)
+        self.assertEqual(panel.cards_scroll.horizontalScrollBar().maximum(), 0)
+        vertical_bar = panel.cards_scroll.verticalScrollBar()
+        self.assertGreater(vertical_bar.maximum(), 0)
+
+        for card in cards:
+            card.layout().activate()
+            occupied = []
+            for index in range(card.layout().count()):
+                child = card.layout().itemAt(index).widget()
+                if child is None or child.isHidden():
+                    continue
+                geometry = child.geometry()
+                self.assertGreater(geometry.height(), 0)
+                self.assertLessEqual(geometry.bottom(), card.rect().bottom())
+                self.assertFalse(any(geometry.intersects(previous) for previous in occupied))
+                occupied.append(geometry)
 
         target = panel.cards_container
         press = QMouseEvent(
-            QEvent.MouseButtonPress, QPointF(220, 100), QPointF(220, 100),
+            QEvent.MouseButtonPress, QPointF(220, 300), QPointF(220, 300),
             Qt.LeftButton, Qt.LeftButton, Qt.NoModifier,
         )
         move = QMouseEvent(
-            QEvent.MouseMove, QPointF(110, 100), QPointF(110, 100),
+            QEvent.MouseMove, QPointF(220, 100), QPointF(220, 100),
             Qt.NoButton, Qt.LeftButton, Qt.NoModifier,
         )
         release = QMouseEvent(
-            QEvent.MouseButtonRelease, QPointF(110, 100), QPointF(110, 100),
+            QEvent.MouseButtonRelease, QPointF(220, 100), QPointF(220, 100),
             Qt.LeftButton, Qt.NoButton, Qt.NoModifier,
         )
         _APP.sendEvent(target, press)
         _APP.sendEvent(target, move)
-        self.assertGreater(bar.value(), 0)
+        self.assertGreater(vertical_bar.value(), 0)
         _APP.sendEvent(target, release)
+
+    def test_card_grid_reflows_to_two_and_one_column_without_horizontal_overflow(self):
+        class ManyPostsStore(_Store):
+            def list_posts(self, character_id, limit=12):
+                if character_id != "kira":
+                    return []
+                return [{
+                    "category": "gaming_news",
+                    "title": f"خبر شماره {index}",
+                    "summary": "کپشن کوتاه برای تست تغییر تعداد ستون‌های کارت خبری.",
+                    "source": "Example",
+                    "url": f"https://example.com/responsive/{index}",
+                } for index in range(6)]
+
+        service = type("Service", (), {
+            "store": ManyPostsStore(),
+            "is_refreshing": staticmethod(lambda _character_id: False),
+        })()
+        panel = NewsFeedPanel(service, {})
+        self.addCleanup(panel.close)
+        panel.show()
+        panel.set_character("kira")
+
+        for width, expected_columns in ((720, 2), (500, 1)):
+            with self.subTest(width=width):
+                panel.resize(width, 620)
+                _APP.processEvents()
+                panel._refresh_card_widths()
+                _APP.processEvents()
+                self.assertEqual(panel._grid_columns, expected_columns)
+                self.assertEqual(panel.cards_scroll.horizontalScrollBar().maximum(), 0)
+                self.assertTrue(all(card.width() <= panel.cards_scroll.viewport().width() for card in panel._cards))
 
     def test_publisher_image_metadata_parser_reads_open_graph_lazy_images_and_json_ld(self):
         parser = _ImageMetaParser()
