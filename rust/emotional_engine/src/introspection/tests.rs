@@ -1,7 +1,5 @@
 use super::*;
 
-use super::*;
-
     #[test]
     fn reflection_requires_evidence_and_expires() {
         let hint = ReflectionHint {
