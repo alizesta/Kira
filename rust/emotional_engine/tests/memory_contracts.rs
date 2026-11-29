@@ -1,6 +1,6 @@
 use kira_emotional_engine::{
     CharacterId, CharacterProfile, CharacterState, EmotionEvent, EmotionEventPayload,
-    EventApplyOutcome, EventProvenance, EmotionalMemory, MemoryCreateOutcome, MemoryError,
+    EventApplyOutcome, EventProvenance, EmotionalMemory, FeedbackCategory, MemoryCreateOutcome, MemoryError,
     MemoryKind, MemoryProvenance, UserSignal,
 };
 use std::collections::BTreeMap;
@@ -380,6 +380,37 @@ fn canonical_memory_events_are_atomic_scoped_and_idempotent() {
     let before = kira.serialize_emotional_memories(&kira_id, 110).unwrap();
     assert!(kira.apply_event(&kira_id, foreign).is_err());
     assert_eq!(kira.serialize_emotional_memories(&kira_id, 110).unwrap(), before);
+}
+
+#[test]
+fn reset_event_clears_character_learning_alongside_relationship_and_memory() {
+    let kira_id = CharacterId::new("kira").unwrap();
+    let mut kira = CharacterState::new(profile("kira", "Kira")).unwrap();
+    let feedback = EmotionEvent {
+        event_id: "feedback-before-reset".into(),
+        character_id: "kira".into(),
+        occurred_at: 100.0,
+        confidence: 1.0,
+        provenance: EventProvenance::Classifier,
+        payload: EmotionEventPayload::Feedback {
+            category: FeedbackCategory::LikedSupport,
+            evidence_confidence: 1.0,
+        },
+    };
+    kira.apply_event(&kira_id, feedback).unwrap();
+    assert!(kira.learning(&kira_id).unwrap().evidence(FeedbackCategory::LikedSupport).is_some());
+
+    let reset = EmotionEvent {
+        event_id: "reset-clears-learning".into(),
+        character_id: "kira".into(),
+        occurred_at: 110.0,
+        confidence: 1.0,
+        provenance: EventProvenance::System,
+        payload: EmotionEventPayload::Reset,
+    };
+    kira.apply_event(&kira_id, reset).unwrap();
+    assert!(kira.learning(&kira_id).unwrap().evidence(FeedbackCategory::LikedSupport).is_none());
+    assert_eq!(kira.emotional_memory_count(&kira_id, 110).unwrap(), 0);
 }
 
 #[test]
