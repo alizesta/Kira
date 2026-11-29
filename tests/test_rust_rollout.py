@@ -150,6 +150,8 @@ class RustRolloutTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             settings = Path(directory) / "flags.json"
             rollout = RustRollout(settings_path=settings)
+            rollout.set_enabled("kira", True)
+            settings.unlink()
             settings.mkdir()
             with self.assertRaises(RustRolloutSettingsError):
                 rollout.set_enabled("kira", True)
