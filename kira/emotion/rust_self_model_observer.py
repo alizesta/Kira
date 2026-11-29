@@ -100,7 +100,8 @@ def observe_turn(
     if not tool_list and not hint_text:
         return {"evidence": 0, "errors": 0, "hint": None}
 
-    aggregate = json.loads(runtime.snapshot_json(character_id, timestamp))
+    previous_snapshot = runtime.snapshot_json(character_id, timestamp)
+    aggregate = json.loads(previous_snapshot)
     model = aggregate["snapshot"]["self_model"]
     taken = {str(item.get("id")) for item in model.get("evidence") or []}
 
@@ -206,32 +207,42 @@ def observe_turn(
 
     _make_room(model, len(added))
     model.setdefault("evidence", []).extend(added)
-    runtime.replace_self_model_json(
-        character_id, json.dumps(model, allow_nan=False, ensure_ascii=False), timestamp
-    )
-
-    errors = 0
-    if failed_ids:
-        runtime.record_error_json(
-            character_id, json.dumps(failed_ids[:MAX_ERROR_REFERENCES]), whole
+    try:
+        runtime.replace_self_model_json(
+            character_id, json.dumps(model, allow_nan=False, ensure_ascii=False), timestamp
         )
-        errors = 1
-    outcome: str | None = None
-    if hint_text:
-        payload = {
-            "text": hint_text,
-            "evidence_ids": reflection_ids,
-            "created_at": whole,
-            "expires_at": whole + HINT_TTL_SECONDS,
-        }
-        try:
-            runtime.publish_reflection_json(
-                character_id, json.dumps(payload, allow_nan=False, ensure_ascii=False), whole
+
+        errors = 0
+        if failed_ids:
+            runtime.record_error_json(
+                character_id, json.dumps(failed_ids[:MAX_ERROR_REFERENCES]), whole
             )
-            outcome = "published"
-        except ValueError as exc:
-            outcome = f"rejected: {exc}"
-    runtime.save(character_id, timestamp)
+            errors = 1
+        outcome: str | None = None
+        if hint_text:
+            payload = {
+                "text": hint_text,
+                "evidence_ids": reflection_ids,
+                "created_at": whole,
+                "expires_at": whole + HINT_TTL_SECONDS,
+            }
+            try:
+                runtime.publish_reflection_json(
+                    character_id, json.dumps(payload, allow_nan=False, ensure_ascii=False), whole
+                )
+                outcome = "published"
+            except ValueError as exc:
+                outcome = f"rejected: {exc}"
+        runtime.save(character_id, timestamp)
+    except Exception:
+        try:
+            runtime.restore_snapshot_json(character_id, previous_snapshot, timestamp)
+            runtime.save(character_id, timestamp)
+        except Exception as recovery_error:
+            raise SelfModelObservationError(
+                "observer failed and the previous aggregate could not be restored"
+            ) from recovery_error
+        raise
     return {
         "evidence": len(added),
         "capabilities": len(capability_updates),
