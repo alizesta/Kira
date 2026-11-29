@@ -114,9 +114,7 @@ def build_rust_state_json(python_state: Mapping[str, Any], now: float, library: 
     # maintaining a second emotion vocabulary in the shadow adapter.
     from .runtime import BEHAVIORS, DEFAULTS, EMOTIONS, USER_EFFECTS
 
-    def finite_number(value: object, default: float = 0.0) -> float:
-        if value is None:
-            return default
+    def finite_number(value: object) -> float:
         try:
             number = float(value)
         except (TypeError, ValueError, OverflowError) as exc:
@@ -178,7 +176,7 @@ def build_rust_state_json(python_state: Mapping[str, Any], now: float, library: 
             continue
         recent_events.append({
             "name": name[:80],
-            "at": max(0.0, min(timestamp, finite_number(item.get("at", timestamp), timestamp))),
+            "at": max(0.0, min(timestamp, finite_number(item.get("at", timestamp)))),
             "detail": str(item.get("detail") or "")[:180],
         })
 
