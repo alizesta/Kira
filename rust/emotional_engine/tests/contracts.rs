@@ -812,3 +812,26 @@ fn error_and_uncertainty_observations_are_scoped_and_evidence_safe() {
     assert_eq!(kira.self_model(&kira_id).unwrap().error_count, 1);
     assert_eq!(kira.self_model(&kira_id).unwrap().uncertainty_count, 1);
 }
+
+
+#[test]
+fn legacy_snapshot_drops_reflection_hints_without_matching_evidence() {
+    let kira_id = CharacterId::new("kira").unwrap();
+    let mut kira = CharacterState::new(profile("kira", "Kira")).unwrap();
+    let payload = kira.snapshot_json(&kira_id, 100).unwrap();
+    let mut legacy: serde_json::Value = serde_json::from_str(&payload).unwrap();
+    legacy["self_model"]["active_hint"] = serde_json::json!({
+        "text": "Legacy hint without a retained evidence record",
+        "evidence_ids": ["missing-legacy-evidence"],
+        "created_at": 50,
+        "expires_at": 200
+    });
+    let legacy_payload = serde_json::to_string(&legacy).unwrap();
+
+    let snapshot = CharacterSnapshot::from_json(&legacy_payload, &kira_id, 100).unwrap();
+    let restored = CharacterState::from_snapshot(&kira_id, snapshot, 100).unwrap();
+    let model = restored.self_model(&kira_id).unwrap();
+    assert!(model.active_hint.is_none());
+    assert_eq!(model.reflection_window_count, 0);
+    assert_eq!(model.error_count, 0);
+}
