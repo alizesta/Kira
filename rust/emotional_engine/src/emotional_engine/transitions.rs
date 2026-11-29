@@ -135,9 +135,16 @@ pub(super) fn observe_user_message_with_confidence(
     state.last_interaction = now;
     state.last_user_signals = signals.clone();
     record_event(state, config, "user_message", now, signals.join(","));
+    let mut relationship_deltas = config.relationship_deltas;
+    relationship_deltas.thanks_closeness *= confidence;
+    relationship_deltas.thanks_comfort *= confidence;
+    relationship_deltas.apology_tension *= confidence;
+    relationship_deltas.apology_trust *= confidence;
+    relationship_deltas.hostile_tension *= confidence;
+    relationship_deltas.hostile_comfort *= confidence;
     state
         .relationship
-        .on_user_signals(&parsed, true, &config.relationship_deltas);
+        .on_user_signals(&parsed, true, &relationship_deltas);
     if signals.is_empty() {
         state.last_signal.clear();
     }
@@ -197,9 +204,16 @@ pub(super) fn on_model_signals(
         now,
         new_signals.join(","),
     );
+    let mut relationship_deltas = config.relationship_deltas;
+    relationship_deltas.thanks_closeness *= weight;
+    relationship_deltas.thanks_comfort *= weight;
+    relationship_deltas.apology_tension *= weight;
+    relationship_deltas.apology_trust *= weight;
+    relationship_deltas.hostile_tension *= weight;
+    relationship_deltas.hostile_comfort *= weight;
     state
         .relationship
-        .on_user_signals(&parsed_signals, false, &config.relationship_deltas);
+        .on_user_signals(&parsed_signals, false, &relationship_deltas);
     Ok(())
 }
 
@@ -322,9 +336,14 @@ pub(super) fn observe_reply(
     advance(state, config, now)?;
     let level = intensity;
     let weights = [0.88, 0.58, 0.40];
+    let mut seen_emotions = HashSet::new();
     let valid: Vec<String> = emotions
         .into_iter()
-        .filter(|emotion| EMOTIONS.contains(&emotion.as_str()) && emotion.as_str() != "neutral")
+        .filter(|emotion| {
+            EMOTIONS.contains(&emotion.as_str())
+                && emotion.as_str() != "neutral"
+                && seen_emotions.insert(emotion.clone())
+        })
         .take(3)
         .collect();
 
