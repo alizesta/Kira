@@ -217,6 +217,8 @@ pub struct SelfModel {
     #[serde(default)]
     pub verified_corrections: u64,
     #[serde(default)]
+    pub error_count: u64,
+    #[serde(default)]
     pub last_reflection_at: i64,
     #[serde(default)]
     pub reflection_window_started_at: i64,
@@ -378,6 +380,30 @@ impl SelfModel {
         }
         self.uncertainty_count = self.uncertainty_count.saturating_add(1);
         Ok(self.uncertainty_count)
+    }
+
+    /// Record an observed error only when its event has a traceable evidence record.
+    pub fn record_error(
+        &mut self,
+        character_id: &CharacterId,
+        evidence_ids: &[String],
+        now: i64,
+    ) -> Result<u64, SelfModelError> {
+        if self.character_id.as_ref() != Some(character_id) {
+            return Err(SelfModelError::ScopeMismatch);
+        }
+        if now < 0 {
+            return Err(SelfModelError::InvalidTimestamp);
+        }
+        if evidence_ids.is_empty()
+            || evidence_ids.len() > MAX_EVIDENCE_REFERENCES
+            || evidence_ids.iter().collect::<HashSet<_>>().len() != evidence_ids.len()
+            || !self.references_are_valid(evidence_ids, EvidenceStatus::Inferred, 0, now as f64)
+        {
+            return Err(SelfModelError::InvalidEvidence);
+        }
+        self.error_count = self.error_count.saturating_add(1);
+        Ok(self.error_count)
     }
 
     /// Count a correction only when it is backed by existing, timestamp-valid evidence.
