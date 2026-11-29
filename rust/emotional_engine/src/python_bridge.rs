@@ -1,5 +1,5 @@
 //! PyO3 adapters for the pure-Rust per-character runtime and snapshot contracts.
-use crate::events::UserSignal;
+use crate::events::{CharacterEventEnvelope, EventApplyOutcome, UserSignal};
 use crate::identity::{CharacterId, CharacterProfile};
 use crate::introspection::{ReflectionHint, SelfModel};
 use crate::memory::{EmotionalMemory, MemoryCreateOutcome};
@@ -90,6 +90,20 @@ impl PyCharacterState {
             .map_err(|error| PyValueError::new_err(error.to_string()))?
             .observe_typed_user_message(&signals, now)
             .map_err(PyValueError::new_err)
+    }
+
+
+    /// Apply one validated canonical event through the per-character aggregate.
+    pub fn apply_event_json(&mut self, payload: &str) -> PyResult<String> {
+        let envelope: CharacterEventEnvelope = serde_json::from_str(payload)
+            .map_err(|error| PyValueError::new_err(error.to_string()))?;
+        let outcome = self.state
+            .apply_event(&self.character_id, envelope)
+            .map_err(PyValueError::new_err)?;
+        Ok(match outcome {
+            EventApplyOutcome::Applied => "applied",
+            EventApplyOutcome::Duplicate => "duplicate",
+        }.to_owned())
     }
 
     pub fn emotional_state_json(&self) -> PyResult<String> {
