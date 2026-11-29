@@ -158,6 +158,16 @@ class MoodStateTests(unittest.TestCase):
         self.assertEqual(captured["event"]["provenance"], "system")
         self.assertEqual(captured["event"]["payload"], {"kind": "reset"})
 
+
+    def test_profile_baseline_change_reseeds_the_character_rust_shadow(self):
+        with patch.object(mood, "_reseed_rust_shadow") as reseed:
+            traits = mood.set_character_traits("kira", {"warmth": 0.95})
+        self.assertEqual(traits["warmth"], 0.95)
+        reseed.assert_called_once()
+        args = reseed.call_args.args
+        self.assertEqual(args[0].base_traits["warmth"], 0.95)
+        self.assertEqual(args[2], "kira")
+
     def test_reply_text_reaches_emotional_memory_through_legacy_facade(self):
         mood.on_reply(["sad"], intensity=70, now=1000, text="از اینکه تنها ماندی ناراحتم")
 
