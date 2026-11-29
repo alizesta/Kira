@@ -103,7 +103,13 @@ class RustRollout:
                 raise RustRolloutSettingsError(
                     "persistent rollout settings are unreadable or invalid; Rust remains disabled"
                 ) from exc
-        for character_id, enabled in (enabled_characters or {}).items():
+        initial_flags = enabled_characters or {}
+        # Validate the entire caller-supplied set before persisting any entry.
+        for character_id, enabled in initial_flags.items():
+            self._validate_id(character_id)
+            if not isinstance(enabled, bool):
+                raise TypeError("enabled must be a boolean")
+        for character_id, enabled in initial_flags.items():
             self.set_enabled(character_id, enabled)
 
     @staticmethod
