@@ -50,19 +50,34 @@ impl CharacterState {
         &mut self,
         character_id: &CharacterId,
     ) -> Result<u64, SelfModelError> {
-        if &self.profile.id != character_id { return Err(SelfModelError::ScopeMismatch); }
-        self.self_model.uncertainty_count = self.self_model.uncertainty_count.saturating_add(1);
-        Ok(self.self_model.uncertainty_count)
+        if &self.profile.id != character_id {
+            return Err(SelfModelError::ScopeMismatch);
+        }
+        self.self_model.record_uncertainty(character_id)
     }
 
     pub fn record_verified_correction(
         &mut self,
         character_id: &CharacterId,
+        evidence_ids: &[String],
+        now: i64,
     ) -> Result<u64, SelfModelError> {
-        if &self.profile.id != character_id { return Err(SelfModelError::ScopeMismatch); }
-        self.self_model.verified_corrections =
-            self.self_model.verified_corrections.saturating_add(1);
-        Ok(self.self_model.verified_corrections)
+        if &self.profile.id != character_id {
+            return Err(SelfModelError::ScopeMismatch);
+        }
+        self.self_model.record_verified_correction(character_id, evidence_ids, now)
+    }
+
+    pub fn publish_reflection(
+        &mut self,
+        character_id: &CharacterId,
+        hint: crate::introspection::ReflectionHint,
+        now: i64,
+    ) -> Result<(), SelfModelError> {
+        if &self.profile.id != character_id {
+            return Err(SelfModelError::ScopeMismatch);
+        }
+        self.self_model.publish_reflection(character_id, hint, now)
     }
 
     pub fn new(profile: CharacterProfile) -> Result<Self, &'static str> {
