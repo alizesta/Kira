@@ -81,7 +81,7 @@ Architecture is a constraint across all tasks, not a separate feature to postpon
 | KR-02A | Modular engine decomposition | Split signal policy, state, config, tests and pure transitions from PyO3; stable API and behavior | PARTIAL — PyO3-free transition/config/state/signal modules and wrapper API contract are source-reviewed; only native workspace verification remains |
 | KR-02B | Emotion engine parity | Complete signal/reply/feedback/decay/energy/relationship/absence parity and Python fixtures | PARTIAL — supported mappings/operations, normalized policy/event bridge and persisted restart-continuation shadow scenario are implemented; only native Rust/PyO3 execution and zero-mismatch verification remain |
 | KR-03 | Emotional memory | Character-scoped create/provenance/reinforce/recall/expiry/capacity/serialization/isolation | PARTIAL — scoped lifecycle and tests authored; native Rust verification blocked |
-| KR-04 | Self-state model | Reliable per-character state snapshots, time progression, projections and persistence | PARTIAL — schema-v3 sidecar validation, per-path save/restore serialization, unique atomic temp files, restart/isolation and failed-restore atomicity regressions authored; runtime gates unverified |
+| KR-04 | Self-state model | Reliable per-character state snapshots, time progression, projections and persistence | PARTIAL — schema-v3 sidecar validation, per-path thread/process save/restore serialization, unique atomic temp files, restart/isolation and failed-restore atomicity regressions authored; runtime gates unverified |
 | KR-05 | Identity & self-model | Stable identity, capabilities/limits, verified/inferred/unknown evidence, trait separation | PARTIAL — character-bound self-model, evidence-linked capability/limit contracts, legacy-safe downgrade and public contracts authored; native verification pending |
 | KR-06 | Introspection & reflection | Bounded evidence-linked error/uncertainty reflection, TTL/rate limits | NOT STARTED — initial contract |
 | KR-07 | Adaptive learning | Explicit-feedback updates, thresholds, cooldown, bounded deltas and provenance | NOT STARTED |
@@ -194,6 +194,15 @@ For a claim, use `[IN_PROGRESS] Agent: <model>` plus task ID, scope and acceptan
 Do not paste code, long explanations, full test output, repeated project background or copied tracker sections. Put durable design decisions in `ARCHITECTURE.md`; put detailed test output in the relevant test artifact or concise command result, not this tracker. Update roadmap status only when evidence supports it. Never claim DONE if a required verification gate is missing.
 
 
+### 2026-11-29 — KR-04 — cross-process sidecar serialization — Agent: GPT-6
+- **Result:** Added a host-local OS file lock around the existing per-path thread lock. Save and restore now serialize across independent Kira processes; POSIX uses `flock`, Windows uses `msvcrt.locking`. Lock identity is derived from the resolved sidecar path.
+- **Files:** `kira/emotion/rust_persistence.py`, tracker.
+- **API:** No public API change. **Deps:** None.
+- **Checks:** Fetched back the implementation; static inspection confirms both save and restore use the combined lock and both platform-specific lock/unlock paths exist.
+- **Not run:** Python execution and Rust/PyO3 gates; requested scope excluded test execution and this environment has no local checkout/toolchain. Hosted Actions prohibited.
+- **Status:** PARTIAL — implementation committed; runtime verification remains open.
+- **Next:** Run the existing persistence/restart contracts on an approved local Python + Rust 1.85/PyO3 environment; inspect any platform-specific locking failures.
+
 ### 2026-11-29 — KR-05 — identity and self-model contracts — Agent: Tina [PARTIAL]
 - **Result:** Bound live self-models to a validated character ID; introduced typed evidence sources/records, referentially validated capability estimates, explicit capability limits and safe downgrade of legacy counter-only estimates to Unknown. Snapshot restore and the PyO3 bridge now enforce scope binding. Added public tests for verified/inferred/unknown separation, missing evidence, cross-character reuse, persistence round-trip and baseline-trait separation.
 - **Files:** \`introspection.rs\`, \`runtime.rs\`, \`snapshot.rs\`, \`python_bridge.rs\`, \`lib.rs\`, \`tests/contracts.rs\`, tracker. Existing \`identity.rs\` profile/ID validation was reviewed and retained.
@@ -234,13 +243,13 @@ Do not paste code, long explanations, full test output, repeated project backgro
 - **Next:** Run focused Python adapter tests and native workspace/PyO3 gates on approved local Rust 1.85+ checkout; fix any failures.
 
 
-### 2026-11-29 — KR-04 — snapshot sidecar write-path hardening — Agent: GPT-6 [IN_PROGRESS]
+### 2026-11-29 — KR-04 — snapshot sidecar write-path hardening — Agent: GPT-6
 - **Result:** Claiming a narrow continuation after source audit: validate Rust-produced snapshot shape before writing; normalize bridge errors; prevent same-process concurrent writers for one character from racing; use unique temporary files with cleanup.
 - **Files:** `kira/emotion/rust_persistence.py`, `tests/test_rust_emotion_shadow.py`, tracker.
 - **API:** No public API change. **Deps:** None.
 - **Checks:** Fetched current branch, KR-04 DoD and current sidecar/tests. Confirmed save path validates scope/schema/time but not exact payload shape; fixed `.tmp` name permits same-character collisions.
 - **Not run:** Python tests and Rust/PyO3 gates; no repository checkout or Rust toolchain in execution container. Hosted Actions prohibited.
-- **Status:** [IN_PROGRESS].
+- **Status:** PARTIAL — implementation slice committed; native/runtime verification remains open.
 - **Next:** Implement defensive write-path validation and regression coverage, then fetch back and record exact verification limits.
 
 
