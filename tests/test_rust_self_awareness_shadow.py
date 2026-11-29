@@ -140,6 +140,28 @@ class ShadowAdapterContracts(unittest.TestCase):
         with self.assertRaises(ValueError):
             adapter.apply_event({**event, "character_id": "bad id"})
 
+    def test_live_memory_observation_uses_typed_aggregate_event_and_persists(self):
+        facade = FakeFacade()
+        with tempfile.TemporaryDirectory() as directory:
+            adapter = RustSelfAwarenessShadow(facade, directory)
+            adapter.register("kira", "Kira", {}, 10.0)
+            self.assertTrue(adapter.observe_memory(
+                "kira", "interaction", "The user felt stressed before an exam",
+                16.0, 11.0, "stressed",
+            ))
+            event = facade.snapshots["kira"]["events"][-1]
+            self.assertEqual(event["provenance"], "system")
+            self.assertEqual(event["payload"]["kind"], "memory_created")
+            memory = event["payload"]["memory"]
+            self.assertEqual(memory["character_id"], "kira")
+            self.assertEqual(memory["provenance"], {"user_interaction": {"signal": "stressed"}})
+            self.assertEqual(memory["impact"], 16.0)
+            sidecar = Path(directory) / "kira.self_awareness.shadow.json"
+            self.assertTrue(sidecar.is_file())
+            aggregate = json.loads(sidecar.read_text(encoding="utf-8"))["aggregate"]
+            self.assertEqual(aggregate["schema_version"], 4)
+            self.assertEqual(aggregate["character_id"], "kira")
+
     def test_legacy_memory_import_is_scoped_and_compared_losslessly(self):
         facade = FakeFacade()
         adapter = RustSelfAwarenessShadow(facade, ".")
