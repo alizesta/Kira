@@ -121,6 +121,33 @@ class RustMoodShadowIntegration:
                 self._feedback_shadows.pop(character_id, None)
                 self._shadows.pop(character_id, None)
 
+    def _verify_memory_recall(
+        self, character_id: str, runtime: Any, query: str | None,
+        now: float, limit: int, python_recalled: list[dict[str, Any]],
+    ) -> None:
+        try:
+            with self._lock_for(character_id):
+                shadow = self._ensure_memory_facade(runtime, now, character_id)
+                rust_recalled = shadow.recall_memories(character_id, query, now, limit)
+                rust_texts = [str(item.get("text") or "") for item in rust_recalled]
+                python_texts = [str(item.get("text") or "") for item in python_recalled]
+                if rust_texts != python_texts:
+                    raise RustRolloutValidationError(
+                        "live emotional-memory recall mismatch: "
+                        + repr({"python": python_texts, "rust": rust_texts})
+                    )
+        except Exception as error:
+            self._diagnostic(character_id, error)
+            rollout = self._rollout
+            if rollout is not None:
+                try:
+                    rollout.disable(character_id)
+                except Exception:
+                    _log.warning("Unable to disable character after memory recall mismatch", exc_info=True)
+            with self._lock:
+                self._feedback_shadows.pop(character_id, None)
+                self._shadows.pop(character_id, None)
+
     def _create_shadow(self, runtime: Any, now: float, character_id: str) -> RustEmotionShadow:
         runtime_state = getattr(runtime, "_state", None)
         runtime_lock = getattr(runtime, "_lock", None)
@@ -142,6 +169,10 @@ class RustMoodShadowIntegration:
         if hasattr(runtime, "memory_observer"):
             runtime.memory_observer = lambda kind, text, impact, stamp, signal: self._sync_memory_facade(
                 character_id, runtime, stamp,
+            )
+        if hasattr(runtime, "memory_recall_observer"):
+            runtime.memory_recall_observer = lambda query, stamp, limit, recalled: self._verify_memory_recall(
+                character_id, runtime, query, stamp, limit, recalled,
             )
         shadow.memory_facade = memory_facade
         shadow.memory_source = lambda: self._memory_source(runtime)
