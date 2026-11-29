@@ -66,23 +66,19 @@ class FakeFacade:
         self.snapshots[cid]["errors"] = [json.loads(evidence), now]
         return len(self.snapshots[cid]["errors"][0])
 
-    def record_verified_correction_json(self, cid, evidence, now):
-        self.snapshots[cid]["corrections"] = [json.loads(evidence), now]
-        return len(self.snapshots[cid]["corrections"][0])
-
     def publish_reflection_json(self, cid, payload, now):
         self.snapshots[cid]["reflection"] = [json.loads(payload), now]
 
-    def replace_self_model_json(self, cid, payload, now):
-        self.snapshots[cid]["self_model"] = json.loads(payload)
-
     def record_verified_correction_json(self, cid, evidence_ids_json, now):
         evidence_ids = json.loads(evidence_ids_json)
-        model = self.snapshots[cid]["self_model"]
         if not evidence_ids:
             raise ValueError("evidence IDs required")
-        model["verified_corrections"] = model.get("verified_corrections", 0) + 1
-        return model["verified_corrections"]
+        model = self.snapshots[cid].get("self_model")
+        if model is not None:
+            model["verified_corrections"] = model.get("verified_corrections", 0) + 1
+            return model["verified_corrections"]
+        self.snapshots[cid]["corrections"] = [evidence_ids, now]
+        return len(evidence_ids)
 
     def view_json(self, cid, now):
         return json.dumps({"character_id": cid, "now": now})
