@@ -111,6 +111,16 @@ class RustRolloutTests(unittest.TestCase):
         self.assertEqual(result, [("kira-rust", "rust")])
 
 
+    def test_invalid_initial_flags_do_not_partially_persist(self):
+        with tempfile.TemporaryDirectory() as directory:
+            settings = Path(directory) / "rollout.json"
+            with self.assertRaises(ValueError):
+                RustRollout(
+                    {"kira": True, "../ren": True},
+                    settings_path=settings,
+                )
+            self.assertFalse(settings.exists())
+
     def test_persistent_flags_survive_restart_and_remain_character_scoped(self):
         with tempfile.TemporaryDirectory() as directory:
             settings = Path(directory) / "rollout.json"
