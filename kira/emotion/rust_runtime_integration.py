@@ -65,6 +65,16 @@ class RustMoodShadowIntegration:
                 self._feedback_shadows.pop(character_id, None)
             rollout.set_enabled(character_id, enabled)
 
+    @staticmethod
+    def _emotion_state_projection(payload: str) -> dict[str, Any]:
+        state = json.loads(payload)
+        if not isinstance(state, dict):
+            raise RustRolloutValidationError("Rust emotional-state projection is not an object")
+        # The aggregate persists a durable event ledger; the disposable emotion mirror
+        # is rebuilt from Python on restart and intentionally starts with a fresh ledger.
+        state.pop("processed_event_ids", None)
+        return state
+
     def _memory_source(self, runtime: Any) -> list[dict[str, Any]]:
         state = getattr(runtime, "_state", None) or {}
         runtime_lock = getattr(runtime, "_lock", None)
@@ -101,9 +111,9 @@ class RustMoodShadowIntegration:
                 shadow.save(character_id, now)
             if emotion_shadow is not None:
                 emotion_shadow.snapshot(now)
-                expected_state = json.loads(emotion_shadow.export_state()["emotional_state_json"])
+                expected_state = self._emotion_state_projection(emotion_shadow.export_state()["emotional_state_json"])
                 actual_view = shadow.view(character_id, now)
-                actual_state = json.loads(actual_view["emotional_state_json"])
+                actual_state = self._emotion_state_projection(actual_view["emotional_state_json"])
                 if expected_state != actual_state:
                     raise RustRolloutValidationError("aggregate facade emotion state differs from scoped emotion mirror")
             memory_comparison = shadow.compare_memories(
@@ -137,8 +147,8 @@ class RustMoodShadowIntegration:
                     character_id, kind, text, impact, now, signal,
                     mirror=emotion_shadow.apply_event,
                 )
-                emotion_state = json.loads(emotion_shadow.export_state()["emotional_state_json"])
-                aggregate_state = json.loads(shadow.view(character_id, now)["emotional_state_json"])
+                emotion_state = self._emotion_state_projection(emotion_shadow.export_state()["emotional_state_json"])
+                aggregate_state = self._emotion_state_projection(shadow.view(character_id, now)["emotional_state_json"])
                 if emotion_state != aggregate_state:
                     raise RustRolloutValidationError("memory event advanced emotion and aggregate engines differently")
                 comparison = shadow.compare_memories(character_id, self._memory_source(runtime), now)
@@ -432,7 +442,7 @@ class RustMoodShadowIntegration:
                     self._shadows.pop(character_id, None)
                     rollout.set_enabled(character_id, False)
                     return result
-                facade_state = json.loads(shadow.view(character_id, now)["emotional_state_json"])
+                facade_state = self._emotion_state_projection(shadow.view(character_id, now)["emotional_state_json"])
                 emotion_state = json.loads(emotion_shadow.export_state()["emotional_state_json"])
                 if facade_state != emotion_state:
                     raise RustRolloutValidationError("feedback aggregate emotion/relationship state mismatch")
@@ -518,7 +528,7 @@ class RustMoodShadowIntegration:
                     if not emotion_applied:
                         python_result["duplicate"] = True
                         return shadow.snapshot(now)
-                    emotion_state = json.loads(shadow.export_state()["emotional_state_json"])
+                    emotion_state = self._emotion_state_projection(shadow.export_state()["emotional_state_json"])
                     aggregate_state = json.loads(
                         aggregate.view(character_id, now)["emotional_state_json"]
                     )
@@ -550,8 +560,8 @@ class RustMoodShadowIntegration:
                             "canonical event shadow parity mismatch: " + repr(comparison["differences"])
                         )
                     facade_view = memory_facade.view(character_id, now)
-                    facade_state = json.loads(facade_view["emotional_state_json"])
-                    emotion_state = json.loads(shadow.export_state()["emotional_state_json"])
+                    facade_state = self._emotion_state_projection(facade_view["emotional_state_json"])
+                    emotion_state = self._emotion_state_projection(shadow.export_state()["emotional_state_json"])
                     if facade_state != emotion_state:
                         raise RustRolloutValidationError(
                             "aggregate emotion/relationship state mismatch: "
