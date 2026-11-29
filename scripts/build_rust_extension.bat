@@ -64,5 +64,11 @@ if errorlevel 1 (
     exit /b 1
 )
 
-echo Rust extension wheel build, install and import completed.
+"%KIRA_PYTHON%" scripts\smoke_test_rust_extension.py
+if errorlevel 1 (
+    echo ERROR: PyO3 runtime API smoke test failed.
+    exit /b 1
+)
+
+echo Rust extension wheel build, install, import and runtime smoke test completed.
 exit /b 0
