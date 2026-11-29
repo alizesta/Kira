@@ -58,7 +58,7 @@ def test_tool_outcomes_become_evidence_and_failures_count_as_errors():
     report = observer.observe_turn(runtime, "kira", tools, None, 1000.5)
     assert report == {
         "evidence": 2, "capabilities": 0, "limits": 0,
-        "errors": 1, "verified_corrections": 0, "hint": None,
+        "errors": 1, "hint": None,
     }
     assert runtime.saved == [("kira", 1000.5)]
     ids = [item["id"] for item in runtime.model["evidence"]]
