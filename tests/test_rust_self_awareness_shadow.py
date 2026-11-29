@@ -1,5 +1,6 @@
 import json
 import tempfile
+import threading
 import unittest
 from pathlib import Path
 
@@ -379,6 +380,57 @@ class ShadowAdapterContracts(unittest.TestCase):
             path.write_text(json.dumps(envelope), encoding="utf-8")
             with self.assertRaises(RuntimeError):
                 adapter.restore("kira", 3.0)
+
+    def test_restore_uses_last_known_good_backup_when_primary_is_corrupt(self):
+        facade = FakeFacade()
+        with tempfile.TemporaryDirectory() as directory:
+            adapter = RustSelfAwarenessShadow(facade, directory)
+            adapter.register("kira", "Kira", {}, 1.0)
+            adapter.save("kira", 2.0)
+            facade.snapshots["kira"]["generation"] = 3
+            adapter.save("kira", 3.0)
+            path = Path(directory) / "kira.self_awareness.shadow.json"
+            backup = path.with_suffix(path.suffix + ".bak")
+            self.assertTrue(backup.exists())
+            path.write_text("{corrupt", encoding="utf-8")
+            restored_at = adapter.restore("kira", 4.0)
+            self.assertEqual(restored_at, 2.0)
+            self.assertNotIn("generation", facade.snapshots["kira"])
+
+    def test_full_character_rollback_reconciles_rust_and_python_to_checkpoint(self):
+        class PythonRuntime:
+            def __init__(self, path):
+                self._lock = threading.RLock()
+                self._state = {"updated": 2.0, "emotions": {"happy": 12.0}}
+                self.base_traits = {"warmth": 0.7}
+                self.path = Path(path)
+
+            @staticmethod
+            def _normalise_traits(values):
+                return dict(values)
+
+            def _advance(self, now):
+                self._state["updated"] = float(now)
+
+            def _save(self):
+                self.path.write_text(json.dumps(self._state), encoding="utf-8")
+
+        facade = FakeFacade()
+        with tempfile.TemporaryDirectory() as directory:
+            adapter = RustSelfAwarenessShadow(facade, directory)
+            adapter.register("kira", "Kira", {}, 2.0)
+            runtime = PythonRuntime(Path(directory) / "python-state.json")
+            adapter.capture_rollback_point("kira", runtime, 2.0)
+
+            facade.snapshots["kira"]["post_cutover_mutation"] = True
+            runtime._state["emotions"]["happy"] = 99.0
+            report = adapter.rollback_character("kira", runtime, 3.0)
+
+            self.assertNotIn("post_cutover_mutation", facade.snapshots["kira"])
+            self.assertEqual(runtime._state["emotions"]["happy"], 12.0)
+            self.assertEqual(runtime._state["updated"], 3.0)
+            self.assertEqual(json.loads(runtime.path.read_text(encoding="utf-8")), runtime._state)
+            self.assertTrue(report["aggregate_differs_from_checkpoint"])
 
     def test_rejects_invalid_character_ids_and_future_restore(self):
         adapter = RustSelfAwarenessShadow(FakeFacade(), ".")
