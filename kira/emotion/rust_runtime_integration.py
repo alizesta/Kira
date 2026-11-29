@@ -443,7 +443,7 @@ class RustMoodShadowIntegration:
                     rollout.set_enabled(character_id, False)
                     return result
                 facade_state = self._emotion_state_projection(shadow.view(character_id, now)["emotional_state_json"])
-                emotion_state = json.loads(emotion_shadow.export_state()["emotional_state_json"])
+                emotion_state = self._emotion_state_projection(emotion_shadow.export_state()["emotional_state_json"])
                 if facade_state != emotion_state:
                     raise RustRolloutValidationError("feedback aggregate emotion/relationship state mismatch")
                 memory_comparison = shadow.compare_memories(
