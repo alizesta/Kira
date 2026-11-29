@@ -591,6 +591,7 @@ class NewsFeedStore:
             )
         ]
         for item in relevant:
+            item["title"] = _strip_group_greeting(item.get("title"))
             item["summary"] = _strip_group_greeting_from_summary(item.get("summary"))
         return relevant[:requested_limit]
 
@@ -693,7 +694,7 @@ def _prepare_character_posts(sources: list[dict], generated: object) -> list[dic
             if index < 0 or index >= len(sources) or index in consumed:
                 continue
             selected.append((index, sources[index]))
-        title = _clean(candidate.get("title"), 180)
+        title = _strip_group_greeting(_clean(candidate.get("title"), 180))
         body = _strip_group_greeting(_clean(candidate.get("body"), 220))
         if len(body) > 180:
             body = body[:180].rsplit(" ", 1)[0].rstrip(" ،؛:") + "…"
