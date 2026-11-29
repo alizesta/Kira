@@ -120,6 +120,11 @@ class RustCharacterStatePersistence:
                 raise RustSnapshotPersistenceError("refusing to overwrite a newer character snapshot")
 
         try:
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+        except OSError as exc:
+            raise RustSnapshotPersistenceError("snapshot directory could not be created") from exc
+
+        try:
             snapshot = json.loads(str(character_state.snapshot_json(timestamp)))
         except (TypeError, ValueError, OSError) as exc:
             raise RustSnapshotPersistenceError("Rust character snapshot could not be serialized") from exc
@@ -146,7 +151,6 @@ class RustCharacterStatePersistence:
         }
         try:
             encoded = json.dumps(envelope, ensure_ascii=False, allow_nan=False, separators=(",", ":"))
-            self.path.parent.mkdir(parents=True, exist_ok=True)
             temporary = self.path.with_name(self.path.name + ".tmp")
             try:
                 with temporary.open("w", encoding="utf-8") as stream:
