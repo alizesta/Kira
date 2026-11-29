@@ -30,7 +30,7 @@ Execution order: Task 1 → 2 → 3 → 4 → 5 → 6 → 7 → 8 → 9 → 10. 
 | **6** | Adaptive learning, unified facade and rollout scaffolding (KR-07/08/09) | Single CharacterState learning owner, versioned aggregate persistence, orchestration-only facade and reversible per-character rollout. | SOURCE COMPLETE — NATIVE / PYTHON / PYO3 VERIFICATION DEFERRED |
 | **7** | Rust-owned emotion inputs and transitions (KR-10) | Route all live inputs through one typed, validated, deduplicated, atomic Rust transition boundary; add confidence-scaled momentum, hysteresis, contextual absence/return and profile-governed initiative. | SOURCE IMPLEMENTATION COMPLETE — runtime/parity verification deferred |
 | **8** | Rust-owned feedback and adaptive learning (KR-11) | Route feedback through typed Rust events and the single character-scoped learning owner with bounded updates and rollback. | SOURCE IMPLEMENTATION COMPLETE — runtime/parity verification deferred |
-| **9** | Rust-owned emotional memory and relationship lifecycle (KR-12) | Route live memory and relationship lifecycle through CharacterState; loss-aware migration and restart-safe isolation. | PARTIAL — scoped facade memory APIs, loss-aware legacy sync, live create/recall observers and canonical aggregate event mirroring; runtime parity/persistence verification deferred |
+| **9** | Rust-owned emotional memory and relationship lifecycle (KR-12) | Route live memory and relationship lifecycle through CharacterState; loss-aware migration and restart-safe isolation. | SOURCE IMPLEMENTATION COMPLETE — runtime/parity/restart verification deferred |
 | **10** | Production emotion-authority cutover (KR-13) | Route all production mutations and semantic reads through Rust; prove parity, persistence, Windows/PyO3, isolation and rollback before authority acceptance. | NOT STARTED |
 
 **Current truth:** Tasks 1–6 contain substantial source implementation but are not equivalent to native verification or live production integration. Task 2's first-advance baseline correction and regression coverage are committed; runtime parity is unverified. KR-09 is opt-in rollout scaffolding only. Python remains live authority; Rust authority is **NOT ACCEPTED**.
@@ -95,13 +95,14 @@ When the owner lifts the waiver, run these gates and report exact results. Until
 
 ## 6. Active handoffs
 
-### 2026-11-30 — Task 9 (KR-12) — Agent: GPT-6 [PARTIAL]
-- **Result:** Added scoped aggregate/PyO3 memory lifecycle APIs and typed `MemoryCreated`/`MemoryReinforced` events. Legacy records migrate loss-aware; live memory writes are mirrored into both Rust transition engines so event ledgers and progression clocks stay aligned; recall is compared and aggregate sidecars persist after parity.
-- **Files:** `events.rs`, `runtime.rs`, `self_awareness.rs`, `python_bridge.rs`, `rust_memory_migration.py`, `rust_self_awareness_shadow.py`, `rust_shadow.py`, `rust_runtime_integration.py`, `emotion/runtime.py`, focused Rust/Python tests, `ARCHITECTURE.md`, `PYTHON_BRIDGE.md`.
-- **API:** `EmotionEventPayload::MemoryCreated/MemoryReinforced`; `SelfAwarenessRuntime.restore_memories/create_memory/recall_memories/reinforce_memory/memories_json`; PyO3 `restore_memories_json/create_memory_json/recall_memories_json/reinforce_memory/memories_json`.
-- **Deps:** None. **Checks:** GitHub fetch-back/static API and call-path review only.
-- **Not run:** Tests, builds, fmt, Clippy, PyO3 import, live parity and restart checks under owner waiver.
-- **Status:** PARTIAL — source integration authored; parity and restart/isolation acceptance deferred. **Next:** finish static review and update exact tracker/doc status; execute gates only after waiver is lifted.
+### 2026-11-30 — Task 9 (KR-12) — Agent: GPT-6 [SOURCE COMPLETE — VERIFICATION DEFERRED]
+- **Result:** Unified emotion/relationship, emotional memory and learning inside one per-character `CharacterState` aggregate facade. Added scoped `MemoryCreated`/`MemoryReinforced` canonical events with atomic memory+engine commit, duplicate protection, timestamp/scope validation, reset clearing memory and learned evidence, and explicit scoped pruning.
+- **Live path:** Legacy memories are migrated with dropped/adjusted records reported; each live Python memory write is sent as a typed event to the aggregate and KR-10 transition mirror, with dedupe agreement and emotion/relationship state equality checked. Recall order and full memory records are compared; mismatch disables only that character. Reset clears the aggregate memory/relationship/emotion state; schema-v4 sidecars persist the aggregate atomically per character.
+- **Files:** `events.rs`, `runtime.rs`, `self_awareness.rs`, `python_bridge.rs`, `rust_memory_migration.py`, `rust_self_awareness_shadow.py`, `rust_runtime_integration.py`, `emotion/runtime.py`, focused Rust/Python tests, `ARCHITECTURE.md`, `PYTHON_BRIDGE.md`.
+- **API:** `EmotionEventPayload::MemoryCreated/MemoryReinforced`; `SelfAwarenessRuntime.create_memory/recall_memories/restore_memories/reinforce_memory/memories_json/prune_memories`; PyO3 scoped memory methods; `RustSelfAwarenessShadow.observe_memory/compare_memories/recall_memories/prune_expired_memories`.
+- **Deps:** None. **Checks:** GitHub fetch-back, duplicate API scan and static event/adapter call-path review only.
+- **Not run:** Tests, builds, fmt, Clippy, PyO3 import, live parity and restart/isolation checks under owner waiver.
+- **Status:** SOURCE IMPLEMENTATION COMPLETE; Python remains authoritative and Rust rollout remains diagnostic. **Next:** runtime, parity, restart, Kira/Ren/Mika isolation and Windows/PyO3 acceptance gates after waiver is lifted.
 
 ### 2026-11-30 — Task 8 (KR-11) — Agent: Hana [SOURCE COMPLETE — VERIFICATION DEFERRED]
 - **Result:** Added typed feedback events with evidence confidence; CharacterState stages learning and emotion transitions together, rejects invalid/cross-character evidence, and deduplicates retries. Live opt-in feedback dispatches to the scoped learning facade and synchronized KR-10 emotion mirror, comparing emotion/relationship and learned-trait projections; mismatch disables only that character.
