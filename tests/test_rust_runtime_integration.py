@@ -380,7 +380,8 @@ class RustMoodShadowIntegrationTests(unittest.TestCase):
                 )
 
             self.assertEqual(result, python_snapshot)
-            self.assertEqual(order, [("rust", "reset"), ("aggregate-rust", "reset-1"), ("python", "reset"), ("memory-sync", "kira")])
+            self.assertEqual(order, [("rust", "reset"), ("aggregate-rust", "reset-1"),
+                                    ("python", "reset"), ("memory-sync", "kira"), ("save", "kira")])
 
     def test_parity_mismatch_disables_only_the_affected_character(self):
         with tempfile.TemporaryDirectory() as directory:
