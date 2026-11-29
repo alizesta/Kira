@@ -59,13 +59,14 @@ fn tokens(value: &str) -> HashSet<String> {
     let mut current = String::new();
     for original in value.chars() {
         let mapped = match original {
-            'ي' | 'ى' => 'ی',
+            'ي' => 'ی',
             'ك' => 'ک',
             'ۀ' | 'ة' => 'ه',
             'أ' | 'إ' => 'ا',
             'ؤ' => 'و',
             'ئ' => 'ی',
-            '‌' | '‍' | '‏' | '‎' => ' ',
+            '\u{200c}' => ' ',
+            '\u{200d}' | '\u{200e}' | '\u{200f}' => continue,
             'ـ' => continue,
             'ً'..='ٟ' | 'ٰ' => continue,
             '۰'..='۹' => char::from(b'0' + (original as u32 - '۰' as u32) as u8),
@@ -73,7 +74,10 @@ fn tokens(value: &str) -> HashSet<String> {
             _ => original,
         };
         for character in mapped.to_lowercase() {
-            if character.is_alphanumeric() {
+            if character.is_ascii_lowercase()
+                || character.is_ascii_digit()
+                || ('آ'..='ی').contains(&character)
+            {
                 current.push(character);
             } else if !current.is_empty() {
                 words.push(std::mem::take(&mut current));
@@ -101,7 +105,7 @@ fn tokens(value: &str) -> HashSet<String> {
             "مسافرت" => &["سفر"],
             "دکتر" => &["پزشک"],
             "پزشک" => &["دکتر"],
-            "نگرانی" => &["اضطراب", "استرس"],
+            "نگرانی" => &["اضطراب"],
             "اضطراب" => &["نگرانی", "استرس"],
             "استرس" => &["اضطراب", "نگرانی"],
             "گرافیک" => &["gpu"],
@@ -131,6 +135,23 @@ mod tests {
         let text = tokens("برای امتحان آماده می‌شوم");
         assert!(!query.is_disjoint(&text));
         assert!(!tokens("گرافیک").is_disjoint(&tokens("GPU")));
+    }
+
+    #[test]
+    fn recall_normalization_matches_python_character_and_synonym_rules() {
+        let worry = tokens("نگرانی");
+        assert!(worry.contains("اضطراب"));
+        assert!(!worry.contains("استرس"));
+
+        // Python replaces ZWNJ with a separator but removes ZWJ and bidi marks.
+        assert!(!tokens("می‌خواهم").is_disjoint(&tokens("می خواهم")));
+        assert!(!tokens("می‍خواهم").is_disjoint(&tokens("میخواهم")));
+        assert!(!tokens("می‏خواهم").is_disjoint(&tokens("میخواهم")));
+
+        // Python's normalization does not rewrite Arabic alif-maksura.
+        assert!(tokens("ى").is_empty());
+        // Arabic-script punctuation/letters outside Python's [آ-ی] range are ignored.
+        assert!(tokens("ء").is_empty());
     }
 
     #[test]
