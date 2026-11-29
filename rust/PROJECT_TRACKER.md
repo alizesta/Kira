@@ -82,7 +82,7 @@ Architecture is a constraint across all tasks, not a separate feature to postpon
 | KR-02B | Emotion engine parity | Complete signal/reply/feedback/decay/energy/relationship/absence parity and Python fixtures | PARTIAL — supported mappings/operations, normalized policy/event bridge and persisted restart-continuation shadow scenario are implemented; only native Rust/PyO3 execution and zero-mismatch verification remain |
 | KR-03 | Emotional memory | Character-scoped create/provenance/reinforce/recall/expiry/capacity/serialization/isolation | PARTIAL — scoped lifecycle and tests authored; native Rust verification blocked |
 | KR-04 | Self-state model | Reliable per-character state snapshots, time progression, projections and persistence | PARTIAL — schema-v3 sidecar validation, per-path writer serialization, unique atomic temp files and corruption/concurrency regressions authored; runtime gates unverified |
-| KR-05 | Identity & self-model | Stable identity, capabilities/limits, verified/inferred/unknown evidence, trait separation | NOT STARTED — initial identity contract |
+| KR-05 | Identity & self-model | Stable identity, capabilities/limits, verified/inferred/unknown evidence, trait separation | [IN_PROGRESS] Agent: Tina — adding scoped, provenance-backed capability/limit contracts and public rejection tests |
 | KR-06 | Introspection & reflection | Bounded evidence-linked error/uncertainty reflection, TTL/rate limits | NOT STARTED — initial contract |
 | KR-07 | Adaptive learning | Explicit-feedback updates, thresholds, cooldown, bounded deltas and provenance | NOT STARTED |
 | KR-08 | Unified Self-Awareness | Facade, typed orchestration, Python adapter, persistence compatibility and shadow mode; Rust authority only after all migration gates pass | NOT STARTED |
@@ -193,6 +193,15 @@ For a claim, use `[IN_PROGRESS] Agent: <model>` plus task ID, scope and acceptan
 
 Do not paste code, long explanations, full test output, repeated project background or copied tracker sections. Put durable design decisions in `ARCHITECTURE.md`; put detailed test output in the relevant test artifact or concise command result, not this tracker. Update roadmap status only when evidence supports it. Never claim DONE if a required verification gate is missing.
 
+
+### 2026-11-29 — KR-05 — identity and self-model — claim — Agent: Tina [IN_PROGRESS]
+- **Result:** Taking ownership of KR-05. Initial audit found that capability verification currently trusts a positive evidence counter without evidence references, the model has no explicit capability-limit contract, and self-model ownership is not bound to a character ID.
+- **Files:** Planned scope: `identity.rs`, `introspection.rs`, `runtime.rs`, `snapshot.rs`, `python_bridge.rs`, public contracts and tracker. KR-04 Python persistence files remain untouched.
+- **API:** Preserve existing profile identity APIs; add typed evidence/limit contracts and character-bound self-model validation. **Deps:** None.
+- **Checks:** Fetched latest branch and source contracts; KR-04 is PARTIAL and its changes are isolated to the Python sidecar write path.
+- **Not run:** Cargo fmt/check/test/Clippy; Rust toolchain is unavailable in this execution environment. Hosted Actions prohibited.
+- **Status:** [IN_PROGRESS].
+- **Next:** Implement safe legacy normalization, owner binding, evidence referential integrity, capability limits and public regression coverage.
 
 ## 7. Latest handoff
 
