@@ -202,6 +202,13 @@ Do not paste code, long explanations, full test output, repeated project backgro
 
 ## 7. Latest handoff
 
+### 2026-11-29 — KR-09 subtask — per-character Python-authoritative shadow wiring — Agent: GPT-6 [IN_PROGRESS]
+- **Scope:** Connect the existing Rust emotion mirror and rollout gate to the character-scoped mood lifecycle without allowing Rust to affect prompts, avatar output or Python persistence.
+- **Acceptance:** Each supported operation is mirrored against the same timestamp; normalized snapshot parity is mandatory; failures disable only that character and preserve Python output; unsupported Python-only transitions reseed the disposable mirror from authoritative Python state; default remains Python/off.
+- **Files:** New `kira/emotion/rust_runtime_integration.py`, `kira/mood.py`, relevant docs/tracker.
+- **Checks:** Static API tracing and fetch-back; Python/Rust execution unavailable here.
+- **Next:** Implement guarded per-character mirror lifecycle and connect supported mood transitions.
+
 ### 2026-11-29 — KR-09 subtask — persistent activation fail-closed — Agent: GPT-6 [PARTIAL]
 - **Result:** Persisted enabled flags now represent intent only. A restarted process starts every character disabled and requires `activate_persisted(id, preflight)`; only literal `True` activates. Failed preflight disables locally and attempts durable rollback, so a stale disk flag cannot auto-reactivate after a failed write.
 - **Files:** `kira/emotion/rust_rollout.py`, `tests/test_rust_rollout.py`, `rust/PYTHON_BRIDGE.md`, tracker.
