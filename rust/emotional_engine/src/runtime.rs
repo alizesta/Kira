@@ -288,6 +288,12 @@ impl CharacterState {
                     envelope.occurred_at.floor() as i64,
                 ).map_err(|error| error.to_string())?;
             }
+            EmotionEventPayload::MemoriesPruned => {
+                next_memories.prune_expired(
+                    character_id,
+                    envelope.occurred_at.floor() as i64,
+                ).map_err(|error| error.to_string())?;
+            }
             EmotionEventPayload::Reset => {
                 next_memories = EmotionalMemoryStore::new(character_id.clone());
                 next_learning = LearningState::with_defaults(
