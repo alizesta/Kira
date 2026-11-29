@@ -96,7 +96,9 @@ impl PyCharacterState {
     }
 
     pub fn self_model_json(&self) -> PyResult<String> {
-        serde_json::to_string(&self.state.self_model)
+        let model = self.state.self_model(&self.character_id)
+            .map_err(|error| PyValueError::new_err(error.to_string()))?;
+        serde_json::to_string(model)
             .map_err(|error| PyValueError::new_err(error.to_string()))
     }
 
@@ -104,13 +106,10 @@ impl PyCharacterState {
         if now < 0 {
             return Err(PyValueError::new_err("now must be non-negative"));
         }
-        let mut model: SelfModel = serde_json::from_str(payload)
+        let model: SelfModel = serde_json::from_str(payload)
             .map_err(|error| PyValueError::new_err(error.to_string()))?;
-        if !model.bind_to(&self.character_id) || !model.validate_at_time(now as f64) {
-            return Err(PyValueError::new_err("invalid self-model payload"));
-        }
-        self.state.self_model = model;
-        Ok(())
+        self.state.replace_self_model(&self.character_id, model, now as f64)
+            .map_err(|error| PyValueError::new_err(error.to_string()))
     }
 
     pub fn create_emotional_memory_json(&mut self, payload: &str, now: i64) -> PyResult<String> {

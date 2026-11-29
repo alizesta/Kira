@@ -216,6 +216,8 @@ pub struct SelfModel {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum SelfModelError {
     Unbound,
+    ScopeMismatch,
+    InvalidModel,
     InvalidTimestamp,
     InvalidEvidence,
     DuplicateEvidence,
@@ -228,6 +230,8 @@ impl fmt::Display for SelfModelError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {
             Self::Unbound => "self-model is not bound to a character",
+            Self::ScopeMismatch => "self-model character scope mismatch",
+            Self::InvalidModel => "invalid self-model payload",
             Self::InvalidTimestamp => "self-model timestamp must be non-negative",
             Self::InvalidEvidence => "invalid or future self-model evidence",
             Self::DuplicateEvidence => "self-model evidence id already exists",

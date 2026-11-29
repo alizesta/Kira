@@ -1,6 +1,6 @@
 //! Character runtime registry: the hard isolation boundary for Kira, Ren and Mika.
 use crate::identity::{CharacterId, CharacterProfile};
-use crate::introspection::SelfModel;
+use crate::introspection::{SelfModel, SelfModelError};
 use crate::memory::{
     EmotionalMemory, EmotionalMemoryStore, MemoryCreateOutcome, MemoryError,
 };
@@ -13,7 +13,7 @@ pub const CHARACTER_STATE_SCHEMA: u32 = 1;
 pub struct CharacterState {
     profile: CharacterProfile,
     pub emotional_engine: EmotionalEngine,
-    pub self_model: SelfModel,
+    self_model: SelfModel,
     emotional_memories: EmotionalMemoryStore,
     pub schema_version: u32,
 }
@@ -22,6 +22,35 @@ impl CharacterState {
     /// Read the immutable identity associated with this character state.
     pub fn profile(&self) -> &CharacterProfile {
         &self.profile
+    }
+
+    /// Access this character's self-model only after checking the caller's character scope.
+    pub fn self_model(&self, character_id: &CharacterId) -> Result<&SelfModel, SelfModelError> {
+        if &self.profile.id != character_id { return Err(SelfModelError::ScopeMismatch); }
+        Ok(&self.self_model)
+    }
+
+    /// Atomically replace self-model data after validating ownership and all evidence references.
+    pub fn replace_self_model(&mut self, character_id: &CharacterId, mut model: SelfModel, now: f64) -> Result<(), SelfModelError> {
+        if &self.profile.id != character_id || !model.bind_to(character_id) {
+            return Err(SelfModelError::ScopeMismatch);
+        }
+        if !now.is_finite() || now < 0.0 { return Err(SelfModelError::InvalidTimestamp); }
+        if !model.validate_at_time(now) { return Err(SelfModelError::InvalidModel); }
+        self.self_model = model;
+        Ok(())
+    }
+
+    pub fn record_uncertainty(&mut self, character_id: &CharacterId) -> Result<u64, SelfModelError> {
+        if &self.profile.id != character_id { return Err(SelfModelError::ScopeMismatch); }
+        self.self_model.uncertainty_count = self.self_model.uncertainty_count.saturating_add(1);
+        Ok(self.self_model.uncertainty_count)
+    }
+
+    pub fn record_verified_correction(&mut self, character_id: &CharacterId) -> Result<u64, SelfModelError> {
+        if &self.profile.id != character_id { return Err(SelfModelError::ScopeMismatch); }
+        self.self_model.verified_corrections = self.self_model.verified_corrections.saturating_add(1);
+        Ok(self.self_model.verified_corrections)
     }
 
     pub fn new(profile: CharacterProfile) -> Result<Self, &'static str> {
