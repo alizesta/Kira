@@ -35,6 +35,15 @@ use super::*;
     }
 
     #[test]
+    fn constructor_rejects_invalid_timestamps_instead_of_defaulting_to_epoch() {
+        for invalid in [-1.0, f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+            assert!(EmotionalEngine::new(invalid).is_err(), "{invalid}");
+        }
+        let valid = EmotionalEngine::new(123.25).unwrap();
+        assert_eq!(valid.state.updated_at, 123.25);
+    }
+
+    #[test]
     fn python_parity_feedback_updates_emotion_and_relationship() {
         let cases: &[(&str, &[(&str, f64)])] = &[
             ("disliked_teasing", &[("guilty", 12.0), ("disappointed", 6.0)]),
@@ -45,7 +54,7 @@ use super::*;
             ("accuracy_correction", &[("embarrassed", 14.0), ("guilty", 8.0)]),
         ];
         for (category, effects) in cases {
-            let mut engine = EmotionalEngine::new(1_000.0);
+            let mut engine = EmotionalEngine::new(1_000.0).unwrap();
             engine.observe_relationship_feedback(category).unwrap();
             for (emotion, amount) in *effects {
                 assert_eq!(engine.state.emotions.get(*emotion), Some(amount), "{category}:{emotion}");
@@ -55,7 +64,7 @@ use super::*;
 
     #[test]
     fn unknown_feedback_is_rejected_without_state_change() {
-        let mut engine = EmotionalEngine::new(1_000.0);
+        let mut engine = EmotionalEngine::new(1_000.0).unwrap();
         assert!(engine.observe_relationship_feedback("made_up_feedback").is_err());
         assert!(engine.state.emotions.is_empty());
         assert_eq!(engine.state.relationship.trust, 50.0);
@@ -82,7 +91,7 @@ use super::*;
             ("gaming", "excited", 18.0, "energetic", 14.0),
         ];
         for (signal, emotion, emotion_value, behavior, behavior_value) in cases {
-            let mut engine = EmotionalEngine::new(50_000.0);
+            let mut engine = EmotionalEngine::new(50_000.0).unwrap();
             engine.observe_signal(signal, 50_000.0).unwrap();
             assert_eq!(engine.state.emotions.get(emotion), Some(&emotion_value), "{signal}:emotion");
             let baseline = if behavior == "playful" { 15.0 } else { 0.0 };
@@ -100,7 +109,7 @@ use super::*;
             ("hurt", &[("guilty",20.0),("disappointed",6.0),("sad",8.0),("affectionate",10.0)], &[("gentle",16.0),("quiet",10.0)], &[("teasing",-20.0),("sarcastic",-16.0),("playful",-12.0)]),
         ];
         for (signal, emotions, behaviors, suppressions) in cases {
-            let mut engine = EmotionalEngine::new(10_000.0);
+            let mut engine = EmotionalEngine::new(10_000.0).unwrap();
             engine.observe_signal(signal, 10_000.0).unwrap();
             for (name, value) in *emotions {
                 assert_eq!(engine.state.emotions.get(*name), Some(value), "{signal}:{name}");
@@ -120,7 +129,7 @@ use super::*;
 
     #[test]
     fn python_parity_reply_weights_and_delivery_behaviors() {
-        let mut engine = EmotionalEngine::new(5_000.0);
+        let mut engine = EmotionalEngine::new(5_000.0).unwrap();
         engine.observe_reply(vec!["happy".into(), "sad".into(), "angry".into()], 50.0, 5_000.0).unwrap();
         assert_eq!(engine.state.emotions["happy"], 44.0);
         assert_eq!(engine.state.emotions["sad"], 29.0);
@@ -132,7 +141,7 @@ use super::*;
 
     #[test]
     fn behavior_decay_never_crosses_personality_baselines() {
-        let mut engine = EmotionalEngine::new(1_000.0);
+        let mut engine = EmotionalEngine::new(1_000.0).unwrap();
         engine.state.behaviors.insert("playful".into(), 16.0);
         engine.advance(1_000.0 + 10_000_000.0).unwrap();
         assert_eq!(engine.state.behaviors["playful"], 15.0);
@@ -143,7 +152,7 @@ use super::*;
 
     #[test]
     fn signal_updates_emotion_behavior_and_energy() {
-        let mut engine = EmotionalEngine::new(1_000.0);
+        let mut engine = EmotionalEngine::new(1_000.0).unwrap();
         engine.observe_signal("down", 1_001.0).unwrap();
         assert_eq!(engine.state.emotions.get("sad"), Some(&15.0));
         assert_eq!(engine.state.behaviors.get("gentle"), Some(&16.0));
@@ -152,7 +161,7 @@ use super::*;
 
     #[test]
     fn decay_is_gradual_and_energy_recovers() {
-        let mut engine = EmotionalEngine::new(1_000.0);
+        let mut engine = EmotionalEngine::new(1_000.0).unwrap();
         engine.observe_signal("excited", 1_000.0).unwrap();
         engine.advance(1_000.0 + 1_320.0).unwrap();
         assert!((engine.state.emotions["excited"] - 11.0).abs() < 0.001);
@@ -161,7 +170,7 @@ use super::*;
 
     #[test]
     fn unknown_signals_are_rejected_without_mutation() {
-        let mut engine = EmotionalEngine::new(1_000.0);
+        let mut engine = EmotionalEngine::new(1_000.0).unwrap();
         assert!(engine.observe_signal("invented", 1_001.0).is_err());
         assert!(engine.state.emotions.is_empty());
         assert_eq!(engine.state.updated_at, 1_000.0);
@@ -169,7 +178,7 @@ use super::*;
 
     #[test]
     fn serialization_round_trip_preserves_state() {
-        let mut engine = EmotionalEngine::new(1_000.0);
+        let mut engine = EmotionalEngine::new(1_000.0).unwrap();
         engine.observe_signal("praise", 1_001.0).unwrap();
         engine.observe_relationship_signals(vec!["thanks".into()], true).unwrap();
         let encoded = engine.to_json().unwrap();
@@ -182,7 +191,7 @@ use super::*;
 
     #[test]
     fn backward_timestamp_clamps_elapsed_but_records_supplied_time_like_python() {
-        let mut engine = EmotionalEngine::new(2_000.0);
+        let mut engine = EmotionalEngine::new(2_000.0).unwrap();
         engine.observe_signal("joke", 1_000.0).unwrap();
         assert_eq!(engine.state.emotions["laughing"], 18.0);
         assert_eq!(engine.state.updated_at, 1_000.0);
@@ -325,7 +334,7 @@ use super::*;
 
     #[test]
     fn unknown_batched_signals_are_ignored_like_python_without_dropping_the_message() {
-        let mut engine = EmotionalEngine::new(1_000.0);
+        let mut engine = EmotionalEngine::new(1_000.0).unwrap();
         engine.observe_user_message(
             vec![
                 "down".into(),
@@ -370,7 +379,7 @@ use super::*;
 
     #[test]
     fn model_signals_apply_reduced_effects_without_energy_or_message_count() {
-        let mut engine = EmotionalEngine::new(1_000.0);
+        let mut engine = EmotionalEngine::new(1_000.0).unwrap();
         engine.on_model_signals(vec!["down".into()], 1_000.0, 0.6).unwrap();
 
         assert_eq!(engine.state.emotions["sad"], 9.0);
@@ -392,7 +401,7 @@ use super::*;
 
     #[test]
     fn model_signals_skip_message_signals_and_deduplicate_new_signals() {
-        let mut engine = EmotionalEngine::new(1_000.0);
+        let mut engine = EmotionalEngine::new(1_000.0).unwrap();
         engine.observe_user_message(vec!["down".into()], 1_000.0).unwrap();
         let energy_after_message = engine.state.energy;
         let familiarity_after_message = engine.state.relationship.familiarity;
@@ -417,7 +426,7 @@ use super::*;
 
     #[test]
     fn repeated_or_unknown_model_signals_do_not_add_events_or_mutate_state() {
-        let mut engine = EmotionalEngine::new(1_000.0);
+        let mut engine = EmotionalEngine::new(1_000.0).unwrap();
         engine.on_model_signals(
             vec!["gaming".into(), "not_a_signal".into(), "joke".into(), "gaming".into()],
             1_000.0,
@@ -443,7 +452,7 @@ use super::*;
 
     #[test]
     fn zero_weight_model_signals_keep_relationship_semantics() {
-        let mut engine = EmotionalEngine::new(1_000.0);
+        let mut engine = EmotionalEngine::new(1_000.0).unwrap();
         engine.on_model_signals(vec!["thanks".into()], 1_000.0, 0.0).unwrap();
 
         assert_eq!(engine.state.emotions["grateful"], 0.0);
@@ -459,7 +468,7 @@ use super::*;
     #[test]
     fn non_finite_model_signal_weight_is_rejected_without_state_change() {
         for weight in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
-            let mut engine = EmotionalEngine::new(1_000.0);
+            let mut engine = EmotionalEngine::new(1_000.0).unwrap();
             let before = engine.to_json().unwrap();
             assert!(engine
                 .on_model_signals(vec!["down".into()], 2_000.0, weight)
@@ -470,7 +479,7 @@ use super::*;
 
     #[test]
     fn invalid_model_signal_timestamp_is_rejected_before_mutation() {
-        let mut engine = EmotionalEngine::new(1_000.0);
+        let mut engine = EmotionalEngine::new(1_000.0).unwrap();
         let before = engine.state.clone();
         assert!(engine.on_model_signals(vec!["down".into()], -1.0, 0.6).is_err());
         assert_eq!(engine.state.updated_at, before.updated_at);
@@ -481,7 +490,7 @@ use super::*;
 
     #[test]
     fn first_interaction_does_not_apply_absence_effects() {
-        let mut engine = EmotionalEngine::new(1_000.0);
+        let mut engine = EmotionalEngine::new(1_000.0).unwrap();
         engine.observe_user_message(Vec::new(), 1_000.0).unwrap();
         assert_eq!(engine.state.last_interaction, 1_000.0);
         assert!(engine.state.emotions.is_empty());
@@ -492,7 +501,7 @@ use super::*;
 
     #[test]
     fn waiting_threshold_applies_bored_effect_without_reunion() {
-        let mut engine = EmotionalEngine::new(1_000.0);
+        let mut engine = EmotionalEngine::new(1_000.0).unwrap();
         engine.observe_user_message(Vec::new(), 1_000.0).unwrap();
         engine.observe_user_message(Vec::new(), 3_700.0).unwrap();
         assert_eq!(engine.state.emotions["bored"], 6.0);
@@ -503,7 +512,7 @@ use super::*;
 
     #[test]
     fn six_hour_absence_applies_reunion_effects_once() {
-        let mut engine = EmotionalEngine::new(1_000.0);
+        let mut engine = EmotionalEngine::new(1_000.0).unwrap();
         engine.observe_user_message(Vec::new(), 1_000.0).unwrap();
         engine.observe_user_message(Vec::new(), 1_000.0 + 21_600.0).unwrap();
         assert_eq!(engine.state.emotions["affectionate"], 12.0);
@@ -517,7 +526,7 @@ use super::*;
 
     #[test]
     fn twenty_four_hour_absence_adds_nostalgia() {
-        let mut engine = EmotionalEngine::new(1_000.0);
+        let mut engine = EmotionalEngine::new(1_000.0).unwrap();
         engine.observe_user_message(Vec::new(), 1_000.0).unwrap();
         engine.observe_user_message(Vec::new(), 1_000.0 + 86_400.0).unwrap();
         assert_eq!(engine.state.emotions["affectionate"], 12.0);
@@ -647,7 +656,7 @@ fn pure_runtime_policy_validation_rejects_invalid_values_without_python() {
 
 #[test]
 fn explicit_time_restore_rejects_future_interaction_and_event_timestamps() {
-    let engine = EmotionalEngine::new(1_000.0);
+    let engine = EmotionalEngine::new(1_000.0).unwrap();
     let config = engine.to_runtime_config_json().unwrap();
 
     let mut future_interaction = serde_json::from_str::<serde_json::Value>(
