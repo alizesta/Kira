@@ -1,6 +1,6 @@
 //! Character runtime registry: the hard isolation boundary for Kira, Ren and Mika.
 use crate::identity::{CharacterId, CharacterProfile};
-use crate::events::{CharacterEvent, CharacterEventEnvelope, EventApplyOutcome};
+use crate::events::{EmotionEvent, EmotionEventPayload, EventApplyOutcome};
 use crate::introspection::{SelfModel, SelfModelError};
 use crate::learning::{
     FeedbackEvidence, LearningError, LearningOutcome, LearningPolicy, LearningState,
@@ -247,27 +247,33 @@ impl CharacterState {
     pub fn apply_event(
         &mut self,
         character_id: &CharacterId,
-        envelope: CharacterEventEnvelope,
+        envelope: EmotionEvent,
     ) -> Result<EventApplyOutcome, String> {
-        envelope.validate_for(character_id)?;
+        envelope.validate()?;
+        if envelope.character_id != character_id.as_str() {
+            return Err("event character scope mismatch".to_string());
+        }
         if self.processed_event_ids.iter().any(|event_id| event_id == &envelope.event_id) {
             return Ok(EventApplyOutcome::Duplicate);
         }
         let now = envelope.occurred_at;
-        match envelope.event {
-            CharacterEvent::UserMessage { signals } => {
+        match envelope.payload {
+            EmotionEventPayload::UserMessage { signals } => {
+                if envelope.confidence != 1.0 {
+                    return Err("classifier user-message confidence scaling is not yet supported; use confidence 1.0".to_string());
+                }
                 self.emotional_engine
                     .observe_typed_user_message(&signals, now)?;
             }
-            CharacterEvent::ModelSignals { signals, weight } => {
+            EmotionEventPayload::ModelSignals { signals, weight } => {
                 self.emotional_engine
                     .observe_typed_model_signals(&signals, now, weight * envelope.confidence)?;
             }
-            CharacterEvent::AssistantReply { emotions, intensity } => {
+            EmotionEventPayload::Reply { emotions, intensity } => {
                 self.emotional_engine
                     .observe_typed_reply(&emotions, intensity * envelope.confidence, now)?;
             }
-            CharacterEvent::ApplicationEvent { name, detail, mut effects } => {
+            EmotionEventPayload::LibraryEvent { name, detail, mut effects } => {
                 for amount in effects.runtime_emotions.values_mut() {
                     *amount *= envelope.confidence;
                 }
@@ -277,9 +283,21 @@ impl CharacterState {
                 self.emotional_engine
                     .trigger_typed_event(&name, detail.as_deref(), &effects, now)?;
             }
-            CharacterEvent::TimeAdvance => {
-                self.advance(character_id, now)
-                    .map_err(|error| error.to_string())?;
+            EmotionEventPayload::Absence { elapsed_seconds } => {
+                let reference = self.emotional_engine.state_updated_at();
+                if (now - reference - elapsed_seconds).abs() > 1.0 {
+                    return Err("absence duration does not match the event timestamp".to_string());
+                }
+                self.advance(character_id, now).map_err(|error| error.to_string())?;
+            }
+            EmotionEventPayload::Return => {
+                return Err("return events must currently be represented by the next user-message transition".to_string());
+            }
+            EmotionEventPayload::Initiative { .. } => {
+                return Err("initiative events are not yet connected to the character runtime".to_string());
+            }
+            EmotionEventPayload::Reset => {
+                return Err("reset events require the explicit reset lifecycle and are not yet connected".to_string());
             }
         }
         self.processed_event_ids.push_back(envelope.event_id);
