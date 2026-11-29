@@ -390,7 +390,8 @@ impl EmotionalEngine {
                 )?;
             }
             EmotionEventPayload::MemoryCreated { .. }
-            | EmotionEventPayload::MemoryReinforced { .. } => {
+            | EmotionEventPayload::MemoryReinforced { .. }
+            | EmotionEventPayload::MemoriesPruned => {
                 transitions::advance(&mut next, &self.config, event.occurred_at)?;
             }
             EmotionEventPayload::Feedback { category, evidence_confidence } => {
