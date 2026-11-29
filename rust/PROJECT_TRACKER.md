@@ -81,7 +81,7 @@ Architecture is a constraint across all tasks, not a separate feature to postpon
 | KR-02A | Modular engine decomposition | Split signal policy, state, config, tests and pure transitions from PyO3; stable API and behavior | PARTIAL — PyO3-free transition/config/state/signal modules and wrapper API contract are source-reviewed; only native workspace verification remains |
 | KR-02B | Emotion engine parity | Complete signal/reply/feedback/decay/energy/relationship/absence parity and Python fixtures | PARTIAL — supported mappings/operations, normalized policy/event bridge and persisted restart-continuation shadow scenario are implemented; only native Rust/PyO3 execution and zero-mismatch verification remain |
 | KR-03 | Emotional memory | Character-scoped create/provenance/reinforce/recall/expiry/capacity/serialization/isolation | PARTIAL — corrected Python recall parity: retrieval is now immutable and no longer prunes/mutates stored recall metadata; public regression compares serialized state before/after. Native verification and legacy Python memory migration/adapter remain open |
-| KR-04 | Self-state model | Reliable per-character state snapshots, time progression, projections and persistence | PARTIAL — closed the public unscoped emotional-engine field/schema mutation path; new read/write accessors require matching CharacterId and the PyO3 bridge uses them. Public wrong-scope regression added; native verification and remaining persistence/Windows gates still open |
+| KR-04 | Self-state model | Reliable per-character state snapshots, time progression, projections and persistence | PARTIAL — [IN_PROGRESS] Agent: GPT-6 (2026-11-29 04:45 Iran): harden save preflight so an existing schema-shaped but internally malformed sidecar cannot be silently overwritten. Acceptance: malformed nested JSON/type regression preserves original bytes and rejects before snapshot advancement; native/PyO3 gates still required |
 | KR-05 | Identity & self-model | Stable identity, capabilities/limits, verified/inferred/unknown evidence, trait separation | PARTIAL — character-bound self-model, evidence-linked capability/limit contracts, legacy-safe downgrade and public contracts authored; native verification pending |
 | KR-06 | Introspection & reflection | Bounded evidence-linked error/uncertainty reflection, TTL/rate limits | PARTIAL — GPT-6 (2026-11-29); scoped evidence/error/uncertainty APIs, TTL reflection lifecycle, 5-minute cooldown, 12-per-24-hour cap, per-window recursion history, snapshot persistence, legacy-hint sanitization and PyO3 bridge authored; local native verification pending |
 | KR-07 | Adaptive learning | Explicit-feedback updates, thresholds, cooldown, bounded deltas and provenance | [IN_PROGRESS] Agent: Claude 2 (2026-11-29 04:25 Iran) — new `learning` module: character-scoped bounded trait-learning profile, explicit policy (max step delta, evidence/repetition thresholds, cooldown), versioned profile history with data-level rollback, `CharacterState` scoped wrappers. Acceptance: DoD KR-07 + local cargo fmt/check/test/clippy |
@@ -198,6 +198,17 @@ Do not paste code, long explanations, full test output, repeated project backgro
 
 
 ## 7. Latest handoff
+
+### 2026-11-29 04:45 Iran — KR-04 — nested sidecar preflight — Agent: GPT-6 [IN_PROGRESS]
+- **Result:** Source audit found save preflight validates envelope/snapshot keys and timestamps but does not parse the nested engine/config JSON or validate nested container types. A schema-shaped corrupt file can therefore be overwritten. Scope: validate JSON object payloads and nested snapshot container types before advancing the live Rust clock; preserve existing file bytes on rejection.
+- **Files:** `kira/emotion/rust_persistence.py`, `tests/test_rust_emotion_shadow.py`, tracker.
+- **API:** No public API change.
+- **Deps:** None.
+- **Checks:** Compared save preflight with restore validation and reviewed existing fake snapshot fixtures to keep the guard compatible with adapter-only tests.
+- **Not run:** Python tests/py_compile and Cargo/PyO3 gates; local checkout unavailable. Hosted Actions prohibited.
+- **Status:** IN_PROGRESS — implementation not yet changed.
+- **Next:** Add bounded structural validation and a corrupted-inner-JSON preservation regression; fetch back and record verification limits.
+
 
 ### 2026-11-29 04:40 Iran — KR-03 — recall metadata parity — Agent: GPT-6 [PARTIAL]
 - **Result:** Removed Rust-only mutation of `last_recalled_at`/`recall_count` and removed implicit pruning from retrieval; recall now returns ranked copies, matching Python's read-only `recall_memories`. `CharacterState::recall_emotional_memories` now takes `&self`.
