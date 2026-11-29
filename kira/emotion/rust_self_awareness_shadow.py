@@ -151,11 +151,11 @@ class RustSelfAwarenessShadow:
             envelope = json.loads(path.read_text(encoding="utf-8"))
         except (OSError, ValueError, TypeError) as exc:
             raise RustSelfAwarenessUnavailable("facade shadow sidecar is missing or unreadable") from exc
-        if not isinstance(envelope, dict) or envelope.get("character_id") != cid or
+        if (not isinstance(envelope, dict) or envelope.get("character_id") != cid or
                 isinstance(envelope.get("captured_at"), bool) or
                 not isinstance(envelope.get("captured_at"), (int, float)) or
                 not math.isfinite(float(envelope["captured_at"])) or
-                float(envelope["captured_at"]) > timestamp:
+                float(envelope["captured_at"]) > timestamp):
             raise RustSelfAwarenessUnavailable("facade shadow sidecar envelope is invalid")
         version = envelope.get("schema_version")
         if version == 1 and set(envelope) == {"schema_version", "character_id", "captured_at", "snapshot", "learning"}:
