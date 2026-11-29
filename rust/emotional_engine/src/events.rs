@@ -158,8 +158,13 @@ impl EmotionEvent {
         if self.event_id.trim().is_empty() || self.event_id.chars().count() > 128 {
             return Err("event_id must contain 1..=128 non-whitespace characters".into());
         }
-        if self.character_id.trim().is_empty() || self.character_id.chars().count() > 80 {
-            return Err("character_id must contain 1..=64 non-whitespace characters".into());
+        if self.character_id.is_empty()
+            || self.character_id.len() > 80
+            || !self.character_id.bytes().all(|byte| {
+                byte.is_ascii_alphanumeric() || byte == b'_' || byte == b'-'
+            })
+        {
+            return Err("character_id must be a canonical ASCII ID of 1..=80 characters".into());
         }
         if !self.occurred_at.is_finite() || self.occurred_at < 0.0 {
             return Err("event timestamp must be finite and non-negative".into());
