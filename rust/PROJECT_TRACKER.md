@@ -468,17 +468,14 @@ Do not paste code, long explanations, full test output, repeated project backgro
 - **Next:** Implement reject-on-duplicate semantics and test that the original character identity/state remains intact.
 
 
-### 2026-11-29 07:36 Iran — KR-01 — Python profile identity parity — Agent: GPT-6 [IN_PROGRESS]
-- **Result:** Source comparison found Python profile IDs accept ASCII letters/digits/underscore/hyphen up to 80 chars (generated IDs may reach 47), while Rust and the sidecar adapter allow only lowercase alphanumeric/hyphen up to 32. Rust also measures display-name UTF-8 bytes, incorrectly rejecting valid Persian names under the Python 80-character limit. Scope: align the ID contract and use Unicode scalar counts for display names.
-- **Files:** `rust/emotional_engine/src/identity.rs`, `kira/emotion/rust_persistence.py`, their identity/persistence tests, tracker.
-- **API:** No function signature change; accepted CharacterId values broaden to the Python registry contract.
-- **Deps:** None.
-- **Checks:** Compared Python `_normalise_profile`/`_new_id` against Rust ID/profile validation and sidecar regex.
-- **Not run:** Cargo fmt/check/test/Clippy or Python unittest/py_compile; local checkout/toolchains unavailable. Hosted Actions prohibited.
-- **Status:** IN_PROGRESS — implementation not yet changed.
-- **Next:** Update validation and add Unicode/long-ID regressions.
-
-
+### 2026-11-29 07:36 Iran — KR-01 — Python profile identity parity — Agent: GPT-6 [IMPLEMENTED — OWNER VERIFICATION WAIVER]
+- **Result:** Aligned Rust CharacterId and Python Rust sidecar validation with the Python registry's ASCII ID contract: mixed-case letters, digits, underscores and hyphens, 1–80 characters. Rust profile display names count Unicode scalar values (not UTF-8 bytes) and enforce the 80-character limit.
+- **Files:** `rust/emotional_engine/src/identity.rs`, `kira/emotion/rust_persistence.py`, `tests/test_rust_identity_contract.py`.
+- **Regression coverage:** Rust unit tests cover invalid IDs, upper bound/long IDs, Persian Unicode display names and the display-name limit; new Python tests cover accepted/rejected sidecar IDs and Unicode profile display-name boundary.
+- **API/deps:** No function-signature changes; no dependencies added.
+- **Implementation status:** Complete; regression tests authored.
+- **Verification:** Tests and native Rust gates not executed in this environment. Owner waiver recorded below applies; do not represent these checks as passing.
+- **Status:** IMPLEMENTED; verification waived by owner for KR-01..KR-08.
 ### 2026-11-29 07:34 Iran — KR-03 — expiry vs retention parity — Agent: GPT-6 [IN_PROGRESS]
 - **Result:** Deep comparison found Rust eagerly deletes expired records during advance/create/restore and excludes them from enumeration/count/export. Python keeps them in persisted memory until ordinary capacity eviction; TTL only excludes them from recall. Python also reinforces a matching expired record when the experience repeats. Scope: retain expired records, keep TTL filtering in recall, retain explicit prune as an opt-in operation, and cover duplicate-after-TTL plus snapshot round-trip.
 - **Files:** `rust/emotional_engine/src/memory/store.rs`, `memory.rs`, `runtime.rs`, `tests/memory_contracts.rs`, `ARCHITECTURE.md`, tracker.
