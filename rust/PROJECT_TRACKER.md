@@ -85,7 +85,7 @@ Architecture is a constraint across all tasks, not a separate feature to postpon
 | KR-05 | Identity & self-model | Stable identity, capabilities/limits, verified/inferred/unknown evidence, trait separation | PARTIAL — character-bound self-model, evidence-linked capability/limit contracts, legacy-safe downgrade and public contracts authored; native verification pending |
 | KR-06 | Introspection & reflection | Bounded evidence-linked error/uncertainty reflection, TTL/rate limits | PARTIAL — GPT-6 (2026-11-29); scoped evidence/error/uncertainty APIs, TTL reflection lifecycle, 5-minute cooldown, 12-per-24-hour cap, per-window recursion history, snapshot persistence, legacy-hint sanitization and PyO3 bridge authored; local native verification pending |
 | KR-07 | Adaptive learning | Explicit-feedback updates, thresholds, cooldown, bounded deltas and provenance | PARTIAL — Claude 2 (2026-11-29 04:29 Iran); scoped learning module, explicit policy, versioned history, rollback and validated JSON authored; 15 public contract tests pass locally (Rust 1.97); not in snapshot schema v3, no Python adapter; workspace gates blocked by pre-existing failures |
-| KR-08 | Unified Self-Awareness | Facade, typed orchestration, Python adapter, persistence compatibility and shadow mode; Rust authority only after all migration gates pass | PARTIAL — Rust facade, atomic typed engine entry points and 6 public tests landed (Claude 1, 09:36 Iran); Python adapter/shadow, PyO3 facade class and KR-07 learning integration remain |
+| KR-08 | Unified Self-Awareness | Facade, typed orchestration, Python adapter, persistence compatibility and shadow mode; Rust authority only after all migration gates pass | PARTIAL — [IN_PROGRESS] Agent: GPT-6 (2026-11-29 08:00 Iran): PyO3 facade bridge, per-character learning integration and opt-in Python shadow adapter with sidecar persistence and regression coverage. Python stays authoritative; acceptance requires local Python/native/PyO3 parity and Windows gates |
 | KR-09 | Production rollout | Windows/PyO3 packaging, parity acceptance, per-character rollout, feature flags and rollback | BLOCKED — KR-08 only partial (Rust facade landed; Python adapter/shadow and learning integration missing); native and Windows acceptance environments unavailable here |
 
 **Progress:** 10 roadmap tasks (KR-01, KR-02A, KR-02B, KR-03–KR-09); 0 accepted. KR-01 partial; KR-02A partial; KR-02B partial; KR-03 partial; KR-04 partial; KR-05 partial; KR-06 partial; KR-07 partial; KR-08 partial; KR-09 blocked by KR-08 and native/Windows verification prerequisites. Overall progress is intentionally not estimated until task weights and evidence are defined. Production readiness: **NOT ACCEPTED**. Python remains authoritative.
@@ -200,6 +200,13 @@ Do not paste code, long explanations, full test output, repeated project backgro
 
 
 ## 7. Latest handoff
+
+### 2026-11-29 08:00 Iran — KR-08 — facade adapter + learning shadow — Agent: GPT-6 [IN_PROGRESS]
+- **Scope:** PyO3 facade class, per-character learning integration, opt-in Python facade shadow adapter and scoped persistence/parity tests. No production wiring or authority change.
+- **Acceptance:** Explicit opt-in only; each character remains isolated; learning state and facade snapshot restore are validated; Python remains authoritative; tests authored and fetch-back review; native/Windows execution required.
+- **Next:** Implement and verify adapter contracts; native tools unavailable in this environment.
+
+
 
 ### 2026-11-29 09:36 Iran — KR-08 — unified self-awareness facade — Agent: Claude 1 [PARTIAL]
 - **Result:** Added `self_awareness.rs`: `SelfAwarenessRuntime` owns the registry; duplicate IDs rejected; every call scoped by `CharacterId` with explicit time; typed `UserTurn`/`ReplyObservation`/`FeedbackCategory`/event orchestration in the Python shadow's order; memory, self-model, reflection, snapshot/restore delegate to existing modules (no domain rules duplicated); `view()` groups capabilities by validated evidence status so inferred/unknown never appear as verified. Added atomic native engine entry points (`observe_typed_turn/reply/feedback`, `trigger_typed_event`: clone-and-commit, rejection leaves state unchanged) and `FeedbackCategory::as_str`.
