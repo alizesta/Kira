@@ -181,7 +181,7 @@ This is the single execution order for the remaining Kira Rust work. It consolid
 | Task | Consolidated scope | Required work and exit condition | Status |
 |---|---|---|---|
 | **1** | Rust foundation and engine decomposition (KR-01, KR-02A) | Preserve workspace/contracts, validated character scope, PyO3 boundary and build documentation; keep deterministic domain transitions pure Rust and PyO3-free; retain stable Python-facing APIs and serialization. | OWNER ACCEPTED — UNTESTED |
-| **2** | Emotion behavior parity and mismatch correction (KR-02B) | Match the frozen Python baseline for supported user signals, model proposals, replies, feedback effects, events, energy, decay, relationship and absence behavior. Resolve every mismatch recorded in §3C before parity is accepted. | IMPLEMENTED — PARITY FAILURES REPORTED — UNVERIFIED |
+| **2** | Emotion behavior parity and mismatch correction (KR-02B) | Match the frozen Python baseline for supported user signals, model proposals, replies, feedback effects, events, energy, decay, relationship and absence behavior. Resolve every mismatch recorded in §3C before parity is accepted. | IN PROGRESS — FIRST-ADVANCE SOURCE FIX COMMITTED; PARITY UNVERIFIED |
 | **3** | Character-scoped emotional memory (KR-03) | Complete create/provenance/reinforce/recall/expiry/pruning/capacity/serialization, Python legacy migration and live adapter integration; reject malformed and cross-character records; preserve restart behavior. | IMPLEMENTED — LIVE MIGRATION PENDING |
 | **4** | Per-character self-state, time and persistence (KR-04) | Complete registry/aggregate ownership, explicit-time progression, monotonic timestamp policy (reject out-of-order advances before any mutation), versioned snapshots and atomic restore. Resolve the current gap where learning is serialized separately from schema-v3 CharacterSnapshot; add an explicit backward-compatible schema-v4 migration for the complete aggregate including learning, and never silently reinterpret schema v3. | IMPLEMENTED — INTEGRATION / MIGRATION PENDING |
 | **5** | Identity, self-model and introspection (KR-05, KR-06) | Integrate stable identity, capability estimates/limits and evidence status; complete bounded evidence-linked reflection, correction/uncertainty handling, TTL/cooldown/rate/recursion limits and snapshot lifecycle. Self-awareness contracts exist, but public facade/live integration remains incomplete. | IMPLEMENTED — INTEGRATION INCOMPLETE — UNVERIFIED |
@@ -193,7 +193,7 @@ This is the single execution order for the remaining Kira Rust work. It consolid
 
 **Execution order:** Task 1 → 2 → 3 → 4 → 5 → 6 → 7 → 8 → 9 → 10. Tasks 7–10 are the four KR-10–KR-13 migration workstreams without scope reduction. Tasks 1–6 consolidate the original nine foundation tasks; source-level work and acceptance criteria remain traceable in §§3A–3B and historical task handoffs.
 
-**Current progress truth:** Tasks 1–6 contain substantial existing implementation, but this is not equivalent to native verification or live production integration. The reported parity failures in Task 2 are known blockers, not accepted parity. KR-09 provides opt-in rollout scaffolding only; Python remains the live authority. Rust authority is **NOT ACCEPTED** until Task 10's full gates pass.
+**Current progress truth:** Tasks 1–6 contain substantial existing implementation, but this is not equivalent to native verification or live production integration. Task 2's reported behavior-score mismatch was traced to the first-advance baseline being skipped when Rust restored a Python state with `updated=0`; the source correction and regression cases are now committed, but runtime parity remains unverified because the verification waiver is active. KR-09 provides opt-in rollout scaffolding only; Python remains the live authority. Rust authority is **NOT ACCEPTED** until Task 10's full gates pass.
 
 ## 3C. Newly reported parity failures — Task 2 blocker
 
@@ -218,9 +218,11 @@ The owner supplied output from the integration suite: 11 tests ran; 16 subtest f
 | Batch/model signal path | affectionate 22; playful 23 | affectionate 14; playful 15 | affectionate −8; playful −8 |
 | Unknown user signals | affectionate 22 | affectionate 14 | affectionate −8 despite unknown signal expected to have no additional effect |
 
-**Required investigation:** inspect Python baseline maps and Rust USER_EFFECTS / REPLY_BEHAVIORS / configured RuntimeEventEffects, including scaling, additive accumulation, default state, batch ordering, rounding and PyO3 JSON conversion. Repeated lower Rust baselines (for example affectionate 14 vs 22/24/26 and playful 15 vs higher Python values) suggest a systematic missing or under-applied effect, but the root cause is not established. Check the unknown-signal case for state seeding/default mismatch separately from signal handling. Do not hardcode output totals instead of fixing the underlying mappings.
+**Root cause and correction (2026-11-29):** Python `EmotionalRuntime._advance()` always runs decay even when the persisted `updated` timestamp is zero; elapsed time is zero, but `_decay(..., BEHAVIOR_BASELINE)` materializes `playful=15`, `affectionate=14`, `teasing=8` and `sarcastic=6` before impulses. Rust `transitions::advance()` previously returned early when `updated_at<=0`, skipping that zero-elapsed decay. This explains the consistent missing baseline across user signals, replies, configured events, batch/model state restoration and unknown signals. Rust now performs the zero-elapsed decay instead of returning early. The correction preserves the frozen maps and adds source-level regressions for every reported behavior-score family; it does not hardcode final output totals. Static source comparison also confirmed the supported signal/reply/feedback/event maps are aligned with the Python definitions. Runtime parity is still unverified.
 
 **Acceptance for Task 2:** every listed case and the complete supported signal/reply/event/batch/unknown-input matrix must match the frozen Python reference at the public runtime boundary; invalid and unknown inputs must remain safe and must not mutate state unexpectedly. Add regression fixtures for each reported case. Preserve these tests but **do not execute them while the owner's verification waiver remains active**.
+
+**Current implementation note:** the first-advance baseline defect has been corrected in `rust/emotional_engine/src/emotional_engine/transitions.rs`. Added regression cases cover the reported signal and reply values, `game_funny`, weighted model signals, batch signals and unknown input. The test code is retained but has not been run.
 
 ## 3A. Previous tasks — agent handoff summary (KR-01 to KR-09)
 
@@ -230,7 +232,7 @@ This is a compact status map so a new agent can understand what already exists w
 |---|---|---|
 | KR-01 — Rust foundation | Workspace/crate structure, core contracts, character IDs, PyO3/build documentation and isolation foundations | Owner accepted without native verification; compile/runtime defects may remain |
 | KR-02A — Engine decomposition | Signal effects, state/config validation and pure Rust transition modules separated from PyO3 | Tests not executed; preserve the thin boundary and avoid duplicate adapter policy |
-| KR-02B — Emotion parity | User/reply/feedback/event mappings, energy/decay, relationship and absence effects ported with Python-baseline fixtures | Static mapping review only; live Python remains authoritative and production call path is not migrated |
+| KR-02B — Emotion parity | User/reply/feedback/event mappings, energy/decay, relationship and absence effects ported with Python-baseline fixtures; first-advance behavior baseline correction and mismatch regression coverage committed | Real Python/PyO3 runtime parity remains unverified; live Python remains authoritative and production call path is not migrated |
 | KR-03 — Emotional memory | Character-scoped memory store, provenance, reinforce/recall/TTL/capacity and scoped serialization APIs | Python legacy memory migration and live adapter integration remain |
 | KR-04 — Self-state | Per-character aggregate/registry, explicit-time progression, schema-v3 snapshots and atomic scoped restore | Sidecar is opt-in; production persistence ownership is not migrated |
 | KR-05 — Identity & self-model | Stable identity, capability evidence/status/limits and character-scoped self-model contracts | Live integration and native verification remain |
@@ -988,3 +990,16 @@ Do not paste code, long explanations, full test output, repeated project backgro
 - **New fixes:** Shadow seed projection now rejects null and boolean values in numeric state/config fields rather than coercing them to zero/one. Integration now evicts cached shadows before attempting rollout flag changes, including persistence-failure paths.
 - **Not run:** Full 24-case `test_rust_emotion_shadow.py` suite, full application Python suite, actual PyO3 import/build, Windows locking branch, cargo fmt/check/test/Clippy and live Python/Rust parity. Local Kira checkout and Rust toolchain unavailable; hosted Actions prohibited.
 - **Status:** PARTIAL — isolated rollout, integration and focused projection checks pass; native and full-app verification remains mandatory.
+
+### 2026-11-29 — Task 2 / KR-02B — first-advance baseline parity correction — Agent: GPT-6
+
+- **Ownership:** Owner-directed assignment; GPT-6 takes over the remaining KR-02B correction from the earlier Tina handoff. No other task ownership or branch was changed.
+- **Finding:** Python's first `_advance` runs zero-elapsed decay and seeds `BEHAVIOR_BASELINE`; Rust returned early for `updated_at<=0`. Restored Python states therefore lost the baseline before their first impulse, causing all 16 reported behavior-score subfailures.
+- **Change:** Rust now runs decay with `elapsed=0.0` on the first advance and only then records the supplied timestamp. No signal/reply/event map or Python expectation was changed.
+- **Regression coverage added:** the listed user-signal values (including praise/flirt/thanks/joke/bored/achievement/gaming), all six reported reply behavior values, `game_funny` runtime event effects, batch signals, weighted model signals and unknown-signal baseline behavior.
+- **Files:** `rust/emotional_engine/src/emotional_engine/transitions.rs`, `rust/PROJECT_TRACKER.md`.
+- **Commit:** `a28a3f3b2924f16e755f9cac11630aef2451941a` (source correction).
+- **Checks:** GitHub fetch-back confirmed the new transition logic and regression cases. Static source inspection only.
+- **Not run:** Rust/Python tests, Cargo fmt/check/Clippy, PyO3 build/import, shadow parity and GitHub Actions/hosted runners, per the owner's active waiver and permanent hosted-runner prohibition.
+- **Status:** IN_PROGRESS — source correction and regression cases committed; Task 2 is not accepted until real runtime parity is verified when the waiver is lifted.
+- **Next:** When verification is authorized, run the real Python/PyO3 parity matrix and resolve any remaining mismatch without changing the frozen Python baseline.
