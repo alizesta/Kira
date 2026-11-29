@@ -130,7 +130,7 @@ impl EmotionalMemoryStore {
             .filter(|memory| !memory.expired_at(now))
             .cloned()
             .collect();
-        records.sort_by_key(|memory| (memory.reinforced_at, memory.created_at));
+        // Preserve Python's insertion order; recall applies its own ranking.
         Ok(records)
     }
 
@@ -175,7 +175,7 @@ impl EmotionalMemoryStore {
             }
         }
         restored.retain(|memory| !memory.expired_at(now));
-        restored.sort_by_key(|memory| (memory.reinforced_at, memory.created_at));
+        // Python restores the serialized list as-is; duplicate reinforcement scans it in reverse.
         if restored.len() > MAX_MEMORIES {
             restored.drain(..restored.len() - MAX_MEMORIES);
         }
@@ -197,7 +197,7 @@ impl EmotionalMemoryStore {
 
     fn compact(&mut self, now: i64) {
         self.prune_inner(now);
-        self.records.sort_by_key(|memory| (memory.reinforced_at, memory.created_at));
+        // Python keeps insertion order and evicts from the front when over capacity.
         if self.records.len() > MAX_MEMORIES {
             self.records.drain(..self.records.len() - MAX_MEMORIES);
         }

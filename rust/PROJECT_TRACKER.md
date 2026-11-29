@@ -196,14 +196,14 @@ Do not paste code, long explanations, full test output, repeated project backgro
 
 ## 7. Latest handoff
 
-### 2026-11-29 — KR-03 — restored duplicate reinforcement parity — Agent: Tina
-- **Result:** Restored duplicate experiences now reinforce the newest matching record, matching Python's reverse-order lookup instead of strengthening the oldest copy.
+### 2026-11-29 — KR-03 — restore insertion-order parity — Agent: Tina
+- **Result:** Removed timestamp sorting from restore, compaction and serialization views. Rust now preserves Python's memory-list insertion order, including for legacy data whose timestamps are not monotonic; capacity eviction still removes from the front.
 - **Files:** `rust/emotional_engine/src/memory/store.rs`, `rust/emotional_engine/tests/memory_contracts.rs`, tracker.
 - **API:** None. **Deps:** None.
-- **Checks:** Fetch-back/static review; public CharacterState regression authored. Tried `cargo fmt --manifest-path rust/Cargo.toml --all -- --check`, `cargo check --manifest-path rust/Cargo.toml --workspace`, `cargo test --manifest-path rust/Cargo.toml --workspace` and `cargo clippy --manifest-path rust/Cargo.toml --workspace --all-targets -- -D warnings`; each exited 127 (`cargo: command not found`).
-- **Not run:** Rust formatting, compilation, tests and Clippy could not start; no local checkout or Rust 1.85+ toolchain. Hosted Actions prohibited.
+- **Checks:** Fetch-back/static review; added public regression with deliberately out-of-order timestamps to prove the last serialized duplicate is reinforced and list order survives serialization.
+- **Not run:** Cargo fmt/check/test/Clippy; local Rust 1.85+ toolchain/checkout unavailable. Hosted Actions prohibited.
 - **Status:** PARTIAL/BLOCKED — native verification remains mandatory.
-- **Next:** Run workspace fmt/check/test/Clippy locally on Rust 1.85+ and fix every failure before closing KR-03.
+- **Next:** Run all workspace gates locally on Rust 1.85+; fix every compiler, test, formatting and lint failure before closing KR-03.
 
 ### 2026-11-29 — KR-03 — tokenizer parity edge-case closure — Agent: Tina
 - **Result:** Fixed synonym-derived trigram recall and removed Rust-only Arabic-Indic digit rewriting; only Persian digits now normalize like Python.

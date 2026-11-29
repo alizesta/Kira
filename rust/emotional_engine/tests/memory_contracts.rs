@@ -183,3 +183,57 @@ fn restored_duplicate_experiences_reinforce_the_latest_matching_record() {
     assert_eq!(latest.reinforcements, 1);
     assert_eq!(latest.reinforced_at, 1_002);
 }
+
+#[test]
+fn restored_duplicate_selection_preserves_python_list_order_not_timestamp_order() {
+    let kira_id = CharacterId::new("kira").unwrap();
+    let mut kira = CharacterState::new(profile("kira", "Kira")).unwrap();
+    let later_timestamp_first = EmotionalMemory::new(
+        kira_id.clone(),
+        "timestamp-newer",
+        MemoryKind::Interaction,
+        "same legacy experience",
+        10.0,
+        1_500,
+        Some(UserSignal::Stressed),
+    )
+    .unwrap();
+    let last_in_python_list = EmotionalMemory::new(
+        kira_id.clone(),
+        "last-in-list",
+        MemoryKind::Interaction,
+        "same legacy experience",
+        20.0,
+        1_100,
+        Some(UserSignal::Stressed),
+    )
+    .unwrap();
+    let payload = serde_json::to_string(&vec![later_timestamp_first, last_in_python_list]).unwrap();
+    kira.restore_emotional_memories(&kira_id, &payload, 2_000).unwrap();
+
+    let duplicate = EmotionalMemory::new(
+        kira_id.clone(),
+        "new-observation",
+        MemoryKind::Interaction,
+        "same legacy experience",
+        5.0,
+        2_001,
+        Some(UserSignal::Stressed),
+    )
+    .unwrap();
+    assert_eq!(
+        kira.create_emotional_memory(&kira_id, duplicate, 2_001).unwrap(),
+        MemoryCreateOutcome::Reinforced
+    );
+
+    let saved: Vec<EmotionalMemory> = serde_json::from_str(
+        &kira.serialize_emotional_memories(&kira_id, 2_001).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(saved.len(), 2);
+    assert_eq!(saved[0].id, "timestamp-newer");
+    assert_eq!(saved[0].impact, 10.0);
+    assert_eq!(saved[1].id, "last-in-list");
+    assert_eq!(saved[1].impact, 24.0);
+    assert_eq!(saved[1].reinforcements, 1);
+}
