@@ -6,6 +6,8 @@ import json
 import math
 import os
 import re
+import tempfile
+import threading
 from collections.abc import Mapping
 from pathlib import Path
 
@@ -17,6 +19,23 @@ class RustSnapshotPersistenceError(RuntimeError):
 
 
 RUST_CHARACTER_SNAPSHOT_SCHEMA = 3
+_RUST_SNAPSHOT_FIELDS = frozenset({
+    "schema_version", "character_id", "profile", "captured_at",
+    "emotional_engine_json", "runtime_config_json", "self_model",
+    "emotional_memories",
+})
+_PERSISTENCE_LOCKS_GUARD = threading.Lock()
+_PERSISTENCE_LOCKS: dict[str, threading.RLock] = {}
+
+
+def _persistence_lock(path: Path) -> threading.RLock:
+    key = str(path.resolve())
+    with _PERSISTENCE_LOCKS_GUARD:
+        lock = _PERSISTENCE_LOCKS.get(key)
+        if lock is None:
+            lock = threading.RLock()
+            _PERSISTENCE_LOCKS[key] = lock
+        return lock
 
 
 def _snapshot_timestamp(now: float) -> float:
@@ -98,6 +117,11 @@ class RustCharacterStatePersistence:
         self.path = Path(directory) / f"{character_id}.snapshot.json"
 
     def save(self, character_state: object, now: float) -> Path:
+        # Serialize preflight, Rust clock advancement and replacement for this sidecar.
+        with _persistence_lock(self.path):
+            return self._save_locked(character_state, now)
+
+    def _save_locked(self, character_state: object, now: float) -> Path:
         timestamp = _snapshot_timestamp(now)
         if getattr(character_state, "character_id", None) != self.character_id:
             raise RustSnapshotPersistenceError("character state does not match persistence scope")
@@ -140,11 +164,14 @@ class RustCharacterStatePersistence:
 
         try:
             snapshot = json.loads(str(character_state.snapshot_json(timestamp)))
-        except (TypeError, ValueError, OSError) as exc:
+        except (TypeError, ValueError, OSError, RuntimeError) as exc:
             raise RustSnapshotPersistenceError("Rust character snapshot could not be serialized") from exc
-        if not isinstance(snapshot, dict):
-            raise RustSnapshotPersistenceError("Rust snapshot must be a JSON object")
-        if snapshot.get("schema_version") != RUST_CHARACTER_SNAPSHOT_SCHEMA:
+        if not isinstance(snapshot, dict) or set(snapshot) != _RUST_SNAPSHOT_FIELDS:
+            raise RustSnapshotPersistenceError("Rust snapshot has an invalid schema shape")
+        if (
+            isinstance(snapshot.get("schema_version"), bool)
+            or snapshot.get("schema_version") != RUST_CHARACTER_SNAPSHOT_SCHEMA
+        ):
             raise RustSnapshotPersistenceError("unsupported Rust character snapshot schema")
         if snapshot.get("character_id") != self.character_id:
             raise RustSnapshotPersistenceError("Rust snapshot character scope mismatch")
@@ -165,18 +192,28 @@ class RustCharacterStatePersistence:
         }
         try:
             encoded = json.dumps(envelope, ensure_ascii=False, allow_nan=False, separators=(",", ":"))
-            temporary = self.path.with_name(self.path.name + ".tmp")
+            temporary: Path | None = None
             try:
-                with temporary.open("w", encoding="utf-8") as stream:
+                with tempfile.NamedTemporaryFile(
+                    mode="w",
+                    encoding="utf-8",
+                    dir=self.path.parent,
+                    prefix=f".{self.path.name}.",
+                    suffix=".tmp",
+                    delete=False,
+                ) as stream:
+                    temporary = Path(stream.name)
                     stream.write(encoded)
                     stream.flush()
                     os.fsync(stream.fileno())
                 os.replace(temporary, self.path)
+                temporary = None
             except OSError:
-                try:
-                    temporary.unlink(missing_ok=True)
-                except OSError:
-                    pass
+                if temporary is not None:
+                    try:
+                        temporary.unlink(missing_ok=True)
+                    except OSError:
+                        pass
                 raise
         except (OSError, TypeError, ValueError) as exc:
             raise RustSnapshotPersistenceError("atomic Rust snapshot write failed") from exc
