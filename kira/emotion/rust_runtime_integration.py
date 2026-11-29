@@ -65,10 +65,13 @@ class RustMoodShadowIntegration:
             if facade is None:
                 raise RustAuthorityError("character-scoped Rust self-model facade is unavailable")
             try:
-                return facade.record_user_confirmed_capability(
+                report = facade.record_user_confirmed_capability(
                     character_id, capability, evidence_id, now,
                     confidence=confidence, limit=limit, correction=correction,
                 )
+                if self._authority.is_enabled(character_id) and report.get("verified"):
+                    self._authority_mutations[character_id] = self._authority_mutations.get(character_id, 0) + 1
+                return report
             except Exception as error:
                 raise RustAuthorityError(
                     f"verified self-model evidence was rejected for {character_id}"
@@ -88,7 +91,10 @@ class RustMoodShadowIntegration:
             facade = self._feedback_shadows.get(character_id)
             if facade is None:
                 return None
-            return observe_turn(facade, character_id, tools, hint, now)
+            report = observe_turn(facade, character_id, tools, hint, now)
+            if self._authority.is_enabled(character_id) and report.get("evidence", 0) > 0:
+                self._authority_mutations[character_id] = self._authority_mutations.get(character_id, 0) + 1
+            return report
 
     def authoritative_snapshot(
         self, character_id: str, now: float, query: str | None = None,
