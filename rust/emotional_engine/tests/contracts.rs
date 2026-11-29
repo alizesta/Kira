@@ -174,6 +174,7 @@ fn character_snapshot_round_trips_full_state_and_keeps_registry_scopes_isolated(
 
     let restored_kira = registry.get(&kira_id).unwrap();
     assert_eq!(restored_kira.self_model.uncertainty_count, 4);
+    assert_eq!(restored_kira.schema_version, 1);
     assert_eq!(restored_kira.emotional_memory_count(&kira_id, 300).unwrap(), 1);
     assert!(restored_kira.emotional_engine.to_json().unwrap().contains("\"praise\""));
     assert_eq!(registry.get(&ren_id).unwrap().self_model.uncertainty_count, 9);
@@ -305,6 +306,7 @@ fn character_snapshot_preserves_subsecond_time_across_new_registry_restore() {
     let mut registry = CharacterRegistry::default();
     registry.restore_snapshot_json(&kira_id, &payload, 100.75).unwrap();
     let restored = registry.get(&kira_id).unwrap();
+    assert_eq!(restored.schema_version, 1);
     let engine_state: serde_json::Value =
         serde_json::from_str(&restored.emotional_engine.to_state_json().unwrap()).unwrap();
     assert_eq!(engine_state["updated_at"], serde_json::json!(100.75));
