@@ -161,9 +161,8 @@ impl CharacterState {
         self.emotional_engine
             .advance_native(now)
             .map_err(SnapshotError::InvalidEmotionalState)?;
-        self.emotional_memories
-            .prune_expired(character_id, now.floor() as i64)
-            .map_err(|error| SnapshotError::InvalidMemories(error.to_string()))?;
+        // Expired memories remain stored like Python's EmotionalRuntime; recall
+        // filters by TTL and explicit pruning is a separate, destructive operation.
         self.self_model = next_self_model;
         Ok(())
     }
