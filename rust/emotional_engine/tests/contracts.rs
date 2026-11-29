@@ -90,11 +90,13 @@ fn public_emotional_memory_api_enforces_character_scope_and_round_trips() {
 
 #[test]
 fn public_identity_contract_rejects_noncanonical_ids() {
-    for payload in [r#""Kira""#, r#""../kira""#, r#""""#] {
+    for payload in [r#""kira/path""#, r#""../kira""#, r#""""#, r#""aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa""#] {
         assert!(serde_json::from_str::<CharacterId>(payload).is_err());
     }
     let id = serde_json::from_str::<CharacterId>(r#""mika""#).unwrap();
     assert_eq!(id.as_str(), "mika");
+    let profile_id = CharacterId::new("custom_character_01").unwrap();
+    assert_eq!(profile_id.as_str(), "custom_character_01");
 }
 
 #[test]
