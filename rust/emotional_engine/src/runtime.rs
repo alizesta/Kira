@@ -259,6 +259,7 @@ impl CharacterState {
         }
         let mut next_learning = self.learning.clone();
         let mut next_memories = self.emotional_memories.clone();
+        let mut next_self_model = self.self_model.clone();
         match &envelope.payload {
             EmotionEventPayload::Feedback {
                 category,
@@ -308,12 +309,14 @@ impl CharacterState {
                     character_id.clone(),
                     &self.profile.baseline_traits,
                 );
+                next_self_model = SelfModel::for_character(character_id.clone());
             }
             _ => {}
         }
         self.emotional_engine = next_engine;
         self.learning = next_learning;
         self.emotional_memories = next_memories;
+        self.self_model = next_self_model;
         Ok(EventApplyOutcome::Applied)
     }
 
