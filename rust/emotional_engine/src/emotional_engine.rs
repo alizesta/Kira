@@ -85,6 +85,11 @@ impl EmotionalEngine {
 
     /// Apply a single classified signal using the message-level compatibility path.
     pub fn observe_signal(&mut self, signal: &str, now: f64) -> PyResult<()> {
+        if UserSignal::parse(signal).is_none() {
+            return Err(pyo3::exceptions::PyValueError::new_err(
+                "unsupported user signal",
+            ));
+        }
         self.observe_user_message(vec![signal.to_string()], now)
     }
 
