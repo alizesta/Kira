@@ -12,7 +12,9 @@ import os
 import re
 import tempfile
 from pathlib import Path
-from typing import Any, Mapping, Sequence\n\nfrom .rust_policy import build_runtime_kwargs
+from typing import Any, Mapping, Sequence
+
+from .rust_policy import build_runtime_kwargs
 
 
 class RustSelfAwarenessUnavailable(RuntimeError):
@@ -49,7 +51,14 @@ class RustSelfAwarenessShadow:
             raise ValueError("timestamp must be finite and non-negative")
         payload = {"id": cid, "display_name": str(display_name), "identity_version": 1,
                    "baseline_traits": dict(baseline_traits)}
-        config_json = None\n        if library is not None:\n            extension = importlib.import_module("kira_emotional_engine")\n            engine_type = getattr(extension, "EmotionalEngine", None)\n            if engine_type is None or not hasattr(engine_type, "with_config"):\n                raise RustSelfAwarenessUnavailable("extension lacks configured EmotionalEngine")\n            config_json = engine_type.with_config(**build_runtime_kwargs(library, now)).runtime_config_json()\n        self._runtime.register_json(json.dumps(payload, allow_nan=False, ensure_ascii=False), float(now), config_json)
+        config_json = None
+        if library is not None:
+            extension = importlib.import_module("kira_emotional_engine")
+            engine_type = getattr(extension, "EmotionalEngine", None)
+            if engine_type is None or not hasattr(engine_type, "with_config"):
+                raise RustSelfAwarenessUnavailable("extension lacks configured EmotionalEngine")
+            config_json = engine_type.with_config(**build_runtime_kwargs(library, now)).runtime_config_json()
+        self._runtime.register_json(json.dumps(payload, allow_nan=False, ensure_ascii=False), float(now), config_json)
 
     def observe_user_turn(self, character_id: str, signals: Sequence[str], model_signals: Sequence[str], weight: float, now: float) -> None:
         self._runtime.observe_user_turn_json(self._id(character_id), json.dumps(list(signals)), json.dumps(list(model_signals)), float(weight), float(now))
