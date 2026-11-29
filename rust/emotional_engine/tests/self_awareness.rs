@@ -607,3 +607,23 @@ fn initiative_effects_are_scaled_by_each_characters_approved_profile_traits() {
     assert!(kira["behaviors"]["gentle"].as_f64().unwrap()
         > ren["behaviors"]["gentle"].as_f64().unwrap());
 }
+
+
+#[test]
+fn unsupported_initiative_kinds_are_rejected_before_character_mutation() {
+    let mut runtime = trio();
+    let before = state_of(&mut runtime, "kira", T0);
+    let event = EmotionEvent {
+        event_id: "initiative-unsupported".into(),
+        character_id: "kira".into(),
+        occurred_at: T0 + 1.0,
+        confidence: 1.0,
+        provenance: EventProvenance::System,
+        payload: EmotionEventPayload::Initiative {
+            kind: "invented_behavior".into(),
+            intensity: 90.0,
+        },
+    };
+    assert!(runtime.apply_event(&event).is_err());
+    assert_eq!(state_of(&mut runtime, "kira", T0), before);
+}
