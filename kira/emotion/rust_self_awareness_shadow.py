@@ -99,7 +99,14 @@ class RustSelfAwarenessShadow:
         })
 
     def rollback_learning(self, character_id: str, version: int, now: float) -> int:
-        return int(self._runtime.rollback_learning(self._id(character_id), int(version), float(now)))
+        cid = self._id(character_id)
+        timestamp = float(now)
+        if not math.isfinite(timestamp) or timestamp < 0:
+            raise ValueError("rollback timestamp must be finite and non-negative")
+        restored_version = int(self._runtime.rollback_learning(cid, int(version), timestamp))
+        # Persist the new monotonic revision immediately; a rollback must survive restart.
+        self.save(cid, timestamp)
+        return restored_version
 
     def replace_self_model(self, character_id: str, model: Mapping[str, Any], now: float) -> None:
         cid = self._id(character_id)
