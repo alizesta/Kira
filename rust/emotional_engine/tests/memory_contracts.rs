@@ -92,3 +92,38 @@ fn public_memory_lifecycle_preserves_scope_provenance_and_retention() {
     assert_eq!(kira.prune_expired_memories(&kira_id, expiry).unwrap(), 1);
     assert_eq!(kira.emotional_memory_count(&kira_id, expiry).unwrap(), 0);
 }
+
+#[test]
+fn public_memory_recall_matches_python_synonym_trigrams_and_digit_normalization() {
+    let kira_id = CharacterId::new("kira").unwrap();
+    let mut kira = CharacterState::new(profile("kira", "Kira")).unwrap();
+    for (id, text) in [
+        ("worry", "نگرانی"),
+        ("arabic-digits", "١٢٣"),
+        ("persian-digits", "۱۲۳"),
+    ] {
+        let memory = EmotionalMemory::new(
+            kira_id.clone(),
+            id,
+            MemoryKind::Interaction,
+            text,
+            20.0,
+            1_000,
+            Some(UserSignal::Stressed),
+        )
+        .unwrap();
+        kira.create_emotional_memory(&kira_id, memory, 1_000).unwrap();
+    }
+
+    let synonym_recall = kira
+        .recall_emotional_memories(&kira_id, Some("اضطرابم"), 1_001, 4)
+        .unwrap();
+    assert_eq!(synonym_recall.len(), 1);
+    assert_eq!(synonym_recall[0].id, "worry");
+
+    let digit_recall = kira
+        .recall_emotional_memories(&kira_id, Some("123"), 1_001, 4)
+        .unwrap();
+    assert_eq!(digit_recall.len(), 1);
+    assert_eq!(digit_recall[0].id, "persian-digits");
+}

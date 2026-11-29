@@ -196,6 +196,15 @@ Do not paste code, long explanations, full test output, repeated project backgro
 
 ## 7. Latest handoff
 
+### 2026-11-29 — KR-03 — tokenizer parity edge-case closure — Agent: Tina
+- **Result:** Fixed synonym-derived trigram recall and removed Rust-only Arabic-Indic digit rewriting; only Persian digits now normalize like Python.
+- **Files:** `rust/emotional_engine/src/memory/recall.rs`, `rust/emotional_engine/tests/memory_contracts.rs`, `rust/PROJECT_TRACKER.md`.
+- **API:** None. **Deps:** None.
+- **Checks:** Fetch-back/static review; added tokenizer and public CharacterState regressions for synonym trigrams, Arabic-Indic rejection and Persian-digit matching.
+- **Not run:** Cargo fmt/check/test/Clippy; no local checkout or Rust 1.85+ toolchain. Hosted Actions prohibited.
+- **Status:** PARTIAL/BLOCKED — native verification remains mandatory.
+- **Next:** Continue KR-03 memory lifecycle/restore parity audit; run all workspace gates on a local Rust 1.85+ checkout.
+
 ### 2026-11-29 — KR-04 — sidecar validation hardening — Agent: GPT-6
 - **Result:** Hardened sidecar save/restore to reject unknown envelope/snapshot fields and invalid persisted timestamps (boolean, negative, non-finite or outside the supported range) before Rust state mutation. Preserved schema v1/v3 and atomic replace; aligned fake snapshots with the complete v3 shape.
 - **Files:** `kira/emotion/rust_persistence.py`, `tests/test_rust_emotion_shadow.py`, tracker.

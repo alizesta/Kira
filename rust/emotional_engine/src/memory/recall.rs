@@ -70,7 +70,6 @@ fn tokens(value: &str) -> HashSet<String> {
             'ـ' => continue,
             'ً'..='ٟ' | 'ٰ' => continue,
             '۰'..='۹' => char::from(b'0' + (original as u32 - '۰' as u32) as u8),
-            '٠'..='٩' => char::from(b'0' + (original as u32 - '٠' as u32) as u8),
             _ => original,
         };
         for character in mapped.to_lowercase() {
@@ -92,12 +91,12 @@ fn tokens(value: &str) -> HashSet<String> {
         "این", "اون", "برای", "من", "تو", "که", "از", "به", "با", "رو", "را", "در", "و",
         "the", "and", "for", "with", "that", "this", "you", "your", "was", "are", "have",
     ];
-    let mut expanded = HashSet::new();
+    let mut expanded_words = HashSet::new();
     for word in words {
         if word.chars().count() < 2 || STOP_WORDS.contains(&word.as_str()) {
             continue;
         }
-        expanded.insert(word.clone());
+        expanded_words.insert(word.clone());
         let synonyms: &[&str] = match word.as_str() {
             "امتحان" => &["آزمون"],
             "آزمون" => &["امتحان"],
@@ -112,8 +111,13 @@ fn tokens(value: &str) -> HashSet<String> {
             "gpu" => &["گرافیک"],
             _ => &[],
         };
-        expanded.extend(synonyms.iter().map(|item| (*item).to_string()));
+        expanded_words.extend(synonyms.iter().map(|item| (*item).to_string()));
+    }
 
+    // Match Python: add trigrams after expanding synonyms, not only to raw words.
+    let mut expanded = HashSet::new();
+    for word in expanded_words {
+        expanded.insert(word.clone());
         let characters: Vec<char> = word.chars().collect();
         if characters.len() >= 4 {
             for window in characters.windows(3) {
@@ -152,6 +156,12 @@ mod tests {
         assert!(tokens("ى").is_empty());
         // Arabic-script punctuation/letters outside Python's [آ-ی] range are ignored.
         assert!(tokens("ء").is_empty());
+
+        // Python creates trigrams from synonym-expanded words as well as raw words.
+        assert!(!worry.is_disjoint(&tokens("اضطرابم")));
+        // Only Persian digits are translated; Arabic-Indic digits remain outside the token range.
+        assert!(tokens("١٢٣").is_empty());
+        assert!(tokens("۱۲۳").contains("123"));
     }
 
     #[test]
