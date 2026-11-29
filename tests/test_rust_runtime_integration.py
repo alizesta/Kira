@@ -55,7 +55,7 @@ class _MemoryFacade:
         self.order = order if order is not None else []
         self.records = []
 
-    def register(self, character_id, display_name, baseline_traits, now, library):
+    def register(self, character_id, display_name, baseline_traits, now, library, **kwargs):
         self.order.append(("memory-register", character_id))
 
     def apply_event(self, event):
@@ -72,7 +72,7 @@ class _MemoryFacade:
     def restore_memories(self, character_id, memories, now):
         self.records = list(memories)
         self.order.append(("memory-restore", character_id))
-        return type("Report", (), {"dropped": [], "adjusted": [], "__dict__": {}})()
+        return type("Report", (), {"dropped": [], "adjusted": []})()
 
     def sync_memories(self, character_id, memories, now):
         self.records = list(memories)
