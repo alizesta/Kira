@@ -55,10 +55,11 @@ class RustMoodShadowIntegration:
         if rollout is None:
             raise RustRolloutSettingsError("Rust rollout settings are unavailable")
         with self._lock_for(character_id):
+            # A failed disable/re-enable must never leave a stale mirror available
+            # for a later opt-in after Python has continued changing independently.
+            with self._lock:
+                self._shadows.pop(character_id, None)
             rollout.set_enabled(character_id, enabled)
-            if not enabled:
-                with self._lock:
-                    self._shadows.pop(character_id, None)
 
     def _create_shadow(self, runtime: Any, now: float) -> RustEmotionShadow:
         runtime_state = getattr(runtime, "_state", None)
