@@ -140,18 +140,20 @@ def observe_turn(
                      if str(item.get("capability", "")).casefold() == capability.casefold()),
                     {},
                 )
-                evidence_ids = list(dict.fromkeys(
-                    [str(item) for item in previous.get("evidence_ids") or []] + [evidence_id]
-                ))[-MAX_CAPABILITY_EVIDENCE_REFERENCES:]
                 verified = source == "user_confirmation"
-                capability_updates.append({
-                    "capability": capability,
-                    "confidence": confidence,
-                    "evidence_count": len(evidence_ids),
-                    "evidence_status": "verified" if verified else "inferred",
-                    "evidence_ids": evidence_ids,
-                    "last_verified_at": whole if verified else 0,
-                })
+                previous_verified = previous.get("evidence_status") == "verified"
+                if verified or not previous_verified:
+                    evidence_ids = list(dict.fromkeys(
+                        [str(item) for item in previous.get("evidence_ids") or []] + [evidence_id]
+                    ))[-MAX_CAPABILITY_EVIDENCE_REFERENCES:]
+                    capability_updates.append({
+                        "capability": capability,
+                        "confidence": confidence,
+                        "evidence_count": len(evidence_ids),
+                        "evidence_status": "verified" if verified else "inferred",
+                        "evidence_ids": evidence_ids,
+                        "last_verified_at": whole if verified else 0,
+                    })
                 if tool.get("verified_correction") is True and verified:
                     correction_ids.append(evidence_id)
 
@@ -162,14 +164,25 @@ def observe_turn(
                 confidence = float(raw_confidence)
             except (TypeError, ValueError):
                 confidence = 0.0
-            if math.isfinite(confidence) and 0.0 < confidence <= 1.0:
+            previous_limit = next(
+                (item for item in model.get("limits") or []
+                 if str(item.get("capability", "")).casefold() == capability.casefold()
+                 and str(item.get("description", "")).casefold() == limit_description.casefold()),
+                {},
+            )
+            verified = source == "user_confirmation"
+            if math.isfinite(confidence) and 0.0 < confidence <= 1.0 and (
+                verified or previous_limit.get("evidence_status") != "verified"
+            ):
+                previous_ids = [str(item) for item in previous_limit.get("evidence_ids") or []]
+                evidence_ids = list(dict.fromkeys(previous_ids + [evidence_id]))[-MAX_CAPABILITY_EVIDENCE_REFERENCES:]
                 limit_updates.append({
                     "capability": capability,
                     "description": limit_description,
                     "confidence": confidence,
-                    "evidence_status": "verified" if source == "user_confirmation" else "inferred",
-                    "evidence_ids": [evidence_id],
-                    "last_verified_at": whole if source == "user_confirmation" else 0,
+                    "evidence_status": "verified" if verified else "inferred",
+                    "evidence_ids": evidence_ids,
+                    "last_verified_at": whole if verified else 0,
                 })
 
     for estimate in capability_updates:
