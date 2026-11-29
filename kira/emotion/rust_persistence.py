@@ -209,4 +209,4 @@ class RustCharacterStatePersistence:
             )
         except (TypeError, ValueError, RuntimeError) as exc:
             raise RustSnapshotPersistenceError("Rust rejected the persisted character snapshot") from exc
-        return captured_at
+        return float(captured_at)
