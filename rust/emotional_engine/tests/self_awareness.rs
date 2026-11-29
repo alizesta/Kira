@@ -363,3 +363,56 @@ fn aggregate_restore_rejects_bad_learning_without_mutating_character() {
     assert!(runtime.restore_aggregate_json(&kira, &aggregate.to_string(), T0 + 2.0).is_err());
     assert_eq!(runtime.learning_json(&kira).unwrap(), before);
 }
+
+
+#[test]
+fn legacy_v3_restore_preserves_live_learning_and_rebuilds_missing_learning_at_baseline() {
+    let mut runtime = trio();
+    let kira = id("kira");
+    runtime.observe_feedback(&kira, FeedbackCategory::LikedSupport, T0).unwrap();
+    runtime.observe_feedback(
+        &kira,
+        FeedbackCategory::LikedSupport,
+        T0 + 8.0 * 60.0 * 60.0,
+    ).unwrap();
+    let aggregate: serde_json::Value = serde_json::from_str(
+        &runtime.snapshot_json(&kira, T0 + 8.0 * 60.0 * 60.0 + 2.0).unwrap()
+    ).unwrap();
+    let legacy_v3 = aggregate["snapshot"].to_string();
+    let learning_before = runtime.learning_json(&kira).unwrap();
+
+    runtime.restore_snapshot_json(
+        &kira,
+        &legacy_v3,
+        T0 + 8.0 * 60.0 * 60.0 + 3.0,
+    ).unwrap();
+    assert_eq!(runtime.learning_json(&kira).unwrap(), learning_before);
+
+    let mut rebuilt = SelfAwarenessRuntime::new();
+    rebuilt.restore_snapshot_json(
+        &kira,
+        &legacy_v3,
+        T0 + 8.0 * 60.0 * 60.0 + 3.0,
+    ).unwrap();
+    let rebuilt_learning: serde_json::Value =
+        serde_json::from_str(&rebuilt.learning_json(&kira).unwrap()).unwrap();
+    assert_eq!(rebuilt_learning["revision"]["version"], 0);
+}
+
+#[test]
+fn aggregate_restore_rejects_backward_time_without_mutating_any_domain() {
+    let mut runtime = trio();
+    let kira = id("kira");
+    runtime.observe_feedback(
+        &kira,
+        FeedbackCategory::LikedSupport,
+        T0 + 100.0,
+    ).unwrap();
+    let learning_before = runtime.learning_json(&kira).unwrap();
+    let emotion_before = state_of(&mut runtime, "kira", T0 + 100.0);
+    let payload = runtime.aggregate_snapshot_json(&kira, T0 + 100.0).unwrap();
+
+    assert!(runtime.restore_aggregate_json(&kira, &payload, T0 + 99.0).is_err());
+    assert_eq!(runtime.learning_json(&kira).unwrap(), learning_before);
+    assert_eq!(state_of(&mut runtime, "kira", T0 + 100.0), emotion_before);
+}
