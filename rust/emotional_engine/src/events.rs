@@ -222,8 +222,8 @@ impl EmotionEvent {
             }
             EmotionEventPayload::MemoryReinforced { memory_id, impact_delta }
                 if memory_id.trim().is_empty() || memory_id.chars().count() > 96
-                    || !impact_delta.is_finite() || *impact_delta < 0.0 => {
-                Err("memory reinforcement payload is invalid".into())
+                    || !impact_delta.is_finite() || !(0.0..=100.0).contains(impact_delta) => {
+                Err("memory reinforcement payload is invalid or exceeds the 100-point bound".into())
             }
             EmotionEventPayload::Feedback { evidence_confidence, .. }
                 if !evidence_confidence.is_finite() || !(0.0..=1.0).contains(evidence_confidence) =>
