@@ -90,25 +90,8 @@ class RustCharacterStatePersistence:
         timestamp = _snapshot_timestamp(now)
         if getattr(character_state, "character_id", None) != self.character_id:
             raise RustSnapshotPersistenceError("character state does not match persistence scope")
-        try:
-            snapshot = json.loads(str(character_state.snapshot_json(timestamp)))
-        except (TypeError, ValueError, OSError) as exc:
-            raise RustSnapshotPersistenceError("Rust character snapshot could not be serialized") from exc
-        if not isinstance(snapshot, dict):
-            raise RustSnapshotPersistenceError("Rust snapshot must be a JSON object")
-        if snapshot.get("schema_version") != RUST_CHARACTER_SNAPSHOT_SCHEMA:
-            raise RustSnapshotPersistenceError("unsupported Rust character snapshot schema")
-        if snapshot.get("character_id") != self.character_id:
-            raise RustSnapshotPersistenceError("Rust snapshot character scope mismatch")
-        captured_at = snapshot.get("captured_at")
-        if (
-            isinstance(captured_at, bool)
-            or not isinstance(captured_at, (int, float))
-            or not math.isfinite(float(captured_at))
-            or float(captured_at) != timestamp
-        ):
-            raise RustSnapshotPersistenceError("Rust snapshot capture timestamp mismatch")
 
+        # Reject stale/corrupt disk state before asking Rust to advance its in-memory clock.
         if self.path.exists():
             try:
                 previous = json.loads(self.path.read_text(encoding="utf-8"))
@@ -135,6 +118,25 @@ class RustCharacterStatePersistence:
                 raise RustSnapshotPersistenceError("existing snapshot envelope is invalid; refusing overwrite")
             if previous_at > timestamp:
                 raise RustSnapshotPersistenceError("refusing to overwrite a newer character snapshot")
+
+        try:
+            snapshot = json.loads(str(character_state.snapshot_json(timestamp)))
+        except (TypeError, ValueError, OSError) as exc:
+            raise RustSnapshotPersistenceError("Rust character snapshot could not be serialized") from exc
+        if not isinstance(snapshot, dict):
+            raise RustSnapshotPersistenceError("Rust snapshot must be a JSON object")
+        if snapshot.get("schema_version") != RUST_CHARACTER_SNAPSHOT_SCHEMA:
+            raise RustSnapshotPersistenceError("unsupported Rust character snapshot schema")
+        if snapshot.get("character_id") != self.character_id:
+            raise RustSnapshotPersistenceError("Rust snapshot character scope mismatch")
+        captured_at = snapshot.get("captured_at")
+        if (
+            isinstance(captured_at, bool)
+            or not isinstance(captured_at, (int, float))
+            or not math.isfinite(float(captured_at))
+            or float(captured_at) != timestamp
+        ):
+            raise RustSnapshotPersistenceError("Rust snapshot capture timestamp mismatch")
 
         envelope = {
             "schema_version": self.ENVELOPE_SCHEMA,
