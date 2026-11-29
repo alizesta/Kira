@@ -422,6 +422,10 @@ class RustSelfAwarenessShadow:
         baseline_snapshot_copy = copy.deepcopy(journal["aggregate"])
         current_snapshot_copy.pop("captured_at", None)
         baseline_snapshot_copy.pop("captured_at", None)
+        if isinstance(current_snapshot_copy.get("snapshot"), dict):
+            current_snapshot_copy["snapshot"].pop("captured_at", None)
+        if isinstance(baseline_snapshot_copy.get("snapshot"), dict):
+            baseline_snapshot_copy["snapshot"].pop("captured_at", None)
         report = {
             "character_id": cid,
             "rollback_to": float(journal["captured_at"]),
