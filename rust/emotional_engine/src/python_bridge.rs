@@ -324,13 +324,6 @@ impl PySelfAwarenessRuntime {
         self.runtime.publish_reflection(&id, hint, now).map_err(|e| PyValueError::new_err(e.to_string()))
     }
 
-    pub fn create_memory_json(&mut self, id: &str, payload: &str, now: i64) -> PyResult<String> {
-        let id = CharacterId::new(id.to_owned()).map_err(|e| PyValueError::new_err(e.to_string()))?;
-        let memory: EmotionalMemory = serde_json::from_str(payload).map_err(|e| PyValueError::new_err(e.to_string()))?;
-        let outcome = self.runtime.create_memory_json(&id, memory, now).map_err(|e| PyValueError::new_err(e.to_string()))?;
-        Ok(match outcome { MemoryCreateOutcome::Created => "created", MemoryCreateOutcome::Reinforced => "reinforced" }.to_owned())
-    }
-
     pub fn restore_memories_json(&mut self, id: &str, payload: &str, now: i64) -> PyResult<()> {
         let id = CharacterId::new(id.to_owned()).map_err(|e| PyValueError::new_err(e.to_string()))?;
         self.runtime.restore_memories(&id, payload, now).map_err(|e| PyValueError::new_err(e.to_string()))
@@ -345,11 +338,6 @@ impl PySelfAwarenessRuntime {
     pub fn memories_json(&self, id: &str, now: i64) -> PyResult<String> {
         let id = CharacterId::new(id.to_owned()).map_err(|e| PyValueError::new_err(e.to_string()))?;
         self.runtime.memories_json(&id, now).map_err(|e| PyValueError::new_err(e.to_string()))
-    }
-
-    pub fn reinforce_memory(&mut self, id: &str, memory_id: &str, impact_delta: f64, now: i64) -> PyResult<()> {
-        let id = CharacterId::new(id.to_owned()).map_err(|e| PyValueError::new_err(e.to_string()))?;
-        self.runtime.reinforce_memory(&id, memory_id, impact_delta, now).map_err(|e| PyValueError::new_err(e.to_string()))
     }
 
     pub fn snapshot_json(&mut self, id: &str, now: f64) -> PyResult<String> {
