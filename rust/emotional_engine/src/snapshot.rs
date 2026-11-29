@@ -35,9 +35,14 @@ impl CharacterSnapshot {
         expected_id: &CharacterId,
         now: f64,
     ) -> Result<Self, SnapshotError> {
-        let snapshot: Self = serde_json::from_str(payload)
+        let mut snapshot: Self = serde_json::from_str(payload)
             .map_err(|error| SnapshotError::Serialization(error.to_string()))?;
         snapshot.validate_for(expected_id, now)?;
+        if !snapshot.self_model.bind_to(expected_id)
+            || !snapshot.self_model.validate_at_time(snapshot.captured_at)
+        {
+            return Err(SnapshotError::InvalidSelfModel);
+        }
         Ok(snapshot)
     }
 
