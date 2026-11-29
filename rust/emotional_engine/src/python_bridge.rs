@@ -283,6 +283,35 @@ impl PySelfAwarenessRuntime {
         serde_json::to_string(&projection).map_err(|e| PyValueError::new_err(e.to_string()))
     }
 
+    pub fn replace_self_model_json(&mut self, id: &str, payload: &str, now: f64) -> PyResult<()> {
+        let id = CharacterId::new(id.to_owned()).map_err(|e| PyValueError::new_err(e.to_string()))?;
+        let model: SelfModel = serde_json::from_str(payload).map_err(|e| PyValueError::new_err(e.to_string()))?;
+        self.runtime.replace_self_model(&id, model, now).map_err(|e| PyValueError::new_err(e.to_string()))
+    }
+
+    pub fn record_uncertainty(&mut self, id: &str) -> PyResult<u64> {
+        let id = CharacterId::new(id.to_owned()).map_err(|e| PyValueError::new_err(e.to_string()))?;
+        self.runtime.record_uncertainty(&id).map_err(|e| PyValueError::new_err(e.to_string()))
+    }
+
+    pub fn record_error_json(&mut self, id: &str, evidence_ids_json: &str, now: i64) -> PyResult<u64> {
+        let id = CharacterId::new(id.to_owned()).map_err(|e| PyValueError::new_err(e.to_string()))?;
+        let evidence_ids: Vec<String> = serde_json::from_str(evidence_ids_json).map_err(|e| PyValueError::new_err(e.to_string()))?;
+        self.runtime.record_error(&id, &evidence_ids, now).map_err(|e| PyValueError::new_err(e.to_string()))
+    }
+
+    pub fn record_verified_correction_json(&mut self, id: &str, evidence_ids_json: &str, now: i64) -> PyResult<u64> {
+        let id = CharacterId::new(id.to_owned()).map_err(|e| PyValueError::new_err(e.to_string()))?;
+        let evidence_ids: Vec<String> = serde_json::from_str(evidence_ids_json).map_err(|e| PyValueError::new_err(e.to_string()))?;
+        self.runtime.record_verified_correction(&id, &evidence_ids, now).map_err(|e| PyValueError::new_err(e.to_string()))
+    }
+
+    pub fn publish_reflection_json(&mut self, id: &str, payload: &str, now: i64) -> PyResult<()> {
+        let id = CharacterId::new(id.to_owned()).map_err(|e| PyValueError::new_err(e.to_string()))?;
+        let hint: ReflectionHint = serde_json::from_str(payload).map_err(|e| PyValueError::new_err(e.to_string()))?;
+        self.runtime.publish_reflection(&id, hint, now).map_err(|e| PyValueError::new_err(e.to_string()))
+    }
+
     pub fn snapshot_json(&mut self, id: &str, now: f64) -> PyResult<String> {
         let id = CharacterId::new(id.to_owned()).map_err(|e| PyValueError::new_err(e.to_string()))?;
         self.runtime.snapshot_json(&id, now).map_err(|e| PyValueError::new_err(e.to_string()))
