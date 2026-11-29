@@ -166,7 +166,7 @@ class MoodStateTests(unittest.TestCase):
         reseed.assert_called_once()
         args = reseed.call_args.args
         self.assertEqual(args[0].base_traits["warmth"], 0.95)
-        self.assertEqual(args[2], "kira")
+        self.assertEqual(reseed.call_args.kwargs["character_id"], "kira")
 
     def test_reply_text_reaches_emotional_memory_through_legacy_facade(self):
         mood.on_reply(["sad"], intensity=70, now=1000, text="از اینکه تنها ماندی ناراحتم")
