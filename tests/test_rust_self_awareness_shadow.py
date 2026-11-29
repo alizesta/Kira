@@ -38,6 +38,10 @@ class FakeFacade:
     def restore_snapshot_json(self, cid, payload, now):
         self.snapshots[cid] = json.loads(payload)
 
+    def restore_shadow_json(self, cid, snapshot, learning, now):
+        self.snapshots[cid] = json.loads(snapshot)
+        self.learning[cid] = json.loads(learning)
+
     def restore_learning_json(self, cid, payload, now):
         self.learning[cid] = json.loads(payload)
 
