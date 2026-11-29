@@ -62,7 +62,7 @@ class RustMoodShadowIntegrationTests(unittest.TestCase):
                 self.assertIs(prepared, shadow)
                 accepted = integration.verify(
                     "kira",
-                    runtime,
+                    runtime.snapshot(100.0),
                     prepared,
                     100.0,
                     lambda mirror: mirror.operations.append("user-message"),
@@ -89,7 +89,7 @@ class RustMoodShadowIntegrationTests(unittest.TestCase):
                 kira = integration.prepare("kira", runtime, 100.0)
                 ren = integration.prepare("ren", runtime, 100.0)
                 accepted = integration.verify(
-                    "kira", runtime, kira, 100.0, lambda mirror: None
+                    "kira", runtime.snapshot(100.0), kira, 100.0, lambda mirror: None
                 )
             self.assertFalse(accepted)
             self.assertFalse(integration._rollout.is_enabled("kira"))
