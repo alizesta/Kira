@@ -393,6 +393,8 @@ Do not paste code, long explanations, full test output, repeated project backgro
 - **Scope:** Introduce the canonical character-scoped event envelope and validated Rust application boundary for user turns, model proposals, replies and application events. Preserve Python authority and the existing KR-01–KR-09 contracts; do not modify Claude 2's KR-07 learning policy or start KR-11–KR-13 work.
 - **Acceptance:** Validate event ID, character scope, event type/payload, timestamp, confidence and provenance before mutation; deduplicate event delivery; reject invalid/out-of-order events atomically; expose the typed boundary through PyO3 and the opt-in shadow adapter.
 - **Status:** IN_PROGRESS. Tests/builds/formatting/PyO3 checks remain prohibited by the active owner waiver.
+- **Additional implementation (GPT-6):** Added exported typed EmotionEvent / EmotionEventPayload / EventProvenance contracts; validation now checks event identity/scope shape, provenance-to-payload match, confidence [0,1], supported signal/reply vocabulary, payload size, reply intensity [0,100], model weight [0,1], and allowlisted library-effect keys/magnitudes [-100,100]. Transition entry now rejects out-of-order timestamps before mutation. Added regression cases for malformed, unknown, out-of-range and stale inputs. Commits: 9c25e9a, 64fa107, 875fb0c, 475b922, 9041295, c312a77, 6ff903f.
+- **Still outstanding:** Typed envelope is not yet dispatched through Facade/PyO3; event-ID deduplication is not implemented; confidence-scaled effects and absence/return/initiative/reset integration remain.
 
 
 ### 2026-11-29 — Task 6 (KR-07/08/09) — Agent: GPT-6 [SOURCE COMPLETE — VERIFICATION DEFERRED]
