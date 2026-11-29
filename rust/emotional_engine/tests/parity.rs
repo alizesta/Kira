@@ -365,35 +365,21 @@ fn all_seventeen_configured_library_events_apply_runtime_impulses() {
 }
 
 #[test]
-fn configured_event_effects_ignore_unknown_keys_and_reject_invalid_input_atomically() {
+fn configured_event_effects_reject_unknown_keys_and_invalid_input_atomically() {
     let mut engine = EmotionalEngine::new(50_000.0).unwrap();
     let before = engine.to_json().unwrap();
 
-    assert!(engine
-        .trigger_event(
-            "bad_json",
-            50_001.0,
-            r#"{"runtime_emotions":{"happy":"not-a-number"}}"#,
-            None,
-        )
-        .is_err());
-    assert_eq!(engine.to_json().unwrap(), before);
-
+    for (event, at, effects) in [
+        ("bad_json", 50_001.0, r#"{"runtime_emotions":{"happy":"not-a-number"}}"#),
+        ("unknown_emotion", 50_001.0, r#"{"runtime_emotions":{"not_an_emotion":20}}"#),
+        ("unknown_behavior", 50_001.0, r#"{"runtime_behaviors":{"not_a_behavior":20}}"#),
+        ("out_of_bounds", 50_001.0, r#"{"runtime_emotions":{"happy":100.1}}"#),
+    ] {
+        assert!(engine.trigger_event(event, at, effects, None).is_err(), "{event}");
+        assert_eq!(engine.to_json().unwrap(), before, "{event} must be atomic");
+    }
     assert!(engine.trigger_event("bad_time", -1.0, "{}", None).is_err());
     assert_eq!(engine.to_json().unwrap(), before);
-
-    let effects =
-        r#"{"runtime_emotions":{"not_an_emotion":20},"runtime_behaviors":{"not_a_behavior":20}}"#;
-    engine
-        .trigger_event("unrecognized_effect_keys", 50_000.0, effects, None)
-        .expect("unknown data keys are ignored by allowlisted bump helpers");
-    let state = snapshot(&engine);
-    assert!(state["emotions"].as_object().unwrap().is_empty());
-    assert_eq!(number_map(&state["behaviors"]), default_behaviors());
-    assert_eq!(
-        state["recent_events"][0]["name"].as_str(),
-        Some("unrecognized_effect_keys")
-    );
 }
 
 #[test]
@@ -424,33 +410,15 @@ fn python_decimal_rounding_fixtures_match_runtime_event_impulses() {
 }
 
 #[test]
-fn backward_timestamps_match_python_elapsed_and_updated_timestamp_policy() {
+fn backward_timestamps_are_rejected_without_mutating_state() {
     let mut engine = EmotionalEngine::new(2_000.0).unwrap();
-    engine.observe_signal("down", 1_000.0).unwrap();
-    let after_backwards_event = snapshot(&engine);
-    assert_eq!(
-        after_backwards_event["updated_at"].as_f64().unwrap(),
-        1_000.0
-    );
-    assert_eq!(
-        after_backwards_event["emotions"]["sad"].as_f64().unwrap(),
-        15.0
-    );
-
-    engine.advance(2_000.0).unwrap();
-    let advanced = snapshot(&engine);
-    let expected_sad = 15.0 * 0.5_f64.powf(1_000.0 / 1_320.0);
-    assert_close(
-        advanced["emotions"]["sad"].as_f64().unwrap(),
-        python_round_three(expected_sad),
-        "backwards then forward timestamp decay",
-    );
-    assert_close(
-        advanced["energy"].as_f64().unwrap(),
-        78.5,
-        "energy recovery",
-    );
-    assert_eq!(advanced["updated_at"].as_f64().unwrap(), 2_000.0);
+    let before = engine.to_json().unwrap();
+    assert!(engine.observe_signal("down", 1_000.0).is_err());
+    assert_eq!(engine.to_json().unwrap(), before);
+    assert!(engine.advance(1_999.0).is_err());
+    assert_eq!(engine.to_json().unwrap(), before);
+    engine.observe_signal("down", 2_000.0).unwrap();
+    assert_eq!(snapshot(&engine)["updated_at"].as_f64().unwrap(), 2_000.0);
 }
 
 #[test]
@@ -768,4 +736,19 @@ fn public_typed_reply_and_feedback_apis_match_python_emotion_and_relationship_ef
         "typed feedback trust",
     );
     assert_close(feedback["energy"].as_f64().unwrap(), 76.0, "typed feedback energy");
+}
+
+
+#[test]
+fn model_weight_and_reply_intensity_are_bounded_and_rejections_are_atomic() {
+    let mut engine = EmotionalEngine::new(50_000.0).unwrap();
+    let before = engine.to_json().unwrap();
+    for weight in [-0.01, 1.01, f64::NAN, f64::INFINITY] {
+        assert!(engine.on_model_signals(vec!["praise".into()], 50_001.0, weight).is_err());
+        assert_eq!(engine.to_json().unwrap(), before);
+    }
+    for intensity in [-0.01, 100.01, f64::NAN, f64::INFINITY] {
+        assert!(engine.observe_reply(vec!["happy".into()], intensity, 50_001.0).is_err());
+        assert_eq!(engine.to_json().unwrap(), before);
+    }
 }
