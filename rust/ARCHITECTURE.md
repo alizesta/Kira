@@ -74,6 +74,14 @@ Python avatar/UI layer:
 6. Rust returns immutable projections for prompt construction and avatar rendering. The UI only renders the returned semantic expression.
 7. Kira, Ren and Mika share code and policy definitions, never their private runtime state, memories, relationships, identity or learned traits.
 
+### Emotion continuity and character-specific initiative
+
+- Emotion level remains the canonical bounded score. Each emotion also tracks a signed impulse-momentum value that decays with the emotion half-life; momentum is descriptive continuity, not an extra unbounded source of score.
+- The read-only `active_emotion` projection uses hysteresis: a new leader must exceed the current leader by 8 points, and an empty leader requires a score of at least 8. This prevents near-tie oscillation while allowing strong new evidence to switch the lead.
+- Initiative payloads are closed to `check_in`, `comfort`, `celebrate`, `playful_prompt`, `curiosity_prompt` and `protect`. Rust maps each to bounded emotion/behavior impulses.
+- Initiative strength is scaled by immutable, validated per-character profile dimensions (`warmth`, `supportiveness`, `enthusiasm`, `playfulness`, `curiosity`, `protectiveness`). Missing dimensions use a neutral factor; profile values remain constrained to [0,1]. Kira, Ren and Mika therefore share transition code without sharing their character-specific initiative response.
+- New momentum/hysteresis snapshot fields have serde defaults so pre-KR-10 emotional snapshots remain readable.
+
 ### Ownership rules
 
 - **Rust owns:** signal validation, emotion/behavior calculations, decay, energy, feedback effects, learning policy, relationship lifecycle, emotional-memory lifecycle, identity/self-model state, reflection limits, event ordering, snapshots, restore validation and authoritative state version.
