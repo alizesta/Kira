@@ -180,3 +180,92 @@ impl PyCharacterState {
             .map_err(PyValueError::new_err)
     }
 }
+
+
+// PyO3 facade bridge for the explicit KR-08 shadow adapter.
+use crate::events::{FeedbackCategory, UserSignal};
+use crate::learning::{FeedbackEvidence, LearningState};
+use crate::self_awareness::{ReplyObservation, SelfAwarenessRuntime, UserTurn};
+use std::collections::HashMap;
+
+#[pyclass(name = "SelfAwarenessRuntime")]
+pub struct PySelfAwarenessRuntime {
+    runtime: SelfAwarenessRuntime,
+    learning: HashMap<CharacterId, LearningState>,
+}
+
+#[pymethods]
+impl PySelfAwarenessRuntime {
+    #[new]
+    pub fn new() -> Self {
+        Self { runtime: SelfAwarenessRuntime::new(), learning: HashMap::new() }
+    }
+
+    pub fn register_json(&mut self, profile_json: &str, now: f64) -> PyResult<String> {
+        let profile: CharacterProfile = serde_json::from_str(profile_json)
+            .map_err(|e| PyValueError::new_err(e.to_string()))?;
+        let id = profile.id.clone();
+        self.runtime.register(profile.clone(), now)
+            .map_err(|e| PyValueError::new_err(e.to_string()))?;
+        let learning = LearningState::with_defaults(id.clone(), &profile.baseline_traits);
+        self.learning.insert(id, learning);
+        Ok("registered".to_owned())
+    }
+
+    pub fn observe_user_turn_json(&mut self, id: &str, signals_json: &str, model_signals_json: &str, weight: f64, now: f64) -> PyResult<()> {
+        let id = CharacterId::new(id.to_owned()).map_err(|e| PyValueError::new_err(e.to_string()))?;
+        let signals: Vec<String> = serde_json::from_str(signals_json).map_err(|e| PyValueError::new_err(e.to_string()))?;
+        let model_names: Vec<String> = serde_json::from_str(model_signals_json).map_err(|e| PyValueError::new_err(e.to_string()))?;
+        let convert = |names: Vec<String>| -> PyResult<Vec<UserSignal>> {
+            names.into_iter().map(|name| UserSignal::parse(&name).ok_or_else(|| PyValueError::new_err(format!("unknown signal: {name}")))).collect()
+        };
+        let turn = UserTurn { signals: convert(signals)?, model_signals: convert(model_names)?, model_weight: weight };
+        self.runtime.observe_user_turn(&id, &turn, now).map_err(|e| PyValueError::new_err(e.to_string()))
+    }
+
+    pub fn observe_reply_json(&mut self, id: &str, emotions_json: &str, intensity: f64, now: f64) -> PyResult<()> {
+        let id = CharacterId::new(id.to_owned()).map_err(|e| PyValueError::new_err(e.to_string()))?;
+        let emotions: Vec<String> = serde_json::from_str(emotions_json).map_err(|e| PyValueError::new_err(e.to_string()))?;
+        self.runtime.observe_reply(&id, &ReplyObservation { emotions, intensity }, now).map_err(|e| PyValueError::new_err(e.to_string()))
+    }
+
+    pub fn observe_feedback(&mut self, id: &str, category: &str, now: f64) -> PyResult<()> {
+        let id = CharacterId::new(id.to_owned()).map_err(|e| PyValueError::new_err(e.to_string()))?;
+        let category = FeedbackCategory::parse(category).ok_or_else(|| PyValueError::new_err("unknown feedback category"))?;
+        self.runtime.observe_feedback(&id, category, now).map_err(|e| PyValueError::new_err(e.to_string()))?;
+        if let Some(state) = self.learning.get_mut(&id) {
+            state.record_feedback(&id, FeedbackEvidence::explicit(category), now).map_err(|e| PyValueError::new_err(e.to_string()))?;
+        } else {
+            return Err(PyValueError::new_err("character learning profile is not registered"));
+        }
+        Ok(())
+    }
+
+    pub fn view_json(&mut self, id: &str, now: f64) -> PyResult<String> {
+        let id = CharacterId::new(id.to_owned()).map_err(|e| PyValueError::new_err(e.to_string()))?;
+        let view = self.runtime.view(&id, now).map_err(|e| PyValueError::new_err(e.to_string()))?;
+        serde_json::to_string(&view).map_err(|e| PyValueError::new_err(e.to_string()))
+    }
+
+    pub fn snapshot_json(&mut self, id: &str, now: f64) -> PyResult<String> {
+        let id = CharacterId::new(id.to_owned()).map_err(|e| PyValueError::new_err(e.to_string()))?;
+        self.runtime.snapshot_json(&id, now).map_err(|e| PyValueError::new_err(e.to_string()))
+    }
+
+    pub fn restore_snapshot_json(&mut self, id: &str, payload: &str, now: f64) -> PyResult<()> {
+        let id = CharacterId::new(id.to_owned()).map_err(|e| PyValueError::new_err(e.to_string()))?;
+        self.runtime.restore_snapshot_json(&id, payload, now).map_err(|e| PyValueError::new_err(e.to_string()))
+    }
+
+    pub fn learning_json(&self, id: &str) -> PyResult<String> {
+        let id = CharacterId::new(id.to_owned()).map_err(|e| PyValueError::new_err(e.to_string()))?;
+        let state = self.learning.get(&id).ok_or_else(|| PyValueError::new_err("character learning profile is not registered"))?;
+        state.to_json(&id).map_err(|e| PyValueError::new_err(e.to_string()))
+    }
+
+    pub fn restore_learning_json(&mut self, id: &str, payload: &str, now: f64) -> PyResult<()> {
+        let id = CharacterId::new(id.to_owned()).map_err(|e| PyValueError::new_err(e.to_string()))?;
+        let state = self.learning.get_mut(&id).ok_or_else(|| PyValueError::new_err("character learning profile is not registered"))?;
+        state.restore_json(&id, payload, now).map_err(|e| PyValueError::new_err(e.to_string()))
+    }
+}
