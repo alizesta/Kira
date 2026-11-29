@@ -682,7 +682,7 @@ fn verified_corrections_require_existing_evidence_and_character_scope() {
     let ren_id = CharacterId::new("ren").unwrap();
     let mut kira = CharacterState::new(profile("kira", "Kira")).unwrap();
     assert_eq!(
-        kira.record_verified_correction(&kira_id, &vec!["missing".into()], 100),
+        kira.record_verified_correction(&kira_id, &["missing".to_owned()], 100),
         Err(SelfModelError::InvalidEvidence)
     );
     kira.record_evidence(
@@ -694,7 +694,7 @@ fn verified_corrections_require_existing_evidence_and_character_scope() {
         100,
     ).unwrap();
     assert_eq!(
-        kira.record_verified_correction(&kira_id, &vec!["confirmed-correction".into()], 101).unwrap(),
+        kira.record_verified_correction(&kira_id, &["confirmed-correction".to_owned()], 101).unwrap(),
         1
     );
     assert_eq!(
@@ -734,4 +734,38 @@ fn reflection_rate_limits_and_evidence_survive_snapshot_restore() {
     assert_eq!(model.reflection_window_count, 1);
     assert_eq!(model.last_reflection_evidence_ids, vec!["snapshot-evidence"]);
     assert!(model.active_hint.is_some());
+}
+
+
+#[test]
+fn reflection_history_blocks_non_consecutive_recursion_and_expires_at_boundary() {
+    let kira_id = CharacterId::new("kira").unwrap();
+    let mut kira = CharacterState::new(profile("kira", "Kira")).unwrap();
+    for id in ["evidence-a", "evidence-b"] {
+        kira.record_evidence(
+            CapabilityEvidence {
+                id: id.into(),
+                source: EvidenceSource::ToolResult,
+                observed_at: 100,
+            },
+            100,
+        ).unwrap();
+    }
+    let publish = |id: &str, now: i64| ReflectionHint {
+        text: format!("Reflection from {id}"),
+        evidence_ids: vec![id.to_owned()],
+        created_at: now,
+        expires_at: now + 600,
+    };
+    kira.publish_reflection(&kira_id, publish("evidence-a", 100), 100).unwrap();
+    kira.publish_reflection(&kira_id, publish("evidence-b", 400), 400).unwrap();
+    assert_eq!(
+        kira.publish_reflection(&kira_id, publish("evidence-a", 700), 700),
+        Err(SelfModelError::RecursiveReflection)
+    );
+
+    kira.advance(&kira_id, 1_000.0).unwrap();
+    let model = kira.self_model(&kira_id).unwrap();
+    assert!(model.active_hint.is_none());
+    assert_eq!(model.reflection_window_count, 2);
 }
