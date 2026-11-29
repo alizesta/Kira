@@ -261,18 +261,38 @@ impl CharacterState {
             return Ok(EventApplyOutcome::Duplicate);
         }
         let mut next_learning = self.learning.clone();
-        if let EmotionEventPayload::Feedback { category, evidence_confidence } = &envelope.payload {
-            next_learning.record_feedback(
-                character_id,
-                FeedbackEvidence {
-                    category: *category,
-                    confidence: *evidence_confidence * envelope.confidence,
-                },
-                envelope.occurred_at,
-            ).map_err(|error| error.to_string())?;
+        let mut next_memories = self.emotional_memories.clone();
+        match &envelope.payload {
+            EmotionEventPayload::Feedback { category, evidence_confidence } => {
+                next_learning.record_feedback(
+                    character_id,
+                    FeedbackEvidence {
+                        category: *category,
+                        confidence: *evidence_confidence * envelope.confidence,
+                    },
+                    envelope.occurred_at,
+                ).map_err(|error| error.to_string())?;
+            }
+            EmotionEventPayload::MemoryCreated { memory } => {
+                next_memories.create(
+                    character_id,
+                    memory.clone(),
+                    envelope.occurred_at.floor() as i64,
+                ).map_err(|error| error.to_string())?;
+            }
+            EmotionEventPayload::MemoryReinforced { memory_id, impact_delta } => {
+                next_memories.reinforce(
+                    character_id,
+                    memory_id,
+                    *impact_delta,
+                    envelope.occurred_at.floor() as i64,
+                ).map_err(|error| error.to_string())?;
+            }
+            _ => {}
         }
         self.emotional_engine = next_engine;
         self.learning = next_learning;
+        self.emotional_memories = next_memories;
         Ok(EventApplyOutcome::Applied)
     }
 
