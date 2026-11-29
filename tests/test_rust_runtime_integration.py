@@ -42,6 +42,33 @@ class _Shadow:
         }
 
 
+class _MemoryFacade:
+    def __init__(self, order=None):
+        self.order = order if order is not None else []
+        self.records = []
+
+    def register(self, character_id, display_name, baseline_traits, now, library):
+        self.order.append(("memory-register", character_id))
+
+    def restore_memories(self, character_id, memories, now):
+        self.records = list(memories)
+        self.order.append(("memory-restore", character_id))
+        return type("Report", (), {"dropped": [], "adjusted": [], "__dict__": {}})()
+
+    def sync_memories(self, character_id, memories, now):
+        self.records = list(memories)
+        self.order.append(("memory-sync", character_id))
+        return type("Report", (), {"dropped": [], "adjusted": [], "__dict__": {}})()
+
+    def compare_memories(self, character_id, memories, now):
+        return {"equal": self.records == list(memories), "differences": []}
+
+    def recall_memories(self, character_id, query, now, limit=4):
+        return []
+
+    def save(self, character_id, now):
+        self.order.append(("save", character_id))
+
 class RustMoodShadowIntegrationTests(unittest.TestCase):
     def test_default_off_never_constructs_extension(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -56,7 +83,10 @@ class RustMoodShadowIntegrationTests(unittest.TestCase):
             runtime = _Runtime()
             shadow = _Shadow()
             integration.set_enabled("kira", True)
-            with patch.object(RustEmotionShadow, "create", return_value=shadow), patch.object(
+            with patch.object(RustEmotionShadow, "create", return_value=shadow), patch(
+                "kira.emotion.rust_runtime_integration.RustSelfAwarenessShadow.create",
+                return_value=_MemoryFacade(),
+            ), patch.object(
                 RustEmotionShadow,
                 "compare_snapshots",
                 return_value={"equal": True, "differences": {}},
@@ -81,11 +111,9 @@ class RustMoodShadowIntegrationTests(unittest.TestCase):
             shadow = _Shadow()
             order = []
 
-            class Memory:
-                def compare(self, now):
-                    return {"equal": True, "differences": {}}
-
-            shadow.memory = Memory()
+            memory_facade = _MemoryFacade()
+            shadow.memory_facade = memory_facade
+            shadow.memory_source = lambda: []
             shadow.apply_event = lambda event: order.append(("rust", event["event_id"]))
             event = {
                 "event_id": "evt-1", "character_id": "kira", "occurred_at": 100.0,
@@ -115,9 +143,17 @@ class RustMoodShadowIntegrationTests(unittest.TestCase):
                 base_traits = {"warmth": 0.76}
                 library = None
 
-            class Facade:
+            class Facade(_MemoryFacade):
+                def __init__(self):
+                    super().__init__(order)
+
                 def register(self, character_id, display_name, baseline_traits, now, library):
                     order.append(("register", character_id))
+
+                def restore_memories(self, character_id, memories, now):
+                    order.append(("restore-memories", character_id))
+                    self.records = list(memories)
+                    return type("Report", (), {"dropped": [], "adjusted": [], "__dict__": {}})()
 
                 def apply_event(self, event):
                     order.append(("rust", event["payload"]["category"]))
@@ -160,7 +196,8 @@ class RustMoodShadowIntegrationTests(unittest.TestCase):
             self.assertIs(result, python_snapshot)
             self.assertEqual(
                 order,
-                [("register", "kira"), ("rust", "liked_support"),
+                [("register", "kira"), ("restore-memories", "kira"),
+                 ("save", "kira"), ("rust", "liked_support"),
                  ("python", "once"), ("save", "kira")],
             )
             self.assertTrue(integration._rollout.is_enabled("kira"))
@@ -175,9 +212,20 @@ class RustMoodShadowIntegrationTests(unittest.TestCase):
                 base_traits = {"warmth": 0.76}
                 library = None
 
-            class Facade:
+            class Facade(_MemoryFacade):
+                def __init__(self):
+                    super().__init__(calls)
+
                 def register(self, character_id, display_name, baseline_traits, now, library):
                     calls.append(("register", character_id))
+
+                def restore_memories(self, character_id, memories, now):
+                    calls.append(("restore-memories", character_id))
+                    self.records = list(memories)
+                    return type("Report", (), {"dropped": [], "adjusted": [], "__dict__": {}})()
+
+                def save(self, character_id, now):
+                    calls.append(("save", character_id))
 
                 def apply_event(self, event):
                     calls.append(("rust-duplicate", event["event_id"]))
@@ -200,7 +248,8 @@ class RustMoodShadowIntegrationTests(unittest.TestCase):
                     lambda: calls.append(("python", "must-not-run")),
                 )
             self.assertIsNone(result)
-            self.assertEqual(calls, [("register", "kira"), ("rust-duplicate", "feedback-retry")])
+            self.assertEqual(calls, [("register", "kira"), ("restore-memories", "kira"),
+                                    ("save", "kira"), ("rust-duplicate", "feedback-retry")])
             self.assertTrue(integration._rollout.is_enabled("kira"))
 
     def test_canonical_reset_reseeds_memory_after_python_reset(self):
