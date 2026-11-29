@@ -316,6 +316,7 @@ class RustMoodShadowIntegration:
                     self._shadows.pop(character_id, None)
                     rollout.set_enabled(character_id, False)
                     return result
+                rust_view = shadow.view(character_id, now)
                 rust_learning = rust_view.get("learning", {})
                 rust_profile = rust_learning.get("profile", {}) if isinstance(rust_learning, dict) else {}
                 rust_traits = rust_profile.get("traits", {}) if isinstance(rust_profile, dict) else {}
