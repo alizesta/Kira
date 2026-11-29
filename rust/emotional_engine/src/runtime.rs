@@ -343,8 +343,14 @@ pub struct CharacterRegistry {
 }
 
 impl CharacterRegistry {
-    pub fn insert(&mut self, state: CharacterState) -> Option<CharacterState> {
-        self.states.insert(state.profile.id.clone(), state)
+    /// Insert a new character without silently replacing an existing aggregate.
+    pub fn insert(&mut self, state: CharacterState) -> Result<(), SnapshotError> {
+        let id = state.profile.id.clone();
+        if self.states.contains_key(&id) {
+            return Err(SnapshotError::DuplicateCharacter);
+        }
+        self.states.insert(id, state);
+        Ok(())
     }
     pub fn get(&self, id: &CharacterId) -> Option<&CharacterState> {
         self.states.get(id)
@@ -406,8 +412,8 @@ mod tests {
     #[test]
     fn character_state_is_never_shared_by_registry() {
         let mut registry = CharacterRegistry::default();
-        registry.insert(CharacterState::new(profile("kira", "Kira")).unwrap());
-        registry.insert(CharacterState::new(profile("ren", "Ren")).unwrap());
+        registry.insert(CharacterState::new(profile("kira", "Kira")).unwrap()).unwrap();
+        registry.insert(CharacterState::new(profile("ren", "Ren")).unwrap()).unwrap();
         registry
             .get_mut(&CharacterId::new("kira").unwrap())
             .unwrap()
@@ -427,8 +433,8 @@ mod tests {
     #[test]
     fn emotional_engines_are_isolated_per_character() {
         let mut registry = CharacterRegistry::default();
-        registry.insert(CharacterState::new(profile("kira", "Kira")).unwrap());
-        registry.insert(CharacterState::new(profile("mika", "Mika")).unwrap());
+        registry.insert(CharacterState::new(profile("kira", "Kira")).unwrap()).unwrap();
+        registry.insert(CharacterState::new(profile("mika", "Mika")).unwrap()).unwrap();
         registry
             .get_mut(&CharacterId::new("kira").unwrap())
             .unwrap()
