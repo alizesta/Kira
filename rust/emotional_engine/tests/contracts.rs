@@ -592,6 +592,7 @@ fn identity_baseline_traits_remain_separate_from_mutable_capability_estimates() 
 }
 
 
+
 #[test]
 fn reflection_public_contract_requires_owned_evidence_and_blocks_recursion() {
     let kira_id = CharacterId::new("kira").unwrap();
@@ -609,8 +610,128 @@ fn reflection_public_contract_requires_owned_evidence_and_blocks_recursion() {
     );
     assert!(kira.self_model(&kira_id).unwrap().active_hint.is_none());
 
-    kira.record_uncertainty(&kira_id).unwrap();
-    kira.self_model(&kira_id).unwrap();
-    kira.replace_self_model(&kira_id, SelfModel::for_character(kira_id.clone()), 100).unwrap();
+    kira.record_evidence(
+        CapabilityEvidence {
+            id: "tool-result-1".into(),
+            source: EvidenceSource::ToolResult,
+            observed_at: 100,
+        },
+        100,
+    ).unwrap();
+    kira.publish_reflection(&kira_id, hint, 100).unwrap();
+    assert!(kira.self_model(&kira_id).unwrap().active_hint.is_some());
 
+    let repeated = ReflectionHint {
+        text: "Repeat the same reflection".into(),
+        evidence_ids: vec!["tool-result-1".into()],
+        created_at: 400,
+        expires_at: 900,
+    };
+    assert_eq!(
+        kira.publish_reflection(&kira_id, repeated, 400),
+        Err(SelfModelError::RecursiveReflection)
+    );
+    assert_eq!(kira.self_model(&kira_id).unwrap().reflection_window_count, 1);
+}
+
+#[test]
+fn reflection_daily_budget_and_cooldown_are_enforced_without_partial_mutation() {
+    let kira_id = CharacterId::new("kira").unwrap();
+    let mut kira = CharacterState::new(profile("kira", "Kira")).unwrap();
+    for index in 0..13 {
+        kira.record_evidence(
+            CapabilityEvidence {
+                id: format!("evidence-{index}"),
+                source: EvidenceSource::DirectObservation,
+                observed_at: 100,
+            },
+            100,
+        ).unwrap();
+    }
+
+    for index in 0..12 {
+        let now = 100 + index * 300;
+        let hint = ReflectionHint {
+            text: format!("Bounded reflection number {index}"),
+            evidence_ids: vec![format!("evidence-{index}")],
+            created_at: now,
+            expires_at: now + 600,
+        };
+        kira.publish_reflection(&kira_id, hint, now).unwrap();
+    }
+
+    let before = kira.self_model(&kira_id).unwrap().clone();
+    let final_hint = ReflectionHint {
+        text: "This must exceed the daily budget".into(),
+        evidence_ids: vec!["evidence-12".into()],
+        created_at: 3_700,
+        expires_at: 4_300,
+    };
+    assert_eq!(
+        kira.publish_reflection(&kira_id, final_hint, 3_700),
+        Err(SelfModelError::RateLimited)
+    );
+    let after = kira.self_model(&kira_id).unwrap();
+    assert_eq!(after.reflection_window_count, before.reflection_window_count);
+    assert_eq!(after.last_reflection_at, before.last_reflection_at);
+}
+
+#[test]
+fn verified_corrections_require_existing_evidence_and_character_scope() {
+    let kira_id = CharacterId::new("kira").unwrap();
+    let ren_id = CharacterId::new("ren").unwrap();
+    let mut kira = CharacterState::new(profile("kira", "Kira")).unwrap();
+    assert_eq!(
+        kira.record_verified_correction(&kira_id, &vec!["missing".into()], 100),
+        Err(SelfModelError::InvalidEvidence)
+    );
+    kira.record_evidence(
+        CapabilityEvidence {
+            id: "confirmed-correction".into(),
+            source: EvidenceSource::UserConfirmation,
+            observed_at: 100,
+        },
+        100,
+    ).unwrap();
+    assert_eq!(
+        kira.record_verified_correction(&kira_id, &vec!["confirmed-correction".into()], 101).unwrap(),
+        1
+    );
+    assert_eq!(
+        kira.record_verified_correction(&ren_id, &vec!["confirmed-correction".into()], 101),
+        Err(SelfModelError::ScopeMismatch)
+    );
+}
+
+#[test]
+fn reflection_rate_limits_and_evidence_survive_snapshot_restore() {
+    let kira_id = CharacterId::new("kira").unwrap();
+    let mut kira = CharacterState::new(profile("kira", "Kira")).unwrap();
+    kira.record_evidence(
+        CapabilityEvidence {
+            id: "snapshot-evidence".into(),
+            source: EvidenceSource::ToolResult,
+            observed_at: 100,
+        },
+        100,
+    ).unwrap();
+    kira.publish_reflection(
+        &kira_id,
+        ReflectionHint {
+            text: "Keep tool claims evidence-based".into(),
+            evidence_ids: vec!["snapshot-evidence".into()],
+            created_at: 100,
+            expires_at: 500,
+        },
+        100,
+    ).unwrap();
+
+    let payload = kira.snapshot_json(&kira_id, 200).unwrap();
+    let restored = CharacterSnapshot::from_json(&payload, &kira_id, 300).unwrap();
+    let restored_state = CharacterState::from_snapshot(&kira_id, restored, 300).unwrap();
+    let model = restored_state.self_model(&kira_id).unwrap();
+    assert_eq!(model.last_reflection_at, 100);
+    assert_eq!(model.reflection_window_count, 1);
+    assert_eq!(model.last_reflection_evidence_ids, vec!["snapshot-evidence"]);
+    assert!(model.active_hint.is_some());
 }
