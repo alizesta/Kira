@@ -24,6 +24,7 @@ set "REPO_URL=https://github.com/alizesta/Kira.git"
 set "BRANCH=new-main"
 set "KIRA_NO_PAUSE=1"
 set "NEEDS_INSTALL=0"
+set "NEEDS_RUST=0"
 rem Prevent interactive Git pagers from blocking unattended updater commands.
 set "GIT_PAGER=cat"
 set "GIT_TERMINAL_PROMPT=0"
@@ -63,6 +64,7 @@ if errorlevel 1 goto :git_fail
 git show-ref --verify --quiet "refs/heads/%BRANCH%"
 if errorlevel 1 (
   set "NEEDS_INSTALL=1"
+  set "NEEDS_RUST=1"
   echo [FILES] First checkout: downloading the complete project once.
 ) else (
   echo [FILES] Files changed since your installed revision:
@@ -77,6 +79,8 @@ if errorlevel 1 (
     echo %%F| findstr /I /R /C:"^dependency-locks/.*\.txt$" >nul && set "NEEDS_INSTALL=1"
     if /I "%%F"=="scripts/setup_local_voice.py" set "NEEDS_INSTALL=1"
     if /I "%%F"=="pyproject.toml" set "NEEDS_INSTALL=1"
+    echo %%F| findstr /I /B /C:"rust/" >nul && set "NEEDS_RUST=1"
+    echo %%F| findstr /I /B /C:"scripts/build_rust_extension.bat" >nul && set "NEEDS_RUST=1"
   )
 )
 
@@ -122,6 +126,18 @@ if "%NEEDS_INSTALL%"=="1" (
   echo.
   echo [4/4] No dependency, setup, or model files changed.
   echo [SKIP] Skipping install.bat, package scans, model checks, downloads, compileall, and full test suite.
+)
+
+if "%NEEDS_RUST%"=="1" (
+  echo.
+  echo [RUST] Rust engine sources changed. Rebuilding and installing the Rust extension...
+  call scripts\build_rust_extension.bat
+  if errorlevel 1 (
+    echo [WARN] Rust extension build failed. Kira keeps using the Python engine, which stays authoritative.
+    echo [WARN] Needs Rust 1.85+ ^(cargo/rustc on PATH^) and maturin in .venv. Re-run update after fixing.
+  ) else (
+    echo [RUST] Rust extension installed and smoke-tested.
+  )
 )
 
 echo.
