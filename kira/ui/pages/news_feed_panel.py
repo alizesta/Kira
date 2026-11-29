@@ -665,10 +665,10 @@ class NewsFeedPanel(QFrame):
             self.cards_scroll.verticalScrollBar().setValue(0)
             self.feed_stack.setCurrentWidget(self.empty_state)
             return
-        for item in items:
+        for index, item in enumerate(items):
             card = _NewsCard(item, self, self.cards_container)
             self._cards.append(card)
-            self.cards_layout.addWidget(card, 0, 0)
+            self.cards_layout.addWidget(card, index // 3, index % 3)
         self.cards_scroll.install_drag_targets(self.cards_container)
         self.feed_stack.setCurrentWidget(self.cards_scroll)
         self.cards_container.updateGeometry()
