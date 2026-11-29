@@ -1,5 +1,6 @@
 //! Typed inputs crossing from Python classifiers into the deterministic core.
 use serde::{Deserialize, Deserializer, Serialize};
+use crate::memory::EmotionalMemory;
 use std::collections::BTreeMap;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
@@ -120,6 +121,8 @@ fn default_feedback_confidence() -> f64 { 1.0 }
 pub enum EmotionEventPayload {
     UserMessage { signals: Vec<UserSignal> },
     ModelSignals { signals: Vec<UserSignal>, weight: f64 },
+    MemoryCreated { memory: EmotionalMemory },
+    MemoryReinforced { memory_id: String, impact_delta: f64 },
     Feedback {
         category: FeedbackCategory,
         #[serde(default = "default_feedback_confidence")]
@@ -185,6 +188,7 @@ impl EmotionEvent {
             EmotionEventPayload::UserMessage { .. } => EventProvenance::Classifier,
             EmotionEventPayload::ModelSignals { .. } => EventProvenance::ModelInference,
             EmotionEventPayload::Feedback { .. } => EventProvenance::Classifier,
+            EmotionEventPayload::MemoryCreated { .. } | EmotionEventPayload::MemoryReinforced { .. } => EventProvenance::System,
             EmotionEventPayload::Reply { .. } => EventProvenance::CharacterRuntime,
             EmotionEventPayload::LibraryEvent { .. } => EventProvenance::EmotionLibrary,
             EmotionEventPayload::Absence { .. }
@@ -207,6 +211,19 @@ impl EmotionEvent {
                 if signals.len() > 16 || !weight.is_finite() || !(0.0..=1.0).contains(weight) =>
             {
                 Err("model signals must be <=16 and weight must be within [0, 1]".into())
+            }
+            EmotionEventPayload::MemoryCreated { memory } => {
+                if memory.character_id.as_str() != self.character_id || !memory.validate()
+                    || memory.created_at as f64 > self.occurred_at
+                    || memory.reinforced_at as f64 > self.occurred_at {
+                    return Err("memory event scope, record or timestamp is invalid".into());
+                }
+                Ok(())
+            }
+            EmotionEventPayload::MemoryReinforced { memory_id, impact_delta }
+                if memory_id.trim().is_empty() || memory_id.chars().count() > 96
+                    || !impact_delta.is_finite() || *impact_delta < 0.0 => {
+                Err("memory reinforcement payload is invalid".into())
             }
             EmotionEventPayload::Feedback { evidence_confidence, .. }
                 if !evidence_confidence.is_finite() || !(0.0..=1.0).contains(evidence_confidence) =>
