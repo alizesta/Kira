@@ -203,10 +203,10 @@ Do not paste code, long explanations, full test output, repeated project backgro
 ## 7. Latest handoff
 
 ### 2026-11-29 — KR-09 implementation — Agent: GPT-6 [PARTIAL — VERIFICATION PENDING]
-- **Result:** Completed the opt-in mood shadow integration for Kira/Ren/Mika: user messages, model signals, replies and events are mirrored against Python snapshots; feedback/initiative/reset reseed from Python state. Rust never controls user-visible output or persistence. Persisted opt-in requires process-start preflight; failed durable rollback cannot auto-enable a stale flag after restart. Added a Windows Maturin build/import script.
+- **Result:** Completed the opt-in mood shadow integration for Kira/Ren/Mika: user messages, model signals, replies and events are mirrored against Python snapshots; feedback/initiative/reset reseed from Python state. Rust never controls user-visible output or persistence. Persisted opt-in requires process-start preflight; failed durable rollback cannot auto-enable a stale flag after restart. Added a Windows script that builds, installs and imports the Maturin wheel into the selected interpreter.
 - **Files:** `kira/emotion/rust_runtime_integration.py`, `kira/emotion/rust_rollout.py`, `kira/mood.py`, `tests/test_rust_runtime_integration.py`, `tests/test_rust_rollout.py`, `scripts/build_rust_extension.bat`, `rust/PYTHON_BRIDGE.md`, `rust/README.md`, tracker.
 - **API:** `mood.set_rust_rollout_enabled(character_id, enabled)`; `RustRollout.is_configured(character_id)`; `RustRollout.activate_persisted(character_id, preflight)`.
-- **Checks:** Branch fetch-back and static call-site/API review only; no runtime/build result claimed.
+- **Checks:** Branch fetch-back and static call-site/API review only; 22 rollout tests and 4 mood-integration tests authored. No runtime/build result claimed.
 - **Not run:** Python unit tests/py_compile, cargo fmt/check/test/Clippy, Maturin build/import, Windows/PyO3 and real parity. Local checkout/toolchain unavailable; hosted Actions prohibited.
 - **Status:** Implementation complete; verification pending.
 - **Next:** Run the full Python test set, execute `scripts/build_rust_extension.bat` on supported Windows/Python, then run Rust workspace and live parity gates; fix any failures.
