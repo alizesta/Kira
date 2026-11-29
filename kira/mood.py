@@ -576,7 +576,7 @@ def on_user_message(text, now=None) -> list[str]:
             if feedback:
                 feedback_event = _canonical_rust_event(
                     _current_character_id(), now, "classifier",
-                    {"kind": "feedback", "category": feedback},
+                    {"kind": "feedback", "category": feedback, "evidence_confidence": 1.0},
                 )
                 _verify_rust_feedback_event(
                     runtime, now, feedback_event,
