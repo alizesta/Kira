@@ -250,7 +250,7 @@ class ShadowAdapterContracts(unittest.TestCase):
             adapter = RustSelfAwarenessShadow(facade, directory)
             adapter.register("kira", "Kira", {}, 1.0)
             adapter.register("ren", "Ren", {}, 1.0)
-            adapter.save("kira", 2.0)
+            adapter.observe_memory("kira", "interaction", "remember this exam stress", 16.0, 2.0, "stressed")
             path = Path(directory) / "kira.self_awareness.shadow.json"
             envelope = json.loads(path.read_text(encoding="utf-8"))
             self.assertEqual(envelope["character_id"], "kira")
@@ -258,7 +258,12 @@ class ShadowAdapterContracts(unittest.TestCase):
             self.assertEqual(envelope["aggregate"]["schema_version"], 4)
             self.assertEqual(envelope["aggregate"]["snapshot"]["schema_version"], 3)
             self.assertFalse((Path(directory) / "ren.self_awareness.shadow.json").exists())
-            self.assertEqual(adapter.restore("kira", 3.0), 2.0)
+            restored_facade = FakeFacade()
+            restored_adapter = RustSelfAwarenessShadow(restored_facade, directory)
+            restored_adapter.register("kira", "Kira", {}, 3.0)
+            self.assertEqual(restored_adapter.restore("kira", 3.0), 2.0)
+            self.assertEqual([item["text"] for item in restored_adapter.memories("kira", 3.0)],
+                             ["remember this exam stress"])
 
 
     def test_legacy_split_sidecar_restores_through_aggregate_migration(self):
