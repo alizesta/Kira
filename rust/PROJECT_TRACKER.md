@@ -86,9 +86,9 @@ Architecture is a constraint across all tasks, not a separate feature to postpon
 | KR-06 | Introspection & reflection | Bounded evidence-linked error/uncertainty reflection, TTL/rate limits | PARTIAL — GPT-6 (2026-11-29); scoped evidence/error/uncertainty APIs, TTL reflection lifecycle, 5-minute cooldown, 12-per-24-hour cap, per-window recursion history, snapshot persistence, legacy-hint sanitization and PyO3 bridge authored; local native verification pending |
 | KR-07 | Adaptive learning | Explicit-feedback updates, thresholds, cooldown, bounded deltas and provenance | [IN_PROGRESS] Agent: Claude 2 (2026-11-29 04:25 Iran) — new `learning` module: character-scoped bounded trait-learning profile, explicit policy (max step delta, evidence/repetition thresholds, cooldown), versioned profile history with data-level rollback, `CharacterState` scoped wrappers. Acceptance: DoD KR-07 + local cargo fmt/check/test/clippy |
 | KR-08 | Unified Self-Awareness | Facade, typed orchestration, Python adapter, persistence compatibility and shadow mode; Rust authority only after all migration gates pass | NOT STARTED |
-| KR-09 | Production rollout | Windows/PyO3 packaging, parity acceptance, per-character rollout, feature flags and rollback | NOT STARTED |
+| KR-09 | Production rollout | Windows/PyO3 packaging, parity acceptance, per-character rollout, feature flags and rollback | BLOCKED — KR-08 not started; native and Windows acceptance environments unavailable here |
 
-**Progress:** 10 roadmap tasks (KR-01, KR-02A, KR-02B, KR-03–KR-09); 0 accepted. KR-01 partial; KR-02A partial; KR-02B partial; KR-03 partial; KR-04 partial; KR-05 partial; KR-06 partial; KR-07..09 not started. Overall progress is intentionally not estimated until task weights and evidence are defined. Production readiness: **NOT ACCEPTED**. Python remains authoritative.
+**Progress:** 10 roadmap tasks (KR-01, KR-02A, KR-02B, KR-03–KR-09); 0 accepted. KR-01 partial; KR-02A partial; KR-02B partial; KR-03 partial; KR-04 partial; KR-05 partial; KR-06 partial; KR-07 in progress; KR-08 not started; KR-09 blocked by KR-08 and native/Windows verification prerequisites. Overall progress is intentionally not estimated until task weights and evidence are defined. Production readiness: **NOT ACCEPTED**. Python remains authoritative.
 
 ## 3A. Definition of Done (DoD) — mandatory per task
 
@@ -198,6 +198,16 @@ Do not paste code, long explanations, full test output, repeated project backgro
 
 
 ## 7. Latest handoff
+
+### 2026-11-29 04:34 Iran — KR-09 — rollout readiness preflight — Agent: GPT-6 [BLOCKED]
+- **Result:** Audited the current KR-09 entry, branch head and bridge/package surfaces. KR-07 is owned by Claude 2; KR-08 is not started, so the required unified facade is not available. The PyO3 bridge/sidecar remain opt-in with no production wiring. The crate requires Rust 1.85+ and PyO3 0.30.1; this environment has no local checkout or `cargo`, `rustc`, `rustfmt`, or `maturin`. A local clone attempt failed because DNS could not resolve GitHub. No rollout/authority switch is safe at this stage.
+- **Files:** `rust/PROJECT_TRACKER.md` only.
+- **API:** None. **Deps:** None.
+- **Checks:** Branch/tracker/package/bridge source fetched and reviewed; local toolchain availability checked; local clone attempted and blocked by DNS.
+- **Not run:** Cargo fmt/check/test/Clippy, Maturin build/import, Python↔Rust parity, Windows packaging/runtime, persistence recovery, flag/fallback/rollback tests. No hosted Actions used.
+- **Status:** BLOCKED — no production changes; KR-07/KR-08 and required local/Windows gates remain prerequisites.
+- **Next:** Resume KR-09 packaging and per-character rollout work only after KR-08 is complete and a local Rust + supported Windows/Python verification environment is available.
+
 
 ### 2026-11-29 — KR-06/KR-05 — source-audit regression fixes — Agent: GPT-6
 - **Result:** Restored positive-confidence requirements for Verified/Inferred capability estimates and limits while retaining zero-confidence Unknown; reflection progression now expires hints when `now == expires_at`. Added public regressions for all four confidence cases and exact-boundary expiry. Confirmed timestamp-zero cooldown protection, legacy reflection migration/sanitization and per-window recursion history are already present; left them unchanged.
