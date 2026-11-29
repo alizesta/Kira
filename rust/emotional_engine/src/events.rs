@@ -364,6 +364,28 @@ mod tests {
     }
 
     #[test]
+    fn typed_feedback_event_requires_classifier_provenance_and_round_trips() {
+        let event = EmotionEvent {
+            event_id: "feedback-1".into(),
+            character_id: "kira".into(),
+            occurred_at: 42.0,
+            confidence: 1.0,
+            provenance: EventProvenance::Classifier,
+            payload: EmotionEventPayload::Feedback {
+                category: FeedbackCategory::LikedSupport,
+            },
+        };
+        assert!(event.validate().is_ok());
+        let encoded = serde_json::to_string(&event).unwrap();
+        let decoded: EmotionEvent = serde_json::from_str(&encoded).unwrap();
+        assert_eq!(decoded, event);
+
+        let mut invalid = event;
+        invalid.provenance = EventProvenance::System;
+        assert!(invalid.validate().is_err());
+    }
+
+    #[test]
     fn runtime_event_effects_validate_allowlists_and_bounded_magnitudes() {
         let effects = RuntimeEventEffects::from_json(
             r#"{"runtime_emotions":{"happy":12.0},"runtime_behaviors":null}"#,
