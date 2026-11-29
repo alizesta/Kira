@@ -139,6 +139,24 @@ class RustRolloutTests(unittest.TestCase):
             self.assertFalse(after_rollback.is_enabled("kira"))
             self.assertFalse(after_rollback.is_enabled("ren"))
 
+    def test_rust_failure_persists_character_rollback(self):
+        with tempfile.TemporaryDirectory() as directory:
+            settings = Path(directory) / "rollout.json"
+            rollout = RustRollout({"kira": True, "ren": True},
+                                  settings_path=settings)
+
+            def rust_fail():
+                raise RuntimeError("native failure")
+
+            self.assertEqual(
+                rollout.dispatch("kira", lambda: "python", rust_fail,
+                                 lambda _value: True),
+                ("python", "python_fallback"),
+            )
+            restarted = RustRollout(settings_path=settings)
+            self.assertFalse(restarted.is_enabled("kira"))
+            self.assertTrue(restarted.is_enabled("ren"))
+
     def test_corrupt_persistent_flags_fail_closed(self):
         with tempfile.TemporaryDirectory() as directory:
             settings = Path(directory) / "rollout.json"
