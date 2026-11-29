@@ -14,7 +14,7 @@ mod transitions;
 
 use self::config::RuntimeConfig;
 use self::state::EmotionalState;
-use crate::events::{RuntimeEventEffects, UserSignal};
+use crate::events::{FeedbackCategory, RuntimeEventEffects, UserSignal};
 use crate::relationship::RelationshipDeltas;
 use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyList};
@@ -380,6 +380,71 @@ impl EmotionalEngine {
         transitions::on_model_signals(&mut self.state, &self.config, names, now, weight)
     }
 
+    /// Apply one typed user turn atomically: classified signals first, then any
+    /// model-inferred signals at `model_weight`. A rejection leaves state unchanged.
+    pub fn observe_typed_turn(
+        &mut self,
+        signals: &[UserSignal],
+        model_signals: &[UserSignal],
+        model_weight: f64,
+        now: f64,
+    ) -> Result<(), String> {
+        let mut next = self.state.clone();
+        transitions::observe_user_message(&mut next, &self.config, signal_names(signals), now)?;
+        if !model_signals.is_empty() {
+            transitions::on_model_signals(
+                &mut next,
+                &self.config,
+                signal_names(model_signals),
+                now,
+                model_weight,
+            )?;
+        }
+        self.state = next;
+        Ok(())
+    }
+
+    /// Carry forward reply emotions and apply their relationship effect atomically.
+    pub fn observe_typed_reply(
+        &mut self,
+        emotions: &[String],
+        intensity: f64,
+        now: f64,
+    ) -> Result<(), String> {
+        let mut next = self.state.clone();
+        transitions::observe_reply(&mut next, &self.config, emotions.to_vec(), intensity, now)?;
+        transitions::observe_relationship_reply(&mut next, &self.config, emotions.to_vec());
+        self.state = next;
+        Ok(())
+    }
+
+    /// Progress time, then apply explicit feedback's emotion and relationship impulse atomically.
+    pub fn observe_typed_feedback(
+        &mut self,
+        category: FeedbackCategory,
+        now: f64,
+    ) -> Result<(), String> {
+        let mut next = self.state.clone();
+        transitions::advance(&mut next, &self.config, now)?;
+        transitions::observe_relationship_feedback(&mut next, &self.config, category.as_str())?;
+        self.state = next;
+        Ok(())
+    }
+
+    /// Apply a validated emotion-library event without a JSON round trip, atomically.
+    pub fn trigger_typed_event(
+        &mut self,
+        event: &str,
+        detail: Option<&str>,
+        effects: &RuntimeEventEffects,
+        now: f64,
+    ) -> Result<(), String> {
+        let mut next = self.state.clone();
+        transitions::trigger_event(&mut next, &self.config, event, detail, now, effects)?;
+        self.state = next;
+        Ok(())
+    }
+
     fn from_state_and_config(state: EmotionalState, config: RuntimeConfig) -> PyResult<Self> {
         let config = config
             .validate()
@@ -390,6 +455,13 @@ impl EmotionalEngine {
     fn decode_state(payload: &str) -> PyResult<EmotionalState> {
         state::decode(payload).map_err(pyo3::exceptions::PyValueError::new_err)
     }
+}
+
+fn signal_names(signals: &[UserSignal]) -> Vec<String> {
+    signals
+        .iter()
+        .map(|signal| signal.as_str().to_string())
+        .collect()
 }
 
 #[pymodule]

@@ -77,6 +77,17 @@ pub enum FeedbackCategory {
     AccuracyCorrection,
 }
 impl FeedbackCategory {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::DislikedTeasing => "disliked_teasing",
+            Self::LikedTeasing => "liked_teasing",
+            Self::LikedSupport => "liked_support",
+            Self::DislikedFormality => "disliked_formality",
+            Self::LikedCuriosity => "liked_curiosity",
+            Self::AccuracyCorrection => "accuracy_correction",
+        }
+    }
+
     pub fn parse(value: &str) -> Option<Self> {
         Some(match value {
             "disliked_teasing" => Self::DislikedTeasing,

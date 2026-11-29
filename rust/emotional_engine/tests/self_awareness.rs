@@ -1,0 +1,310 @@
+//! Public contracts for the KR-08 unified self-awareness facade.
+use kira_emotional_engine::{
+    CapabilityEstimate, CapabilityEvidence, CapabilityLimit, CharacterId, CharacterProfile,
+    EmotionalEngine, EmotionalMemory, EvidenceSource, EvidenceStatus, FeedbackCategory, MemoryKind,
+    ReplyObservation, SelfAwarenessError, SelfAwarenessRuntime, SelfModel, SelfModelError,
+    SnapshotError, UserSignal, UserTurn, DEFAULT_MODEL_SIGNAL_WEIGHT,
+};
+use std::collections::BTreeMap;
+
+const T0: f64 = 1_000.0;
+
+fn id(value: &str) -> CharacterId {
+    CharacterId::new(value).unwrap()
+}
+
+fn profile(value: &str, name: &str) -> CharacterProfile {
+    CharacterProfile {
+        id: id(value),
+        display_name: name.to_owned(),
+        identity_version: 1,
+        baseline_traits: BTreeMap::new(),
+    }
+}
+
+fn trio() -> SelfAwarenessRuntime {
+    let mut runtime = SelfAwarenessRuntime::new();
+    for (key, name) in [("kira", "Kira"), ("ren", "Ren"), ("mika", "Mika")] {
+        runtime.register(profile(key, name), T0).unwrap();
+    }
+    runtime
+}
+
+fn praise_turn() -> UserTurn {
+    UserTurn {
+        signals: vec![UserSignal::Praise],
+        ..UserTurn::default()
+    }
+}
+
+fn state_of(runtime: &mut SelfAwarenessRuntime, key: &str, now: f64) -> String {
+    runtime.view(&id(key), now).unwrap().emotional_state_json
+}
+
+#[test]
+fn registration_never_replaces_or_invents_characters() {
+    let mut runtime = trio();
+    assert_eq!(runtime.len(), 3);
+    assert!(runtime.contains(&id("kira")));
+    assert_eq!(
+        runtime.register(profile("kira", "Impostor"), T0),
+        Err(SelfAwarenessError::DuplicateCharacter)
+    );
+    assert_eq!(runtime.view(&id("kira"), T0).unwrap().display_name, "Kira");
+    assert_eq!(
+        runtime.register(profile("zed", "Zed"), f64::NAN),
+        Err(SelfAwarenessError::InvalidTimestamp)
+    );
+    assert!(!runtime.contains(&id("zed")));
+    assert_eq!(
+        runtime.observe_user_turn(&id("zed"), &praise_turn(), T0),
+        Err(SelfAwarenessError::UnknownCharacter)
+    );
+    assert_eq!(
+        runtime.view(&id("zed"), T0),
+        Err(SelfAwarenessError::UnknownCharacter)
+    );
+}
+
+#[test]
+fn interleaved_characters_never_share_private_state() {
+    let mut runtime = trio();
+    let ren_before = state_of(&mut runtime, "ren", T0 + 10.0);
+    let mika_before = state_of(&mut runtime, "mika", T0 + 10.0);
+    let kira = id("kira");
+
+    runtime
+        .observe_user_turn(&kira, &praise_turn(), T0 + 10.0)
+        .unwrap();
+    runtime
+        .observe_reply(
+            &kira,
+            &ReplyObservation {
+                emotions: vec!["happy".into()],
+                intensity: 60.0,
+            },
+            T0 + 11.0,
+        )
+        .unwrap();
+    runtime
+        .observe_feedback(&kira, FeedbackCategory::LikedSupport, T0 + 12.0)
+        .unwrap();
+    runtime.record_uncertainty(&kira).unwrap();
+    let memory = EmotionalMemory::new(
+        kira.clone(),
+        "kira-memory-1",
+        MemoryKind::Interaction,
+        "Shared exam stress",
+        16.0,
+        T0 as i64,
+        None,
+    )
+    .unwrap();
+    runtime
+        .create_memory(&kira, memory.clone(), T0 as i64)
+        .unwrap();
+
+    assert_ne!(state_of(&mut runtime, "kira", T0 + 12.0), ren_before);
+    assert_eq!(state_of(&mut runtime, "ren", T0 + 10.0), ren_before);
+    assert_eq!(state_of(&mut runtime, "mika", T0 + 10.0), mika_before);
+    assert_eq!(runtime.view(&kira, T0 + 12.0).unwrap().memory_count, 1);
+    assert_eq!(runtime.view(&id("ren"), T0 + 12.0).unwrap().memory_count, 0);
+    assert_eq!(
+        runtime.create_memory(&id("ren"), memory, T0 as i64),
+        Err(SelfAwarenessError::Memory(
+            kira_emotional_engine::MemoryError::ScopeMismatch
+        ))
+    );
+    assert!(runtime
+        .recall_memories(&id("mika"), None, T0 as i64, 4)
+        .unwrap()
+        .is_empty());
+}
+
+#[test]
+fn user_turn_matches_direct_engine_calls_and_defaults_mirror_python() {
+    assert_eq!(DEFAULT_MODEL_SIGNAL_WEIGHT, 0.6);
+    let mut runtime = SelfAwarenessRuntime::new();
+    runtime.register(profile("kira", "Kira"), T0).unwrap();
+    let turn = UserTurn {
+        signals: vec![UserSignal::Praise, UserSignal::Joke],
+        model_signals: vec![UserSignal::Thanks],
+        model_weight: 0.6,
+    };
+    runtime
+        .observe_user_turn(&id("kira"), &turn, T0 + 30.0)
+        .unwrap();
+
+    let mut engine = EmotionalEngine::new(T0).unwrap();
+    engine
+        .observe_typed_user_message(&turn.signals, T0 + 30.0)
+        .unwrap();
+    engine
+        .observe_typed_model_signals(&turn.model_signals, T0 + 30.0, 0.6)
+        .unwrap();
+    let expected = engine.to_state_json().unwrap();
+    assert_eq!(state_of(&mut runtime, "kira", T0 + 30.0), expected);
+}
+
+#[test]
+fn rejected_turns_reply_feedback_and_events_leave_state_unchanged() {
+    let mut runtime = trio();
+    let kira = id("kira");
+    runtime
+        .observe_user_turn(&kira, &praise_turn(), T0 + 5.0)
+        .unwrap();
+    let before = state_of(&mut runtime, "kira", T0 + 5.0);
+
+    let bad_weight = UserTurn {
+        signals: vec![UserSignal::Hostile],
+        model_signals: vec![UserSignal::Down],
+        model_weight: f64::NAN,
+    };
+    assert!(matches!(
+        runtime.observe_user_turn(&kira, &bad_weight, T0 + 6.0),
+        Err(SelfAwarenessError::Emotion(_))
+    ));
+    assert_eq!(state_of(&mut runtime, "kira", T0 + 5.0), before);
+
+    assert!(matches!(
+        runtime.observe_user_turn(&kira, &praise_turn(), -1.0),
+        Err(SelfAwarenessError::Emotion(_))
+    ));
+    assert!(matches!(
+        runtime.observe_reply(
+            &kira,
+            &ReplyObservation {
+                emotions: vec!["happy".into()],
+                intensity: 50.0
+            },
+            f64::INFINITY
+        ),
+        Err(SelfAwarenessError::Emotion(_))
+    ));
+    assert!(matches!(
+        runtime.observe_feedback(&kira, FeedbackCategory::DislikedTeasing, f64::NAN),
+        Err(SelfAwarenessError::Emotion(_))
+    ));
+    assert_eq!(state_of(&mut runtime, "kira", T0 + 5.0), before);
+}
+
+#[test]
+fn view_never_exposes_inferred_or_unknown_capabilities_as_verified() {
+    let mut runtime = trio();
+    let kira = id("kira");
+    let mut model = SelfModel::for_character(kira.clone());
+    model
+        .record_evidence(
+            CapabilityEvidence {
+                id: "tool-run-1".into(),
+                source: EvidenceSource::ToolResult,
+                observed_at: 1_100,
+            },
+            1_100,
+        )
+        .unwrap();
+    model
+        .record_evidence(
+            CapabilityEvidence {
+                id: "obs-1".into(),
+                source: EvidenceSource::DirectObservation,
+                observed_at: 1_105,
+            },
+            1_105,
+        )
+        .unwrap();
+    for (name, confidence, status, ids, verified_at) in [
+        (
+            "tool_execution",
+            0.98,
+            EvidenceStatus::Verified,
+            vec!["tool-run-1"],
+            1_100,
+        ),
+        (
+            "multi_step_planning",
+            0.65,
+            EvidenceStatus::Inferred,
+            vec!["obs-1"],
+            0,
+        ),
+        ("offline_execution", 0.0, EvidenceStatus::Unknown, vec![], 0),
+    ] {
+        model
+            .set_capability(
+                CapabilityEstimate {
+                    capability: name.into(),
+                    confidence,
+                    evidence_count: ids.len() as u32,
+                    evidence_status: status,
+                    evidence_ids: ids.into_iter().map(String::from).collect(),
+                    last_verified_at: verified_at,
+                },
+                1_110.0,
+            )
+            .unwrap();
+    }
+    model
+        .set_limit(
+            CapabilityLimit {
+                capability: "network_access".into(),
+                description: "Requires an explicit network route".into(),
+                confidence: 1.0,
+                evidence_status: EvidenceStatus::Verified,
+                evidence_ids: vec!["obs-1".into()],
+                last_verified_at: 1_105,
+            },
+            1_110.0,
+        )
+        .unwrap();
+
+    runtime
+        .replace_self_model(&kira, model.clone(), 1_110.0)
+        .unwrap();
+    let view = runtime.view(&kira, 1_120.0).unwrap();
+    assert_eq!(view.verified_capabilities, vec!["tool_execution"]);
+    assert_eq!(view.inferred_capabilities, vec!["multi_step_planning"]);
+    assert_eq!(view.unknown_capabilities, vec!["offline_execution"]);
+    assert_eq!(view.limits, vec!["network_access"]);
+    assert!(runtime
+        .view(&id("ren"), 1_120.0)
+        .unwrap()
+        .verified_capabilities
+        .is_empty());
+    assert_eq!(
+        runtime.replace_self_model(&id("ren"), model, 1_120.0),
+        Err(SelfAwarenessError::SelfModel(SelfModelError::ScopeMismatch))
+    );
+}
+
+#[test]
+fn snapshot_round_trip_recovers_into_a_fresh_runtime_and_rejects_foreign_scope() {
+    let mut runtime = trio();
+    let kira = id("kira");
+    runtime
+        .observe_user_turn(&kira, &praise_turn(), T0 + 20.0)
+        .unwrap();
+    runtime.record_uncertainty(&kira).unwrap();
+    let payload = runtime.snapshot_json(&kira, T0 + 40.0).unwrap();
+    let expected = runtime.view(&kira, T0 + 50.0).unwrap();
+
+    let mut recovered = SelfAwarenessRuntime::new();
+    recovered
+        .restore_snapshot_json(&kira, &payload, T0 + 50.0)
+        .unwrap();
+    assert_eq!(recovered.len(), 1);
+    assert_eq!(recovered.view(&kira, T0 + 50.0).unwrap(), expected);
+
+    let ren_before = state_of(&mut runtime, "ren", T0 + 60.0);
+    assert_eq!(
+        runtime.restore_snapshot_json(&id("ren"), &payload, T0 + 60.0),
+        Err(SelfAwarenessError::Snapshot(SnapshotError::ScopeMismatch))
+    );
+    assert_eq!(state_of(&mut runtime, "ren", T0 + 60.0), ren_before);
+    assert!(matches!(
+        recovered.restore_snapshot_json(&kira, &payload, T0 + 1.0),
+        Err(SelfAwarenessError::Snapshot(
+            SnapshotError::InvalidTimestamp
+        ))
+    ));
+}
