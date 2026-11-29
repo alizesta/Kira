@@ -108,7 +108,8 @@ class RustSelfAwarenessShadow:
         })
 
     def observe_memory(self, character_id: str, kind: str, text: str, impact: float,
-                       now: float, signal: str | None = None) -> bool:
+                       now: float, signal: str | None = None,
+                       mirror: Callable[[Mapping[str, Any]], bool] | None = None) -> bool:
         cid = self._id(character_id)
         timestamp = float(now)
         text_value = str(text or "").strip()[:280]
@@ -143,6 +144,10 @@ class RustSelfAwarenessShadow:
             "payload": {"kind": "memory_created", "memory": record},
         }
         applied = self.apply_event(event)
+        if mirror is not None:
+            mirrored = bool(mirror(event))
+            if mirrored != applied:
+                raise RustSelfAwarenessUnavailable("memory event deduplication differs across Rust mirrors")
         if applied:
             self.save(cid, timestamp)
         return applied
