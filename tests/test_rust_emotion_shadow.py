@@ -532,6 +532,69 @@ class RustEmotionShadowTests(unittest.TestCase):
             envelope = json.loads(older_store.path.read_text(encoding="utf-8"))
             self.assertEqual(envelope["captured_at"], 200)
 
+    def test_character_snapshot_restore_serializes_with_save_for_same_character(self):
+        restore_entered = threading.Event()
+        release_restore = threading.Event()
+        save_snapshot_started = threading.Event()
+
+        def snapshot(now):
+            if now == 200:
+                save_snapshot_started.set()
+            return json.dumps({
+                "schema_version": 3, "character_id": "kira",
+                "profile": {}, "captured_at": now,
+                "emotional_engine_json": "{}", "runtime_config_json": "{}",
+                "self_model": {}, "emotional_memories": [],
+            })
+
+        class InitialState:
+            character_id = "kira"
+            snapshot_json = staticmethod(snapshot)
+
+        class BlockingRestoreState:
+            character_id = "kira"
+
+            def restore_snapshot_json(self, payload, now):
+                restore_entered.set()
+                if not release_restore.wait(timeout=3):
+                    raise RuntimeError("test restore release timed out")
+
+        class SaveState:
+            character_id = "kira"
+            snapshot_json = staticmethod(snapshot)
+
+        with tempfile.TemporaryDirectory() as directory:
+            store = RustCharacterStatePersistence(directory, "kira")
+            store.save(InitialState(), 100)
+            errors = []
+            restoring = threading.Thread(
+                target=lambda: self._capture_thread_error(
+                    errors, store.restore, BlockingRestoreState(), 200
+                )
+            )
+            saving = threading.Thread(
+                target=lambda: self._capture_thread_error(
+                    errors, store.save, SaveState(), 200
+                )
+            )
+            restoring.start()
+            self.assertTrue(restore_entered.wait(timeout=2))
+            saving.start()
+            try:
+                # The writer must not even begin snapshot generation while restore owns the path lock.
+                self.assertFalse(save_snapshot_started.wait(timeout=0.1))
+            finally:
+                release_restore.set()
+            restoring.join(timeout=3)
+            saving.join(timeout=3)
+
+            self.assertFalse(restoring.is_alive())
+            self.assertFalse(saving.is_alive())
+            self.assertEqual(errors, [])
+            self.assertTrue(save_snapshot_started.is_set())
+            envelope = json.loads(store.path.read_text(encoding="utf-8"))
+            self.assertEqual(envelope["captured_at"], 200)
+
     @staticmethod
     def _capture_thread_error(errors, callback, *args):
         try:
