@@ -87,6 +87,11 @@ class ShadowAdapterContracts(unittest.TestCase):
         adapter.observe_user_turn("kira", ["praise"], ["thanks"], 0.6, 11.0)
         adapter.observe_reply("kira", ["happy"], 35.0, 12.0)
         adapter.observe_feedback("kira", "liked_support", 13.0)
+        feedback_event = facade.snapshots["kira"]["events"][-1]
+        self.assertEqual(feedback_event["payload"]["kind"], "feedback")
+        self.assertEqual(feedback_event["payload"]["category"], "liked_support")
+        self.assertEqual(feedback_event["payload"]["evidence_confidence"], 1.0)
+        self.assertEqual(feedback_event["provenance"], "classifier")
         self.assertEqual(adapter.view("kira", 14.0)["character_id"], "kira")
         self.assertNotIn("turn", facade.snapshots["ren"])
         self.assertNotIn("reply", facade.snapshots["ren"])
