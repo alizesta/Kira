@@ -24,6 +24,9 @@ pub struct CharacterSnapshot {
 impl CharacterSnapshot {
     pub fn to_json(&self) -> Result<String, SnapshotError> {
         self.validate_for(&self.character_id, self.captured_at)?;
+        if !self.self_model.validate_at_time(self.captured_at) {
+            return Err(SnapshotError::InvalidSelfModel);
+        }
         serde_json::to_string(self).map_err(|error| SnapshotError::Serialization(error.to_string()))
     }
 
