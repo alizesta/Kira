@@ -10,6 +10,7 @@ import math
 from collections.abc import Mapping, Sequence
 from typing import Any
 import json
+import threading
 
 from .rust_policy import build_runtime_kwargs, build_rust_state_json, build_trigger_effects_json
 
@@ -24,6 +25,8 @@ class RustEmotionShadow:
         self._engine = engine
         self._library = library
         self._character_id = str(character_id) if character_id is not None else None
+        self._event_sequence = 0
+        self._event_lock = threading.Lock()
 
     @classmethod
     def create(
@@ -76,11 +79,40 @@ class RustEmotionShadow:
             raise RustEmotionUnavailable("Rust extension lacks scoped apply_event_json")
         return bool(apply(self._character_id, encoded))
 
+    def _submit_event(
+        self,
+        kind: str,
+        payload: Mapping[str, Any],
+        now: float,
+        provenance: str,
+        *,
+        confidence: float = 1.0,
+    ) -> bool:
+        if self._character_id is None:
+            raise RuntimeError("canonical events require a character-scoped Rust mirror")
+        with self._event_lock:
+            self._event_sequence += 1
+            sequence = self._event_sequence
+        event = {
+            "event_id": f"{self._character_id}:{kind}:{int(float(now) * 1_000_000)}:{sequence}",
+            "character_id": self._character_id,
+            "occurred_at": float(now),
+            "confidence": float(confidence),
+            "provenance": provenance,
+            "payload": dict(payload),
+        }
+        return self.apply_event(event)
+
     def advance(self, now: float) -> None:
         self._engine.advance(float(now))
 
     def observe_user_message(self, signals: Sequence[str], now: float) -> None:
-        self._engine.observe_user_message([str(item) for item in signals], float(now))
+        self._submit_event(
+            "user_message",
+            {"kind": "user_message", "signals": [str(item) for item in signals]},
+            now,
+            "classifier",
+        )
 
     def on_model_signals(
         self,
@@ -88,8 +120,11 @@ class RustEmotionShadow:
         now: float,
         weight: float = 0.6,
     ) -> None:
-        self._engine.on_model_signals(
-            [str(item) for item in signals], float(now), float(weight)
+        self._submit_event(
+            "model_signals",
+            {"kind": "model_signals", "signals": [str(item) for item in signals], "weight": float(weight)},
+            now,
+            "model_inference",
         )
 
     def observe_reply(
@@ -100,9 +135,12 @@ class RustEmotionShadow:
     ) -> None:
         names = [str(item) for item in emotions]
         level = 35.0 if intensity is None else float(intensity)
-        self._engine.observe_reply(names, level, float(now))
-        # The bridge contract deliberately keeps relationship reply handling separate.
-        self._engine.observe_relationship_reply(names)
+        self._submit_event(
+            "reply",
+            {"kind": "reply", "emotions": names, "intensity": level},
+            now,
+            "character_runtime",
+        )
 
     def observe_feedback(self, category: str, now: float) -> None:
         # Feedback must progress decay before applying its immediate emotion/relationship impulse.
@@ -112,9 +150,32 @@ class RustEmotionShadow:
     def trigger(self, event: str, now: float, detail: object | None = None) -> None:
         effects = build_trigger_effects_json(self._library, event)
         event_detail = str(detail) if detail else None
-        self._engine.trigger_event(
-            str(event), float(now), effects, event_detail
+        self._submit_event(
+            "library_event",
+            {"kind": "library_event", "name": str(event), "detail": event_detail,
+             "effects": json.loads(effects)},
+            now,
+            "emotion_library",
         )
+
+
+    def observe_absence(self, elapsed_seconds: float, now: float) -> None:
+        self._submit_event(
+            "absence", {"kind": "absence", "elapsed_seconds": float(elapsed_seconds)},
+            now, "system",
+        )
+
+    def observe_return(self, now: float) -> None:
+        self._submit_event("return", {"kind": "return"}, now, "system")
+
+    def observe_initiative(self, kind: str, intensity: float, now: float) -> None:
+        self._submit_event(
+            "initiative", {"kind": "initiative", "kind": str(kind), "intensity": float(intensity)},
+            now, "system",
+        )
+
+    def reset(self, now: float) -> None:
+        self._submit_event("reset", {"kind": "reset"}, now, "system")
 
     def snapshot(self, now: float) -> Mapping[str, Any]:
         result = self._engine.snapshot(float(now))
