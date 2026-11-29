@@ -4,6 +4,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
+from kira import mood as mood_module
 from kira.emotion.rust_runtime_integration import RustMoodShadowIntegration
 from kira.emotion.rust_shadow import RustEmotionShadow
 
@@ -96,6 +97,49 @@ class RustMoodShadowIntegrationTests(unittest.TestCase):
             self.assertFalse(accepted)
             self.assertFalse(integration._rollout.is_enabled("kira"))
             self.assertTrue(integration._rollout.is_enabled("ren"))
+
+    def test_mood_transition_lock_pins_character_context(self):
+        previous_owner = mood_module._ACTIVE_CHARACTER_ID
+        token = mood_module._ACTIVE_CHARACTER_CONTEXT.set("kira")
+        try:
+            @mood_module._serialize_character_transition
+            def read_owner():
+                mood_module._ACTIVE_CHARACTER_ID = "ren"
+                return mood_module._current_character_id()
+
+            self.assertEqual(read_owner(), "kira")
+        finally:
+            mood_module._ACTIVE_CHARACTER_CONTEXT.reset(token)
+            mood_module._ACTIVE_CHARACTER_ID = previous_owner
+
+    def test_mood_transition_locks_allow_different_characters_in_parallel(self):
+        rendezvous = threading.Barrier(2)
+        errors = []
+
+        @mood_module._serialize_character_transition
+        def meet():
+            rendezvous.wait(timeout=2.0)
+
+        def worker(character_id):
+            token = mood_module._ACTIVE_CHARACTER_CONTEXT.set(character_id)
+            try:
+                meet()
+            except Exception as error:
+                errors.append(error)
+            finally:
+                mood_module._ACTIVE_CHARACTER_CONTEXT.reset(token)
+
+        threads = [
+            threading.Thread(target=worker, args=("kira",)),
+            threading.Thread(target=worker, args=("ren",)),
+        ]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join(timeout=3.0)
+
+        self.assertTrue(all(not thread.is_alive() for thread in threads))
+        self.assertEqual(errors, [])
 
     def test_character_shadow_locks_are_independent_and_stable(self):
         with tempfile.TemporaryDirectory() as directory:
