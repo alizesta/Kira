@@ -278,6 +278,41 @@ impl SelfAwarenessRuntime {
             .recall_emotional_memories(id, query, now, limit)?)
     }
 
+    /// Import validated legacy memory records atomically into this character's aggregate.
+    pub fn restore_memories(
+        &mut self,
+        id: &CharacterId,
+        payload: &str,
+        now: i64,
+    ) -> Result<(), SelfAwarenessError> {
+        self.state_mut(id)?.restore_emotional_memories(id, payload, now)?;
+        Ok(())
+    }
+
+    pub fn create_memory_json(
+        &mut self,
+        id: &CharacterId,
+        memory: EmotionalMemory,
+        now: i64,
+    ) -> Result<MemoryCreateOutcome, SelfAwarenessError> {
+        self.create_memory(id, memory, now)
+    }
+
+    pub fn reinforce_memory(
+        &mut self,
+        id: &CharacterId,
+        memory_id: &str,
+        impact_delta: f64,
+        now: i64,
+    ) -> Result<(), SelfAwarenessError> {
+        self.state_mut(id)?.reinforce_emotional_memory(id, memory_id, impact_delta, now)?;
+        Ok(())
+    }
+
+    pub fn memories_json(&self, id: &CharacterId, now: i64) -> Result<String, SelfAwarenessError> {
+        Ok(self.state(id)?.serialize_emotional_memories(id, now)?)
+    }
+
     /// Atomically replace a character's self-model after scope and evidence validation.
     pub fn replace_self_model(
         &mut self,
