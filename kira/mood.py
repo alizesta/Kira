@@ -722,14 +722,21 @@ def mark_initiative_sent(memory_id=None, now=None):
 
 @_serialize_character_transition
 def reset():
+    timestamp = time.time()
     with _lock:
-        _save({"scores": {}, "behavior_scores": {}, "energy": ENERGY_START, "energy_updated": time.time(),
-               "updated": 0.0, "last_chat": 0.0, "user_states": [], "away_hours": 0.0})
+        _save({"scores": {}, "behavior_scores": {}, "energy": ENERGY_START, "energy_updated": timestamp,
+               "updated": timestamp, "last_chat": 0.0, "user_states": [], "away_hours": 0.0})
     try:
         runtime = _runtime_for()
         with _runtime_transition_lock():
-            runtime.reset()
-            _reseed_rust_shadow(runtime, time.time())
+            rust_shadow = _prepare_rust_shadow(runtime, timestamp)
+            event = _canonical_rust_event(
+                _current_character_id(), timestamp, "system", {"kind": "reset"},
+            )
+            def apply_python_reset():
+                runtime.reset(now=timestamp)
+                return runtime.snapshot(timestamp)
+            _verify_rust_event(runtime, timestamp, rust_shadow, event, apply_python_reset)
     except Exception:
         _log.warning("Unable to reset structured emotional state", exc_info=True)
 
