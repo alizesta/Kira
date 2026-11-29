@@ -167,7 +167,7 @@ class RustMoodShadowIntegrationTests(unittest.TestCase):
                 def __init__(self):
                     super().__init__(order)
 
-                def register(self, character_id, display_name, baseline_traits, now, library):
+                def register(self, character_id, display_name, baseline_traits, now, library, **kwargs):
                     order.append(("register", character_id))
 
                 def restore_memories(self, character_id, memories, now):
@@ -242,7 +242,7 @@ class RustMoodShadowIntegrationTests(unittest.TestCase):
                 def __init__(self):
                     super().__init__(calls)
 
-                def register(self, character_id, display_name, baseline_traits, now, library):
+                def register(self, character_id, display_name, baseline_traits, now, library, **kwargs):
                     calls.append(("register", character_id))
 
                 def restore_memories(self, character_id, memories, now):
