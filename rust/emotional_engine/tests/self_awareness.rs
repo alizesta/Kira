@@ -527,3 +527,83 @@ fn canonical_absence_return_initiative_and_reset_events_use_one_boundary() {
     assert!(reset_state["emotions"].as_object().unwrap().is_empty());
     assert!(!runtime.apply_event(&absence).unwrap());
 }
+
+
+#[test]
+fn emotion_momentum_decays_and_hysteresis_prevents_near_tie_flapping() {
+    let mut runtime = trio();
+    let praise = EmotionEvent {
+        event_id: "momentum-praise".into(),
+        character_id: "kira".into(),
+        occurred_at: T0 + 1.0,
+        confidence: 0.5,
+        provenance: EventProvenance::Classifier,
+        payload: EmotionEventPayload::UserMessage { signals: vec![UserSignal::Praise] },
+    };
+    assert!(runtime.apply_event(&praise).unwrap());
+    let first: serde_json::Value =
+        serde_json::from_str(&state_of(&mut runtime, "kira", T0 + 1.0)).unwrap();
+    assert_eq!(first["active_emotion"], "proud");
+    assert!(first["emotion_momentum"]["proud"].as_f64().unwrap() > 0.0);
+
+    let down = EmotionEvent {
+        event_id: "momentum-down-1".into(),
+        occurred_at: T0 + 2.0,
+        confidence: 0.5,
+        payload: EmotionEventPayload::UserMessage { signals: vec![UserSignal::Down] },
+        ..praise.clone()
+    };
+    assert!(runtime.apply_event(&down).unwrap());
+    let near_tie: serde_json::Value =
+        serde_json::from_str(&state_of(&mut runtime, "kira", T0 + 2.0)).unwrap();
+    assert_eq!(near_tie["active_emotion"], "proud");
+
+    let stronger_down = EmotionEvent {
+        event_id: "momentum-down-2".into(),
+        occurred_at: T0 + 3.0,
+        confidence: 1.0,
+        ..down
+    };
+    assert!(runtime.apply_event(&stronger_down).unwrap());
+    let switched: serde_json::Value =
+        serde_json::from_str(&state_of(&mut runtime, "kira", T0 + 3.0)).unwrap();
+    assert_eq!(switched["active_emotion"], "sad");
+    assert!(switched["emotion_momentum"]["sad"].as_f64().unwrap() > 0.0);
+
+    let before_decay = switched["emotion_momentum"]["sad"].as_f64().unwrap();
+    let after: serde_json::Value =
+        serde_json::from_str(&state_of(&mut runtime, "kira", T0 + 1_323.0)).unwrap();
+    assert!(after["emotion_momentum"]["sad"].as_f64().unwrap() < before_decay);
+}
+
+#[test]
+fn initiative_effects_are_scaled_by_each_characters_approved_profile_traits() {
+    let mut runtime = SelfAwarenessRuntime::new();
+    let mut warm = profile("kira", "Kira");
+    warm.baseline_traits.insert("warmth".into(), 0.9);
+    let mut reserved = profile("ren", "Ren");
+    reserved.baseline_traits.insert("warmth".into(), 0.1);
+    runtime.register(warm, T0).unwrap();
+    runtime.register(reserved, T0).unwrap();
+
+    let event = EmotionEvent {
+        event_id: "initiative-check-in".into(),
+        character_id: "kira".into(),
+        occurred_at: T0 + 1.0,
+        confidence: 1.0,
+        provenance: EventProvenance::System,
+        payload: EmotionEventPayload::Initiative { kind: "check_in".into(), intensity: 100.0 },
+    };
+    assert!(runtime.apply_event(&event).unwrap());
+    let ren_event = EmotionEvent { character_id: "ren".into(), ..event };
+    assert!(runtime.apply_event(&ren_event).unwrap());
+
+    let kira: serde_json::Value =
+        serde_json::from_str(&state_of(&mut runtime, "kira", T0 + 1.0)).unwrap();
+    let ren: serde_json::Value =
+        serde_json::from_str(&state_of(&mut runtime, "ren", T0 + 1.0)).unwrap();
+    assert!(kira["emotions"]["affectionate"].as_f64().unwrap()
+        > ren["emotions"]["affectionate"].as_f64().unwrap());
+    assert!(kira["behaviors"]["gentle"].as_f64().unwrap()
+        > ren["behaviors"]["gentle"].as_f64().unwrap());
+}
