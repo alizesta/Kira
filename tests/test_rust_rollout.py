@@ -3,6 +3,7 @@ import tempfile
 import threading
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from kira.emotion.rust_rollout import RustRollout, RustRolloutSettingsError
 
@@ -160,6 +161,24 @@ class RustRolloutTests(unittest.TestCase):
             # A fresh controller remains disabled after the rejected opt-in.
             after_rejection = RustRollout(settings_path=settings)
             self.assertFalse(after_rejection.is_enabled("kira"))
+
+    def test_failed_durable_startup_rollback_still_cannot_auto_activate_after_restart(self):
+        with tempfile.TemporaryDirectory() as directory:
+            settings = Path(directory) / "rollout.json"
+            RustRollout({"kira": True}, settings_path=settings)
+
+            restarted = RustRollout(settings_path=settings)
+            with patch.object(
+                restarted, "_persist_flag",
+                side_effect=RustRolloutSettingsError("disk unavailable"),
+            ):
+                self.assertFalse(restarted.activate_persisted("kira", lambda: False))
+            self.assertFalse(restarted.is_enabled("kira"))
+
+            # The stale on-disk true is intent only; a new process also starts off.
+            after_failed_write = RustRollout(settings_path=settings)
+            self.assertTrue(after_failed_write.is_configured("kira"))
+            self.assertFalse(after_failed_write.is_enabled("kira"))
 
     def test_startup_preflight_must_return_literal_true(self):
         with tempfile.TemporaryDirectory() as directory:
