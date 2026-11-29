@@ -114,11 +114,8 @@ def observe_turn(
     for index, tool in enumerate(tool_list):
         status = str(tool.get("status", "")).lower()
         failed = status in FAILED_STATUSES
-        source = str(tool.get("source", "tool_result")).lower()
-        if source not in {"direct_observation", "tool_result", "user_confirmation"}:
-            source = "tool_result"
-        if failed and source == "user_confirmation":
-            source = "tool_result"
+        # Tool summaries are observations, never proof of user confirmation.
+        source = "tool_result"
         evidence_id = _unique_id("tool", timestamp, index, tool.get("tool"), taken)
         added.append({"id": evidence_id, "source": source, "observed_at": whole})
         tool_ids.append(evidence_id)
@@ -126,9 +123,6 @@ def observe_turn(
             failed_ids.append(evidence_id)
         elif source != "user_confirmation":
             reflection_ids.append(evidence_id)
-        if tool.get("verified_correction") is True and source == "user_confirmation":
-            correction_ids.append(evidence_id)
-
         capability = " ".join(str(tool.get("capability") or "").split())[:64]
         if capability and not failed:
             raw_confidence = tool.get("confidence", DEFAULT_INFERRED_CAPABILITY_CONFIDENCE)
@@ -228,11 +222,6 @@ def observe_turn(
         )
         errors = 1
     corrections = 0
-    if correction_ids:
-        runtime.record_verified_correction(
-            character_id, correction_ids[:MAX_ERROR_REFERENCES], whole
-        )
-        corrections = 1
     outcome: str | None = None
     if hint_text:
         payload = {
