@@ -264,6 +264,10 @@ class RustEmotionShadowTests(unittest.TestCase):
                 {"energy": float("inf")},
                 {"relationship": {"trust": "not-a-number"}},
                 {"recent_events": [{"name": "message", "at": float("-inf")}]},
+                {"emotions": []},
+                {"relationship": []},
+                {"last_user_signals": "thanks"},
+                {"recent_events": ["not-an-event"]},
             ):
                 with self.subTest(invalid_state=invalid_state):
                     with self.assertRaises(ValueError):
