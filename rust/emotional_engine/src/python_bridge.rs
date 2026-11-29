@@ -231,18 +231,19 @@ impl PySelfAwarenessRuntime {
         Self { runtime: SelfAwarenessRuntime::new() }
     }
 
-    #[pyo3(signature = (profile_json, now, runtime_config_json=None))]
-    pub fn register_json(&mut self, profile_json: &str, now: f64, runtime_config_json: Option<&str>) -> PyResult<String> {
+    #[pyo3(signature = (profile_json, now, runtime_config_json=None, emotional_state_json=None))]
+    pub fn register_json(&mut self, profile_json: &str, now: f64, runtime_config_json: Option<&str>, emotional_state_json: Option<&str>) -> PyResult<String> {
         let profile: CharacterProfile = serde_json::from_str(profile_json)
             .map_err(|e| PyValueError::new_err(e.to_string()))?;
-        if let Some(config) = runtime_config_json {
-            let default_engine = EmotionalEngine::new(now).map_err(PyValueError::new_err)?;
-            let state_payload = default_engine.to_state_json().map_err(PyValueError::new_err)?;
-            let engine = EmotionalEngine::from_snapshot_parts(&state_payload, config, now).map_err(PyValueError::new_err)?;
-            self.runtime.register_with_engine(profile.clone(), engine).map_err(|e| PyValueError::new_err(e.to_string()))?;
-        } else {
-            self.runtime.register(profile.clone(), now).map_err(|e| PyValueError::new_err(e.to_string()))?;
-        }
+        let default_engine = EmotionalEngine::new(now).map_err(PyValueError::new_err)?;
+        let default_state = default_engine.to_state_json().map_err(PyValueError::new_err)?;
+        let config = match runtime_config_json {
+            Some(payload) => payload.to_owned(),
+            None => default_engine.to_runtime_config_json().map_err(PyValueError::new_err)?,
+        };
+        let state = emotional_state_json.unwrap_or(&default_state);
+        let engine = EmotionalEngine::from_snapshot_parts(state, &config, now).map_err(PyValueError::new_err)?;
+        self.runtime.register_with_engine(profile, engine).map_err(|e| PyValueError::new_err(e.to_string()))?;
         Ok("registered".to_owned())
     }
 
@@ -356,6 +357,34 @@ impl PySelfAwarenessRuntime {
         let id = CharacterId::new(id.to_owned()).map_err(|e| PyValueError::new_err(e.to_string()))?;
         let hint: ReflectionHint = serde_json::from_str(payload).map_err(|e| PyValueError::new_err(e.to_string()))?;
         self.runtime.publish_reflection(&id, hint, now).map_err(|e| PyValueError::new_err(e.to_string()))
+    }
+
+    pub fn create_memory_json(&mut self, id: &str, payload: &str, now: i64) -> PyResult<String> {
+        let id = CharacterId::new(id.to_owned()).map_err(|e| PyValueError::new_err(e.to_string()))?;
+        let memory: EmotionalMemory = serde_json::from_str(payload).map_err(|e| PyValueError::new_err(e.to_string()))?;
+        let outcome = self.runtime.create_memory_json(&id, memory, now).map_err(|e| PyValueError::new_err(e.to_string()))?;
+        Ok(match outcome { MemoryCreateOutcome::Created => "created", MemoryCreateOutcome::Reinforced => "reinforced" }.to_owned())
+    }
+
+    pub fn restore_memories_json(&mut self, id: &str, payload: &str, now: i64) -> PyResult<()> {
+        let id = CharacterId::new(id.to_owned()).map_err(|e| PyValueError::new_err(e.to_string()))?;
+        self.runtime.restore_memories(&id, payload, now).map_err(|e| PyValueError::new_err(e.to_string()))
+    }
+
+    pub fn recall_memories_json(&self, id: &str, query: Option<&str>, now: i64, limit: usize) -> PyResult<String> {
+        let id = CharacterId::new(id.to_owned()).map_err(|e| PyValueError::new_err(e.to_string()))?;
+        let records = self.runtime.recall_memories(&id, query, now, limit).map_err(|e| PyValueError::new_err(e.to_string()))?;
+        serde_json::to_string(&records).map_err(|e| PyValueError::new_err(e.to_string()))
+    }
+
+    pub fn memories_json(&self, id: &str, now: i64) -> PyResult<String> {
+        let id = CharacterId::new(id.to_owned()).map_err(|e| PyValueError::new_err(e.to_string()))?;
+        self.runtime.memories_json(&id, now).map_err(|e| PyValueError::new_err(e.to_string()))
+    }
+
+    pub fn reinforce_memory(&mut self, id: &str, memory_id: &str, impact_delta: f64, now: i64) -> PyResult<()> {
+        let id = CharacterId::new(id.to_owned()).map_err(|e| PyValueError::new_err(e.to_string()))?;
+        self.runtime.reinforce_memory(&id, memory_id, impact_delta, now).map_err(|e| PyValueError::new_err(e.to_string()))
     }
 
     pub fn snapshot_json(&mut self, id: &str, now: f64) -> PyResult<String> {
