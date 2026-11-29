@@ -857,3 +857,57 @@ fn feedback_event_confidence_scales_effects_and_learning_threshold() {
     assert_eq!(emotional["emotions"]["content"], 7.0);
     assert_eq!(emotional["emotions"]["affectionate"], 3.0);
 }
+
+
+#[test]
+fn feedback_events_reject_invalid_confidence_and_cross_character_scope() {
+    let kira = id("kira");
+    let ren = id("ren");
+    let mut kira_state = state("kira");
+    let mut ren_state = state("ren");
+    let event = EmotionEvent {
+        event_id: "scoped-feedback".to_owned(),
+        character_id: "kira".to_owned(),
+        occurred_at: T0,
+        confidence: 1.0,
+        provenance: EventProvenance::Classifier,
+        payload: EmotionEventPayload::Feedback {
+            category: FeedbackCategory::LikedTeasing,
+            evidence_confidence: 1.0,
+        },
+    };
+
+    assert!(kira_state.apply_event(&ren, event.clone()).is_err());
+    assert_eq!(kira_state.learning(&kira).unwrap().version(), 0);
+    assert!(kira_state.learning(&kira).unwrap().evidence(FeedbackCategory::LikedTeasing).is_none());
+
+    let mut invalid = event.clone();
+    invalid.event_id = "invalid-confidence".to_owned();
+    invalid.payload = EmotionEventPayload::Feedback {
+        category: FeedbackCategory::LikedTeasing,
+        evidence_confidence: f64::NAN,
+    };
+    assert!(kira_state.apply_event(&kira, invalid).is_err());
+    assert_eq!(kira_state.learning(&kira).unwrap().version(), 0);
+
+    assert_eq!(
+        kira_state.apply_event(&kira, event.clone()).unwrap(),
+        EventApplyOutcome::Applied
+    );
+    let ren_event = EmotionEvent {
+        character_id: "ren".to_owned(),
+        ..event
+    };
+    assert_eq!(
+        ren_state.apply_event(&ren, ren_event).unwrap(),
+        EventApplyOutcome::Applied
+    );
+    assert_eq!(
+        kira_state.learning(&kira).unwrap().evidence(FeedbackCategory::LikedTeasing).unwrap().count,
+        1
+    );
+    assert_eq!(
+        ren_state.learning(&ren).unwrap().evidence(FeedbackCategory::LikedTeasing).unwrap().count,
+        1
+    );
+}
