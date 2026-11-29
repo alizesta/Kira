@@ -723,6 +723,8 @@ fn reflection_rate_limits_and_evidence_survive_snapshot_restore() {
         },
         100,
     ).unwrap();
+    kira.record_error(&kira_id, &["snapshot-evidence".to_owned()], 100).unwrap();
+    kira.record_uncertainty(&kira_id).unwrap();
     kira.publish_reflection(
         &kira_id,
         ReflectionHint {
@@ -738,6 +740,8 @@ fn reflection_rate_limits_and_evidence_survive_snapshot_restore() {
     let restored = CharacterSnapshot::from_json(&payload, &kira_id, 300).unwrap();
     let restored_state = CharacterState::from_snapshot(&kira_id, restored, 300).unwrap();
     let model = restored_state.self_model(&kira_id).unwrap();
+    assert_eq!(model.error_count, 1);
+    assert_eq!(model.uncertainty_count, 1);
     assert_eq!(model.last_reflection_at, 100);
     assert_eq!(model.reflection_window_count, 1);
     assert_eq!(model.last_reflection_evidence_ids, vec!["snapshot-evidence"]);
