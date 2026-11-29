@@ -134,7 +134,7 @@ class RustMoodShadowIntegrationTests(unittest.TestCase):
             shadow.memory_facade = memory_facade
             shadow.memory_source = lambda: []
             integration._feedback_shadows["kira"] = memory_facade
-            shadow.apply_event = lambda event: order.append(("rust", event["event_id"]))
+            shadow.apply_event = lambda event: (order.append(("rust", event["event_id"])) or True)
             event = {
                 "event_id": "evt-1", "character_id": "kira", "occurred_at": 100.0,
                 "confidence": 1.0, "provenance": "classifier",
@@ -298,15 +298,11 @@ class RustMoodShadowIntegrationTests(unittest.TestCase):
             shadow = _Shadow()
             order = []
 
-            class Memory:
-                def reseed(self, now):
-                    order.append(("memory", now))
-
-                def compare(self, now):
-                    return {"equal": True, "differences": {}}
-
-            shadow.memory = Memory()
-            shadow.apply_event = lambda event: order.append(("rust", event["payload"]["kind"]))
+            memory_facade = _MemoryFacade(order)
+            shadow.memory_facade = memory_facade
+            shadow.memory_source = lambda: []
+            integration._feedback_shadows["kira"] = memory_facade
+            shadow.apply_event = lambda event: (order.append(("rust", event["payload"]["kind"])) or True)
             event = {
                 "event_id": "reset-1", "character_id": "kira", "occurred_at": 100.0,
                 "confidence": 1.0, "provenance": "system",
@@ -324,7 +320,7 @@ class RustMoodShadowIntegrationTests(unittest.TestCase):
                 )
 
             self.assertEqual(result, python_snapshot)
-            self.assertEqual(order, [("rust", "reset"), ("python", "reset"), ("memory", 100.0)])
+            self.assertEqual(order, [("rust", "reset"), ("aggregate-rust", "reset-1"), ("python", "reset"), ("memory-sync", "kira")])
 
     def test_parity_mismatch_disables_only_the_affected_character(self):
         with tempfile.TemporaryDirectory() as directory:
