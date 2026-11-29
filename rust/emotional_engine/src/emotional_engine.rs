@@ -388,6 +388,13 @@ impl EmotionalEngine {
                     &mut next, &self.config, names, event.occurred_at, event.confidence,
                 )?;
             }
+            EmotionEventPayload::Feedback { category, evidence_confidence } => {
+                transitions::advance(&mut next, &self.config, event.occurred_at)?;
+                transitions::observe_relationship_feedback_with_confidence(
+                    &mut next, &self.config, category.as_str(),
+                    *evidence_confidence * event.confidence,
+                )?;
+            }
             EmotionEventPayload::ModelSignals { signals, weight } => {
                 let names = signals.iter().map(|signal| signal.as_str().to_string()).collect();
                 transitions::on_model_signals(
@@ -574,10 +581,13 @@ impl EmotionalEngine {
         &mut self,
         category: FeedbackCategory,
         now: f64,
+        confidence: f64,
     ) -> Result<(), String> {
         let mut next = self.state.clone();
         transitions::advance(&mut next, &self.config, now)?;
-        transitions::observe_relationship_feedback(&mut next, &self.config, category.as_str())?;
+        transitions::observe_relationship_feedback_with_confidence(
+            &mut next, &self.config, category.as_str(), confidence,
+        )?;
         self.state = next;
         Ok(())
     }
