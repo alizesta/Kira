@@ -44,6 +44,11 @@ pub(super) fn advance(
     state
         .relationship
         .advance_with_recovery(elapsed, config.relationship_tension_recovery_per_day);
+    for momentum in state.emotion_momentum.values_mut() {
+        *momentum = round_three(*momentum * 0.5_f64.powf(elapsed / config.emotion_half_life_s));
+    }
+    state.emotion_momentum.retain(|_, value| value.abs() >= 0.05);
+    refresh_active_emotion(state);
     state.updated_at = now;
     Ok(())
 }
@@ -442,6 +447,39 @@ fn bump_emotion(state: &mut EmotionalState, name: &str, amount: f64) {
     }
     let value = state.emotions.entry(name.to_string()).or_insert(0.0);
     *value = round_three(clamp(*value + amount));
+    let momentum = state.emotion_momentum.entry(name.to_string()).or_insert(0.0);
+    *momentum = round_three((*momentum * 0.75 + amount * 0.25).clamp(-100.0, 100.0));
+    if momentum.abs() < 0.05 {
+        state.emotion_momentum.remove(name);
+    }
+    refresh_active_emotion(state);
+}
+
+/// Select a semantic lead emotion without oscillating on near-ties.
+/// A challenger must exceed the current leader by 8 points; an empty state
+/// needs a minimum score of 8 before exposing a dominant emotion.
+fn refresh_active_emotion(state: &mut EmotionalState) {
+    let challenger = state.emotions.iter()
+        .max_by(|left, right| left.1.total_cmp(right.1))
+        .map(|(name, value)| (name.clone(), *value));
+    let Some((candidate, candidate_score)) = challenger else {
+        state.active_emotion = None;
+        return;
+    };
+    match state.active_emotion.as_ref() {
+        None if candidate_score >= 8.0 => state.active_emotion = Some(candidate),
+        Some(current) if !state.emotions.contains_key(current) => {
+            state.active_emotion = (candidate_score >= 8.0).then_some(candidate);
+        }
+        Some(current) if current == &candidate => {}
+        Some(current) => {
+            let current_score = state.emotions.get(current).copied().unwrap_or(0.0);
+            if candidate_score >= current_score + 8.0 {
+                state.active_emotion = Some(candidate);
+            }
+        }
+        None => {}
+    }
 }
 
 fn bump_behavior(state: &mut EmotionalState, name: &str, amount: f64) {
