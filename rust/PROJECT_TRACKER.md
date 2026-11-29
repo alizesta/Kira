@@ -93,9 +93,9 @@ When the owner lifts the waiver, run these gates and report exact results. Until
 
 ## 6. Active handoffs
 
-### 2026-11-30 — Task 7 (KR-10) — Agent: GPT-6 [PARTIAL]
+### 2026-11-30 — Task 7 (KR-10) — Agent: GPT-6 [SOURCE COMPLETE — VERIFICATION DEFERRED]
 - **Result:** Opt-in mood call sites dispatch canonical user/model/reply/library/check-in/reset events to Rust first; Python runs once as parity oracle. Rust never publishes output or owns persistence.
-- **Files:** events.rs, emotional_engine.rs, rust_shadow.py, rust_runtime_integration.py, rust_memory_shadow.py, rust_policy.py, mood.py, runtime.py, focused regression tests, PYTHON_BRIDGE.md.
+- **Files:** `events.rs`, `emotional_engine.rs`, `emotional_engine/transitions.rs`, `emotional_engine/state.rs`, `runtime.rs`, `self_awareness.rs`, `python_bridge.rs`, `rust_shadow.py`, `rust_runtime_integration.py`, `mood.py`, `services/mood_service.py`, `emotion/runtime.py`, `app/initiative_application.py`, focused Rust/Python regression sources, `ARCHITECTURE.md`, `PYTHON_BRIDGE.md`.
 - **API:** PyO3 EmotionalEngine.apply_event_json(expected_character_id, payload, profile_traits_json); RustEmotionShadow.apply_event; RustMoodShadowIntegration.verify_event(...); mood.on_character_initiative(kind, intensity, now).
 - **Details:** Scope/provenance/time/confidence/effect/profile bounds and deduplication are checked in Rust. Positive initiative events use each character's baseline traits; zero-intensity check-ins preserve existing notification semantics. Reset is timestamp-anchored and reseeds the memory mirror.
 - **Deps:** None. **Checks:** GitHub fetch-back/static review only.
