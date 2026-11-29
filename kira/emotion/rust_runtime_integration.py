@@ -504,8 +504,10 @@ class RustMoodShadowIntegration:
         try:
             with self._lock_for(character_id):
                 def rust_call() -> Any:
-                    emotion_applied = shadow.apply_event(event)
                     aggregate = self._ensure_memory_facade(runtime, now, character_id, shadow)
+                    shadow.memory_facade = aggregate
+                    shadow.memory_source = lambda: self._memory_source(runtime)
+                    emotion_applied = shadow.apply_event(event)
                     aggregate_applied = aggregate.apply_event(event)
                     if emotion_applied != aggregate_applied:
                         raise RustRolloutValidationError(
@@ -566,6 +568,7 @@ class RustMoodShadowIntegration:
                 if route != "rust":
                     with self._lock:
                         self._shadows.pop(character_id, None)
+                        self._feedback_shadows.pop(character_id, None)
                 return python_call()
         except Exception as error:
             _log.warning(
@@ -578,6 +581,7 @@ class RustMoodShadowIntegration:
                 _log.warning("Unable to persist Rust shadow disable for %s", character_id, exc_info=True)
             with self._lock:
                 self._shadows.pop(character_id, None)
+                self._feedback_shadows.pop(character_id, None)
             return python_call()
 
     def reseed(self, character_id: str, runtime: Any, now: float) -> None:
