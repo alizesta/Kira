@@ -1,0 +1,386 @@
+//! Public Task 4 contracts: schema-v4 aggregate snapshots (learning included), explicit v3
+//! migration, strict scope/schema validation, atomic restore and non-backwards time.
+use kira_emotional_engine::{
+    AggregateSnapshot, AggregateSnapshotError, CharacterId, CharacterProfile, CharacterRegistry,
+    CharacterState, FeedbackCategory, FeedbackEvidence, LearningError, LearningPolicy,
+    LearningState,
+};
+use std::collections::BTreeMap;
+
+const T0: f64 = 1_000.0;
+
+fn id(value: &str) -> CharacterId {
+    CharacterId::new(value).unwrap()
+}
+
+fn profile(character: &str) -> CharacterProfile {
+    CharacterProfile {
+        id: id(character),
+        display_name: character.to_owned(),
+        identity_version: 1,
+        baseline_traits: BTreeMap::new(),
+    }
+}
+
+/// Threshold 1 and no cooldown: every explicit feedback adjusts a trait.
+fn fast_policy() -> LearningPolicy {
+    LearningPolicy {
+        repetition_threshold: 1,
+        cooldown_seconds: 0.0,
+        ..LearningPolicy::default()
+    }
+}
+
+fn fast_state(character: &str) -> CharacterState {
+    CharacterState::new(profile(character))
+        .unwrap()
+        .with_learning_policy(fast_policy())
+        .unwrap()
+}
+
+fn registry_with(characters: &[&str]) -> CharacterRegistry {
+    let mut registry = CharacterRegistry::default();
+    for character in characters {
+        registry.insert(fast_state(character)).unwrap();
+    }
+    registry
+}
+
+fn feed(
+    registry: &mut CharacterRegistry,
+    character: &CharacterId,
+    category: FeedbackCategory,
+    now: f64,
+) {
+    let _ = registry
+        .get_mut(character)
+        .unwrap()
+        .record_trait_feedback(character, FeedbackEvidence::explicit(category), now)
+        .unwrap();
+}
+
+fn learning_of(registry: &CharacterRegistry, character: &CharacterId) -> LearningState {
+    registry
+        .get(character)
+        .unwrap()
+        .learning(character)
+        .unwrap()
+        .clone()
+}
+
+fn engine_json(registry: &CharacterRegistry, character: &CharacterId) -> String {
+    registry
+        .get(character)
+        .unwrap()
+        .emotional_engine(character)
+        .unwrap()
+        .to_json()
+        .unwrap()
+}
+
+#[test]
+fn aggregate_snapshot_is_schema_v4_and_nests_an_unchanged_v3_snapshot() {
+    let kira = id("kira");
+    let mut registry = registry_with(&["kira"]);
+    feed(&mut registry, &kira, FeedbackCategory::LikedSupport, T0);
+
+    let payload = registry.aggregate_snapshot_json(&kira, T0 + 10.0).unwrap();
+    let value: serde_json::Value = serde_json::from_str(&payload).unwrap();
+    assert_eq!(value["schema_version"], 4);
+    assert_eq!(value["snapshot"]["schema_version"], 3);
+    assert_eq!(value["character_id"], "kira");
+    assert!(value["learning_json"].is_string());
+}
+
+#[test]
+fn aggregate_round_trip_restores_learning_into_a_missing_character() {
+    let kira = id("kira");
+    let mut source = registry_with(&["kira"]);
+    feed(&mut source, &kira, FeedbackCategory::LikedSupport, T0);
+    feed(&mut source, &kira, FeedbackCategory::LikedCuriosity, T0 + 1.0);
+    let learned = learning_of(&source, &kira);
+    assert!(learned.version() > 0);
+
+    let payload = source.aggregate_snapshot_json(&kira, T0 + 10.0).unwrap();
+    let mut target = CharacterRegistry::default();
+    target
+        .restore_aggregate_json(&kira, &payload, T0 + 20.0)
+        .unwrap();
+
+    let restored = learning_of(&target, &kira);
+    assert_eq!(restored.traits(), learned.traits());
+    assert_eq!(restored.version(), learned.version());
+    assert_eq!(restored.revision(), learned.revision());
+    assert_eq!(restored.history().count(), learned.history().count());
+}
+
+#[test]
+fn aggregate_round_trip_replaces_learning_of_an_existing_character() {
+    let kira = id("kira");
+    let mut source = registry_with(&["kira"]);
+    feed(&mut source, &kira, FeedbackCategory::LikedSupport, T0);
+    let payload = source.aggregate_snapshot_json(&kira, T0 + 10.0).unwrap();
+    let learned_at_capture = learning_of(&source, &kira);
+
+    let mut target = registry_with(&["kira"]);
+    target
+        .restore_aggregate_json(&kira, &payload, T0 + 20.0)
+        .unwrap();
+    let restored = learning_of(&target, &kira);
+    assert_eq!(restored.traits(), learned_at_capture.traits());
+    assert_eq!(restored.version(), learned_at_capture.version());
+}
+
+#[test]
+fn bare_v3_payload_is_accepted_without_carrying_learning() {
+    let kira = id("kira");
+    let mut registry = registry_with(&["kira"]);
+    feed(&mut registry, &kira, FeedbackCategory::LikedSupport, T0);
+    let v3 = registry
+        .get_mut(&kira)
+        .unwrap()
+        .snapshot_json(&kira, T0 + 5.0)
+        .unwrap();
+
+    let decoded = AggregateSnapshot::decode(&v3, &kira, T0 + 6.0).unwrap();
+    assert!(
+        decoded.learning_json.is_none(),
+        "a v3 payload carries no learning"
+    );
+
+    // Learning learned after the v3 capture survives a v3 restore: v3 never reinterprets learning.
+    feed(
+        &mut registry,
+        &kira,
+        FeedbackCategory::LikedCuriosity,
+        T0 + 100.0,
+    );
+    let before = learning_of(&registry, &kira);
+    registry
+        .restore_aggregate_json(&kira, &v3, T0 + 200.0)
+        .unwrap();
+    assert_eq!(learning_of(&registry, &kira), before);
+
+    // Rebuilding a missing character from v3 starts learning at its baseline.
+    let mut rebuilt = CharacterRegistry::default();
+    rebuilt
+        .restore_aggregate_json(&kira, &v3, T0 + 200.0)
+        .unwrap();
+    let learning = learning_of(&rebuilt, &kira);
+    assert_eq!(learning.version(), 0);
+    assert_eq!(learning.traits(), learning.baseline());
+}
+
+#[test]
+fn aggregate_decode_rejects_bad_schema_unknown_fields_and_wrong_scope() {
+    let kira = id("kira");
+    let mut registry = registry_with(&["kira", "ren"]);
+    feed(&mut registry, &kira, FeedbackCategory::LikedSupport, T0);
+    let payload = registry.aggregate_snapshot_json(&kira, T0 + 10.0).unwrap();
+    let valid: serde_json::Value = serde_json::from_str(&payload).unwrap();
+    let decode = |value: &serde_json::Value| {
+        AggregateSnapshot::decode(&serde_json::to_string(value).unwrap(), &kira, T0 + 20.0)
+    };
+    assert!(decode(&valid).is_ok());
+
+    let mut future_schema = valid.clone();
+    future_schema["schema_version"] = serde_json::json!(5);
+    assert_eq!(
+        decode(&future_schema),
+        Err(AggregateSnapshotError::UnsupportedSchema)
+    );
+
+    let mut boolean_schema = valid.clone();
+    boolean_schema["schema_version"] = serde_json::json!(true);
+    assert_eq!(
+        decode(&boolean_schema),
+        Err(AggregateSnapshotError::UnsupportedSchema)
+    );
+
+    let mut unknown_field = valid.clone();
+    unknown_field["unexpected"] = serde_json::json!(1);
+    assert!(matches!(
+        decode(&unknown_field),
+        Err(AggregateSnapshotError::Serialization(_))
+    ));
+
+    let mut foreign_envelope = valid.clone();
+    foreign_envelope["character_id"] = serde_json::json!("ren");
+    assert_eq!(
+        decode(&foreign_envelope),
+        Err(AggregateSnapshotError::ScopeMismatch)
+    );
+
+    let mut inner_v4 = valid.clone();
+    inner_v4["snapshot"]["schema_version"] = serde_json::json!(4);
+    assert!(decode(&inner_v4).is_err());
+
+    let mut skewed_time = valid.clone();
+    skewed_time["captured_at"] = serde_json::json!(T0 + 11.0);
+    assert_eq!(
+        decode(&skewed_time),
+        Err(AggregateSnapshotError::InvalidTimestamp)
+    );
+
+    // Another character's learning payload cannot ride inside Kira's envelope.
+    let ren = id("ren");
+    let ren_learning = registry
+        .get(&ren)
+        .unwrap()
+        .serialize_learning(&ren)
+        .unwrap();
+    let mut foreign_learning = valid.clone();
+    foreign_learning["learning_json"] = serde_json::Value::String(ren_learning);
+    assert_eq!(
+        decode(&foreign_learning),
+        Err(AggregateSnapshotError::Learning(LearningError::ScopeMismatch))
+    );
+
+    let mut garbage_learning = valid;
+    garbage_learning["learning_json"] = serde_json::json!("{}");
+    assert!(matches!(
+        decode(&garbage_learning),
+        Err(AggregateSnapshotError::Learning(LearningError::InvalidPayload(_)))
+    ));
+}
+
+#[test]
+fn restore_of_another_characters_aggregate_is_rejected_and_isolated() {
+    let kira = id("kira");
+    let ren = id("ren");
+    let mut registry = registry_with(&["kira", "ren"]);
+    feed(&mut registry, &kira, FeedbackCategory::LikedSupport, T0);
+    feed(&mut registry, &ren, FeedbackCategory::LikedTeasing, T0);
+    let ren_payload = registry.aggregate_snapshot_json(&ren, T0 + 10.0).unwrap();
+
+    let kira_before = learning_of(&registry, &kira);
+    let kira_engine = engine_json(&registry, &kira);
+    assert_eq!(
+        registry.restore_aggregate_json(&kira, &ren_payload, T0 + 20.0),
+        Err(AggregateSnapshotError::ScopeMismatch)
+    );
+    assert_eq!(learning_of(&registry, &kira), kira_before);
+    assert_eq!(engine_json(&registry, &kira), kira_engine);
+
+    // A valid Kira restore leaves Ren's private learning and emotion untouched.
+    let kira_payload = registry.aggregate_snapshot_json(&kira, T0 + 30.0).unwrap();
+    let ren_before = learning_of(&registry, &ren);
+    let ren_engine = engine_json(&registry, &ren);
+    registry
+        .restore_aggregate_json(&kira, &kira_payload, T0 + 40.0)
+        .unwrap();
+    assert_eq!(learning_of(&registry, &ren), ren_before);
+    assert_eq!(engine_json(&registry, &ren), ren_engine);
+}
+
+#[test]
+fn restore_is_atomic_when_the_live_learning_policy_rejects_the_payload() {
+    let kira = id("kira");
+    let mut source = registry_with(&["kira"]);
+    for step in 0..3 {
+        feed(
+            &mut source,
+            &kira,
+            FeedbackCategory::LikedSupport,
+            T0 + f64::from(step),
+        );
+    }
+    assert!(learning_of(&source, &kira).history().count() > 1);
+    let payload = source.aggregate_snapshot_json(&kira, T0 + 10.0).unwrap();
+
+    // The target keeps at most one history version, so its own policy must reject the payload.
+    let strict = CharacterState::new(profile("kira"))
+        .unwrap()
+        .with_learning_policy(LearningPolicy {
+            max_history: 1,
+            ..fast_policy()
+        })
+        .unwrap();
+    let mut target = CharacterRegistry::default();
+    target.insert(strict).unwrap();
+    target
+        .get_mut(&kira)
+        .unwrap()
+        .advance(&kira, T0 + 3.0)
+        .unwrap();
+    let learning_before = learning_of(&target, &kira);
+    let engine_before = engine_json(&target, &kira);
+
+    let result = target.restore_aggregate_json(&kira, &payload, T0 + 50.0);
+    assert!(matches!(
+        result,
+        Err(AggregateSnapshotError::Learning(LearningError::InvalidPayload(_)))
+    ));
+    assert_eq!(learning_of(&target, &kira), learning_before);
+    assert_eq!(engine_json(&target, &kira), engine_before);
+}
+
+#[test]
+fn restore_rejects_a_time_earlier_than_the_progression_reference_before_mutating() {
+    let kira = id("kira");
+    let mut source = registry_with(&["kira"]);
+    feed(&mut source, &kira, FeedbackCategory::LikedSupport, T0);
+    let payload = source.aggregate_snapshot_json(&kira, T0 + 10.0).unwrap();
+
+    let mut target = registry_with(&["kira"]);
+    target
+        .get_mut(&kira)
+        .unwrap()
+        .advance(&kira, T0 + 100.0)
+        .unwrap();
+    let engine_before = engine_json(&target, &kira);
+    let learning_before = learning_of(&target, &kira);
+
+    assert_eq!(
+        target.restore_aggregate_json(&kira, &payload, T0 + 50.0),
+        Err(AggregateSnapshotError::InvalidTimestamp)
+    );
+    assert_eq!(engine_json(&target, &kira), engine_before);
+    assert_eq!(learning_of(&target, &kira), learning_before);
+    let reference = target
+        .get(&kira)
+        .unwrap()
+        .emotional_engine(&kira)
+        .unwrap()
+        .state_updated_at();
+    assert_eq!(reference, T0 + 100.0);
+}
+
+#[test]
+fn capture_rejects_a_time_earlier_than_recorded_learning_before_mutating() {
+    let kira = id("kira");
+    let mut registry = registry_with(&["kira"]);
+    feed(
+        &mut registry,
+        &kira,
+        FeedbackCategory::LikedSupport,
+        T0 + 500.0,
+    );
+    let engine_before = engine_json(&registry, &kira);
+    let learning_before = learning_of(&registry, &kira);
+
+    assert_eq!(
+        registry.aggregate_snapshot_json(&kira, T0 + 100.0),
+        Err(AggregateSnapshotError::InvalidTimestamp)
+    );
+    assert_eq!(engine_json(&registry, &kira), engine_before);
+    assert_eq!(learning_of(&registry, &kira), learning_before);
+
+    // Repeated and non-finite requests are handled the same way; a later time still succeeds.
+    assert_eq!(
+        registry.aggregate_snapshot_json(&kira, f64::NAN),
+        Err(AggregateSnapshotError::InvalidTimestamp)
+    );
+    assert!(registry
+        .aggregate_snapshot_json(&kira, T0 + 500.0)
+        .is_ok());
+}
+
+#[test]
+fn capture_of_an_unknown_character_is_a_typed_error() {
+    let mut registry = registry_with(&["kira"]);
+    assert!(matches!(
+        registry.aggregate_snapshot_json(&id("ren"), T0),
+        Err(AggregateSnapshotError::Snapshot(_))
+    ));
+}
