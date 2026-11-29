@@ -561,7 +561,13 @@ impl SelfModel {
             || self.last_reflection_evidence_ids.iter().collect::<HashSet<_>>().len() != self.last_reflection_evidence_ids.len()
             || self.last_reflection_at as f64 > now
             || self.reflection_window_started_at as f64 > now
-            || (self.reflection_window_count == 0 && self.reflection_window_started_at != 0)
+            || (self.reflection_window_count == 0
+                && (self.reflection_window_started_at != 0
+                    || self.last_reflection_at != 0
+                    || !self.last_reflection_evidence_ids.is_empty()))
+            || (self.reflection_window_count > 0
+                && (self.last_reflection_at < self.reflection_window_started_at
+                    || self.reflection_evidence_history.last() != Some(&self.last_reflection_evidence_ids)))
             || !self.capabilities.iter().all(|item| item.validate_at_time(now))
             || !self.limits.iter().all(|item| item.validate_at_time(now))
             || self.active_hint.as_ref().is_some_and(|hint| !hint.validate_at_time(now))
