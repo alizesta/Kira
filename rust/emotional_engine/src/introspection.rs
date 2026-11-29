@@ -430,7 +430,7 @@ impl SelfModel {
         Ok(self.verified_corrections)
     }
 
-    /// Publish an evidence-backed reflection under a cooldown and rolling daily budget.
+    /// Publish an evidence-backed reflection under a cooldown and a fixed 24-hour budget window.
     /// The update is atomic: invalid, repeated, or rate-limited hints do not mutate state.
     pub fn publish_reflection(
         &mut self,
@@ -584,7 +584,8 @@ impl SelfModel {
         }
 
         if let Some(hint) = self.active_hint.as_ref() {
-            if !self.references_are_valid(&hint.evidence_ids, EvidenceStatus::Inferred, 0, now)
+            if hint.evidence_ids != self.last_reflection_evidence_ids
+                || !self.references_are_valid(&hint.evidence_ids, EvidenceStatus::Inferred, 0, now)
                 || hint.evidence_ids.iter().any(|id| {
                     evidence_by_id.get(id.as_str()).is_none_or(|evidence| evidence.observed_at > hint.created_at)
                 })
