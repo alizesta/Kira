@@ -336,6 +336,26 @@ def is_relevant_character_news(
     return False
 
 
+_GROUP_GREETING_RX = re.compile(
+    r"^\s*(?:سلام|درود)(?:[\s‌]+(?:(?:به[\s‌]+)?(?:بچه[\s‌]?ها|دوستان|همگی|همه|عزیزان|رفقا|همراهان)))?"
+    r"(?=$|[\s،,:؛!؟\-—])[\s،,:؛!؟\-—]*",
+    re.IGNORECASE,
+)
+
+
+def _strip_group_greeting(text: object) -> str:
+    """Remove generic/group greetings from a one-to-one character news caption."""
+    return _GROUP_GREETING_RX.sub("", str(text or "").lstrip(), count=1).lstrip()
+
+
+def _strip_group_greeting_from_summary(summary: object) -> str:
+    """Clean the caption only; keep confidence and source metadata intact."""
+    value = str(summary or "")
+    body, separator, details = value.partition("\n\n")
+    body = _strip_group_greeting(body)
+    return body + (separator + details if separator else "")
+
+
 def _published_epoch(value: object) -> float | None:
     raw = _clean(value, 100)
     if not raw:
@@ -569,6 +589,8 @@ class NewsFeedStore:
                 require_topic_match=False,
             )
         ]
+        for item in relevant:
+            item["summary"] = _strip_group_greeting_from_summary(item.get("summary"))
         return relevant[:requested_limit]
 
     def list_unprocessed_items(self, character_id: str, *, limit: int = 12) -> list[dict]:
@@ -671,7 +693,7 @@ def _prepare_character_posts(sources: list[dict], generated: object) -> list[dic
                 continue
             selected.append((index, sources[index]))
         title = _clean(candidate.get("title"), 180)
-        body = _clean(candidate.get("body"), 220)
+        body = _strip_group_greeting(_clean(candidate.get("body"), 220))
         if len(body) > 180:
             body = body[:180].rsplit(" ", 1)[0].rstrip(" ،؛:") + "…"
         if not selected or not title or not body:
