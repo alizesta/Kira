@@ -85,7 +85,7 @@ Architecture is a constraint across all tasks, not a separate feature to postpon
 | KR-05 | Identity & self-model | Stable identity, capabilities/limits, verified/inferred/unknown evidence, trait separation | PARTIAL — character-bound self-model, evidence-linked capability/limit contracts, legacy-safe downgrade and public contracts authored; native verification pending |
 | KR-06 | Introspection & reflection | Bounded evidence-linked error/uncertainty reflection, TTL/rate limits | PARTIAL — GPT-6 (2026-11-29); scoped evidence/error/uncertainty APIs, TTL reflection lifecycle, 5-minute cooldown, 12-per-24-hour cap, per-window recursion history, snapshot persistence, legacy-hint sanitization and PyO3 bridge authored; local native verification pending |
 | KR-07 | Adaptive learning | Explicit-feedback updates, thresholds, cooldown, bounded deltas and provenance | PARTIAL — Claude 2 (2026-11-29 04:29 Iran); scoped learning module, explicit policy, versioned history, rollback and validated JSON authored; 15 public contract tests pass locally (Rust 1.97); not in snapshot schema v3, no Python adapter; workspace gates blocked by pre-existing failures |
-| KR-08 | Unified Self-Awareness | Facade, typed orchestration, Python adapter, persistence compatibility and shadow mode; Rust authority only after all migration gates pass | PARTIAL — PyO3 facade bridge, per-character LearningState, opt-in Python shadow adapter, atomic sidecar, learning included in view projection and 3 adapter contract tests authored; native/Python/PyO3 execution and shadow parity remain unverified |
+| KR-08 | Unified Self-Awareness | Facade, typed orchestration, Python adapter, persistence compatibility and shadow mode; Rust authority only after all migration gates pass | PARTIAL — facade bridge, per-character LearningState, opt-in Python shadow adapter, atomic sidecar, learning projection and 7 adapter contract tests authored; only execution/native integration/parity acceptance gates remain, contingent on test results |
 | KR-09 | Production rollout | Windows/PyO3 packaging, parity acceptance, per-character rollout, feature flags and rollback | BLOCKED — KR-08 only partial (Rust facade landed; Python adapter/shadow and learning integration missing); native and Windows acceptance environments unavailable here |
 
 **Progress:** 10 roadmap tasks (KR-01, KR-02A, KR-02B, KR-03–KR-09); 0 accepted. KR-01 partial; KR-02A partial; KR-02B partial; KR-03 partial; KR-04 partial; KR-05 partial; KR-06 partial; KR-07 partial; KR-08 partial; KR-09 blocked by KR-08 and native/Windows verification prerequisites. Overall progress is intentionally not estimated until task weights and evidence are defined. Production readiness: **NOT ACCEPTED**. Python remains authoritative.
@@ -687,3 +687,10 @@ Do not paste code, long explanations, full test output, repeated project backgro
 - **Not run:** Cargo fmt/check/test/Clippy or PyO3 tests; local Rust toolchain/checkout unavailable. GitHub Actions/hosted runners prohibited.
 - **Status:** PARTIAL — source hardening committed; native verification remains mandatory.
 - **Next:** Run workspace Rustfmt/check/test/Clippy and PyO3/shadow suites on an approved local Rust 1.85+ checkout.
+
+
+### KR-08 handoff — 2026-11-29 09:54 Iran (Agent GPT-6)
+
+- Expanded adapter contract coverage from 3 to 7 cases: stale sidecar write rejection, corrupt sidecar overwrite refusal, restore scope mismatch rejection and strict envelope key validation.
+- Static source review and GitHub fetch-back performed. No local toolchain/runtime available in this session; tests were not executed.
+- KR-08 implementation work is being treated as feature-complete pending verification: Rust workspace gates, extension build/import, adapter tests and real Python/Rust shadow parity remain acceptance checks. Failures require corrective work, so KR-08 cannot yet be closed or KR-09 unblocked.
