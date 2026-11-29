@@ -68,7 +68,6 @@ impl EmotionalMemoryStore {
         if !impact_delta.is_finite() || impact_delta < 0.0 {
             return Err(MemoryError::InvalidImpact);
         }
-        self.prune_inner(now);
         let index = self
             .records
             .iter()
