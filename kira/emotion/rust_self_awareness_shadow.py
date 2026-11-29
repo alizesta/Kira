@@ -137,11 +137,22 @@ class RustSelfAwarenessShadow:
             "speaker": "user" if kind_value == "interaction" else "assistant",
             "impact": min(100.0, max(0.0, impact_value)),
         }
+        existing = next((
+            item for item in reversed(self.memories(cid, timestamp))
+            if item.get("kind") == kind_value
+            and item.get("provenance") == record["provenance"]
+            and item.get("text") == text_value
+        ), None)
+        payload = (
+            {"kind": "memory_reinforced", "memory_id": existing["id"], "impact_delta": 4.0}
+            if existing is not None else
+            {"kind": "memory_created", "memory": record}
+        )
         event = {
             "event_id": f"memory:{uuid.uuid4().hex}",
             "character_id": cid, "occurred_at": timestamp, "confidence": 1.0,
             "provenance": "system",
-            "payload": {"kind": "memory_created", "memory": record},
+            "payload": payload,
         }
         applied = self.apply_event(event)
         if mirror is not None:
