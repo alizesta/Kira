@@ -643,45 +643,54 @@ class RustSelfAwarenessShadow:
             raise ValueError("timestamp must be finite and non-negative")
         path = self.directory / f"{cid}.self_awareness.shadow.json"
         backup_path = path.with_suffix(path.suffix + ".bak")
-        envelope = self._read_valid_envelope(path, cid)
-        if envelope is None:
-            envelope = self._read_valid_envelope(backup_path, cid)
-        if envelope is None or float(envelope["captured_at"]) > timestamp:
-            raise RustSelfAwarenessUnavailable(
-                "no valid, non-future primary or recovery sidecar is available"
-            )
-        version = envelope.get("schema_version")
-        if version == 1 and set(envelope) == {
-            "schema_version", "character_id", "captured_at", "snapshot", "learning"
-        }:
-            snapshot = envelope.get("snapshot")
-            learning = envelope.get("learning")
-            if (
-                not isinstance(snapshot, dict)
-                or snapshot.get("character_id") != cid
-                or snapshot.get("captured_at") != float(envelope["captured_at"])
-                or not isinstance(learning, dict)
-                or learning.get("character_id") != cid
-            ):
-                raise RustSelfAwarenessUnavailable("legacy facade shadow sidecar is invalid")
-            self._runtime.restore_shadow_json(
-                cid, json.dumps(snapshot, allow_nan=False),
-                json.dumps(learning, allow_nan=False), timestamp,
-            )
-        elif version == self.ENVELOPE_SCHEMA and set(envelope) == {
-            "schema_version", "character_id", "captured_at", "aggregate"
-        }:
-            aggregate = envelope.get("aggregate")
-            if (
-                not isinstance(aggregate, dict)
-                or aggregate.get("schema_version") != 4
-                or aggregate.get("character_id") != cid
-                or aggregate.get("captured_at") != float(envelope["captured_at"])
-            ):
-                raise RustSelfAwarenessUnavailable("aggregate shadow sidecar is invalid")
-            self._runtime.restore_snapshot_json(
-                cid, json.dumps(aggregate, allow_nan=False), timestamp
-            )
-        else:
-            raise RustSelfAwarenessUnavailable("unsupported facade shadow sidecar schema")
-        return float(envelope["captured_at"])
+        failures: list[str] = []
+        for candidate in (path, backup_path):
+            envelope = self._read_valid_envelope(candidate, cid)
+            if envelope is None:
+                failures.append(f"{candidate.name}: invalid envelope")
+                continue
+            captured_at = float(envelope["captured_at"])
+            if captured_at > timestamp:
+                failures.append(f"{candidate.name}: snapshot is from the future")
+                continue
+            version = envelope.get("schema_version")
+            try:
+                if version == 1 and set(envelope) == {
+                    "schema_version", "character_id", "captured_at", "snapshot", "learning"
+                }:
+                    snapshot = envelope.get("snapshot")
+                    learning = envelope.get("learning")
+                    if (
+                        not isinstance(snapshot, dict)
+                        or snapshot.get("character_id") != cid
+                        or snapshot.get("captured_at") != captured_at
+                        or not isinstance(learning, dict)
+                        or learning.get("character_id") != cid
+                    ):
+                        raise RustSelfAwarenessUnavailable("legacy facade shadow sidecar is invalid")
+                    self._runtime.restore_shadow_json(
+                        cid, json.dumps(snapshot, allow_nan=False),
+                        json.dumps(learning, allow_nan=False), timestamp,
+                    )
+                elif version == self.ENVELOPE_SCHEMA and set(envelope) == {
+                    "schema_version", "character_id", "captured_at", "aggregate"
+                }:
+                    aggregate = envelope.get("aggregate")
+                    if (
+                        not isinstance(aggregate, dict)
+                        or aggregate.get("schema_version") != 4
+                        or aggregate.get("character_id") != cid
+                        or aggregate.get("captured_at") != captured_at
+                    ):
+                        raise RustSelfAwarenessUnavailable("aggregate shadow sidecar is invalid")
+                    self._runtime.restore_snapshot_json(
+                        cid, json.dumps(aggregate, allow_nan=False), timestamp
+                    )
+                else:
+                    raise RustSelfAwarenessUnavailable("unsupported facade shadow sidecar schema")
+                return captured_at
+            except Exception as exc:
+                failures.append(f"{candidate.name}: {type(exc).__name__}")
+        raise RustSelfAwarenessUnavailable(
+            "no valid primary or recovery sidecar could be restored (" + "; ".join(failures) + ")"
+        )
