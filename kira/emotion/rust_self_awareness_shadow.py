@@ -224,6 +224,10 @@ class RustSelfAwarenessShadow:
         recalled = self.recall_memories(character_id, query, timestamp, 4)
         relationship = state.get("relationship", {})
         user_states = list(state.get("last_user_signals") or [])
+        initiative_event = next((
+            item for item in reversed(state.get("recent_events", []))
+            if item.get("name") in ("initiative", "proactive_check_in")
+        ), {})
         return {
             "emotion": top[0], "intensity": int(round(top[1])),
             "secondary": secondary[0][0] if secondary else "",
@@ -239,6 +243,12 @@ class RustSelfAwarenessShadow:
             "memories": memories, "emotional_memory_count": int(view.get("memory_count", len(memories))),
             "personality_traits": traits,
             "emotional_components": state.get("emotion_momentum", {}),
+            "last_initiative": float(initiative_event.get("at", 0.0) or 0.0),
+            "last_initiative_memory_id": (
+                str(initiative_event.get("detail") or "")[:64]
+                if initiative_event.get("name") == "proactive_check_in" else ""
+            ),
+            "updated": float(state.get("updated_at", timestamp)),
             "recent_events": state.get("recent_events", []),
             "runtime_emotion": top[0], "runtime_intensity": int(round(top[1])),
             "runtime_behaviors": active_behaviors,
