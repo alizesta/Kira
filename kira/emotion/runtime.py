@@ -158,6 +158,7 @@ class EmotionalRuntime:
         self.relationship_engine = RelationshipEngine(DEFAULTS["relationship"])
         # Optional read-only observer (Rust shadow mirror). It never changes Python state.
         self.memory_observer = None
+        self.memory_recall_observer = None
 
     @staticmethod
     def _normalise_traits(values):
@@ -506,7 +507,14 @@ class EmotionalRuntime:
         now = self.clock() if now is None else _finite_float(now, self.clock())
         query_tokens = self._memory_tokens(query) if query is not None else set()
         if query is not None and not query_tokens:
-            return []
+            result = []
+            observer = getattr(self, "memory_recall_observer", None)
+            if observer is not None:
+                try:
+                    observer(query, now, max(0, int(limit)), result)
+                except Exception:
+                    self.memory_recall_observer = None
+            return result
         with self._lock:
             memories = [
                 dict(memory) for memory in self._state["memories"]
@@ -534,7 +542,14 @@ class EmotionalRuntime:
             if score > 8.0:
                 ranked.append((score, reinforced, memory))
         ranked.sort(key=lambda item: (item[0], item[1]), reverse=True)
-        return [dict(memory) for _score, _time, memory in ranked[:max(0, int(limit))]]
+        result = [dict(memory) for _score, _time, memory in ranked[:max(0, int(limit))]]
+        observer = getattr(self, "memory_recall_observer", None)
+        if observer is not None:
+            try:
+                observer(query, now, max(0, int(limit)), result)
+            except Exception:
+                self.memory_recall_observer = None
+        return result
 
     def on_user_message(self, text, signals=(), now=None):
         now = self.clock() if now is None else float(now)
