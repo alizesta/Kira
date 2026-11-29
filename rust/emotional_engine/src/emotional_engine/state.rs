@@ -30,6 +30,12 @@ pub(super) struct EmotionalState {
     /// Bounded idempotency ledger for canonical typed event delivery.
     #[serde(default)]
     pub(super) processed_event_ids: Vec<String>,
+    /// Signed recent impulse trend per emotion; decays independently from emotion level.
+    #[serde(default)]
+    pub(super) emotion_momentum: BTreeMap<String, f64>,
+    /// Hysteresis-stabilized semantic leader used by read-only projections.
+    #[serde(default)]
+    pub(super) active_emotion: Option<String>,
 }
 
 impl Default for EmotionalState {
@@ -51,6 +57,8 @@ impl Default for EmotionalState {
             last_user_signals: Vec::new(),
             recent_events: Vec::new(),
             processed_event_ids: Vec::new(),
+            emotion_momentum: BTreeMap::new(),
+            active_emotion: None,
         }
     }
 }
@@ -144,6 +152,9 @@ pub(super) fn decode(payload: &str) -> Result<EmotionalState, String> {
                 || event_id.chars().count() > 128
                 || !seen_event_ids.insert(event_id)
         });
+    let invalid_momentum = state.emotion_momentum.iter().any(|(key, value)| {
+        !EMOTIONS.contains(&key.as_str()) || !value.is_finite() || !(-100.0..=100.0).contains(value)
+    }) || state.active_emotion.as_ref().is_some_and(|name| !EMOTIONS.contains(&name.as_str()));
     let invalid_recent_events = state.recent_events.len() > 80
         || state.recent_events.iter().any(|event| {
             !event.at.is_finite()
@@ -164,6 +175,7 @@ pub(super) fn decode(payload: &str) -> Result<EmotionalState, String> {
         || invalid_relationship
         || invalid_recent_events
         || invalid_event_ids
+        || invalid_momentum
     {
         return Err("invalid emotional state payload".to_string());
     }
