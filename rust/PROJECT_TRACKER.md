@@ -78,7 +78,7 @@ Architecture is a constraint across all tasks, not a separate feature to postpon
 | ID | Task | Scope / exit condition | Status |
 |---|---|---|---|
 | KR-01 | Rust foundation | Workspace, contracts, PyO3/build docs, isolation and evaluation gates; native build verified | PARTIAL — [IN_PROGRESS] Agent: GPT-6 (2026-11-29 07:36 Iran): align CharacterId accepted shape/length with Python profile registry and count Unicode display-name characters instead of UTF-8 bytes. Acceptance: Rust and persistence adapter accept Python-valid IDs, Unicode length regressions pass; native workspace gates remain required |
-| KR-02A | Modular engine decomposition | Split signal policy, state, config, tests and pure transitions from PyO3; stable API and behavior | PARTIAL — PyO3-free transition/config/state/signal modules and wrapper API contract are source-reviewed; only native workspace verification remains |
+| KR-02A | Modular engine decomposition | Split signal policy, state, config, tests and pure transitions from PyO3; stable API and behavior | PARTIAL — [IN_PROGRESS] Agent: GPT-6 (2026-11-29 07:43 Iran): reject invalid constructor timestamps instead of silently constructing a zero-time engine; preserve the Python constructor shape. Acceptance: Rust and PyO3 constructors reject negative/non-finite values and retain valid explicit timestamps; native gates remain required |
 | KR-02B | Emotion engine parity | Complete signal/reply/feedback/decay/energy/relationship/absence parity and Python fixtures | PARTIAL — supported mappings/operations, normalized policy/event bridge and persisted restart-continuation shadow scenario are implemented; only native Rust/PyO3 execution and zero-mismatch verification remain |
 | KR-03 | Emotional memory | Character-scoped create/provenance/reinforce/recall/expiry/capacity/serialization/isolation | PARTIAL — [IN_PROGRESS] Agent: GPT-6 (2026-11-29 07:34 Iran): align expiry/retention with Python baseline: expired records remain stored/countable/serializable and only disappear from recall until explicit prune/capacity eviction; duplicate expired experiences must reinforce existing entry. Acceptance: Rust unit/public snapshot regressions and docs updated; native gates remain required |
 | KR-04 | Self-state model | Reliable per-character state snapshots, time progression, projections and persistence | PARTIAL — [IN_PROGRESS] Agent: GPT-6 (2026-11-29 07:40 Iran): prevent `CharacterRegistry::insert` from silently replacing an existing character state/profile for the same ID. Acceptance: duplicate insertion returns an explicit error and preserves the original state; public regression covers conflicting profile; native gates remain required |
@@ -198,6 +198,17 @@ Do not paste code, long explanations, full test output, repeated project backgro
 
 
 ## 7. Latest handoff
+
+### 2026-11-29 07:43 Iran — KR-02A — constructor timestamp validation — Agent: GPT-6 [IN_PROGRESS]
+- **Result:** Source audit found `EmotionalEngine::new(now)` silently ignored negative/NaN/infinite input and constructed epoch-zero state. Scope: make the native constructor fallible and have the PyO3 `#[new]` wrapper return `ValueError` on invalid timestamps without changing Python call syntax.
+- **Files:** `rust/emotional_engine/src/emotional_engine.rs`, direct Rust constructor call sites and tests, tracker.
+- **API:** Native `EmotionalEngine::new(f64) -> Result<Self, String>`; Python class constructor remains `EmotionalEngine(now=0.0)`.
+- **Deps:** None.
+- **Checks:** Constructor implementation and all known direct Rust call sites inventoried before editing.
+- **Not run:** Cargo fmt/check/test/Clippy or PyO3 import; no local checkout/toolchain. Hosted Actions prohibited.
+- **Status:** IN_PROGRESS — implementation not yet changed.
+- **Next:** Implement checked constructor, update native call sites and add invalid-time regressions.
+
 
 ### 2026-11-29 07:40 Iran — KR-04 — duplicate registry insertion guard — Agent: GPT-6 [IN_PROGRESS]
 - **Result:** Source audit found `CharacterRegistry::insert` delegates to `HashMap::insert`, silently replacing any existing state with the same ID—even if the immutable profile differs. Scope: make insert reject duplicates without changing the existing aggregate; update call sites and add a public isolation regression.
