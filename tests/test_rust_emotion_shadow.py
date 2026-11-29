@@ -1,6 +1,9 @@
 import json
 import tempfile
+import threading
+import time
 import unittest
+from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 import sys
@@ -373,7 +376,7 @@ class RustEmotionShadowTests(unittest.TestCase):
                 with self.assertRaises(RustSnapshotPersistenceError):
                     store.save(state, 200)
             self.assertEqual(store.path.read_text(encoding="utf-8"), original)
-            self.assertFalse(store.path.with_name(store.path.name + ".tmp").exists())
+            self.assertEqual(list(Path(directory).glob(".*.tmp")), [])
 
     def test_character_snapshot_persistence_validates_character_ids(self):
         for invalid in ("", "../kira", "Kira", "a" * 33):
@@ -455,6 +458,86 @@ class RustEmotionShadowTests(unittest.TestCase):
                         store.restore(state, 200)
                     with self.assertRaises(RustSnapshotPersistenceError):
                         store.save(state, 200)
+
+
+
+    def test_character_snapshot_save_rejects_malformed_rust_payload_before_replacing_file(self):
+        class FakeCharacterState:
+            character_id = "ren"
+            malformed = False
+            fail = False
+            def snapshot_json(self, now):
+                if self.fail:
+                    raise RuntimeError("native snapshot validation failed")
+                snapshot = {
+                    "schema_version": 3, "character_id": "ren",
+                    "profile": {}, "captured_at": now,
+                    "emotional_engine_json": "{}", "runtime_config_json": "{}",
+                    "self_model": {}, "emotional_memories": [],
+                }
+                if self.malformed:
+                    snapshot["unexpected"] = True
+                return json.dumps(snapshot)
+
+        with tempfile.TemporaryDirectory() as directory:
+            store = RustCharacterStatePersistence(directory, "ren")
+            state = FakeCharacterState()
+            store.save(state, 100)
+            original = store.path.read_text(encoding="utf-8")
+            state.malformed = True
+            with self.assertRaises(RustSnapshotPersistenceError):
+                store.save(state, 200)
+            self.assertEqual(store.path.read_text(encoding="utf-8"), original)
+            state.malformed = False
+            state.fail = True
+            with self.assertRaises(RustSnapshotPersistenceError):
+                store.save(state, 200)
+            self.assertEqual(store.path.read_text(encoding="utf-8"), original)
+            self.assertEqual(list(Path(directory).glob(".*.tmp")), [])
+
+    def test_character_snapshot_concurrent_saves_preserve_newest_timestamp(self):
+        entered_old_snapshot = threading.Event()
+        class FakeCharacterState:
+            character_id = "kira"
+            def snapshot_json(self, now):
+                if now == 100:
+                    entered_old_snapshot.set()
+                    time.sleep(0.1)
+                return json.dumps({
+                    "schema_version": 3, "character_id": "kira",
+                    "profile": {}, "captured_at": now,
+                    "emotional_engine_json": "{}", "runtime_config_json": "{}",
+                    "self_model": {}, "emotional_memories": [],
+                })
+
+        with tempfile.TemporaryDirectory() as directory:
+            older_store = RustCharacterStatePersistence(directory, "kira")
+            newer_store = RustCharacterStatePersistence(directory, "kira")
+            state = FakeCharacterState()
+            errors = []
+            older = threading.Thread(
+                target=lambda: self._capture_thread_error(errors, older_store.save, state, 100)
+            )
+            newer = threading.Thread(
+                target=lambda: self._capture_thread_error(errors, newer_store.save, state, 200)
+            )
+            older.start()
+            self.assertTrue(entered_old_snapshot.wait(timeout=2))
+            newer.start()
+            older.join(timeout=3)
+            newer.join(timeout=3)
+            self.assertFalse(older.is_alive())
+            self.assertFalse(newer.is_alive())
+            self.assertEqual(errors, [])
+            envelope = json.loads(older_store.path.read_text(encoding="utf-8"))
+            self.assertEqual(envelope["captured_at"], 200)
+
+    @staticmethod
+    def _capture_thread_error(errors, callback, *args):
+        try:
+            callback(*args)
+        except Exception as exc:
+            errors.append(exc)
 
 
 
