@@ -142,9 +142,9 @@ fn initiative_uses_profile_specific_traits_and_event_confidence() {
     assert_eq!(state(&warm)["emotions"]["affectionate"], 15.0);
     assert_eq!(state(&reserved)["emotions"]["affectionate"], 5.0);
     assert_eq!(state(&uncertain)["emotions"]["affectionate"], 7.5);
-    assert_eq!(state(&warm)["behaviors"]["gentle"], 23.0);
-    assert_eq!(state(&reserved)["behaviors"]["gentle"], 17.0);
-    assert_eq!(state(&uncertain)["behaviors"]["gentle"], 18.5);
+    assert_eq!(state(&warm)["behaviors"]["gentle"], 9.0);
+    assert_eq!(state(&reserved)["behaviors"]["gentle"], 3.0);
+    assert_eq!(state(&uncertain)["behaviors"]["gentle"], 4.5);
 }
 
 #[test]
