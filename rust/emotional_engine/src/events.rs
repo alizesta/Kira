@@ -5,28 +5,63 @@ use std::collections::BTreeMap;
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum UserSignal {
-    Down, Stressed, Hostile, Frustrated, Praise, Flirt, Thanks, Excited,
-    Joke, Apology, Goodbye, Jealous, Bored, Achievement, Hurt, Gaming,
+    Down,
+    Stressed,
+    Hostile,
+    Frustrated,
+    Praise,
+    Flirt,
+    Thanks,
+    Excited,
+    Joke,
+    Apology,
+    Goodbye,
+    Jealous,
+    Bored,
+    Achievement,
+    Hurt,
+    Gaming,
 }
 impl UserSignal {
     pub fn as_str(self) -> &'static str {
         match self {
-            Self::Down => "down", Self::Stressed => "stressed", Self::Hostile => "hostile",
-            Self::Frustrated => "frustrated", Self::Praise => "praise", Self::Flirt => "flirt",
-            Self::Thanks => "thanks", Self::Excited => "excited", Self::Joke => "joke",
-            Self::Apology => "apology", Self::Goodbye => "goodbye", Self::Jealous => "jealous",
-            Self::Bored => "bored", Self::Achievement => "achievement", Self::Hurt => "hurt",
+            Self::Down => "down",
+            Self::Stressed => "stressed",
+            Self::Hostile => "hostile",
+            Self::Frustrated => "frustrated",
+            Self::Praise => "praise",
+            Self::Flirt => "flirt",
+            Self::Thanks => "thanks",
+            Self::Excited => "excited",
+            Self::Joke => "joke",
+            Self::Apology => "apology",
+            Self::Goodbye => "goodbye",
+            Self::Jealous => "jealous",
+            Self::Bored => "bored",
+            Self::Achievement => "achievement",
+            Self::Hurt => "hurt",
             Self::Gaming => "gaming",
         }
     }
     pub fn parse(value: &str) -> Option<Self> {
         Some(match value {
-            "down" => Self::Down, "stressed" => Self::Stressed, "hostile" => Self::Hostile,
-            "frustrated" => Self::Frustrated, "praise" => Self::Praise, "flirt" => Self::Flirt,
-            "thanks" => Self::Thanks, "excited" => Self::Excited, "joke" => Self::Joke,
-            "apology" => Self::Apology, "goodbye" => Self::Goodbye, "jealous" => Self::Jealous,
-            "bored" => Self::Bored, "achievement" => Self::Achievement, "hurt" => Self::Hurt,
-            "gaming" => Self::Gaming, _ => return None,
+            "down" => Self::Down,
+            "stressed" => Self::Stressed,
+            "hostile" => Self::Hostile,
+            "frustrated" => Self::Frustrated,
+            "praise" => Self::Praise,
+            "flirt" => Self::Flirt,
+            "thanks" => Self::Thanks,
+            "excited" => Self::Excited,
+            "joke" => Self::Joke,
+            "apology" => Self::Apology,
+            "goodbye" => Self::Goodbye,
+            "jealous" => Self::Jealous,
+            "bored" => Self::Bored,
+            "achievement" => Self::Achievement,
+            "hurt" => Self::Hurt,
+            "gaming" => Self::Gaming,
+            _ => return None,
         })
     }
 }
@@ -62,11 +97,12 @@ pub struct ReplyEmotion {
 }
 impl ReplyEmotion {
     pub fn validate(&self, allowed: &[&str]) -> bool {
-        allowed.contains(&self.name.as_str()) && self.name != "neutral"
-            && self.intensity.is_finite() && (0.0..=100.0).contains(&self.intensity)
+        allowed.contains(&self.name.as_str())
+            && self.name != "neutral"
+            && self.intensity.is_finite()
+            && (0.0..=100.0).contains(&self.intensity)
     }
 }
-
 
 /// Numeric runtime effects from one trusted emotion-library event definition.
 /// Unknown emotion/behavior keys are retained for auditability and ignored by the
@@ -80,9 +116,7 @@ pub struct RuntimeEventEffects {
     pub runtime_behaviors: BTreeMap<String, f64>,
 }
 
-fn deserialize_map_or_empty<'de, D>(
-    deserializer: D,
-) -> Result<BTreeMap<String, f64>, D::Error>
+fn deserialize_map_or_empty<'de, D>(deserializer: D) -> Result<BTreeMap<String, f64>, D::Error>
 where
     D: Deserializer<'de>,
 {
@@ -98,7 +132,11 @@ impl RuntimeEventEffects {
     }
 
     pub fn validate(&self) -> Result<(), String> {
-        for (name, value) in self.runtime_emotions.iter().chain(self.runtime_behaviors.iter()) {
+        for (name, value) in self
+            .runtime_emotions
+            .iter()
+            .chain(self.runtime_behaviors.iter())
+        {
             if !value.is_finite() {
                 return Err(format!("runtime event effect '{name}' must be finite"));
             }
@@ -110,10 +148,29 @@ impl RuntimeEventEffects {
 #[cfg(test)]
 mod tests {
     use super::*;
-    #[test] fn all_legacy_signals_round_trip() {
-        let names = ["down","stressed","hostile","frustrated","praise","flirt","thanks","excited",
-            "joke","apology","goodbye","jealous","bored","achievement","hurt","gaming"];
-        for name in names { assert_eq!(UserSignal::parse(name).unwrap().as_str(), name); }
+    #[test]
+    fn all_legacy_signals_round_trip() {
+        let names = [
+            "down",
+            "stressed",
+            "hostile",
+            "frustrated",
+            "praise",
+            "flirt",
+            "thanks",
+            "excited",
+            "joke",
+            "apology",
+            "goodbye",
+            "jealous",
+            "bored",
+            "achievement",
+            "hurt",
+            "gaming",
+        ];
+        for name in names {
+            assert_eq!(UserSignal::parse(name).unwrap().as_str(), name);
+        }
         assert!(UserSignal::parse("guess").is_none());
     }
 
@@ -121,7 +178,8 @@ mod tests {
     fn runtime_event_effects_accept_null_maps_and_reject_non_finite_values() {
         let effects = RuntimeEventEffects::from_json(
             r#"{"runtime_emotions":{"happy":12.0},"runtime_behaviors":null}"#,
-        ).unwrap();
+        )
+        .unwrap();
         assert_eq!(effects.runtime_emotions["happy"], 12.0);
         assert!(effects.runtime_behaviors.is_empty());
         assert!(RuntimeEventEffects::from_json(r#"{"runtime_emotions":{"happy":1e999}}"#).is_err());

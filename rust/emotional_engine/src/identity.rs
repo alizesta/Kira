@@ -24,14 +24,22 @@ impl CharacterId {
         // may contain mixed case, underscores and hyphens, up to 80 characters.
         let valid = !value.is_empty()
             && value.len() <= 80
-            && value.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-');
-        if !valid { return Err(IdentityError::InvalidId); }
+            && value
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-');
+        if !valid {
+            return Err(IdentityError::InvalidId);
+        }
         Ok(Self(value))
     }
-    pub fn as_str(&self) -> &str { &self.0 }
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
 }
 impl fmt::Display for CharacterId {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result { f.write_str(&self.0) }
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.0)
+    }
 }
 
 #[derive(Clone, Debug, Serialize, PartialEq)]
@@ -75,7 +83,11 @@ impl CharacterProfile {
         {
             return Err(IdentityError::InvalidProfile);
         }
-        if self.baseline_traits.iter().any(|(k, v)| k.trim().is_empty() || !v.is_finite() || !(0.0..=1.0).contains(v)) {
+        if self
+            .baseline_traits
+            .iter()
+            .any(|(k, v)| k.trim().is_empty() || !v.is_finite() || !(0.0..=1.0).contains(v))
+        {
             return Err(IdentityError::InvalidTraits);
         }
         Ok(())
@@ -83,20 +95,32 @@ impl CharacterProfile {
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum IdentityError { InvalidId, InvalidProfile, InvalidTraits }
+pub enum IdentityError {
+    InvalidId,
+    InvalidProfile,
+    InvalidTraits,
+}
 impl fmt::Display for IdentityError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result { write!(f, "{self:?}") }
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{self:?}")
+    }
 }
 impl std::error::Error for IdentityError {}
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    #[test] fn serde_rejects_invalid_character_ids() {
+    #[test]
+    fn serde_rejects_invalid_character_ids() {
         assert!(serde_json::from_str::<CharacterId>("\"kira/path\"").is_err());
         assert!(serde_json::from_str::<CharacterId>("\"../kira\"").is_err());
         assert!(serde_json::from_str::<CharacterId>("\"\"").is_err());
-        assert_eq!(serde_json::from_str::<CharacterId>("\"mika\"").unwrap().as_str(), "mika");
+        assert_eq!(
+            serde_json::from_str::<CharacterId>("\"mika\"")
+                .unwrap()
+                .as_str(),
+            "mika"
+        );
     }
 
     #[test]
@@ -144,7 +168,8 @@ mod tests {
         assert_eq!(restored, profile);
     }
 
-    #[test] fn ids_are_canonical_and_bounded() {
+    #[test]
+    fn ids_are_canonical_and_bounded() {
         assert!(CharacterId::new("kira").is_ok());
         assert!(CharacterId::new("mika/path").is_err());
         assert!(CharacterId::new("../kira").is_err());

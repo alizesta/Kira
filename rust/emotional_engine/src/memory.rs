@@ -115,11 +115,18 @@ impl EmotionalMemory {
             && self.last_recalled_at >= 0
             && self.impact.is_finite()
             && (0.0..=100.0).contains(&self.impact)
-            && match (self.kind, self.speaker, self.provenance) {
-                (MemoryKind::Interaction, MemorySpeaker::User, MemoryProvenance::UserInteraction { .. }) => true,
-                (MemoryKind::CharacterEmotion, MemorySpeaker::Character, MemoryProvenance::CharacterReply) => true,
-                _ => false,
-            }
+            && matches!(
+                (self.kind, self.speaker, self.provenance),
+                (
+                    MemoryKind::Interaction,
+                    MemorySpeaker::User,
+                    MemoryProvenance::UserInteraction { .. }
+                ) | (
+                    MemoryKind::CharacterEmotion,
+                    MemorySpeaker::Character,
+                    MemoryProvenance::CharacterReply
+                )
+            )
     }
 
     pub fn expired_at(&self, now: i64) -> bool {
@@ -153,8 +160,12 @@ impl fmt::Display for MemoryError {
         match self {
             Self::ScopeMismatch => f.write_str("character memory scope mismatch"),
             Self::InvalidRecord => f.write_str("invalid emotional memory record"),
-            Self::InvalidTimestamp => f.write_str("memory timestamp must be non-negative and not in the future"),
-            Self::InvalidImpact => f.write_str("memory impact delta must be finite and non-negative"),
+            Self::InvalidTimestamp => {
+                f.write_str("memory timestamp must be non-negative and not in the future")
+            }
+            Self::InvalidImpact => {
+                f.write_str("memory impact delta must be finite and non-negative")
+            }
             Self::DuplicateId => f.write_str("memory id already exists for this character"),
             Self::NotFound => f.write_str("memory not found in this character scope"),
             Self::Serialization(message) => write!(f, "memory serialization failed: {message}"),
@@ -180,16 +191,7 @@ mod tests {
         created: i64,
         signal: Option<UserSignal>,
     ) -> EmotionalMemory {
-        EmotionalMemory::new(
-            owner.clone(),
-            key,
-            kind,
-            text,
-            impact,
-            created,
-            signal,
-        )
-        .unwrap()
+        EmotionalMemory::new(owner.clone(), key, kind, text, impact, created, signal).unwrap()
     }
 
     #[test]
@@ -212,16 +214,10 @@ mod tests {
         let mut invalid_provenance = valid;
         invalid_provenance.provenance = MemoryProvenance::CharacterReply;
         assert!(!invalid_provenance.validate());
-        assert!(EmotionalMemory::new(
-            owner,
-            "m-2",
-            MemoryKind::Interaction,
-            "   ",
-            10.0,
-            10,
-            None,
-        )
-        .is_err());
+        assert!(
+            EmotionalMemory::new(owner, "m-2", MemoryKind::Interaction, "   ", 10.0, 10, None,)
+                .is_err()
+        );
     }
 
     #[test]
@@ -277,17 +273,39 @@ mod tests {
         store.create(&owner, interaction, 0).unwrap();
 
         assert_eq!(store.count(&owner, INTERACTION_TTL_SECONDS).unwrap(), 1);
-        assert_eq!(store.recall(&owner, None, INTERACTION_TTL_SECONDS, 4).unwrap().len(), 1);
+        assert_eq!(
+            store
+                .recall(&owner, None, INTERACTION_TTL_SECONDS, 4)
+                .unwrap()
+                .len(),
+            1
+        );
         assert_eq!(store.count(&owner, INTERACTION_TTL_SECONDS + 1).unwrap(), 1);
-        assert!(store.recall(&owner, None, INTERACTION_TTL_SECONDS + 1, 4).unwrap().is_empty());
-        assert_eq!(store.all(&owner, INTERACTION_TTL_SECONDS + 1).unwrap().len(), 1);
+        assert!(store
+            .recall(&owner, None, INTERACTION_TTL_SECONDS + 1, 4)
+            .unwrap()
+            .is_empty());
+        assert_eq!(
+            store
+                .all(&owner, INTERACTION_TTL_SECONDS + 1)
+                .unwrap()
+                .len(),
+            1
+        );
         assert_eq!(
             serde_json::from_str::<Vec<EmotionalMemory>>(
                 &store.to_json(&owner, INTERACTION_TTL_SECONDS + 1).unwrap()
-            ).unwrap().len(),
+            )
+            .unwrap()
+            .len(),
             1
         );
-        assert_eq!(store.prune_expired(&owner, INTERACTION_TTL_SECONDS + 1).unwrap(), 1);
+        assert_eq!(
+            store
+                .prune_expired(&owner, INTERACTION_TTL_SECONDS + 1)
+                .unwrap(),
+            1
+        );
         assert_eq!(store.count(&owner, INTERACTION_TTL_SECONDS + 1).unwrap(), 0);
 
         let mut emotion_store = EmotionalMemoryStore::new(owner.clone());
@@ -302,12 +320,19 @@ mod tests {
         );
         emotion_store.create(&owner, character_emotion, 0).unwrap();
         assert_eq!(
-            emotion_store.count(&owner, CHARACTER_EMOTION_TTL_SECONDS + 1).unwrap(),
+            emotion_store
+                .count(&owner, CHARACTER_EMOTION_TTL_SECONDS + 1)
+                .unwrap(),
             1
         );
-        assert!(emotion_store.recall(&owner, None, CHARACTER_EMOTION_TTL_SECONDS + 1, 4).unwrap().is_empty());
+        assert!(emotion_store
+            .recall(&owner, None, CHARACTER_EMOTION_TTL_SECONDS + 1, 4)
+            .unwrap()
+            .is_empty());
         assert_eq!(
-            emotion_store.prune_expired(&owner, CHARACTER_EMOTION_TTL_SECONDS + 1).unwrap(),
+            emotion_store
+                .prune_expired(&owner, CHARACTER_EMOTION_TTL_SECONDS + 1)
+                .unwrap(),
             1
         );
 
@@ -322,11 +347,21 @@ mod tests {
                 1_000 + index as i64,
                 None,
             );
-            capacity_store.create(&owner, item, 1_000 + index as i64).unwrap();
+            capacity_store
+                .create(&owner, item, 1_000 + index as i64)
+                .unwrap();
         }
-        assert_eq!(capacity_store.count(&owner, 1_000 + MAX_MEMORIES as i64).unwrap(), MAX_MEMORIES);
-        assert!(capacity_store.all(&owner, 1_000 + MAX_MEMORIES as i64).unwrap()
-            .iter().all(|item| item.id != "m-0"));
+        assert_eq!(
+            capacity_store
+                .count(&owner, 1_000 + MAX_MEMORIES as i64)
+                .unwrap(),
+            MAX_MEMORIES
+        );
+        assert!(capacity_store
+            .all(&owner, 1_000 + MAX_MEMORIES as i64)
+            .unwrap()
+            .iter()
+            .all(|item| item.id != "m-0"));
     }
 
     #[test]
@@ -383,8 +418,14 @@ mod tests {
         store.create(&owner, item, 10).unwrap();
         store.reinforce(&owner, "m-1", 10.0, 20).unwrap();
         assert_eq!(store.all(&owner, 20).unwrap()[0].impact, 100.0);
-        assert_eq!(store.reinforce(&owner, "m-1", f64::NAN, 21), Err(MemoryError::InvalidImpact));
-        assert_eq!(store.reinforce(&id("kira"), "m-1", 1.0, 21), Err(MemoryError::ScopeMismatch));
+        assert_eq!(
+            store.reinforce(&owner, "m-1", f64::NAN, 21),
+            Err(MemoryError::InvalidImpact)
+        );
+        assert_eq!(
+            store.reinforce(&id("kira"), "m-1", 1.0, 21),
+            Err(MemoryError::ScopeMismatch)
+        );
     }
 
     #[test]
@@ -401,9 +442,18 @@ mod tests {
             Some(UserSignal::Stressed),
         );
         store.create(&owner, item, 1_000).unwrap();
-        assert_eq!(store.recall(&owner, Some("آزمون"), 1_001, 4).unwrap().len(), 1);
-        assert!(store.recall(&owner, Some("پرواز"), 1_001, 4).unwrap().is_empty());
-        assert_eq!(store.recall(&id("ren"), None, 1_001, 4), Err(MemoryError::ScopeMismatch));
+        assert_eq!(
+            store.recall(&owner, Some("آزمون"), 1_001, 4).unwrap().len(),
+            1
+        );
+        assert!(store
+            .recall(&owner, Some("پرواز"), 1_001, 4)
+            .unwrap()
+            .is_empty());
+        assert_eq!(
+            store.recall(&id("ren"), None, 1_001, 4),
+            Err(MemoryError::ScopeMismatch)
+        );
     }
 
     #[test]

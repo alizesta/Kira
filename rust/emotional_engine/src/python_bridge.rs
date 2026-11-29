@@ -1,8 +1,8 @@
 //! PyO3 adapters for the pure-Rust per-character runtime and snapshot contracts.
+use crate::events::UserSignal;
 use crate::identity::{CharacterId, CharacterProfile};
 use crate::introspection::{ReflectionHint, SelfModel};
 use crate::memory::{EmotionalMemory, MemoryCreateOutcome};
-use crate::events::UserSignal;
 use crate::runtime::CharacterState;
 use crate::EmotionalEngine;
 use pyo3::exceptions::PyValueError;
@@ -28,21 +28,21 @@ impl PyCharacterState {
     ) -> PyResult<Self> {
         let id = CharacterId::new(character_id.to_owned())
             .map_err(|error| PyValueError::new_err(error.to_string()))?;
-        let baseline_traits: BTreeMap<String, f64> =
-            serde_json::from_str(baseline_traits_json)
-                .map_err(|error| PyValueError::new_err(error.to_string()))?;
+        let baseline_traits: BTreeMap<String, f64> = serde_json::from_str(baseline_traits_json)
+            .map_err(|error| PyValueError::new_err(error.to_string()))?;
         let profile = CharacterProfile {
             id: id.clone(),
             display_name: display_name.to_owned(),
             identity_version,
             baseline_traits,
         };
-        profile.validate().map_err(|error| PyValueError::new_err(error.to_string()))?;
+        profile
+            .validate()
+            .map_err(|error| PyValueError::new_err(error.to_string()))?;
 
         let engine = match runtime_config_json {
             Some(config) => {
-                let default_engine = EmotionalEngine::new(0.0)
-                    .map_err(PyValueError::new_err)?;
+                let default_engine = EmotionalEngine::new(0.0).map_err(PyValueError::new_err)?;
                 let state_json = default_engine
                     .to_state_json()
                     .map_err(PyValueError::new_err)?;
@@ -101,10 +101,11 @@ impl PyCharacterState {
     }
 
     pub fn self_model_json(&self) -> PyResult<String> {
-        let model = self.state.self_model(&self.character_id)
+        let model = self
+            .state
+            .self_model(&self.character_id)
             .map_err(|error| PyValueError::new_err(error.to_string()))?;
-        serde_json::to_string(model)
-            .map_err(|error| PyValueError::new_err(error.to_string()))
+        serde_json::to_string(model).map_err(|error| PyValueError::new_err(error.to_string()))
     }
 
     pub fn replace_self_model_json(&mut self, payload: &str, now: i64) -> PyResult<()> {
@@ -113,40 +114,50 @@ impl PyCharacterState {
         }
         let model: SelfModel = serde_json::from_str(payload)
             .map_err(|error| PyValueError::new_err(error.to_string()))?;
-        self.state.replace_self_model(&self.character_id, model, now as f64)
+        self.state
+            .replace_self_model(&self.character_id, model, now as f64)
             .map_err(|error| PyValueError::new_err(error.to_string()))
     }
 
     pub fn record_uncertainty(&mut self) -> PyResult<u64> {
-        self.state.record_uncertainty(&self.character_id)
+        self.state
+            .record_uncertainty(&self.character_id)
             .map_err(|error| PyValueError::new_err(error.to_string()))
     }
 
     pub fn record_error_json(&mut self, evidence_ids_json: &str, now: i64) -> PyResult<u64> {
         let evidence_ids: Vec<String> = serde_json::from_str(evidence_ids_json)
             .map_err(|error| PyValueError::new_err(error.to_string()))?;
-        self.state.record_error(&self.character_id, &evidence_ids, now)
+        self.state
+            .record_error(&self.character_id, &evidence_ids, now)
             .map_err(|error| PyValueError::new_err(error.to_string()))
     }
 
-    pub fn record_verified_correction_json(&mut self, evidence_ids_json: &str, now: i64) -> PyResult<u64> {
+    pub fn record_verified_correction_json(
+        &mut self,
+        evidence_ids_json: &str,
+        now: i64,
+    ) -> PyResult<u64> {
         let evidence_ids: Vec<String> = serde_json::from_str(evidence_ids_json)
             .map_err(|error| PyValueError::new_err(error.to_string()))?;
-        self.state.record_verified_correction(&self.character_id, &evidence_ids, now)
+        self.state
+            .record_verified_correction(&self.character_id, &evidence_ids, now)
             .map_err(|error| PyValueError::new_err(error.to_string()))
     }
 
     pub fn publish_reflection_json(&mut self, payload: &str, now: i64) -> PyResult<()> {
         let hint: ReflectionHint = serde_json::from_str(payload)
             .map_err(|error| PyValueError::new_err(error.to_string()))?;
-        self.state.publish_reflection(&self.character_id, hint, now)
+        self.state
+            .publish_reflection(&self.character_id, hint, now)
             .map_err(|error| PyValueError::new_err(error.to_string()))
     }
 
     pub fn create_emotional_memory_json(&mut self, payload: &str, now: i64) -> PyResult<String> {
         let memory: EmotionalMemory = serde_json::from_str(payload)
             .map_err(|error| PyValueError::new_err(error.to_string()))?;
-        let outcome = self.state
+        let outcome = self
+            .state
             .create_emotional_memory(&self.character_id, memory, now)
             .map_err(|error| PyValueError::new_err(error.to_string()))?;
         Ok(match outcome {

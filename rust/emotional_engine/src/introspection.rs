@@ -9,7 +9,9 @@ mod reflection;
 #[cfg(test)]
 mod tests;
 
-pub use evidence::{CapabilityEvidence, CapabilityEstimate, CapabilityLimit, EvidenceSource, EvidenceStatus};
+pub use evidence::{
+    CapabilityEstimate, CapabilityEvidence, CapabilityLimit, EvidenceSource, EvidenceStatus,
+};
 pub use reflection::ReflectionHint;
 
 pub const MAX_REFLECTION_HINT_CHARS: usize = 220;
@@ -22,7 +24,6 @@ pub const REFLECTION_COOLDOWN_SECONDS: i64 = 300;
 pub const REFLECTION_WINDOW_SECONDS: i64 = 86_400;
 pub const MAX_REFLECTIONS_PER_WINDOW: u32 = 12;
 pub const MAX_REFLECTION_EVIDENCE_REFERENCES: usize = 12;
-
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
 #[serde(deny_unknown_fields)]
@@ -90,7 +91,6 @@ impl fmt::Display for SelfModelError {
 }
 impl std::error::Error for SelfModelError {}
 
-
 impl SelfModel {
     pub fn for_character(character_id: CharacterId) -> Self {
         Self {
@@ -104,7 +104,11 @@ impl SelfModel {
     }
 
     pub fn bind_to(&mut self, character_id: &CharacterId) -> bool {
-        if self.character_id.as_ref().is_some_and(|owner| owner != character_id) {
+        if self
+            .character_id
+            .as_ref()
+            .is_some_and(|owner| owner != character_id)
+        {
             return false;
         }
         self.sanitize_legacy_reflection();
@@ -154,9 +158,11 @@ impl SelfModel {
         {
             return Err(SelfModelError::InvalidCapability);
         }
-        if let Some(existing) = self.capabilities.iter_mut().find(|item| {
-            item.capability.eq_ignore_ascii_case(&estimate.capability)
-        }) {
+        if let Some(existing) = self
+            .capabilities
+            .iter_mut()
+            .find(|item| item.capability.eq_ignore_ascii_case(&estimate.capability))
+        {
             *existing = estimate;
         } else {
             if self.capabilities.len() >= MAX_CAPABILITY_ESTIMATES {
@@ -167,11 +173,7 @@ impl SelfModel {
         Ok(())
     }
 
-    pub fn set_limit(
-        &mut self,
-        limit: CapabilityLimit,
-        now: f64,
-    ) -> Result<(), SelfModelError> {
+    pub fn set_limit(&mut self, limit: CapabilityLimit, now: f64) -> Result<(), SelfModelError> {
         if self.character_id.is_none() {
             return Err(SelfModelError::Unbound);
         }
@@ -199,14 +201,11 @@ impl SelfModel {
         Ok(())
     }
 
-    pub fn capability_status(
-        &self,
-        capability: &str,
-        now: f64,
-    ) -> Option<EvidenceStatus> {
-        let estimate = self.capabilities.iter().find(|item| {
-            item.capability.eq_ignore_ascii_case(capability)
-        })?;
+    pub fn capability_status(&self, capability: &str, now: f64) -> Option<EvidenceStatus> {
+        let estimate = self
+            .capabilities
+            .iter()
+            .find(|item| item.capability.eq_ignore_ascii_case(capability))?;
         if self.character_id.is_none()
             || !estimate.validate_at_time(now)
             || !self.references_are_valid(
@@ -232,7 +231,9 @@ impl SelfModel {
     // Snapshot restore may temporarily accept legacy unlinked hints; bind_to sanitizes them
     // before the model can become live. Live state validation always requires linked evidence.
     pub fn validate_for(&self, character_id: &CharacterId, now: f64) -> bool {
-        self.character_id.as_ref().is_none_or(|owner| owner == character_id)
+        self.character_id
+            .as_ref()
+            .is_none_or(|owner| owner == character_id)
             && self.validate_contents(now, false)
     }
 
@@ -252,9 +253,21 @@ impl SelfModel {
             || self.last_reflection_evidence_ids.len() > MAX_REFLECTION_EVIDENCE_REFERENCES
             || self.reflection_evidence_history.len() > MAX_REFLECTIONS_PER_WINDOW as usize
             || self.reflection_evidence_history.len() != self.reflection_window_count as usize
-            || self.reflection_evidence_history.iter().any(|ids| ids.is_empty() || ids.len() > MAX_REFLECTION_EVIDENCE_REFERENCES || ids.iter().collect::<HashSet<_>>().len() != ids.len())
-            || self.last_reflection_evidence_ids.iter().any(|id| id.trim().is_empty() || id.len() > 96)
-            || self.last_reflection_evidence_ids.iter().collect::<HashSet<_>>().len() != self.last_reflection_evidence_ids.len()
+            || self.reflection_evidence_history.iter().any(|ids| {
+                ids.is_empty()
+                    || ids.len() > MAX_REFLECTION_EVIDENCE_REFERENCES
+                    || ids.iter().collect::<HashSet<_>>().len() != ids.len()
+            })
+            || self
+                .last_reflection_evidence_ids
+                .iter()
+                .any(|id| id.trim().is_empty() || id.len() > 96)
+            || self
+                .last_reflection_evidence_ids
+                .iter()
+                .collect::<HashSet<_>>()
+                .len()
+                != self.last_reflection_evidence_ids.len()
             || self.last_reflection_at as f64 > now
             || self.reflection_window_started_at as f64 > now
             || (self.reflection_window_count == 0
@@ -263,16 +276,26 @@ impl SelfModel {
                     || !self.last_reflection_evidence_ids.is_empty()))
             || (self.reflection_window_count > 0
                 && (self.last_reflection_at < self.reflection_window_started_at
-                    || self.reflection_evidence_history.last() != Some(&self.last_reflection_evidence_ids)))
-            || !self.capabilities.iter().all(|item| item.validate_at_time(now))
+                    || self.reflection_evidence_history.last()
+                        != Some(&self.last_reflection_evidence_ids)))
+            || !self
+                .capabilities
+                .iter()
+                .all(|item| item.validate_at_time(now))
             || !self.limits.iter().all(|item| item.validate_at_time(now))
-            || self.active_hint.as_ref().is_some_and(|hint| !hint.validate_at_time(now))
+            || self
+                .active_hint
+                .as_ref()
+                .is_some_and(|hint| !hint.validate_at_time(now))
         {
             return false;
         }
 
-        let evidence_by_id: HashMap<&str, &CapabilityEvidence> =
-            self.evidence.iter().map(|item| (item.id.as_str(), item)).collect();
+        let evidence_by_id: HashMap<&str, &CapabilityEvidence> = self
+            .evidence
+            .iter()
+            .map(|item| (item.id.as_str(), item))
+            .collect();
         if evidence_by_id.len() != self.evidence.len()
             || !self.evidence.iter().all(|item| item.validate_at_time(now))
         {
@@ -282,21 +305,38 @@ impl SelfModel {
         if require_reflection_evidence {
             if let Some(hint) = self.active_hint.as_ref() {
                 if hint.evidence_ids != self.last_reflection_evidence_ids
-                || !self.references_are_valid(&hint.evidence_ids, EvidenceStatus::Inferred, 0, now)
-                || hint.evidence_ids.iter().any(|id| {
-                    evidence_by_id.get(id.as_str()).is_none_or(|evidence| evidence.observed_at > hint.created_at)
-                })
+                    || !self.references_are_valid(
+                        &hint.evidence_ids,
+                        EvidenceStatus::Inferred,
+                        0,
+                        now,
+                    )
+                    || hint.evidence_ids.iter().any(|id| {
+                        evidence_by_id
+                            .get(id.as_str())
+                            .is_none_or(|evidence| evidence.observed_at > hint.created_at)
+                    })
                 {
                     return false;
                 }
             }
         }
-        if require_reflection_evidence && !self.last_reflection_evidence_ids.is_empty()
-            && self.last_reflection_evidence_ids.iter().any(|id| !evidence_by_id.contains_key(id.as_str()))
+        if require_reflection_evidence
+            && !self.last_reflection_evidence_ids.is_empty()
+            && self
+                .last_reflection_evidence_ids
+                .iter()
+                .any(|id| !evidence_by_id.contains_key(id.as_str()))
         {
             return false;
         }
-        if require_reflection_evidence && self.reflection_evidence_history.iter().flatten().any(|id| !evidence_by_id.contains_key(id.as_str())) {
+        if require_reflection_evidence
+            && self
+                .reflection_evidence_history
+                .iter()
+                .flatten()
+                .any(|id| !evidence_by_id.contains_key(id.as_str()))
+        {
             return false;
         }
 
@@ -341,8 +381,11 @@ impl SelfModel {
         last_verified_at: i64,
         now: f64,
     ) -> bool {
-        let evidence_by_id: HashMap<&str, &CapabilityEvidence> =
-            self.evidence.iter().map(|item| (item.id.as_str(), item)).collect();
+        let evidence_by_id: HashMap<&str, &CapabilityEvidence> = self
+            .evidence
+            .iter()
+            .map(|item| (item.id.as_str(), item))
+            .collect();
         if evidence_ids.iter().any(|id| {
             evidence_by_id
                 .get(id.as_str())
@@ -360,4 +403,3 @@ impl SelfModel {
         })
     }
 }
-

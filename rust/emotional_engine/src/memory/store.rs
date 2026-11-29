@@ -124,21 +124,13 @@ impl EmotionalMemoryStore {
         Ok(self.records.clone())
     }
 
-    pub fn count(
-        &self,
-        character_id: &CharacterId,
-        now: i64,
-    ) -> Result<usize, MemoryError> {
+    pub fn count(&self, character_id: &CharacterId, now: i64) -> Result<usize, MemoryError> {
         self.ensure_scope(character_id)?;
         validate_now(now)?;
         Ok(self.records.len())
     }
 
-    pub fn to_json(
-        &self,
-        character_id: &CharacterId,
-        now: i64,
-    ) -> Result<String, MemoryError> {
+    pub fn to_json(&self, character_id: &CharacterId, now: i64) -> Result<String, MemoryError> {
         let records = self.all(character_id, now)?;
         serde_json::to_string(&records)
             .map_err(|error| MemoryError::Serialization(error.to_string()))
@@ -204,12 +196,8 @@ fn validate_record_at(memory: &EmotionalMemory, now: i64) -> Result<(), MemoryEr
     if !memory.validate() {
         return Err(MemoryError::InvalidRecord);
     }
-    if memory.created_at > now
-        || memory.reinforced_at > now
-        || memory.last_recalled_at > now
-    {
+    if memory.created_at > now || memory.reinforced_at > now || memory.last_recalled_at > now {
         return Err(MemoryError::InvalidTimestamp);
     }
     Ok(())
 }
-

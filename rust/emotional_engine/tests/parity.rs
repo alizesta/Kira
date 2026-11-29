@@ -24,7 +24,9 @@ fn number_map(value: &Value) -> BTreeMap<String, f64> {
         .map(|(key, value)| {
             (
                 key.clone(),
-                value.as_f64().expect("fixture/state values must be numeric"),
+                value
+                    .as_f64()
+                    .expect("fixture/state values must be numeric"),
             )
         })
         .collect()
@@ -36,12 +38,7 @@ fn python_round_three(value: f64) -> f64 {
         .expect("formatted numeric value must parse")
 }
 
-fn apply_effects(
-    target: &mut BTreeMap<String, f64>,
-    effects: &Value,
-    scale: f64,
-    round: bool,
-) {
+fn apply_effects(target: &mut BTreeMap<String, f64>, effects: &Value, scale: f64, round: bool) {
     for (name, amount) in number_map(effects) {
         let current = target.entry(name).or_insert(0.0);
         let next = (*current + amount * scale).clamp(0.0, 100.0);
@@ -163,10 +160,13 @@ fn all_sixteen_python_signals_batch_once_and_preserve_order_and_relationship_cou
 
     assert_eq!(number_map(&state["emotions"]), expected_emotions);
     assert_eq!(number_map(&state["behaviors"]), expected_behaviors);
-    assert_close(state["energy"].as_f64().unwrap(), 75.3, "single message energy charge");
-    let mut actual_signals: Vec<String> = serde_json::from_value(
-        state["last_user_signals"].clone()
-    ).unwrap();
+    assert_close(
+        state["energy"].as_f64().unwrap(),
+        75.3,
+        "single message energy charge",
+    );
+    let mut actual_signals: Vec<String> =
+        serde_json::from_value(state["last_user_signals"].clone()).unwrap();
     let mut expected_signals = signals.clone();
     actual_signals.sort();
     expected_signals.sort();
@@ -178,11 +178,31 @@ fn all_sixteen_python_signals_batch_once_and_preserve_order_and_relationship_cou
         state["recent_events"][0]["detail"].as_str(),
         Some(expected_detail.as_str())
     );
-    assert_close(state["relationship"]["closeness"].as_f64().unwrap(), 28.12, "closeness");
-    assert_close(state["relationship"]["comfort"].as_f64().unwrap(), 44.98, "comfort");
-    assert_close(state["relationship"]["tension"].as_f64().unwrap(), 0.5, "tension");
-    assert_close(state["relationship"]["trust"].as_f64().unwrap(), 50.08, "trust");
-    assert_close(state["relationship"]["familiarity"].as_f64().unwrap(), 12.025, "familiarity");
+    assert_close(
+        state["relationship"]["closeness"].as_f64().unwrap(),
+        28.12,
+        "closeness",
+    );
+    assert_close(
+        state["relationship"]["comfort"].as_f64().unwrap(),
+        44.98,
+        "comfort",
+    );
+    assert_close(
+        state["relationship"]["tension"].as_f64().unwrap(),
+        0.5,
+        "tension",
+    );
+    assert_close(
+        state["relationship"]["trust"].as_f64().unwrap(),
+        50.08,
+        "trust",
+    );
+    assert_close(
+        state["relationship"]["familiarity"].as_f64().unwrap(),
+        12.025,
+        "familiarity",
+    );
 }
 
 #[test]
@@ -209,17 +229,41 @@ fn all_sixteen_python_model_inferred_signals_use_reduced_effects_without_message
 
     assert_eq!(number_map(&state["emotions"]), expected_emotions);
     assert_eq!(number_map(&state["behaviors"]), expected_behaviors);
-    assert_close(state["energy"].as_f64().unwrap(), 76.0, "model signal energy");
+    assert_close(
+        state["energy"].as_f64().unwrap(),
+        76.0,
+        "model signal energy",
+    );
     assert_eq!(state["last_signal"].as_str(), Some(""));
     assert_eq!(
         state["last_user_signals"],
         serde_json::to_value(&signals).unwrap()
     );
-    assert_close(state["relationship"]["closeness"].as_f64().unwrap(), 28.12, "closeness");
-    assert_close(state["relationship"]["comfort"].as_f64().unwrap(), 44.98, "comfort");
-    assert_close(state["relationship"]["tension"].as_f64().unwrap(), 0.5, "tension");
-    assert_close(state["relationship"]["trust"].as_f64().unwrap(), 50.08, "trust");
-    assert_close(state["relationship"]["familiarity"].as_f64().unwrap(), 12.0, "familiarity");
+    assert_close(
+        state["relationship"]["closeness"].as_f64().unwrap(),
+        28.12,
+        "closeness",
+    );
+    assert_close(
+        state["relationship"]["comfort"].as_f64().unwrap(),
+        44.98,
+        "comfort",
+    );
+    assert_close(
+        state["relationship"]["tension"].as_f64().unwrap(),
+        0.5,
+        "tension",
+    );
+    assert_close(
+        state["relationship"]["trust"].as_f64().unwrap(),
+        50.08,
+        "trust",
+    );
+    assert_close(
+        state["relationship"]["familiarity"].as_f64().unwrap(),
+        12.0,
+        "familiarity",
+    );
 }
 
 #[test]
@@ -252,8 +296,14 @@ fn all_twenty_python_reply_emotions_match_behavior_effects_and_reply_events() {
         );
         assert_close(state["energy"].as_f64().unwrap(), 75.65, emotion);
         assert_eq!(state["recent_events"].as_array().unwrap().len(), 1);
-        assert_eq!(state["recent_events"][0]["name"].as_str(), Some("kira_reply"));
-        assert_eq!(state["recent_events"][0]["detail"].as_str(), Some(emotion));
+        assert_eq!(
+            state["recent_events"][0]["name"].as_str(),
+            Some("kira_reply")
+        );
+        assert_eq!(
+            state["recent_events"][0]["detail"].as_str(),
+            Some(emotion.as_str())
+        );
 
         let expected_closeness = if matches!(
             emotion.as_str(),
@@ -303,7 +353,10 @@ fn all_seventeen_configured_library_events_apply_runtime_impulses() {
             "{event}: behavior impulses"
         );
         assert_eq!(state["recent_events"].as_array().unwrap().len(), 1);
-        assert_eq!(state["recent_events"][0]["name"].as_str(), Some(event.as_str()));
+        assert_eq!(
+            state["recent_events"][0]["name"].as_str(),
+            Some(event.as_str())
+        );
         assert_eq!(
             state["recent_events"][0]["detail"].as_str(),
             Some(detail.as_str())
@@ -326,12 +379,11 @@ fn configured_event_effects_ignore_unknown_keys_and_reject_invalid_input_atomica
         .is_err());
     assert_eq!(engine.to_json().unwrap(), before);
 
-    assert!(engine
-        .trigger_event("bad_time", -1.0, "{}", None)
-        .is_err());
+    assert!(engine.trigger_event("bad_time", -1.0, "{}", None).is_err());
     assert_eq!(engine.to_json().unwrap(), before);
 
-    let effects = r#"{"runtime_emotions":{"not_an_emotion":20},"runtime_behaviors":{"not_a_behavior":20}}"#;
+    let effects =
+        r#"{"runtime_emotions":{"not_an_emotion":20},"runtime_behaviors":{"not_a_behavior":20}}"#;
     engine
         .trigger_event("unrecognized_effect_keys", 50_000.0, effects, None)
         .expect("unknown data keys are ignored by allowlisted bump helpers");
@@ -380,7 +432,10 @@ fn backward_timestamps_match_python_elapsed_and_updated_timestamp_policy() {
         after_backwards_event["updated_at"].as_f64().unwrap(),
         1_000.0
     );
-    assert_eq!(after_backwards_event["emotions"]["sad"].as_f64().unwrap(), 15.0);
+    assert_eq!(
+        after_backwards_event["emotions"]["sad"].as_f64().unwrap(),
+        15.0
+    );
 
     engine.advance(2_000.0).unwrap();
     let advanced = snapshot(&engine);
@@ -390,10 +445,13 @@ fn backward_timestamps_match_python_elapsed_and_updated_timestamp_policy() {
         python_round_three(expected_sad),
         "backwards then forward timestamp decay",
     );
-    assert_close(advanced["energy"].as_f64().unwrap(), 78.5, "energy recovery");
+    assert_close(
+        advanced["energy"].as_f64().unwrap(),
+        78.5,
+        "energy recovery",
+    );
     assert_eq!(advanced["updated_at"].as_f64().unwrap(), 2_000.0);
 }
-
 
 #[test]
 fn all_six_python_feedback_fixtures_match_emotion_and_relationship_effects() {
@@ -423,9 +481,21 @@ fn all_six_python_feedback_fixtures_match_emotion_and_relationship_effects() {
             "accuracy_correction" => (45.0, 49.88, 0.0),
             _ => panic!("fixture contains an unsupported feedback category: {category}"),
         };
-        assert_close(state["relationship"]["comfort"].as_f64().unwrap(), expected_comfort, category);
-        assert_close(state["relationship"]["trust"].as_f64().unwrap(), expected_trust, category);
-        assert_close(state["relationship"]["tension"].as_f64().unwrap(), expected_tension, category);
+        assert_close(
+            state["relationship"]["comfort"].as_f64().unwrap(),
+            expected_comfort,
+            category,
+        );
+        assert_close(
+            state["relationship"]["trust"].as_f64().unwrap(),
+            expected_trust,
+            category,
+        );
+        assert_close(
+            state["relationship"]["tension"].as_f64().unwrap(),
+            expected_tension,
+            category,
+        );
     }
 }
 
@@ -434,17 +504,35 @@ fn configured_decay_energy_and_absence_boundaries_match_python_defaults() {
     let fixture = fixture();
     let emotion_half_life = fixture["policy"]["emotion_half_life_s"].as_f64().unwrap();
     let behavior_half_life = fixture["policy"]["behavior_half_life_s"].as_f64().unwrap();
-    let energy_recovery = fixture["policy"]["energy_recovery_per_second"].as_f64().unwrap();
+    let energy_recovery = fixture["policy"]["energy_recovery_per_second"]
+        .as_f64()
+        .unwrap();
     let wait_after = fixture["policy"]["wait_after_s"].as_f64().unwrap();
     let away_after = fixture["policy"]["away_after_s"].as_f64().unwrap();
     let very_long_away = fixture["policy"]["very_long_away_s"].as_f64().unwrap();
 
     assert_eq!(emotion_half_life, 1_320.0);
     assert_eq!(behavior_half_life, 3_300.0);
-    assert_eq!(fixture["policy"]["decay_visibility_threshold"].as_f64().unwrap(), 0.8);
-    assert_eq!(fixture["policy"]["user_message_energy_cost"].as_f64().unwrap(), 0.7);
-    assert_eq!(fixture["policy"]["reply_energy_cost"].as_f64().unwrap(), 0.35);
-    assert_eq!(fixture["reply_weights"], serde_json::json!([0.88, 0.58, 0.40]));
+    assert_eq!(
+        fixture["policy"]["decay_visibility_threshold"]
+            .as_f64()
+            .unwrap(),
+        0.8
+    );
+    assert_eq!(
+        fixture["policy"]["user_message_energy_cost"]
+            .as_f64()
+            .unwrap(),
+        0.7
+    );
+    assert_eq!(
+        fixture["policy"]["reply_energy_cost"].as_f64().unwrap(),
+        0.35
+    );
+    assert_eq!(
+        fixture["reply_weights"],
+        serde_json::json!([0.88, 0.58, 0.40])
+    );
     assert_eq!(wait_after, 2_700.0);
     assert_eq!(away_after, 21_600.0);
     assert_eq!(very_long_away, 86_400.0);
@@ -454,7 +542,11 @@ fn configured_decay_energy_and_absence_boundaries_match_python_defaults() {
     engine.observe_signal("excited", start).unwrap();
     engine.advance(start + emotion_half_life).unwrap();
     let state = snapshot(&engine);
-    assert_close(state["emotions"]["excited"].as_f64().unwrap(), 11.0, "emotion half-life");
+    assert_close(
+        state["emotions"]["excited"].as_f64().unwrap(),
+        11.0,
+        "emotion half-life",
+    );
     assert_close(
         state["energy"].as_f64().unwrap(),
         75.3 + emotion_half_life * energy_recovery,
@@ -472,31 +564,50 @@ fn configured_decay_energy_and_absence_boundaries_match_python_defaults() {
         .unwrap();
     behavior_engine.advance(start + behavior_half_life).unwrap();
     assert_close(
-        snapshot(&behavior_engine)["behaviors"]["focused"].as_f64().unwrap(),
+        snapshot(&behavior_engine)["behaviors"]["focused"]
+            .as_f64()
+            .unwrap(),
         10.0,
         "behavior half-life",
     );
 
     let mut waiting = EmotionalEngine::new(start).unwrap();
     waiting.observe_user_message(Vec::new(), start).unwrap();
-    waiting.observe_user_message(Vec::new(), start + wait_after).unwrap();
+    waiting
+        .observe_user_message(Vec::new(), start + wait_after)
+        .unwrap();
     let waiting_state = snapshot(&waiting);
     assert_eq!(waiting_state["emotions"]["bored"].as_f64().unwrap(), 6.0);
-    assert!(!waiting_state["emotions"].as_object().unwrap().contains_key("lonely"));
+    assert!(!waiting_state["emotions"]
+        .as_object()
+        .unwrap()
+        .contains_key("lonely"));
 
     let mut reunion = EmotionalEngine::new(start).unwrap();
     reunion.observe_user_message(Vec::new(), start).unwrap();
-    reunion.observe_user_message(Vec::new(), start + away_after).unwrap();
+    reunion
+        .observe_user_message(Vec::new(), start + away_after)
+        .unwrap();
     let reunion_state = snapshot(&reunion);
-    assert_eq!(reunion_state["emotions"]["affectionate"].as_f64().unwrap(), 12.0);
+    assert_eq!(
+        reunion_state["emotions"]["affectionate"].as_f64().unwrap(),
+        12.0
+    );
     assert_eq!(reunion_state["emotions"]["lonely"].as_f64().unwrap(), 5.0);
-    assert!(!reunion_state["emotions"].as_object().unwrap().contains_key("nostalgic"));
+    assert!(!reunion_state["emotions"]
+        .as_object()
+        .unwrap()
+        .contains_key("nostalgic"));
 
     let mut very_long = EmotionalEngine::new(start).unwrap();
     very_long.observe_user_message(Vec::new(), start).unwrap();
-    very_long.observe_user_message(Vec::new(), start + very_long_away).unwrap();
+    very_long
+        .observe_user_message(Vec::new(), start + very_long_away)
+        .unwrap();
     assert_eq!(
-        snapshot(&very_long)["emotions"]["nostalgic"].as_f64().unwrap(),
+        snapshot(&very_long)["emotions"]["nostalgic"]
+            .as_f64()
+            .unwrap(),
         10.0
     );
 }
@@ -515,7 +626,11 @@ fn public_typed_signal_apis_are_consumable_without_string_reparsing() {
         user_state["last_user_signals"],
         serde_json::json!(["thanks", "praise"])
     );
-    assert_close(user_state["energy"].as_f64().unwrap(), 75.3, "typed user energy");
+    assert_close(
+        user_state["energy"].as_f64().unwrap(),
+        75.3,
+        "typed user energy",
+    );
     assert_close(
         user_state["relationship"]["familiarity"].as_f64().unwrap(),
         12.025,
@@ -532,5 +647,9 @@ fn public_typed_signal_apis_are_consumable_without_string_reparsing() {
         9.0,
         "typed model emotion weight",
     );
-    assert_close(model_state["energy"].as_f64().unwrap(), 76.0, "typed model energy");
+    assert_close(
+        model_state["energy"].as_f64().unwrap(),
+        76.0,
+        "typed model energy",
+    );
 }

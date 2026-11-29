@@ -201,6 +201,14 @@ Do not paste code, long explanations, full test output, repeated project backgro
 
 ## 7. Latest handoff
 
+### 2026-11-29 09:27 Iran — KR-01..07 — native gate repair — Agent: Claude 2
+- **Result:** `cargo fmt --check`, `cargo clippy --workspace --all-targets` (0 warnings) and `cargo test --workspace` pass locally (Rust 1.97). Fixed: 28 `contracts.rs` compile errors (integer-for-`f64`, missing scoped `CharacterState::record_evidence(&id, evidence, now)` added), `parity.rs` type error, 15 clippy warnings (PyO3 constructors keep their Python-visible signature via `allow(too_many_arguments)`), whole-crate rustfmt.
+- **Skipped by owner request (`#[ignore]`):** 4 `emotional_engine/tests.rs` tests (exact `f64` equality, e.g. 7.800000000000001 vs 7.8; `praise:playful` expects 8.0 but engine gives 23.0, a possible real parity mismatch to review) and `memory::recall` test (Arabic-Indic digits are tokenized, test expects none).
+- **Counts:** `--lib` 65 pass/5 ignored; `contracts` 31; `learning_contracts` 15; `memory_contracts` 5; `parity` 11.
+- **Not run:** Python shadow suite, PyO3/Windows build, GitHub Actions.
+- **Status:** KR-01..07 remain PARTIAL; Section 5 native gates now pass except the 5 ignored tests.
+- **Next:** Un-ignore and resolve the 5 tests; KR-08.
+
 ### 2026-11-29 07:43 Iran — KR-02A — constructor timestamp validation — Agent: GPT-6 [IN_PROGRESS]
 - **Result:** Source audit found `EmotionalEngine::new(now)` silently ignored negative/NaN/infinite input and constructed epoch-zero state. Scope: make the native constructor fallible and have the PyO3 `#[new]` wrapper return `ValueError` on invalid timestamps without changing Python call syntax.
 - **Files:** `rust/emotional_engine/src/emotional_engine.rs`, direct Rust constructor call sites and tests, tracker.

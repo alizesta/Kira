@@ -92,20 +92,38 @@ pub struct RelationshipState {
 }
 impl Default for RelationshipState {
     fn default() -> Self {
-        Self { trust: 50.0, closeness: 28.0, familiarity: 12.0, comfort: 45.0, tension: 0.0 }
+        Self {
+            trust: 50.0,
+            closeness: 28.0,
+            familiarity: 12.0,
+            comfort: 45.0,
+            tension: 0.0,
+        }
     }
 }
 impl RelationshipState {
     fn clamp(value: f64) -> f64 {
-        if value.is_finite() { value.clamp(0.0, 100.0) } else { 0.0 }
+        if value.is_finite() {
+            value.clamp(0.0, 100.0)
+        } else {
+            0.0
+        }
     }
     pub fn advance(&mut self, elapsed_seconds: f64) {
         self.advance_with_recovery(elapsed_seconds, 2.0);
     }
 
     pub fn advance_with_recovery(&mut self, elapsed_seconds: f64, recovery_per_day: f64) {
-        let elapsed = if elapsed_seconds.is_finite() { elapsed_seconds.max(0.0) } else { 0.0 };
-        let recovery = if recovery_per_day.is_finite() { recovery_per_day.max(0.0) } else { 0.0 };
+        let elapsed = if elapsed_seconds.is_finite() {
+            elapsed_seconds.max(0.0)
+        } else {
+            0.0
+        };
+        let recovery = if recovery_per_day.is_finite() {
+            recovery_per_day.max(0.0)
+        } else {
+            0.0
+        };
         self.tension = Self::clamp(self.tension - elapsed * recovery / 86_400.0);
     }
 
@@ -115,7 +133,10 @@ impl RelationshipState {
         count_message: bool,
         deltas: &RelationshipDeltas,
     ) {
-        if signals.iter().any(|s| matches!(s, UserSignal::Thanks | UserSignal::Praise)) {
+        if signals
+            .iter()
+            .any(|s| matches!(s, UserSignal::Thanks | UserSignal::Praise))
+        {
             self.closeness = Self::clamp(self.closeness + deltas.thanks_closeness);
             self.comfort = Self::clamp(self.comfort + deltas.thanks_comfort);
         }
@@ -133,15 +154,22 @@ impl RelationshipState {
     }
 
     pub fn on_reply(&mut self, emotions: &[String], deltas: &RelationshipDeltas) {
-        if emotions.iter().any(|emotion| matches!(emotion.as_str(), "happy" | "affectionate" | "grateful" | "relieved")) {
+        if emotions.iter().any(|emotion| {
+            matches!(
+                emotion.as_str(),
+                "happy" | "affectionate" | "grateful" | "relieved"
+            )
+        }) {
             self.closeness = Self::clamp(self.closeness + deltas.reply_closeness);
         }
     }
 
     pub fn on_feedback(&mut self, category: FeedbackCategory, deltas: &RelationshipDeltas) {
         match category {
-            FeedbackCategory::LikedTeasing | FeedbackCategory::LikedSupport
-            | FeedbackCategory::LikedCuriosity | FeedbackCategory::DislikedFormality => {
+            FeedbackCategory::LikedTeasing
+            | FeedbackCategory::LikedSupport
+            | FeedbackCategory::LikedCuriosity
+            | FeedbackCategory::DislikedFormality => {
                 self.comfort = Self::clamp(self.comfort + deltas.liked_feedback_comfort);
                 self.trust = Self::clamp(self.trust + deltas.liked_feedback_trust);
             }
@@ -163,7 +191,12 @@ mod tests {
 
     #[test]
     fn absence_recovers_tension_but_does_not_decay_trust_or_closeness() {
-        let mut state = RelationshipState { trust: 62.0, closeness: 44.0, tension: 20.0, ..Default::default() };
+        let mut state = RelationshipState {
+            trust: 62.0,
+            closeness: 44.0,
+            tension: 20.0,
+            ..Default::default()
+        };
         state.advance(86_400.0);
         assert_eq!(state.trust, 62.0);
         assert_eq!(state.closeness, 44.0);
@@ -228,9 +261,8 @@ mod tests {
 
     #[test]
     fn partial_delta_json_merges_defaults_and_ignores_unknown_keys() {
-        let deltas = RelationshipDeltas::from_json(
-            r#"{"thanks_closeness":0.5,"unrecognized":99}"#,
-        ).unwrap();
+        let deltas =
+            RelationshipDeltas::from_json(r#"{"thanks_closeness":0.5,"unrecognized":99}"#).unwrap();
         assert_eq!(deltas.thanks_closeness, 0.5);
         assert_eq!(deltas.thanks_comfort, 0.10);
         assert_eq!(deltas.apology_tension, -0.8);

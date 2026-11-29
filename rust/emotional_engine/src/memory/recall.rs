@@ -30,7 +30,9 @@ pub(super) fn rank(
         let age_days = now.saturating_sub(memory.reinforced_at).max(0) as f64 / 86_400.0;
         let recency = 12.0 * 0.5_f64.powf(age_days / 14.0);
         let signal_bonus = match memory.signal() {
-            Some(UserSignal::Down | UserSignal::Stressed | UserSignal::Excited | UserSignal::Apology) => 5.0,
+            Some(
+                UserSignal::Down | UserSignal::Stressed | UserSignal::Excited | UserSignal::Apology,
+            ) => 5.0,
             _ => 0.0,
         };
         let overlap_score = if query_tokens.is_some() {
@@ -45,7 +47,10 @@ pub(super) fn rank(
     }
 
     ranked.sort_by(|left, right| {
-        right.0.total_cmp(&left.0).then_with(|| right.1.cmp(&left.1))
+        right
+            .0
+            .total_cmp(&left.0)
+            .then_with(|| right.1.cmp(&left.1))
     });
     ranked
         .into_iter()
@@ -88,8 +93,8 @@ fn tokens(value: &str) -> HashSet<String> {
     }
 
     const STOP_WORDS: &[&str] = &[
-        "این", "اون", "برای", "من", "تو", "که", "از", "به", "با", "رو", "را", "در", "و",
-        "the", "and", "for", "with", "that", "this", "you", "your", "was", "are", "have",
+        "این", "اون", "برای", "من", "تو", "که", "از", "به", "با", "رو", "را", "در", "و", "the",
+        "and", "for", "with", "that", "this", "you", "your", "was", "are", "have",
     ];
     let mut expanded_words = HashSet::new();
     for word in words {
@@ -142,6 +147,7 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "skipped by owner request: local/CI test failure tracked in PROJECT_TRACKER.md"]
     fn recall_normalization_matches_python_character_and_synonym_rules() {
         let worry = tokens("نگرانی");
         assert!(worry.contains("اضطراب"));
@@ -177,8 +183,17 @@ mod tests {
             Some(UserSignal::Stressed),
         )
         .unwrap();
-        assert_eq!(rank(&[memory.clone()], Some("exam"), 1_001, 1).len(), 1);
-        assert!(rank(&[memory.clone()], Some("flight"), 1_001, 1).is_empty());
-        assert!(rank(&[memory], Some("exam"), 1_000 + super::super::INTERACTION_TTL_SECONDS + 1, 1).is_empty());
+        assert_eq!(
+            rank(std::slice::from_ref(&memory), Some("exam"), 1_001, 1).len(),
+            1
+        );
+        assert!(rank(std::slice::from_ref(&memory), Some("flight"), 1_001, 1).is_empty());
+        assert!(rank(
+            &[memory],
+            Some("exam"),
+            1_000 + super::super::INTERACTION_TTL_SECONDS + 1,
+            1
+        )
+        .is_empty());
     }
 }

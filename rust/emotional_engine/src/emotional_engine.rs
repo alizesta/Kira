@@ -12,12 +12,12 @@ mod state;
 #[path = "emotional_engine/transitions.rs"]
 mod transitions;
 
-use pyo3::prelude::*;
-use pyo3::types::{PyDict, PyList};
-use crate::events::{RuntimeEventEffects, UserSignal};
-use crate::relationship::RelationshipDeltas;
 use self::config::RuntimeConfig;
 use self::state::EmotionalState;
+use crate::events::{RuntimeEventEffects, UserSignal};
+use crate::relationship::RelationshipDeltas;
+use pyo3::prelude::*;
+use pyo3::types::{PyDict, PyList};
 
 #[pyclass]
 pub struct EmotionalEngine {
@@ -36,6 +36,7 @@ impl EmotionalEngine {
     /// Construct an engine with the same tunable policy keys used by Python EmotionalRuntime.
     #[staticmethod]
     #[pyo3(signature = (now=0.0, emotion_half_life_s=1320.0, behavior_half_life_s=3300.0, energy_recovery_per_second=0.0032, user_message_energy_cost=0.7, reply_energy_cost=0.35, relationship_tension_recovery_per_day=2.0, wait_after_s=2700.0, away_after_s=21600.0, very_long_away_s=86400.0, event_limit=80, relationship_deltas_json="{}"))]
+    #[allow(clippy::too_many_arguments)]
     pub fn with_config(
         now: f64,
         emotion_half_life_s: f64,
@@ -56,9 +57,11 @@ impl EmotionalEngine {
             ));
         }
         let relationship_deltas = RelationshipDeltas::from_json(relationship_deltas_json)
-            .map_err(|error| pyo3::exceptions::PyValueError::new_err(error))?;
-        let mut state = EmotionalState::default();
-        state.updated_at = now;
+            .map_err(pyo3::exceptions::PyValueError::new_err)?;
+        let state = EmotionalState {
+            updated_at: now,
+            ..EmotionalState::default()
+        };
         Self::from_state_and_config(
             state,
             RuntimeConfig {
@@ -159,20 +162,18 @@ impl EmotionalEngine {
     ) -> PyResult<()> {
         let effects = RuntimeEventEffects::from_json(effects_json)
             .map_err(pyo3::exceptions::PyValueError::new_err)?;
-        transitions::trigger_event(
-            &mut self.state,
-            &self.config,
-            event,
-            detail,
-            now,
-            &effects,
-        )
-        .map_err(pyo3::exceptions::PyValueError::new_err)
+        transitions::trigger_event(&mut self.state, &self.config, event, detail, now, &effects)
+            .map_err(pyo3::exceptions::PyValueError::new_err)
     }
 
     /// Carry forward emotions selected for the character's last reply.
     #[pyo3(signature = (emotions, intensity=35.0, now=0.0))]
-    pub fn observe_reply(&mut self, emotions: Vec<String>, intensity: f64, now: f64) -> PyResult<()> {
+    pub fn observe_reply(
+        &mut self,
+        emotions: Vec<String>,
+        intensity: f64,
+        now: f64,
+    ) -> PyResult<()> {
         transitions::observe_reply(&mut self.state, &self.config, emotions, intensity, now)
             .map_err(pyo3::exceptions::PyValueError::new_err)
     }
@@ -180,9 +181,13 @@ impl EmotionalEngine {
     fn snapshot(&mut self, py: Python<'_>, now: f64) -> PyResult<Py<PyDict>> {
         self.advance(now)?;
         let emotions = PyDict::new(py);
-        for (key, value) in &self.state.emotions { emotions.set_item(key, value)?; }
+        for (key, value) in &self.state.emotions {
+            emotions.set_item(key, value)?;
+        }
         let behaviors = PyDict::new(py);
-        for (key, value) in &self.state.behaviors { behaviors.set_item(key, value)?; }
+        for (key, value) in &self.state.behaviors {
+            behaviors.set_item(key, value)?;
+        }
         let relationship = PyDict::new(py);
         relationship.set_item("trust", self.state.relationship.trust)?;
         relationship.set_item("closeness", self.state.relationship.closeness)?;
@@ -226,6 +231,7 @@ impl EmotionalEngine {
     /// Restore persisted state while retaining the caller's current runtime policy.
     #[staticmethod]
     #[pyo3(signature = (payload, emotion_half_life_s=1320.0, behavior_half_life_s=3300.0, energy_recovery_per_second=0.0032, user_message_energy_cost=0.7, reply_energy_cost=0.35, relationship_tension_recovery_per_day=2.0, wait_after_s=2700.0, away_after_s=21600.0, very_long_away_s=86400.0, event_limit=80, relationship_deltas_json="{}"))]
+    #[allow(clippy::too_many_arguments)]
     pub fn from_json_with_config(
         payload: &str,
         emotion_half_life_s: f64,
@@ -241,7 +247,7 @@ impl EmotionalEngine {
         relationship_deltas_json: &str,
     ) -> PyResult<Self> {
         let relationship_deltas = RelationshipDeltas::from_json(relationship_deltas_json)
-            .map_err(|error| pyo3::exceptions::PyValueError::new_err(error))?;
+            .map_err(pyo3::exceptions::PyValueError::new_err)?;
         let state = Self::decode_state(payload)?;
         Self::from_state_and_config(
             state,
@@ -268,8 +274,10 @@ impl EmotionalEngine {
         if !now.is_finite() || now < 0.0 {
             return Err("now must be a finite non-negative timestamp".to_string());
         }
-        let mut state = EmotionalState::default();
-        state.updated_at = now;
+        let state = EmotionalState {
+            updated_at: now,
+            ..EmotionalState::default()
+        };
         let config = RuntimeConfig::default().validate()?;
         Ok(Self { state, config })
     }
@@ -328,7 +336,10 @@ impl EmotionalEngine {
         }
         let state = state::decode(payload)?;
         state.validate_at(now)?;
-        Ok(Self { state, config: self.config })
+        Ok(Self {
+            state,
+            config: self.config,
+        })
     }
 
     /// Restore domain state with the current default policy and reject future timestamps.
@@ -379,7 +390,6 @@ impl EmotionalEngine {
     fn decode_state(payload: &str) -> PyResult<EmotionalState> {
         state::decode(payload).map_err(pyo3::exceptions::PyValueError::new_err)
     }
-
 }
 
 #[pymodule]

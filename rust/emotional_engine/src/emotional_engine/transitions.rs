@@ -1,8 +1,8 @@
 //! Pure deterministic state transitions; this module has no Python/PyO3 dependency.
-use crate::events::{FeedbackCategory, RuntimeEventEffects, UserSignal};
 use super::config::RuntimeConfig;
 use super::signal_effects::{signal_effects, SignalEffects, BEHAVIORS, EMOTIONS};
 use super::state::{clamp, decay, round_three, EmotionalState, RecentEvent};
+use crate::events::{FeedbackCategory, RuntimeEventEffects, UserSignal};
 use std::collections::HashSet;
 
 pub(super) fn advance(
@@ -19,7 +19,12 @@ pub(super) fn advance(
     }
 
     let elapsed = (now - state.updated_at).max(0.0);
-    decay(&mut state.emotions, elapsed, config.emotion_half_life_s, &[]);
+    decay(
+        &mut state.emotions,
+        elapsed,
+        config.emotion_half_life_s,
+        &[],
+    );
     decay(
         &mut state.behaviors,
         elapsed,
@@ -32,10 +37,9 @@ pub(super) fn advance(
         ],
     );
     state.energy = clamp(state.energy + elapsed * config.energy_recovery_per_second);
-    state.relationship.advance_with_recovery(
-        elapsed,
-        config.relationship_tension_recovery_per_day,
-    );
+    state
+        .relationship
+        .advance_with_recovery(elapsed, config.relationship_tension_recovery_per_day);
     // Python EmotionalRuntime stores the supplied timestamp even when time moves backward.
     state.updated_at = now;
     Ok(())
@@ -108,7 +112,9 @@ pub(super) fn observe_user_message(
     state.last_interaction = now;
     state.last_user_signals = signals.clone();
     record_event(state, config, "user_message", now, signals.join(","));
-    state.relationship.on_user_signals(&parsed, true, &config.relationship_deltas);
+    state
+        .relationship
+        .on_user_signals(&parsed, true, &config.relationship_deltas);
     if signals.is_empty() {
         state.last_signal.clear();
     }
@@ -168,11 +174,9 @@ pub(super) fn on_model_signals(
         now,
         new_signals.join(","),
     );
-    state.relationship.on_user_signals(
-        &parsed_signals,
-        false,
-        &config.relationship_deltas,
-    );
+    state
+        .relationship
+        .on_user_signals(&parsed_signals, false, &config.relationship_deltas);
     Ok(())
 }
 
@@ -193,14 +197,14 @@ pub(super) fn observe_relationship_signals(
     signals: Vec<String>,
     count_message: bool,
 ) -> Result<(), String> {
-    let parsed: Option<Vec<UserSignal>> =
-        signals.iter().map(|value| UserSignal::parse(value)).collect();
+    let parsed: Option<Vec<UserSignal>> = signals
+        .iter()
+        .map(|value| UserSignal::parse(value))
+        .collect();
     let parsed = parsed.ok_or_else(|| "unsupported relationship signal".to_string())?;
-    state.relationship.on_user_signals(
-        &parsed,
-        count_message,
-        &config.relationship_deltas,
-    );
+    state
+        .relationship
+        .on_user_signals(&parsed, count_message, &config.relationship_deltas);
     Ok(())
 }
 
@@ -209,7 +213,9 @@ pub(super) fn observe_relationship_reply(
     config: &RuntimeConfig,
     emotions: Vec<String>,
 ) {
-    state.relationship.on_reply(&emotions, &config.relationship_deltas);
+    state
+        .relationship
+        .on_reply(&emotions, &config.relationship_deltas);
 }
 
 pub(super) fn observe_relationship_feedback(
@@ -230,10 +236,11 @@ pub(super) fn observe_relationship_feedback(
     for (emotion, amount) in effects {
         bump_emotion(state, emotion, *amount);
     }
-    state.relationship.on_feedback(parsed, &config.relationship_deltas);
+    state
+        .relationship
+        .on_feedback(parsed, &config.relationship_deltas);
     Ok(())
 }
-
 
 /// Apply data-driven emotion/behavior impulses from a validated emotion-library event.
 pub(super) fn trigger_event(
@@ -252,7 +259,13 @@ pub(super) fn trigger_event(
     for (name, amount) in &effects.runtime_behaviors {
         bump_behavior(state, name, *amount);
     }
-    record_event(state, config, event, now, detail.unwrap_or_default().to_string());
+    record_event(
+        state,
+        config,
+        event,
+        now,
+        detail.unwrap_or_default().to_string(),
+    );
     Ok(())
 }
 

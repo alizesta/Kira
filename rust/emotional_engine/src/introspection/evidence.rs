@@ -98,8 +98,7 @@ impl CapabilityEstimate {
     }
 
     pub fn validate_at_time(&self, now: f64) -> bool {
-        let unique_ids: HashSet<&str> =
-            self.evidence_ids.iter().map(String::as_str).collect();
+        let unique_ids: HashSet<&str> = self.evidence_ids.iter().map(String::as_str).collect();
         now.is_finite()
             && now >= 0.0
             && !self.capability.trim().is_empty()
@@ -109,7 +108,10 @@ impl CapabilityEstimate {
             && self.last_verified_at >= 0
             && self.evidence_ids.len() <= MAX_EVIDENCE_REFERENCES
             && unique_ids.len() == self.evidence_ids.len()
-            && self.evidence_ids.iter().all(|id| !id.trim().is_empty() && id.len() <= 96)
+            && self
+                .evidence_ids
+                .iter()
+                .all(|id| !id.trim().is_empty() && id.len() <= 96)
             && self.evidence_count as usize == self.evidence_ids.len()
             && match self.evidence_status {
                 EvidenceStatus::Verified => {
@@ -118,10 +120,8 @@ impl CapabilityEstimate {
                         && self.last_verified_at as f64 <= now
                 }
                 EvidenceStatus::Inferred => {
-                    self.evidence_count > 0
-                        && self.confidence > 0.0
-                        && self.last_verified_at == 0
-                },
+                    self.evidence_count > 0 && self.confidence > 0.0 && self.last_verified_at == 0
+                }
                 EvidenceStatus::Unknown => self.confidence == 0.0 && self.last_verified_at == 0,
             }
     }
@@ -140,8 +140,7 @@ pub struct CapabilityLimit {
 
 impl CapabilityLimit {
     pub fn validate_at_time(&self, now: f64) -> bool {
-        let unique_ids: HashSet<&str> =
-            self.evidence_ids.iter().map(String::as_str).collect();
+        let unique_ids: HashSet<&str> = self.evidence_ids.iter().map(String::as_str).collect();
         now.is_finite()
             && now >= 0.0
             && !self.capability.trim().is_empty()
@@ -153,7 +152,10 @@ impl CapabilityLimit {
             && self.last_verified_at >= 0
             && self.evidence_ids.len() <= MAX_EVIDENCE_REFERENCES
             && unique_ids.len() == self.evidence_ids.len()
-            && self.evidence_ids.iter().all(|id| !id.trim().is_empty() && id.len() <= 96)
+            && self
+                .evidence_ids
+                .iter()
+                .all(|id| !id.trim().is_empty() && id.len() <= 96)
             && match self.evidence_status {
                 EvidenceStatus::Verified => {
                     !self.evidence_ids.is_empty()

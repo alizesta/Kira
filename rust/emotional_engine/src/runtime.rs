@@ -4,9 +4,7 @@ use crate::introspection::{SelfModel, SelfModelError};
 use crate::learning::{
     FeedbackEvidence, LearningError, LearningOutcome, LearningPolicy, LearningState,
 };
-use crate::memory::{
-    EmotionalMemory, EmotionalMemoryStore, MemoryCreateOutcome, MemoryError,
-};
+use crate::memory::{EmotionalMemory, EmotionalMemoryStore, MemoryCreateOutcome, MemoryError};
 use crate::snapshot::{CharacterSnapshot, SnapshotError};
 use crate::EmotionalEngine;
 use std::collections::HashMap;
@@ -108,7 +106,9 @@ impl CharacterState {
 
     /// Access this character's self-model only after checking the caller's character scope.
     pub fn self_model(&self, character_id: &CharacterId) -> Result<&SelfModel, SelfModelError> {
-        if &self.profile.id != character_id { return Err(SelfModelError::ScopeMismatch); }
+        if &self.profile.id != character_id {
+            return Err(SelfModelError::ScopeMismatch);
+        }
         Ok(&self.self_model)
     }
 
@@ -122,10 +122,27 @@ impl CharacterState {
         if &self.profile.id != character_id || !model.bind_to(character_id) {
             return Err(SelfModelError::ScopeMismatch);
         }
-        if !now.is_finite() || now < 0.0 { return Err(SelfModelError::InvalidTimestamp); }
-        if !model.validate_at_time(now) { return Err(SelfModelError::InvalidModel); }
+        if !now.is_finite() || now < 0.0 {
+            return Err(SelfModelError::InvalidTimestamp);
+        }
+        if !model.validate_at_time(now) {
+            return Err(SelfModelError::InvalidModel);
+        }
         self.self_model = model;
         Ok(())
+    }
+
+    /// Record verified capability evidence for this character only.
+    pub fn record_evidence(
+        &mut self,
+        character_id: &CharacterId,
+        evidence: crate::introspection::CapabilityEvidence,
+        now: i64,
+    ) -> Result<(), SelfModelError> {
+        if &self.profile.id != character_id {
+            return Err(SelfModelError::ScopeMismatch);
+        }
+        self.self_model.record_evidence(evidence, now)
     }
 
     pub fn record_uncertainty(
@@ -147,7 +164,8 @@ impl CharacterState {
         if &self.profile.id != character_id {
             return Err(SelfModelError::ScopeMismatch);
         }
-        self.self_model.record_error(character_id, evidence_ids, now)
+        self.self_model
+            .record_error(character_id, evidence_ids, now)
     }
 
     pub fn record_verified_correction(
@@ -159,7 +177,8 @@ impl CharacterState {
         if &self.profile.id != character_id {
             return Err(SelfModelError::ScopeMismatch);
         }
-        self.self_model.record_verified_correction(character_id, evidence_ids, now)
+        self.self_model
+            .record_verified_correction(character_id, evidence_ids, now)
     }
 
     pub fn publish_reflection(
@@ -183,7 +202,9 @@ impl CharacterState {
         profile: CharacterProfile,
         emotional_engine: EmotionalEngine,
     ) -> Result<Self, &'static str> {
-        profile.validate().map_err(|_| "invalid character profile")?;
+        profile
+            .validate()
+            .map_err(|_| "invalid character profile")?;
         let character_id = profile.id.clone();
         let learning = LearningState::with_defaults(character_id.clone(), &profile.baseline_traits);
         Ok(Self {
@@ -208,8 +229,10 @@ impl CharacterState {
             .validate_advance_time(now)
             .map_err(SnapshotError::InvalidEmotionalState)?;
         let mut next_self_model = self.self_model.clone();
-        if next_self_model.active_hint.as_ref()
-            .map_or(false, |hint| hint.expires_at as f64 <= now)
+        if next_self_model
+            .active_hint
+            .as_ref()
+            .is_some_and(|hint| hint.expires_at as f64 <= now)
         {
             next_self_model.active_hint = None;
         }
@@ -232,13 +255,16 @@ impl CharacterState {
         now: f64,
     ) -> Result<CharacterSnapshot, SnapshotError> {
         self.advance(character_id, now)?;
-        let emotional_engine_json = self.emotional_engine
+        let emotional_engine_json = self
+            .emotional_engine
             .to_state_json()
             .map_err(SnapshotError::InvalidEmotionalState)?;
-        let runtime_config_json = self.emotional_engine
+        let runtime_config_json = self
+            .emotional_engine
             .to_runtime_config_json()
             .map_err(SnapshotError::InvalidEmotionalState)?;
-        let emotional_memories = self.emotional_memories
+        let emotional_memories = self
+            .emotional_memories
             .all(character_id, now.floor() as i64)
             .map_err(|error| SnapshotError::InvalidMemories(error.to_string()))?;
         Ok(CharacterSnapshot {
@@ -280,11 +306,17 @@ impl CharacterState {
             &snapshot.emotional_engine_json,
             &snapshot.runtime_config_json,
             snapshot.captured_at,
-        ).map_err(SnapshotError::InvalidEmotionalState)?;
+        )
+        .map_err(SnapshotError::InvalidEmotionalState)?;
         let mut emotional_memories = EmotionalMemoryStore::new(expected_id.clone());
         let memories_json = serde_json::to_string(&snapshot.emotional_memories)
             .map_err(|error| SnapshotError::Serialization(error.to_string()))?;
-        emotional_memories.restore_json(expected_id, &memories_json, snapshot.captured_at.floor() as i64)
+        emotional_memories
+            .restore_json(
+                expected_id,
+                &memories_json,
+                snapshot.captured_at.floor() as i64,
+            )
             .map_err(|error| SnapshotError::InvalidMemories(error.to_string()))?;
         let mut restored = Self {
             profile: self.profile.clone(),
@@ -325,11 +357,17 @@ impl CharacterState {
             &snapshot.emotional_engine_json,
             &snapshot.runtime_config_json,
             snapshot.captured_at,
-        ).map_err(SnapshotError::InvalidEmotionalState)?;
+        )
+        .map_err(SnapshotError::InvalidEmotionalState)?;
         let mut emotional_memories = EmotionalMemoryStore::new(expected_id.clone());
         let memories_json = serde_json::to_string(&snapshot.emotional_memories)
             .map_err(|error| SnapshotError::Serialization(error.to_string()))?;
-        emotional_memories.restore_json(expected_id, &memories_json, snapshot.captured_at.floor() as i64)
+        emotional_memories
+            .restore_json(
+                expected_id,
+                &memories_json,
+                snapshot.captured_at.floor() as i64,
+            )
             .map_err(|error| SnapshotError::InvalidMemories(error.to_string()))?;
         // Not part of snapshot schema v3: a character rebuilt from a snapshot starts at baseline.
         let learning =
@@ -434,12 +472,9 @@ impl CharacterRegistry {
         self.states.get_mut(id)
     }
     /// Serialize one character's current state without exposing registry internals.
-    pub fn snapshot_json(
-        &mut self,
-        id: &CharacterId,
-        now: f64,
-    ) -> Result<String, SnapshotError> {
-        self.states.get_mut(id)
+    pub fn snapshot_json(&mut self, id: &CharacterId, now: f64) -> Result<String, SnapshotError> {
+        self.states
+            .get_mut(id)
             .ok_or(SnapshotError::MissingCharacter)?
             .snapshot_json(id, now)
     }
@@ -487,8 +522,12 @@ mod tests {
     #[test]
     fn character_state_is_never_shared_by_registry() {
         let mut registry = CharacterRegistry::default();
-        registry.insert(CharacterState::new(profile("kira", "Kira")).unwrap()).unwrap();
-        registry.insert(CharacterState::new(profile("ren", "Ren")).unwrap()).unwrap();
+        registry
+            .insert(CharacterState::new(profile("kira", "Kira")).unwrap())
+            .unwrap();
+        registry
+            .insert(CharacterState::new(profile("ren", "Ren")).unwrap())
+            .unwrap();
         registry
             .get_mut(&CharacterId::new("kira").unwrap())
             .unwrap()
@@ -508,8 +547,12 @@ mod tests {
     #[test]
     fn emotional_engines_are_isolated_per_character() {
         let mut registry = CharacterRegistry::default();
-        registry.insert(CharacterState::new(profile("kira", "Kira")).unwrap()).unwrap();
-        registry.insert(CharacterState::new(profile("mika", "Mika")).unwrap()).unwrap();
+        registry
+            .insert(CharacterState::new(profile("kira", "Kira")).unwrap())
+            .unwrap();
+        registry
+            .insert(CharacterState::new(profile("mika", "Mika")).unwrap())
+            .unwrap();
         registry
             .get_mut(&CharacterId::new("kira").unwrap())
             .unwrap()
@@ -551,11 +594,17 @@ mod tests {
         .unwrap();
 
         assert_eq!(
-            kira.create_emotional_memory(&kira_id, item.clone(), 100).unwrap(),
+            kira.create_emotional_memory(&kira_id, item.clone(), 100)
+                .unwrap(),
             MemoryCreateOutcome::Created
         );
         assert_eq!(kira.emotional_memory_count(&kira_id, 100).unwrap(), 1);
-        assert_eq!(kira.recall_emotional_memories(&kira_id, None, 100, 4).unwrap().len(), 1);
+        assert_eq!(
+            kira.recall_emotional_memories(&kira_id, None, 100, 4)
+                .unwrap()
+                .len(),
+            1
+        );
 
         assert_eq!(
             kira.emotional_memory_count(&ren_id, 100),

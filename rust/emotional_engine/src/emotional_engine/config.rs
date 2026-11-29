@@ -49,10 +49,16 @@ impl RuntimeConfig {
             }
         }
         let non_negative = [
-            ("energy_recovery_per_second", self.energy_recovery_per_second),
+            (
+                "energy_recovery_per_second",
+                self.energy_recovery_per_second,
+            ),
             ("user_message_energy_cost", self.user_message_energy_cost),
             ("reply_energy_cost", self.reply_energy_cost),
-            ("relationship_tension_recovery_per_day", self.relationship_tension_recovery_per_day),
+            (
+                "relationship_tension_recovery_per_day",
+                self.relationship_tension_recovery_per_day,
+            ),
         ];
         for (name, value) in non_negative {
             if !value.is_finite() || value < 0.0 {
@@ -69,11 +75,10 @@ impl RuntimeConfig {
                 return Err(format!("{name} must be a finite non-negative number"));
             }
         }
-        if self.wait_after_s > self.away_after_s
-            || self.away_after_s > self.very_long_away_s
-        {
+        if self.wait_after_s > self.away_after_s || self.away_after_s > self.very_long_away_s {
             return Err(
-                "absence thresholds must satisfy wait_after_s <= away_after_s <= very_long_away_s".to_string()
+                "absence thresholds must satisfy wait_after_s <= away_after_s <= very_long_away_s"
+                    .to_string(),
             );
         }
         Ok(Self {

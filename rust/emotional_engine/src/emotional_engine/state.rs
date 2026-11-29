@@ -1,8 +1,8 @@
 //! Serializable emotional state and deterministic numeric transition helpers.
-use std::collections::BTreeMap;
-use serde::{Deserialize, Serialize};
-use crate::relationship::RelationshipState;
 use super::signal_effects::{BEHAVIORS, EMOTIONS};
+use crate::relationship::RelationshipState;
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub(super) struct RecentEvent {
@@ -52,7 +52,11 @@ impl Default for EmotionalState {
 }
 
 pub(super) fn clamp(value: f64) -> f64 {
-    if value.is_finite() { value.clamp(0.0, 100.0) } else { 0.0 }
+    if value.is_finite() {
+        value.clamp(0.0, 100.0)
+    } else {
+        0.0
+    }
 }
 
 /// Match Python's round(value, 3) tie-to-even behavior for state impulses.
@@ -60,10 +64,19 @@ pub(super) fn round_three(value: f64) -> f64 {
     format!("{value:.3}").parse::<f64>().unwrap_or(value)
 }
 
-pub(super) fn decay(values: &mut BTreeMap<String, f64>, elapsed: f64, half_life: f64, baseline: &[(&str, f64)]) {
+pub(super) fn decay(
+    values: &mut BTreeMap<String, f64>,
+    elapsed: f64,
+    half_life: f64,
+    baseline: &[(&str, f64)],
+) {
     let factor = 0.5_f64.powf(elapsed.max(0.0) / half_life);
     values.retain(|name, value| {
-        let floor = baseline.iter().find(|(key, _)| *key == name.as_str()).map(|(_, floor)| *floor).unwrap_or(0.0);
+        let floor = baseline
+            .iter()
+            .find(|(key, _)| *key == name.as_str())
+            .map(|(_, floor)| *floor)
+            .unwrap_or(0.0);
         let decayed = (*value * factor).max(floor);
         let remains_visible = decayed >= 0.8;
         *value = round_three(decayed);
@@ -97,22 +110,18 @@ pub(super) fn decode(payload: &str) -> Result<EmotionalState, String> {
 
     // Python EmotionalRuntime._normalize removes unsupported persisted classifier tags
     // and retains only the last 16 supported user signals on restart.
-    state.last_user_signals.retain(|signal| {
-        crate::events::UserSignal::parse(signal).is_some()
-    });
+    state
+        .last_user_signals
+        .retain(|signal| crate::events::UserSignal::parse(signal).is_some());
     if state.last_user_signals.len() > 16 {
         let excess = state.last_user_signals.len() - 16;
         state.last_user_signals.drain(0..excess);
     }
     let invalid_emotions = state.emotions.iter().any(|(key, value)| {
-        !EMOTIONS.contains(&key.as_str())
-            || !value.is_finite()
-            || !(0.0..=100.0).contains(value)
+        !EMOTIONS.contains(&key.as_str()) || !value.is_finite() || !(0.0..=100.0).contains(value)
     });
     let invalid_behaviors = state.behaviors.iter().any(|(key, value)| {
-        !BEHAVIORS.contains(&key.as_str())
-            || !value.is_finite()
-            || !(0.0..=100.0).contains(value)
+        !BEHAVIORS.contains(&key.as_str()) || !value.is_finite() || !(0.0..=100.0).contains(value)
     });
     let relationship_values = [
         state.relationship.trust,
@@ -149,7 +158,6 @@ pub(super) fn decode(payload: &str) -> Result<EmotionalState, String> {
     Ok(state)
 }
 
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -184,9 +192,22 @@ mod tests {
         assert_eq!(
             restored.last_user_signals,
             vec![
-                "thanks", "praise", "stressed", "hostile", "frustrated", "flirt",
-                "excited", "joke", "apology", "goodbye", "jealous", "bored",
-                "achievement", "hurt", "gaming", "down"
+                "thanks",
+                "praise",
+                "stressed",
+                "hostile",
+                "frustrated",
+                "flirt",
+                "excited",
+                "joke",
+                "apology",
+                "goodbye",
+                "jealous",
+                "bored",
+                "achievement",
+                "hurt",
+                "gaming",
+                "down"
             ]
         );
     }
@@ -208,10 +229,7 @@ mod tests {
 
     #[test]
     fn decay_visibility_uses_unrounded_threshold_value() {
-        let mut values = BTreeMap::from([
-            ("below".to_string(), 0.7999),
-            ("at".to_string(), 0.8),
-        ]);
+        let mut values = BTreeMap::from([("below".to_string(), 0.7999), ("at".to_string(), 0.8)]);
         decay(&mut values, 0.0, 1_320.0, &[]);
         assert!(!values.contains_key("below"));
         assert_eq!(values.get("at"), Some(&0.8));
