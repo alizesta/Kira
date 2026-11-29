@@ -82,6 +82,24 @@ class FakeFacade:
         return json.dumps({"schema_version": 4, "character_id": cid, "captured_at": now,
                            "snapshot": snapshot, "learning_json": json.dumps(self.learning[cid])})
 
+    def view_json(self, cid, now):
+        return json.dumps({
+            "character_id": cid,
+            "emotional_state_json": json.dumps({
+                "emotions": {"happy": 42.0, "sad": 12.0},
+                "behaviors": {"playful": 22.0},
+                "energy": 68.0,
+                "relationship": {"trust": 61.0, "closeness": 34.0, "tension": 8.0},
+                "last_interaction": 95.0,
+                "last_user_signals": ["stressed"],
+                "recent_events": [],
+                "active_emotion": "happy",
+                "emotion_momentum": {"happy": 2.0},
+            }),
+            "learning": {"profile": {"traits": {"warmth": 0.72}}},
+            "memory_count": len(self.memories[cid]),
+        })
+
     def learning_json(self, cid):
         return json.dumps(self.learning[cid])
 
@@ -205,6 +223,18 @@ class ShadowAdapterContracts(unittest.TestCase):
             self.assertEqual(removed, 1)
             self.assertEqual(mirrored[0]["payload"]["kind"], "memories_pruned")
             self.assertEqual(adapter.memories("kira", prune_at), [])
+
+    def test_production_snapshot_is_projected_from_the_rust_aggregate(self):
+        facade = FakeFacade()
+        adapter = RustSelfAwarenessShadow(facade, ".")
+        adapter.register("kira", "Kira", {}, 100.0)
+        snapshot = adapter.production_snapshot("kira", 100.0, query=None)
+        self.assertEqual(snapshot["emotion"], "happy")
+        self.assertEqual(snapshot["intensity"], 42)
+        self.assertEqual(snapshot["behavior"], "playful")
+        self.assertEqual(snapshot["energy"], 68)
+        self.assertEqual(snapshot["relationship"]["trust"], 61.0)
+        self.assertEqual(snapshot["personality_traits"]["warmth"], 0.72)
 
     def test_legacy_memory_import_is_scoped_and_compared_losslessly(self):
         facade = FakeFacade()
