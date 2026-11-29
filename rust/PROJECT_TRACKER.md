@@ -42,7 +42,7 @@ Execution order: Task 1 → 2 → 3 → 4 → 5 → 6 → 7 → 8 → 9 → 10. 
 - Task 4: schema-v3 snapshots exist; learning must be included through explicit backward-compatible schema-v4 migration. Production persistence ownership is not migrated.
 - Task 5: self-model/introspection contracts and scoped bridge methods exist; live application integration and native verification remain.
 - Task 6: learning is owned by CharacterState; aggregate snapshot/facade/adapter integration and native verification remain. See active handoff below.
-- Task 7: typed transition contract/facade adapter is partial; production chat routing remains pending. See active handoff below.
+- Task 7: opt-in mood lifecycle now dispatches canonical user/model/reply/library/initiative/reset events to Rust before the Python parity oracle; Python remains authoritative pending parity. Feedback remains a later KR-11 path. See active handoff below.
 - The current execution environment previously lacked `rustc`, `cargo`, `rustfmt` and `maturin`; do not repeat environment probing while the verification waiver is active.
 - Python remains authoritative; shadow mode is diagnostic and must not alter user-visible output or persistence.
 
@@ -93,20 +93,14 @@ When the owner lifts the waiver, run these gates and report exact results. Until
 
 ## 6. Active handoffs
 
-### 2026-11-30 — Task 7 (KR-10) — Agent: GPT-6 [SUPERSEDED — SEE LATEST PARTIAL HANDOFF]
-- **Scope:** Introduce the canonical character-scoped event envelope and validated Rust application boundary for user turns, model proposals, replies and application events. Preserve Python authority and the existing KR-01–KR-09 contracts; do not modify Claude 2's KR-07 learning policy or start KR-11–KR-13 work.
-- **Acceptance:** Validate event ID, character scope, event type/payload, timestamp, confidence and provenance before mutation; deduplicate event delivery; reject invalid/out-of-order events atomically; expose the typed boundary through PyO3 and the opt-in shadow adapter.
-- **Status:** IN_PROGRESS. Tests/builds/formatting/PyO3 checks remain prohibited by the active owner waiver.
-- **Additional implementation (GPT-6):** Added exported typed EmotionEvent / EmotionEventPayload / EventProvenance contracts; validation now checks event identity/scope shape, provenance-to-payload match, confidence [0,1], supported signal/reply vocabulary, payload size, reply intensity [0,100], model weight [0,1], and allowlisted library-effect keys/magnitudes [-100,100]. Transition entry now rejects out-of-order timestamps before mutation. Added regression cases for malformed, unknown, out-of-range and stale inputs. Commits: 9c25e9a, 64fa107, 875fb0c, 475b922, 9041295, c312a77, 6ff903f.
-- **Additional implementation (GPT-6):** Completed the dispatch path through EmotionalEngine → CharacterState → SelfAwarenessRuntime and both PyO3 facades; Python shadow adapter now forwards typed envelopes. The per-character last-256 event-ID ledger lives in serialized emotional state and survives aggregate snapshot/restore. User classifier, model, reply, library and initiative strengths use validated confidence; explicit absence/return/initiative/reset payloads are dispatched. Reset preserves the dedupe ledger. Added facade regressions for confidence scaling, duplicate delivery, cross-character ID isolation, aggregate restore, stale retry, absence/return and reset. Added Python adapter forwarding coverage.
-- **Files:** events.rs, emotional_engine.rs, emotional_engine/state.rs, emotional_engine/transitions.rs, runtime.rs, self_awareness.rs, python_bridge.rs, lib.rs, tests/parity.rs, tests/self_awareness.rs, rust_self_awareness_shadow.py, test_rust_self_awareness_shadow.py, ARCHITECTURE.md, PYTHON_BRIDGE.md.
-- **Additional implementation (2026-11-30):** Added bounded per-emotion signed momentum with half-life decay and persisted `active_emotion` hysteresis (8-point switch margin; 8-point activation floor). New fields have serde defaults for legacy snapshot compatibility. Reply impulses now update momentum/hysteresis and canonical reply events also apply the relationship reply transition.
-- **Character initiative policy:** Closed the initiative vocabulary to `check_in`, `comfort`, `celebrate`, `playful_prompt`, `curiosity_prompt`, and `protect`. Each maps to bounded emotion/behavior effects scaled by the owning immutable profile's validated `warmth`, `supportiveness`, `enthusiasm`, `playfulness`, `curiosity`, or `protectiveness` trait (neutral fallback for absent traits). Added tests for per-character profile differences and invalid-kind atomic rejection.
-- **Shadow routing:** `RustEmotionShadow` now serializes user messages, model proposals, replies, library events, absence, return, initiative and reset through canonical event envelopes; PyO3 `EmotionalEngine.apply_event_json(character_id, payload)` enforces character scope. Event IDs are per-instance and bounded. Added Python adapter regression coverage.
-- **Remaining:** Production chat/application hooks have not yet been migrated to submit the canonical event envelopes end-to-end. Python remains authoritative. Runtime/build/PyO3 verification remains deferred by the active owner waiver.
-- **Regression coverage authored (not executed):** emotion momentum decay and hysteresis switching, profile-specific initiative effects, unsupported initiative atomic rejection, legacy snapshots missing new continuity fields, and Python shadow event serialization for all KR-10 event kinds.
-- **Latest implementation commits:** 6c51d9d, 4f26e94, 83de8d9, 9e74c86, b6dfd5b, 1c19c92, 973ed44, cc087d6, 2d378ad, 68649e2, 5ca9975, ccd9109, 79f2ed8, 86e9128, 1c3daac, 418e0e3, fd3fda6, e9e2128, e3bc05b, 1295f6c, 497afc1, 22cf7fb, 0709ee4.
-- **Latest implementation commits:** fd62e1e, 0ffab9b, ed2c571, 957f687, d55d7fe, 8602a2d, 4fee164, c9f129b, 99c1b63, a6888c1, a153620, 6b47492, c999e55, 170e726, 594e3bc, 654a70f, 1498e72, 0134b23, bda0a77.
+### 2026-11-30 — Task 7 (KR-10) — Agent: GPT-6 [PARTIAL]
+- **Result:** Opt-in mood lifecycle dispatches canonical user/model/reply/library/initiative/reset events to Rust first; Python then runs once as the parity oracle. Rust never publishes output or owns persistence.
+- **Files:** events.rs, emotional_engine.rs, rust_shadow.py, rust_runtime_integration.py, rust_memory_shadow.py, rust_policy.py, mood.py, runtime.py, focused Python/Rust regression sources, PYTHON_BRIDGE.md.
+- **API:** PyO3 EmotionalEngine.apply_event_json(expected_character_id, payload); RustEmotionShadow.apply_event; RustMoodShadowIntegration.verify_event(...).
+- **Details:** Character scope, provenance, timestamp, confidence, allowlisted effects and deduplication are validated in Rust. Reset now anchors Python's updated timestamp and reseeds the disposable memory mirror.
+- **Deps:** None. **Checks:** GitHub fetch-back/static review only.
+- **Not run:** Tests, fmt, Clippy, native build/import and parity under owner waiver.
+- **Status:** PARTIAL — feedback remains Python-owned for KR-11; initiative-specific profile behavior and runtime verification remain.
 
 ### 2026-11-29 — Task 6 (KR-07/08/09) — Agent: GPT-6 [SOURCE COMPLETE — VERIFICATION DEFERRED]
 - **Result:** Removed the duplicate PyO3 learning map; feedback, projection, rollback and restore now delegate to the sole `CharacterState` owner. Facade snapshots use schema-v4 aggregates (unchanged v3 nested); v3 restore remains compatible. Python sidecar v2 stores one aggregate and migrates v1 split sidecars. Feedback learning is staged before emotion commit.
