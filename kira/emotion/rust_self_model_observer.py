@@ -123,7 +123,9 @@ def observe_turn(
 
     errors = 0
     if failed_ids:
-        runtime.record_error_json(character_id, json.dumps(failed_ids[:MAX_ERROR_REFERENCES]), whole)
+        runtime.record_error_json(
+            character_id, json.dumps(failed_ids[:MAX_ERROR_REFERENCES]), whole
+        )
         errors = 1
     outcome: str | None = None
     if hint_text:
@@ -154,13 +156,11 @@ def observe_finished_turn(
         from .rust_runtime_integration import integration
 
         mirror = integration()
-        with mirror._lock_for(character_id):
-            shadow = mirror._feedback_shadows.get(character_id)
-            if shadow is None:
-                return None
-            report = observe_turn(
-                shadow._runtime, character_id, tools, hint, time.time() if now is None else now
-            )
+        report = mirror.observe_self_model_turn(
+            character_id, tools, hint, time.time() if now is None else now
+        )
+        if report is None:
+            return None
         if report.get("hint") and str(report["hint"]).startswith("rejected"):
             _log.info("Rust self-model reflection for %s: %s", character_id, report["hint"])
         return report
