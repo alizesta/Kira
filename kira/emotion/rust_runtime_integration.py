@@ -60,8 +60,10 @@ class RustMoodShadowIntegration:
             aggregate = self._feedback_shadows.get(character_id)
             if emotion_shadow is None or aggregate is None:
                 raise RustAuthorityError("both Rust transition mirrors must be initialized before authority acceptance")
+            now = time.time()
+            emotion_shadow.snapshot(now)
             facade_state = self._emotion_state_projection(
-                aggregate.view(character_id, time.time())["emotional_state_json"]
+                aggregate.view(character_id, now)["emotional_state_json"]
             )
             emotion_state = self._emotion_state_projection(
                 emotion_shadow.export_state()["emotional_state_json"]
@@ -71,7 +73,7 @@ class RustMoodShadowIntegration:
             memory_source = getattr(emotion_shadow, "memory_source", None)
             if not callable(memory_source):
                 raise RustAuthorityError("character-scoped memory source is unavailable")
-            memory_comparison = aggregate.compare_memories(character_id, memory_source(), time.time())
+            memory_comparison = aggregate.compare_memories(character_id, memory_source(), now)
             if not memory_comparison["equal"]:
                 raise RustAuthorityError("Rust aggregate memory projection is not in parity")
             self._authority.set_enabled(character_id, True, acceptance)
