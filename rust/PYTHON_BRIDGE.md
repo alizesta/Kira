@@ -61,6 +61,10 @@ This harness is diagnostic only. It does not modify production wiring or make Ru
 - Keep shared evidence memory separate from character emotional memories.
 
 
+## KR-05/KR-06 self-model and reflection bridge
+
+The unified facade PyO3 surface exposes character-scoped JSON operations for atomic self-model replacement, uncertainty recording, evidence-linked error and verified-correction observations, and validated reflection publication. The Python shadow adapter forwards these operations without maintaining a second authoritative self-model. `view_json` returns the current validated capability-status grouping, limits, active reflection and memory count. Every operation is scoped to a validated character ID; evidence and reflection policy validation remains in the Rust domain. This path is diagnostic only and does not feed user-facing chat or claim verified capabilities without evidence.
+
 ## KR-08 facade shadow adapter (opt-in)
 
 - The extension exposes `SelfAwarenessRuntime` through the `PySelfAwarenessRuntime` wrapper. It accepts profile registration, typed JSON user-turn/reply/feedback calls, per-character view and snapshot recovery.
