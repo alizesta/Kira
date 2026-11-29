@@ -4,7 +4,7 @@
 //! their own modules; this layer owns the registry, scopes every call by `CharacterId`, applies
 //! explicit time and returns typed projections. Characters share implementation, never state.
 use crate::aggregate_snapshot::AggregateSnapshotError;
-use crate::events::{EmotionEvent, FeedbackCategory, RuntimeEventEffects, UserSignal};
+use crate::events::{EmotionEvent, EventApplyOutcome, FeedbackCategory, RuntimeEventEffects, UserSignal};
 use crate::identity::{CharacterId, CharacterProfile};
 use crate::introspection::{EvidenceStatus, ReflectionHint, SelfModel, SelfModelError};
 use crate::learning::{LearningError, LearningOutcome};
@@ -193,10 +193,10 @@ impl SelfAwarenessRuntime {
         event.validate().map_err(SelfAwarenessError::Emotion)?;
         let id = CharacterId::new(event.character_id.clone())
             .map_err(|error| SelfAwarenessError::Emotion(error.to_string()))?;
-        self.state_mut(&id)?
-            .emotional_engine_mut(&id)?
-            .apply_event(event)
-            .map_err(SelfAwarenessError::Emotion)
+        let outcome = self.state_mut(&id)?
+            .apply_event(&id, event.clone())
+            .map_err(SelfAwarenessError::Emotion)?;
+        Ok(matches!(outcome, EventApplyOutcome::Applied))
     }
 
     pub fn observe_user_turn(
