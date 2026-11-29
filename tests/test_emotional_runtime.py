@@ -107,6 +107,19 @@ class EmotionalRuntimeTests(unittest.TestCase):
         restored = EmotionalRuntime(self.library, self.path, clock=lambda: now + 1)
         self.assertAlmostEqual(restored.snapshot(now=now + 1)["personality_traits"]["teasing"], learned)
 
+    def test_memory_create_and_recall_observers_receive_live_python_oracle_data(self):
+        created = []
+        recalled = []
+        self.runtime.memory_observer = lambda *args: created.append(args)
+        self.runtime.memory_recall_observer = lambda *args: recalled.append(args)
+        self.runtime._memory("interaction", "Exam stress", 16.0, 1000.0, "stressed")
+        result = self.runtime.recall_memories("exam", now=1000.0)
+        self.assertEqual(len(created), 1)
+        self.assertEqual(created[0][0:2], ("interaction", "Exam stress"))
+        self.assertEqual(len(recalled), 1)
+        self.assertEqual(recalled[0][0:3], ("exam", 1000.0, 4))
+        self.assertEqual(recalled[0][3], result)
+
     def test_relationship_tension_recovers_gradually(self):
         self.runtime.on_user_message("خفه شو", ["hostile"], now=1000)
         before = self.runtime.snapshot(now=1000)["relationship"]["tension"]
