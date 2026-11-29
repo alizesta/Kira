@@ -422,16 +422,15 @@ class RustEmotionShadowIntegrationTests(unittest.TestCase):
                 self.assertEqual(view["verified_capabilities"], [capability])
                 self.assertEqual(view["limits"], [capability])
                 self.assertEqual(view["memory_count"], 1)
-                self.assertEqual(view["learning"]["profile"]["character_id"], character_id)
+                self.assertEqual(view["learning"]["character_id"], character_id)
                 self.assertAlmostEqual(learning_traits["warmth"], warmth, places=6)
                 self.assertEqual(
                     [item["text"] for item in memories],
                     [f"private memory for {character_id}"],
                 )
-                self.assertEqual(
-                    emotion_state["relationship"]["trust"] >= 0.0,
-                    True,
-                )
+                self.assertTrue({
+                    "trust", "closeness", "familiarity", "comfort", "tension",
+                }.issubset(emotion_state["relationship"]))
                 observed_warmth.add(learning_traits["warmth"])
 
             self.assertEqual(len(observed_warmth), 3)
