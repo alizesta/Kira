@@ -257,6 +257,18 @@ class RustEmotionShadowTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 build_rust_state_json([], 10.0)
 
+            # A shadow seed must never silently turn corrupt authoritative values
+            # into plausible defaults; fail closed before constructing Rust state.
+            for invalid_state in (
+                {"emotions": {"happy": float("nan")}},
+                {"energy": float("inf")},
+                {"relationship": {"trust": "not-a-number"}},
+                {"recent_events": [{"name": "message", "at": float("-inf")}]},
+            ):
+                with self.subTest(invalid_state=invalid_state):
+                    with self.assertRaises(ValueError):
+                        build_rust_state_json(invalid_state, 10.0)
+
 
     def test_create_fails_explicitly_without_extension_and_never_falls_back(self):
         with patch(
