@@ -384,11 +384,11 @@ def _apply_authoritative_feedback(now, category):
 
 def set_character_traits(character_id, base_traits=None):
     """Update one character's baseline without changing the visible/default character."""
-    if rust_authority_enabled(character_id) and base_traits is not None:
-        raise RuntimeError("profile trait changes are blocked while Rust authority is active")
     runtime = _runtime_for(character_id)
     if base_traits is not None:
         normalized = runtime._normalise_traits(base_traits)
+        if rust_authority_enabled(character_id) and runtime.base_traits != normalized:
+            raise RuntimeError("profile trait changes are blocked while Rust authority is active")
         if runtime.base_traits != normalized:
             runtime.set_base_traits(base_traits)
             _reseed_rust_shadow(runtime, runtime.clock(), character_id=character_id)
@@ -411,8 +411,6 @@ def set_active_character(character_id, base_traits=None):
     """Select the visible/default profile while reusing its cached emotional runtime."""
     global _ACTIVE_CHARACTER_ID, _emotional_runtime, _runtime_migrated
     safe_id = _safe_character_id(character_id)
-    if rust_authority_enabled(safe_id) and base_traits is not None:
-        raise RuntimeError("profile trait changes are blocked while Rust authority is active")
     legacy_path = _path(safe_id)
     runtime_path = _runtime_path(safe_id)
     legacy_path.parent.mkdir(parents=True, exist_ok=True)
@@ -420,6 +418,8 @@ def set_active_character(character_id, base_traits=None):
     runtime = _runtime_for(safe_id)
     if base_traits is not None:
         normalized = runtime._normalise_traits(base_traits)
+        if rust_authority_enabled(safe_id) and runtime.base_traits != normalized:
+            raise RuntimeError("profile trait changes are blocked while Rust authority is active")
         if runtime.base_traits != normalized:
             runtime.set_base_traits(base_traits)
             _reseed_rust_shadow(runtime, runtime.clock(), character_id=safe_id)
