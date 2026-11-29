@@ -60,8 +60,13 @@ def _serialize_character_transition(function):
     """Keep legacy mood, structured Python state and Rust shadow in one ordered step."""
     @wraps(function)
     def wrapped(*args, **kwargs):
-        with _runtime_transition_lock():
-            return function(*args, **kwargs)
+        owner = _current_character_id()
+        with _runtime_transition_lock(owner):
+            token = _ACTIVE_CHARACTER_CONTEXT.set(owner)
+            try:
+                return function(*args, **kwargs)
+            finally:
+                _ACTIVE_CHARACTER_CONTEXT.reset(token)
     return wrapped
 
 FILE_NAME = "kira_mood.json"
