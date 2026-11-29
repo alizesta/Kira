@@ -467,6 +467,9 @@ class ShadowAdapterContracts(unittest.TestCase):
             report = adapter.rollback_character("kira", runtime, 3.0)
 
             self.assertNotIn("post_cutover_mutation", facade.snapshots["kira"])
+            backup = Path(directory) / "kira.self_awareness.shadow.json.bak"
+            backup_envelope = json.loads(backup.read_text(encoding="utf-8"))
+            self.assertNotIn("post_cutover_mutation", backup_envelope["aggregate"]["snapshot"])
             self.assertEqual(runtime._state["emotions"]["happy"], 12.0)
             self.assertEqual(runtime._state["updated"], 3.0)
             self.assertEqual(json.loads(runtime.path.read_text(encoding="utf-8")), runtime._state)
