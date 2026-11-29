@@ -465,15 +465,7 @@ class RustSelfAwarenessShadow:
                     raise RustSelfAwarenessUnavailable("Python rollback projection was not durably reconciled")
             # After a successful rollback, both recovery slots must point to the
             # checkpoint; never leave a post-mutation aggregate as the fallback copy.
-            primary_path = self.directory / f"{cid}.self_awareness.shadow.json"
-            backup_path = primary_path.with_suffix(primary_path.suffix + ".bak")
-            restored_envelope = self._read_valid_envelope(primary_path, cid)
-            if restored_envelope is None:
-                raise RustSelfAwarenessUnavailable("restored aggregate sidecar is unreadable")
-            restored_encoded = json.dumps(
-                restored_envelope, allow_nan=False, ensure_ascii=False, separators=(",", ":")
-            )
-            self._atomic_write(backup_path, restored_encoded)
+            self.seal_recovery_generation(cid)
         except Exception as error:
             try:
                 self._runtime.restore_snapshot_json(
@@ -679,6 +671,7 @@ class RustSelfAwarenessShadow:
             try:
                 self._runtime.restore_snapshot_json(cid, previous_snapshot, timestamp)
                 self.save(cid, timestamp)
+                self.seal_recovery_generation(cid)
             except Exception as recovery_error:
                 raise RustSelfAwarenessUnavailable(
                     "user-confirmed evidence failed and the previous aggregate could not be restored"
@@ -799,6 +792,18 @@ class RustSelfAwarenessShadow:
             self._atomic_write(backup_path, previous_encoded)
         self._atomic_write(path, encoded)
         return path
+
+    def seal_recovery_generation(self, character_id: str) -> Path:
+        """Make both sidecar slots reference the same already-restored generation."""
+        cid = self._id(character_id)
+        path = self.directory / f"{cid}.self_awareness.shadow.json"
+        backup_path = path.with_suffix(path.suffix + ".bak")
+        envelope = self._read_valid_envelope(path, cid)
+        if envelope is None:
+            raise RustSelfAwarenessUnavailable("cannot seal an unreadable primary aggregate sidecar")
+        encoded = json.dumps(envelope, allow_nan=False, ensure_ascii=False, separators=(",", ":"))
+        self._atomic_write(backup_path, encoded)
+        return backup_path
 
     def restore(self, character_id: str, now: float) -> float:
         cid = self._id(character_id)
