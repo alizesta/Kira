@@ -314,6 +314,62 @@ fn character_snapshot_preserves_subsecond_time_across_new_registry_restore() {
 
 
 #[test]
+fn failed_restore_preserves_all_existing_character_state_atomically() {
+    let kira_id = CharacterId::new("kira").unwrap();
+    let mut state = CharacterState::new(profile("kira", "Kira")).unwrap();
+
+    state.advance(&kira_id, 100.0).unwrap();
+    state.self_model.uncertainty_count = 4;
+    state.emotional_engine.observe_signal("praise", 100.0).unwrap();
+    let memory = EmotionalMemory::new(
+        kira_id.clone(),
+        "atomic-restore-memory",
+        MemoryKind::Interaction,
+        "Preserve this memory if restore fails",
+        18.0,
+        100,
+        Some(UserSignal::Achievement),
+    ).unwrap();
+    state.create_emotional_memory(&kira_id, memory, 100).unwrap();
+
+    let mut invalid_engine_snapshot: serde_json::Value =
+        serde_json::from_str(&state.snapshot_json(&kira_id, 100.0).unwrap()).unwrap();
+    invalid_engine_snapshot["emotional_engine_json"] =
+        serde_json::Value::String("not-json".to_owned());
+    let invalid_engine_snapshot = serde_json::to_string(&invalid_engine_snapshot).unwrap();
+
+    // Advance and mutate the live aggregate after the checkpoint. A rejected restore
+    // must not roll back or partially replace any of these newer values.
+    state.advance(&kira_id, 110.0).unwrap();
+    state.self_model.uncertainty_count = 9;
+    state.emotional_engine.observe_signal("thanks", 110.0).unwrap();
+    let before_engine = state.emotional_engine.to_json().unwrap();
+    let before_self_model = serde_json::to_string(&state.self_model).unwrap();
+    let before_memories = state.serialize_emotional_memories(&kira_id, 110).unwrap();
+
+    assert!(state.restore_snapshot_json(&invalid_engine_snapshot, 120.0).is_err());
+    assert_eq!(state.emotional_engine.to_json().unwrap(), before_engine);
+    assert_eq!(serde_json::to_string(&state.self_model).unwrap(), before_self_model);
+    assert_eq!(
+        state.serialize_emotional_memories(&kira_id, 110).unwrap(),
+        before_memories
+    );
+
+    let mut changed_identity: serde_json::Value =
+        serde_json::from_str(&state.snapshot_json(&kira_id, 120.0).unwrap()).unwrap();
+    changed_identity["profile"]["display_name"] =
+        serde_json::Value::String("Not Kira".to_owned());
+    let changed_identity = serde_json::to_string(&changed_identity).unwrap();
+    let before_identity_rejection = state.emotional_engine.to_json().unwrap();
+    assert!(state.restore_snapshot_json(&changed_identity, 130.0).is_err());
+    assert_eq!(
+        state.emotional_engine.to_json().unwrap(),
+        before_identity_rejection
+    );
+    assert_eq!(state.profile().display_name, "Kira");
+}
+
+#[test]
 fn character_snapshot_rejects_engine_state_older_than_capture_time() {
     let kira_id = CharacterId::new("kira").unwrap();
     let mut state = CharacterState::new(profile("kira", "Kira")).unwrap();
