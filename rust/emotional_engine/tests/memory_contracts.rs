@@ -508,7 +508,7 @@ fn python_memory_recall_scoring_and_both_retention_boundaries_match() {
     let kira_id = CharacterId::new("kira").unwrap();
     let mut kira = CharacterState::new(profile("kira", "Kira")).unwrap();
     let fourteen_days = 14 * 86_400_i64;
-    let now = 100_000_i64;
+    let now = 2_000_000_i64;
 
     let recent_signal = EmotionalMemory::new(
         kira_id.clone(),
