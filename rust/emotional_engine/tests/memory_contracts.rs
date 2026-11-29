@@ -501,3 +501,108 @@ fn reset_event_clears_only_the_owning_characters_emotional_memories() {
     assert_eq!(kira.emotional_memory_count(&kira_id, 110).unwrap(), 0);
     assert_eq!(ren.emotional_memory_count(&ren_id, 110).unwrap(), 1);
 }
+
+
+#[test]
+fn python_memory_recall_scoring_and_both_retention_boundaries_match() {
+    let kira_id = CharacterId::new("kira").unwrap();
+    let mut kira = CharacterState::new(profile("kira", "Kira")).unwrap();
+    let fourteen_days = 14 * 86_400_i64;
+    let now = 100_000_i64;
+
+    let recent_signal = EmotionalMemory::new(
+        kira_id.clone(),
+        "recent-stress",
+        MemoryKind::Interaction,
+        "exam stress before the interview",
+        50.0,
+        now,
+        Some(UserSignal::Stressed),
+    )
+    .unwrap();
+    let older_high_impact = EmotionalMemory::new(
+        kira_id.clone(),
+        "older-exam",
+        MemoryKind::Interaction,
+        "exam revision plan",
+        90.0,
+        now - fourteen_days,
+        None,
+    )
+    .unwrap();
+    let unrelated = EmotionalMemory::new(
+        kira_id.clone(),
+        "unrelated",
+        MemoryKind::Interaction,
+        "weekend cooking plans",
+        100.0,
+        now,
+        Some(UserSignal::Excited),
+    )
+    .unwrap();
+
+    for memory in [recent_signal, older_high_impact, unrelated] {
+        kira.create_emotional_memory(&kira_id, memory, now).unwrap();
+    }
+
+    let recalled = kira
+        .recall_emotional_memories(&kira_id, Some("exam"), now, 4)
+        .unwrap();
+    assert_eq!(
+        recalled.iter().map(|item| item.id.as_str()).collect::<Vec<_>>(),
+        vec!["recent-stress", "older-exam"],
+        "Python score includes impact, 14-day recency decay, signal bonus and token overlap"
+    );
+    assert!(kira
+        .recall_emotional_memories(&kira_id, Some(""), now, 4)
+        .unwrap()
+        .is_empty());
+
+    let interaction_expiry = now + 45 * 86_400;
+    let interaction = EmotionalMemory::new(
+        kira_id.clone(),
+        "interaction-expiry",
+        MemoryKind::Interaction,
+        "interaction at the retention boundary",
+        30.0,
+        interaction_expiry,
+        Some(UserSignal::Down),
+    )
+    .unwrap();
+    let emotion_expiry = now + 90 * 86_400;
+    let character_emotion = EmotionalMemory::new(
+        kira_id.clone(),
+        "emotion-expiry",
+        MemoryKind::CharacterEmotion,
+        "character emotion at the retention boundary",
+        30.0,
+        emotion_expiry,
+        None,
+    )
+    .unwrap();
+    kira.create_emotional_memory(&kira_id, interaction, interaction_expiry)
+        .unwrap();
+    kira.create_emotional_memory(&kira_id, character_emotion, emotion_expiry)
+        .unwrap();
+
+    assert!(kira
+        .recall_emotional_memories(&kira_id, Some("boundary"), interaction_expiry + 45 * 86_400, 8)
+        .unwrap()
+        .iter()
+        .any(|item| item.id == "interaction-expiry"));
+    assert!(!kira
+        .recall_emotional_memories(&kira_id, Some("boundary"), interaction_expiry + 45 * 86_400 + 1, 8)
+        .unwrap()
+        .iter()
+        .any(|item| item.id == "interaction-expiry"));
+    assert!(kira
+        .recall_emotional_memories(&kira_id, Some("boundary"), emotion_expiry + 90 * 86_400, 8)
+        .unwrap()
+        .iter()
+        .any(|item| item.id == "emotion-expiry"));
+    assert!(!kira
+        .recall_emotional_memories(&kira_id, Some("boundary"), emotion_expiry + 90 * 86_400 + 1, 8)
+        .unwrap()
+        .iter()
+        .any(|item| item.id == "emotion-expiry"));
+}
