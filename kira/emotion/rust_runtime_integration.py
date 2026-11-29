@@ -6,7 +6,6 @@ authoritative. A Rust mirror is disposable and is rebuilt from the loaded Python
 from __future__ import annotations
 
 import copy
-import json
 import logging
 import threading
 from pathlib import Path
@@ -251,6 +250,7 @@ class RustMoodShadowIntegration:
         self,
         character_id: str,
         runtime: Any,
+        emotion_shadow: RustEmotionShadow | None,
         event: dict[str, Any],
         now: float,
         python_operation: Callable[[], Any],
@@ -289,19 +289,16 @@ class RustMoodShadowIntegration:
                     if sidecar.exists():
                         shadow.restore(character_id, now)
                     self._feedback_shadows[character_id] = shadow
-                applied = shadow.apply_event(event)
-                if not applied:
-                    # Rust shadow deduplication must never suppress the authoritative Python
-                    # operation; it only prevents a duplicate diagnostic transition.
-                    return python_call()
+                if emotion_shadow is None:
+                    raise RustRolloutValidationError("feedback event has no synchronized emotion shadow")
+                learning_applied = shadow.apply_event(event)
+                emotion_applied = emotion_shadow.apply_event(event)
+                if learning_applied != emotion_applied:
+                    raise RustRolloutValidationError(
+                        "feedback event deduplication differs between learning and emotion shadows"
+                    )
                 result = python_call()
-                rust_view = shadow.view(character_id, now)
-                rust_emotion_payload = rust_view.get("emotional_state_json")
-                if not isinstance(rust_emotion_payload, str):
-                    raise RustRolloutValidationError("feedback facade omitted its emotional-state projection")
-                rust_emotion = json.loads(rust_emotion_payload)
-                if not isinstance(rust_emotion, dict):
-                    raise RustRolloutValidationError("feedback facade emotional-state projection is invalid")
+                rust_emotion = emotion_shadow.snapshot(now)
                 emotion_comparison = RustEmotionShadow.compare_snapshots(
                     result, rust_emotion, now=now, compare_events=False,
                 )
@@ -311,6 +308,7 @@ class RustMoodShadowIntegration:
                     )
                     self._diagnostic(character_id, mismatch)
                     self._feedback_shadows.pop(character_id, None)
+                    self._shadows.pop(character_id, None)
                     rollout.set_enabled(character_id, False)
                     return result
                 rust_learning = rust_view.get("learning", {})
@@ -334,6 +332,7 @@ class RustMoodShadowIntegration:
         except Exception as error:
             with self._lock:
                 self._feedback_shadows.pop(character_id, None)
+                self._shadows.pop(character_id, None)
             self._diagnostic(character_id, error)
             try:
                 rollout.set_enabled(character_id, False)
