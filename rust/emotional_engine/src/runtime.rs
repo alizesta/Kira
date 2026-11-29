@@ -15,13 +15,18 @@ pub struct CharacterState {
     emotional_engine: EmotionalEngine,
     self_model: SelfModel,
     emotional_memories: EmotionalMemoryStore,
-    pub schema_version: u32,
+    schema_version: u32,
 }
 
 impl CharacterState {
     /// Read the immutable identity associated with this character state.
     pub fn profile(&self) -> &CharacterProfile {
         &self.profile
+    }
+
+    /// Read the aggregate schema version without allowing external mutation.
+    pub fn schema_version(&self) -> u32 {
+        self.schema_version
     }
 
     /// Access this character's emotional engine only after validating its identity scope.
