@@ -121,6 +121,346 @@ def _valid_json_object_payload(value: object) -> bool:
     return isinstance(decoded, dict)
 
 
+def _is_finite_json_number(value: object, *, minimum: float | None = None,
+                            maximum: float | None = None) -> bool:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return False
+    try:
+        number = float(value)
+    except (TypeError, ValueError, OverflowError):
+        return False
+    return (
+        math.isfinite(number)
+        and (minimum is None or number >= minimum)
+        and (maximum is None or number <= maximum)
+    )
+
+
+def _is_json_integer(value: object, *, minimum: int = 0) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool) and value >= minimum
+
+
+def _valid_character_profile_payload(profile: object, character_id: str) -> bool:
+    fields = {"id", "display_name", "identity_version", "baseline_traits"}
+    if not isinstance(profile, dict) or set(profile) != fields:
+        return False
+    traits = profile.get("baseline_traits")
+    return (
+        profile.get("id") == character_id
+        and isinstance(profile.get("display_name"), str)
+        and bool(profile["display_name"].strip())
+        and len(profile["display_name"]) <= 80
+        and _is_json_integer(profile.get("identity_version"), minimum=1)
+        and isinstance(traits, dict)
+        and all(
+            isinstance(key, str)
+            and bool(key.strip())
+            and _is_finite_json_number(value, minimum=0.0, maximum=1.0)
+            for key, value in traits.items()
+        )
+    )
+
+
+def _valid_engine_state_payload(value: object, captured_at: float) -> bool:
+    if not _valid_json_object_payload(value):
+        return False
+    try:
+        state = json.loads(value)
+    except (TypeError, ValueError, RecursionError):
+        return False
+    required = {"schema", "updated_at", "emotions", "behaviors", "energy", "relationship"}
+    relationship_fields = {"trust", "closeness", "familiarity", "comfort", "tension"}
+    if not required.issubset(state):
+        return False
+    relationship = state.get("relationship")
+    if (
+        state.get("schema") != 1
+        or isinstance(state.get("schema"), bool)
+        or not _is_finite_json_number(state.get("updated_at"), minimum=0.0, maximum=captured_at)
+        or not _is_finite_json_number(state.get("energy"), minimum=0.0, maximum=100.0)
+        or not isinstance(state.get("emotions"), dict)
+        or not isinstance(state.get("behaviors"), dict)
+        or not isinstance(relationship, dict)
+        or set(relationship) != relationship_fields
+    ):
+        return False
+    if not all(
+        _is_finite_json_number(score, minimum=0.0, maximum=100.0)
+        for score in state["emotions"].values()
+    ):
+        return False
+    if not all(
+        _is_finite_json_number(score, minimum=0.0, maximum=100.0)
+        for score in state["behaviors"].values()
+    ):
+        return False
+    if not all(
+        _is_finite_json_number(score, minimum=0.0, maximum=100.0)
+        for score in relationship.values()
+    ):
+        return False
+    if "last_signal" in state and not isinstance(state["last_signal"], str):
+        return False
+    if "last_interaction" in state and not _is_finite_json_number(
+        state["last_interaction"], minimum=0.0, maximum=captured_at
+    ):
+        return False
+    if "last_user_signals" in state and (
+        not isinstance(state["last_user_signals"], list)
+        or not all(isinstance(item, str) for item in state["last_user_signals"])
+    ):
+        return False
+    if "recent_events" in state:
+        events = state["recent_events"]
+        if not isinstance(events, list) or len(events) > 80:
+            return False
+        for event in events:
+            if (
+                not isinstance(event, dict)
+                or set(event) != {"name", "at", "detail"}
+                or not isinstance(event["name"], str)
+                or len(event["name"]) > 80
+                or not isinstance(event["detail"], str)
+                or len(event["detail"]) > 180
+                or not _is_finite_json_number(event["at"], minimum=0.0, maximum=captured_at)
+            ):
+                return False
+    return True
+
+
+def _valid_runtime_config_payload(value: object) -> bool:
+    if not _valid_json_object_payload(value):
+        return False
+    try:
+        config = json.loads(value)
+    except (TypeError, ValueError, RecursionError):
+        return False
+    numeric_fields = {
+        "emotion_half_life_s", "behavior_half_life_s",
+        "energy_recovery_per_second", "user_message_energy_cost",
+        "reply_energy_cost", "relationship_tension_recovery_per_day",
+        "wait_after_s", "away_after_s", "very_long_away_s",
+    }
+    required = numeric_fields | {"event_limit", "relationship_deltas"}
+    if not required.issubset(config):
+        return False
+    for name in numeric_fields:
+        minimum = 0.0 if name not in {"emotion_half_life_s", "behavior_half_life_s"} else 0.000000000001
+        if not _is_finite_json_number(config[name], minimum=minimum):
+            return False
+    if not (
+        config["wait_after_s"] <= config["away_after_s"] <= config["very_long_away_s"]
+        and _is_json_integer(config["event_limit"], minimum=1)
+        and config["event_limit"] <= 80
+        and isinstance(config["relationship_deltas"], dict)
+        and all(
+            isinstance(key, str) and _is_finite_json_number(amount)
+            for key, amount in config["relationship_deltas"].items()
+        )
+    ):
+        return False
+    return True
+
+
+def _valid_self_model_payload(model: object, character_id: str, captured_at: float) -> bool:
+    fields = {
+        "character_id", "evidence", "capabilities", "limits", "active_hint",
+        "uncertainty_count", "verified_corrections", "error_count",
+        "last_reflection_at", "reflection_window_started_at", "reflection_window_count",
+        "last_reflection_evidence_ids", "reflection_evidence_history",
+    }
+    if not isinstance(model, dict) or set(model) != fields:
+        return False
+    if (
+        model.get("character_id") != character_id
+        or not all(isinstance(model.get(name), list) for name in (
+            "evidence", "capabilities", "limits",
+            "last_reflection_evidence_ids", "reflection_evidence_history",
+        ))
+        or not all(_is_json_integer(model.get(name)) for name in (
+            "uncertainty_count", "verified_corrections", "error_count",
+            "last_reflection_at", "reflection_window_started_at", "reflection_window_count",
+        ))
+        or model["last_reflection_at"] > captured_at
+        or model["reflection_window_started_at"] > captured_at
+    ):
+        return False
+    evidence_ids = set()
+    for evidence in model["evidence"]:
+        if (
+            not isinstance(evidence, dict)
+            or set(evidence) != {"id", "source", "observed_at"}
+            or not isinstance(evidence["id"], str)
+            or not evidence["id"].strip()
+            or len(evidence["id"]) > 96
+            or evidence["source"] not in {"direct_observation", "tool_result", "user_confirmation"}
+            or not _is_json_integer(evidence["observed_at"])
+            or evidence["observed_at"] > captured_at
+            or evidence["id"] in evidence_ids
+        ):
+            return False
+        evidence_ids.add(evidence["id"])
+    if model["active_hint"] is not None:
+        hint = model["active_hint"]
+        if (
+            not isinstance(hint, dict)
+            or set(hint) != {"text", "evidence_ids", "created_at", "expires_at"}
+            or not isinstance(hint["text"], str)
+            or not hint["text"].strip()
+            or len(hint["text"]) > 220
+            or not isinstance(hint["evidence_ids"], list)
+            or not hint["evidence_ids"]
+            or not all(isinstance(item, str) and item in evidence_ids for item in hint["evidence_ids"])
+            or len(set(hint["evidence_ids"])) != len(hint["evidence_ids"])
+            or not _is_json_integer(hint["created_at"])
+            or not _is_json_integer(hint["expires_at"], minimum=1)
+            or hint["created_at"] > captured_at
+            or not hint["created_at"] < hint["expires_at"] <= hint["created_at"] + 3600
+            or captured_at >= hint["expires_at"]
+        ):
+            return False
+    evidence_statuses = {"verified", "inferred", "unknown"}
+    for estimate in model["capabilities"]:
+        if (
+            not isinstance(estimate, dict)
+            or set(estimate) != {
+                "capability", "confidence", "evidence_count", "evidence_status",
+                "evidence_ids", "last_verified_at",
+            }
+            or not isinstance(estimate["capability"], str)
+            or not estimate["capability"].strip()
+            or len(estimate["capability"]) > 64
+            or not _is_finite_json_number(estimate["confidence"], minimum=0.0, maximum=1.0)
+            or not _is_json_integer(estimate["evidence_count"])
+            or estimate["evidence_status"] not in evidence_statuses
+            or not isinstance(estimate["evidence_ids"], list)
+            or estimate["evidence_count"] != len(estimate["evidence_ids"])
+            or len(estimate["evidence_ids"]) > 16
+            or len(set(estimate["evidence_ids"])) != len(estimate["evidence_ids"])
+            or not all(isinstance(item, str) and item in evidence_ids for item in estimate["evidence_ids"])
+            or not _is_json_integer(estimate["last_verified_at"])
+            or estimate["last_verified_at"] > captured_at
+        ):
+            return False
+    for limit in model["limits"]:
+        if (
+            not isinstance(limit, dict)
+            or set(limit) != {
+                "capability", "description", "confidence", "evidence_status",
+                "evidence_ids", "last_verified_at",
+            }
+            or not isinstance(limit["capability"], str)
+            or not limit["capability"].strip()
+            or len(limit["capability"]) > 64
+            or not isinstance(limit["description"], str)
+            or not limit["description"].strip()
+            or len(limit["description"]) > 180
+            or not _is_finite_json_number(limit["confidence"], minimum=0.0, maximum=1.0)
+            or limit["evidence_status"] not in evidence_statuses
+            or not isinstance(limit["evidence_ids"], list)
+            or len(limit["evidence_ids"]) > 16
+            or len(set(limit["evidence_ids"])) != len(limit["evidence_ids"])
+            or not all(isinstance(item, str) and item in evidence_ids for item in limit["evidence_ids"])
+            or not _is_json_integer(limit["last_verified_at"])
+            or limit["last_verified_at"] > captured_at
+        ):
+            return False
+    if not all(
+        isinstance(item, str) and item in evidence_ids
+        for item in model["last_reflection_evidence_ids"]
+    ):
+        return False
+    if not all(
+        isinstance(history, list) and all(
+            isinstance(item, str) and item in evidence_ids for item in history
+        )
+        for history in model["reflection_evidence_history"]
+    ):
+        return False
+    if len(model["reflection_evidence_history"]) != model["reflection_window_count"]:
+        return False
+    if model["reflection_window_count"] > 12:
+        return False
+    return True
+
+
+def _valid_emotional_memory_payload(memory: object, character_id: str, captured_at: float) -> bool:
+    fields = {
+        "character_id", "id", "kind", "provenance", "text", "created_at",
+        "reinforced_at", "last_recalled_at", "recall_count", "reinforcements",
+        "speaker", "impact",
+    }
+    if not isinstance(memory, dict) or set(memory) != fields:
+        return False
+    kind = memory.get("kind")
+    if (
+        memory.get("character_id") != character_id
+        or not isinstance(memory.get("id"), str)
+        or not memory["id"].strip()
+        or len(memory["id"]) > 96
+        or kind not in {"interaction", "kira_emotion"}
+        or not isinstance(memory.get("text"), str)
+        or not memory["text"].strip()
+        or len(memory["text"]) > 280
+        or not all(_is_json_integer(memory.get(name)) for name in (
+            "created_at", "reinforced_at", "last_recalled_at",
+            "recall_count", "reinforcements",
+        ))
+        or memory["created_at"] > memory["reinforced_at"]
+        or memory["reinforced_at"] > captured_at
+        or memory["last_recalled_at"] > captured_at
+        or not _is_finite_json_number(memory.get("impact"), minimum=0.0, maximum=100.0)
+    ):
+        return False
+    if kind == "interaction":
+        provenance = memory["provenance"]
+        if (
+            memory["speaker"] != "user"
+            or not isinstance(provenance, dict)
+            or set(provenance) != {"user_interaction"}
+            or not isinstance(provenance["user_interaction"], dict)
+            or set(provenance["user_interaction"]) != {"signal"}
+        ):
+            return False
+        signal = provenance["user_interaction"]["signal"]
+        if signal is not None and signal not in {
+            "down", "stressed", "hostile", "frustrated", "praise", "flirt", "thanks",
+            "excited", "joke", "apology", "goodbye", "jealous", "bored", "achievement",
+            "hurt", "gaming",
+        }:
+            return False
+    elif memory["speaker"] != "assistant" or memory["provenance"] != "character_reply":
+        return False
+    return True
+
+
+def _valid_rust_snapshot_payload(snapshot: object, character_id: str) -> bool:
+    if (
+        not isinstance(snapshot, dict)
+        or set(snapshot) != _RUST_SNAPSHOT_FIELDS
+        or snapshot.get("schema_version") != RUST_CHARACTER_SNAPSHOT_SCHEMA
+        or isinstance(snapshot.get("schema_version"), bool)
+        or snapshot.get("character_id") != character_id
+        or not _valid_persisted_timestamp(snapshot.get("captured_at"))
+        or not _valid_character_profile_payload(snapshot.get("profile"), character_id)
+        or not _valid_engine_state_payload(snapshot.get("emotional_engine_json"), float(snapshot["captured_at"]))
+        or not _valid_runtime_config_payload(snapshot.get("runtime_config_json"))
+        or not _valid_self_model_payload(snapshot.get("self_model"), character_id, float(snapshot["captured_at"]))
+        or not isinstance(snapshot.get("emotional_memories"), list)
+        or len(snapshot["emotional_memories"]) > 120
+    ):
+        return False
+    ids = set()
+    for memory in snapshot["emotional_memories"]:
+        if (
+            not _valid_emotional_memory_payload(memory, character_id, float(snapshot["captured_at"]))
+            or memory["id"] in ids
+        ):
+            return False
+        ids.add(memory["id"])
+    return True
+
+
 def build_runtime_config_json(library: object | None, now: float) -> str:
     """Serialize the exact validated Python runtime policy for a Rust character aggregate."""
     policy = build_runtime_kwargs(library, now)
@@ -208,27 +548,7 @@ class RustCharacterStatePersistence:
                     "emotional_memories",
                 }
                 or previous_snapshot.get("character_id") != self.character_id
-                or not isinstance(previous_snapshot.get("profile"), dict)
-                or (
-                    previous_snapshot["profile"].get("id") is not None
-                    and previous_snapshot["profile"].get("id") != self.character_id
-                )
-                or not isinstance(previous_snapshot.get("self_model"), dict)
-                or (
-                    previous_snapshot["self_model"].get("character_id") is not None
-                    and previous_snapshot["self_model"].get("character_id") != self.character_id
-                )
-                or not _valid_json_object_payload(previous_snapshot.get("emotional_engine_json"))
-                or not _valid_json_object_payload(previous_snapshot.get("runtime_config_json"))
-                or not isinstance(previous_snapshot.get("emotional_memories"), list)
-                or any(
-                    not isinstance(memory, dict)
-                    or (
-                        memory.get("character_id") is not None
-                        and memory.get("character_id") != self.character_id
-                    )
-                    for memory in previous_snapshot["emotional_memories"]
-                )
+                or not _valid_rust_snapshot_payload(previous_snapshot, self.character_id)
                 or isinstance(previous_snapshot.get("schema_version"), bool)
                 or previous_snapshot.get("schema_version") != RUST_CHARACTER_SNAPSHOT_SCHEMA
                 or not _valid_persisted_timestamp(previous_snapshot.get("captured_at"))
