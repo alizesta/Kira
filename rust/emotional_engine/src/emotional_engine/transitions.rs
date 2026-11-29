@@ -348,8 +348,11 @@ pub(super) fn observe_absence(
     if !elapsed_seconds.is_finite() || elapsed_seconds < 0.0 {
         return Err("absence duration must be finite and non-negative".to_string());
     }
+    if elapsed_seconds > now {
+        return Err("absence duration cannot exceed the event timestamp".to_string());
+    }
     advance(state, config, now)?;
-    apply_absence_effects(state, config, elapsed_seconds, now);
+    state.last_interaction = now - elapsed_seconds;
     record_event(state, config, "absence", now, format!("{:.1}", elapsed_seconds / 3_600.0));
     Ok(())
 }
