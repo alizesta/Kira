@@ -305,6 +305,15 @@ impl EmotionalEngine {
     /// Apply one canonical event exactly once. All validation and transitions happen
     /// against a staged state; rejected events never partially mutate the live engine.
     pub fn apply_event(&mut self, event: &EmotionEvent) -> Result<bool, String> {
+        self.apply_event_with_profile(event, &std::collections::BTreeMap::new())
+    }
+
+    /// Apply a canonical event using immutable, owner-approved character profile traits.
+    pub fn apply_event_with_profile(
+        &mut self,
+        event: &EmotionEvent,
+        profile_traits: &std::collections::BTreeMap<String, f64>,
+    ) -> Result<bool, String> {
         event.validate()?;
         if self.state.processed_event_ids.iter().any(|seen| seen == &event.event_id) {
             return Ok(false);
@@ -353,8 +362,8 @@ impl EmotionalEngine {
             }
             EmotionEventPayload::Initiative { kind, intensity } => {
                 transitions::observe_initiative(
-                    &mut next, &self.config, kind, *intensity * event.confidence,
-                    event.occurred_at,
+                    &mut next, &self.config, profile_traits, kind,
+                    *intensity * event.confidence, event.occurred_at,
                 )?;
             }
             EmotionEventPayload::Reset => {
