@@ -9,6 +9,7 @@ from kira import mood as mood_module
 from kira.emotion.rust_runtime_integration import RustMoodShadowIntegration
 from kira.emotion.rust_authority import RustAuthorityError
 from kira.emotion.rust_shadow import RustEmotionShadow
+from kira.emotion.runtime import EmotionalRuntime
 
 
 class _Runtime:
@@ -480,6 +481,39 @@ class RustMoodShadowIntegrationTests(unittest.TestCase):
 
         self.assertTrue(all(not thread.is_alive() for thread in threads))
         self.assertEqual(errors, [])
+
+    def test_emotional_runtime_instances_have_independent_state_and_locks(self):
+        with tempfile.TemporaryDirectory() as directory:
+            kira = EmotionalRuntime(path=Path(directory) / "kira.json")
+            ren = EmotionalRuntime(path=Path(directory) / "ren.json")
+            mika = EmotionalRuntime(path=Path(directory) / "mika.json")
+
+            self.assertIsNot(kira._lock, ren._lock)
+            self.assertIsNot(ren._lock, mika._lock)
+            self.assertIsNot(kira._state, ren._state)
+            self.assertIsNot(kira.relationship_engine, ren.relationship_engine)
+
+            kira.on_user_message("Kira only", ["praise"], now=100.0)
+            ren.on_user_message("Ren only", ["thanks"], now=100.0)
+            mika.on_user_message("Mika only", ["achievement"], now=100.0)
+
+            self.assertEqual(kira._state["last_user_signals"], ["praise"])
+            self.assertEqual(ren._state["last_user_signals"], ["thanks"])
+            self.assertEqual(mika._state["last_user_signals"], ["achievement"])
+            self.assertNotEqual(kira._state["relationship"], ren._state["relationship"])
+
+    def test_memory_observer_without_rollout_does_not_use_uninitialized_result(self):
+        with tempfile.TemporaryDirectory() as directory:
+            integration = RustMoodShadowIntegration(Path(directory) / "flags.json")
+            runtime = _Runtime()
+            runtime.memory_observer = lambda *args: None
+            runtime.memory_recall_observer = lambda *args: None
+
+            integration._record_memory_event(
+                "kira", runtime, "interaction", "memory text", 8.0, 100.0, "praise",
+            )
+
+            self.assertIsNone(runtime.memory_observer)
 
     def test_character_shadow_locks_are_independent_and_stable(self):
         with tempfile.TemporaryDirectory() as directory:
