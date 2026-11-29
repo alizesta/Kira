@@ -529,6 +529,9 @@ class RustMoodShadowIntegrationTests(unittest.TestCase):
                 def record_user_confirmed_capability(self, *args, **kwargs):
                     return {"verified": True}
 
+                def production_snapshot(self, *args, **kwargs):
+                    return {"character_id": "kira"}
+
             integration._feedback_shadows["kira"] = Facade()
             integration.record_user_confirmed_capability(
                 "kira", "web research", "kira-confirmation", 100.0,
@@ -541,6 +544,12 @@ class RustMoodShadowIntegrationTests(unittest.TestCase):
             ):
                 integration.observe_self_model_turn("kira", [], None, 101.0)
             self.assertEqual(integration._authority_mutations["kira"], 2)
+
+            self.assertEqual(
+                integration.authoritative_snapshot("kira", 102.0),
+                {"character_id": "kira"},
+            )
+            self.assertEqual(integration._authority_mutations["kira"], 3)
 
     def test_character_shadow_locks_are_independent_and_stable(self):
         with tempfile.TemporaryDirectory() as directory:
