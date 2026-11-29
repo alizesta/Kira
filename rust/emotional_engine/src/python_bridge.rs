@@ -201,12 +201,19 @@ impl PySelfAwarenessRuntime {
         Self { runtime: SelfAwarenessRuntime::new(), learning: HashMap::new() }
     }
 
-    pub fn register_json(&mut self, profile_json: &str, now: f64) -> PyResult<String> {
+    #[pyo3(signature = (profile_json, now, runtime_config_json=None))]
+    pub fn register_json(&mut self, profile_json: &str, now: f64, runtime_config_json: Option<&str>) -> PyResult<String> {
         let profile: CharacterProfile = serde_json::from_str(profile_json)
             .map_err(|e| PyValueError::new_err(e.to_string()))?;
         let id = profile.id.clone();
-        self.runtime.register(profile.clone(), now)
-            .map_err(|e| PyValueError::new_err(e.to_string()))?;
+        if let Some(config) = runtime_config_json {
+            let default_engine = EmotionalEngine::new(now).map_err(PyValueError::new_err)?;
+            let state_payload = default_engine.to_state_json().map_err(PyValueError::new_err)?;
+            let engine = EmotionalEngine::from_snapshot_parts(&state_payload, config, now).map_err(PyValueError::new_err)?;
+            self.runtime.register_with_engine(profile.clone(), engine).map_err(|e| PyValueError::new_err(e.to_string()))?;
+        } else {
+            self.runtime.register(profile.clone(), now).map_err(|e| PyValueError::new_err(e.to_string()))?;
+        }
         let learning = LearningState::with_defaults(id.clone(), &profile.baseline_traits);
         self.learning.insert(id, learning);
         Ok("registered".to_owned())
