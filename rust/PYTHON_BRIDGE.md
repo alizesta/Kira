@@ -2,7 +2,7 @@
 
 ## Current state
 
-The crate declares a PyO3 extension module named `kira_emotional_engine`. It exposes `EmotionalEngine`, `CharacterState` and the unified `SelfAwarenessRuntime` Python facade backed by the pure-Rust per-character aggregate. The bridge supports validated profile construction, typed signal/turn/reply/feedback application, self-model and learning state, scoped emotional-memory operations, versioned snapshot capture and atomic snapshot restore. Native domain modules remain PyO3-free; only `python_bridge.rs` owns the Python wrappers. KR-09 now connects the emotion mirror to the character-scoped mood lifecycle in diagnostic shadow mode; Python remains authoritative and Rust output is never published to chat or avatar state.
+The crate declares a PyO3 extension module named `kira_emotional_engine`. It exposes `EmotionalEngine`, `CharacterState` and the unified `SelfAwarenessRuntime` Python facade backed by the pure-Rust per-character aggregate. The bridge supports validated profile construction, typed signal/turn/reply/feedback application, canonical EmotionEvent JSON dispatch with per-character deduplication, self-model and learning state, scoped emotional-memory operations, versioned snapshot capture and atomic snapshot restore. Native domain modules remain PyO3-free; only `python_bridge.rs` owns the Python wrappers. KR-09 now connects the emotion mirror to the character-scoped mood lifecycle in diagnostic shadow mode; Python remains authoritative and Rust output is never published to chat or avatar state.
 
 
 ## Optional shadow adapter utility
@@ -21,6 +21,8 @@ The crate declares a PyO3 extension module named `kira_emotional_engine`. It exp
 - `RustEmotionShadow` remains a disposable in-memory mirror. `RustCharacterStatePersistence` is a separate opt-in sidecar for the Rust `CharacterState` bridge; neither utility mutates authoritative Python persistence or publishes Rust output.
 - `kira/emotion/rust_runtime_integration.py` connects the mirror to `kira/mood.py` per character. Supported transitions are user messages, model-inferred signals, replies and library events. Feedback, initiative metadata and reset are Python-owned transitions that reseed the mirror from the current Python state rather than pretending to have parity.
 - The rollout config is `DATA_DIR/rust_rollout.json`; absent flags are off. An explicit `mood.set_rust_rollout_enabled(character_id, True)` opts a character into diagnostic shadowing. On restart, persisted opt-in is not active until the adapter successfully reconstructs that character's mirror from the loaded Python state. Each mirrored transition must pass normalized snapshot comparison; mismatch or Rust failure disables only that character. Python results and Python persistence remain authoritative at every point.
+
+- `SelfAwarenessRuntime.apply_event(event)` and PyO3 `apply_event_json(payload)` validate the canonical event envelope and route it through the Rust character boundary. Accepted event IDs are retained in the serialized emotional state (last 256 per character), so retries are idempotent across aggregate snapshot/restore. Duplicate delivery returns `false`; invalid or stale events fail before commit. Provenance is bound to the payload kind, classifier confidence scales user-signal impulses, model confidence scales model weight, and reply confidence scales reply intensity. The optional `RustSelfAwarenessShadow.apply_event(mapping)` only serializes and forwards the envelope; it does not interpret emotion policy.
 
 ## Required adapter behavior
 
