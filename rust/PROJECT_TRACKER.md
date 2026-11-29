@@ -712,3 +712,14 @@ Do not paste code, long explanations, full test output, repeated project backgro
 - **Checks:** GitHub fetch-back and static review of both changed files. No local checkout or Rust toolchain is available in this execution environment; Python test execution was not performed. No GitHub Actions/hosted runner and no user-PC testing used.
 - **Status:** IN_PROGRESS — concurrency hardening committed; production wiring, persistent feature-flag policy, Windows wheel build/import, restart/rollback exercise and real PyO3 parity remain unverified.
 - **Next:** Integrate only after local Python/Rust/PyO3 and persistence gates are executable; keep Python authoritative and per-character opt-in until all KR-09 acceptance criteria pass.
+
+
+### 2026-11-29 — KR-09 — mandatory Rust output acceptance gate — Agent: GPT-6
+
+- **Finding:** The initial rollout dispatcher treated every successful Rust call as accepted, even if the Rust result was semantically wrong. That is unsafe for shadow parity and staged migration.
+- **Result:** Added a mandatory per-call validator to `RustRollout.dispatch`. Rust is not invoked when no validator is supplied. The validator must return literal boolean `True`; false, non-boolean, or raised validation disables only that character and routes to Python. Rust exceptions retain the same fallback. Python fallback exceptions propagate. Independent per-character locking remains intact.
+- **Tests authored:** Missing validator prevents Rust invocation; false validator, validator exception and non-boolean result fail closed; valid result stays on Rust; Python fallback exception propagates; character isolation and concurrent dispatch remain covered.
+- **Files:** `kira/emotion/rust_rollout.py`, `tests/test_rust_rollout.py`, `rust/PYTHON_BRIDGE.md`, tracker.
+- **Checks:** GitHub fetch-back and static review of implementation, tests and documentation. Test suite not executed; no local checkout/toolchain in this environment. No hosted CI or user-PC test used.
+- **Status:** IN_PROGRESS — rollout now refuses unvalidated Rust results, but no production caller supplies the parity validator yet. Persistent feature flags, chat wiring, Windows extension build/import, restart/rollback and real Python/Rust parity remain outstanding.
+- **Next:** Implement durable opt-in flags with default-off semantics and explicit per-character disable/rollback. Do not wire Rust into production until a real parity validator and native acceptance gates are available.
