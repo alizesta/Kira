@@ -308,3 +308,58 @@ fn snapshot_round_trip_recovers_into_a_fresh_runtime_and_rejects_foreign_scope()
         ))
     ));
 }
+
+
+#[test]
+fn feedback_learning_is_owned_by_facade_and_survives_aggregate_restore() {
+    let mut runtime = trio();
+    let kira = id("kira");
+    let ren = id("ren");
+
+    runtime.observe_feedback(&kira, FeedbackCategory::LikedSupport, T0).unwrap();
+    runtime.observe_feedback(
+        &kira,
+        FeedbackCategory::LikedSupport,
+        T0 + 8.0 * 60.0 * 60.0,
+    ).unwrap();
+
+    let kira_learning: serde_json::Value =
+        serde_json::from_str(&runtime.learning_json(&kira).unwrap()).unwrap();
+    let ren_learning: serde_json::Value =
+        serde_json::from_str(&runtime.learning_json(&ren).unwrap()).unwrap();
+    assert_eq!(kira_learning["revision"]["version"], 1);
+    assert_eq!(ren_learning["revision"]["version"], 0);
+    assert_ne!(
+        kira_learning["profile"]["traits"]["warmth"],
+        ren_learning["profile"]["traits"]["warmth"]
+    );
+
+    let captured_at = T0 + 8.0 * 60.0 * 60.0 + 1.0;
+    let aggregate = runtime.aggregate_snapshot_json(&kira, captured_at).unwrap();
+    let mut restored = SelfAwarenessRuntime::new();
+    restored.restore_aggregate_json(&kira, &aggregate, captured_at).unwrap();
+    assert_eq!(
+        restored.learning_json(&kira).unwrap(),
+        runtime.learning_json(&kira).unwrap()
+    );
+
+    let before_rollback = restored.learning_json(&kira).unwrap();
+    let restored_version = restored.rollback_learning(&kira, 0, captured_at + 1.0).unwrap();
+    assert_eq!(restored_version, 2);
+    assert_ne!(restored.learning_json(&kira).unwrap(), before_rollback);
+    assert_eq!(restored.learning_json(&ren), Err(SelfAwarenessError::UnknownCharacter).map(|_| String::new()));
+}
+
+#[test]
+fn aggregate_restore_rejects_bad_learning_without_mutating_character() {
+    let mut runtime = trio();
+    let kira = id("kira");
+    runtime.observe_feedback(&kira, FeedbackCategory::LikedSupport, T0).unwrap();
+    let mut aggregate: serde_json::Value = serde_json::from_str(
+        &runtime.aggregate_snapshot_json(&kira, T0 + 1.0).unwrap()
+    ).unwrap();
+    aggregate["learning_json"] = serde_json::json!("{malformed");
+    let before = runtime.learning_json(&kira).unwrap();
+    assert!(runtime.restore_aggregate_json(&kira, &aggregate.to_string(), T0 + 2.0).is_err());
+    assert_eq!(runtime.learning_json(&kira).unwrap(), before);
+}
