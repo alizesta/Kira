@@ -6,11 +6,11 @@ a diagnostic/shadow harness; importing this file does not import the PyO3 module
 from __future__ import annotations
 
 import importlib
+import json
 import math
+import threading
 from collections.abc import Mapping, Sequence
 from typing import Any
-import json
-import threading
 
 from .rust_policy import build_runtime_kwargs, build_rust_state_json, build_trigger_effects_json
 
@@ -21,8 +21,13 @@ class RustEmotionUnavailable(RuntimeError):
 class RustEmotionShadow:
     """Per-instance Rust mirror; never owns persistence or user-visible output."""
 
-    def __init__(self, engine: object, library: object | None = None, character_id: str | None = None,
-                 profile_traits: Mapping[str, float] | None = None) -> None:
+    def __init__(
+        self,
+        engine: object,
+        library: object | None = None,
+        character_id: str | None = None,
+        profile_traits: Mapping[str, float] | None = None,
+    ) -> None:
         self._engine = engine
         self._library = library
         self._character_id = str(character_id) if character_id is not None else None
