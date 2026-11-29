@@ -854,9 +854,7 @@ class RustMoodShadowIntegration:
             except Exception:
                 _log.warning("Unable to persist Rust shadow disable for %s",
                              character_id, exc_info=True)
-            with self._lock:
-                self._shadows.pop(character_id, None)
-                self._feedback_shadows.pop(character_id, None)
+            self._discard_character_shadows(character_id, runtime)
 
 
 _INTEGRATION: RustMoodShadowIntegration | None = None
