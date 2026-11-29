@@ -35,7 +35,7 @@ impl ReflectionHint {
 }
 
 impl SelfModel {
-    fn sanitize_legacy_reflection(&mut self) {
+    pub(super) fn sanitize_legacy_reflection(&mut self) {
         let evidence_by_id: HashMap<&str, &CapabilityEvidence> =
             self.evidence.iter().map(|item| (item.id.as_str(), item)).collect();
         let invalid_hint = self.active_hint.as_ref().is_some_and(|hint| {
