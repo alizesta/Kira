@@ -74,7 +74,7 @@ impl CharacterState {
     pub fn snapshot(
         &mut self,
         character_id: &CharacterId,
-        now: i64,
+        now: f64,
     ) -> Result<CharacterSnapshot, SnapshotError> {
         self.advance(character_id, now)?;
         let emotional_engine_json = self.emotional_engine
@@ -101,7 +101,7 @@ impl CharacterState {
     pub fn snapshot_json(
         &mut self,
         character_id: &CharacterId,
-        now: i64,
+        now: f64,
     ) -> Result<String, SnapshotError> {
         self.snapshot(character_id, now)?.to_json()
     }
@@ -142,7 +142,7 @@ impl CharacterState {
     pub fn from_snapshot(
         expected_id: &CharacterId,
         snapshot: CharacterSnapshot,
-        now: i64,
+        now: f64,
     ) -> Result<Self, SnapshotError> {
         snapshot.validate_for(expected_id, now)?;
         let emotional_engine = EmotionalEngine::from_snapshot_parts(
@@ -153,7 +153,7 @@ impl CharacterState {
         let mut emotional_memories = EmotionalMemoryStore::new(expected_id.clone());
         let memories_json = serde_json::to_string(&snapshot.emotional_memories)
             .map_err(|error| SnapshotError::Serialization(error.to_string()))?;
-        emotional_memories.restore_json(expected_id, &memories_json, snapshot.captured_at)
+        emotional_memories.restore_json(expected_id, &memories_json, snapshot.captured_at.floor() as i64)
             .map_err(|error| SnapshotError::InvalidMemories(error.to_string()))?;
         let mut restored = Self {
             profile: snapshot.profile,
@@ -251,7 +251,7 @@ impl CharacterRegistry {
     pub fn snapshot_json(
         &mut self,
         id: &CharacterId,
-        now: i64,
+        now: f64,
     ) -> Result<String, SnapshotError> {
         self.states.get_mut(id)
             .ok_or(SnapshotError::MissingCharacter)?
@@ -263,7 +263,7 @@ impl CharacterRegistry {
         &mut self,
         id: &CharacterId,
         payload: &str,
-        now: i64,
+        now: f64,
     ) -> Result<(), SnapshotError> {
         let snapshot = CharacterSnapshot::from_json(payload, id, now)?;
         if let Some(state) = self.states.get_mut(id) {
