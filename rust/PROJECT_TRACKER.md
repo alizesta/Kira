@@ -1021,3 +1021,11 @@ Do not paste code, long explanations, full test output, repeated project backgro
 - **Not run:** All tests, Cargo fmt/check/Clippy, PyO3 build/import and shadow integration remain unexecuted under the active verification waiver.
 - **Status:** SOURCE IMPLEMENTATION COMPLETE — RUNTIME PARITY UNVERIFIED. Do not mark Task 2 accepted until the public Python/PyO3 parity matrix is run and passes.
 - **Next:** Owner must explicitly lift the test waiver before native/runtime verification; no production authority cutover is part of Task 2.
+
+### 2026-11-29 — Task 2 / KR-02B — atomic typed-turn regression coverage — Agent: GPT-6
+- **Coverage addition:** Added public observe_typed_turn regressions proving classified and model-inferred signals deduplicate correctly, charge energy/count relationship messages once, preserve event ordering, and apply reduced model effects.
+- **Atomicity coverage:** Added a rejected-turn case with a non-finite model weight, asserting that the classified user-message half is not committed.
+- **Files:** rust/emotional_engine/tests/parity.rs.
+- **Commit:** f7bae9de1c3e2911123524a6f71f36d8ca9c1716.
+- **Verification:** Source fetch-back only. Tests remain unexecuted under the active owner waiver.
+- **Status:** SOURCE IMPLEMENTATION COMPLETE — RUNTIME PARITY UNVERIFIED. Remaining acceptance work is execution of the complete Python/Rust parity and native integration test matrix after the owner lifts the waiver.
