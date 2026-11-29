@@ -113,8 +113,8 @@ The facade coordinates modules; it does not implement their policies. No module 
 | `snapshot` | Versioned, validated per-character domain-state checkpoints including runtime policy | Implemented; schema v3 |
 | `python_bridge` | Thin PyO3 wrapper for per-character snapshot and persistence contracts | Implemented; opt-in, no production wiring |
 | `behavior` | Delivery disposition, suppression and priority resolution | Planned; currently represented inside emotion transitions |
-| `self_awareness` | Public facade coordinating identity, state, emotion, memory, introspection and learning | Planned; must not duplicate domain logic |
-| `learning` | Character-scoped explicit-feedback trait updates, thresholds, cooldown, delta cap and versioned rollback | Implemented; Python adapter and snapshot persistence pending |
+| `self_awareness` | Public facade coordinating identity, state, emotion, memory, introspection and learning | Rust facade authored; opt-in PyO3 adapter and Python shadow integration authored, execution pending |
+| `learning` | Character-scoped explicit-feedback trait updates, thresholds, cooldown, delta cap and versioned rollback | Rust contracts and facade bridge integration authored; adapter persistence authored; verification pending |
 | Python adapter | Per-character Rust snapshot sidecar, timestamps, projections and shadow-only persistence | Implemented as opt-in adapter; no production wiring or authority change |
 
 
@@ -187,3 +187,8 @@ The facade coordinates modules; it does not implement their policies. No module 
 - Structural extraction must not change constants, transition ordering, serialization schema, error behavior or Python-visible snapshots.
 - `emotional_engine.rs` is the compatibility boundary: it owns PyO3 signatures, Python error conversion and snapshot projection. Pure state transitions live in `emotional_engine::transitions`; policy validation lives in `config`; state decoding/decay primitives live in `state`. These domain modules must not import PyO3. Preserve Python-visible signatures, serialization schema, transition ordering and snapshot keys during future changes.
 - Python remains authoritative. No Rust activation, Python behavior deletion or production rollout is permitted until all parity, persistence, Windows build/import, isolation and rollback gates pass.
+
+
+### KR-08 facade shadow integration
+
+The facade is exposed as an opt-in PyO3 `SelfAwarenessRuntime`; the wrapper scopes operations by validated character ID and keeps each character's learning profile separate. The Python `RustSelfAwarenessShadow` adapter stores an atomic, character-specific diagnostic sidecar combining facade snapshot and learning profile. This is not production wiring and does not change Python authority. Native and PyO3 acceptance remain outstanding.
