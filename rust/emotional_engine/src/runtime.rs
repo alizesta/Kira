@@ -12,7 +12,7 @@ pub const CHARACTER_STATE_SCHEMA: u32 = 1;
 
 pub struct CharacterState {
     profile: CharacterProfile,
-    pub emotional_engine: EmotionalEngine,
+    emotional_engine: EmotionalEngine,
     self_model: SelfModel,
     emotional_memories: EmotionalMemoryStore,
     pub schema_version: u32,
@@ -22,6 +22,28 @@ impl CharacterState {
     /// Read the immutable identity associated with this character state.
     pub fn profile(&self) -> &CharacterProfile {
         &self.profile
+    }
+
+    /// Access this character's emotional engine only after validating its identity scope.
+    pub fn emotional_engine(
+        &self,
+        character_id: &CharacterId,
+    ) -> Result<&EmotionalEngine, SnapshotError> {
+        if &self.profile.id != character_id {
+            return Err(SnapshotError::ScopeMismatch);
+        }
+        Ok(&self.emotional_engine)
+    }
+
+    /// Mutably access this character's emotional engine only after validating its identity scope.
+    pub fn emotional_engine_mut(
+        &mut self,
+        character_id: &CharacterId,
+    ) -> Result<&mut EmotionalEngine, SnapshotError> {
+        if &self.profile.id != character_id {
+            return Err(SnapshotError::ScopeMismatch);
+        }
+        Ok(&mut self.emotional_engine)
     }
 
     /// Access this character's self-model only after checking the caller's character scope.
