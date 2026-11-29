@@ -81,7 +81,7 @@ Architecture is a constraint across all tasks, not a separate feature to postpon
 | KR-02A | Modular engine decomposition | Split signal policy, state, config, tests and pure transitions from PyO3; stable API and behavior | PARTIAL — PyO3-free transition/config/state/signal modules and wrapper API contract are source-reviewed; only native workspace verification remains |
 | KR-02B | Emotion engine parity | Complete signal/reply/feedback/decay/energy/relationship/absence parity and Python fixtures | PARTIAL — supported mappings/operations, normalized policy/event bridge and persisted restart-continuation shadow scenario are implemented; only native Rust/PyO3 execution and zero-mismatch verification remain |
 | KR-03 | Emotional memory | Character-scoped create/provenance/reinforce/recall/expiry/capacity/serialization/isolation | PARTIAL — scoped lifecycle and tests authored; native Rust verification blocked |
-| KR-04 | Self-state model | Reliable per-character state snapshots, time progression, projections and persistence | PARTIAL — [IN_PROGRESS] Agent: GPT-6 (2026-11-29 04:35 Iran): close public unscoped mutable `CharacterState.emotional_engine` access; add character-ID-checked immutable/mutable accessors and public rejection regression. Acceptance: contract denies foreign IDs, PyO3 bridge uses scoped accessors, native workspace gates when available |
+| KR-04 | Self-state model | Reliable per-character state snapshots, time progression, projections and persistence | PARTIAL — closed the public unscoped emotional-engine field/schema mutation path; new read/write accessors require matching CharacterId and the PyO3 bridge uses them. Public wrong-scope regression added; native verification and remaining persistence/Windows gates still open |
 | KR-05 | Identity & self-model | Stable identity, capabilities/limits, verified/inferred/unknown evidence, trait separation | PARTIAL — character-bound self-model, evidence-linked capability/limit contracts, legacy-safe downgrade and public contracts authored; native verification pending |
 | KR-06 | Introspection & reflection | Bounded evidence-linked error/uncertainty reflection, TTL/rate limits | PARTIAL — GPT-6 (2026-11-29); scoped evidence/error/uncertainty APIs, TTL reflection lifecycle, 5-minute cooldown, 12-per-24-hour cap, per-window recursion history, snapshot persistence, legacy-hint sanitization and PyO3 bridge authored; local native verification pending |
 | KR-07 | Adaptive learning | Explicit-feedback updates, thresholds, cooldown, bounded deltas and provenance | [IN_PROGRESS] Agent: Claude 2 (2026-11-29 04:25 Iran) — new `learning` module: character-scoped bounded trait-learning profile, explicit policy (max step delta, evidence/repetition thresholds, cooldown), versioned profile history with data-level rollback, `CharacterState` scoped wrappers. Acceptance: DoD KR-07 + local cargo fmt/check/test/clippy |
@@ -198,6 +198,17 @@ Do not paste code, long explanations, full test output, repeated project backgro
 
 
 ## 7. Latest handoff
+
+### 2026-11-29 04:37 Iran — KR-04 — public emotion-engine scope boundary — Agent: GPT-6 [PARTIAL]
+- **Result:** Made `CharacterState.emotional_engine` and aggregate `schema_version` private; added immutable/mutable engine accessors and a read-only schema getter. PyO3 reads/mutates the engine through ID-checked accessors. Added a public regression rejecting foreign IDs and migrated integration contracts from direct field access.
+- **Files:** `rust/emotional_engine/src/runtime.rs`, `rust/emotional_engine/src/python_bridge.rs`, `rust/emotional_engine/tests/contracts.rs`, tracker.
+- **API:** `emotional_engine(&CharacterId) -> Result<&EmotionalEngine, SnapshotError>`; `emotional_engine_mut(&CharacterId) -> Result<&mut EmotionalEngine, SnapshotError>`; `schema_version() -> u32`.
+- **Deps:** None.
+- **Checks:** Fetched back all three source files; static scan confirms no public mutable engine/schema fields and no unscoped field access in bridge/integration contracts. Wrong-scope public regression is authored.
+- **Not run:** Cargo fmt/check/test/Clippy or PyO3 suites; local checkout and toolchain unavailable. Hosted Actions prohibited.
+- **Status:** PARTIAL — native compilation and test execution remain mandatory.
+- **Next:** Run workspace fmt/check/test/Clippy and the actual PyO3/shadow suites on an approved local Rust 1.85+ checkout.
+
 
 ### 2026-11-29 04:35 Iran — KR-04 — public emotion-engine scope boundary — Agent: GPT-6 [IN_PROGRESS]
 - **Result:** Source audit found `CharacterState.emotional_engine` is public, allowing Rust callers to read/mutate character-private emotional state without supplying `CharacterId`. Scope: make the field private; add explicit ID-checked immutable/mutable accessors; update the PyO3 bridge and public contracts to use/test them. No domain transition or Python-visible API behavior changes intended.
