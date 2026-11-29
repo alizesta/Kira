@@ -25,6 +25,11 @@ class FakeFacade:
     def observe_feedback(self, cid, category, now):
         self.snapshots[cid]["feedback"] = [category, now]
 
+    def rollback_learning(self, cid, version, now):
+        self.learning[cid]["rolled_back_to"] = version
+        self.learning[cid]["rollback_at"] = now
+        return version + 1
+
     def replace_self_model_json(self, cid, payload, now):
         self.snapshots[cid]["self_model"] = json.loads(payload)
 
@@ -100,6 +105,16 @@ class ShadowAdapterContracts(unittest.TestCase):
         self.assertEqual(facade.snapshots["kira"]["reflection"][0]["summary"], "corrected")
         self.assertNotIn("self_model", facade.snapshots["ren"])
         self.assertNotIn("uncertainty", facade.snapshots["ren"])
+
+
+    def test_learning_rollback_is_scoped_and_forwarded(self):
+        facade = FakeFacade()
+        adapter = RustSelfAwarenessShadow(facade, ".")
+        adapter.register("kira", "Kira", {}, 10.0)
+        adapter.register("ren", "Ren", {}, 10.0)
+        self.assertEqual(adapter.rollback_learning("kira", 2, 20.0), 3)
+        self.assertEqual(facade.learning["kira"]["rolled_back_to"], 2)
+        self.assertNotIn("rolled_back_to", facade.learning["ren"])
 
     def test_sidecar_round_trip_is_character_scoped(self):
         facade = FakeFacade()
