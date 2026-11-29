@@ -777,3 +777,34 @@ fn reflection_history_blocks_non_consecutive_recursion_and_expires_at_boundary()
     assert!(model.active_hint.is_none());
     assert_eq!(model.reflection_window_count, 2);
 }
+
+
+#[test]
+fn error_and_uncertainty_observations_are_scoped_and_evidence_safe() {
+    let kira_id = CharacterId::new("kira").unwrap();
+    let ren_id = CharacterId::new("ren").unwrap();
+    let mut kira = CharacterState::new(profile("kira", "Kira")).unwrap();
+    let mut ren = CharacterState::new(profile("ren", "Ren")).unwrap();
+
+    assert_eq!(
+        kira.record_error(&kira_id, &["missing-event".to_owned()], 100),
+        Err(SelfModelError::InvalidEvidence)
+    );
+    kira.record_evidence(
+        CapabilityEvidence {
+            id: "failed-tool-call".into(),
+            source: EvidenceSource::ToolResult,
+            observed_at: 100,
+        },
+        100,
+    ).unwrap();
+    assert_eq!(
+        kira.record_error(&kira_id, &["failed-tool-call".to_owned()], 101).unwrap(),
+        1
+    );
+    assert_eq!(kira.record_uncertainty(&kira_id).unwrap(), 1);
+    assert_eq!(kira.record_error(&ren_id, &["failed-tool-call".to_owned()], 101), Err(SelfModelError::ScopeMismatch));
+    assert_eq!(ren.self_model(&ren_id).unwrap().error_count, 0);
+    assert_eq!(kira.self_model(&kira_id).unwrap().error_count, 1);
+    assert_eq!(kira.self_model(&kira_id).unwrap().uncertainty_count, 1);
+}
