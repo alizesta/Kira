@@ -397,11 +397,11 @@ pub(super) fn observe_initiative(
     advance(state, config, now)?;
     let (trait_name, emotion, behavior) = match kind {
         "check_in" => ("warmth", "affectionate", "gentle"),
-        "comfort" => ("supportiveness", "protective", "gentle"),
-        "celebrate" => ("enthusiasm", "happy", "cheerful"),
+        "comfort" => ("empathy", "protective", "gentle"),
+        "celebrate" => ("confidence", "happy", "cheerful"),
         "playful_prompt" => ("playfulness", "playful", "teasing"),
         "curiosity_prompt" => ("curiosity", "curious", "focused"),
-        "protect" => ("protectiveness", "protective", "protective"),
+        "protect" => ("assertiveness", "protective", "protective"),
         _ => return Err("unsupported initiative kind".to_string()),
     };
     // Missing profile dimensions use a neutral 0.5 factor; approved profile traits
