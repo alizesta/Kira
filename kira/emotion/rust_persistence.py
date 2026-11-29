@@ -171,8 +171,8 @@ class RustCharacterStatePersistence:
     ENVELOPE_SCHEMA = 1
 
     def __init__(self, directory: str | Path, character_id: str) -> None:
-        if not isinstance(character_id, str) or not re.fullmatch(r"[a-z0-9-]{1,32}", character_id):
-            raise ValueError("character_id must be a canonical lowercase ID")
+        if not isinstance(character_id, str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,80}", character_id):
+            raise ValueError("character_id must match the canonical ASCII profile ID format")
         self.character_id = character_id
         self.path = Path(directory) / f"{character_id}.snapshot.json"
 
