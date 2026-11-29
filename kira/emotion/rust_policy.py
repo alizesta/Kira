@@ -58,6 +58,8 @@ def build_runtime_kwargs(library: object | None, now: float) -> dict[str, Any]:
     for key, default in _DEFAULTS.items():
         value = rules.get(key, default)
         if key == "event_limit":
+            if isinstance(value, bool):
+                raise ValueError("event_limit must be numeric, not boolean")
             try:
                 number = float(value)
             except (TypeError, ValueError, OverflowError) as exc:
@@ -66,6 +68,8 @@ def build_runtime_kwargs(library: object | None, now: float) -> dict[str, Any]:
                 raise ValueError("event_limit must be finite")
             kwargs[key] = max(1, min(80, int(number)))
             continue
+        if isinstance(value, bool):
+            raise ValueError(f"{key} must be numeric, not boolean")
         try:
             number = float(value)
         except (TypeError, ValueError, OverflowError) as exc:
@@ -81,6 +85,8 @@ def build_runtime_kwargs(library: object | None, now: float) -> dict[str, Any]:
     for key in _RELATIONSHIP_DELTA_KEYS:
         if key not in deltas:
             continue
+        if isinstance(deltas[key], bool):
+            raise ValueError(f"relationship_deltas.{key} must be numeric, not boolean")
         try:
             number = float(deltas[key])
         except (TypeError, ValueError, OverflowError) as exc:
@@ -115,6 +121,8 @@ def build_rust_state_json(python_state: Mapping[str, Any], now: float, library: 
     from .runtime import BEHAVIORS, DEFAULTS, EMOTIONS, USER_EFFECTS
 
     def finite_number(value: object) -> float:
+        if isinstance(value, bool):
+            raise ValueError("Python runtime state contains a boolean where a number is required")
         try:
             number = float(value)
         except (TypeError, ValueError, OverflowError) as exc:
