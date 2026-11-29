@@ -4,6 +4,92 @@
 
 Move deterministic character-state logic from Python to Rust without changing the user-visible behavior of Kira, Ren, or Mika. Python remains the application/composition layer during migration. The Rust domain core must not depend on Qt, providers, network clients, UI, or application globals.
 
+## Final target — complete emotional system in Rust
+
+The product goal is not merely to call Rust from Python or mirror Python state. **All deterministic emotional behavior and all persistent character emotional state must be owned by Rust** for Kira, Ren and Mika. Python may continue to own the desktop shell and presentation, but must become a thin adapter.
+
+### Final runtime architecture
+
+```text
+USER / MODEL / APP EVENT
+          |
+          v
+Python application shell
+(UI, LLM/audio/provider integration; no emotion calculations)
+          |
+          v
+PyO3 boundary adapter
+(typed DTO conversion, timestamps, error mapping only)
+          |
+          v
+Rust CharacterApplication / SelfAwarenessRuntime
+(event validation + orchestration; no domain policy duplication)
+          |
+          v
+CharacterRegistry
+   |              |              |
+ KiraState       RenState       MikaState
+   |              |              |
+   +--------------+--------------+
+                  |
+           CharacterState
+                  |
+  +---------------+----------------+----------------+
+  |               |                |                |
+ Emotion       Behavior        Relationship      Identity
+  |               |                |                |
+ signals,       delivery,       trust/comfort,    immutable
+ transitions,   priority,       drift/recovery    profile
+ decay, energy  suppression
+  |               |                |
+  +---------------+----------------+
+                  |
+      Emotional Memory + Learning
+                  |
+       SelfModel + Introspection
+                  |
+       Versioned Snapshot / Restore
+                  |
+       Rust Persistence Contract
+                  |
+       Storage adapter (file I/O only)
+
+Rust read-only projections:
+  -> prompt context for the LLM
+  -> semantic avatar expression/state
+  -> diagnostics and telemetry
+
+Python avatar/UI layer:
+  -> renders/animates the expression selected by Rust
+  -> cannot invent, select, or mutate emotional state
+```
+
+### Runtime event lifecycle
+
+1. The application receives a user message, model-proposed signal, assistant reply, feedback, event, absence/return or initiative event.
+2. The adapter converts it to a typed event with `character_id` and explicit timestamp. LLM-generated tags are proposals, never trusted state.
+3. Rust validates scope, vocabulary, numeric bounds, provenance and event ordering.
+4. The Rust facade dispatches to the owning `CharacterState`; domain modules apply emotion, behavior, relationship, memory and learning transitions.
+5. Rust commits the resulting aggregate through a versioned snapshot/persistence contract. A failed validation or persistence operation is surfaced; it must not silently mutate a Python shadow as a substitute.
+6. Rust returns immutable projections for prompt construction and avatar rendering. The UI only renders the returned semantic expression.
+7. Kira, Ren and Mika share code and policy definitions, never their private runtime state, memories, relationships, identity or learned traits.
+
+### Ownership rules
+
+- **Rust owns:** signal validation, emotion/behavior calculations, decay, energy, feedback effects, learning policy, relationship lifecycle, emotional-memory lifecycle, identity/self-model state, reflection limits, event ordering, snapshots, restore validation and authoritative state version.
+- **Python owns:** GUI, chat layout, LLM/provider calls, audio I/O, OS integration, filesystem operations only through the persistence port, and visual animation/rendering of Rust-selected output.
+- **LLM owns no state:** it may propose typed observations/signals and generate language, but cannot directly write character state or override Rust validation.
+- **Persistence boundary:** Rust defines schema, versioning, validation, migration decisions and serialized snapshot. A Python storage adapter may read/write bytes/files if required, but must not interpret or mutate emotional data.
+- **No dual authority:** after cutover there is one authoritative Rust aggregate per character. Python caches may be disposable projections only; no Python-first mutation, reseeding, hidden fallback or split-brain state.
+- **Failure behavior:** before cutover, legacy Python can remain a deliberate migration/reference path. After KR-13 cutover, Rust errors must be visible and handled explicitly; never silently fall back to Python and pretend the Rust transition succeeded.
+
+### Migration phases
+
+- KR-10: migrate all live event inputs and emotion/behavior transitions.
+- KR-11: migrate feedback classification/application and adaptive learning.
+- KR-12: migrate emotional memory and relationship lifecycle plus legacy data migration.
+- KR-13: switch all mutations, persistence and semantic reads to Rust; remove duplicate Python domain rules. UI animation remains Python presentation.
+
 ## Verified Python source owners on the migration baseline
 
 - `kira/emotion/runtime.py`: canonical emotional state, emotion/behavior decay, energy recovery, relationship values, emotional memories, recent events, user signals, reply carry-over, personality traits, feedback evidence, and initiative timestamps.
@@ -42,7 +128,7 @@ Move deterministic character-state logic from Python to Rust without changing th
 10. Every state-changing API takes an explicit timestamp or injected clock. Tests must not depend on wall-clock sleeps.
 11. No legacy Python state is deleted or rewritten during shadow mode.
 
-## Migration sequence and release gates
+## Historical migration sequence and release gates (superseded by KR-10–KR-13 above)
 
 1. **Foundation (this prebuild):** workspace, module contracts, character isolation, typed events, memory/reflection contracts, test strategy.
 2. **Behavior inventory and fixtures:** export representative Python state/event fixtures for all 16 user signals, reply emotion mappings, feedback learning, decay, relationship drift, emotional-memory retention, and away-time behavior.
