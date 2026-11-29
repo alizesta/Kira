@@ -30,7 +30,7 @@ Execution order: Task 1 → 2 → 3 → 4 → 5 → 6 → 7 → 8 → 9 → 10. 
 | **6** | Adaptive learning, unified facade and rollout scaffolding (KR-07/08/09) | Single CharacterState learning owner, versioned aggregate persistence, orchestration-only facade and reversible per-character rollout. | SOURCE COMPLETE — NATIVE / PYTHON / PYO3 VERIFICATION DEFERRED |
 | **7** | Rust-owned emotion inputs and transitions (KR-10) | Route all live inputs through one typed, validated, deduplicated, atomic Rust transition boundary; add confidence-scaled momentum, hysteresis, contextual absence/return and profile-governed initiative. | SOURCE IMPLEMENTATION COMPLETE — runtime/parity verification deferred |
 | **8** | Rust-owned feedback and adaptive learning (KR-11) | Route feedback through typed Rust events and the single character-scoped learning owner with bounded updates and rollback. | SOURCE IMPLEMENTATION COMPLETE — runtime/parity verification deferred |
-| **9** | Rust-owned emotional memory and relationship lifecycle (KR-12) | Route live memory and relationship lifecycle through CharacterState; loss-aware migration and restart-safe isolation. | [IN_PROGRESS] Agent: GPT-6 — live memory/relationship adapter, scoped aggregate events and loss-aware migration; exit: live calls use CharacterState with restart-safe isolation |
+| **9** | Rust-owned emotional memory and relationship lifecycle (KR-12) | Route live memory and relationship lifecycle through CharacterState; loss-aware migration and restart-safe isolation. | PARTIAL — scoped facade memory APIs, loss-aware legacy sync, live create/recall observers and canonical aggregate event mirroring; runtime parity/persistence verification deferred |
 | **10** | Production emotion-authority cutover (KR-13) | Route all production mutations and semantic reads through Rust; prove parity, persistence, Windows/PyO3, isolation and rollback before authority acceptance. | NOT STARTED |
 
 **Current truth:** Tasks 1–6 contain substantial source implementation but are not equivalent to native verification or live production integration. Task 2's first-advance baseline correction and regression coverage are committed; runtime parity is unverified. KR-09 is opt-in rollout scaffolding only. Python remains live authority; Rust authority is **NOT ACCEPTED**.
@@ -44,6 +44,7 @@ Execution order: Task 1 → 2 → 3 → 4 → 5 → 6 → 7 → 8 → 9 → 10. 
 - Task 6: learning is owned by CharacterState; aggregate snapshot/facade/adapter integration and native verification remain. See active handoff below.
 - Task 7: opt-in mood lifecycle now dispatches canonical user/model/reply/library/initiative/reset events to Rust before the Python parity oracle; Python remains authoritative pending parity. Feedback remains a later KR-11 path. See active handoff below.
 - Task 8: classifier-provenance feedback events now apply confidence-scaled emotion/relationship effects and stage learning in the same CharacterState commit; live opt-in feedback uses a per-character facade sidecar, compares learned traits to the Python oracle, and disables only the affected character on failure. Python remains authoritative pending parity.
+- Task 9: scoped facade/PyO3 memory create, reinforce, recall, restore and serialization APIs now use the same CharacterState aggregate as emotion/relationship/learning. The opt-in adapter performs loss-aware legacy import, live memory sync and recall comparison, mirrors canonical events into the aggregate, checks emotion/relationship and memory parity, and persists the aggregate sidecar. Runtime/restart/isolation parity remains unverified.
 - The current execution environment previously lacked `rustc`, `cargo`, `rustfmt` and `maturin`; do not repeat environment probing while the verification waiver is active.
 - Python remains authoritative; shadow mode is diagnostic and must not alter user-visible output or persistence.
 
@@ -93,6 +94,14 @@ When the owner lifts the waiver, run these gates and report exact results. Until
 - Never claim DONE while a required verification gate is deferred.
 
 ## 6. Active handoffs
+
+### 2026-11-30 — Task 9 (KR-12) — Agent: GPT-6 [PARTIAL]
+- **Result:** Added scoped aggregate/PyO3 memory lifecycle APIs; loss-aware legacy migration; live create/reinforce and recall observers; canonical events now mirror into the same CharacterState aggregate as emotion/relationship/learning, with sidecar persistence after parity.
+- **Files:** `self_awareness.rs`, `python_bridge.rs`, `rust_self_awareness_shadow.py`, `rust_shadow.py`, `rust_runtime_integration.py`, `emotion/runtime.py`, focused Rust/Python tests, `ARCHITECTURE.md`, `PYTHON_BRIDGE.md`.
+- **API:** `SelfAwarenessRuntime.restore_memories/create_memory/recall_memories/reinforce_memory/memories_json`; PyO3 `restore_memories_json/create_memory_json/recall_memories_json/reinforce_memory/memories_json`.
+- **Deps:** None. **Checks:** GitHub fetch-back/static API and call-path review only.
+- **Not run:** Tests, builds, fmt, Clippy, PyO3 import, live parity and restart checks under owner waiver.
+- **Status:** PARTIAL — source integration authored; parity and restart/isolation acceptance deferred. **Next:** finish static review and update exact tracker/doc status; execute gates only after waiver is lifted.
 
 ### 2026-11-30 — Task 8 (KR-11) — Agent: Hana [SOURCE COMPLETE — VERIFICATION DEFERRED]
 - **Result:** Added typed feedback events with evidence confidence; CharacterState stages learning and emotion transitions together, rejects invalid/cross-character evidence, and deduplicates retries. Live opt-in feedback dispatches to the scoped learning facade and synchronized KR-10 emotion mirror, comparing emotion/relationship and learned-trait projections; mismatch disables only that character.
