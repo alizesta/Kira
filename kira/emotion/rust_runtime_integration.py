@@ -17,7 +17,6 @@ from .rust_rollout import (
     RustRolloutSettingsError,
     RustRolloutValidationError,
 )
-from .rust_memory_shadow import RustMemoryShadow
 from .rust_shadow import RustEmotionShadow
 from .rust_self_awareness_shadow import RustSelfAwarenessShadow
 
@@ -65,6 +64,63 @@ class RustMoodShadowIntegration:
                 self._feedback_shadows.pop(character_id, None)
             rollout.set_enabled(character_id, enabled)
 
+    def _memory_source(self, runtime: Any) -> list[dict[str, Any]]:
+        state = getattr(runtime, "_state", None) or {}
+        runtime_lock = getattr(runtime, "_lock", None)
+        if runtime_lock is None:
+            return copy.deepcopy(list(state.get("memories") or []))
+        with runtime_lock:
+            return copy.deepcopy(list((getattr(runtime, "_state", None) or {}).get("memories") or []))
+
+    def _ensure_memory_facade(self, runtime: Any, now: float, character_id: str) -> RustSelfAwarenessShadow:
+        shadow = self._feedback_shadows.get(character_id)
+        if shadow is None:
+            directory = DATA_DIR / "rust_feedback_shadow"
+            shadow = RustSelfAwarenessShadow.create(directory)
+            shadow.register(
+                character_id,
+                character_id,
+                getattr(runtime, "base_traits", {}),
+                now,
+                getattr(runtime, "library", None),
+            )
+            sidecar = directory / f"{character_id}.self_awareness.shadow.json"
+            if sidecar.exists():
+                shadow.restore(character_id, now)
+            else:
+                report = shadow.restore_memories(character_id, self._memory_source(runtime), now)
+                if report.dropped or report.adjusted:
+                    raise RustRolloutValidationError(
+                        "legacy emotional-memory migration was lossy: "
+                        + repr({"dropped": report.dropped, "adjusted": report.adjusted})
+                    )
+                shadow.save(character_id, now)
+            self._feedback_shadows[character_id] = shadow
+        return shadow
+
+    def _sync_memory_facade(self, character_id: str, runtime: Any, now: float) -> None:
+        try:
+            with self._lock_for(character_id):
+                shadow = self._ensure_memory_facade(runtime, now, character_id)
+                report = shadow.sync_memories(character_id, self._memory_source(runtime), now)
+                comparison = shadow.compare_memories(character_id, self._memory_source(runtime), now)
+                if report.dropped or report.adjusted or not comparison["equal"]:
+                    raise RustRolloutValidationError(
+                        "aggregate memory sync mismatch: "
+                        + repr({"report": report.__dict__, "differences": comparison["differences"]})
+                    )
+        except Exception as error:
+            self._diagnostic(character_id, error)
+            rollout = self._rollout
+            if rollout is not None:
+                try:
+                    rollout.disable(character_id)
+                except Exception:
+                    _log.warning("Unable to disable character after memory sync failure", exc_info=True)
+            with self._lock:
+                self._feedback_shadows.pop(character_id, None)
+                self._shadows.pop(character_id, None)
+
     def _create_shadow(self, runtime: Any, now: float, character_id: str) -> RustEmotionShadow:
         runtime_state = getattr(runtime, "_state", None)
         runtime_lock = getattr(runtime, "_lock", None)
@@ -81,23 +137,13 @@ class RustMoodShadowIntegration:
             profile_traits=getattr(runtime, "base_traits", {}),
         )
 
-        def memory_source() -> list[Any]:
-            state = getattr(runtime, "_state", None) or {}
-            if runtime_lock is None:
-                return copy.deepcopy(list(state.get("memories") or []))
-            with runtime_lock:
-                return copy.deepcopy(list(state.get("memories") or []))
-
-        # Memories seeded from the same deep-copied Python state, so both mirrors share one baseline.
-        memory = RustMemoryShadow.create(
-            character_id,
-            list((state_snapshot or {}).get("memories") or []),
-            now,
-            memory_source,
-        )
-        shadow.memory = memory
+        # The aggregate facade owns the scoped memory store and its restart-safe sidecar.
+        memory_facade = self._ensure_memory_facade(runtime, now, character_id)
         if hasattr(runtime, "memory_observer"):
-            runtime.memory_observer = memory.observe
+            runtime.memory_observer = lambda kind, text, impact, stamp, signal: self._sync_memory_facade(
+                character_id, runtime, stamp,
+            )
+        shadow.memory_facade = memory_facade
         return shadow
 
     def prepare(self, character_id: str, runtime: Any, now: float) -> RustEmotionShadow | None:
