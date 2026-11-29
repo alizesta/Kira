@@ -112,6 +112,15 @@ class MoodStateService:
     ) -> AbstractContextManager[Any]:
         return mood.character_scope(character_id, traits)
 
+    def on_character_initiative(
+        self, kind: str, intensity: float, now: float | None = None, *,
+        character_id: str | None = None, traits: dict[str, Any] | None = None,
+    ) -> Any:
+        return self._for_character(
+            character_id, traits,
+            lambda: mood.on_character_initiative(kind, intensity, now=now),
+        )
+
     def mark_initiative_sent(
         self, memory_id: str | None = None, now: float | None = None, *,
         character_id: str | None = None, traits: dict[str, Any] | None = None,
