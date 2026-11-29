@@ -141,6 +141,23 @@ class MoodStateTests(unittest.TestCase):
             "intensity": 0.0, "detail": "exam-memory",
         })
 
+
+    def test_reset_is_dispatched_as_a_canonical_system_event(self):
+        captured = {}
+
+        def verify(runtime, now, shadow, event, python_operation):
+            captured["event"] = event
+            return python_operation()
+
+        with patch.object(mood, "_ensure_runtime_migration"), \
+             patch.object(mood.time, "time", return_value=1000.0), \
+             patch.object(mood, "_prepare_rust_shadow", return_value=None), \
+             patch.object(mood, "_verify_rust_event", side_effect=verify):
+            mood.reset()
+
+        self.assertEqual(captured["event"]["provenance"], "system")
+        self.assertEqual(captured["event"]["payload"], {"kind": "reset"})
+
     def test_reply_text_reaches_emotional_memory_through_legacy_facade(self):
         mood.on_reply(["sad"], intensity=70, now=1000, text="از اینکه تنها ماندی ناراحتم")
 
