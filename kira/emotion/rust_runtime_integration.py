@@ -26,6 +26,7 @@ class RustMoodShadowIntegration:
 
     def __init__(self, settings_path: str | Path | None = None) -> None:
         self._lock = threading.RLock()
+        self._character_locks: dict[str, threading.RLock] = {}
         self._shadows: dict[str, RustEmotionShadow] = {}
         try:
             self._rollout: RustRollout | None = RustRollout(
@@ -36,6 +37,14 @@ class RustMoodShadowIntegration:
             self._rollout = None
             _log.exception("Rust rollout settings invalid; all characters remain on Python")
 
+    def _lock_for(self, character_id: str) -> threading.RLock:
+        with self._lock:
+            lock = self._character_locks.get(character_id)
+            if lock is None:
+                lock = threading.RLock()
+                self._character_locks[character_id] = lock
+            return lock
+
     @staticmethod
     def _diagnostic(character_id: str, error: Exception) -> None:
         _log.warning("Rust shadow disabled for %s: %s", character_id, error)
@@ -44,10 +53,11 @@ class RustMoodShadowIntegration:
         rollout = self._rollout
         if rollout is None:
             raise RustRolloutSettingsError("Rust rollout settings are unavailable")
-        rollout.set_enabled(character_id, enabled)
-        if not enabled:
-            with self._lock:
-                self._shadows.pop(character_id, None)
+        with self._lock_for(character_id):
+            rollout.set_enabled(character_id, enabled)
+            if not enabled:
+                with self._lock:
+                    self._shadows.pop(character_id, None)
 
     def _create_shadow(self, runtime: Any, now: float) -> RustEmotionShadow:
         return RustEmotionShadow.create(
@@ -62,7 +72,7 @@ class RustMoodShadowIntegration:
         if rollout is None:
             return None
         try:
-            with self._lock:
+            with self._lock_for(character_id):
                 if not rollout.is_enabled(character_id):
                     if not rollout.is_configured(character_id):
                         return None
@@ -74,12 +84,15 @@ class RustMoodShadowIntegration:
 
                     if not rollout.activate_persisted(character_id, preflight):
                         return None
-                    self._shadows[character_id] = candidate["shadow"]
+                    with self._lock:
+                        self._shadows[character_id] = candidate["shadow"]
 
-                shadow = self._shadows.get(character_id)
+                with self._lock:
+                    shadow = self._shadows.get(character_id)
                 if shadow is None:
                     shadow = self._create_shadow(runtime, now)
-                    self._shadows[character_id] = shadow
+                    with self._lock:
+                        self._shadows[character_id] = shadow
                 return shadow
         except Exception as error:
             _log.warning("Unable to prepare Rust shadow for %s; Python remains active: %s",
@@ -89,8 +102,9 @@ class RustMoodShadowIntegration:
             except Exception:
                 _log.warning("Unable to persist Rust shadow disable for %s",
                              character_id, exc_info=True)
-            with self._lock:
-                self._shadows.pop(character_id, None)
+            with self._lock_for(character_id):
+                with self._lock:
+                    self._shadows.pop(character_id, None)
             return None
 
     def verify(
@@ -106,6 +120,37 @@ class RustMoodShadowIntegration:
         """Mirror one transition and compare it; never return or publish Rust output."""
         rollout = self._rollout
         if rollout is None or shadow is None or not rollout.is_enabled(character_id):
+            return False
+        try:
+            with self._lock_for(character_id):
+                return self._verify_locked(
+                    character_id, python_snapshot, shadow, now, operation,
+                    compare_events=compare_events,
+                )
+        except Exception as error:
+            _log.warning("Rust shadow comparison failed for %s; Python remains authoritative: %s",
+                         character_id, error, exc_info=True)
+            try:
+                rollout.disable(character_id)
+            except Exception:
+                _log.warning("Unable to persist Rust shadow disable for %s",
+                             character_id, exc_info=True)
+            with self._lock:
+                self._shadows.pop(character_id, None)
+            return False
+
+    def _verify_locked(
+        self,
+        character_id: str,
+        python_snapshot: Any,
+        shadow: RustEmotionShadow,
+        now: float,
+        operation: Callable[[RustEmotionShadow], Any],
+        *,
+        compare_events: bool,
+    ) -> bool:
+        rollout = self._rollout
+        if rollout is None or not rollout.is_enabled(character_id):
             return False
         try:
             if not isinstance(python_snapshot, dict):
@@ -157,10 +202,11 @@ class RustMoodShadowIntegration:
         if rollout is None or not rollout.is_enabled(character_id):
             return
         try:
-            shadow = self._create_shadow(runtime, now)
-            with self._lock:
+            with self._lock_for(character_id):
+                shadow = self._create_shadow(runtime, now)
                 if rollout.is_enabled(character_id):
-                    self._shadows[character_id] = shadow
+                    with self._lock:
+                        self._shadows[character_id] = shadow
         except Exception as error:
             _log.warning("Unable to reseed Rust shadow for %s: %s",
                          character_id, error, exc_info=True)
