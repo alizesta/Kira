@@ -46,7 +46,8 @@ class RustMoodShadowIntegration:
             _log.exception("Rust rollout settings invalid; all characters remain on Python")
 
     def is_authoritative(self, character_id: str) -> bool:
-        return self._authority.is_enabled(character_id)
+        with self._lock_for(character_id):
+            return self._authority.is_enabled(character_id)
 
     def record_user_confirmed_capability(
         self,
@@ -114,12 +115,13 @@ class RustMoodShadowIntegration:
                 "production authority activation is blocked until all per-character native, parity, persistence, isolation and rollback acceptance gates are verified"
             )
         if not enabled:
-            if self._authority.is_enabled(character_id) and self._authority_mutations.get(character_id, 0) > 0:
-                raise RustAuthorityError(
-                    "cannot return to Python after Rust mutations until the character rollback projection is reconciled"
-                )
-            self._authority.set_enabled(character_id, False)
-            self._authority_mutations.pop(character_id, None)
+            with self._lock_for(character_id):
+                if self._authority.is_enabled(character_id) and self._authority_mutations.get(character_id, 0) > 0:
+                    raise RustAuthorityError(
+                        "cannot return to Python after Rust mutations until the character rollback projection is reconciled"
+                    )
+                self._authority.set_enabled(character_id, False)
+                self._authority_mutations.pop(character_id, None)
             return
         rollout = self._rollout
         if rollout is None or not rollout.is_enabled(character_id):
@@ -174,17 +176,17 @@ class RustMoodShadowIntegration:
                 raise RustAuthorityError("Rust learning profile is not in parity with the Python character profile")
             aggregate.capture_rollback_point(character_id, runtime, now)
             self._authority.set_enabled(character_id, True, acceptance)
-        self._authority_mutations[character_id] = 0
+            self._authority_mutations[character_id] = 0
 
 
     def rollback_authoritative_character(
         self, character_id: str, runtime: Any, now: float | None = None,
     ) -> dict[str, Any]:
         """Reconcile Python and Rust to the durable pre-cutover checkpoint before disabling authority."""
-        if not self._authority.is_enabled(character_id):
-            raise RustAuthorityError("character does not currently use Rust production authority")
         timestamp = time.time() if now is None else float(now)
         with self._lock_for(character_id):
+            if not self._authority.is_enabled(character_id):
+                raise RustAuthorityError("character does not currently use Rust production authority")
             aggregate = self._feedback_shadows.get(character_id)
             if aggregate is None:
                 raise RustAuthorityError("accepted Rust aggregate is unavailable for rollback")
@@ -209,6 +211,7 @@ class RustMoodShadowIntegration:
         return RustAuthorityGate.required_gates()
 
     def _lock_for(self, character_id: str) -> threading.RLock:
+        character_id = RustAuthorityGate._validate_id(character_id)
         with self._lock:
             lock = self._character_locks.get(character_id)
             if lock is None:
@@ -221,17 +224,21 @@ class RustMoodShadowIntegration:
         _log.warning("Rust shadow disabled for %s: %s", character_id, error)
 
     def set_enabled(self, character_id: str, enabled: bool) -> None:
-        if not enabled and self._authority.is_enabled(character_id) and self._authority_mutations.get(character_id, 0) > 0:
-            raise RustAuthorityError(
-                "cannot disable the shadow beneath Rust authority before rollback reconciliation"
-            )
-        if not enabled:
-            self._authority.set_enabled(character_id, False)
-            self._authority_mutations.pop(character_id, None)
-        rollout = self._rollout
-        if rollout is None:
-            raise RustRolloutSettingsError("Rust rollout settings are unavailable")
         with self._lock_for(character_id):
+            if (
+                not enabled
+                and self._authority.is_enabled(character_id)
+                and self._authority_mutations.get(character_id, 0) > 0
+            ):
+                raise RustAuthorityError(
+                    "cannot disable the shadow beneath Rust authority before rollback reconciliation"
+                )
+            if not enabled:
+                self._authority.set_enabled(character_id, False)
+                self._authority_mutations.pop(character_id, None)
+            rollout = self._rollout
+            if rollout is None:
+                raise RustRolloutSettingsError("Rust rollout settings are unavailable")
             # A failed disable/re-enable must never leave a stale mirror available
             # for a later opt-in after Python has continued changing independently.
             with self._lock:
