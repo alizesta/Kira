@@ -98,7 +98,13 @@ impl EmotionalEngine {
 
     /// Apply a character-scoped canonical envelope to this per-character shadow engine.
     /// The adapter supplies the expected ID; mismatched payloads are rejected before mutation.
-    pub fn apply_event_json(&mut self, character_id: &str, payload: &str) -> PyResult<bool> {
+    #[pyo3(signature = (character_id, payload, profile_traits_json="{}"))]
+    pub fn apply_event_json(
+        &mut self,
+        character_id: &str,
+        payload: &str,
+        profile_traits_json: &str,
+    ) -> PyResult<bool> {
         let expected = crate::identity::CharacterId::new(character_id.to_owned())
             .map_err(|error| pyo3::exceptions::PyValueError::new_err(error.to_string()))?;
         let event: EmotionEvent = serde_json::from_str(payload)
@@ -108,7 +114,16 @@ impl EmotionalEngine {
                 "event character scope does not match this Rust engine",
             ));
         }
-        self.apply_event(&event).map_err(pyo3::exceptions::PyValueError::new_err)
+        let profile_traits: std::collections::BTreeMap<String, f64> =
+            serde_json::from_str(profile_traits_json)
+                .map_err(|error| pyo3::exceptions::PyValueError::new_err(error.to_string()))?;
+        if profile_traits.values().any(|value| !value.is_finite() || !(0.0..=1.0).contains(value)) {
+            return Err(pyo3::exceptions::PyValueError::new_err(
+                "profile traits must be finite and within [0, 1]",
+            ));
+        }
+        self.apply_event_with_profile(&event, &profile_traits)
+            .map_err(pyo3::exceptions::PyValueError::new_err)
     }
 
     /// Apply all classified signals for one user message.
