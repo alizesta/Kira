@@ -255,17 +255,6 @@ impl SelfAwarenessRuntime {
         Ok(())
     }
 
-    pub fn create_memory(
-        &mut self,
-        id: &CharacterId,
-        memory: EmotionalMemory,
-        now: i64,
-    ) -> Result<MemoryCreateOutcome, SelfAwarenessError> {
-        Ok(self
-            .state_mut(id)?
-            .create_emotional_memory(id, memory, now)?)
-    }
-
     pub fn recall_memories(
         &self,
         id: &CharacterId,
