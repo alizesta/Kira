@@ -328,6 +328,41 @@ def parse_grounding(data: dict, query: str) -> dict:
     return {"query": query, "results": results, "date": date.today().isoformat(), "engine": "google", "mode": "fact"}
 
 
+GEMINI_SEARCH_FALLBACK_MODELS = ("gemini-flash-latest", "gemini-2.5-flash")
+
+
+def _gemini_models(model: str) -> list[str]:
+    """The route's model first, unless it cannot do Google Search (Gemma has no grounding tool); then models that surely can."""
+    first = (model or "").removeprefix("models/").strip()
+    chain = [] if (not first or first.lower().startswith("gemma")) else [first]
+    return chain + [m for m in GEMINI_SEARCH_FALLBACK_MODELS if m not in chain]
+
+
+def _gemini_post(model: str, api_key: str, body: dict, timeout: float, what: str):
+    """POST with Google Search grounding. A 404 / 400 means this model name is unknown or has no search tool: the next model of the
+    chain is tried. Raises SearchError (Persian) with the model name and Google's own message."""
+    last = ""
+    for name in _gemini_models(model):
+        try:
+            r = requests.post(GEMINI_SEARCH_URL.format(model=name), timeout=timeout, json=body,
+                              headers={"x-goog-api-key": api_key, "Content-Type": "application/json"})
+        except requests.RequestException as exc:
+            raise SearchError(f"اتصال به Gemini برقرار نشد ({type(exc).__name__}).") from exc
+        if r.status_code == 200:
+            return r
+        if r.status_code == 429:
+            raise SearchError("سهمیه‌ی جست‌وجوی Google در Gemini تمام شده است.")
+        detail = ""
+        try:
+            detail = _tidy(str((r.json().get("error") or {}).get("message") or ""), 140)
+        except (ValueError, AttributeError):
+            pass
+        last = f"{what} ({r.status_code}، مدل {name}" + (f": {detail}" if detail else "") + ")"
+        if r.status_code not in (400, 404):
+            break
+    raise SearchError(f"Gemini {last}.")
+
+
 def gemini_search(query: str, api_key: str, model: str = "gemini-flash-latest", timeout: float = 30):
     api_key = (api_key or "").strip()
     if not api_key:
@@ -337,17 +372,8 @@ def gemini_search(query: str, api_key: str, model: str = "gemini-flash-latest", 
     cached = _cache_get(cache_key)
     if cached:
         return cached
-    try:
-        r = requests.post(GEMINI_SEARCH_URL.format(model=model), timeout=timeout,
-                          headers={"x-goog-api-key": api_key, "Content-Type": "application/json"},
-                          json={"contents": [{"parts": [{"text": query[:400]}]}], "tools": [{"google_search": {}}],
-                                "generationConfig": {"maxOutputTokens": 64, "temperature": 0}})
-    except requests.RequestException as exc:
-        raise SearchError(f"اتصال به Gemini برقرار نشد ({type(exc).__name__}).") from exc
-    if r.status_code == 429:
-        raise SearchError("سهمیه‌ی جست‌وجوی Google در Gemini تمام شده است.")
-    if r.status_code != 200:
-        raise SearchError(f"Gemini جست‌وجوی Google را انجام نداد ({r.status_code}).")
+    r = _gemini_post(model, api_key, {"contents": [{"parts": [{"text": query[:400]}]}], "tools": [{"google_search": {}}],
+                                      "generationConfig": {"maxOutputTokens": 64, "temperature": 0}}, timeout, "جست‌وجوی Google را انجام نداد")
     try:
         found = parse_grounding(r.json(), query)
     except ValueError as exc:
@@ -512,17 +538,8 @@ def gemini_image_search(images: list, hint: str, api_key: str, model: str = "gem
     if not parts:
         raise SearchError("تصویری برای جست‌وجو نبود.")
     parts.append({"text": IMAGE_SEARCH_PROMPT + (f"\nUser's words: {hint[:300]}" if hint else "")})
-    try:
-        r = requests.post(GEMINI_SEARCH_URL.format(model=model), timeout=timeout,
-                          headers={"x-goog-api-key": api_key, "Content-Type": "application/json"},
-                          json={"contents": [{"parts": parts}], "tools": [{"google_search": {}}],
-                                "generationConfig": {"maxOutputTokens": 400, "temperature": 0}})
-    except requests.RequestException as exc:
-        raise SearchError(f"اتصال به Gemini برقرار نشد ({type(exc).__name__}).") from exc
-    if r.status_code == 429:
-        raise SearchError("سهمیه‌ی جست‌وجوی Google در Gemini تمام شده است.")
-    if r.status_code != 200:
-        raise SearchError(f"Gemini جست‌وجوی تصویری را انجام نداد ({r.status_code}).")
+    r = _gemini_post(model, api_key, {"contents": [{"parts": parts}], "tools": [{"google_search": {}}],
+                                      "generationConfig": {"maxOutputTokens": 400, "temperature": 0}}, timeout, "جست‌وجوی تصویری را انجام نداد")
     try:
         data = r.json()
         cand = (data.get("candidates") or [{}])[0]

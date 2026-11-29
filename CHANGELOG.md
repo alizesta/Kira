@@ -1,3 +1,8 @@
+## 2026-11-29 09:40 Iran — Google (Gemini) search 404 fixed
+- Cause: `web_search.gemini_credentials` takes the model of the FIRST route of the Gemini provider; the user's routes include models that are not valid for `generateContent` + Google Search on that key (e.g. Gemma, a preview / retired name), so Google answered 404 and the app fell through to Tavily.
+- Fix (`websearch._gemini_post`, used by `gemini_search` and `gemini_image_search`): Gemma is never used for grounding; on 404/400 the next model of `gemini-flash-latest`, `gemini-2.5-flash` is tried; the final error names the model and Google's own message (e.g. `Gemini جست‌وجوی Google را انجام نداد (404، مدل gemini-2.5-flash: ...)`), so the real cause is visible next time.
+- Tests: 3 new in `tests/test_websearch.py`; `test_websearch` + `test_image_search` pass. Not verified: a real Gemini call (no network here).
+
 ## 2026-11-29 00:40 Iran — Chat skin like the reference: raised cards, violet gradient, acrylic chat card, Poppins
 - New `kira/ui/card_sheen.py`: a transparent child widget behind each card's content paints the depth of the reference picture: a bright rim "bar" along the top edge, a soft dark-to-light violet wash (lighter toward the bottom), a dark lower edge; the chat card (`chatCard`) gets an acrylic look (tinted glass, a faint reflection and a fixed fine-grain tile). Colours go through `dash_theme.rgba`, so Ren and Mika keep their hues (`dash_theme.retheme` repaints it). Installed by a new `card sheen` step in `chat_shell.apply_chat_shell`.
 - `chat_shell.py` STYLE: card backgrounds are darker; the left column (`dashLeft`) is now one rounded card like the reference sidebar.
