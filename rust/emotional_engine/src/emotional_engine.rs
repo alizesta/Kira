@@ -422,10 +422,10 @@ impl EmotionalEngine {
             EmotionEventPayload::Return => {
                 transitions::observe_return(&mut next, &self.config, event.occurred_at)?;
             }
-            EmotionEventPayload::Initiative { kind, intensity } => {
+            EmotionEventPayload::Initiative { kind, intensity, detail } => {
                 transitions::observe_initiative(
                     &mut next, &self.config, profile_traits, kind,
-                    *intensity * event.confidence, event.occurred_at,
+                    *intensity * event.confidence, detail.as_deref(), event.occurred_at,
                 )?;
             }
             EmotionEventPayload::Reset => {
