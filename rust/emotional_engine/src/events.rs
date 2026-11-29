@@ -158,7 +158,7 @@ impl EmotionEvent {
         if self.event_id.trim().is_empty() || self.event_id.chars().count() > 128 {
             return Err("event_id must contain 1..=128 non-whitespace characters".into());
         }
-        if self.character_id.trim().is_empty() || self.character_id.chars().count() > 64 {
+        if self.character_id.trim().is_empty() || self.character_id.chars().count() > 80 {
             return Err("character_id must contain 1..=64 non-whitespace characters".into());
         }
         if !self.occurred_at.is_finite() || self.occurred_at < 0.0 {
@@ -201,9 +201,12 @@ impl EmotionEvent {
             {
                 Err("reply emotions or intensity are outside the supported bounds".into())
             }
-            EmotionEventPayload::LibraryEvent { name, effects, .. } => {
+            EmotionEventPayload::LibraryEvent { name, detail, effects } => {
                 if name.trim().is_empty() || name.chars().count() > 80 {
                     return Err("library event name must contain 1..=80 characters".into());
+                }
+                if detail.as_ref().is_some_and(|value| value.chars().count() > 180) {
+                    return Err("library event detail must not exceed 180 characters".into());
                 }
                 effects.validate()
             }
