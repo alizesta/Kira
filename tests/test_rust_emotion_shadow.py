@@ -415,7 +415,7 @@ class RustEmotionShadowTests(unittest.TestCase):
             state = FakeCharacterState()
             store.save(state, 100)
             self.assertEqual(state.snapshot_calls, 1)
-            for invalid_time in (-1, 2**63, True):
+            for invalid_time in (-1, 2**63, True, float("nan"), float("inf")):
                 with self.subTest(invalid_time=invalid_time):
                     envelope = json.loads(store.path.read_text(encoding="utf-8"))
                     envelope["captured_at"] = invalid_time
