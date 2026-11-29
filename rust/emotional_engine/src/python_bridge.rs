@@ -347,6 +347,11 @@ impl PySelfAwarenessRuntime {
         self.runtime.memories_json(&id, now).map_err(|e| PyValueError::new_err(e.to_string()))
     }
 
+    pub fn prune_memories(&mut self, id: &str, now: i64) -> PyResult<usize> {
+        let id = CharacterId::new(id.to_owned()).map_err(|e| PyValueError::new_err(e.to_string()))?;
+        self.runtime.prune_memories(&id, now).map_err(|e| PyValueError::new_err(e.to_string()))
+    }
+
     pub fn reinforce_memory(&mut self, id: &str, memory_id: &str, impact_delta: f64, now: i64) -> PyResult<()> {
         let id = CharacterId::new(id.to_owned()).map_err(|e| PyValueError::new_err(e.to_string()))?;
         self.runtime.reinforce_memory(&id, memory_id, impact_delta, now).map_err(|e| PyValueError::new_err(e.to_string()))
