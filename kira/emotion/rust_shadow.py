@@ -21,10 +21,12 @@ class RustEmotionUnavailable(RuntimeError):
 class RustEmotionShadow:
     """Per-instance Rust mirror; never owns persistence or user-visible output."""
 
-    def __init__(self, engine: object, library: object | None = None, character_id: str | None = None) -> None:
+    def __init__(self, engine: object, library: object | None = None, character_id: str | None = None,
+                 profile_traits: Mapping[str, float] | None = None) -> None:
         self._engine = engine
         self._library = library
         self._character_id = str(character_id) if character_id is not None else None
+        self._profile_traits = dict(profile_traits or {})
         self._event_sequence = 0
         self._event_lock = threading.Lock()
 
@@ -35,6 +37,7 @@ class RustEmotionShadow:
         now: float,
         python_state: Mapping[str, Any] | None = None,
         character_id: str | None = None,
+        profile_traits: Mapping[str, float] | None = None,
     ) -> "RustEmotionShadow":
         """Explicitly create a fresh mirror or seed it from loaded Python state."""
         try:
@@ -62,7 +65,7 @@ class RustEmotionShadow:
             payload = build_rust_state_json(python_state, now, library)
             policy.pop("now")
             engine = engine_type.from_json_with_config(payload, **policy)
-        return cls(engine, library, character_id)
+        return cls(engine, library, character_id, profile_traits)
 
     def apply_event(self, event: Mapping[str, Any]) -> bool:
         """Apply a validated, character-scoped event through the Rust transition boundary."""
@@ -77,7 +80,8 @@ class RustEmotionShadow:
         apply = getattr(self._engine, "apply_event_json", None)
         if not callable(apply):
             raise RustEmotionUnavailable("Rust extension lacks scoped apply_event_json")
-        return bool(apply(self._character_id, encoded))
+        profile_json = json.dumps(self._profile_traits, ensure_ascii=False, allow_nan=False, separators=(",", ":"))
+        return bool(apply(self._character_id, encoded, profile_json))
 
     def _submit_event(
         self,
