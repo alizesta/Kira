@@ -373,6 +373,7 @@ mod tests {
             provenance: EventProvenance::Classifier,
             payload: EmotionEventPayload::Feedback {
                 category: FeedbackCategory::LikedSupport,
+                evidence_confidence: 1.0,
             },
         };
         assert!(event.validate().is_ok());
