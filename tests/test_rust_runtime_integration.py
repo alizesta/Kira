@@ -151,8 +151,10 @@ class RustMoodShadowIntegrationTests(unittest.TestCase):
                 "kira.emotion.rust_runtime_integration.RustSelfAwarenessShadow.create",
                 return_value=facade,
             ):
+                emotion_shadow = _Shadow()
+                emotion_shadow.apply_event = lambda event: True
                 result = integration.verify_feedback_event(
-                    "kira", Runtime(), event, 100.0,
+                    "kira", Runtime(), emotion_shadow, event, 100.0,
                     lambda: (order.append(("python", "once")) or python_snapshot),
                 )
             self.assertIs(result, python_snapshot)
@@ -191,8 +193,10 @@ class RustMoodShadowIntegrationTests(unittest.TestCase):
                 "kira.emotion.rust_runtime_integration.RustSelfAwarenessShadow.create",
                 return_value=Facade(),
             ):
+                emotion_shadow = _Shadow()
+                emotion_shadow.apply_event = lambda event: False
                 result = integration.verify_feedback_event(
-                    "kira", Runtime(), event, 100.0,
+                    "kira", Runtime(), emotion_shadow, event, 100.0,
                     lambda: calls.append(("python", "must-not-run")),
                 )
             self.assertIsNone(result)
