@@ -144,6 +144,46 @@ fn aggregate_memory_restore_recall_and_snapshot_are_character_scoped() {
 }
 
 #[test]
+fn typed_memory_events_are_atomic_deduplicated_and_character_scoped() {
+    let mut runtime = trio();
+    let kira = id("kira");
+    let memory = EmotionalMemory::new(
+        kira.clone(), "typed-memory-1", MemoryKind::Interaction,
+        "Typed memory event", 16.0, T0 as i64, Some(UserSignal::Stressed),
+    ).unwrap();
+    let created = EmotionEvent {
+        event_id: "memory-create-1".into(),
+        character_id: "kira".into(),
+        occurred_at: T0,
+        confidence: 1.0,
+        provenance: EventProvenance::System,
+        payload: EmotionEventPayload::MemoryCreated { memory },
+    };
+    assert!(runtime.apply_event(&created).unwrap());
+    assert!(!runtime.apply_event(&created).unwrap());
+    let before = runtime.recall_memories(&kira, None, T0 as i64, 4).unwrap();
+    assert_eq!(before.len(), 1);
+    assert_eq!(before[0].impact, 16.0);
+
+    let reinforced = EmotionEvent {
+        event_id: "memory-reinforce-1".into(),
+        character_id: "kira".into(),
+        occurred_at: T0 + 1.0,
+        confidence: 1.0,
+        provenance: EventProvenance::System,
+        payload: EmotionEventPayload::MemoryReinforced {
+            memory_id: "typed-memory-1".into(),
+            impact_delta: 4.0,
+        },
+    };
+    assert!(runtime.apply_event(&reinforced).unwrap());
+    let after = runtime.recall_memories(&kira, None, T0 as i64 + 1, 4).unwrap();
+    assert_eq!(after[0].impact, 20.0);
+    assert_eq!(after[0].reinforcements, 1);
+    assert!(runtime.recall_memories(&id("ren"), None, T0 as i64 + 1, 4).unwrap().is_empty());
+}
+
+#[test]
 fn aggregate_memory_restore_rejects_cross_character_records_atomically() {
     let mut runtime = trio();
     let kira = id("kira");
