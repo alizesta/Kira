@@ -528,6 +528,124 @@ class RustSelfAwarenessShadow:
             cid, json.dumps(hint, allow_nan=False, ensure_ascii=False), int(now)
         )
 
+    def record_user_confirmed_capability(
+        self,
+        character_id: str,
+        capability: str,
+        evidence_id: str,
+        now: float,
+        confidence: float = 1.0,
+        limit: str | None = None,
+    ) -> dict[str, Any]:
+        """Record evidence only after an explicit user confirmation from a trusted application path."""
+        cid = self._id(character_id)
+        timestamp = float(now)
+        name = " ".join(str(capability).split())
+        key = str(evidence_id).strip()
+        certainty = float(confidence)
+        description = " ".join(str(limit or "").split())
+        if (
+            not math.isfinite(timestamp) or timestamp < 0 or timestamp >= (2**63 - 1)
+            or not name or len(name) > 64
+            or not key or len(key) > 96
+            or not math.isfinite(certainty) or not 0.0 < certainty <= 1.0
+            or len(description) > 180
+        ):
+            raise ValueError("invalid user-confirmed capability evidence")
+        previous_snapshot = self.snapshot_json(cid, timestamp)
+        try:
+            aggregate = json.loads(previous_snapshot)
+            model = aggregate["snapshot"]["self_model"]
+            evidence = model.setdefault("evidence", [])
+            if any(str(item.get("id")) == key for item in evidence):
+                raise ValueError("evidence_id already exists in this character self-model")
+            if len(evidence) >= 128:
+                raise RustSelfAwarenessUnavailable("self-model evidence capacity is exhausted")
+            evidence.append({
+                "id": key,
+                "source": "user_confirmation",
+                "observed_at": int(timestamp),
+            })
+
+            capabilities = model.setdefault("capabilities", [])
+            existing = next(
+                (item for item in capabilities
+                 if str(item.get("capability", "")).casefold() == name.casefold()),
+                {},
+            )
+            evidence_ids = list(dict.fromkeys(
+                [str(item) for item in existing.get("evidence_ids", [])] + [key]
+            ))[-16:]
+            estimate = {
+                "capability": name,
+                "confidence": certainty,
+                "evidence_count": len(evidence_ids),
+                "evidence_status": "verified",
+                "evidence_ids": evidence_ids,
+                "last_verified_at": int(timestamp),
+            }
+            existing_index = next(
+                (index for index, item in enumerate(capabilities)
+                 if str(item.get("capability", "")).casefold() == name.casefold()),
+                None,
+            )
+            if existing_index is None:
+                capabilities.append(estimate)
+            else:
+                capabilities[existing_index] = estimate
+
+            if description:
+                limits = model.setdefault("limits", [])
+                previous_limit = next(
+                    (item for item in limits
+                     if str(item.get("capability", "")).casefold() == name.casefold()
+                     and str(item.get("description", "")).casefold() == description.casefold()),
+                    {},
+                )
+                limit_ids = list(dict.fromkeys(
+                    [str(item) for item in previous_limit.get("evidence_ids", [])] + [key]
+                ))[-16:]
+                limit_record = {
+                    "capability": name,
+                    "description": description,
+                    "confidence": certainty,
+                    "evidence_status": "verified",
+                    "evidence_ids": limit_ids,
+                    "last_verified_at": int(timestamp),
+                }
+                limit_index = next(
+                    (index for index, item in enumerate(limits)
+                     if str(item.get("capability", "")).casefold() == name.casefold()
+                     and str(item.get("description", "")).casefold() == description.casefold()),
+                    None,
+                )
+                if limit_index is None:
+                    limits.append(limit_record)
+                else:
+                    limits[limit_index] = limit_record
+
+            self.replace_self_model_json(
+                cid, json.dumps(model, allow_nan=False, ensure_ascii=False), timestamp
+            )
+            self.record_verified_correction(cid, [key], int(timestamp))
+            self.save(cid, timestamp)
+            return {
+                "character_id": cid,
+                "capability": name,
+                "evidence_id": key,
+                "verified": True,
+                "limit_recorded": bool(description),
+            }
+        except Exception as error:
+            try:
+                self._runtime.restore_snapshot_json(cid, previous_snapshot, timestamp)
+                self.save(cid, timestamp)
+            except Exception as recovery_error:
+                raise RustSelfAwarenessUnavailable(
+                    "user-confirmed evidence failed and the previous aggregate could not be restored"
+                ) from recovery_error
+            raise error
+
     def record_uncertainty(self, character_id: str) -> int:
         return int(self._runtime.record_uncertainty(self._id(character_id)))
 
