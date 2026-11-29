@@ -229,8 +229,8 @@ impl SelfModel {
         self.validate_at_time(now as f64)
     }
 
-    // An unbound model is accepted only inside a snapshot whose enclosing character ID
-    // has already been checked; restore then binds it before the state becomes live.
+    // Snapshot restore may temporarily accept legacy unlinked hints; bind_to sanitizes them
+    // before the model can become live. Live state validation always requires linked evidence.
     pub fn validate_for(&self, character_id: &CharacterId, now: f64) -> bool {
         self.character_id.as_ref().is_none_or(|owner| owner == character_id)
             && self.validate_contents(now, false)
