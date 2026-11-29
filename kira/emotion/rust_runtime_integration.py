@@ -720,6 +720,7 @@ class RustMoodShadowIntegration:
                     raise RustAuthorityError("authoritative CharacterState aggregate is unavailable")
                 applied = aggregate.apply_event(event)
                 if applied:
+                    self._authority_mutations[character_id] = self._authority_mutations.get(character_id, 0) + 1
                     aggregate.save(character_id, now)
                     return aggregate.production_snapshot(character_id, now)
                 return None
