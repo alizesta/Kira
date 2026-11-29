@@ -10,6 +10,10 @@ pub const MAX_SELF_MODEL_EVIDENCE: usize = 128;
 pub const MAX_CAPABILITY_ESTIMATES: usize = 64;
 pub const MAX_CAPABILITY_LIMITS: usize = 64;
 pub const MAX_EVIDENCE_REFERENCES: usize = 16;
+pub const REFLECTION_COOLDOWN_SECONDS: i64 = 300;
+pub const REFLECTION_WINDOW_SECONDS: i64 = 86_400;
+pub const MAX_REFLECTIONS_PER_WINDOW: u32 = 12;
+pub const MAX_REFLECTION_EVIDENCE_REFERENCES: usize = 12;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -212,6 +216,14 @@ pub struct SelfModel {
     pub uncertainty_count: u64,
     #[serde(default)]
     pub verified_corrections: u64,
+    #[serde(default)]
+    pub last_reflection_at: i64,
+    #[serde(default)]
+    pub reflection_window_started_at: i64,
+    #[serde(default)]
+    pub reflection_window_count: u32,
+    #[serde(default)]
+    pub last_reflection_evidence_ids: Vec<String>,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -225,6 +237,8 @@ pub enum SelfModelError {
     InvalidCapability,
     InvalidLimit,
     CapacityExceeded,
+    RateLimited,
+    RecursiveReflection,
 }
 
 impl fmt::Display for SelfModelError {
@@ -239,6 +253,8 @@ impl fmt::Display for SelfModelError {
             Self::InvalidCapability => "invalid capability estimate or evidence reference",
             Self::InvalidLimit => "invalid capability limit or evidence reference",
             Self::CapacityExceeded => "self-model collection capacity exceeded",
+            Self::RateLimited => "reflection rate limit exceeded",
+            Self::RecursiveReflection => "reflection repeats the previous evidence set",
         })
     }
 }
@@ -353,6 +369,108 @@ impl SelfModel {
         Ok(())
     }
 
+    /// Record an uncertainty event without retaining model reasoning or private chain-of-thought.
+    pub fn record_uncertainty(&mut self, character_id: &CharacterId) -> Result<u64, SelfModelError> {
+        if self.character_id.as_ref() != Some(character_id) {
+            return Err(SelfModelError::ScopeMismatch);
+        }
+        self.uncertainty_count = self.uncertainty_count.saturating_add(1);
+        Ok(self.uncertainty_count)
+    }
+
+    /// Count a correction only when it is backed by existing, timestamp-valid evidence.
+    pub fn record_verified_correction(
+        &mut self,
+        character_id: &CharacterId,
+        evidence_ids: &[String],
+        now: i64,
+    ) -> Result<u64, SelfModelError> {
+        if self.character_id.as_ref() != Some(character_id) {
+            return Err(SelfModelError::ScopeMismatch);
+        }
+        if now < 0 {
+            return Err(SelfModelError::InvalidTimestamp);
+        }
+        if evidence_ids.is_empty()
+            || evidence_ids.len() > MAX_EVIDENCE_REFERENCES
+            || evidence_ids.iter().collect::<HashSet<_>>().len() != evidence_ids.len()
+            || !self.references_are_valid(evidence_ids, EvidenceStatus::Verified, now, now as f64)
+        {
+            return Err(SelfModelError::InvalidEvidence);
+        }
+        self.verified_corrections = self.verified_corrections.saturating_add(1);
+        Ok(self.verified_corrections)
+    }
+
+    /// Publish an evidence-backed reflection under a cooldown and rolling daily budget.
+    /// The update is atomic: invalid, repeated, or rate-limited hints do not mutate state.
+    pub fn publish_reflection(
+        &mut self,
+        character_id: &CharacterId,
+        hint: ReflectionHint,
+        now: i64,
+    ) -> Result<(), SelfModelError> {
+        if self.character_id.as_ref() != Some(character_id) {
+            return Err(SelfModelError::ScopeMismatch);
+        }
+        if now < 0 {
+            return Err(SelfModelError::InvalidTimestamp);
+        }
+        if !hint.validate(now)
+            || hint.evidence_ids.len() > MAX_REFLECTION_EVIDENCE_REFERENCES
+            || hint.evidence_ids.iter().collect::<HashSet<_>>().len() != hint.evidence_ids.len()
+            || !self.references_are_valid(&hint.evidence_ids, EvidenceStatus::Inferred, 0, now as f64)
+        {
+            return Err(SelfModelError::InvalidEvidence);
+        }
+        let evidence_by_id: HashMap<&str, &CapabilityEvidence> =
+            self.evidence.iter().map(|item| (item.id.as_str(), item)).collect();
+        if hint.evidence_ids.iter().any(|id| {
+            evidence_by_id.get(id.as_str()).is_none_or(|evidence| evidence.observed_at > hint.created_at)
+        }) {
+            return Err(SelfModelError::InvalidEvidence);
+        }
+        if self.last_reflection_at > 0
+            && now.saturating_sub(self.last_reflection_at) < REFLECTION_COOLDOWN_SECONDS
+        {
+            return Err(SelfModelError::RateLimited);
+        }
+        let window_is_current = self.reflection_window_started_at > 0
+            && now.saturating_sub(self.reflection_window_started_at) < REFLECTION_WINDOW_SECONDS;
+        if window_is_current && self.reflection_window_count >= MAX_REFLECTIONS_PER_WINDOW {
+            return Err(SelfModelError::RateLimited);
+        }
+        let mut current_ids = hint.evidence_ids.clone();
+        let mut previous_ids = self.last_reflection_evidence_ids.clone();
+        current_ids.sort();
+        previous_ids.sort();
+        if !previous_ids.is_empty() && current_ids == previous_ids {
+            return Err(SelfModelError::RecursiveReflection);
+        }
+
+        if !window_is_current {
+            self.reflection_window_started_at = now;
+            self.reflection_window_count = 0;
+        }
+        self.reflection_window_count = self.reflection_window_count.saturating_add(1);
+        self.last_reflection_at = now;
+        self.last_reflection_evidence_ids = hint.evidence_ids.clone();
+        self.active_hint = Some(hint);
+        Ok(())
+    }
+
+    /// Expire a reflection at its exact expiry boundary; retain counters to prevent loops.
+    pub fn expire_reflection(&mut self, now: i64) -> Result<bool, SelfModelError> {
+        if now < 0 {
+            return Err(SelfModelError::InvalidTimestamp);
+        }
+        if self.active_hint.as_ref().is_some_and(|hint| hint.expires_at <= now) {
+            self.active_hint = None;
+            return Ok(true);
+        }
+        Ok(false)
+    }
+
     pub fn capability_status(
         &self,
         capability: &str,
@@ -400,6 +518,15 @@ impl SelfModel {
             || self.evidence.len() > MAX_SELF_MODEL_EVIDENCE
             || self.capabilities.len() > MAX_CAPABILITY_ESTIMATES
             || self.limits.len() > MAX_CAPABILITY_LIMITS
+            || self.last_reflection_at < 0
+            || self.reflection_window_started_at < 0
+            || self.reflection_window_count > MAX_REFLECTIONS_PER_WINDOW
+            || self.last_reflection_evidence_ids.len() > MAX_REFLECTION_EVIDENCE_REFERENCES
+            || self.last_reflection_evidence_ids.iter().any(|id| id.trim().is_empty() || id.len() > 96)
+            || self.last_reflection_evidence_ids.iter().collect::<HashSet<_>>().len() != self.last_reflection_evidence_ids.len()
+            || self.last_reflection_at as f64 > now
+            || self.reflection_window_started_at as f64 > now
+            || (self.reflection_window_count == 0 && self.reflection_window_started_at != 0)
             || !self.capabilities.iter().all(|item| item.validate_at_time(now))
             || !self.limits.iter().all(|item| item.validate_at_time(now))
             || self.active_hint.as_ref().is_some_and(|hint| !hint.validate_at_time(now))
@@ -411,6 +538,21 @@ impl SelfModel {
             self.evidence.iter().map(|item| (item.id.as_str(), item)).collect();
         if evidence_by_id.len() != self.evidence.len()
             || !self.evidence.iter().all(|item| item.validate_at_time(now))
+        {
+            return false;
+        }
+
+        if let Some(hint) = self.active_hint.as_ref() {
+            if !self.references_are_valid(&hint.evidence_ids, EvidenceStatus::Inferred, 0, now)
+                || hint.evidence_ids.iter().any(|id| {
+                    evidence_by_id.get(id.as_str()).is_none_or(|evidence| evidence.observed_at > hint.created_at)
+                })
+            {
+                return false;
+            }
+        }
+        if !self.last_reflection_evidence_ids.is_empty()
+            && self.last_reflection_evidence_ids.iter().any(|id| !evidence_by_id.contains_key(id.as_str()))
         {
             return false;
         }
