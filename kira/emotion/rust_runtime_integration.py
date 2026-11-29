@@ -65,13 +65,12 @@ class RustMoodShadowIntegration:
             if facade is None:
                 raise RustAuthorityError("character-scoped Rust self-model facade is unavailable")
             try:
-                report = facade.record_user_confirmed_capability(
+                if self._authority.is_enabled(character_id):
+                    self._authority_mutations[character_id] = self._authority_mutations.get(character_id, 0) + 1
+                return facade.record_user_confirmed_capability(
                     character_id, capability, evidence_id, now,
                     confidence=confidence, limit=limit, correction=correction,
                 )
-                if self._authority.is_enabled(character_id) and report.get("verified"):
-                    self._authority_mutations[character_id] = self._authority_mutations.get(character_id, 0) + 1
-                return report
             except Exception as error:
                 raise RustAuthorityError(
                     f"verified self-model evidence was rejected for {character_id}"
@@ -91,10 +90,9 @@ class RustMoodShadowIntegration:
             facade = self._feedback_shadows.get(character_id)
             if facade is None:
                 return None
-            report = observe_turn(facade, character_id, tools, hint, now)
-            if self._authority.is_enabled(character_id) and report.get("evidence", 0) > 0:
+            if self._authority.is_enabled(character_id):
                 self._authority_mutations[character_id] = self._authority_mutations.get(character_id, 0) + 1
-            return report
+            return observe_turn(facade, character_id, tools, hint, now)
 
     def authoritative_snapshot(
         self, character_id: str, now: float, query: str | None = None,
@@ -106,10 +104,9 @@ class RustMoodShadowIntegration:
             if aggregate is None:
                 raise RustAuthorityError("accepted Rust authority aggregate is unavailable")
             try:
-                projection = aggregate.production_snapshot(character_id, now, query)
                 # A semantic read advances time and may expire transient self-model state.
                 self._authority_mutations[character_id] = self._authority_mutations.get(character_id, 0) + 1
-                return projection
+                return aggregate.production_snapshot(character_id, now, query)
             except Exception as error:
                 raise RustAuthorityError(
                     f"Rust authoritative read failed for {character_id}; refusing Python fallback"
@@ -338,9 +335,8 @@ class RustMoodShadowIntegration:
                 aggregate = self._feedback_shadows.get(character_id)
                 if aggregate is None:
                     raise RustAuthorityError("authoritative memory aggregate is unavailable")
-                applied = aggregate.observe_memory(character_id, kind, text, impact, now, signal)
-                if applied:
-                    self._authority_mutations[character_id] = self._authority_mutations.get(character_id, 0) + 1
+                self._authority_mutations[character_id] = self._authority_mutations.get(character_id, 0) + 1
+                aggregate.observe_memory(character_id, kind, text, impact, now, signal)
                 return
             if rollout is None or not rollout.is_enabled(character_id):
                 if hasattr(runtime, "memory_observer"):
@@ -383,9 +379,8 @@ class RustMoodShadowIntegration:
             aggregate = self._feedback_shadows.get(character_id)
             if aggregate is None:
                 raise RustAuthorityError("authoritative memory aggregate is unavailable")
-            applied = aggregate.observe_memory(character_id, kind, text, impact, now, signal)
-            if applied:
-                self._authority_mutations[character_id] = self._authority_mutations.get(character_id, 0) + 1
+            self._authority_mutations[character_id] = self._authority_mutations.get(character_id, 0) + 1
+            aggregate.observe_memory(character_id, kind, text, impact, now, signal)
 
     def observe_authoritative_memories(
         self, character_id: str, text: str, signals: list[str], now: float,
