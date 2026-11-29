@@ -180,6 +180,70 @@ class RustSelfAwarenessShadow:
             "age": max(0.0, float(now) - last_interaction) if last_interaction > 0 else 0.0,
         }
 
+    def production_snapshot(
+        self, character_id: str, now: float, query: str | None = None,
+    ) -> dict[str, Any]:
+        """Build the production read projection exclusively from the Rust aggregate."""
+        timestamp = float(now)
+        view = self.view(character_id, timestamp)
+        state = json.loads(view.get("emotional_state_json", "{}"))
+        if not isinstance(state, dict):
+            raise RustSelfAwarenessUnavailable("aggregate emotional-state projection is invalid")
+        emotions = state.get("emotions", {})
+        behaviors = state.get("behaviors", {})
+        if not isinstance(emotions, dict) or not isinstance(behaviors, dict):
+            raise RustSelfAwarenessUnavailable("aggregate emotion/behavior maps are invalid")
+        ranked_emotions = sorted(
+            ((str(name), float(value)) for name, value in emotions.items()),
+            key=lambda item: (-item[1], item[0]),
+        )
+        active = state.get("active_emotion")
+        top = next((item for item in ranked_emotions if item[0] == active), None)
+        if top is None:
+            top = ranked_emotions[0] if ranked_emotions else ("playful", 16.0)
+        secondary = [(name, int(round(value))) for name, value in ranked_emotions
+                     if name != top[0] and value >= 20.0][:2]
+        ranked_behaviors = sorted(
+            ((str(name), float(value)) for name, value in behaviors.items()),
+            key=lambda item: (-item[1], item[0]),
+        )
+        active_behaviors = [(name, int(round(value))) for name, value in ranked_behaviors if value >= 16.0][:3]
+        dominant_behavior = active_behaviors[0][0] if active_behaviors else "balanced"
+        energy = int(round(float(state.get("energy", 76.0))))
+        energy_label = (
+            "exhausted" if energy <= 15 else "tired" if energy <= 35 else
+            "low" if energy <= 55 else "normal" if energy <= 74 else
+            "active" if energy <= 90 else "hyper"
+        )
+        last_interaction = float(state.get("last_interaction", 0.0) or 0.0)
+        age = max(0.0, timestamp - last_interaction) if last_interaction > 0 else 1e9
+        learning = view.get("learning", {})
+        profile = learning.get("profile", {}) if isinstance(learning, dict) else {}
+        traits = profile.get("traits", {}) if isinstance(profile, dict) else {}
+        memories = self.memories(character_id, timestamp)
+        recalled = self.recall_memories(character_id, query, timestamp, 4)
+        relationship = state.get("relationship", {})
+        user_states = list(state.get("last_user_signals") or [])
+        return {
+            "emotion": top[0], "intensity": int(round(top[1])),
+            "secondary": secondary[0][0] if secondary else "",
+            "secondary_emotions": secondary,
+            "user_states": user_states,
+            "away_hours": round(age / 3600.0, 1) if age >= 6 * 3600 else 0.0,
+            "age": age, "energy": energy, "energy_label": energy_label,
+            "behavior": dominant_behavior, "dominant_behavior": dominant_behavior,
+            "behaviors": active_behaviors,
+            "behavior_scores": {name: int(round(value)) for name, value in behaviors.items()},
+            "relationship": relationship,
+            "emotional_memories": recalled, "recalled_memories": recalled,
+            "memories": memories, "emotional_memory_count": int(view.get("memory_count", len(memories))),
+            "personality_traits": traits,
+            "emotional_components": state.get("emotion_momentum", {}),
+            "recent_events": state.get("recent_events", []),
+            "runtime_emotion": top[0], "runtime_intensity": int(round(top[1])),
+            "runtime_behaviors": active_behaviors,
+        }
+
     def restore_memories(self, character_id: str, memories: Sequence[Mapping[str, Any]], now: float):
         cid = self._id(character_id)
         timestamp = float(now)
