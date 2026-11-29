@@ -93,9 +93,9 @@ class RustMoodShadowIntegration:
     def authoritative_snapshot(
         self, character_id: str, now: float, query: str | None = None,
     ) -> dict[str, Any]:
-        if not self._authority.is_enabled(character_id):
-            raise RustAuthorityError("Rust production authority is not accepted for this character")
         with self._lock_for(character_id):
+            if not self._authority.is_enabled(character_id):
+                raise RustAuthorityError("Rust production authority is not accepted for this character")
             aggregate = self._feedback_shadows.get(character_id)
             if aggregate is None:
                 raise RustAuthorityError("accepted Rust authority aggregate is unavailable")
@@ -364,9 +364,9 @@ class RustMoodShadowIntegration:
         self, character_id: str, kind: str, text: str, impact: float,
         now: float, signal: str | None = None,
     ) -> None:
-        if not self._authority.is_enabled(character_id):
-            raise RustAuthorityError("Rust authority is not accepted for this character")
         with self._lock_for(character_id):
+            if not self._authority.is_enabled(character_id):
+                raise RustAuthorityError("Rust authority is not accepted for this character")
             aggregate = self._feedback_shadows.get(character_id)
             if aggregate is None:
                 raise RustAuthorityError("authoritative memory aggregate is unavailable")
@@ -611,8 +611,8 @@ class RustMoodShadowIntegration:
     ) -> Any:
         """Apply a typed feedback event through the scoped Rust facade before Python's oracle."""
         rollout = self._rollout
-        if self._authority.is_enabled(character_id):
-            with self._lock_for(character_id):
+        with self._lock_for(character_id):
+            if self._authority.is_enabled(character_id):
                 aggregate = self._feedback_shadows.get(character_id)
                 if aggregate is None:
                     raise RustAuthorityError("authoritative feedback aggregate is unavailable")
@@ -720,8 +720,8 @@ class RustMoodShadowIntegration:
     ) -> Any:
         """Apply the canonical event in Rust first, then execute Python once as the parity oracle."""
         rollout = self._rollout
-        if self._authority.is_enabled(character_id):
-            with self._lock_for(character_id):
+        with self._lock_for(character_id):
+            if self._authority.is_enabled(character_id):
                 aggregate = self._feedback_shadows.get(character_id)
                 if aggregate is None:
                     raise RustAuthorityError("authoritative CharacterState aggregate is unavailable")
