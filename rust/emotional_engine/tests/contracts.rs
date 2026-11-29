@@ -2,7 +2,8 @@ use kira_emotional_engine::{
     CharacterId, CharacterProfile, CharacterRegistry, CharacterSnapshot, CharacterState,
     CapabilityEvidence, CapabilityEstimate, CapabilityLimit, EvidenceSource, EvidenceStatus,
     EmotionalEngine, EmotionalMemory, MemoryCreateOutcome,
-    MemoryError, MemoryKind, MemoryProvenance, ReflectionHint, SelfModel, UserSignal,
+    MemoryError, MemoryKind, MemoryProvenance, ReflectionHint, SelfModel, SelfModelError,
+    UserSignal,
 };
 use std::collections::BTreeMap;
 
@@ -259,10 +260,15 @@ fn character_snapshot_rejects_invalid_or_unknown_runtime_policy_fields() {
 fn character_snapshot_rejects_future_self_model_evidence_and_reflection() {
     let kira_id = CharacterId::new("kira").unwrap();
     let mut state = CharacterState::new(profile("kira", "Kira")).unwrap();
+    state.self_model.evidence.push(CapabilityEvidence {
+        id: "future-tool-result".to_owned(),
+        source: EvidenceSource::ToolResult,
+        observed_at: 101,
+    });
     state.self_model.capabilities.push(CapabilityEstimate {
         capability: "tool_verification".to_owned(),
         confidence: 0.9,
-        evidence_count: 2,
+        evidence_count: 1,
         evidence_status: EvidenceStatus::Verified,
         evidence_ids: vec!["future-tool-result".to_owned()],
         last_verified_at: 101,
@@ -445,11 +451,11 @@ fn public_self_model_requires_character_scope_and_provenance_for_verified_capabi
 
     assert!(model.validate_for(&kira_id, 110.0));
     assert!(!model.validate_for(&ren_id, 110.0));
-    assert_eq!(model.capability_status("tool_execution"), Some(EvidenceStatus::Verified));
-    assert_eq!(model.capability_status("multi_step_planning"), Some(EvidenceStatus::Inferred));
-    assert_eq!(model.capability_status("offline_execution"), Some(EvidenceStatus::Unknown));
-    assert!(!model.is_capability_verified("multi_step_planning"));
-    assert!(!model.is_capability_verified("offline_execution"));
+    assert_eq!(model.capability_status("tool_execution", 120.0), Some(EvidenceStatus::Verified));
+    assert_eq!(model.capability_status("multi_step_planning", 120.0), Some(EvidenceStatus::Inferred));
+    assert_eq!(model.capability_status("offline_execution", 120.0), Some(EvidenceStatus::Unknown));
+    assert!(!model.is_capability_verified("multi_step_planning", 120.0));
+    assert!(!model.is_capability_verified("offline_execution", 120.0));
 
     let mut kira = CharacterState::new(profile("kira", "Kira")).unwrap();
     kira.self_model = model;
@@ -458,7 +464,7 @@ fn public_self_model_requires_character_scope_and_provenance_for_verified_capabi
     restored.restore_snapshot_json(&kira_id, &snapshot, 130.0).unwrap();
     assert_eq!(restored.self_model.capabilities.len(), 3);
     assert_eq!(restored.self_model.limits.len(), 1);
-    assert!(restored.self_model.is_capability_verified("tool_execution"));
+    assert!(restored.self_model.is_capability_verified("tool_execution", 130.0));
 }
 
 #[test]
@@ -471,6 +477,22 @@ fn public_self_model_rejects_cross_character_reuse_and_unlinked_verified_evidenc
         source: EvidenceSource::DirectObservation,
         observed_at: 20,
     }, 20).unwrap();
+    assert_eq!(
+        model.record_evidence(CapabilityEvidence {
+            id: "proof-1".to_owned(),
+            source: EvidenceSource::DirectObservation,
+            observed_at: 20,
+        }, 20),
+        Err(SelfModelError::DuplicateEvidence)
+    );
+    assert_eq!(
+        model.record_evidence(CapabilityEvidence {
+            id: "future-proof".to_owned(),
+            source: EvidenceSource::ToolResult,
+            observed_at: 21,
+        }, 20),
+        Err(SelfModelError::InvalidEvidence)
+    );
     model.set_capability(CapabilityEstimate {
         capability: "voice_output".to_owned(),
         confidence: 0.9,
@@ -485,22 +507,27 @@ fn public_self_model_rejects_cross_character_reuse_and_unlinked_verified_evidenc
     assert!(ren.advance(&ren_id, 30.0).is_err());
 
     let mut invalid = SelfModel::for_character(kira_id.clone());
-    invalid.evidence = vec![CapabilityEvidence {
-        id: "actual-proof".to_owned(),
-        source: EvidenceSource::ToolResult,
-        observed_at: 10,
-    }];
-    invalid.capabilities = vec![CapabilityEstimate {
+    let missing_evidence = CapabilityEstimate {
         capability: "file_access".to_owned(),
         confidence: 0.95,
         evidence_count: 1,
         evidence_status: EvidenceStatus::Verified,
         evidence_ids: vec!["missing-proof".to_owned()],
         last_verified_at: 10,
+    };
+    assert_eq!(
+        invalid.set_capability(missing_evidence.clone(), 20.0),
+        Err(SelfModelError::InvalidCapability)
+    );
+    invalid.evidence = vec![CapabilityEvidence {
+        id: "actual-proof".to_owned(),
+        source: EvidenceSource::ToolResult,
+        observed_at: 10,
     }];
+    invalid.capabilities = vec![missing_evidence];
     assert!(!invalid.validate_at_time(20.0));
-    assert_eq!(invalid.capability_status("file_access"), Some(EvidenceStatus::Unknown));
-    assert!(!invalid.is_capability_verified("file_access"));
+    assert_eq!(invalid.capability_status("file_access", 20.0), Some(EvidenceStatus::Unknown));
+    assert!(!invalid.is_capability_verified("file_access", 20.0));
 }
 
 #[test]
@@ -521,8 +548,8 @@ fn legacy_self_model_without_evidence_is_downgraded_and_bound_on_restore() {
     let mut model: SelfModel = serde_json::from_str(legacy).unwrap();
     assert!(model.bind_to(&kira_id));
     assert!(model.validate_at_time(120.0));
-    assert_eq!(model.capability_status("tool_execution"), Some(EvidenceStatus::Unknown));
-    assert!(!model.is_capability_verified("tool_execution"));
+    assert_eq!(model.capability_status("tool_execution", 120.0), Some(EvidenceStatus::Unknown));
+    assert!(!model.is_capability_verified("tool_execution", 130.0));
     assert!(!model.bind_to(&CharacterId::new("ren").unwrap()));
 }
 

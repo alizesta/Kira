@@ -125,6 +125,7 @@ A task is DONE only when its task-specific criteria below and the global verific
 - The PyO3 boundary exposes `CharacterState` via `python_bridge.rs` for explicit per-character construction, typed signals, validated self-model updates, emotional-memory operations and snapshot capture/restore. Domain modules remain PyO3-free.
 - `kira/emotion/rust_policy.py`, `rust_shadow.py` and `rust_persistence.py` separate policy projection, in-memory shadow mirroring and opt-in per-character snapshot sidecar persistence. The sidecar uses fsync + atomic replace, schema/scope/time validation and stale-write rejection; it never writes the authoritative Python state file.
 - Self-model snapshot validation now rejects capability evidence or reflection hints dated in the future; strict deserialization rejects unknown self-model and emotional-memory fields.
+- KR-05 binds each live self-model to `CharacterId`, requires timestamped provenance records for verified/inferred capabilities and explicit capability limits, rejects dangling/future evidence references, and downgrades legacy counter-only claims to `unknown`. Public contracts cover status separation, scope isolation and snapshot round-trip; native verification remains pending.
 - KR-04 tests authored: 8 public Rust contract tests, 4 introspection unit tests, 6 Python adapter tests and 2 real PyO3 restart/isolation integration tests. Fractional-time restore and rejected-backwards-time atomicity are covered. No Cargo or actual extension suite has run.
 - Added 15 memory-focused tests (6 in `memory.rs`, 3 in `memory/recall.rs`, 1 in `runtime.rs`, 1 in `tests/contracts.rs` and 4 public integration tests in `tests/memory_contracts.rs`); they have **not** been compiled or run.
 - Pure transitions, state decoding, runtime-policy validation and trigger-effect application remain PyO3-free. `RuntimeEventEffects` is JSON-validatable; `EmotionalEngine::trigger_event(&mut self, event: &str, now: f64, effects_json: &str, detail: Option<&str>) -> PyResult<()>` exposes the configured event path. Native consumers can call `observe_typed_user_message(&mut self, signals: &[UserSignal], now: f64) -> Result<(), String>` and `observe_typed_model_signals(&mut self, signals: &[UserSignal], now: f64, weight: f64) -> Result<(), String>`; the existing PyO3 string methods and reply/relationship split are preserved.
@@ -194,6 +195,8 @@ For a claim, use `[IN_PROGRESS] Agent: <model>` plus task ID, scope and acceptan
 Do not paste code, long explanations, full test output, repeated project background or copied tracker sections. Put durable design decisions in `ARCHITECTURE.md`; put detailed test output in the relevant test artifact or concise command result, not this tracker. Update roadmap status only when evidence supports it. Never claim DONE if a required verification gate is missing.
 
 
+## 7. Latest handoff
+
 ### 2026-11-29 — KR-04 — cross-process sidecar serialization — Agent: GPT-6
 - **Result:** Added a host-local OS file lock around the existing per-path thread lock. Save and restore now serialize across independent Kira processes; POSIX uses `flock`, Windows uses `msvcrt.locking`. Lock identity is derived from the resolved sidecar path.
 - **Files:** `kira/emotion/rust_persistence.py`, tracker.
@@ -205,12 +208,12 @@ Do not paste code, long explanations, full test output, repeated project backgro
 
 ### 2026-11-29 — KR-05 — identity and self-model contracts — Agent: Tina [PARTIAL]
 - **Result:** Bound live self-models to a validated character ID; introduced typed evidence sources/records, referentially validated capability estimates, explicit capability limits and safe downgrade of legacy counter-only estimates to Unknown. Snapshot restore and the PyO3 bridge now enforce scope binding. Added public tests for verified/inferred/unknown separation, missing evidence, cross-character reuse, persistence round-trip and baseline-trait separation.
-- **Files:** \`introspection.rs\`, \`runtime.rs\`, \`snapshot.rs\`, \`python_bridge.rs\`, \`lib.rs\`, \`tests/contracts.rs\`, tracker. Existing \`identity.rs\` profile/ID validation was reviewed and retained.
-- **API:** Added \`CapabilityEvidence\`, \`EvidenceSource\`, \`CapabilityLimit\`, \`SelfModelError\`, \`SelfModel::for_character\`, \`bind_to\`, \`record_evidence\`, \`set_capability\`, \`set_limit\`, \`capability_status\` and \`is_capability_verified\`. No dependencies added.
-- **Checks:** Source-level invariants and test wiring reviewed; branch fetch-back and native toolchain availability check pending.
+- **Files:** `introspection.rs`, `runtime.rs`, `snapshot.rs`, `python_bridge.rs`, `lib.rs`, `tests/contracts.rs`, tracker. Existing `identity.rs` profile/ID validation was reviewed and retained.
+- **API:** Added `CapabilityEvidence`, `EvidenceSource`, `CapabilityLimit`, `SelfModelError`, `SelfModel::for_character`, `bind_to`, `record_evidence`, `set_capability`, `set_limit`, `capability_status` and `is_capability_verified`. No dependencies added.
+- **Checks:** Fetched back all changed Rust source, bridge, public contracts and tracker files; reviewed owner binding across construction, progression, restore and PyO3 paths, evidence-reference checks and public test wiring. No Rust toolchain is installed in this execution environment.
 - **Not run:** Cargo fmt/check/test/Clippy or PyO3 tests; local Rust toolchain unavailable in this execution environment. Hosted Actions prohibited.
 - **Status:** PARTIAL — native verification remains mandatory.
-- **Next:** Fetch back all changed Rust files, inspect diffs for compatibility/ownership errors, and run Rust 1.85+ workspace fmt/check/test/Clippy plus PyO3 tests on an approved local toolchain.
+- **Next:** Run workspace Rustfmt/check/test/Clippy, `maturin develop --features python-extension` and Python shadow suites locally on Rust 1.85+; resolve every native or parity failure.
 
 
 ### 2026-11-29 — KR-04 — failed-restore atomicity contract — Agent: GPT-6

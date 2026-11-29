@@ -98,6 +98,14 @@ impl<'de> Deserialize<'de> for CapabilityEstimate {
 }
 
 impl CapabilityEstimate {
+    pub fn validate(&self) -> bool {
+        self.validate_at_time(f64::MAX)
+    }
+
+    pub fn validate_at(&self, now: i64) -> bool {
+        self.validate_at_time(now as f64)
+    }
+
     pub fn validate_at_time(&self, now: f64) -> bool {
         let unique_ids: HashSet<&str> =
             self.evidence_ids.iter().map(String::as_str).collect();
@@ -340,16 +348,21 @@ impl SelfModel {
         Ok(())
     }
 
-    pub fn capability_status(&self, capability: &str) -> Option<EvidenceStatus> {
+    pub fn capability_status(
+        &self,
+        capability: &str,
+        now: f64,
+    ) -> Option<EvidenceStatus> {
         let estimate = self.capabilities.iter().find(|item| {
             item.capability.eq_ignore_ascii_case(capability)
         })?;
-        if !estimate.validate_at_time(f64::MAX)
+        if self.character_id.is_none()
+            || !estimate.validate_at_time(now)
             || !self.references_are_valid(
                 &estimate.evidence_ids,
                 estimate.evidence_status,
                 estimate.last_verified_at,
-                f64::MAX,
+                now,
             )
         {
             return Some(EvidenceStatus::Unknown);
@@ -357,8 +370,8 @@ impl SelfModel {
         Some(estimate.evidence_status)
     }
 
-    pub fn is_capability_verified(&self, capability: &str) -> bool {
-        self.capability_status(capability) == Some(EvidenceStatus::Verified)
+    pub fn is_capability_verified(&self, capability: &str, now: f64) -> bool {
+        self.capability_status(capability, now) == Some(EvidenceStatus::Verified)
     }
 
     pub fn validate(&self, now: i64) -> bool {
@@ -368,7 +381,7 @@ impl SelfModel {
     // An unbound model is accepted only inside a snapshot whose enclosing character ID
     // has already been checked; restore then binds it before the state becomes live.
     pub fn validate_for(&self, character_id: &CharacterId, now: f64) -> bool {
-        self.character_id.as_ref().map_or(true, |owner| owner == character_id)
+        self.character_id.as_ref().is_none_or(|owner| owner == character_id)
             && self.validate_contents(now)
     }
 
@@ -384,7 +397,7 @@ impl SelfModel {
             || self.limits.len() > MAX_CAPABILITY_LIMITS
             || !self.capabilities.iter().all(|item| item.validate_at_time(now))
             || !self.limits.iter().all(|item| item.validate_at_time(now))
-            || self.active_hint.as_ref().map_or(false, |hint| !hint.validate_at_time(now))
+            || self.active_hint.as_ref().is_some_and(|hint| !hint.validate_at_time(now))
         {
             return false;
         }
@@ -443,7 +456,7 @@ impl SelfModel {
         if evidence_ids.iter().any(|id| {
             evidence_by_id
                 .get(id.as_str())
-                .map_or(true, |item| !item.validate_at_time(now))
+                .is_none_or(|item| !item.validate_at_time(now))
         }) {
             return false;
         }
@@ -453,7 +466,7 @@ impl SelfModel {
         evidence_ids.iter().all(|id| {
             evidence_by_id
                 .get(id.as_str())
-                .map_or(false, |item| item.observed_at <= last_verified_at)
+                .is_some_and(|item| item.observed_at <= last_verified_at)
         })
     }
 }
@@ -507,6 +520,32 @@ mod tests {
             ..SelfModel::default()
         };
         assert!(!model.validate(100));
+    }
+
+    #[test]
+    fn self_model_deserialization_rejects_unknown_fields() {
+        let payload = r#"{"character_id":"kira","evidence":[],"capabilities":[],"limits":[],"active_hint":null,"uncertainty_count":0,"verified_corrections":0,"unexpected":true}"#;
+        assert!(serde_json::from_str::<SelfModel>(payload).is_err());
+    }
+
+    #[test]
+    fn fractional_time_rejects_expired_reflection_and_future_evidence() {
+        let capability = CapabilityEstimate {
+            capability: "tool_verification".into(),
+            confidence: 0.9,
+            evidence_count: 1,
+            evidence_status: EvidenceStatus::Verified,
+            evidence_ids: vec!["event-4".into()],
+            last_verified_at: 101,
+        };
+        let expired_hint = ReflectionHint {
+            text: "This hint expires at the integer boundary".into(),
+            evidence_ids: vec!["event-4".into()],
+            created_at: 90,
+            expires_at: 100,
+        };
+        assert!(!capability.validate_at_time(100.5));
+        assert!(!expired_hint.validate_at_time(100.5));
     }
 
     #[test]
