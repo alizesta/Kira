@@ -13,12 +13,16 @@ pub(super) fn advance(
     if !now.is_finite() || now < 0.0 {
         return Err("now must be a finite non-negative timestamp".to_string());
     }
-    if state.updated_at <= 0.0 {
-        state.updated_at = now;
-        return Ok(());
-    }
-
-    let elapsed = (now - state.updated_at).max(0.0);
+    // Python EmotionalRuntime._advance treats a never-updated state (updated == 0) as
+    // "no time has elapsed" but still runs the decay step, which floors the behaviour
+    // baselines (playful/affectionate/teasing/sarcastic). Returning early here left those
+    // baselines absent, so the first impulse of a fresh state landed on 0 instead of on
+    // the baseline and every baseline behaviour differed from Python by the baseline value.
+    let elapsed = if state.updated_at <= 0.0 {
+        0.0
+    } else {
+        (now - state.updated_at).max(0.0)
+    };
     decay(
         &mut state.emotions,
         elapsed,
