@@ -12,7 +12,7 @@ class FakeFacade:
         self.learning = {}
         self.memories = {}
 
-    def register_json(self, payload, now, runtime_config_json=None):
+    def register_json(self, payload, now, runtime_config_json=None, emotional_state_json=None):
         data = json.loads(payload)
         self.snapshots[data["id"]] = {"character_id": data["id"], "profile": data, "captured_at": now}
         self.learning[data["id"]] = {"character_id": data["id"]}
