@@ -666,3 +666,13 @@ This is a compact status map so a new agent can understand what already exists w
 - **Checks:** GitHub fetch-back/static review only. Tests and native/PyO3 execution remain unrun under the owner waiver; no hosted runners.
 - **Status:** Source implementation and regression coverage authored; verification is the only remaining acceptance work.
 
+## Superseded active-handoff revisions
+
+### 2026-11-30 — Task 7 (KR-10) — Agent: GPT-6 [PARTIAL]
+- **Result:** Wired the opt-in production mood shadow call sites for classified user messages, model-inferred signals, assistant replies, emotion-library/application events and proactive check-in events through one canonical EmotionEvent envelope. Python still executes first and remains authoritative; Rust is used only for shadow comparison and cannot publish output.
+- **Implementation:** Added PyO3 EmotionalEngine.apply_event_json(expected_character_id, payload), character binding in RustEmotionShadow, event construction in kira/mood.py, and strict allowlist filtering for event effects to match Python's ignored-unknown-key behavior. User-message events also reproduce absence/reunion effects from the Rust last-interaction clock.
+- **Files:** emotional_engine.rs, events.rs, rust_shadow.py, rust_runtime_integration.py, rust_policy.py, mood.py, tests/test_rust_emotion_shadow.py, tests/test_rust_runtime_integration.py, PYTHON_BRIDGE.md, tracker.
+- **Regression coverage authored:** Scoped event forwarding, duplicate delivery, cross-character rejection, and updated shadow factory contract. Existing parity/transition coverage remains in place.
+- **Not routed through canonical event yet:** Explicit reset still reseeds the disposable Rust mirror from Python; feedback remains Python-owned and reseeds after applying feedback. Explicit absence/return are represented by the next user-message transition's elapsed-time/reunion handling rather than duplicate separate events.
+- **Checks:** GitHub fetch-back/static API review only. **Not run:** Rust/Python tests, formatting, Clippy, PyO3 build/import or parity, per owner waiver.
+- **Status:** PARTIAL — core live shadow event paths wired; reset/feedback lifecycle, initiative-specific profile behavior, profile momentum/hysteresis policy and all runtime verification remain.
