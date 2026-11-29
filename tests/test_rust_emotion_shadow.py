@@ -186,6 +186,43 @@ class RustEmotionShadowTests(unittest.TestCase):
             shadow.apply_event({**event, "character_id": "ren"})
         self.assertEqual(len(engine.calls), 2)
 
+
+    def test_legacy_shadow_operations_are_serialized_as_canonical_events(self):
+        class Engine:
+            def __init__(self):
+                self.events = []
+
+            def apply_event_json(self, character_id, payload):
+                self.events.append((character_id, json.loads(payload)))
+                return True
+
+        library = SimpleNamespace(events={"victory": {
+            "runtime_emotions": {"excited": 20},
+            "runtime_behaviors": {"cheerful": 10},
+        }})
+        engine = Engine()
+        shadow = RustEmotionShadow(engine, library=library, character_id="kira")
+        shadow.observe_user_message(["praise"], 10.0)
+        shadow.on_model_signals(["thanks"], 11.0, 0.6)
+        shadow.observe_reply(["happy"], 12.0, 55.0)
+        shadow.trigger("victory", 13.0, "won match")
+        shadow.observe_absence(60.0, 14.0)
+        shadow.observe_return(15.0)
+        shadow.observe_initiative("check_in", 35.0, 16.0)
+        shadow.reset(17.0)
+
+        self.assertEqual(len(engine.events), 8)
+        self.assertEqual([item[1]["payload"]["kind"] for item in engine.events], [
+            "user_message", "model_signals", "reply", "library_event",
+            "absence", "return", "initiative", "reset",
+        ])
+        self.assertEqual(engine.events[0][1]["provenance"], "classifier")
+        self.assertEqual(engine.events[1][1]["provenance"], "model_inference")
+        self.assertEqual(engine.events[2][1]["payload"]["intensity"], 55.0)
+        self.assertEqual(engine.events[3][1]["payload"]["effects"]["runtime_emotions"]["excited"], 20)
+        self.assertEqual(engine.events[6][1]["payload"]["initiative_kind"], "check_in")
+        self.assertEqual(len({item[1]["event_id"] for item in engine.events}), 8)
+
     def test_shadow_snapshot_projection_compares_python_rounding(self):
         python = {
             "emotions": {"happy": 15}, "behavior_scores": {"cheerful": 7},
