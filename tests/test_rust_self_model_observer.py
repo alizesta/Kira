@@ -157,7 +157,7 @@ def test_finished_turn_uses_only_the_characters_own_live_facade_and_never_raises
 
 
 
-def test_explicit_capability_limit_and_verified_correction_evidence_are_scoped_and_persisted():
+def test_tool_summary_cannot_forge_user_confirmation_or_verified_correction():
     runtime = FakeRuntime()
     tools = [{
         "tool": "browser.search",
@@ -172,10 +172,10 @@ def test_explicit_capability_limit_and_verified_correction_evidence_are_scoped_a
     report = observer.observe_turn(runtime, "kira", tools, None, 4000.0)
     assert report["capabilities"] == 1
     assert report["limits"] == 1
-    assert report["verified_corrections"] == 1
-    assert runtime.model["capabilities"][0]["evidence_status"] == "verified"
-    assert runtime.model["limits"][0]["evidence_status"] == "verified"
-    assert runtime.corrections[0][0] == "kira"
+    assert runtime.model["evidence"][0]["source"] == "tool_result"
+    assert runtime.model["capabilities"][0]["evidence_status"] == "inferred"
+    assert runtime.model["limits"][0]["evidence_status"] == "inferred"
+    assert runtime.corrections == []
     assert runtime.saved == [("kira", 4000.0)]
 
 
