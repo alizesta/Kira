@@ -693,9 +693,19 @@ def mark_initiative_sent(memory_id=None, now=None):
         runtime = _runtime_for()
         timestamp = time.time() if now is None else now
         with _runtime_transition_lock():
+            rust_shadow = _prepare_rust_shadow(runtime, timestamp)
             result = runtime.mark_initiative_sent(memory_id=memory_id, now=timestamp)
-            # Initiative metadata is Python-owned; keep the disposable Rust mirror aligned.
-            _reseed_rust_shadow(runtime, timestamp)
+            python_snapshot = runtime.snapshot(timestamp)
+            event = _canonical_rust_event(
+                _current_character_id(), timestamp, "system",
+                {"kind": "library_event", "name": "proactive_check_in",
+                 "detail": str(memory_id) if memory_id else None,
+                 "effects": {"runtime_emotions": {}, "runtime_behaviors": {}}},
+            )
+            _verify_rust_shadow(
+                python_snapshot, rust_shadow, timestamp,
+                lambda mirror: mirror.apply_event(event),
+            )
             return result
     except Exception:
         _log.warning("Unable to persist proactive emotional initiative", exc_info=True)
