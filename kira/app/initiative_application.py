@@ -24,6 +24,9 @@ from ..character.initiative import (
 
 _log = logging.getLogger(__name__)
 
+# A proactive check-in is a light emotional impulse, not a full user interaction.
+CHECKIN_EMOTION_INTENSITY = 20.0
+
 
 @dataclass(frozen=True)
 class InitiativeCheckIn:
@@ -157,9 +160,11 @@ class InitiativeApplicationService:
         if not getattr(outcome, "ok", False):
             return None
 
-        with self.mood_service.character_scope(
-            character_id, dict(traits_by_character.get(character_id, {}))
-        ):
+        character_traits = dict(traits_by_character.get(character_id, {}))
+        with self.mood_service.character_scope(character_id, character_traits):
+            self.mood_service.on_character_initiative(
+                "check_in", CHECKIN_EMOTION_INTENSITY, now=current
+            )
             self.mood_service.mark_initiative_sent(
                 memory_id=candidate["id"], now=current
             )
