@@ -205,7 +205,10 @@ The facade coordinates modules; it does not implement their policies. No module 
 | `introspection` | Self-model, evidence status, capability estimates and expiring reflection hints | Contract implemented; assessment lifecycle pending |
 | `runtime` | Per-character aggregate, explicit-time progression and scoped snapshot recovery | Implemented; Python sidecar adapter is opt-in/shadow-only |
 | `snapshot` | Versioned, validated per-character domain-state checkpoints including runtime policy | Implemented; legacy schema v3 |
-| `aggregate_snapshot` | Complete schema-v4 character aggregate: nested v3 snapshot plus validated learning payload | Implemented; v3 compatibility retained |
+| `aggregate_snapshot` | Complete schema-v4 character aggregate: nested v3 snapshot plus validated learning payload | Implemented; v3 compatibility retained; exported by `lib.rs` |
+| `learning` | Character-scoped feedback learning policy and public learning contracts | Implemented; owned by `CharacterState`; split into the following focused submodules |
+| `learning::codec` (`learning/codec.rs`) | Versioned serialization/deserialization and validation of learning payloads | Implemented; private submodule of `learning` |
+| `learning::profile` (`learning/profile.rs`) | Character learning state, bounded profile updates, revision history and rollback | Implemented; private submodule of `learning` |
 | `python_bridge` | Thin PyO3 wrapper for per-character snapshot and persistence contracts | Implemented; opt-in, no production wiring |
 | `behavior` | Delivery disposition, suppression and priority resolution | Planned; currently represented inside emotion transitions |
 | `self_awareness` | Public facade coordinating identity, state, emotion, memory, introspection and learning | Rust facade + scoped learning APIs + aggregate snapshot integration authored; native/PyO3 verification pending |
@@ -291,12 +294,6 @@ The facade is exposed as an opt-in PyO3 `SelfAwarenessRuntime`; the wrapper scop
 
 ## Normative refinements extracted from the project tracker (2026-11-30)
 
-> These requirements extend the architecture above. Where older wording conflicts, these refinements govern. Keep the existing architecture diagrams and module ownership tables as the primary overview.
-
-### Natural emotional behavior invariants
-
-## Normative refinements extracted from the project tracker (2026-11-30)
-
 > These requirements extend the existing architecture above. Where older wording conflicts, these refinements govern.
 
 ### Natural emotional behavior invariants
@@ -321,16 +318,6 @@ The facade is exposed as an opt-in PyO3 `SelfAwarenessRuntime`; the wrapper scop
 6. LLM output is untrusted: it may propose typed signals/evidence, but validated Rust APIs alone mutate state.
 7. Identity is stable; emotion is transient; learned traits are bounded and evidence-backed.
 8. No hidden chain-of-thought storage. Reflection stores only short, expiring, evidence-linked outcomes.
-
-9. Natural emotional behavior must emerge from bounded, explainable state transitions—not a pile of arbitrary rules, instant mood flips or hard-coded dialogue tricks.
-10. Treat ambiguous user intent/emotion as uncertain evidence. Do not force a negative/positive label; preserve the prior state or apply only a small, low-confidence effect until evidence is sufficient.
-11. Keep character-specific response dynamics in validated per-character profiles. Shared code is expected; shared emotional parameters/state are not. Never invent Kira/Ren/Mika traits from names—use explicit character profiles and owner-approved tuning.
-12. Prefer a small, coherent set of interacting dimensions (for example energy, valence, arousal/tension, trust, intimacy and comfort) over a single dominant mood label. Avoid redundant variables that encode the same concept.
-13. Time progression must be continuous and elapsed-time-aware. Emotion momentum and gradual decay should prevent abrupt jumps and instant resets; use bounded rates and explicit timestamps.
-14. Use thresholds with hysteresis for consequential behavior/language changes. Small or noisy signals may update latent state without immediately switching the dominant expression or response policy.
-15. Away-time effects must be contextual: elapsed time interacts with relationship strength, prior interaction pattern and each character's own profile. A short pause must not be treated like abandonment; return effects should be gradual and character-scoped.
-16. Keep uncertainty explicit in typed inputs/state where useful (confidence, provenance, ambiguity). Confidence must influence whether and how strongly a signal is applied; low-confidence classification must not create a high-impact transition.
-17. Do not tune numerical constants by intuition alone. Centralize validated parameters, document their semantics/defaults, and tune against representative interaction scenarios when verification is re-enabled. Do not add complex adaptive machinery without evidence it improves behavior.
 
 ### 2A. Pre-KR-10 implementation guardrails
 
