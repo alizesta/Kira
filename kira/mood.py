@@ -296,13 +296,12 @@ def _verify_rust_event(runtime, now, shadow, event, python_operation):
     """Run the Rust transition first; Python executes once as the comparison oracle."""
     try:
         from .emotion.rust_runtime_integration import integration
-
-        return integration().verify_event(
-            _current_character_id(), shadow, event, now, python_operation,
-        )
     except Exception:
-        _log.warning("Canonical Rust event shadow verification failed", exc_info=True)
+        _log.warning("Canonical Rust shadow integration unavailable", exc_info=True)
         return python_operation()
+    return integration().verify_event(
+        _current_character_id(), shadow, event, now, python_operation,
+    )
 
 
 def _reseed_rust_shadow(runtime, now):
