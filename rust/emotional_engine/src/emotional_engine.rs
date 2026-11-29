@@ -314,7 +314,9 @@ impl EmotionalEngine {
         match &event.payload {
             EmotionEventPayload::UserMessage { signals } => {
                 let names = signals.iter().map(|signal| signal.as_str().to_string()).collect();
-                transitions::observe_user_message(&mut next, &self.config, names, event.occurred_at)?;
+                transitions::observe_user_message_with_confidence(
+                    &mut next, &self.config, names, event.occurred_at, event.confidence,
+                )?;
             }
             EmotionEventPayload::ModelSignals { signals, weight } => {
                 let names = signals.iter().map(|signal| signal.as_str().to_string()).collect();
