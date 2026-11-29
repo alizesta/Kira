@@ -615,7 +615,7 @@ def on_model_user_states(states, now=None) -> list[str]:
                 {"kind": "model_signals", "signals": new, "weight": MODEL_STATE_WEIGHT},
             )
             python_snapshot = _verify_rust_event(
-                runtime, now, rust_shadow, event,
+                now, rust_shadow, event,
                 lambda: runtime.on_model_signals(new, now=now),
             )
     except Exception:
@@ -733,7 +733,7 @@ def mark_initiative_sent(memory_id=None, now=None):
                 result_holder["value"] = runtime.mark_initiative_sent(memory_id=memory_id, now=timestamp)
                 return runtime.snapshot(timestamp)
             _verify_rust_event(
-                runtime, timestamp, rust_shadow, event, apply_python_initiative,
+                timestamp, rust_shadow, event, apply_python_initiative,
             )
             return result_holder.get("value")
     except Exception:
