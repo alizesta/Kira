@@ -291,6 +291,41 @@ class RustMoodShadowIntegrationTests(unittest.TestCase):
                                     ("save", "kira"), ("rust-duplicate", "feedback-retry")])
             self.assertTrue(integration._rollout.is_enabled("kira"))
 
+    def test_live_memory_observer_dispatches_typed_event_to_aggregate(self):
+        with tempfile.TemporaryDirectory() as directory:
+            integration = RustMoodShadowIntegration(Path(directory) / "flags.json")
+            integration.set_enabled("kira", True)
+            order = []
+
+            class Runtime:
+                _lock = threading.RLock()
+                _state = {"memories": [{
+                    "kind": "interaction", "signal": "stressed",
+                    "text": "The user was stressed before an exam",
+                    "impact": 16.0, "created": 100.0, "reinforced_at": 100.0,
+                    "last_recalled": 0.0, "recall_count": 0, "reinforcements": 0,
+                }]}
+
+            class Facade:
+                def observe_memory(self, character_id, kind, text, impact, now, signal):
+                    order.append((character_id, kind, text, impact, now, signal))
+
+                def compare_memories(self, character_id, memories, now):
+                    return {"equal": True, "differences": []}
+
+            runtime = Runtime()
+            facade = Facade()
+            integration._feedback_shadows["kira"] = facade
+            integration._record_memory_event(
+                "kira", runtime, "interaction", "The user was stressed before an exam",
+                16.0, 100.0, "stressed",
+            )
+            self.assertEqual(order, [(
+                "kira", "interaction", "The user was stressed before an exam",
+                16.0, 100.0, "stressed",
+            )])
+            self.assertTrue(integration._rollout.is_enabled("kira"))
+
     def test_canonical_reset_reseeds_memory_after_python_reset(self):
         with tempfile.TemporaryDirectory() as directory:
             integration = RustMoodShadowIntegration(Path(directory) / "flags.json")
