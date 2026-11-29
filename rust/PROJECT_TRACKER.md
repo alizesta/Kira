@@ -771,3 +771,12 @@ Do not paste code, long explanations, full test output, repeated project backgro
 - **Tests authored:** Rust exception → Python fallback → instantiate a new controller → failed character remains disabled and unaffected character remains enabled.
 - **Checks:** Fetched latest rollout implementation and tests from `کیرا-rust`; static review only. Not executed.
 - **Status:** IN_PROGRESS — persistent rollback path is now covered by authored tests, but the documented storage-failure limitation remains. Production integration stays blocked until local tests, native extension verification and real parity checks pass.
+
+
+### 2026-11-29 — KR-09 — strict Python shadow-state projection — Agent: GPT-6
+- **Finding:** The Python-to-Rust shadow seed helper silently replaced malformed and non-finite authoritative Python state values with numeric defaults. That could hide corrupted state during mirror construction and make diagnostics misleading.
+- **Change:** Explicit non-numeric and non-finite values now fail closed with `ValueError`; absent/None optional values retain their documented defaults. This does not alter Python authority or publish Rust state.
+- **Regression coverage:** Added cases for NaN emotion, infinite energy, malformed relationship values and negative-infinite event timestamps.
+- **Files:** `kira/emotion/rust_policy.py`, `tests/test_rust_emotion_shadow.py`, tracker.
+- **Verification:** Static patch-anchor validation only. Python tests were not run in this environment; Rust toolchain is also unavailable. No GitHub Actions/hosted runner used.
+- **Status:** PARTIAL — fail-closed projection hardening committed; local Python regression suite and native parity gates remain unverified.
