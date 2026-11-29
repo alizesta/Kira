@@ -34,6 +34,7 @@ class RustMoodShadowIntegration:
         self._shadows: dict[str, RustEmotionShadow] = {}
         self._feedback_shadows: dict[str, RustSelfAwarenessShadow] = {}
         self._authority = RustAuthorityGate()
+        self._authority_mutations: dict[str, int] = {}
         try:
             self._rollout: RustRollout | None = RustRollout(
                 diagnostic=self._diagnostic,
@@ -66,7 +67,12 @@ class RustMoodShadowIntegration:
         self, character_id: str, enabled: bool, acceptance: dict[str, bool] | None = None,
     ) -> None:
         if not enabled:
+            if self._authority.is_enabled(character_id) and self._authority_mutations.get(character_id, 0) > 0:
+                raise RustAuthorityError(
+                    "cannot return to Python after Rust mutations until the character rollback projection is reconciled"
+                )
             self._authority.set_enabled(character_id, False)
+            self._authority_mutations.pop(character_id, None)
             return
         rollout = self._rollout
         if rollout is None or not rollout.is_enabled(character_id):
@@ -93,6 +99,7 @@ class RustMoodShadowIntegration:
             if not memory_comparison["equal"]:
                 raise RustAuthorityError("Rust aggregate memory projection is not in parity")
             self._authority.set_enabled(character_id, True, acceptance)
+        self._authority_mutations[character_id] = 0
 
     @staticmethod
     def authority_required_gates() -> tuple[str, ...]:
@@ -111,8 +118,13 @@ class RustMoodShadowIntegration:
         _log.warning("Rust shadow disabled for %s: %s", character_id, error)
 
     def set_enabled(self, character_id: str, enabled: bool) -> None:
+        if not enabled and self._authority.is_enabled(character_id) and self._authority_mutations.get(character_id, 0) > 0:
+            raise RustAuthorityError(
+                "cannot disable the shadow beneath Rust authority before rollback reconciliation"
+            )
         if not enabled:
             self._authority.set_enabled(character_id, False)
+            self._authority_mutations.pop(character_id, None)
         rollout = self._rollout
         if rollout is None:
             raise RustRolloutSettingsError("Rust rollout settings are unavailable")
@@ -197,7 +209,9 @@ class RustMoodShadowIntegration:
                 aggregate = self._feedback_shadows.get(character_id)
                 if aggregate is None:
                     raise RustAuthorityError("authoritative memory aggregate is unavailable")
-                aggregate.observe_memory(character_id, kind, text, impact, now, signal)
+                applied = aggregate.observe_memory(character_id, kind, text, impact, now, signal)
+        if applied:
+            self._authority_mutations[character_id] = self._authority_mutations.get(character_id, 0) + 1
             return
         if rollout is None or not rollout.is_enabled(character_id):
             if hasattr(runtime, "memory_observer"):
@@ -493,6 +507,7 @@ class RustMoodShadowIntegration:
                     raise RustAuthorityError("authoritative feedback aggregate is unavailable")
                 applied = aggregate.apply_event(event)
                 if applied:
+                    self._authority_mutations[character_id] = self._authority_mutations.get(character_id, 0) + 1
                     aggregate.save(character_id, now)
                     return aggregate.production_snapshot(character_id, now)
                 return None
