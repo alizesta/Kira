@@ -101,6 +101,105 @@ impl FeedbackCategory {
     }
 }
 
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum EventProvenance {
+    Classifier,
+    ModelInference,
+    CharacterRuntime,
+    EmotionLibrary,
+    System,
+}
+
+/// Typed semantic event body. Adapters submit evidence; Rust owns its interpretation.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum EmotionEventPayload {
+    UserMessage { signals: Vec<UserSignal> },
+    ModelSignals { signals: Vec<UserSignal>, weight: f64 },
+    Reply { emotions: Vec<String>, intensity: f64 },
+    LibraryEvent { name: String, detail: Option<String>, effects: RuntimeEventEffects },
+    Absence { elapsed_seconds: f64 },
+    Return,
+    Initiative { kind: String, intensity: f64 },
+    Reset,
+}
+
+/// Canonical event envelope used at the Rust transition boundary.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct EmotionEvent {
+    pub event_id: String,
+    pub character_id: String,
+    pub occurred_at: f64,
+    pub confidence: f64,
+    pub provenance: EventProvenance,
+    pub payload: EmotionEventPayload,
+}
+
+impl EmotionEvent {
+    pub fn validate(&self) -> Result<(), String> {
+        if self.event_id.trim().is_empty() || self.event_id.chars().count() > 128 {
+            return Err("event_id must contain 1..=128 non-whitespace characters".into());
+        }
+        if self.character_id.trim().is_empty() || self.character_id.chars().count() > 64 {
+            return Err("character_id must contain 1..=64 non-whitespace characters".into());
+        }
+        if !self.occurred_at.is_finite() || self.occurred_at < 0.0 {
+            return Err("event timestamp must be finite and non-negative".into());
+        }
+        if !self.confidence.is_finite() || !(0.0..=1.0).contains(&self.confidence) {
+            return Err("event confidence must be finite and within [0, 1]".into());
+        }
+        let expected = match self.payload {
+            EmotionEventPayload::UserMessage { .. } => EventProvenance::Classifier,
+            EmotionEventPayload::ModelSignals { .. } => EventProvenance::ModelInference,
+            EmotionEventPayload::Reply { .. } => EventProvenance::CharacterRuntime,
+            EmotionEventPayload::LibraryEvent { .. } => EventProvenance::EmotionLibrary,
+            EmotionEventPayload::Absence { .. }
+            | EmotionEventPayload::Return
+            | EmotionEventPayload::Initiative { .. }
+            | EmotionEventPayload::Reset => EventProvenance::System,
+        };
+        if self.provenance != expected {
+            return Err("event provenance does not match its payload kind".into());
+        }
+        match &self.payload {
+            EmotionEventPayload::ModelSignals { weight, .. }
+                if !weight.is_finite() || !(0.0..=1.0).contains(weight) =>
+            {
+                Err("model signal weight must be finite and within [0, 1]".into())
+            }
+            EmotionEventPayload::Reply { intensity, .. }
+                if !intensity.is_finite() || !(0.0..=100.0).contains(intensity) =>
+            {
+                Err("reply intensity must be finite and within [0, 100]".into())
+            }
+            EmotionEventPayload::LibraryEvent { name, effects, .. } => {
+                if name.trim().is_empty() || name.chars().count() > 80 {
+                    return Err("library event name must contain 1..=80 characters".into());
+                }
+                effects.validate()
+            }
+            EmotionEventPayload::Absence { elapsed_seconds }
+                if !elapsed_seconds.is_finite() || *elapsed_seconds < 0.0 =>
+            {
+                Err("absence duration must be finite and non-negative".into())
+            }
+            EmotionEventPayload::Initiative { kind, intensity }
+                if kind.trim().is_empty()
+                    || kind.chars().count() > 64
+                    || !intensity.is_finite()
+                    || !(0.0..=100.0).contains(intensity) =>
+            {
+                Err("initiative kind or intensity is invalid".into())
+            }
+            _ => Ok(()),
+        }
+    }
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub struct ReplyEmotion {
     pub name: String,
@@ -222,5 +321,30 @@ mod tests {
         ] {
             assert!(RuntimeEventEffects::from_json(invalid).is_err(), "{invalid}");
         }
+    }
+
+    #[test]
+    fn canonical_event_envelope_checks_provenance_confidence_and_payload_bounds() {
+        let base = EmotionEvent {
+            event_id: "evt-1".into(),
+            character_id: "kira".into(),
+            occurred_at: 10.0,
+            confidence: 0.8,
+            provenance: EventProvenance::ModelInference,
+            payload: EmotionEventPayload::ModelSignals {
+                signals: vec![UserSignal::Praise],
+                weight: 0.6,
+            },
+        };
+        assert!(base.validate().is_ok());
+        let mut invalid = base.clone();
+        invalid.confidence = 1.01;
+        assert!(invalid.validate().is_err());
+        let mut invalid = base.clone();
+        invalid.provenance = EventProvenance::Classifier;
+        assert!(invalid.validate().is_err());
+        let mut invalid = base;
+        invalid.event_id = " ".into();
+        assert!(invalid.validate().is_err());
     }
 }
