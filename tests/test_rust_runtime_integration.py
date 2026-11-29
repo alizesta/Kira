@@ -351,6 +351,27 @@ class RustMoodShadowIntegrationTests(unittest.TestCase):
             ])
             self.assertTrue(integration._rollout.is_enabled("kira"))
 
+    def test_live_memory_recall_is_compared_and_mismatch_disables_only_owner(self):
+        with tempfile.TemporaryDirectory() as directory:
+            integration = RustMoodShadowIntegration(Path(directory) / "flags.json")
+            integration.set_enabled("kira", True)
+            integration.set_enabled("ren", True)
+            facade = _MemoryFacade()
+            integration._feedback_shadows["kira"] = facade
+            integration._verify_memory_recall("kira", _Runtime(), "exam", 100.0, 4, [])
+            self.assertTrue(integration._rollout.is_enabled("kira"))
+
+            class DivergentFacade(_MemoryFacade):
+                def recall_memories(self, character_id, query, now, limit=4):
+                    return [{"text": "different"}]
+
+            integration._feedback_shadows["kira"] = DivergentFacade()
+            runtime = _Runtime()
+            integration._verify_memory_recall("kira", runtime, "exam", 101.0, 4, [])
+            self.assertFalse(integration._rollout.is_enabled("kira"))
+            self.assertTrue(integration._rollout.is_enabled("ren"))
+            self.assertIsNone(runtime.memory_observer if hasattr(runtime, "memory_observer") else None)
+
     def test_canonical_reset_reseeds_memory_after_python_reset(self):
         with tempfile.TemporaryDirectory() as directory:
             integration = RustMoodShadowIntegration(Path(directory) / "flags.json")
