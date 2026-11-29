@@ -16,38 +16,58 @@ Build a maintainable Rust core for Kira, Ren and Mika's deterministic character-
 - Current owner instruction: skip all local tests, builds, verification and GitHub Actions for now. Keep tests authored. Never claim deferred checks passed. Hosted Actions are prohibited for Kira Rust; budget is reserved for Android.
 - Rust is the intended sole authority for the complete emotional system after all migration and release gates pass. Python remains the application shell/adapters.
 
-## 2. Canonical roadmap — exactly 10 tasks
+## 2. Completed implementation tasks — 10
 
-Execution order: Task 1 → 2 → 3 → 4 → 5 → 6 → 7 → 8 → 9 → 10. KR identifiers are traceability labels, not extra tasks.
+The ten original implementation tasks are closed as source-delivery milestones. This does **not** mean runtime/release gates passed; the remaining engineering and acceptance work is consolidated into the five stages below.
 
-| Task | Scope | Exit condition | Status |
-|---|---|---|---|
-| **1** | Rust foundation and engine decomposition (KR-01, KR-02A) | Preserve workspace/contracts, validated character scope, thin PyO3 boundary, stable Python APIs and pure Rust transitions. | OWNER ACCEPTED — UNTESTED |
-| **2** | Emotion behavior parity (KR-02B) | Match frozen Python behavior for signals, model proposals, replies, feedback, events, energy, decay, relationship and absence. | SOURCE COMPLETE — RUNTIME PARITY UNVERIFIED |
-| **3** | Character-scoped emotional memory (KR-03) | Complete lifecycle, provenance, capacity, serialization, legacy migration and live adapter integration; reject malformed/cross-character records. | SOURCE COMPLETE (live path completed under KR-12) — VERIFICATION DEFERRED |
-| **4** | Per-character self-state, time and persistence (KR-04) | Complete aggregate ownership, monotonic explicit-time progression, schema-v4 aggregate migration and atomic restore. | SOURCE COMPLETE — runtime/migration verification deferred |
-| **5** | Identity, self-model and introspection (KR-05/06) | Integrate scoped identity, capability evidence, bounded reflection and uncertainty/correction lifecycle. | SOURCE IMPLEMENTED (turn observer) — capability/limit feeds and verification pending |
-| **6** | Adaptive learning, unified facade and rollout scaffolding (KR-07/08/09) | Single CharacterState learning owner, versioned aggregate persistence, orchestration-only facade and reversible per-character rollout. | SOURCE COMPLETE — NATIVE / PYTHON / PYO3 VERIFICATION DEFERRED |
-| **7** | Rust-owned emotion inputs and transitions (KR-10) | Route all live inputs through one typed, validated, deduplicated, atomic Rust transition boundary; add confidence-scaled momentum, hysteresis, contextual absence/return and profile-governed initiative. | SOURCE IMPLEMENTATION COMPLETE — runtime/parity verification deferred |
-| **8** | Rust-owned feedback and adaptive learning (KR-11) | Route feedback through typed Rust events and the single character-scoped learning owner with bounded updates and rollback. | SOURCE IMPLEMENTATION COMPLETE — runtime/parity verification deferred |
-| **9** | Rust-owned emotional memory and relationship lifecycle (KR-12) | Route live memory and relationship lifecycle through CharacterState; loss-aware migration and restart-safe isolation. | SOURCE IMPLEMENTATION COMPLETE — runtime/parity/restart verification deferred |
-| **10** | Production emotion-authority cutover (KR-13) | Route all production mutations and semantic reads through Rust; prove parity, persistence, Windows/PyO3, isolation and rollback before authority acceptance. | PARTIAL — Rust production read projection and per-character acceptance gate authored; activation hard-blocked until crash-restart recovery and full character rollback are implemented and verified |
+| Task | One-line result | Status |
+|---|---|---|
+| **1 — KR-01/02A** | Established the Rust engine foundation, typed character scope, pure transitions and thin PyO3 boundary. | DONE — source |
+| **2 — KR-02B** | Implemented Python-mapped emotion transitions, signal handling, decay, relationship and absence behavior; parity evidence is authored. | DONE — source |
+| **3 — KR-03** | Implemented character-scoped emotional memory, lifecycle, serialization, migration and live adapter mirroring. | DONE — source |
+| **4 — KR-04** | Implemented schema-v4 aggregate snapshots, monotonic-time validation and atomic restore wiring. | DONE — source |
+| **5 — KR-05/06** | Implemented scoped self-model/introspection contracts and the opt-in turn evidence, error and reflection observer. | DONE — base source |
+| **6 — KR-07/08/09** | Unified learning ownership in CharacterState and connected aggregate persistence, facade and rollout scaffolding. | DONE — source |
+| **7 — KR-10** | Routed canonical emotion inputs and transitions through the Rust shadow with confidence, deduplication and profile-aware initiative. | DONE — source |
+| **8 — KR-11** | Routed typed feedback and confidence-aware adaptive learning through the per-character Rust aggregate. | DONE — source |
+| **9 — KR-12** | Integrated emotional memory and relationship lifecycle with aggregate state, legacy migration and live typed events. | DONE — source |
+| **10 — KR-13** | Added production read projection, per-character acceptance gates and guarded Rust-only mutation paths. | DONE — foundation |
 
-**Current truth:** Tasks 1–6 contain substantial source implementation but are not equivalent to native verification or live production integration. Task 2's first-advance baseline correction and regression coverage are committed; runtime parity is unverified. KR-09 is opt-in rollout scaffolding only. Python remains live authority; Rust authority is **NOT ACCEPTED**.
+## 3. Remaining roadmap — five stages
 
-## 3. Open implementation facts and blockers
+These stages supersede the old per-task open-implementation list. Complete them in order; keep Python authoritative until the final acceptance gates pass.
 
-- Task 2: source mapping review found no remaining mapping differences; first-advance baseline defect is corrected. Public runtime parity and native integration remain unverified.
-- Task 3: KR-03 memory contracts and scoped lifecycle are implemented; the later KR-12 work completes loss-aware Python legacy migration, live typed-event mirroring, recall parity checks and aggregate sidecar integration. Source path is complete; tests, runtime parity, restart and isolation verification remain deferred.
-- Task 4: schema-v4 `AggregateSnapshot` (unchanged nested v3 + learning, monotonic-time guard) is implemented and wired through the facade, PyO3 and sidecar v2; bare v3 stays readable. Production persistence ownership is not migrated; runtime verification remains.
-- Task 5: self-model/introspection contracts and scoped bridge methods exist; an opt-in turn observer mirrors tool evidence, observed errors and reflection hints into the Rust self-model. Capability/limit feeds, verified corrections and native verification remain.
-- Task 6: learning is owned by CharacterState; aggregate snapshot/facade/adapter integration and native verification remain. See active handoff below.
-- Task 7: opt-in mood lifecycle now dispatches canonical user/model/reply/library/initiative/reset events to Rust before the Python parity oracle; Python remains authoritative pending parity. Feedback remains a later KR-11 path. See active handoff below.
-- Task 8: classifier-provenance feedback events now apply confidence-scaled emotion/relationship effects and stage learning in the same CharacterState commit; live opt-in feedback uses a per-character facade sidecar, compares learned traits to the Python oracle, and disables only the affected character on failure. Python remains authoritative pending parity.
-- Task 9: scoped facade/PyO3 memory create, reinforce, recall, prune, restore and serialization APIs use the same CharacterState aggregate as emotion/relationship/learning. Live typed memory events reach both Rust transition mirrors; semantic state parity excludes only the durable event ledger, whose new IDs are restart-unique. The adapter performs loss-aware legacy import, live recall comparison, aggregate sidecar restore/save and per-character rollback. Source implementation is complete; runtime/restart/isolation parity remains unverified.
-- Task 10: added a Rust aggregate production read projection for mood/avatar/prompt context and an explicit per-character authority acceptance gate. Mood mutation entrypoints have a Rust-only path once accepted, but activation is deliberately hard-blocked until crash-restart recovery and full Python rollback reconciliation exist. Python remains default and no authority cutover is active.
-- The current execution environment previously lacked `rustc`, `cargo`, `rustfmt` and `maturin`; do not repeat environment probing while the verification waiver is active.
-- Python remains authoritative; shadow mode is diagnostic and must not alter user-visible output or persistence.
+### Stage 1 — Close remaining implementation gaps
+- [ ] Add the missing capability/limit evidence feeds and verified-correction lifecycle to the Rust self-model.
+- [ ] Replace private observer access to `_feedback_shadows` with a public, character-scoped facade API.
+- [ ] Implement durable crash/restart recovery for Rust aggregate state.
+- [ ] Implement loss-aware, full-character rollback and Python projection reconciliation after Rust mutations.
+- [ ] Confirm every production mutation and semantic read has a defined Rust/Python ownership boundary.
+
+### Stage 2 — Behavioral and data correctness
+- [ ] Compare Python and Rust behavior for signals, model proposals, replies, feedback, decay, relationship, absence and memory.
+- [ ] Verify snapshot round-trips, legacy migration, restart recovery and corruption handling.
+- [ ] Verify confidence, hysteresis, momentum, initiative and timestamp edge cases.
+
+### Stage 3 — Character isolation and concurrency
+- [ ] Verify Kira, Ren and Mika under concurrent operations.
+- [ ] Prove strict isolation of emotion, identity, relationship, memory, self-model and learning state.
+- [ ] Verify failure and recovery for one character cannot mutate or disable another.
+
+### Stage 4 — Native platform acceptance
+- [ ] Build and import the supported Windows/Python PyO3 package.
+- [ ] Run Rust formatting, compilation, unit/integration tests and Clippy.
+- [ ] Run Python integration and full parity regression suites.
+- [ ] Record exact commands, environments and results; do not infer PASS from source review.
+
+### Stage 5 — Production authority cutover and release
+- [ ] Satisfy all six KR-13 gates: Windows native build, PyO3 import, full parity, persistence restart, concurrency isolation and character rollback.
+- [ ] Enable Rust authority independently per character only after explicit acceptance.
+- [ ] Verify production mood/avatar/prompt reads and mutations use Rust without unsafe Python fallback.
+- [ ] Verify rollback, restart and end-to-end behavior for Kira, Ren and Mika.
+- [ ] Record final owner acceptance; keep authority disabled if any gate fails.
+
+**Current truth:** The ten source-delivery milestones are closed. Stage 1 still contains implementation gaps, and Stages 2–5 are release work. Python remains authoritative; Rust production authority is **NOT ACCEPTED**.
 
 ## 4. Verification policy — owner waiver active
 
