@@ -106,9 +106,12 @@ class RustSelfAwarenessShadow:
         timestamp = float(now)
         if not math.isfinite(timestamp) or timestamp < 0:
             raise ValueError("timestamp must be finite and non-negative")
+        aggregate = json.loads(self._runtime.snapshot_json(cid, timestamp))
+        if (not isinstance(aggregate, dict) or aggregate.get("schema_version") != 4 or
+                aggregate.get("character_id") != cid or aggregate.get("captured_at") != timestamp):
+            raise RustSelfAwarenessUnavailable("facade did not return a valid schema-v4 aggregate")
         envelope = {"schema_version": self.ENVELOPE_SCHEMA, "character_id": cid,
-                    "captured_at": timestamp,
-                    "aggregate": json.loads(self._runtime.snapshot_json(cid, timestamp))}
+                    "captured_at": timestamp, "aggregate": aggregate}
         path = self.directory / f"{cid}.self_awareness.shadow.json"
         if path.exists():
             try:
