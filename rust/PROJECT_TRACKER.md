@@ -81,7 +81,7 @@ Architecture is a constraint across all tasks, not a separate feature to postpon
 | KR-02A | Modular engine decomposition | Split signal policy, state, config, tests and pure transitions from PyO3; stable API and behavior | PARTIAL — PyO3-free transition/config/state/signal modules and wrapper API contract are source-reviewed; only native workspace verification remains |
 | KR-02B | Emotion engine parity | Complete signal/reply/feedback/decay/energy/relationship/absence parity and Python fixtures | PARTIAL — supported mappings/operations, normalized policy/event bridge and persisted restart-continuation shadow scenario are implemented; only native Rust/PyO3 execution and zero-mismatch verification remain |
 | KR-03 | Emotional memory | Character-scoped create/provenance/reinforce/recall/expiry/capacity/serialization/isolation | PARTIAL — scoped lifecycle and tests authored; native Rust verification blocked |
-| KR-04 | Self-state model | Reliable per-character state snapshots, time progression, projections and persistence | PARTIAL — schema-v3 snapshots preserve validated runtime policy and sub-second timestamps; PyO3 CharacterState bridge and atomic per-character Python sidecar adapter added; hostile timestamp/scope/payload and Kira/Ren/Mika restart tests authored; native/PyO3 execution remains unverified |
+| KR-04 | Self-state model | Reliable per-character state snapshots, time progression, projections and persistence | [IN_PROGRESS] Agent: GPT-6 — audit and harden sidecar corruption/timestamp validation and restart recovery |
 | KR-05 | Identity & self-model | Stable identity, capabilities/limits, verified/inferred/unknown evidence, trait separation | NOT STARTED — initial identity contract |
 | KR-06 | Introspection & reflection | Bounded evidence-linked error/uncertainty reflection, TTL/rate limits | NOT STARTED — initial contract |
 | KR-07 | Adaptive learning | Explicit-feedback updates, thresholds, cooldown, bounded deltas and provenance | NOT STARTED |
@@ -195,6 +195,16 @@ Do not paste code, long explanations, full test output, repeated project backgro
 
 
 ## 7. Latest handoff
+
+### 2026-11-29 — KR-04 — persistence adapter hardening — Agent: GPT-6 [IN_PROGRESS]
+- **Result:** Claimed the KR-04 continuation to audit strict snapshot-envelope validation and per-character restart persistence. Scope: `kira/emotion/rust_persistence.py` and its focused tests; preserve Python authority and existing schema/API.
+- **Files:** Tracker claim only; implementation files unchanged.
+- **API:** No public API change planned. **Deps:** None.
+- **Checks:** Refetched current `کیرا-rust` branch tracker and the exact persistence adapter/test sources; confirmed existing KR-04 snapshot/bridge/sidecar implementation and prior handoff.
+- **Not run:** Cargo fmt/check/test/Clippy, maturin/PyO3 and Python test execution; no local checkout or Rust toolchain in this environment. GitHub Actions/hosted runners prohibited.
+- **Status:** [IN_PROGRESS].
+- **Next:** Harden invalid persisted timestamp/envelope rejection, add regression tests, fetch back changed files and update the KR-04 handoff.
+
 
 ### 2026-11-29 — KR-03 — memory lifecycle audit and public contract coverage — Agent: Tina
 - **Result:** Corrected Python/Rust recall-tokenizer mismatches (synonyms, Persian joiner/bidi marks and accepted character range). Added a public integration contract covering provenance, create/reinforce/recall, expiry, serialization/restore and cross-character read/write rejection.
