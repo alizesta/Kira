@@ -1,4 +1,5 @@
 //! Kira's deterministic, character-isolated state engine.
+mod aggregate_snapshot;
 pub mod emotional_engine;
 pub mod events;
 pub mod identity;
@@ -11,6 +12,9 @@ pub mod runtime;
 pub mod self_awareness;
 mod snapshot;
 
+pub use aggregate_snapshot::{
+    AggregateSnapshot, AggregateSnapshotError, DecodedAggregate, AGGREGATE_SNAPSHOT_SCHEMA,
+};
 pub use emotional_engine::EmotionalEngine;
 pub use events::{FeedbackCategory, ReplyEmotion, RuntimeEventEffects, UserSignal};
 pub use identity::{CharacterId, CharacterProfile};
