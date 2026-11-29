@@ -132,14 +132,20 @@ class ShadowAdapterContracts(unittest.TestCase):
         self.assertNotIn("uncertainty", facade.snapshots["ren"])
 
 
-    def test_learning_rollback_is_scoped_and_forwarded(self):
+    def test_learning_rollback_is_scoped_and_persisted(self):
         facade = FakeFacade()
-        adapter = RustSelfAwarenessShadow(facade, ".")
-        adapter.register("kira", "Kira", {}, 10.0)
-        adapter.register("ren", "Ren", {}, 10.0)
-        self.assertEqual(adapter.rollback_learning("kira", 2, 20.0), 3)
-        self.assertEqual(facade.learning["kira"]["rolled_back_to"], 2)
-        self.assertNotIn("rolled_back_to", facade.learning["ren"])
+        with tempfile.TemporaryDirectory() as directory:
+            adapter = RustSelfAwarenessShadow(facade, directory)
+            adapter.register("kira", "Kira", {}, 10.0)
+            adapter.register("ren", "Ren", {}, 10.0)
+            self.assertEqual(adapter.rollback_learning("kira", 2, 20.0), 3)
+            self.assertEqual(facade.learning["kira"]["rolled_back_to"], 2)
+            self.assertNotIn("rolled_back_to", facade.learning["ren"])
+            sidecar = Path(directory) / "kira.self_awareness.shadow.json"
+            self.assertTrue(sidecar.exists())
+            envelope = json.loads(sidecar.read_text(encoding="utf-8"))
+            self.assertEqual(envelope["aggregate"]["schema_version"], 4)
+            self.assertEqual(envelope["captured_at"], 20.0)
 
     def test_sidecar_round_trip_is_character_scoped(self):
         facade = FakeFacade()
