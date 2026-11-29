@@ -53,6 +53,7 @@ These stages supersede the old per-task open-implementation list. Complete them 
 
 ### Stage 3 — Character isolation and concurrency — [IN_PROGRESS] Agent: Hana
 - [ ] Verify Kira, Ren and Mika under concurrent operations.
+- [x] Static defect fixed: Reset event now clears self-model along with emotion, learning and emotional memory.
 - [ ] Prove strict isolation of emotion, identity, relationship, memory, self-model and learning state.
 - [ ] Verify failure and recovery for one character cannot mutate or disable another.
 
@@ -119,6 +120,7 @@ When the owner lifts the waiver, run these gates and report exact results. Until
 ## 6. Active handoffs
 
 ### 2026-11-30 — Stage 3 — Agent: GPT-6 [IN_PROGRESS]
+- **Static correction:** Reset event previously reset engine, learning and emotional memories but retained self-model capability/evidence/reflection data. Reset now stages and resets self-model for the same character ID, and commits all four aggregate domains together. Commit: `3d9c744ad5bd2466`.
 - **Scope:** Static review and corrections for character-private state isolation, concurrent access, persistence namespace boundaries and per-character failure/rollback independence across Kira, Ren and Mika.
 - **Acceptance:** Fix confirmed source defects and document remaining unverified runtime gates. No tests/builds or hosted Actions under owner waiver.
 - **Status:** Claimed; source review in progress.
