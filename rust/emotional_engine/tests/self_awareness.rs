@@ -433,6 +433,9 @@ fn canonical_events_are_character_scoped_deduplicated_and_persisted() {
     };
     assert!(runtime.apply_event(&event).unwrap());
     let after_first = state_of(&mut runtime, "kira", T0 + 1.0);
+    let projected: serde_json::Value = serde_json::from_str(&after_first).unwrap();
+    assert_eq!(projected["emotions"]["proud"], 9.0);
+    assert_eq!(projected["emotions"]["happy"], 5.0);
     assert!(!runtime.apply_event(&event).unwrap());
     assert_eq!(state_of(&mut runtime, "kira", T0 + 1.0), after_first);
 
@@ -471,4 +474,56 @@ fn canonical_event_rejection_is_atomic_and_does_not_consume_event_id() {
     event.occurred_at = T0 + 1.0;
     assert!(runtime.apply_event(&event).unwrap());
     assert!(!runtime.apply_event(&event).unwrap());
+}
+
+
+#[test]
+fn canonical_absence_return_initiative_and_reset_events_use_one_boundary() {
+    let mut runtime = trio();
+    let absence = EmotionEvent {
+        event_id: "away-1".into(),
+        character_id: "mika".into(),
+        occurred_at: T0 + 100.0,
+        confidence: 1.0,
+        provenance: EventProvenance::System,
+        payload: EmotionEventPayload::Absence { elapsed_seconds: 80.0 },
+    };
+    assert!(runtime.apply_event(&absence).unwrap());
+
+    let returned = EmotionEvent {
+        event_id: "return-1".into(),
+        occurred_at: T0 + 100.0 + 21_600.0,
+        payload: EmotionEventPayload::Return,
+        ..absence.clone()
+    };
+    assert!(runtime.apply_event(&returned).unwrap());
+    let state: serde_json::Value = serde_json::from_str(
+        &state_of(&mut runtime, "mika", returned.occurred_at)
+    ).unwrap();
+    assert_eq!(state["emotions"]["affectionate"], 12.0);
+    assert_eq!(state["emotions"]["lonely"], 5.0);
+    assert!(state["emotions"].get("nostalgic").is_none());
+
+    let initiative = EmotionEvent {
+        event_id: "initiative-1".into(),
+        occurred_at: returned.occurred_at + 1.0,
+        payload: EmotionEventPayload::Initiative {
+            kind: "check_in".into(),
+            intensity: 40.0,
+        },
+        ..returned.clone()
+    };
+    assert!(runtime.apply_event(&initiative).unwrap());
+
+    let reset = EmotionEvent {
+        event_id: "reset-1".into(),
+        occurred_at: initiative.occurred_at + 1.0,
+        payload: EmotionEventPayload::Reset,
+        ..initiative.clone()
+    };
+    assert!(runtime.apply_event(&reset).unwrap());
+    let reset_state: serde_json::Value =
+        serde_json::from_str(&state_of(&mut runtime, "mika", reset.occurred_at)).unwrap();
+    assert!(reset_state["emotions"].as_object().unwrap().is_empty());
+    assert!(!runtime.apply_event(&absence).unwrap());
 }
