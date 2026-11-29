@@ -207,14 +207,28 @@ class RustSelfAwarenessShadow:
             raise RustSelfAwarenessUnavailable("facade recall projection is not a list")
         return result
 
-    def prune_expired_memories(self, character_id: str, now: float) -> int:
+    def prune_expired_memories(
+        self, character_id: str, now: float,
+        mirror: Callable[[Mapping[str, Any]], bool] | None = None,
+    ) -> int:
         cid = self._id(character_id)
         timestamp = float(now)
         if not math.isfinite(timestamp) or timestamp < 0 or timestamp >= (2**63 - 1):
             raise ValueError("memory timestamp must be finite, non-negative and within the supported clock range")
-        removed = int(self._runtime.prune_memories(cid, int(timestamp)))
-        self.save(cid, timestamp)
-        return removed
+        before = len(self.memories(cid, timestamp))
+        event = {
+            "event_id": f"memory-prune:{uuid.uuid4().hex}",
+            "character_id": cid, "occurred_at": timestamp, "confidence": 1.0,
+            "provenance": "system", "payload": {"kind": "memories_pruned"},
+        }
+        applied = self.apply_event(event)
+        if mirror is not None:
+            mirrored = bool(mirror(event))
+            if mirrored != applied:
+                raise RustSelfAwarenessUnavailable("memory prune deduplication differs across Rust mirrors")
+        if applied:
+            self.save(cid, timestamp)
+        return max(0, before - len(self.memories(cid, timestamp)))
 
     def compare_memories(self, character_id: str, memories: Sequence[Mapping[str, Any]], now: float) -> dict[str, Any]:
         expected_payload, report = migrate_legacy_memories(self._id(character_id), memories, now)
