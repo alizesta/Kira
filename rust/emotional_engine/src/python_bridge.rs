@@ -246,6 +246,14 @@ impl PySelfAwarenessRuntime {
         Ok("registered".to_owned())
     }
 
+    /// Apply a canonical typed event envelope; returns false when its ID was already accepted.
+    pub fn apply_event_json(&mut self, payload: &str) -> PyResult<bool> {
+        let event: EmotionEvent = serde_json::from_str(payload)
+            .map_err(|error| PyValueError::new_err(error.to_string()))?;
+        self.runtime.apply_event(&event)
+            .map_err(|error| PyValueError::new_err(error.to_string()))
+    }
+
     pub fn observe_user_turn_json(&mut self, id: &str, signals_json: &str, model_signals_json: &str, weight: f64, now: f64) -> PyResult<()> {
         let id = CharacterId::new(id.to_owned()).map_err(|e| PyValueError::new_err(e.to_string()))?;
         let signals: Vec<String> = serde_json::from_str(signals_json).map_err(|e| PyValueError::new_err(e.to_string()))?;
