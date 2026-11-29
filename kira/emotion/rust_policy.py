@@ -215,14 +215,17 @@ def build_trigger_effects_json(library: object | None, event: str) -> str:
         "runtime_emotions": rule.get("runtime_emotions") or {},
         "runtime_behaviors": rule.get("runtime_behaviors") or {},
     }
+    from .runtime import BEHAVIORS, EMOTIONS
+
+    allowed = {"runtime_emotions": EMOTIONS, "runtime_behaviors": BEHAVIORS}
     effects: dict[str, dict[str, float]] = {}
     for key, value in raw_effects.items():
         if not isinstance(value, Mapping):
             raise ValueError(f"{key} must be a mapping")
         normalized: dict[str, float] = {}
         for name, amount in value.items():
-            # Python's allowlisted bump helpers ignore non-string/unknown names.
-            if not isinstance(name, str):
+            # Python's _bump ignores unknown keys; omit them before Rust's stricter validation.
+            if not isinstance(name, str) or name not in allowed[key]:
                 continue
             try:
                 number = float(amount)
