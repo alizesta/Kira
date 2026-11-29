@@ -196,11 +196,12 @@ The facade coordinates modules; it does not implement their policies. No module 
 | `memory` | Character-owned emotional memories, typed provenance, scoped lifecycle and recall | Implemented; Python adapter and legacy migration pending |
 | `introspection` | Self-model, evidence status, capability estimates and expiring reflection hints | Contract implemented; assessment lifecycle pending |
 | `runtime` | Per-character aggregate, explicit-time progression and scoped snapshot recovery | Implemented; Python sidecar adapter is opt-in/shadow-only |
-| `snapshot` | Versioned, validated per-character domain-state checkpoints including runtime policy | Implemented; schema v3 |
+| `snapshot` | Versioned, validated per-character domain-state checkpoints including runtime policy | Implemented; legacy schema v3 |
+| `aggregate_snapshot` | Complete schema-v4 character aggregate: nested v3 snapshot plus validated learning payload | Implemented; v3 compatibility retained |
 | `python_bridge` | Thin PyO3 wrapper for per-character snapshot and persistence contracts | Implemented; opt-in, no production wiring |
 | `behavior` | Delivery disposition, suppression and priority resolution | Planned; currently represented inside emotion transitions |
-| `self_awareness` | Public facade coordinating identity, state, emotion, memory, introspection and learning | Rust facade authored; opt-in PyO3 adapter and Python shadow integration authored, execution pending |
-| `learning` | Character-scoped explicit-feedback trait updates, thresholds, cooldown, delta cap and versioned rollback | Rust contracts and facade bridge integration authored; adapter persistence authored; verification pending |
+| `self_awareness` | Public facade coordinating identity, state, emotion, memory, introspection and learning | Rust facade + scoped learning APIs + aggregate snapshot integration authored; native/PyO3 verification pending |
+| `learning` | Character-scoped explicit-feedback trait updates, thresholds, cooldown, delta cap and versioned rollback | Solely owned by `CharacterState`; facade/PyO3 delegate; schema-v4 persistence and rollback bridge authored; verification pending |
 | Python adapter | Per-character Rust snapshot sidecar, timestamps, projections and shadow-only persistence | Implemented as opt-in adapter; no production wiring or authority change |
 
 
@@ -247,7 +248,8 @@ The facade coordinates modules; it does not implement their policies. No module 
 - Evidence is typed (`FeedbackCategory` + confidence); free text is never stored. Time is explicit and may not move backwards relative to recorded state.
 - Every adjustment creates a new version and keeps the previous profile in a bounded history with its cause. Rollback restores traits and evidence of an earlier version as a new, higher version; the pre-rollback profile is kept so a rollback can be undone. Other characters are never touched.
 - JSON export is character-stamped. Restore validates scope, schema, trait bands, evidence shape, timestamps and version ordering first and replaces state atomically.
-- The learning profile is **not** part of `CharacterSnapshot` schema v3 (the Python sidecar validates that exact shape). Persisting it requires schema v4 and a coordinated Python sidecar change; until then use `serialize_learning` / `restore_learning`. Emotion and relationship feedback effects remain in `emotional_engine`; the future facade composes them.
+- The legacy `CharacterSnapshot` schema v3 remains unchanged for compatibility. `aggregate_snapshot` schema v4 wraps the v3 snapshot and the character's validated `learning_json`; facade/PyO3 `snapshot_json` and `restore_snapshot_json` now use this complete aggregate. A bare v3 payload remains accepted: restoring into an existing character preserves its live learning, while rebuilding a missing character starts learning at baseline.
+- The PyO3 facade has no parallel `LearningState` map. Feedback learning and emotion effects are staged through the single `CharacterState` owner; view, rollback and restore delegate to scoped runtime APIs. The Python shadow sidecar schema v2 persists one aggregate; schema-v1 split sidecars are explicitly migrated through the atomic aggregate restore path.
 
 ### Character state boundaries
 
@@ -277,4 +279,4 @@ The facade coordinates modules; it does not implement their policies. No module 
 
 ### KR-08 facade shadow integration
 
-The facade is exposed as an opt-in PyO3 `SelfAwarenessRuntime`; the wrapper scopes operations by validated character ID and keeps each character's learning profile separate. The Python `RustSelfAwarenessShadow` adapter stores an atomic, character-specific diagnostic sidecar combining facade snapshot and learning profile. This is not production wiring and does not change Python authority. Native and PyO3 acceptance remain outstanding.
+The facade is exposed as an opt-in PyO3 `SelfAwarenessRuntime`; the wrapper scopes operations by validated character ID and delegates learning reads, feedback, rollback and restore to the one `CharacterState` owner. The Python `RustSelfAwarenessShadow` adapter stores an atomic, character-specific schema-v4 aggregate sidecar. Schema-v1 split sidecars remain readable through an explicit compatibility migration. This is not production wiring and does not change Python authority. Native and PyO3 acceptance remain outstanding.
