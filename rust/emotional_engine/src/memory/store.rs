@@ -29,11 +29,6 @@ impl EmotionalMemoryStore {
             return Err(MemoryError::ScopeMismatch);
         }
         validate_record_at(&memory, now)?;
-        if memory.expired_at(now) {
-            return Err(MemoryError::InvalidRecord);
-        }
-        self.prune_inner(now);
-
         // Python scans restored memories in reverse order when reinforcing a duplicate.
         if let Some(index) = self.records.iter().rposition(|saved| {
             saved.kind == memory.kind
@@ -49,7 +44,7 @@ impl EmotionalMemoryStore {
                 existing.reinforced_at = now;
                 existing.reinforcements = existing.reinforcements.saturating_add(1);
             }
-            self.compact(now);
+            self.compact();
             return Ok(MemoryCreateOutcome::Reinforced);
         }
 
@@ -57,7 +52,7 @@ impl EmotionalMemoryStore {
             return Err(MemoryError::DuplicateId);
         }
         self.records.push(memory);
-        self.compact(now);
+        self.compact();
         Ok(MemoryCreateOutcome::Created)
     }
 
@@ -88,7 +83,7 @@ impl EmotionalMemoryStore {
             memory.reinforced_at = now;
             memory.reinforcements = memory.reinforcements.saturating_add(1);
         }
-        self.compact(now);
+        self.compact();
         Ok(())
     }
 
@@ -125,14 +120,9 @@ impl EmotionalMemoryStore {
     ) -> Result<Vec<EmotionalMemory>, MemoryError> {
         self.ensure_scope(character_id)?;
         validate_now(now)?;
-        let records: Vec<_> = self
-            .records
-            .iter()
-            .filter(|memory| !memory.expired_at(now))
-            .cloned()
-            .collect();
-        // Preserve Python's insertion order; recall applies its own ranking.
-        Ok(records)
+        // Python snapshot/export views retain expired records; TTL filtering is
+        // applied only by recall. Explicit prune or capacity eviction removes data.
+        Ok(self.records.clone())
     }
 
     pub fn count(
@@ -142,7 +132,7 @@ impl EmotionalMemoryStore {
     ) -> Result<usize, MemoryError> {
         self.ensure_scope(character_id)?;
         validate_now(now)?;
-        Ok(self.records.iter().filter(|memory| !memory.expired_at(now)).count())
+        Ok(self.records.len())
     }
 
     pub fn to_json(
@@ -175,8 +165,7 @@ impl EmotionalMemoryStore {
                 return Err(MemoryError::DuplicateId);
             }
         }
-        restored.retain(|memory| !memory.expired_at(now));
-        // Python restores the serialized list as-is; duplicate reinforcement scans it in reverse.
+        // Python restores expired records too; their TTL affects recall, not storage.
         if restored.len() > MAX_MEMORIES {
             restored.drain(..restored.len() - MAX_MEMORIES);
         }
@@ -196,8 +185,7 @@ impl EmotionalMemoryStore {
         self.records.retain(|memory| !memory.expired_at(now));
     }
 
-    fn compact(&mut self, now: i64) {
-        self.prune_inner(now);
+    fn compact(&mut self) {
         // Python keeps insertion order and evicts from the front when over capacity.
         if self.records.len() > MAX_MEMORIES {
             self.records.drain(..self.records.len() - MAX_MEMORIES);
