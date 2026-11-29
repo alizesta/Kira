@@ -96,6 +96,21 @@ impl EmotionalEngine {
         self.observe_user_message(vec![signal.to_string()], now)
     }
 
+    /// Apply a character-scoped canonical envelope to this per-character shadow engine.
+    /// The adapter supplies the expected ID; mismatched payloads are rejected before mutation.
+    pub fn apply_event_json(&mut self, character_id: &str, payload: &str) -> PyResult<bool> {
+        let expected = crate::identity::CharacterId::new(character_id.to_owned())
+            .map_err(|error| pyo3::exceptions::PyValueError::new_err(error.to_string()))?;
+        let event: EmotionEvent = serde_json::from_str(payload)
+            .map_err(|error| pyo3::exceptions::PyValueError::new_err(error.to_string()))?;
+        if event.character_id != expected.as_str() {
+            return Err(pyo3::exceptions::PyValueError::new_err(
+                "event character scope does not match this Rust engine",
+            ));
+        }
+        self.apply_event(&event).map_err(pyo3::exceptions::PyValueError::new_err)
+    }
+
     /// Apply all classified signals for one user message.
     ///
     /// Time progression, energy cost and relationship message counting happen once
