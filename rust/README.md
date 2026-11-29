@@ -23,12 +23,20 @@ cargo clippy --manifest-path rust/Cargo.toml --workspace --all-targets -- -D war
 
 The crate requires Rust 1.85 or newer (PyO3 0.30.1) and Python 3.9 or newer. PyO3 0.30.1 is selected because it includes confirmed Python 3.15 support.
 
-Build the Python extension from the crate directory with maturin:
+Build and import the Python extension on Windows from the repository root:
+
+```bat
+scripts\build_rust_extension.bat
+```
+
+The script uses the active `python` interpreter, requires Rust 1.85+ and Maturin, builds the release PyO3 module, then imports it and checks the `EmotionalEngine`, `CharacterState` and `SelfAwarenessRuntime` exports. If Maturin is missing, install it in that same environment with `python -m pip install maturin`.
+
+For a manual build from the crate directory:
 
 ```powershell
 cd rust/emotional_engine
 python -m pip install maturin
-maturin develop --features python-extension
+maturin develop --release --features python-extension
 ```
 
 After the local extension build, run the real Python/Rust parity harness from the repository root:
