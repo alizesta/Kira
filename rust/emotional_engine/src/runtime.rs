@@ -45,7 +45,7 @@ impl CharacterState {
         if &self.profile.id != character_id {
             return Err(SnapshotError::ScopeMismatch);
         }
-        if !now.is_finite() || now < 0.0 || now > i64::MAX as f64 {
+        if !now.is_finite() || now < 0.0 || now >= i64::MAX as f64 {
             return Err(SnapshotError::InvalidTimestamp);
         }
         self.emotional_engine
