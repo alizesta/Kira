@@ -715,4 +715,66 @@ mod tests {
         );
         assert_eq!(ren.emotional_memory_count(&ren_id, 100).unwrap(), 0);
     }
+
+    #[test]
+    fn canonical_events_are_scoped_idempotent_and_rejected_atomically() {
+        let id = CharacterId::new("kira").unwrap();
+        let mut state = CharacterState::new(profile("kira", "Kira")).unwrap();
+        let event = EmotionEvent {
+            event_id: "user-message-1".into(),
+            character_id: "kira".into(),
+            occurred_at: 100.0,
+            confidence: 1.0,
+            provenance: crate::events::EventProvenance::Classifier,
+            payload: EmotionEventPayload::UserMessage {
+                signals: vec![crate::events::UserSignal::Praise],
+            },
+        };
+        assert_eq!(
+            state.apply_event(&id, event.clone()).unwrap(),
+            EventApplyOutcome::Applied
+        );
+        let after_first = state.emotional_engine(&id).unwrap().to_state_json().unwrap();
+        assert_eq!(
+            state.apply_event(&id, event).unwrap(),
+            EventApplyOutcome::Duplicate
+        );
+        assert_eq!(
+            state.emotional_engine(&id).unwrap().to_state_json().unwrap(),
+            after_first
+        );
+
+        let stale = EmotionEvent {
+            event_id: "stale-event".into(),
+            character_id: "kira".into(),
+            occurred_at: 99.0,
+            confidence: 1.0,
+            provenance: crate::events::EventProvenance::Classifier,
+            payload: EmotionEventPayload::UserMessage {
+                signals: vec![crate::events::UserSignal::Flirt],
+            },
+        };
+        assert!(state.apply_event(&id, stale).is_err());
+        assert_eq!(
+            state.emotional_engine(&id).unwrap().to_state_json().unwrap(),
+            after_first
+        );
+
+        let foreign = EmotionEvent {
+            event_id: "foreign-event".into(),
+            character_id: "ren".into(),
+            occurred_at: 101.0,
+            confidence: 1.0,
+            provenance: crate::events::EventProvenance::Classifier,
+            payload: EmotionEventPayload::UserMessage {
+                signals: vec![crate::events::UserSignal::Praise],
+            },
+        };
+        assert!(state.apply_event(&id, foreign).is_err());
+        assert_eq!(
+            state.emotional_engine(&id).unwrap().to_state_json().unwrap(),
+            after_first
+        );
+    }
+
 }
