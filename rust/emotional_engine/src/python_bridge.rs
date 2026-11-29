@@ -166,6 +166,25 @@ impl PyCharacterState {
         })
     }
 
+    pub fn restore_emotional_memories_json(&mut self, payload: &str, now: i64) -> PyResult<()> {
+        self.state
+            .restore_emotional_memories(&self.character_id, payload, now)
+            .map_err(|error| PyValueError::new_err(error.to_string()))
+    }
+
+    pub fn recall_emotional_memories_json(
+        &self,
+        query: Option<&str>,
+        now: i64,
+        limit: usize,
+    ) -> PyResult<String> {
+        let records = self
+            .state
+            .recall_emotional_memories(&self.character_id, query, now, limit)
+            .map_err(|error| PyValueError::new_err(error.to_string()))?;
+        serde_json::to_string(&records).map_err(|error| PyValueError::new_err(error.to_string()))
+    }
+
     pub fn emotional_memories_json(&self, now: i64) -> PyResult<String> {
         self.state
             .serialize_emotional_memories(&self.character_id, now)
