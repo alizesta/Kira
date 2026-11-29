@@ -587,9 +587,6 @@ class RustMoodShadowIntegration:
                     memory_source = getattr(shadow, "memory_source", None)
                     if memory_facade is None or not callable(memory_source):
                         raise RustRolloutValidationError("shadow has no aggregate emotional-memory store")
-                    if (isinstance(event.get("payload"), dict)
-                            and event["payload"].get("kind") == "reset"):
-                        memory_facade.sync_memories(character_id, memory_source(), now)
                     comparison = RustEmotionShadow.compare_snapshots(
                         python_snapshot, rust_snapshot, now=now,
                         compare_events=compare_events,
