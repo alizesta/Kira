@@ -178,8 +178,11 @@ impl EmotionEvent {
         {
             return Err("character_id must be a canonical ASCII ID of 1..=80 characters".into());
         }
-        if !self.occurred_at.is_finite() || self.occurred_at < 0.0 {
-            return Err("event timestamp must be finite and non-negative".into());
+        if !self.occurred_at.is_finite()
+            || self.occurred_at < 0.0
+            || self.occurred_at >= i64::MAX as f64
+        {
+            return Err("event timestamp must be finite, non-negative and within the supported clock range".into());
         }
         if !self.confidence.is_finite() || !(0.0..=1.0).contains(&self.confidence) {
             return Err("event confidence must be finite and within [0, 1]".into());
