@@ -12,7 +12,10 @@ mod snapshot;
 pub use emotional_engine::EmotionalEngine;
 pub use events::{FeedbackCategory, ReplyEmotion, RuntimeEventEffects, UserSignal};
 pub use identity::{CharacterId, CharacterProfile};
-pub use introspection::{CapabilityEstimate, EvidenceStatus, ReflectionHint, SelfModel};
+pub use introspection::{
+    CapabilityEvidence, CapabilityEstimate, CapabilityLimit, EvidenceSource, EvidenceStatus,
+    ReflectionHint, SelfModel, SelfModelError,
+};
 pub use memory::{
     EmotionalMemory, EmotionalMemoryStore, MemoryCreateOutcome, MemoryError, MemoryKind,
     MemoryProvenance, MemorySpeaker,

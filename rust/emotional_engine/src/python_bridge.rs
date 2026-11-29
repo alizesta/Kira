@@ -104,9 +104,9 @@ impl PyCharacterState {
         if now < 0 {
             return Err(PyValueError::new_err("now must be non-negative"));
         }
-        let model: SelfModel = serde_json::from_str(payload)
+        let mut model: SelfModel = serde_json::from_str(payload)
             .map_err(|error| PyValueError::new_err(error.to_string()))?;
-        if !model.validate(now) {
+        if !model.bind_to(&self.character_id) || !model.validate_at_time(now as f64) {
             return Err(PyValueError::new_err("invalid self-model payload"));
         }
         self.state.self_model = model;

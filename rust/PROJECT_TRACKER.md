@@ -82,13 +82,13 @@ Architecture is a constraint across all tasks, not a separate feature to postpon
 | KR-02B | Emotion engine parity | Complete signal/reply/feedback/decay/energy/relationship/absence parity and Python fixtures | PARTIAL — supported mappings/operations, normalized policy/event bridge and persisted restart-continuation shadow scenario are implemented; only native Rust/PyO3 execution and zero-mismatch verification remain |
 | KR-03 | Emotional memory | Character-scoped create/provenance/reinforce/recall/expiry/capacity/serialization/isolation | PARTIAL — scoped lifecycle and tests authored; native Rust verification blocked |
 | KR-04 | Self-state model | Reliable per-character state snapshots, time progression, projections and persistence | PARTIAL — schema-v3 sidecar validation, per-path save/restore serialization, unique atomic temp files, restart/isolation and failed-restore atomicity regressions authored; runtime gates unverified |
-| KR-05 | Identity & self-model | Stable identity, capabilities/limits, verified/inferred/unknown evidence, trait separation | [IN_PROGRESS] Agent: Tina — adding scoped, provenance-backed capability/limit contracts and public rejection tests |
+| KR-05 | Identity & self-model | Stable identity, capabilities/limits, verified/inferred/unknown evidence, trait separation | PARTIAL — character-bound self-model, evidence-linked capability/limit contracts, legacy-safe downgrade and public contracts authored; native verification pending |
 | KR-06 | Introspection & reflection | Bounded evidence-linked error/uncertainty reflection, TTL/rate limits | NOT STARTED — initial contract |
 | KR-07 | Adaptive learning | Explicit-feedback updates, thresholds, cooldown, bounded deltas and provenance | NOT STARTED |
 | KR-08 | Unified Self-Awareness | Facade, typed orchestration, Python adapter, persistence compatibility and shadow mode; Rust authority only after all migration gates pass | NOT STARTED |
 | KR-09 | Production rollout | Windows/PyO3 packaging, parity acceptance, per-character rollout, feature flags and rollback | NOT STARTED |
 
-**Progress:** 10 roadmap tasks (KR-01, KR-02A, KR-02B, KR-03–KR-09); 0 accepted. KR-01 partial; KR-02A partial; KR-02B partial; KR-03 partial; KR-04 partial; KR-05..09 not started. Overall progress is intentionally not estimated until task weights and evidence are defined. Production readiness: **NOT ACCEPTED**. Python remains authoritative.
+**Progress:** 10 roadmap tasks (KR-01, KR-02A, KR-02B, KR-03–KR-09); 0 accepted. KR-01 partial; KR-02A partial; KR-02B partial; KR-03 partial; KR-04 partial; KR-05 partial; KR-06..09 not started. Overall progress is intentionally not estimated until task weights and evidence are defined. Production readiness: **NOT ACCEPTED**. Python remains authoritative.
 
 ## 3A. Definition of Done (DoD) — mandatory per task
 
@@ -194,16 +194,15 @@ For a claim, use `[IN_PROGRESS] Agent: <model>` plus task ID, scope and acceptan
 Do not paste code, long explanations, full test output, repeated project background or copied tracker sections. Put durable design decisions in `ARCHITECTURE.md`; put detailed test output in the relevant test artifact or concise command result, not this tracker. Update roadmap status only when evidence supports it. Never claim DONE if a required verification gate is missing.
 
 
-### 2026-11-29 — KR-05 — identity and self-model — claim — Agent: Tina [IN_PROGRESS]
-- **Result:** Taking ownership of KR-05. Initial audit found that capability verification currently trusts a positive evidence counter without evidence references, the model has no explicit capability-limit contract, and self-model ownership is not bound to a character ID.
-- **Files:** Planned scope: `identity.rs`, `introspection.rs`, `runtime.rs`, `snapshot.rs`, `python_bridge.rs`, public contracts and tracker. KR-04 Python persistence files remain untouched.
-- **API:** Preserve existing profile identity APIs; add typed evidence/limit contracts and character-bound self-model validation. **Deps:** None.
-- **Checks:** Fetched latest branch and source contracts; KR-04 is PARTIAL and its changes are isolated to the Python sidecar write path.
-- **Not run:** Cargo fmt/check/test/Clippy; Rust toolchain is unavailable in this execution environment. Hosted Actions prohibited.
-- **Status:** [IN_PROGRESS].
-- **Next:** Implement safe legacy normalization, owner binding, evidence referential integrity, capability limits and public regression coverage.
+### 2026-11-29 — KR-05 — identity and self-model contracts — Agent: Tina [PARTIAL]
+- **Result:** Bound live self-models to a validated character ID; introduced typed evidence sources/records, referentially validated capability estimates, explicit capability limits and safe downgrade of legacy counter-only estimates to Unknown. Snapshot restore and the PyO3 bridge now enforce scope binding. Added public tests for verified/inferred/unknown separation, missing evidence, cross-character reuse, persistence round-trip and baseline-trait separation.
+- **Files:** \`introspection.rs\`, \`runtime.rs\`, \`snapshot.rs\`, \`python_bridge.rs\`, \`lib.rs\`, \`tests/contracts.rs\`, tracker. Existing \`identity.rs\` profile/ID validation was reviewed and retained.
+- **API:** Added \`CapabilityEvidence\`, \`EvidenceSource\`, \`CapabilityLimit\`, \`SelfModelError\`, \`SelfModel::for_character\`, \`bind_to\`, \`record_evidence\`, \`set_capability\`, \`set_limit\`, \`capability_status\` and \`is_capability_verified\`. No dependencies added.
+- **Checks:** Source-level invariants and test wiring reviewed; branch fetch-back and native toolchain availability check pending.
+- **Not run:** Cargo fmt/check/test/Clippy or PyO3 tests; local Rust toolchain unavailable in this execution environment. Hosted Actions prohibited.
+- **Status:** PARTIAL — native verification remains mandatory.
+- **Next:** Fetch back all changed Rust files, inspect diffs for compatibility/ownership errors, and run Rust 1.85+ workspace fmt/check/test/Clippy plus PyO3 tests on an approved local toolchain.
 
-## 7. Latest handoff
 
 ### 2026-11-29 — KR-04 — failed-restore atomicity contract — Agent: GPT-6
 - **Result:** Added a public Rust contract proving a rejected restore cannot partially replace a populated character aggregate: emotional engine state, self-model, emotional memories and immutable identity are checked across invalid-engine and identity-change failures.

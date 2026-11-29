@@ -33,11 +33,12 @@ impl CharacterState {
         emotional_engine: EmotionalEngine,
     ) -> Result<Self, &'static str> {
         profile.validate().map_err(|_| "invalid character profile")?;
+        let character_id = profile.id.clone();
         Ok(Self {
-            emotional_memories: EmotionalMemoryStore::new(profile.id.clone()),
+            emotional_memories: EmotionalMemoryStore::new(character_id.clone()),
             profile,
             emotional_engine,
-            self_model: SelfModel::default(),
+            self_model: SelfModel::for_character(character_id),
             schema_version: CHARACTER_STATE_SCHEMA,
         })
     }
@@ -59,7 +60,7 @@ impl CharacterState {
         {
             next_self_model.active_hint = None;
         }
-        if !next_self_model.validate_at_time(now) {
+        if !next_self_model.bind_to(character_id) || !next_self_model.validate_at_time(now) {
             return Err(SnapshotError::InvalidSelfModel);
         }
         self.emotional_engine
@@ -119,6 +120,10 @@ impl CharacterState {
         if snapshot.profile != self.profile {
             return Err(SnapshotError::IdentityChanged);
         }
+        let mut self_model = snapshot.self_model.clone();
+        if !self_model.bind_to(expected_id) {
+            return Err(SnapshotError::InvalidSelfModel);
+        }
         let emotional_engine = EmotionalEngine::from_snapshot_parts(
             &snapshot.emotional_engine_json,
             &snapshot.runtime_config_json,
@@ -132,7 +137,7 @@ impl CharacterState {
         let mut restored = Self {
             profile: self.profile.clone(),
             emotional_engine,
-            self_model: snapshot.self_model,
+            self_model,
             emotional_memories,
             schema_version: self.schema_version,
         };
@@ -147,6 +152,10 @@ impl CharacterState {
         now: f64,
     ) -> Result<Self, SnapshotError> {
         snapshot.validate_for(expected_id, now)?;
+        let mut self_model = snapshot.self_model.clone();
+        if !self_model.bind_to(expected_id) {
+            return Err(SnapshotError::InvalidSelfModel);
+        }
         let emotional_engine = EmotionalEngine::from_snapshot_parts(
             &snapshot.emotional_engine_json,
             &snapshot.runtime_config_json,
@@ -160,7 +169,7 @@ impl CharacterState {
         let mut restored = Self {
             profile: snapshot.profile,
             emotional_engine,
-            self_model: snapshot.self_model,
+            self_model,
             emotional_memories,
             schema_version: CHARACTER_STATE_SCHEMA,
         };

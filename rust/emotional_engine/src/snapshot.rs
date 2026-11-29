@@ -55,7 +55,7 @@ impl CharacterSnapshot {
             return Err(SnapshotError::ScopeMismatch);
         }
         self.profile.validate().map_err(|_| SnapshotError::InvalidProfile)?;
-        if !self.self_model.validate_at_time(self.captured_at) {
+        if !self.self_model.validate_for(expected_id, self.captured_at) {
             return Err(SnapshotError::InvalidSelfModel);
         }
         let engine = EmotionalEngine::from_snapshot_parts(

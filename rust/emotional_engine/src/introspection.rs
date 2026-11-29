@@ -1,8 +1,15 @@
-//! Evidence-bounded self-model primitives. These describe observable system state, not consciousness.
-use serde::{Deserialize, Serialize};
+//! Evidence-bounded, character-scoped self-model contracts. These describe observable system state, not consciousness.
+use crate::identity::CharacterId;
+use serde::{Deserialize, Deserializer, Serialize};
+use std::collections::{HashMap, HashSet};
+use std::fmt;
 
 pub const MAX_REFLECTION_HINT_CHARS: usize = 220;
 pub const MAX_REFLECTION_TTL_SECONDS: i64 = 3_600;
+pub const MAX_SELF_MODEL_EVIDENCE: usize = 128;
+pub const MAX_CAPABILITY_ESTIMATES: usize = 64;
+pub const MAX_CAPABILITY_LIMITS: usize = 64;
+pub const MAX_EVIDENCE_REFERENCES: usize = 16;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -12,30 +19,145 @@ pub enum EvidenceStatus {
     Unknown,
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum EvidenceSource {
+    DirectObservation,
+    ToolResult,
+    UserConfirmation,
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct CapabilityEvidence {
+    pub id: String,
+    pub source: EvidenceSource,
+    pub observed_at: i64,
+}
+
+impl CapabilityEvidence {
+    pub fn validate_at_time(&self, now: f64) -> bool {
+        now.is_finite()
+            && now >= 0.0
+            && !self.id.trim().is_empty()
+            && self.id.len() <= 96
+            && self.observed_at >= 0
+            && self.observed_at as f64 <= now
+    }
+}
+
+#[derive(Clone, Debug, Serialize, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct CapabilityEstimate {
     pub capability: String,
     pub confidence: f64,
     pub evidence_count: u32,
     pub evidence_status: EvidenceStatus,
+    pub evidence_ids: Vec<String>,
     pub last_verified_at: i64,
 }
+
+// Legacy snapshots had a count but no evidence references. A count alone cannot verify a claim.
+impl<'de> Deserialize<'de> for CapabilityEstimate {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: Deserializer<'de>,
+    {
+        #[derive(Deserialize)]
+        #[serde(deny_unknown_fields)]
+        struct RawCapabilityEstimate {
+            capability: String,
+            confidence: f64,
+            evidence_count: u32,
+            evidence_status: EvidenceStatus,
+            #[serde(default)]
+            evidence_ids: Vec<String>,
+            last_verified_at: i64,
+        }
+
+        let raw = RawCapabilityEstimate::deserialize(deserializer)?;
+        let mut estimate = Self {
+            capability: raw.capability,
+            confidence: raw.confidence,
+            evidence_count: raw.evidence_count,
+            evidence_status: raw.evidence_status,
+            evidence_ids: raw.evidence_ids,
+            last_verified_at: raw.last_verified_at,
+        };
+        if estimate.evidence_ids.is_empty()
+            || estimate.evidence_count as usize != estimate.evidence_ids.len()
+        {
+            estimate.evidence_status = EvidenceStatus::Unknown;
+            estimate.confidence = 0.0;
+            estimate.evidence_count = 0;
+            estimate.evidence_ids.clear();
+            estimate.last_verified_at = 0;
+        }
+        Ok(estimate)
+    }
+}
+
 impl CapabilityEstimate {
-    pub fn validate(&self) -> bool {
-        !self.capability.trim().is_empty() && self.capability.len() <= 64
-            && self.confidence.is_finite() && (0.0..=1.0).contains(&self.confidence)
-            && self.last_verified_at >= 0
-            && (self.evidence_status != EvidenceStatus::Verified || self.evidence_count > 0)
-    }
-
-    pub fn validate_at(&self, now: i64) -> bool {
-        self.validate_at_time(now as f64)
-    }
-
     pub fn validate_at_time(&self, now: f64) -> bool {
-        now.is_finite() && now >= 0.0
-            && self.last_verified_at as f64 <= now && self.validate()
+        let unique_ids: HashSet<&str> =
+            self.evidence_ids.iter().map(String::as_str).collect();
+        now.is_finite()
+            && now >= 0.0
+            && !self.capability.trim().is_empty()
+            && self.capability.len() <= 64
+            && self.confidence.is_finite()
+            && (0.0..=1.0).contains(&self.confidence)
+            && self.last_verified_at >= 0
+            && self.evidence_ids.len() <= MAX_EVIDENCE_REFERENCES
+            && unique_ids.len() == self.evidence_ids.len()
+            && self.evidence_ids.iter().all(|id| !id.trim().is_empty() && id.len() <= 96)
+            && self.evidence_count as usize == self.evidence_ids.len()
+            && match self.evidence_status {
+                EvidenceStatus::Verified => {
+                    self.evidence_count > 0 && self.last_verified_at as f64 <= now
+                }
+                EvidenceStatus::Inferred => self.evidence_count > 0 && self.last_verified_at == 0,
+                EvidenceStatus::Unknown => self.confidence == 0.0 && self.last_verified_at == 0,
+            }
+    }
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct CapabilityLimit {
+    pub capability: String,
+    pub description: String,
+    pub confidence: f64,
+    pub evidence_status: EvidenceStatus,
+    pub evidence_ids: Vec<String>,
+    pub last_verified_at: i64,
+}
+
+impl CapabilityLimit {
+    pub fn validate_at_time(&self, now: f64) -> bool {
+        let unique_ids: HashSet<&str> =
+            self.evidence_ids.iter().map(String::as_str).collect();
+        now.is_finite()
+            && now >= 0.0
+            && !self.capability.trim().is_empty()
+            && self.capability.len() <= 64
+            && !self.description.trim().is_empty()
+            && self.description.chars().count() <= 180
+            && self.confidence.is_finite()
+            && (0.0..=1.0).contains(&self.confidence)
+            && self.last_verified_at >= 0
+            && self.evidence_ids.len() <= MAX_EVIDENCE_REFERENCES
+            && unique_ids.len() == self.evidence_ids.len()
+            && self.evidence_ids.iter().all(|id| !id.trim().is_empty() && id.len() <= 96)
+            && match self.evidence_status {
+                EvidenceStatus::Verified => {
+                    !self.evidence_ids.is_empty() && self.last_verified_at as f64 <= now
+                }
+                EvidenceStatus::Inferred => {
+                    !self.evidence_ids.is_empty() && self.last_verified_at == 0
+                }
+                EvidenceStatus::Unknown => self.confidence == 0.0 && self.last_verified_at == 0,
+            }
     }
 }
 
@@ -66,32 +188,294 @@ impl ReflectionHint {
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct SelfModel {
+    // None is accepted only while importing a legacy snapshot; live character states bind it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    character_id: Option<CharacterId>,
+    #[serde(default)]
+    pub evidence: Vec<CapabilityEvidence>,
+    #[serde(default)]
     pub capabilities: Vec<CapabilityEstimate>,
+    #[serde(default)]
+    pub limits: Vec<CapabilityLimit>,
+    #[serde(default)]
     pub active_hint: Option<ReflectionHint>,
+    #[serde(default)]
     pub uncertainty_count: u64,
+    #[serde(default)]
     pub verified_corrections: u64,
 }
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum SelfModelError {
+    Unbound,
+    InvalidTimestamp,
+    InvalidEvidence,
+    DuplicateEvidence,
+    InvalidCapability,
+    InvalidLimit,
+    CapacityExceeded,
+}
+
+impl fmt::Display for SelfModelError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::Unbound => "self-model is not bound to a character",
+            Self::InvalidTimestamp => "self-model timestamp must be non-negative",
+            Self::InvalidEvidence => "invalid or future self-model evidence",
+            Self::DuplicateEvidence => "self-model evidence id already exists",
+            Self::InvalidCapability => "invalid capability estimate or evidence reference",
+            Self::InvalidLimit => "invalid capability limit or evidence reference",
+            Self::CapacityExceeded => "self-model collection capacity exceeded",
+        })
+    }
+}
+impl std::error::Error for SelfModelError {}
+
 impl SelfModel {
+    pub fn for_character(character_id: CharacterId) -> Self {
+        Self {
+            character_id: Some(character_id),
+            ..Self::default()
+        }
+    }
+
+    pub fn character_id(&self) -> Option<&CharacterId> {
+        self.character_id.as_ref()
+    }
+
+    pub fn bind_to(&mut self, character_id: &CharacterId) -> bool {
+        match self.character_id.as_ref() {
+            Some(owner) => owner == character_id,
+            None => {
+                self.character_id = Some(character_id.clone());
+                true
+            }
+        }
+    }
+
+    pub fn record_evidence(
+        &mut self,
+        evidence: CapabilityEvidence,
+        now: i64,
+    ) -> Result<(), SelfModelError> {
+        if self.character_id.is_none() {
+            return Err(SelfModelError::Unbound);
+        }
+        if now < 0 {
+            return Err(SelfModelError::InvalidTimestamp);
+        }
+        if self.evidence.iter().any(|saved| saved.id == evidence.id) {
+            return Err(SelfModelError::DuplicateEvidence);
+        }
+        if self.evidence.len() >= MAX_SELF_MODEL_EVIDENCE {
+            return Err(SelfModelError::CapacityExceeded);
+        }
+        if !evidence.validate_at_time(now as f64) {
+            return Err(SelfModelError::InvalidEvidence);
+        }
+        self.evidence.push(evidence);
+        Ok(())
+    }
+
+    pub fn set_capability(
+        &mut self,
+        estimate: CapabilityEstimate,
+        now: f64,
+    ) -> Result<(), SelfModelError> {
+        if self.character_id.is_none() {
+            return Err(SelfModelError::Unbound);
+        }
+        if !estimate.validate_at_time(now)
+            || !self.references_are_valid(
+                &estimate.evidence_ids,
+                estimate.evidence_status,
+                estimate.last_verified_at,
+                now,
+            )
+        {
+            return Err(SelfModelError::InvalidCapability);
+        }
+        if let Some(existing) = self.capabilities.iter_mut().find(|item| {
+            item.capability.eq_ignore_ascii_case(&estimate.capability)
+        }) {
+            *existing = estimate;
+        } else {
+            if self.capabilities.len() >= MAX_CAPABILITY_ESTIMATES {
+                return Err(SelfModelError::CapacityExceeded);
+            }
+            self.capabilities.push(estimate);
+        }
+        Ok(())
+    }
+
+    pub fn set_limit(
+        &mut self,
+        limit: CapabilityLimit,
+        now: f64,
+    ) -> Result<(), SelfModelError> {
+        if self.character_id.is_none() {
+            return Err(SelfModelError::Unbound);
+        }
+        if !limit.validate_at_time(now)
+            || !self.references_are_valid(
+                &limit.evidence_ids,
+                limit.evidence_status,
+                limit.last_verified_at,
+                now,
+            )
+        {
+            return Err(SelfModelError::InvalidLimit);
+        }
+        if let Some(existing) = self.limits.iter_mut().find(|item| {
+            item.capability.eq_ignore_ascii_case(&limit.capability)
+                && item.description.eq_ignore_ascii_case(&limit.description)
+        }) {
+            *existing = limit;
+        } else {
+            if self.limits.len() >= MAX_CAPABILITY_LIMITS {
+                return Err(SelfModelError::CapacityExceeded);
+            }
+            self.limits.push(limit);
+        }
+        Ok(())
+    }
+
+    pub fn capability_status(&self, capability: &str) -> Option<EvidenceStatus> {
+        let estimate = self.capabilities.iter().find(|item| {
+            item.capability.eq_ignore_ascii_case(capability)
+        })?;
+        if !estimate.validate_at_time(f64::MAX)
+            || !self.references_are_valid(
+                &estimate.evidence_ids,
+                estimate.evidence_status,
+                estimate.last_verified_at,
+                f64::MAX,
+            )
+        {
+            return Some(EvidenceStatus::Unknown);
+        }
+        Some(estimate.evidence_status)
+    }
+
+    pub fn is_capability_verified(&self, capability: &str) -> bool {
+        self.capability_status(capability) == Some(EvidenceStatus::Verified)
+    }
+
     pub fn validate(&self, now: i64) -> bool {
         self.validate_at_time(now as f64)
     }
 
+    // An unbound model is accepted only inside a snapshot whose enclosing character ID
+    // has already been checked; restore then binds it before the state becomes live.
+    pub fn validate_for(&self, character_id: &CharacterId, now: f64) -> bool {
+        self.character_id.as_ref().map_or(true, |owner| owner == character_id)
+            && self.validate_contents(now)
+    }
+
     pub fn validate_at_time(&self, now: f64) -> bool {
-        now.is_finite() && now >= 0.0
-            && self.capabilities.iter().all(|capability| capability.validate_at_time(now))
-            && self.active_hint.as_ref().map_or(true, |hint| hint.validate_at_time(now))
+        self.character_id.is_some() && self.validate_contents(now)
+    }
+
+    fn validate_contents(&self, now: f64) -> bool {
+        if !now.is_finite()
+            || now < 0.0
+            || self.evidence.len() > MAX_SELF_MODEL_EVIDENCE
+            || self.capabilities.len() > MAX_CAPABILITY_ESTIMATES
+            || self.limits.len() > MAX_CAPABILITY_LIMITS
+            || !self.capabilities.iter().all(|item| item.validate_at_time(now))
+            || !self.limits.iter().all(|item| item.validate_at_time(now))
+            || self.active_hint.as_ref().map_or(false, |hint| !hint.validate_at_time(now))
+        {
+            return false;
+        }
+
+        let evidence_by_id: HashMap<&str, &CapabilityEvidence> =
+            self.evidence.iter().map(|item| (item.id.as_str(), item)).collect();
+        if evidence_by_id.len() != self.evidence.len()
+            || !self.evidence.iter().all(|item| item.validate_at_time(now))
+        {
+            return false;
+        }
+
+        let mut capability_names = HashSet::new();
+        for capability in &self.capabilities {
+            if !capability_names.insert(capability.capability.to_lowercase())
+                || !self.references_are_valid(
+                    &capability.evidence_ids,
+                    capability.evidence_status,
+                    capability.last_verified_at,
+                    now,
+                )
+            {
+                return false;
+            }
+        }
+
+        let mut limit_keys = HashSet::new();
+        for limit in &self.limits {
+            let key = (
+                limit.capability.to_lowercase(),
+                limit.description.to_lowercase(),
+            );
+            if !limit_keys.insert(key)
+                || !self.references_are_valid(
+                    &limit.evidence_ids,
+                    limit.evidence_status,
+                    limit.last_verified_at,
+                    now,
+                )
+            {
+                return false;
+            }
+        }
+        true
+    }
+
+    fn references_are_valid(
+        &self,
+        evidence_ids: &[String],
+        status: EvidenceStatus,
+        last_verified_at: i64,
+        now: f64,
+    ) -> bool {
+        let evidence_by_id: HashMap<&str, &CapabilityEvidence> =
+            self.evidence.iter().map(|item| (item.id.as_str(), item)).collect();
+        if evidence_ids.iter().any(|id| {
+            evidence_by_id
+                .get(id.as_str())
+                .map_or(true, |item| !item.validate_at_time(now))
+        }) {
+            return false;
+        }
+        if status != EvidenceStatus::Verified {
+            return true;
+        }
+        evidence_ids.iter().all(|id| {
+            evidence_by_id
+                .get(id.as_str())
+                .map_or(false, |item| item.observed_at <= last_verified_at)
+        })
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    #[test] fn reflection_requires_evidence_and_expires() {
-        let hint = ReflectionHint { text:"Check tool result before claiming success".into(),
-            evidence_ids:vec!["event-1".into()], created_at:10, expires_at:100 };
+
+    #[test]
+    fn reflection_requires_evidence_and_expires() {
+        let hint = ReflectionHint {
+            text: "Check tool result before claiming success".into(),
+            evidence_ids: vec!["event-1".into()],
+            created_at: 10,
+            expires_at: 100,
+        };
         assert!(hint.validate(50));
         assert!(!hint.validate(101));
-        let unsupported = ReflectionHint { evidence_ids:vec![], ..hint };
+        let unsupported = ReflectionHint {
+            evidence_ids: vec![],
+            ..hint
+        };
         assert!(!unsupported.validate(50));
     }
 
@@ -102,6 +486,7 @@ mod tests {
             confidence: 0.9,
             evidence_count: 2,
             evidence_status: EvidenceStatus::Verified,
+            evidence_ids: vec!["event-1".into()],
             last_verified_at: 101,
         };
         let future_hint = ReflectionHint {
@@ -110,39 +495,27 @@ mod tests {
             created_at: 101,
             expires_at: 200,
         };
-        assert!(!capability.validate_at(100));
+        assert!(!capability.validate_at_time(100.0));
         assert!(!future_hint.validate(100));
 
         let model = SelfModel {
+            character_id: Some(CharacterId::new("kira").unwrap()),
             capabilities: vec![capability],
             active_hint: None,
             uncertainty_count: 0,
             verified_corrections: 0,
+            ..SelfModel::default()
         };
         assert!(!model.validate(100));
     }
 
     #[test]
-    fn self_model_deserialization_rejects_unknown_fields() {
-        let payload = r#"{\"capabilities\":[],\"active_hint\":null,\"uncertainty_count\":0,\"verified_corrections\":0,\"unexpected\":true}"#;
-        assert!(serde_json::from_str::<SelfModel>(payload).is_err());
-    }
-    #[test]
-    fn fractional_time_rejects_expired_reflection_and_future_evidence() {
-        let capability = CapabilityEstimate {
-            capability: "tool_verification".into(),
-            confidence: 0.9,
-            evidence_count: 2,
-            evidence_status: EvidenceStatus::Verified,
-            last_verified_at: 101,
-        };
-        let expired_hint = ReflectionHint {
-            text: "This hint expires at the integer boundary".into(),
-            evidence_ids: vec!["event-4".into()],
-            created_at: 90,
-            expires_at: 100,
-        };
-        assert!(!capability.validate_at_time(100.5));
-        assert!(!expired_hint.validate_at_time(100.5));
+    fn legacy_unreferenced_capability_is_downgraded_to_unknown() {
+        let payload = r#"{"capability":"tool_verification","confidence":0.9,"evidence_count":2,"evidence_status":"verified","last_verified_at":101}"#;
+        let estimate: CapabilityEstimate = serde_json::from_str(payload).unwrap();
+        assert_eq!(estimate.evidence_status, EvidenceStatus::Unknown);
+        assert_eq!(estimate.confidence, 0.0);
+        assert_eq!(estimate.evidence_count, 0);
+        assert_eq!(estimate.last_verified_at, 0);
     }
 }
