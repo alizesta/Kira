@@ -38,7 +38,7 @@ The ten original implementation tasks are closed as source-delivery milestones. 
 These stages supersede the old per-task open-implementation list. Complete them in order; keep Python authoritative until the final acceptance gates pass.
 
 ### Stage 1 — Close remaining implementation gaps
-- [x] Added capability/limit evidence feeds and explicit verified-correction recording to the scoped Rust self-model observer. — SOURCE COMPLETE; verification deferred.
+- [x] Added inferred capability/limit feeds for tool outcomes plus a separate trusted user-confirmation API for verified evidence and optional correction counting. Tool summaries cannot elevate their own trust level. — SOURCE COMPLETE; verification deferred.
 - [x] Replaced observer access to private `_feedback_shadows` with a public, character-scoped integration/facade API. — SOURCE COMPLETE; verification deferred.
 - [x] Added atomic dual-slot aggregate sidecars with primary-to-backup recovery and durable self-model observer saves. — SOURCE COMPLETE; verification deferred.
 - [x] Added a durable pre-cutover checkpoint, loss report, full Rust aggregate restore and Python runtime reconciliation; authority can be disabled only after reconciliation succeeds. — SOURCE COMPLETE; verification deferred.
@@ -126,9 +126,9 @@ When the owner lifts the waiver, run these gates and report exact results. Until
 
 
 ### 2026-11-30 — Stage 1 closure — Agent: Hana [SOURCE COMPLETE — VERIFICATION DEFERRED]
-- **Result:** Added scoped capability/limit evidence feeds and verified-correction recording; removed observer dependence on private facade storage; added durable primary/backup aggregate sidecars; added pre-cutover Python+Rust checkpoint and loss-aware full-character rollback with persisted Python reconciliation; documented the complete mutation/read/persistence ownership matrix.
+- **Result:** Added inferred capability/limit evidence feeds for tool outcomes and a separate trusted user-confirmation API for verified capability/limit evidence and optional correction counting; tool summaries cannot forge verification. Removed observer dependence on private facade storage; added durable primary/backup aggregate sidecars; added pre-cutover Python+Rust checkpoint and loss-aware full-character rollback with persisted Python reconciliation; documented the complete mutation/read/persistence ownership matrix.
 - **Files:** `rust/ARCHITECTURE.md`, `kira/emotion/rust_self_model_observer.py`, `kira/emotion/rust_self_awareness_shadow.py`, `kira/emotion/rust_runtime_integration.py`, `kira/mood.py`, `tests/test_rust_self_model_observer.py`, `tests/test_rust_self_awareness_shadow.py`.
-- **API:** `RustSelfAwarenessShadow.snapshot_json/replace_self_model_json/record_error_json/publish_reflection_json`; `RustMoodShadowIntegration.observe_self_model_turn/rollback_authoritative_character`; `mood.rollback_rust_authority`.
+- **API:** `RustSelfAwarenessShadow.snapshot_json/replace_self_model_json/record_error_json/publish_reflection_json/record_user_confirmed_capability`; `RustMoodShadowIntegration.observe_self_model_turn/rollback_authoritative_character`; `mood.rollback_rust_authority`.
 - **Safety:** Authority activation remains hard-disabled. Cutover now requires a live Python runtime and a durable pre-cutover checkpoint; rollback restores both aggregate and Python state and verifies the Python file before authority is disabled. Verified capability status is not downgraded by weaker inferred observations.
 - **Checks:** GitHub fetch-back and static source inspection only. **Not run:** tests, builds, fmt, Clippy, PyO3, parity, restart, Windows, concurrency or GitHub Actions under owner waiver.
 - **Status:** Stage 1 source implementation complete; runtime behavior remains unverified. **Next:** Stage 2 behavioral/data correctness, followed by Stage 3–5 acceptance after the owner lifts the verification waiver.
@@ -143,9 +143,9 @@ When the owner lifts the waiver, run these gates and report exact results. Until
 - **Status:** PARTIAL — no production cutover enabled. **Next:** implement durable restart recovery and loss-aware full-state rollback, then execute all KR-13 gates after the owner lifts the verification waiver.
 
 ### 2026-11-30 — Task 5 (KR-05/06) — Agent: Claude 1 [SOURCE COMPLETE — VERIFICATION DEFERRED]
-- **Result:** Finished-turn observation now records tool evidence/errors, bounded capability estimates and explicit limits, verified user-confirmation corrections, and bounded reflections. Evidence retention protects capability/limit/reflection references; verified capability status is not downgraded by inferred observations. Observer access is routed through the public character-scoped integration/facade API.
+- **Result:** Finished-turn observation records tool evidence/errors, inferred capability estimates/limits and bounded reflections. Tool summaries are never trusted as user confirmation. A separate scoped facade API records verified capability/limit evidence and optionally increments verified-correction counts only after an explicit trusted user-confirmation call. Evidence retention protects capability/limit/reflection references; verified capability status is not downgraded by inferred observations. Observer access is routed through the public character-scoped integration/facade API.
 - **Files:** `kira/emotion/rust_self_model_observer.py`, `kira/emotion/rust_self_awareness_shadow.py`, `kira/emotion/rust_runtime_integration.py`, `tests/test_rust_self_model_observer.py`.
-- **API:** `observe_turn(facade, character_id, tools, hint, now)`, `RustMoodShadowIntegration.observe_self_model_turn(...)`, and scoped facade methods for snapshot, self-model replacement, errors, verified corrections and reflection. Observer saves the aggregate after accepted evidence updates.
+- **API:** `observe_turn(facade, character_id, tools, hint, now)`, `RustMoodShadowIntegration.observe_self_model_turn(...)`, and scoped facade methods for snapshot, self-model replacement, errors, trusted verified capability evidence/corrections and reflection. Observer saves the aggregate after accepted evidence updates.
 - **Deps:** None. **Checks:** GitHub fetch-back and static source review only. **Not run:** tests, `py_compile`, native/PyO3 or runtime checks under owner waiver.
 - **Status:** SOURCE COMPLETE; all requested self-model evidence feeds and public facade access are implemented. **Next:** execute observer, self-model validation, persistence/restart and PyO3 integration tests after waiver.
 
