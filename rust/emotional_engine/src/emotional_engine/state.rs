@@ -190,6 +190,9 @@ mod tests {
     fn persisted_state_restore_normalizes_legacy_signal_history_like_python() {
         let mut payload = serde_json::to_value(EmotionalState::default()).unwrap();
         payload.as_object_mut().unwrap().remove("last_signal");
+        // Pre-KR-10 snapshots omit momentum and hysteresis fields.
+        payload.as_object_mut().unwrap().remove("emotion_momentum");
+        payload.as_object_mut().unwrap().remove("active_emotion");
         payload["last_user_signals"] = serde_json::json!([
             "down",
             "unsupported_old_signal",
@@ -213,6 +216,8 @@ mod tests {
         let restored = decode(&payload.to_string()).unwrap();
 
         assert_eq!(restored.last_signal, "");
+        assert!(restored.emotion_momentum.is_empty());
+        assert_eq!(restored.active_emotion, None);
         assert_eq!(
             restored.last_user_signals,
             vec![
