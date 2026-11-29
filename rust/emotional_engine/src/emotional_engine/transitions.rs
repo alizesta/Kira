@@ -270,6 +270,18 @@ pub(super) fn observe_relationship_feedback(
     config: &RuntimeConfig,
     category: &str,
 ) -> Result<(), String> {
+    observe_relationship_feedback_with_confidence(state, config, category, 1.0)
+}
+
+pub(super) fn observe_relationship_feedback_with_confidence(
+    state: &mut EmotionalState,
+    config: &RuntimeConfig,
+    category: &str,
+    confidence: f64,
+) -> Result<(), String> {
+    if !confidence.is_finite() || !(0.0..=1.0).contains(&confidence) {
+        return Err("feedback confidence must be finite and within [0, 1]".to_string());
+    }
     let parsed = FeedbackCategory::parse(category)
         .ok_or_else(|| "unsupported feedback category".to_string())?;
     let effects: &[(&str, f64)] = match parsed {
@@ -281,11 +293,16 @@ pub(super) fn observe_relationship_feedback(
         FeedbackCategory::AccuracyCorrection => &[("embarrassed", 14.0), ("guilty", 8.0)],
     };
     for (emotion, amount) in effects {
-        bump_emotion(state, emotion, *amount);
+        bump_emotion(state, emotion, *amount * confidence);
     }
-    state
-        .relationship
-        .on_feedback(parsed, &config.relationship_deltas);
+    let mut deltas = config.relationship_deltas;
+    deltas.liked_feedback_comfort *= confidence;
+    deltas.liked_feedback_trust *= confidence;
+    deltas.disliked_teasing_comfort *= confidence;
+    deltas.disliked_teasing_trust *= confidence;
+    deltas.disliked_teasing_tension *= confidence;
+    deltas.accuracy_correction_trust *= confidence;
+    state.relationship.on_feedback(parsed, &deltas);
     Ok(())
 }
 
