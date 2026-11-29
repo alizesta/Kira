@@ -120,7 +120,8 @@ impl CharacterState {
     }
 
     pub fn new(profile: CharacterProfile) -> Result<Self, &'static str> {
-        Self::new_with_engine(profile, EmotionalEngine::new(0.0))
+        let engine = EmotionalEngine::new(0.0).map_err(|_| "invalid default engine timestamp")?;
+        Self::new_with_engine(profile, engine)
     }
 
     pub fn new_with_engine(
