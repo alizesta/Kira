@@ -20,6 +20,7 @@ if not defined KIRA_PYTHON (
         set "KIRA_PYTHON=python"
     )
 )
+if exist "%KIRA_PYTHON%" for %%I in ("%KIRA_PYTHON%") do set "KIRA_PYTHON=%%~fI"
 
 "%KIRA_PYTHON%" -c "import maturin" >nul 2>nul
 if errorlevel 1 (
