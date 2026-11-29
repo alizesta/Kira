@@ -743,3 +743,11 @@ Do not paste code, long explanations, full test output, repeated project backgro
 - **Files:** `kira/emotion/rust_rollout.py`, `tests/test_rust_rollout.py`, tracker.
 - **Checks:** Latest source and test files fetched back from the target branch for static review. Tests not executed; no local checkout/toolchain available. No hosted CI or user-PC test used.
 - **Status:** IN_PROGRESS — per-character persistence and mandatory result validation are implemented as opt-in infrastructure. Production chat wiring remains blocked on native PyO3 verification and a real parity validator. If a disk failure prevents persisting an automatic disable, the current process stays disabled, but the previous persisted enabled flag may survive a restart; this limitation is explicitly documented and must be resolved before production rollout.
+
+
+### 2026-11-29 — KR-09 — persisted automatic rollback coverage — Agent: GPT-6
+
+- **Result:** Added a restart regression scenario for a native Rust exception: only the failed character's persisted flag is set false, while another character's enabled flag survives restart.
+- **Tests authored:** Rust exception → Python fallback → instantiate a new controller → failed character remains disabled and unaffected character remains enabled.
+- **Checks:** Fetched latest rollout implementation and tests from `کیرا-rust`; static review only. Not executed.
+- **Status:** IN_PROGRESS — persistent rollback path is now covered by authored tests, but the documented storage-failure limitation remains. Production integration stays blocked until local tests, native extension verification and real parity checks pass.
