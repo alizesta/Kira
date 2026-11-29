@@ -299,9 +299,7 @@ impl EmotionalEngine {
             return Err("now must be a finite non-negative timestamp".to_string());
         }
         let state = state::decode(state_payload)?;
-        if state.updated_at > now {
-            return Err("emotional state timestamp is later than restore time".to_string());
-        }
+        state.validate_at(now)?;
         let config: RuntimeConfig = serde_json::from_str(config_payload)
             .map_err(|error| format!("invalid runtime policy snapshot: {error}"))?;
         let config = config.validate()?;
@@ -314,9 +312,7 @@ impl EmotionalEngine {
             return Err("now must be a finite non-negative timestamp".to_string());
         }
         let state = state::decode(payload)?;
-        if state.updated_at > now {
-            return Err("emotional state timestamp is later than restore time".to_string());
-        }
+        state.validate_at(now)?;
         Ok(Self { state, config: self.config })
     }
 
@@ -326,9 +322,7 @@ impl EmotionalEngine {
             return Err("now must be a finite non-negative timestamp".to_string());
         }
         let state = state::decode(payload)?;
-        if state.updated_at > now {
-            return Err("emotional state timestamp is later than restore time".to_string());
-        }
+        state.validate_at(now)?;
         let config = RuntimeConfig::default().validate()?;
         Ok(Self { state, config })
     }
