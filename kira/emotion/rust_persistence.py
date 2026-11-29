@@ -242,7 +242,7 @@ def _valid_runtime_config_payload(value: object) -> bool:
         "wait_after_s", "away_after_s", "very_long_away_s",
     }
     required = numeric_fields | {"event_limit", "relationship_deltas"}
-    if not required.issubset(config):
+    if set(config) != required:
         return False
     for name in numeric_fields:
         minimum = 0.0 if name not in {"emotion_half_life_s", "behavior_half_life_s"} else 0.000000000001
@@ -569,6 +569,8 @@ class RustCharacterStatePersistence:
             raise RustSnapshotPersistenceError("Rust character snapshot could not be serialized") from exc
         if not isinstance(snapshot, dict) or set(snapshot) != _RUST_SNAPSHOT_FIELDS:
             raise RustSnapshotPersistenceError("Rust snapshot has an invalid schema shape")
+        if not _valid_rust_snapshot_payload(snapshot, self.character_id):
+            raise RustSnapshotPersistenceError("Rust snapshot contains invalid nested domain data")
         if (
             isinstance(snapshot.get("schema_version"), bool)
             or snapshot.get("schema_version") != RUST_CHARACTER_SNAPSHOT_SCHEMA
