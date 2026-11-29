@@ -1,7 +1,8 @@
 //! Public KR-07 contracts: bounded explicit-feedback learning, isolation and rollback.
 use kira_emotional_engine::{
     ChangeCause, CharacterId, CharacterProfile, CharacterState, FeedbackCategory, FeedbackEvidence,
-    LearningError, LearningOutcome, LearningPolicy,
+    EmotionEvent, EmotionEventPayload, EventApplyOutcome, EventProvenance, LearningError,
+    LearningOutcome, LearningPolicy,
 };
 use std::collections::BTreeMap;
 
@@ -784,4 +785,75 @@ fn snapshot_schema_v3_leaves_learning_untouched() {
         rebuilt.learning(&kira).unwrap().traits(),
         rebuilt.learning(&kira).unwrap().baseline()
     );
+}
+
+
+#[test]
+fn canonical_feedback_event_updates_learning_and_emotion_once() {
+    let kira = id("kira");
+    let mut state = state("kira");
+    let event = EmotionEvent {
+        event_id: "feedback-001".to_owned(),
+        character_id: "kira".to_owned(),
+        occurred_at: T0,
+        confidence: 1.0,
+        provenance: EventProvenance::Classifier,
+        payload: EmotionEventPayload::Feedback {
+            category: FeedbackCategory::LikedSupport,
+            evidence_confidence: 1.0,
+        },
+    };
+
+    assert_eq!(
+        state.apply_event(&kira, event.clone()).unwrap(),
+        EventApplyOutcome::Applied
+    );
+    assert_eq!(
+        state.learning(&kira).unwrap().evidence(FeedbackCategory::LikedSupport).unwrap().count,
+        1
+    );
+    let emotional: serde_json::Value = serde_json::from_str(
+        &state.emotional_engine(&kira).unwrap().to_state_json().unwrap()
+    ).unwrap();
+    assert_eq!(emotional["emotions"]["content"], 14.0);
+    assert_eq!(emotional["emotions"]["affectionate"], 6.0);
+
+    // The same ID is idempotent even when a retry carries an older timestamp.
+    let mut retry = event;
+    retry.occurred_at = T0 - 10.0;
+    assert_eq!(
+        state.apply_event(&kira, retry).unwrap(),
+        EventApplyOutcome::Duplicate
+    );
+    assert_eq!(
+        state.learning(&kira).unwrap().evidence(FeedbackCategory::LikedSupport).unwrap().count,
+        1
+    );
+}
+
+#[test]
+fn feedback_event_confidence_scales_effects_and_learning_threshold() {
+    let kira = id("kira");
+    let mut state = state("kira");
+    let event = EmotionEvent {
+        event_id: "feedback-low-confidence".to_owned(),
+        character_id: "kira".to_owned(),
+        occurred_at: T0,
+        confidence: 1.0,
+        provenance: EventProvenance::Classifier,
+        payload: EmotionEventPayload::Feedback {
+            category: FeedbackCategory::LikedSupport,
+            evidence_confidence: 0.5,
+        },
+    };
+    assert_eq!(
+        state.apply_event(&kira, event).unwrap(),
+        EventApplyOutcome::Applied
+    );
+    assert!(state.learning(&kira).unwrap().evidence(FeedbackCategory::LikedSupport).is_none());
+    let emotional: serde_json::Value = serde_json::from_str(
+        &state.emotional_engine(&kira).unwrap().to_state_json().unwrap()
+    ).unwrap();
+    assert_eq!(emotional["emotions"]["content"], 7.0);
+    assert_eq!(emotional["emotions"]["affectionate"], 3.0);
 }
