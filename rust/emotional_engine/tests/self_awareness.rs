@@ -640,7 +640,7 @@ fn zero_strength_checkin_records_initiative_metadata_without_emotion_impulses() 
     let before: serde_json::Value =
         serde_json::from_str(&state_of(&mut runtime, "kira", T0 + 1.0)).unwrap();
     let event = EmotionEvent {
-        event_id: "checkin-meta-1".into();
+        event_id: "checkin-meta-1".into(),
         character_id: "kira".into(),
         occurred_at: T0 + 1.0,
         confidence: 1.0,
