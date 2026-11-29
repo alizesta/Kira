@@ -11,7 +11,7 @@ Record the exact values before execution:
 - Python 3.9 or newer; use the same interpreter for wheel build, installation, import and Python tests.
 - Maturin 1.7 or newer and below 2.0 in that Python environment.
 - MSVC C++ Build Tools / Windows SDK required by the Rust MSVC target.
-- Pytest available in the selected development interpreter for the pytest-based observer suite.
+- Install the development test dependencies into the selected interpreter with `& $env:KIRA_PYTHON -m pip install -r requirements-dev.txt`; this includes pytest for the pytest-based observer suite.
 
 From the repository root, select the interpreter explicitly in PowerShell:
 
@@ -21,6 +21,8 @@ $env:KIRA_PYTHON = (Resolve-Path ".venv\Scripts\python.exe").Path
 rustc --version
 cargo --version
 rustup show active-toolchain
+rustup target list --installed
+Get-Command cl.exe
 & $env:KIRA_PYTHON -m maturin --version
 ```
 
