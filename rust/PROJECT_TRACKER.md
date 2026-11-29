@@ -788,3 +788,11 @@ Do not paste code, long explanations, full test output, repeated project backgro
 - **Files:** `kira/emotion/rust_policy.py`, `tests/test_rust_emotion_shadow.py`, tracker.
 - **Verification:** Static patch-anchor checks and GitHub fetch-back only. Python tests and native Rust gates remain unrun; hosted Actions prohibited.
 - **Status:** PARTIAL — strict projection hardening committed; local test execution remains required.
+
+### 2026-11-29 — KR-09 — isolated local Python verification — Agent: GPT-6 [PARTIAL]
+- **Executed:** 22 rollout tests + 9 mood-shadow integration tests passed (31/31) in a temporary local harness assembled from the branch-fetched implementation/test sources. The harness stubs the PyO3 shadow object and minimal application mood/config modules; it does not exercise the compiled extension or the full Kira package.
+- **Stress:** Repeated the 31-test suite 20 times (20/20 passed). Ran an additional 8-process concurrent persistent-flag write test; all eight character flags were preserved.
+- **Syntax:** Python syntax compilation passed for the staged integration test and PyO3 smoke-test sources; transition-lock helper parsed successfully.
+- **Findings/fixes in this pass:** Closed same-character interleaving by serializing the complete mood transition per character and pinning the character context; made Rust seed snapshots deep-copied under the runtime lock. Added tests for those cases and a Windows PyO3 API smoke script.
+- **Not run:** Full repository Python suite, actual `kira.mood` module import/behavior tests, compiled PyO3 import, Windows wheel build, cargo fmt/check/test/Clippy, and live Python/Rust parity. This environment has no Kira checkout, `cargo` or `rustc`; GitHub Actions/hosted runners remain prohibited.
+- **Status:** PARTIAL — isolated controller/integration logic passes; native and full-application verification remains mandatory.
