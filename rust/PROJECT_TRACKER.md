@@ -58,6 +58,9 @@ These stages supersede the old per-task open-implementation list. Complete them 
 - [ ] Verify failure and recovery for one character cannot mutate or disable another.
 
 ### Stage 4 — Native platform acceptance
+
+**Preflight — Agent: Hana [PRE-FLIGHT COMPLETE; ACCEPTANCE BLOCKED]:** Confirmed the existing Windows build path (`scripts/build_rust_extension.bat`), Maturin/PyO3 package configuration, three required module exports and runtime smoke test. Added the reproducible command/environment/evidence runbook at `docs/STAGE4_ACCEPTANCE.md` and declared pytest in `requirements-dev.txt` for the observer acceptance suite. **No Stage 4 build, test, fmt, Clippy, import or parity command was executed.** Stage 3 remains `IN_PROGRESS`; the owner verification waiver still prohibits local execution; the available execution host is Linux x86_64 with Python 3.13.5 and no Rust toolchain, not the supported Windows/MSVC host. Stage 4 remains blocked and all acceptance checkboxes stay open.
+
 - [ ] Build and import the supported Windows/Python PyO3 package.
 - [ ] Run Rust formatting, compilation, unit/integration tests and Clippy.
 - [ ] Run Python integration and full parity regression suites.
