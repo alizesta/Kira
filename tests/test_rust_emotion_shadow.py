@@ -447,6 +447,8 @@ class RustEmotionShadowTests(unittest.TestCase):
             for target in ("envelope", "snapshot"):
                 with self.subTest(target=target):
                     payload = json.loads(store.path.read_text(encoding="utf-8"))
+                    payload.pop("unexpected", None)
+                    payload["snapshot"].pop("unexpected", None)
                     (payload if target == "envelope" else payload["snapshot"])["unexpected"] = True
                     store.path.write_text(json.dumps(payload), encoding="utf-8")
                     with self.assertRaises(RustSnapshotPersistenceError):
