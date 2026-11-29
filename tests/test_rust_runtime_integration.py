@@ -97,6 +97,27 @@ class RustMoodShadowIntegrationTests(unittest.TestCase):
             self.assertFalse(integration._rollout.is_enabled("kira"))
             self.assertTrue(integration._rollout.is_enabled("ren"))
 
+    def test_character_shadow_locks_are_independent_and_stable(self):
+        with tempfile.TemporaryDirectory() as directory:
+            integration = RustMoodShadowIntegration(Path(directory) / "flags.json")
+            kira_lock = integration._lock_for("kira")
+            ren_lock = integration._lock_for("ren")
+            self.assertIs(kira_lock, integration._lock_for("kira"))
+            self.assertIsNot(kira_lock, ren_lock)
+
+    def test_extension_creation_failure_disables_only_that_character(self):
+        with tempfile.TemporaryDirectory() as directory:
+            integration = RustMoodShadowIntegration(Path(directory) / "flags.json")
+            integration.set_enabled("kira", True)
+            integration.set_enabled("ren", True)
+            with patch.object(
+                RustEmotionShadow, "create",
+                side_effect=RuntimeError("extension unavailable"),
+            ):
+                self.assertIsNone(integration.prepare("kira", _Runtime(), 100.0))
+            self.assertFalse(integration._rollout.is_enabled("kira"))
+            self.assertTrue(integration._rollout.is_enabled("ren"))
+
     def test_seed_uses_an_isolated_atomic_copy_of_python_state(self):
         with tempfile.TemporaryDirectory() as directory:
             integration = RustMoodShadowIntegration(Path(directory) / "flags.json")
