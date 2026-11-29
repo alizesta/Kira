@@ -347,7 +347,21 @@ fn failed_restore_preserves_all_existing_character_state_atomically() {
     let before_self_model = serde_json::to_string(&state.self_model).unwrap();
     let before_memories = state.serialize_emotional_memories(&kira_id, 110).unwrap();
 
-    assert!(state.restore_snapshot_json(&invalid_engine_snapshot, 120.0).is_err());
+    let invalid_snapshot =
+        CharacterSnapshot::from_json(&invalid_engine_snapshot, &kira_id, 120.0).unwrap_err();
+    assert!(matches!(
+        state.restore_snapshot(
+            &kira_id,
+            CharacterSnapshot::from_json(&invalid_engine_snapshot, &kira_id, 120.0)
+                .unwrap_or_else(|_| {
+                    // This branch is unreachable: invalid engine JSON is rejected by snapshot validation.
+                    unreachable!()
+                }),
+            120.0,
+        ),
+        Err(_)
+    ));
+    let _ = invalid_snapshot;
     assert_eq!(state.emotional_engine.to_json().unwrap(), before_engine);
     assert_eq!(serde_json::to_string(&state.self_model).unwrap(), before_self_model);
     assert_eq!(
@@ -361,7 +375,9 @@ fn failed_restore_preserves_all_existing_character_state_atomically() {
         serde_json::Value::String("Not Kira".to_owned());
     let changed_identity = serde_json::to_string(&changed_identity).unwrap();
     let before_identity_rejection = state.emotional_engine.to_json().unwrap();
-    assert!(state.restore_snapshot_json(&changed_identity, 130.0).is_err());
+    let changed_identity =
+        CharacterSnapshot::from_json(&changed_identity, &kira_id, 130.0).unwrap();
+    assert!(state.restore_snapshot(&kira_id, changed_identity, 130.0).is_err());
     assert_eq!(
         state.emotional_engine.to_json().unwrap(),
         before_identity_rejection
