@@ -110,7 +110,7 @@ The facade coordinates modules; it does not implement their policies. No module 
 | `memory` | Character-owned emotional memories, typed provenance, scoped lifecycle and recall | Implemented; Python adapter and legacy migration pending |
 | `introspection` | Self-model, evidence status, capability estimates and expiring reflection hints | Contract implemented; assessment lifecycle pending |
 | `runtime` | Per-character aggregate, explicit-time progression and scoped snapshot recovery | Implemented; Python sidecar adapter is opt-in/shadow-only |
-| `snapshot` | Versioned, validated per-character domain-state checkpoints including runtime policy | Implemented; schema v2 |
+| `snapshot` | Versioned, validated per-character domain-state checkpoints including runtime policy | Implemented; schema v3 |
 | `python_bridge` | Thin PyO3 wrapper for per-character snapshot and persistence contracts | Implemented; opt-in, no production wiring |
 | `behavior` | Delivery disposition, suppression and priority resolution | Planned; currently represented inside emotion transitions |
 | `self_awareness` | Public facade coordinating identity, state, emotion, memory, introspection and learning | Planned; must not duplicate domain logic |
