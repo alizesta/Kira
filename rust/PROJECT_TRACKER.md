@@ -53,7 +53,7 @@ The facade only coordinates. It must not duplicate domain rules or own emotion t
 | `memory` | Character-owned emotional memories, typed provenance, scoped lifecycle and recall | Implemented; Python adapter/legacy migration pending |
 | `introspection` | Evidence status, capability estimates, bounded reflection | Initial contract |
 | `runtime` | Character aggregate, registry, explicit-time progression and scoped snapshot restore | Implemented; native verification pending |
-| `snapshot` | Versioned, validated per-character state checkpoint including runtime policy | Implemented; schema v2 |
+| `snapshot` | Versioned, validated per-character state checkpoint including runtime policy | Implemented; schema v3 |
 | `python_bridge` | Thin PyO3 bridge for scoped CharacterState snapshots and self-model/memory operations | Implemented; opt-in, no production wiring |
 | `behavior` | Delivery disposition, suppression and priority policy | Planned; partly embedded in engine |
 | `self_awareness` | Public facade coordinating all self-awareness domains | Planned |
