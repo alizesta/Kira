@@ -295,6 +295,108 @@ The facade is exposed as an opt-in PyO3 `SelfAwarenessRuntime`; the wrapper scop
 
 ### Natural emotional behavior invariants
 
+## Normative refinements extracted from the project tracker (2026-11-30)
+
+> These requirements extend the existing architecture above. Where older wording conflicts, these refinements govern.
+
+### Natural emotional behavior invariants
+
+9. Natural emotional behavior must emerge from bounded, explainable state transitions—not a pile of arbitrary rules, instant mood flips or hard-coded dialogue tricks.
+10. Treat ambiguous user intent/emotion as uncertain evidence. Do not force a negative/positive label; preserve the prior state or apply only a small, low-confidence effect until evidence is sufficient.
+11. Keep character-specific response dynamics in validated per-character profiles. Shared code is expected; shared emotional parameters/state are not. Never invent Kira/Ren/Mika traits from names—use explicit character profiles and owner-approved tuning.
+12. Prefer a small, coherent set of interacting dimensions (for example energy, valence, arousal/tension, trust, intimacy and comfort) over a single dominant mood label. Avoid redundant variables that encode the same concept.
+13. Time progression must be continuous and elapsed-time-aware. Emotion momentum and gradual decay should prevent abrupt jumps and instant resets; use bounded rates and explicit timestamps.
+14. Use thresholds with hysteresis for consequential behavior/language changes. Small or noisy signals may update latent state without immediately switching the dominant expression or response policy.
+15. Away-time effects must be contextual: elapsed time interacts with relationship strength, prior interaction pattern and each character's own profile. A short pause must not be treated like abandonment; return effects should be gradual and character-scoped.
+16. Keep uncertainty explicit in typed inputs/state where useful (confidence, provenance, ambiguity). Confidence must influence whether and how strongly a signal is applied; low-confidence classification must not create a high-impact transition.
+17. Do not tune numerical constants by intuition alone. Centralize validated parameters, document their semantics/defaults, and tune against representative interaction scenarios when verification is re-enabled. Do not add complex adaptive machinery without evidence it improves behavior.
+
+### Dependency and code rules
+
+1. Dependencies point inward: UI/provider/Python adapters may call the Rust facade; domain modules never depend on UI, providers, filesystem globals or Python application objects.
+2. Modules communicate through typed inputs/outputs and events. No direct mutation of another module's private maps/state; no circular dependencies.
+3. Keep mutable implementation details private; expose intentional APIs through `lib.rs`.
+4. Each production module has one responsibility. Target 150–300 lines; over 400 requires a documented reason and split plan. Do not create meaningless tiny files.
+5. Keep PyO3 wrappers at the boundary. Pure domain transitions must not depend on PyO3; preserve Python-visible names, serialization and behavior during extraction.
+6. LLM output is untrusted: it may propose typed signals/evidence, but validated Rust APIs alone mutate state.
+7. Identity is stable; emotion is transient; learned traits are bounded and evidence-backed.
+8. No hidden chain-of-thought storage. Reflection stores only short, expiring, evidence-linked outcomes.
+
+9. Natural emotional behavior must emerge from bounded, explainable state transitions—not a pile of arbitrary rules, instant mood flips or hard-coded dialogue tricks.
+10. Treat ambiguous user intent/emotion as uncertain evidence. Do not force a negative/positive label; preserve the prior state or apply only a small, low-confidence effect until evidence is sufficient.
+11. Keep character-specific response dynamics in validated per-character profiles. Shared code is expected; shared emotional parameters/state are not. Never invent Kira/Ren/Mika traits from names—use explicit character profiles and owner-approved tuning.
+12. Prefer a small, coherent set of interacting dimensions (for example energy, valence, arousal/tension, trust, intimacy and comfort) over a single dominant mood label. Avoid redundant variables that encode the same concept.
+13. Time progression must be continuous and elapsed-time-aware. Emotion momentum and gradual decay should prevent abrupt jumps and instant resets; use bounded rates and explicit timestamps.
+14. Use thresholds with hysteresis for consequential behavior/language changes. Small or noisy signals may update latent state without immediately switching the dominant expression or response policy.
+15. Away-time effects must be contextual: elapsed time interacts with relationship strength, prior interaction pattern and each character's own profile. A short pause must not be treated like abandonment; return effects should be gradual and character-scoped.
+16. Keep uncertainty explicit in typed inputs/state where useful (confidence, provenance, ambiguity). Confidence must influence whether and how strongly a signal is applied; low-confidence classification must not create a high-impact transition.
+17. Do not tune numerical constants by intuition alone. Centralize validated parameters, document their semantics/defaults, and tune against representative interaction scenarios when verification is re-enabled. Do not add complex adaptive machinery without evidence it improves behavior.
+
+### 2A. Pre-KR-10 implementation guardrails
+
+**Character baseline profiles — owner approval required**
+
+Before implementing character-specific tuning, define and approve a versioned profile for each character. Until an owner-approved value exists, agents must preserve the current validated/default behavior and must not infer personality traits or numerical values from a character's name, role, artwork or narrative assumptions.
+
+| Profile dimension | Kira | Ren | Mika | Rule |
+|---|---|---|---|---|
+| Reaction / response tempo | TBD — owner approval | TBD — owner approval | TBD — owner approval | No invented defaults or relative ranking |
+| Sensitivity to absence / return | TBD — owner approval | TBD — owner approval | TBD — owner approval | Must be contextual and elapsed-time-aware |
+| Ambiguity / low-confidence handling | TBD — owner approval | TBD — owner approval | TBD — owner approval | Follow invariant 10; profile may tune only bounded sensitivity |
+| Emotional momentum / recovery | TBD — owner approval | TBD — owner approval | TBD — owner approval | Centralized, validated and documented |
+| Expression / behavior hysteresis | TBD — owner approval | TBD — owner approval | TBD — owner approval | No abrupt switches from noisy evidence |
+
+The profile schema must distinguish owner-approved values from system defaults and runtime state. Profiles may contain only stable character-specific response policy; transient emotions, relationships, memories and learned traits remain in each character's private runtime state. Any profile change requires an explicit owner-approved source and a versioned change record. Until these values are approved, KR-10 may build the typed profile contract and safe defaults, but must not claim that character differentiation is fully tuned.
+
+**Preserve accepted task scope (KR-01–KR-09)**
+
+KR-10–KR-13 must build on the existing KR-01–KR-09 contracts and implementations. Do not perform broad rewrites, renames, module reorganizations or stylistic refactors of those tasks merely for preference. Prefer narrow adapter/facade integration and additive, backward-compatible changes. Revisit an earlier implementation only when a concrete contradiction, correctness defect, unsafe ownership split or missing contract blocks the current task; document the exact evidence, affected API/state contract and smallest necessary correction in the handoff. Do not silently change previously accepted behavior or weaken existing safeguards. Owner-accepted-but-untested work remains unverified; preservation is not a claim that it is defect-free.
+
+**Behavioral-naturalness acceptance scenarios — execute only when verification is reopened**
+
+In addition to isolation, persistence/restart, invalid-input and parity coverage, the KR-10–KR-13 acceptance suite must include deterministic, timestamp-controlled scenarios proving:
+
+- Ambiguous or low-confidence input does not cause a high-impact emotion, dominant-expression or behavior-policy flip; prior state is preserved or changes only within the documented low-confidence bound.
+- A short absence produces no abandonment-like reaction; longer absence effects emerge gradually and vary only according to approved relationship/profile policy.
+- Repeated small/noisy signals do not chatter across a dominant-expression or consequential behavior threshold; hysteresis stabilizes the output.
+- Elapsed-time progression is continuous and bounded, including repeated advances and out-of-order timestamps; time cannot move the character's progression reference backward.
+- Interleaved Kira/Ren/Mika events produce independent state, profile, relationship and memory outcomes.
+
+These scenarios are acceptance criteria to author/preserve now, but **must not be run** while the owner's verification waiver is active. Record expected bounds and profile versions in fixtures; do not encode arbitrary personality assumptions as expected outcomes.
 
 
+### 2B. KR-10 architecture preflight — single ownership and event contract
 
+These safeguards consolidate the architecture review recommendations before KR-10. They complement invariants 9–17 and the owner/profile/preservation/behavioral guardrails in §2A; they do not change the KR-10 → KR-13 sequence.
+
+**One canonical per-character aggregate**
+
+- A single `CharacterState` owned by `CharacterRegistry` is the authoritative aggregate for that character's emotion engine, relationship, emotional memory, identity/self-model, introspection and adaptive learning.
+- Do not maintain a second authoritative copy of any domain inside a PyO3 wrapper, facade, adapter or parallel map. In particular, resolve the current ownership overlap where `runtime::CharacterState` contains `LearningState` while `PySelfAwarenessRuntime` also keeps learning in a separate `HashMap<CharacterId, LearningState>`.
+- KR-10–KR-13 must converge on one scoped mutation/read boundary. Adapters may cache immutable projections or persistence bytes only where explicitly justified; they must not independently mutate or become an alternative source of truth.
+- Snapshot/restore must capture and validate the complete aggregate consistently. If adding learning to the aggregate snapshot requires a schema migration, version and migrate it explicitly; do not silently change the existing schema-v3 sidecar contract.
+- Before changing accepted KR-01–KR-09 code, document the concrete ownership conflict, affected API/snapshot contract and smallest backward-compatible correction, following §2A's preservation rule.
+
+**Canonical typed event envelope**
+
+Every state-changing event entering the Rust runtime must carry, directly or through a validated enclosing context:
+
+- `event_id`: stable unique identifier used for idempotency/deduplication;
+- `character_id`: validated scope, never inferred from ambient/global state;
+- `event_type`: typed event kind and typed payload (user signal, model proposal, reply, feedback, application event, absence/return, initiative or reset);
+- `occurred_at`: explicit timestamp with documented monotonic/out-of-order handling;
+- `confidence` / intensity: finite, range-validated values where applicable;
+- `provenance` / source: distinguish direct user evidence, application observations and untrusted LLM proposals.
+
+Rust must validate the event kind, payload vocabulary, numeric bounds, timestamp policy, character scope and duplicate ID before applying effects. LLM-produced content is only a proposal and must not supply trusted provenance or bypass validation. Duplicate delivery must not apply an effect twice. Rejected events must leave the aggregate unchanged and return a typed, diagnosable error.
+
+**Natural behavior belongs to the Rust domain core**
+
+- Implement the naturalness invariants (9–17) as deterministic, bounded Rust policy: confidence-scaled effects, gradual momentum/decay, contextual absence/return, hysteresis and character-approved profile parameters.
+- Keep policy parameters centralized, validated and versioned; do not scatter thresholds or infer personality-specific values. Until owner-approved Kira/Ren/Mika profiles exist, use documented neutral/current-compatible defaults.
+- Python may classify/propose and render returned state, but may not apply a second semantic transition or choose the authoritative emotion/behavior/avatar expression.
+- The behavioral acceptance scenarios in §2A remain mandatory when verification is reopened; this preflight does not authorize running tests during the current waiver.
+
+**KR-10 entry checklist**
+
+KR-10 implementation may begin with inventory/contracts and additive adapters, but must not claim migration completion until: (1) aggregate ownership is unambiguous, (2) the canonical event envelope and deduplication policy are defined, (3) profile/default provenance is explicit, and (4) live user/reply/event/absence/return/initiative/reset paths are routed through the same Rust transition boundary. Preserve the existing KR-10–KR-13 order and all current verification prohibitions.
