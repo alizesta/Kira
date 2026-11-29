@@ -363,6 +363,14 @@ Do not paste code, long explanations, full test output, repeated project backgro
 - **Next:** Run workspace cargo check and required local verification in a Rust 1.85+ environment; resolve any failures.
 
 
+### 2026-11-29 — KR-03 — recall lifecycle metadata — Agent: Tina
+- **Result:** Recall now persists `last_recalled_at` and saturating `recall_count` for every returned memory, and returns the updated metadata. Added public integration assertions for both the returned record and serialized store state.
+- **Files:** `rust/emotional_engine/src/memory/store.rs`, `rust/emotional_engine/tests/memory_contracts.rs`, `rust/PROJECT_TRACKER.md`.
+- **Checks:** Source-level patch validation and fetch-back; native Rust execution remains unavailable.
+- **Not run:** Cargo fmt/check/test/Clippy; no claim of compilation or test success.
+- **Status:** PARTIAL — native verification remains mandatory.
+- **Next:** Run all workspace gates locally on Rust 1.85+; then continue Python adapter/legacy migration and parity review.
+
 ### 2026-11-29 — KR-03 — static warning cleanup — Agent: Tina
 - **Result:** Removed an unnecessary mutable binding in `EmotionalMemoryStore::all`; the returned collection is only constructed and read. This avoids an `unused_mut` warning becoming a hard Clippy failure under the workspace `-D warnings` gate. Existing public memory contract tests cover the affected method; no behavior/API change.
 - **Files:** `rust/emotional_engine/src/memory/store.rs`, `rust/PROJECT_TRACKER.md`.
