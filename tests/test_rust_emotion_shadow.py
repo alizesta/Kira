@@ -193,8 +193,8 @@ class RustEmotionShadowTests(unittest.TestCase):
             def __init__(self):
                 self.events = []
 
-            def apply_event_json(self, character_id, payload):
-                self.events.append((character_id, json.loads(payload)))
+            def apply_event_json(self, character_id, payload, profile_traits_json="{}"):
+                self.events.append((character_id, json.loads(payload), json.loads(profile_traits_json)))
                 return True
 
         library = SimpleNamespace(events={"victory": {
