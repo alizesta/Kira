@@ -105,7 +105,7 @@ Python avatar/UI layer:
 | Module | Owns | Must not own |
 |---|---|---|
 | `identity` | stable character IDs, immutable profile identity, baseline trait validation | prompt construction, user facts |
-| `events` | typed user/reply/feedback events plus validated numeric runtime-trigger effects | language-model interpretation |
+| `events` | canonical event envelopes, typed payloads, provenance, bounded confidence/intensity, allowlisted runtime effects and per-character event identity | language-model interpretation or adapter-owned state mutation |
 | `emotion` | deterministic emotional state transitions and decay | response wording |
 | `behavior` | delivery dispositions, suppression and priority resolution | factual answer content |
 | `relationship` | per-character relationship state and bounded drift | shared user memory |
