@@ -212,7 +212,8 @@ class RustRollout:
                 self._enabled[cid] = False
                 self._persist_flag(cid, False)
                 return
-            # Enabling is committed to disk before it becomes active in memory.
+            # A failed re-enable must not leave a previously active flag enabled.
+            self._enabled[cid] = False
             self._persist_flag(cid, True)
             self._enabled[cid] = True
 
