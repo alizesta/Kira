@@ -594,6 +594,9 @@ fn initiative_effects_are_scaled_by_each_characters_approved_profile_traits() {
         provenance: EventProvenance::System,
         payload: EmotionEventPayload::Initiative { kind: "check_in".into(), intensity: 100.0 },
     };
+    let encoded = serde_json::to_value(&event).unwrap();
+    assert_eq!(encoded["payload"]["kind"], "initiative");
+    assert_eq!(encoded["payload"]["initiative_kind"], "check_in");
     assert!(runtime.apply_event(&event).unwrap());
     let ren_event = EmotionEvent { character_id: "ren".into(), ..event };
     assert!(runtime.apply_event(&ren_event).unwrap());
