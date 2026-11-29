@@ -85,7 +85,7 @@ Architecture is a constraint across all tasks, not a separate feature to postpon
 | KR-05 | Identity & self-model | Stable identity, capabilities/limits, verified/inferred/unknown evidence, trait separation | PARTIAL — character-bound self-model, evidence-linked capability/limit contracts, legacy-safe downgrade and public contracts authored; native verification pending |
 | KR-06 | Introspection & reflection | Bounded evidence-linked error/uncertainty reflection, TTL/rate limits | PARTIAL — GPT-6 (2026-11-29); scoped evidence/error/uncertainty APIs, TTL reflection lifecycle, 5-minute cooldown, 12-per-24-hour cap, per-window recursion history, snapshot persistence, legacy-hint sanitization and PyO3 bridge authored; local native verification pending |
 | KR-07 | Adaptive learning | Explicit-feedback updates, thresholds, cooldown, bounded deltas and provenance | PARTIAL — Claude 2 (2026-11-29 04:29 Iran); scoped learning module, explicit policy, versioned history, rollback and validated JSON authored; 15 public contract tests pass locally (Rust 1.97); not in snapshot schema v3, no Python adapter; workspace gates blocked by pre-existing failures |
-| KR-08 | Unified Self-Awareness | Facade, typed orchestration, Python adapter, persistence compatibility and shadow mode; Rust authority only after all migration gates pass | PARTIAL — PyO3 facade bridge, per-character LearningState, opt-in Python shadow adapter, atomic sidecar and 3 adapter contract tests authored; native/Python/PyO3 execution and shadow parity remain unverified |
+| KR-08 | Unified Self-Awareness | Facade, typed orchestration, Python adapter, persistence compatibility and shadow mode; Rust authority only after all migration gates pass | PARTIAL — PyO3 facade bridge, per-character LearningState, opt-in Python shadow adapter, atomic sidecar, learning included in view projection and 3 adapter contract tests authored; native/Python/PyO3 execution and shadow parity remain unverified |
 | KR-09 | Production rollout | Windows/PyO3 packaging, parity acceptance, per-character rollout, feature flags and rollback | BLOCKED — KR-08 only partial (Rust facade landed; Python adapter/shadow and learning integration missing); native and Windows acceptance environments unavailable here |
 
 **Progress:** 10 roadmap tasks (KR-01, KR-02A, KR-02B, KR-03–KR-09); 0 accepted. KR-01 partial; KR-02A partial; KR-02B partial; KR-03 partial; KR-04 partial; KR-05 partial; KR-06 partial; KR-07 partial; KR-08 partial; KR-09 blocked by KR-08 and native/Windows verification prerequisites. Overall progress is intentionally not estimated until task weights and evidence are defined. Production readiness: **NOT ACCEPTED**. Python remains authoritative.
@@ -667,6 +667,14 @@ Do not paste code, long explanations, full test output, repeated project backgro
 - KR-02A initial extraction: signal policy, state, config and tests separated; native checks pending.
 - KR-02B: all 14 relationship deltas, model-inferred signals and absence/event behavior ported; complete parity fixtures and generic configured triggers remain.
 - Python remains authoritative; production Rust activation is not approved.
+
+### 2026-11-29 — KR-08 — learning projection integration — Agent: Tina
+- **Result:** Facade view now returns the scoped, validated serialized learning profile alongside self-awareness projection, avoiding an invisible learning subsystem in adapter-facing reads. Learning stays separately persisted (snapshot schema v3 remains unchanged); adapter restore remains atomic across facade snapshot and learning payload.
+- **Files:** `rust/emotional_engine/src/python_bridge.rs`, `rust/PROJECT_TRACKER.md`.
+- **Checks:** Patch anchor validated and source fetched back; static review only.
+- **Not run:** cargo fmt/check/test/Clippy, PyO3 build/import and shadow parity (no local checkout or toolchain); hosted Actions prohibited.
+- **Status:** PARTIAL — local native gates and end-to-end parity remain acceptance blockers.
+- **Next:** Run native workspace gates, build/import the extension, run adapter contracts and the full Python/Rust parity harness; address all discrepancies before KR-09.
 
 ---
 **Owner approval required** for changes to authority, rollout gates, character isolation or roadmap scope.
