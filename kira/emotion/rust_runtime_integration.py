@@ -290,9 +290,9 @@ class RustMoodShadowIntegration:
                     self._feedback_shadows[character_id] = shadow
                 applied = shadow.apply_event(event)
                 if not applied:
-                    # A durable Rust duplicate is an already-accepted delivery; do not replay
-                    # the Python oracle and double-count feedback after a retry.
-                    return None
+                    # Rust shadow deduplication must never suppress the authoritative Python
+                    # operation; it only prevents a duplicate diagnostic transition.
+                    return python_call()
                 result = python_call()
                 rust_view = shadow.view(character_id, now)
                 rust_learning = rust_view.get("learning", {})
