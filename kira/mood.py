@@ -1126,7 +1126,7 @@ def _build_block(mode_name="chat", now=None, query=None) -> str:
                 for item in memories[:4] if isinstance(item, dict) and str(item.get("text") or "").strip()
             ]
             if memory_lines:
-                legacy = "\\n".join(part for part in (
+                legacy = "\n".join(part for part in (
                     legacy,
                     "Relevant emotional memory (Rust CharacterState): " + " | ".join(memory_lines),
                 ) if part)
@@ -1137,7 +1137,7 @@ def _build_block(mode_name="chat", now=None, query=None) -> str:
                 f"closeness {int(round(float(relationship.get('closeness', 28))))}/100, "
                 f"tension {int(round(float(relationship.get('tension', 0))))}/100"
             )
-            legacy = "\\n".join(part for part in (legacy, "Relationship continuity (Rust): " + relation) if part)
+            legacy = "\n".join(part for part in (legacy, "Relationship continuity (Rust): " + relation) if part)
 
     # Keep Task 02's deterministic character decision and safe fallback intact.
     decision_block = ""
