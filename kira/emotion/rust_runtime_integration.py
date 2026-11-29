@@ -201,9 +201,7 @@ class RustMoodShadowIntegration:
             rollout = self._rollout
             if rollout is not None:
                 rollout.set_enabled(character_id, False)
-            with self._lock:
-                self._feedback_shadows.pop(character_id, None)
-                self._shadows.pop(character_id, None)
+            self._discard_character_shadows(character_id, runtime)
             return report
 
     @staticmethod
@@ -218,6 +216,18 @@ class RustMoodShadowIntegration:
                 lock = threading.RLock()
                 self._character_locks[character_id] = lock
             return lock
+
+    def _discard_character_shadows(self, character_id: str, runtime: Any | None = None) -> None:
+        """Drop only one character's stale mirrors while serializing against its transitions."""
+        with self._lock_for(character_id):
+            with self._lock:
+                self._shadows.pop(character_id, None)
+                self._feedback_shadows.pop(character_id, None)
+            if runtime is not None:
+                if hasattr(runtime, "memory_observer"):
+                    runtime.memory_observer = None
+                if hasattr(runtime, "memory_recall_observer"):
+                    runtime.memory_recall_observer = None
 
     @staticmethod
     def _diagnostic(character_id: str, error: Exception) -> None:
@@ -352,13 +362,7 @@ class RustMoodShadowIntegration:
                         rollout.disable(character_id)
                     except Exception:
                         _log.warning("Unable to disable character after typed memory event failure", exc_info=True)
-                with self._lock:
-                    self._feedback_shadows.pop(character_id, None)
-                    self._shadows.pop(character_id, None)
-                if hasattr(runtime, "memory_observer"):
-                    runtime.memory_observer = None
-                if hasattr(runtime, "memory_recall_observer"):
-                    runtime.memory_recall_observer = None
+                self._discard_character_shadows(character_id, runtime)
 
     def observe_authoritative_memory(
         self, character_id: str, kind: str, text: str, impact: float,
@@ -412,11 +416,7 @@ class RustMoodShadowIntegration:
                     rollout.disable(character_id)
                 except Exception:
                     _log.warning("Unable to disable character after memory recall mismatch", exc_info=True)
-            runtime.memory_observer = None
-            runtime.memory_recall_observer = None
-            with self._lock:
-                self._feedback_shadows.pop(character_id, None)
-                self._shadows.pop(character_id, None)
+            self._discard_character_shadows(character_id, runtime)
 
     def _create_shadow(self, runtime: Any, now: float, character_id: str) -> RustEmotionShadow:
         runtime_state = getattr(runtime, "_state", None)
@@ -484,9 +484,7 @@ class RustMoodShadowIntegration:
             except Exception:
                 _log.warning("Unable to persist Rust shadow disable for %s",
                              character_id, exc_info=True)
-            with self._lock_for(character_id):
-                with self._lock:
-                    self._shadows.pop(character_id, None)
+            self._discard_character_shadows(character_id, runtime)
             return None
 
     def verify(
@@ -517,8 +515,7 @@ class RustMoodShadowIntegration:
             except Exception:
                 _log.warning("Unable to persist Rust shadow disable for %s",
                              character_id, exc_info=True)
-            with self._lock:
-                self._shadows.pop(character_id, None)
+            self._discard_character_shadows(character_id)
             return False
 
     def _verify_locked(
@@ -584,8 +581,7 @@ class RustMoodShadowIntegration:
                 validate,
             )
             if route != "rust":
-                with self._lock:
-                    self._shadows.pop(character_id, None)
+                self._discard_character_shadows(character_id)
                 return False
             return True
         except Exception as error:
@@ -596,8 +592,7 @@ class RustMoodShadowIntegration:
             except Exception:
                 _log.warning("Unable to persist Rust shadow disable for %s",
                              character_id, exc_info=True)
-            with self._lock:
-                self._shadows.pop(character_id, None)
+            self._discard_character_shadows(character_id)
             return False
 
     def verify_feedback_event(
@@ -662,8 +657,7 @@ class RustMoodShadowIntegration:
                         "feedback emotion parity mismatch: " + repr(emotion_comparison["differences"])
                     )
                     self._diagnostic(character_id, mismatch)
-                    self._feedback_shadows.pop(character_id, None)
-                    self._shadows.pop(character_id, None)
+                    self._discard_character_shadows(character_id, runtime)
                     rollout.set_enabled(character_id, False)
                     return result
                 facade_state = self._emotion_state_projection(shadow.view(character_id, now)["emotional_state_json"])
@@ -691,16 +685,13 @@ class RustMoodShadowIntegration:
                     }
                     if differences:
                         self._diagnostic(character_id, RuntimeError(f"feedback trait parity mismatch: {differences}"))
-                        self._feedback_shadows.pop(character_id, None)
-                        self._shadows.pop(character_id, None)
+                        self._discard_character_shadows(character_id, runtime)
                         rollout.set_enabled(character_id, False)
                         return result
                 shadow.save(character_id, now)
                 return result
         except Exception as error:
-            with self._lock:
-                self._feedback_shadows.pop(character_id, None)
-                self._shadows.pop(character_id, None)
+            self._discard_character_shadows(character_id, runtime)
             self._diagnostic(character_id, error)
             try:
                 rollout.set_enabled(character_id, False)
@@ -824,9 +815,7 @@ class RustMoodShadowIntegration:
                     character_id, python_call, rust_call, validate
                 )
                 if route != "rust":
-                    with self._lock:
-                        self._shadows.pop(character_id, None)
-                        self._feedback_shadows.pop(character_id, None)
+                    self._discard_character_shadows(character_id)
                 if python_result.get("duplicate"):
                     return None
                 return python_call()
@@ -839,9 +828,7 @@ class RustMoodShadowIntegration:
                 rollout.disable(character_id)
             except Exception:
                 _log.warning("Unable to persist Rust shadow disable for %s", character_id, exc_info=True)
-            with self._lock:
-                self._shadows.pop(character_id, None)
-                self._feedback_shadows.pop(character_id, None)
+            self._discard_character_shadows(character_id)
             return python_call()
 
     def reseed(self, character_id: str, runtime: Any, now: float) -> None:
