@@ -118,6 +118,10 @@ class RustMoodShadowIntegration:
         return shadow
 
     def _sync_memory_facade(self, character_id: str, runtime: Any, now: float) -> None:
+        rollout = self._rollout
+        if rollout is None or not rollout.is_enabled(character_id):
+            runtime.memory_observer = None
+            return
         try:
             with self._lock_for(character_id):
                 shadow = self._ensure_memory_facade(runtime, now, character_id)
@@ -136,6 +140,8 @@ class RustMoodShadowIntegration:
                     rollout.disable(character_id)
                 except Exception:
                     _log.warning("Unable to disable character after memory sync failure", exc_info=True)
+            runtime.memory_observer = None
+            runtime.memory_recall_observer = None
             with self._lock:
                 self._feedback_shadows.pop(character_id, None)
                 self._shadows.pop(character_id, None)
@@ -144,6 +150,10 @@ class RustMoodShadowIntegration:
         self, character_id: str, runtime: Any, query: str | None,
         now: float, limit: int, python_recalled: list[dict[str, Any]],
     ) -> None:
+        rollout = self._rollout
+        if rollout is None or not rollout.is_enabled(character_id):
+            runtime.memory_recall_observer = None
+            return
         try:
             with self._lock_for(character_id):
                 shadow = self._ensure_memory_facade(runtime, now, character_id)
@@ -163,6 +173,8 @@ class RustMoodShadowIntegration:
                     rollout.disable(character_id)
                 except Exception:
                     _log.warning("Unable to disable character after memory recall mismatch", exc_info=True)
+            runtime.memory_observer = None
+            runtime.memory_recall_observer = None
             with self._lock:
                 self._feedback_shadows.pop(character_id, None)
                 self._shadows.pop(character_id, None)
