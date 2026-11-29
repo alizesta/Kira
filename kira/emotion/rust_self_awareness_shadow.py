@@ -69,6 +69,9 @@ class RustSelfAwarenessShadow:
     def observe_feedback(self, character_id: str, category: str, now: float) -> None:
         self._runtime.observe_feedback(self._id(character_id), str(category), float(now))
 
+    def rollback_learning(self, character_id: str, version: int, now: float) -> int:
+        return int(self._runtime.rollback_learning(self._id(character_id), int(version), float(now)))
+
     def replace_self_model(self, character_id: str, model: Mapping[str, Any], now: float) -> None:
         cid = self._id(character_id)
         payload = json.dumps(dict(model), allow_nan=False, ensure_ascii=False)
