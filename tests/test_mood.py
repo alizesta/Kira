@@ -122,6 +122,25 @@ class MoodStateTests(unittest.TestCase):
         })
         self.assertGreater(result["emotions"]["affectionate"], 0)
 
+
+    def test_proactive_checkin_uses_typed_initiative_event(self):
+        captured = {}
+
+        def verify(runtime, now, shadow, event, python_operation):
+            captured["event"] = event
+            return python_operation()
+
+        with patch.object(mood, "_ensure_runtime_migration"), \
+             patch.object(mood, "_prepare_rust_shadow", return_value=None), \
+             patch.object(mood, "_verify_rust_event", side_effect=verify):
+            result = mood.mark_initiative_sent(memory_id="exam-memory", now=1000.0)
+
+        self.assertEqual(result, 1000.0)
+        self.assertEqual(captured["event"]["payload"], {
+            "kind": "initiative", "initiative_kind": "check_in",
+            "intensity": 0.0, "detail": "exam-memory",
+        })
+
     def test_reply_text_reaches_emotional_memory_through_legacy_facade(self):
         mood.on_reply(["sad"], intensity=70, now=1000, text="از اینکه تنها ماندی ناراحتم")
 
