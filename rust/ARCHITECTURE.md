@@ -386,3 +386,12 @@ Rust must validate the event kind, payload vocabulary, numeric bounds, timestamp
 **KR-10 entry checklist**
 
 KR-10 implementation may begin with inventory/contracts and additive adapters, but must not claim migration completion until: (1) aggregate ownership is unambiguous, (2) the canonical event envelope and deduplication policy are defined, (3) profile/default provenance is explicit, and (4) live user/reply/event/absence/return/initiative/reset paths are routed through the same Rust transition boundary. Preserve the existing KR-10–KR-13 order and all current verification prohibitions.
+
+
+## KR-12 live memory and relationship migration
+
+The per-character `CharacterState` aggregate owns emotional memories alongside emotion/behavior, relationship, identity/self-model and learning. The unified `SelfAwarenessRuntime` exposes scoped memory creation, reinforcement, recall, loss-aware restore and serialization; PyO3 exposes only character-ID-bound JSON methods. Aggregate schema v4 continues to wrap the schema-v3 character snapshot and learning payload, so memory records remain part of the nested snapshot and survive restart with the same identity scope.
+
+The Python adapter imports legacy memory records through `rust_memory_migration.py`, which preserves deterministic IDs and provenance and reports dropped/adjusted records rather than silently coercing them. In opt-in shadow mode, one aggregate facade is seeded from the same Python state as the KR-10 emotion mirror. Each canonical event is applied to both, and the aggregate emotion/relationship projection must match the narrow Rust mirror. Memory create/reinforcement notifications synchronize the complete scoped collection; live recall is compared by ranked result order. The aggregate sidecar is atomically persisted after successful parity. Any migration loss, scope violation or mismatch disables only the affected character.
+
+Relationship lifecycle transitions are carried by the same canonical event stream: user signals, replies, feedback, elapsed-time recovery, absence/reunion, initiative, library/application events and reset. Python remains the parity oracle and persistence authority until KR-13 acceptance; no Rust projection is published to user-facing output during this phase.
