@@ -46,6 +46,22 @@ class RustMoodShadowIntegration:
     def is_authoritative(self, character_id: str) -> bool:
         return self._authority.is_enabled(character_id)
 
+    def authoritative_snapshot(
+        self, character_id: str, now: float, query: str | None = None,
+    ) -> dict[str, Any]:
+        if not self._authority.is_enabled(character_id):
+            raise RustAuthorityError("Rust production authority is not accepted for this character")
+        with self._lock_for(character_id):
+            aggregate = self._feedback_shadows.get(character_id)
+            if aggregate is None:
+                raise RustAuthorityError("accepted Rust authority aggregate is unavailable")
+            try:
+                return aggregate.production_snapshot(character_id, now, query)
+            except Exception as error:
+                raise RustAuthorityError(
+                    f"Rust authoritative read failed for {character_id}; refusing Python fallback"
+                ) from error
+
     def set_authority_enabled(
         self, character_id: str, enabled: bool, acceptance: dict[str, bool] | None = None,
     ) -> None:
