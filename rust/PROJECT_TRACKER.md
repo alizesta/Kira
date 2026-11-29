@@ -87,6 +87,10 @@ Architecture is a constraint across all tasks, not a separate feature to postpon
 | KR-07 | Adaptive learning | Explicit-feedback updates, thresholds, cooldown, bounded deltas and provenance | OWNER ACCEPTED — UNTESTED (explicit owner waiver; native verification deferred) |
 | KR-08 | Unified Self-Awareness | Facade, typed orchestration, Python adapter, persistence compatibility and shadow mode; Rust authority only after all migration gates pass | OWNER ACCEPTED — UNTESTED (explicit owner waiver; native verification deferred) |
 | KR-09 | Production rollout | Windows/PyO3 packaging, parity acceptance, per-character rollout, feature flags and rollback | IMPLEMENTATION COMPLETE — VERIFICATION PENDING: mood shadow wiring, per-character gate/fallback, restart-safe activation and Windows build script are present; all runtime/build/parity gates remain unrun |
+| KR-10 | Rust-owned emotion inputs and transitions | Move semantic user-signal ingestion/validation and all live user/reply/event/absence emotion + behavior transitions to the typed Rust runtime; preserve Python/LLM only as untrusted signal proposers | NOT STARTED |
+| KR-11 | Rust-owned feedback and adaptive learning | Move feedback classification/application and learning updates into the per-character Rust runtime; enforce evidence, confidence, repetition, cooldown, delta bounds and versioned rollback | NOT STARTED |
+| KR-12 | Rust-owned emotional memory and relationship lifecycle | Connect character-scoped memory create/reinforce/recall/expiry/capacity and relationship drift/recovery to live events; migrate legacy data safely and persist/recover without cross-character leakage | NOT STARTED |
+| KR-13 | Production emotion authority cutover | Route every live mutation and read projection through Rust; make persistence, prompt context and semantic avatar-expression selection consume Rust state; prove restart/isolation/rollback/parity, then remove duplicate Python domain rules | NOT STARTED |
 
 **Progress:** Owner explicitly accepted KR-01 through KR-08 without native or test verification (2026-11-29); these are owner-waived acceptance states, not verified/test-passing claims. KR-09 implementation is complete pending verification: character-scoped mood shadow wiring, restart-safe opt-in, per-character parity fallback, ordered per-character transition locking and a Windows build/import script are present. Python remains authoritative; Rust authority is **NOT ACCEPTED** until local Python/Rust tests, Windows/PyO3 build/import and real parity all pass.
 
@@ -107,10 +111,47 @@ A task is DONE only when its task-specific criteria below and the global verific
 | KR-07 — Adaptive Learning | Updates require a valid character scope and qualifying evidence; per-step delta caps, confidence/repetition thresholds and cooldown are explicit policy; profile snapshots support data-level rollback; tests prove bounds, isolation and rollback. Preserve the existing Python baseline until parity evidence authorizes policy changes. |
 | KR-08 — Unified Self-Awareness | KR-02B–KR-07 modules are coordinated through one typed facade without duplicated domain rules; Python integration and persistence compatibility pass; shadow mode proves parity. Rust becomes authoritative only after parity, persistence, isolation, Windows/PyO3 and rollback gates are accepted. |
 | KR-09 — Production Rollout | Supported Windows/PyO3 build and import pass; character isolation and persistence recovery pass; per-character feature flags, fallback and data/profile rollback are exercised and documented. |
+| KR-10 — Rust-owned Emotion Inputs & Transitions | Live user/reply/event/absence paths submit validated typed inputs to Rust; Rust alone calculates deterministic emotion/behavior changes, energy and decay; fixtures match the frozen Python baseline; invalid/unknown inputs fail safely. |
+| KR-11 — Rust-owned Feedback & Learning | Feedback classification/application and learning are Rust-owned and character-scoped; evidence thresholds, confidence, repetition, cooldown, delta caps and rollback are enforced; Python parity fixtures and isolation tests pass. |
+| KR-12 — Rust-owned Memory & Relationship | All live memory and relationship operations use the character-scoped Rust aggregate; provenance, reinforcement, recall, expiry, capacity, drift and recovery are covered; legacy migration is loss-aware and restart-safe; Kira/Ren/Mika cannot read or mutate each other's private state. |
+| KR-13 — Production Emotion Authority Cutover | All production state mutations and semantic reads route through Rust; persisted snapshots restore atomically; prompt and avatar projections match Rust state; per-character rollback works; full parity and Windows/PyO3 gates pass; duplicate Python emotion-domain rules are removed only after acceptance. |
 
 **Character-scope invariant:** Every character-owned memory entry, state snapshot, reflection record, identity/self-model object and learned adjustment must carry a validated `character_id`. Storage and lookup keys must include the character scope (for example, `(character_id, record_id)`); APIs must not expose unscoped bulk mutation or retrieval. Application-owned shared user-evidence memory is explicitly outside this rule and must remain distinct from character-private data.
 
 **Learning-safety invariant:** Learning policy must declare and test its maximum per-update delta, confidence/evidence threshold, repetition threshold and cooldown. Learned values remain within the approved baseline bounds. Rollback restores a prior versioned character learning profile without rolling back unrelated characters or requiring a whole application downgrade.
+
+
+## 3B. Emotion migration execution plan — KR-10 through KR-13
+
+These four tasks are the remaining end-to-end migration of Kira/Ren/Mika's live emotional system to Rust. They are separate from the existing Rust domain-module implementation: code existing in Rust does not count as migrated until the real application call path uses it.
+
+### KR-10 — Rust-owned emotion inputs and transitions
+- Inventory every live input path: user message, model-inferred user state, assistant reply, library/application event, absence/return, initiative and reset.
+- Keep LLM output as proposed typed evidence only; validate vocabulary, bounds, timestamp and character scope in Rust.
+- Move semantic signal application, emotion/behavior impulses, energy cost/recovery, decay and transition ordering into Rust.
+- Replace Python-first mutation followed by shadow comparison with Rust transition results in shadow mode; Python remains the comparison oracle until parity is accepted.
+- Exit: all supported paths have frozen fixtures and mismatch-free public-contract parity; no production path can mutate Python-owned emotion state as the source of truth.
+
+### KR-11 — Rust-owned feedback and adaptive learning
+- Move feedback detection/application and its emotion/behavior effects to typed Rust events.
+- Connect the existing Rust learning policy to live feedback with evidence provenance, confidence/repetition thresholds, cooldown, per-update delta limits and versioned profile rollback.
+- Remove the current Python-feedback-then-Rust-reseed pattern only after parity is demonstrated.
+- Exit: feedback and learning work for each character independently, survive snapshot/restart, reject invalid evidence and support character-local rollback.
+
+### KR-12 — Rust-owned emotional memory and relationship lifecycle
+- Connect live memory creation, provenance, reinforcement, recall, expiry, pruning and capacity enforcement to the Rust CharacterState.
+- Route relationship changes, absence/return drift and recovery through the same per-character event lifecycle.
+- Migrate existing Python records with explicit schema/version handling; reject malformed or cross-character records rather than silently coercing them.
+- Exit: memory and relationship state are fully Rust-owned, scoped, persisted and restored; interleaved Kira/Ren/Mika activity proves isolation and no data loss.
+
+### KR-13 — Production emotion authority cutover
+- Replace Python runtime reads for current emotion/behavior, relationship, emotional memories, prompt context and semantic avatar-expression choice with validated Rust projections. UI rendering/animation mechanics may remain in Python.
+- Route all production mutations through the Rust facade and one per-character runtime; remove shadow-only wiring and prevent silent fallback from concealing Rust failures once authority is accepted.
+- Verify Windows native build/PyO3 import, complete parity, persistence/restart, concurrency/isolation, feature-flag activation and character-local rollback.
+- Delete duplicate Python emotion-domain tables/rules only after all acceptance gates pass; retain thin adapters and presentation code.
+- Exit: Rust is the sole authority for persistent emotional state and deterministic emotion rules across Kira, Ren and Mika.
+
+**Sequencing and safety:** KR-10 → KR-11 → KR-12 → KR-13. KR-09's native Windows/PyO3 and runtime verification blockers must be resolved before production authority is enabled. Until the relevant parity and persistence gates pass, Python remains authoritative and Rust remains opt-in/shadow; never mark a task DONE based only on source presence or authored-but-unrun tests.
 
 ## 4. Current implementation facts and blockers
 
