@@ -111,7 +111,7 @@ class RustMoodShadowIntegration:
     ) -> None:
         if enabled and not self._authority_activation_supported:
             raise RustAuthorityError(
-                "production authority activation is blocked until crash-restart recovery and full character rollback are implemented and verified"
+                "production authority activation is blocked until all per-character native, parity, persistence, isolation and rollback acceptance gates are verified"
             )
         if not enabled:
             if self._authority.is_enabled(character_id) and self._authority_mutations.get(character_id, 0) > 0:
