@@ -145,6 +145,5 @@ class RustSelfAwarenessShadow:
                 not isinstance(envelope.get("learning"), dict) or
                 envelope["learning"].get("character_id") != cid):
             raise RustSelfAwarenessUnavailable("facade shadow sidecar envelope is invalid")
-        self._runtime.restore_snapshot_json(cid, json.dumps(envelope["snapshot"], allow_nan=False), timestamp)
-        self._runtime.restore_learning_json(cid, json.dumps(envelope["learning"], allow_nan=False), timestamp)
+        self._runtime.restore_shadow_json(cid, json.dumps(envelope["snapshot"], allow_nan=False), json.dumps(envelope["learning"], allow_nan=False), timestamp)
         return float(envelope["captured_at"])
