@@ -146,6 +146,14 @@ The facade coordinates modules; it does not implement their policies. No module 
 - `python_bridge.rs` exposes the aggregate through a narrow PyO3 `CharacterState` class. `rust_policy.py` projects the validated Python runtime policy; `rust_persistence.py` writes a versioned per-character sidecar with fsync + atomic replace and rejects stale/cross-character/corrupt restores.
 - Sidecar persistence is opt-in shadow infrastructure only. It does not touch the authoritative Python emotional-state file or production wiring. Python remains authoritative until all migration gates pass.
 
+### KR-05 identity and evidence-backed self-model
+
+- A live `SelfModel` is bound to exactly one validated `CharacterId`. Its owner field is private; `CharacterState` keeps the model private and exposes only a scope-checked immutable read plus an atomic validated replacement. Do not expose mutable self-model references or unscoped lookup APIs.
+- Capability estimates and capability limits are separate records. Both carry an explicit `EvidenceStatus`; `Verified` requires timestamped references to existing evidence records, `Inferred` remains distinct from verification, and `Unknown` carries no confidence or verification timestamp. Status queries take the caller's current time so future-dated evidence cannot appear verified.
+- Evidence records identify their source (`DirectObservation`, `ToolResult`, or `UserConfirmation`), stable evidence ID and observation timestamp. IDs are unique per self-model; dangling, duplicate, malformed and future-dated evidence is rejected. Collection and reference counts are bounded.
+- Legacy snapshots that contain only an `evidence_count` but no evidence IDs are accepted for migration only after the estimate is downgraded to `Unknown`; a counter alone is never proof. Snapshot restore binds an unowned legacy self-model to the already-validated enclosing character ID before the aggregate becomes live.
+- Immutable profile identity and baseline traits remain separate from mutable capability estimates and limits. PyO3 may replace a self-model only through the same scoped, timestamp-validated `CharacterState` API; it must not write the model field directly.
+
 ### Character state boundaries
 
 - One shared implementation serves Kira, Ren and Mika; each receives a distinct `CharacterState` instance.
