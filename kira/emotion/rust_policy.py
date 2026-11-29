@@ -128,7 +128,7 @@ def build_rust_state_json(python_state: Mapping[str, Any], now: float, library: 
     def score_map(name: str, allowed: set[str]) -> dict[str, float]:
         raw = python_state.get(name, {})
         if not isinstance(raw, Mapping):
-            return {}
+            raise ValueError(f"Python runtime state field {name!r} must be a mapping")
         return {
             str(key): max(0.0, min(100.0, finite_number(value)))
             for key, value in raw.items()
@@ -141,7 +141,7 @@ def build_rust_state_json(python_state: Mapping[str, Any], now: float, library: 
     )
     relationship_source = python_state.get("relationship", {})
     if not isinstance(relationship_source, Mapping):
-        relationship_source = {}
+        raise ValueError("Python runtime relationship state must be a mapping")
     relationship_defaults = DEFAULTS["relationship"]
     relationship = {
         key: max(
@@ -158,7 +158,7 @@ def build_rust_state_json(python_state: Mapping[str, Any], now: float, library: 
 
     raw_signals = python_state.get("last_user_signals", [])
     if not isinstance(raw_signals, (list, tuple)):
-        raw_signals = []
+        raise ValueError("Python runtime last_user_signals must be a sequence")
     valid_signals = list(USER_EFFECTS)
     valid_set = set(valid_signals)
     last_user_signals = [
@@ -168,11 +168,11 @@ def build_rust_state_json(python_state: Mapping[str, Any], now: float, library: 
     event_limit = int(build_runtime_kwargs(library, timestamp)["event_limit"])
     raw_events = python_state.get("recent_events", [])
     if not isinstance(raw_events, (list, tuple)):
-        raw_events = []
+        raise ValueError("Python runtime recent_events must be a sequence")
     recent_events = []
     for item in raw_events[-event_limit:]:
         if not isinstance(item, Mapping):
-            continue
+            raise ValueError("Python runtime recent_events entries must be mappings")
         name = str(item.get("name") or "")
         if not name.strip():
             continue
