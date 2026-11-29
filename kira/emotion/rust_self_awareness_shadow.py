@@ -76,6 +76,18 @@ class RustSelfAwarenessShadow:
                     "snapshot": json.loads(self._runtime.snapshot_json(cid, timestamp)),
                     "learning": json.loads(self._runtime.learning_json(cid))}
         path = self.directory / f"{cid}.self_awareness.shadow.json"
+        if path.exists():
+            try:
+                previous = json.loads(path.read_text(encoding="utf-8"))
+            except (OSError, ValueError, TypeError) as exc:
+                raise RustSelfAwarenessUnavailable("existing shadow sidecar unreadable; refusing overwrite") from exc
+            if (not isinstance(previous, dict) or previous.get("schema_version") != self.ENVELOPE_SCHEMA or
+                    previous.get("character_id") != cid or isinstance(previous.get("captured_at"), bool) or
+                    not isinstance(previous.get("captured_at"), (int, float)) or
+                    not math.isfinite(float(previous["captured_at"]))):
+                raise RustSelfAwarenessUnavailable("existing shadow sidecar envelope invalid; refusing overwrite")
+            if float(previous["captured_at"]) > timestamp:
+                raise RustSelfAwarenessUnavailable("refusing to overwrite newer shadow sidecar")
         self.directory.mkdir(parents=True, exist_ok=True)
         temp_path: Path | None = None
         try:
@@ -117,7 +129,12 @@ class RustSelfAwarenessShadow:
                 not math.isfinite(float(envelope["captured_at"])) or
                 float(envelope["captured_at"]) > timestamp or
                 not isinstance(envelope.get("snapshot"), dict) or
-                not isinstance(envelope.get("learning"), dict)):
+                envelope["snapshot"].get("character_id") != cid or
+                isinstance(envelope["snapshot"].get("captured_at"), bool) or
+                not isinstance(envelope["snapshot"].get("captured_at"), (int, float)) or
+                float(envelope["snapshot"]["captured_at"]) != float(envelope["captured_at"]) or
+                not isinstance(envelope.get("learning"), dict) or
+                envelope["learning"].get("character_id") != cid):
             raise RustSelfAwarenessUnavailable("facade shadow sidecar envelope is invalid")
         self._runtime.restore_snapshot_json(cid, json.dumps(envelope["snapshot"], allow_nan=False), timestamp)
         self._runtime.restore_learning_json(cid, json.dumps(envelope["learning"], allow_nan=False), timestamp)
