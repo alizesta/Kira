@@ -279,6 +279,10 @@ impl EmotionalEngine {
         transitions::advance(&mut self.state, &self.config, now)
     }
 
+    pub fn state_updated_at(&self) -> f64 {
+        self.state.updated_at
+    }
+
     /// Serialize only the domain state; runtime policy remains supplied by the adapter.
     pub fn to_state_json(&self) -> Result<String, String> {
         serde_json::to_string(&self.state).map_err(|error| error.to_string())
