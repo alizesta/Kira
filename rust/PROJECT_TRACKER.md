@@ -142,12 +142,12 @@ When the owner lifts the waiver, run these gates and report exact results. Until
 - **Checks:** GitHub fetch-back/static review only. **Not run:** tests, native build/import, full parity, restart, Windows/PyO3, concurrency or rollback gates under owner waiver.
 - **Status:** PARTIAL — no production cutover enabled. **Next:** implement durable restart recovery and loss-aware full-state rollback, then execute all KR-13 gates after the owner lifts the verification waiver.
 
-### 2026-11-30 — Task 5 (KR-05/06) — Agent: Claude 1 [SOURCE COMPLETE (observer) — VERIFICATION DEFERRED]
-- **Result:** Opt-in shadow observer mirrors each finished turn into the character's Rust self-model: tool outcomes become evidence, failed tools count as observed errors, and the Python reflection hint is offered to Rust's bounded reflection rules (a rejection is reported, not fatal). Python output is unchanged; the observer never creates a facade.
-- **Files:** `kira/emotion/rust_self_model_observer.py`, `kira/app/reflection_application.py`, `tests/test_rust_self_model_observer.py`.
-- **API:** `observe_turn(runtime, character_id, tools, hint, now)`, `observe_finished_turn(character_id, tools, hint, now=None)`. No Rust change: evidence is added by read-modify-write of the aggregate self-model through `replace_self_model_json`.
-- **Deps:** None. **Checks:** `py_compile` and static review. **Not run:** all tests, native/PyO3.
-- **Status:** SOURCE COMPLETE for evidence/error/reflection; capability estimates, limits and verified corrections have no Python source yet. **Next:** public facade accessor instead of private `_feedback_shadows`; run tests after waiver.
+### 2026-11-30 — Task 5 (KR-05/06) — Agent: Claude 1 [SOURCE COMPLETE — VERIFICATION DEFERRED]
+- **Result:** Finished-turn observation now records tool evidence/errors, bounded capability estimates and explicit limits, verified user-confirmation corrections, and bounded reflections. Evidence retention protects capability/limit/reflection references; verified capability status is not downgraded by inferred observations. Observer access is routed through the public character-scoped integration/facade API.
+- **Files:** `kira/emotion/rust_self_model_observer.py`, `kira/emotion/rust_self_awareness_shadow.py`, `kira/emotion/rust_runtime_integration.py`, `tests/test_rust_self_model_observer.py`.
+- **API:** `observe_turn(facade, character_id, tools, hint, now)`, `RustMoodShadowIntegration.observe_self_model_turn(...)`, and scoped facade methods for snapshot, self-model replacement, errors, verified corrections and reflection. Observer saves the aggregate after accepted evidence updates.
+- **Deps:** None. **Checks:** GitHub fetch-back and static source review only. **Not run:** tests, `py_compile`, native/PyO3 or runtime checks under owner waiver.
+- **Status:** SOURCE COMPLETE; all requested self-model evidence feeds and public facade access are implemented. **Next:** execute observer, self-model validation, persistence/restart and PyO3 integration tests after waiver.
 
 ### 2026-11-30 — Task 4 (KR-04) — Agent: Claude 1 [SOURCE COMPLETE — VERIFICATION DEFERRED]
 - **Result:** Schema-v4 `AggregateSnapshot` nests an unchanged v3 `CharacterSnapshot` plus the learning JSON. Bare v3 still decodes (no learning: live learning is kept on restore, baseline on rebuild). Restore validates everything, including the live learning policy, before the first mutation. Capture/restore reject `now` earlier than max(engine time, latest learning time) before mutating.
