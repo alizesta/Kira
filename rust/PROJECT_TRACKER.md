@@ -196,6 +196,15 @@ Do not paste code, long explanations, full test output, repeated project backgro
 
 ## 7. Latest handoff
 
+### 2026-11-29 — KR-03 — lifecycle parity audit — Agent: Tina [IN_PROGRESS]
+- **Result:** Claimed the KR-03 continuation to audit character-scoped emotional-memory lifecycle and exact Python parity; scope is limited to memory domain sources/tests and this tracker.
+- **Files:** Tracker claim only; implementation files unchanged.
+- **API:** No planned public API change; inspect current contracts before any modification. **Deps:** None.
+- **Checks:** Fresh branch head and tracker fetched; memory module, store, recall, runtime aggregate and Python memory policy inspected.
+- **Not run:** Cargo fmt/check/test/Clippy and Python runtime suites; local Rust toolchain/checkout unavailable. GitHub Actions/hosted runners prohibited.
+- **Status:** [IN_PROGRESS].
+- **Next:** Close confirmed memory-policy mismatches, add public-contract regressions, fetch back changed files and update this handoff with exact results.
+
 ### 2026-11-29 — KR-02A/02B — full task audit and parity corrections — Agent: Tina
 - **Result:** Audited the complete emotion transition, state, policy, event, relationship and Python shadow bridge paths. Fixed a confirmed parity defect: batched user messages now ignore unsupported tags like Python while retaining the de-duplicated input/event detail and still charging/counting the message once. Hardened persisted state decoding for finite/non-negative interaction and event timestamps, bounded event metadata, and enforced restore-time bounds for updated/interaction/event timestamps. Fixed state projection to preserve Python event-name whitespace while retaining blank-name filtering and truncation.
 - **Files:** `emotional_engine/transitions.rs`, `emotional_engine/state.rs`, `emotional_engine.rs`, `emotional_engine/tests.rs`, `kira/emotion/rust_policy.py`, `tests/test_rust_emotion_shadow.py`, `tests/test_rust_emotion_shadow_integration.py`, `rust/PYTHON_BRIDGE.md`, `rust/PARITY_MATRIX.md`, tracker.
