@@ -8,7 +8,7 @@ use crate::events::{EmotionEvent, EventApplyOutcome, FeedbackCategory, RuntimeEv
 use crate::identity::{CharacterId, CharacterProfile};
 use crate::introspection::{EvidenceStatus, ReflectionHint, SelfModel, SelfModelError};
 use crate::learning::{LearningError, LearningOutcome};
-use crate::memory::{EmotionalMemory, MemoryCreateOutcome, MemoryError};
+use crate::memory::{EmotionalMemory, MemoryError};
 use crate::runtime::{CharacterRegistry, CharacterState};
 use crate::snapshot::SnapshotError;
 use crate::EmotionalEngine;
@@ -275,26 +275,6 @@ impl SelfAwarenessRuntime {
         now: i64,
     ) -> Result<(), SelfAwarenessError> {
         self.state_mut(id)?.restore_emotional_memories(id, payload, now)?;
-        Ok(())
-    }
-
-    pub fn create_memory_json(
-        &mut self,
-        id: &CharacterId,
-        memory: EmotionalMemory,
-        now: i64,
-    ) -> Result<MemoryCreateOutcome, SelfAwarenessError> {
-        self.create_memory(id, memory, now)
-    }
-
-    pub fn reinforce_memory(
-        &mut self,
-        id: &CharacterId,
-        memory_id: &str,
-        impact_delta: f64,
-        now: i64,
-    ) -> Result<(), SelfAwarenessError> {
-        self.state_mut(id)?.reinforce_emotional_memory(id, memory_id, impact_delta, now)?;
         Ok(())
     }
 
