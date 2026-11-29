@@ -122,7 +122,11 @@ pub enum EmotionEventPayload {
     LibraryEvent { name: String, detail: Option<String>, effects: RuntimeEventEffects },
     Absence { elapsed_seconds: f64 },
     Return,
-    Initiative { kind: String, intensity: f64 },
+    Initiative {
+        #[serde(rename = "initiative_kind")]
+        kind: String,
+        intensity: f64,
+    },
     Reset,
 }
 
