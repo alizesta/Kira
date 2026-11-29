@@ -127,9 +127,6 @@ mod tests {
         let payload = r#"{\"capabilities\":[],\"active_hint\":null,\"uncertainty_count\":0,\"verified_corrections\":0,\"unexpected\":true}"#;
         assert!(serde_json::from_str::<SelfModel>(payload).is_err());
     }
-}
-
-
     #[test]
     fn fractional_time_rejects_expired_reflection_and_future_evidence() {
         let capability = CapabilityEstimate {
@@ -148,3 +145,4 @@ mod tests {
         assert!(!capability.validate_at_time(100.5));
         assert!(!expired_hint.validate_at_time(100.5));
     }
+}
