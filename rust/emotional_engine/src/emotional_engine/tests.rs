@@ -294,13 +294,14 @@ fn serialization_round_trip_preserves_state() {
 }
 
 #[test]
-fn backward_timestamp_clamps_elapsed_but_records_supplied_time_like_python() {
+fn backward_timestamp_is_rejected_atomically() {
+    // Task 7 policy supersedes Python's clamp: stale events never move the progression reference.
     let mut engine = EmotionalEngine::new(2_000.0).unwrap();
-    engine.observe_signal("joke", 1_000.0).unwrap();
-    assert_eq!(engine.state.emotions["laughing"], 18.0);
-    assert_eq!(engine.state.updated_at, 1_000.0);
+    let before = engine.state.clone();
+    assert!(engine.observe_signal("joke", 1_000.0).is_err());
+    assert_eq!(engine.state.updated_at, before.updated_at);
+    assert_eq!(engine.state.emotions, before.emotions);
     engine.advance(2_000.0).unwrap();
-    assert!(engine.state.emotions["laughing"] < 18.0);
     assert_eq!(engine.state.updated_at, 2_000.0);
 }
 
@@ -503,7 +504,7 @@ fn configured_policy_and_batched_message_match_python_runtime_rules() {
     assert!((engine.state.relationship.tension - (8.0 - 4.0 * 60.0 / 86_400.0)).abs() < 0.0001);
     let tension_after_elapsed = engine.state.relationship.tension;
     engine.advance(1_060.0).unwrap();
-    engine.advance(1_000.0).unwrap();
+    assert!(engine.advance(1_000.0).is_err());
     assert_eq!(engine.state.relationship.tension, tension_after_elapsed);
 }
 

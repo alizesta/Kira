@@ -47,7 +47,9 @@ pub(super) fn advance(
     for momentum in state.emotion_momentum.values_mut() {
         *momentum = round_three(*momentum * 0.5_f64.powf(elapsed / config.emotion_half_life_s));
     }
-    state.emotion_momentum.retain(|_, value| value.abs() >= 0.05);
+    state
+        .emotion_momentum
+        .retain(|_, value| value.abs() >= 0.05);
     refresh_active_emotion(state);
     state.updated_at = now;
     Ok(())
@@ -377,7 +379,13 @@ pub(super) fn observe_absence(
     }
     advance(state, config, now)?;
     state.last_interaction = now - elapsed_seconds;
-    record_event(state, config, "absence", now, format!("{:.1}", elapsed_seconds / 3_600.0));
+    record_event(
+        state,
+        config,
+        "absence",
+        now,
+        format!("{:.1}", elapsed_seconds / 3_600.0),
+    );
     Ok(())
 }
 
@@ -394,7 +402,13 @@ pub(super) fn observe_return(
     };
     apply_absence_effects(state, config, gap, now);
     state.last_interaction = now;
-    record_event(state, config, "return", now, format!("{:.1}", gap / 3_600.0));
+    record_event(
+        state,
+        config,
+        "return",
+        now,
+        format!("{:.1}", gap / 3_600.0),
+    );
     Ok(())
 }
 
@@ -407,8 +421,11 @@ pub(super) fn observe_initiative(
     detail: Option<&str>,
     now: f64,
 ) -> Result<(), String> {
-    if !matches!(kind, "check_in" | "comfort" | "celebrate" | "playful_prompt" | "curiosity_prompt" | "protect")
-        || !intensity.is_finite() || !(0.0..=100.0).contains(&intensity)
+    if !matches!(
+        kind,
+        "check_in" | "comfort" | "celebrate" | "playful_prompt" | "curiosity_prompt" | "protect"
+    ) || !intensity.is_finite()
+        || !(0.0..=100.0).contains(&intensity)
     {
         return Err("initiative kind or intensity is invalid".to_string());
     }
@@ -426,7 +443,9 @@ pub(super) fn observe_initiative(
     // scale initiative strength in [0.5, 1.5] without changing shared policy.
     let trait_value = profile_traits.get(trait_name).copied().unwrap_or(0.5);
     if !trait_value.is_finite() || !(0.0..=1.0).contains(&trait_value) {
-        return Err(format!("initiative profile trait {trait_name} must be finite and within [0, 1]"));
+        return Err(format!(
+            "initiative profile trait {trait_name} must be finite and within [0, 1]"
+        ));
     }
     let trait_factor = 0.5 + trait_value;
     let impulse = intensity * 0.25 * trait_factor;
@@ -435,19 +454,26 @@ pub(super) fn observe_initiative(
         bump_behavior(state, behavior, impulse * 0.6);
     }
     if kind == "check_in" && intensity == 0.0 {
-        record_event(state, config, "proactive_check_in", now, detail.unwrap_or_default().to_string());
+        record_event(
+            state,
+            config,
+            "proactive_check_in",
+            now,
+            detail.unwrap_or_default().to_string(),
+        );
     } else {
-        record_event(state, config, "initiative", now, format!("{kind}:{intensity:.3}:{trait_factor:.3}"));
+        record_event(
+            state,
+            config,
+            "initiative",
+            now,
+            format!("{kind}:{intensity:.3}:{trait_factor:.3}"),
+        );
     }
     Ok(())
 }
 
-fn apply_absence_effects(
-    state: &mut EmotionalState,
-    config: &RuntimeConfig,
-    gap: f64,
-    _now: f64,
-) {
+fn apply_absence_effects(state: &mut EmotionalState, config: &RuntimeConfig, gap: f64, _now: f64) {
     if gap >= config.away_after_s {
         bump_emotion(state, "affectionate", 12.0);
         bump_emotion(state, "lonely", 5.0);
@@ -464,7 +490,10 @@ pub(super) fn reset(state: &mut EmotionalState, now: f64) -> Result<(), String> 
     if !now.is_finite() || now < state.updated_at {
         return Err("reset timestamp must be valid and monotonic".to_string());
     }
-    *state = EmotionalState { updated_at: now, ..EmotionalState::default() };
+    *state = EmotionalState {
+        updated_at: now,
+        ..EmotionalState::default()
+    };
     Ok(())
 }
 
@@ -494,7 +523,10 @@ fn bump_emotion(state: &mut EmotionalState, name: &str, amount: f64) {
     let value = state.emotions.entry(name.to_string()).or_insert(0.0);
     *value = round_three(clamp(*value + amount));
     let remove_momentum = {
-        let momentum = state.emotion_momentum.entry(name.to_string()).or_insert(0.0);
+        let momentum = state
+            .emotion_momentum
+            .entry(name.to_string())
+            .or_insert(0.0);
         *momentum = round_three((*momentum * 0.75 + amount * 0.25).clamp(-100.0, 100.0));
         momentum.abs() < 0.05
     };
@@ -508,7 +540,9 @@ fn bump_emotion(state: &mut EmotionalState, name: &str, amount: f64) {
 /// A challenger must exceed the current leader by 8 points; an empty state
 /// needs a minimum score of 8 before exposing a dominant emotion.
 fn refresh_active_emotion(state: &mut EmotionalState) {
-    let challenger = state.emotions.iter()
+    let challenger = state
+        .emotions
+        .iter()
         .max_by(|left, right| left.1.total_cmp(right.1))
         .map(|(name, value)| (name.clone(), *value));
     let Some((candidate, candidate_score)) = challenger else {
@@ -579,7 +613,11 @@ mod tests {
         for (signal, behavior, expected) in cases {
             let mut state = python_like_state();
             observe_user_message(&mut state, &config, vec![signal.to_string()], now).unwrap();
-            assert_eq!(state.behaviors[behavior].round(), expected, "{signal}/{behavior}");
+            assert_eq!(
+                state.behaviors[behavior].round(),
+                expected,
+                "{signal}/{behavior}"
+            );
             assert_eq!(state.behaviors["sarcastic"], 6.0, "{signal}: baseline");
         }
     }
@@ -600,7 +638,11 @@ mod tests {
         for (emotion, behavior, expected) in cases {
             let mut state = python_like_state();
             observe_reply(&mut state, &config, vec![emotion.to_string()], 60.0, now).unwrap();
-            assert_eq!(state.behaviors[behavior].round(), expected, "{emotion}/{behavior}");
+            assert_eq!(
+                state.behaviors[behavior].round(),
+                expected,
+                "{emotion}/{behavior}"
+            );
             assert_eq!(state.behaviors["sarcastic"], 6.0, "{emotion}: baseline");
         }
     }
@@ -638,7 +680,11 @@ mod tests {
         observe_user_message(
             &mut batch,
             &config,
-            vec!["thanks".to_string(), "praise".to_string(), "thanks".to_string()],
+            vec![
+                "thanks".to_string(),
+                "praise".to_string(),
+                "thanks".to_string(),
+            ],
             now,
         )
         .unwrap();
@@ -647,14 +693,7 @@ mod tests {
         assert_eq!(batch.behaviors["playful"], 23.0);
 
         let mut model = python_like_state();
-        on_model_signals(
-            &mut model,
-            &config,
-            vec!["flirt".to_string()],
-            now,
-            0.6,
-        )
-        .unwrap();
+        on_model_signals(&mut model, &config, vec!["flirt".to_string()], now, 0.6).unwrap();
 
         assert_eq!(model.behaviors["affectionate"], 21.2);
         assert_eq!(model.behaviors["playful"], 15.0);

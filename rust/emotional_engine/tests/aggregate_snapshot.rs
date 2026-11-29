@@ -97,7 +97,12 @@ fn aggregate_round_trip_restores_learning_into_a_missing_character() {
     let kira = id("kira");
     let mut source = registry_with(&["kira"]);
     feed(&mut source, &kira, FeedbackCategory::LikedSupport, T0);
-    feed(&mut source, &kira, FeedbackCategory::LikedCuriosity, T0 + 1.0);
+    feed(
+        &mut source,
+        &kira,
+        FeedbackCategory::LikedCuriosity,
+        T0 + 1.0,
+    );
     let learned = learning_of(&source, &kira);
     assert!(learned.version() > 0);
 
@@ -233,14 +238,18 @@ fn aggregate_decode_rejects_bad_schema_unknown_fields_and_wrong_scope() {
     foreign_learning["learning_json"] = serde_json::Value::String(ren_learning);
     assert_eq!(
         decode(&foreign_learning),
-        Err(AggregateSnapshotError::Learning(LearningError::ScopeMismatch))
+        Err(AggregateSnapshotError::Learning(
+            LearningError::ScopeMismatch
+        ))
     );
 
     let mut garbage_learning = valid;
     garbage_learning["learning_json"] = serde_json::json!("{}");
     assert!(matches!(
         decode(&garbage_learning),
-        Err(AggregateSnapshotError::Learning(LearningError::InvalidPayload(_)))
+        Err(AggregateSnapshotError::Learning(
+            LearningError::InvalidPayload(_)
+        ))
     ));
 }
 
@@ -309,7 +318,9 @@ fn restore_is_atomic_when_the_live_learning_policy_rejects_the_payload() {
     let result = target.restore_aggregate_json(&kira, &payload, T0 + 50.0);
     assert!(matches!(
         result,
-        Err(AggregateSnapshotError::Learning(LearningError::InvalidPayload(_)))
+        Err(AggregateSnapshotError::Learning(
+            LearningError::InvalidPayload(_)
+        ))
     ));
     assert_eq!(learning_of(&target, &kira), learning_before);
     assert_eq!(engine_json(&target, &kira), engine_before);
@@ -371,9 +382,7 @@ fn capture_rejects_a_time_earlier_than_recorded_learning_before_mutating() {
         registry.aggregate_snapshot_json(&kira, f64::NAN),
         Err(AggregateSnapshotError::InvalidTimestamp)
     );
-    assert!(registry
-        .aggregate_snapshot_json(&kira, T0 + 500.0)
-        .is_ok());
+    assert!(registry.aggregate_snapshot_json(&kira, T0 + 500.0).is_ok());
 }
 
 #[test]

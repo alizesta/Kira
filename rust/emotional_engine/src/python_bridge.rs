@@ -92,18 +92,19 @@ impl PyCharacterState {
             .map_err(PyValueError::new_err)
     }
 
-
     /// Apply one validated canonical event through the per-character aggregate.
     pub fn apply_event_json(&mut self, payload: &str) -> PyResult<String> {
         let envelope: EmotionEvent = serde_json::from_str(payload)
             .map_err(|error| PyValueError::new_err(error.to_string()))?;
-        let outcome = self.state
+        let outcome = self
+            .state
             .apply_event(&self.character_id, envelope)
             .map_err(PyValueError::new_err)?;
         Ok(match outcome {
             EventApplyOutcome::Applied => "applied",
             EventApplyOutcome::Duplicate => "duplicate",
-        }.to_owned())
+        }
+        .to_owned())
     }
 
     pub fn emotional_state_json(&self) -> PyResult<String> {
@@ -214,7 +215,6 @@ impl PyCharacterState {
     }
 }
 
-
 // PyO3 facade bridge for the explicit KR-08 shadow adapter.
 use crate::events::FeedbackCategory;
 use crate::self_awareness::{ReplyObservation, SelfAwarenessRuntime, UserTurn};
@@ -227,23 +227,39 @@ pub struct PySelfAwarenessRuntime {
 #[pymethods]
 impl PySelfAwarenessRuntime {
     #[new]
+    #[allow(clippy::new_without_default)]
     pub fn new() -> Self {
-        Self { runtime: SelfAwarenessRuntime::new() }
+        Self {
+            runtime: SelfAwarenessRuntime::new(),
+        }
     }
 
     #[pyo3(signature = (profile_json, now, runtime_config_json=None, emotional_state_json=None))]
-    pub fn register_json(&mut self, profile_json: &str, now: f64, runtime_config_json: Option<&str>, emotional_state_json: Option<&str>) -> PyResult<String> {
-        let profile: CharacterProfile = serde_json::from_str(profile_json)
-            .map_err(|e| PyValueError::new_err(e.to_string()))?;
+    pub fn register_json(
+        &mut self,
+        profile_json: &str,
+        now: f64,
+        runtime_config_json: Option<&str>,
+        emotional_state_json: Option<&str>,
+    ) -> PyResult<String> {
+        let profile: CharacterProfile =
+            serde_json::from_str(profile_json).map_err(|e| PyValueError::new_err(e.to_string()))?;
         let default_engine = EmotionalEngine::new(now).map_err(PyValueError::new_err)?;
-        let default_state = default_engine.to_state_json().map_err(PyValueError::new_err)?;
+        let default_state = default_engine
+            .to_state_json()
+            .map_err(PyValueError::new_err)?;
         let config = match runtime_config_json {
             Some(payload) => payload.to_owned(),
-            None => default_engine.to_runtime_config_json().map_err(PyValueError::new_err)?,
+            None => default_engine
+                .to_runtime_config_json()
+                .map_err(PyValueError::new_err)?,
         };
         let state = emotional_state_json.unwrap_or(&default_state);
-        let engine = EmotionalEngine::from_snapshot_parts(state, &config, now).map_err(PyValueError::new_err)?;
-        self.runtime.register_with_engine(profile, engine).map_err(|e| PyValueError::new_err(e.to_string()))?;
+        let engine = EmotionalEngine::from_snapshot_parts(state, &config, now)
+            .map_err(PyValueError::new_err)?;
+        self.runtime
+            .register_with_engine(profile, engine)
+            .map_err(|e| PyValueError::new_err(e.to_string()))?;
         Ok("registered".to_owned())
     }
 
@@ -251,39 +267,91 @@ impl PySelfAwarenessRuntime {
     pub fn apply_event_json(&mut self, payload: &str) -> PyResult<bool> {
         let event: EmotionEvent = serde_json::from_str(payload)
             .map_err(|error| PyValueError::new_err(error.to_string()))?;
-        self.runtime.apply_event(&event)
+        self.runtime
+            .apply_event(&event)
             .map_err(|error| PyValueError::new_err(error.to_string()))
     }
 
-    pub fn observe_user_turn_json(&mut self, id: &str, signals_json: &str, model_signals_json: &str, weight: f64, now: f64) -> PyResult<()> {
-        let id = CharacterId::new(id.to_owned()).map_err(|e| PyValueError::new_err(e.to_string()))?;
-        let signals: Vec<String> = serde_json::from_str(signals_json).map_err(|e| PyValueError::new_err(e.to_string()))?;
-        let model_names: Vec<String> = serde_json::from_str(model_signals_json).map_err(|e| PyValueError::new_err(e.to_string()))?;
+    pub fn observe_user_turn_json(
+        &mut self,
+        id: &str,
+        signals_json: &str,
+        model_signals_json: &str,
+        weight: f64,
+        now: f64,
+    ) -> PyResult<()> {
+        let id =
+            CharacterId::new(id.to_owned()).map_err(|e| PyValueError::new_err(e.to_string()))?;
+        let signals: Vec<String> =
+            serde_json::from_str(signals_json).map_err(|e| PyValueError::new_err(e.to_string()))?;
+        let model_names: Vec<String> = serde_json::from_str(model_signals_json)
+            .map_err(|e| PyValueError::new_err(e.to_string()))?;
         let convert = |names: Vec<String>| -> PyResult<Vec<UserSignal>> {
-            names.into_iter().map(|name| UserSignal::parse(&name).ok_or_else(|| PyValueError::new_err(format!("unknown signal: {name}")))).collect()
+            names
+                .into_iter()
+                .map(|name| {
+                    UserSignal::parse(&name)
+                        .ok_or_else(|| PyValueError::new_err(format!("unknown signal: {name}")))
+                })
+                .collect()
         };
-        let turn = UserTurn { signals: convert(signals)?, model_signals: convert(model_names)?, model_weight: weight };
-        self.runtime.observe_user_turn(&id, &turn, now).map_err(|e| PyValueError::new_err(e.to_string()))
+        let turn = UserTurn {
+            signals: convert(signals)?,
+            model_signals: convert(model_names)?,
+            model_weight: weight,
+        };
+        self.runtime
+            .observe_user_turn(&id, &turn, now)
+            .map_err(|e| PyValueError::new_err(e.to_string()))
     }
 
-    pub fn observe_reply_json(&mut self, id: &str, emotions_json: &str, intensity: f64, now: f64) -> PyResult<()> {
-        let id = CharacterId::new(id.to_owned()).map_err(|e| PyValueError::new_err(e.to_string()))?;
-        let emotions: Vec<String> = serde_json::from_str(emotions_json).map_err(|e| PyValueError::new_err(e.to_string()))?;
-        self.runtime.observe_reply(&id, &ReplyObservation { emotions, intensity }, now).map_err(|e| PyValueError::new_err(e.to_string()))
+    pub fn observe_reply_json(
+        &mut self,
+        id: &str,
+        emotions_json: &str,
+        intensity: f64,
+        now: f64,
+    ) -> PyResult<()> {
+        let id =
+            CharacterId::new(id.to_owned()).map_err(|e| PyValueError::new_err(e.to_string()))?;
+        let emotions: Vec<String> = serde_json::from_str(emotions_json)
+            .map_err(|e| PyValueError::new_err(e.to_string()))?;
+        self.runtime
+            .observe_reply(
+                &id,
+                &ReplyObservation {
+                    emotions,
+                    intensity,
+                },
+                now,
+            )
+            .map_err(|e| PyValueError::new_err(e.to_string()))
     }
 
     pub fn observe_feedback(&mut self, id: &str, category: &str, now: f64) -> PyResult<()> {
-        let id = CharacterId::new(id.to_owned()).map_err(|e| PyValueError::new_err(e.to_string()))?;
-        let category = FeedbackCategory::parse(category).ok_or_else(|| PyValueError::new_err("unknown feedback category"))?;
-        self.runtime.observe_feedback(&id, category, now).map_err(|e| PyValueError::new_err(e.to_string()))
+        let id =
+            CharacterId::new(id.to_owned()).map_err(|e| PyValueError::new_err(e.to_string()))?;
+        let category = FeedbackCategory::parse(category)
+            .ok_or_else(|| PyValueError::new_err("unknown feedback category"))?;
+        self.runtime
+            .observe_feedback(&id, category, now)
+            .map_err(|e| PyValueError::new_err(e.to_string()))
     }
 
     pub fn view_json(&mut self, id: &str, now: f64) -> PyResult<String> {
-        let id = CharacterId::new(id.to_owned()).map_err(|e| PyValueError::new_err(e.to_string()))?;
-        let view = self.runtime.view(&id, now).map_err(|e| PyValueError::new_err(e.to_string()))?;
+        let id =
+            CharacterId::new(id.to_owned()).map_err(|e| PyValueError::new_err(e.to_string()))?;
+        let view = self
+            .runtime
+            .view(&id, now)
+            .map_err(|e| PyValueError::new_err(e.to_string()))?;
         let learning_projection: serde_json::Value = serde_json::from_str(
-            &self.runtime.learning_json(&id).map_err(|e| PyValueError::new_err(e.to_string()))?
-        ).map_err(|e| PyValueError::new_err(e.to_string()))?;
+            &self
+                .runtime
+                .learning_json(&id)
+                .map_err(|e| PyValueError::new_err(e.to_string()))?,
+        )
+        .map_err(|e| PyValueError::new_err(e.to_string()))?;
         let projection = serde_json::json!({
             "character_id": view.character_id.as_str(), "display_name": view.display_name,
             "identity_version": view.identity_version, "emotional_state_json": view.emotional_state_json,
@@ -296,73 +364,143 @@ impl PySelfAwarenessRuntime {
     }
 
     pub fn replace_self_model_json(&mut self, id: &str, payload: &str, now: f64) -> PyResult<()> {
-        let id = CharacterId::new(id.to_owned()).map_err(|e| PyValueError::new_err(e.to_string()))?;
-        let model: SelfModel = serde_json::from_str(payload).map_err(|e| PyValueError::new_err(e.to_string()))?;
-        self.runtime.replace_self_model(&id, model, now).map_err(|e| PyValueError::new_err(e.to_string()))
+        let id =
+            CharacterId::new(id.to_owned()).map_err(|e| PyValueError::new_err(e.to_string()))?;
+        let model: SelfModel =
+            serde_json::from_str(payload).map_err(|e| PyValueError::new_err(e.to_string()))?;
+        self.runtime
+            .replace_self_model(&id, model, now)
+            .map_err(|e| PyValueError::new_err(e.to_string()))
     }
 
     pub fn record_uncertainty(&mut self, id: &str) -> PyResult<u64> {
-        let id = CharacterId::new(id.to_owned()).map_err(|e| PyValueError::new_err(e.to_string()))?;
-        self.runtime.record_uncertainty(&id).map_err(|e| PyValueError::new_err(e.to_string()))
+        let id =
+            CharacterId::new(id.to_owned()).map_err(|e| PyValueError::new_err(e.to_string()))?;
+        self.runtime
+            .record_uncertainty(&id)
+            .map_err(|e| PyValueError::new_err(e.to_string()))
     }
 
-    pub fn record_error_json(&mut self, id: &str, evidence_ids_json: &str, now: i64) -> PyResult<u64> {
-        let id = CharacterId::new(id.to_owned()).map_err(|e| PyValueError::new_err(e.to_string()))?;
-        let evidence_ids: Vec<String> = serde_json::from_str(evidence_ids_json).map_err(|e| PyValueError::new_err(e.to_string()))?;
-        self.runtime.record_error(&id, &evidence_ids, now).map_err(|e| PyValueError::new_err(e.to_string()))
+    pub fn record_error_json(
+        &mut self,
+        id: &str,
+        evidence_ids_json: &str,
+        now: i64,
+    ) -> PyResult<u64> {
+        let id =
+            CharacterId::new(id.to_owned()).map_err(|e| PyValueError::new_err(e.to_string()))?;
+        let evidence_ids: Vec<String> = serde_json::from_str(evidence_ids_json)
+            .map_err(|e| PyValueError::new_err(e.to_string()))?;
+        self.runtime
+            .record_error(&id, &evidence_ids, now)
+            .map_err(|e| PyValueError::new_err(e.to_string()))
     }
 
-    pub fn record_verified_correction_json(&mut self, id: &str, evidence_ids_json: &str, now: i64) -> PyResult<u64> {
-        let id = CharacterId::new(id.to_owned()).map_err(|e| PyValueError::new_err(e.to_string()))?;
-        let evidence_ids: Vec<String> = serde_json::from_str(evidence_ids_json).map_err(|e| PyValueError::new_err(e.to_string()))?;
-        self.runtime.record_verified_correction(&id, &evidence_ids, now).map_err(|e| PyValueError::new_err(e.to_string()))
+    pub fn record_verified_correction_json(
+        &mut self,
+        id: &str,
+        evidence_ids_json: &str,
+        now: i64,
+    ) -> PyResult<u64> {
+        let id =
+            CharacterId::new(id.to_owned()).map_err(|e| PyValueError::new_err(e.to_string()))?;
+        let evidence_ids: Vec<String> = serde_json::from_str(evidence_ids_json)
+            .map_err(|e| PyValueError::new_err(e.to_string()))?;
+        self.runtime
+            .record_verified_correction(&id, &evidence_ids, now)
+            .map_err(|e| PyValueError::new_err(e.to_string()))
     }
 
     pub fn publish_reflection_json(&mut self, id: &str, payload: &str, now: i64) -> PyResult<()> {
-        let id = CharacterId::new(id.to_owned()).map_err(|e| PyValueError::new_err(e.to_string()))?;
-        let hint: ReflectionHint = serde_json::from_str(payload).map_err(|e| PyValueError::new_err(e.to_string()))?;
-        self.runtime.publish_reflection(&id, hint, now).map_err(|e| PyValueError::new_err(e.to_string()))
+        let id =
+            CharacterId::new(id.to_owned()).map_err(|e| PyValueError::new_err(e.to_string()))?;
+        let hint: ReflectionHint =
+            serde_json::from_str(payload).map_err(|e| PyValueError::new_err(e.to_string()))?;
+        self.runtime
+            .publish_reflection(&id, hint, now)
+            .map_err(|e| PyValueError::new_err(e.to_string()))
     }
 
     pub fn restore_memories_json(&mut self, id: &str, payload: &str, now: i64) -> PyResult<()> {
-        let id = CharacterId::new(id.to_owned()).map_err(|e| PyValueError::new_err(e.to_string()))?;
-        self.runtime.restore_memories(&id, payload, now).map_err(|e| PyValueError::new_err(e.to_string()))
+        let id =
+            CharacterId::new(id.to_owned()).map_err(|e| PyValueError::new_err(e.to_string()))?;
+        self.runtime
+            .restore_memories(&id, payload, now)
+            .map_err(|e| PyValueError::new_err(e.to_string()))
     }
 
-    pub fn recall_memories_json(&self, id: &str, query: Option<&str>, now: i64, limit: usize) -> PyResult<String> {
-        let id = CharacterId::new(id.to_owned()).map_err(|e| PyValueError::new_err(e.to_string()))?;
-        let records = self.runtime.recall_memories(&id, query, now, limit).map_err(|e| PyValueError::new_err(e.to_string()))?;
+    pub fn recall_memories_json(
+        &self,
+        id: &str,
+        query: Option<&str>,
+        now: i64,
+        limit: usize,
+    ) -> PyResult<String> {
+        let id =
+            CharacterId::new(id.to_owned()).map_err(|e| PyValueError::new_err(e.to_string()))?;
+        let records = self
+            .runtime
+            .recall_memories(&id, query, now, limit)
+            .map_err(|e| PyValueError::new_err(e.to_string()))?;
         serde_json::to_string(&records).map_err(|e| PyValueError::new_err(e.to_string()))
     }
 
     pub fn memories_json(&self, id: &str, now: i64) -> PyResult<String> {
-        let id = CharacterId::new(id.to_owned()).map_err(|e| PyValueError::new_err(e.to_string()))?;
-        self.runtime.memories_json(&id, now).map_err(|e| PyValueError::new_err(e.to_string()))
+        let id =
+            CharacterId::new(id.to_owned()).map_err(|e| PyValueError::new_err(e.to_string()))?;
+        self.runtime
+            .memories_json(&id, now)
+            .map_err(|e| PyValueError::new_err(e.to_string()))
     }
 
     pub fn snapshot_json(&mut self, id: &str, now: f64) -> PyResult<String> {
-        let id = CharacterId::new(id.to_owned()).map_err(|e| PyValueError::new_err(e.to_string()))?;
-        self.runtime.aggregate_snapshot_json(&id, now).map_err(|e| PyValueError::new_err(e.to_string()))
+        let id =
+            CharacterId::new(id.to_owned()).map_err(|e| PyValueError::new_err(e.to_string()))?;
+        self.runtime
+            .aggregate_snapshot_json(&id, now)
+            .map_err(|e| PyValueError::new_err(e.to_string()))
     }
 
     pub fn restore_snapshot_json(&mut self, id: &str, payload: &str, now: f64) -> PyResult<()> {
-        let id = CharacterId::new(id.to_owned()).map_err(|e| PyValueError::new_err(e.to_string()))?;
-        self.runtime.restore_aggregate_json(&id, payload, now).map_err(|e| PyValueError::new_err(e.to_string()))
+        let id =
+            CharacterId::new(id.to_owned()).map_err(|e| PyValueError::new_err(e.to_string()))?;
+        self.runtime
+            .restore_aggregate_json(&id, payload, now)
+            .map_err(|e| PyValueError::new_err(e.to_string()))
     }
 
     pub fn learning_json(&self, id: &str) -> PyResult<String> {
-        let id = CharacterId::new(id.to_owned()).map_err(|e| PyValueError::new_err(e.to_string()))?;
-        self.runtime.learning_json(&id).map_err(|e| PyValueError::new_err(e.to_string()))
+        let id =
+            CharacterId::new(id.to_owned()).map_err(|e| PyValueError::new_err(e.to_string()))?;
+        self.runtime
+            .learning_json(&id)
+            .map_err(|e| PyValueError::new_err(e.to_string()))
     }
 
-    pub fn restore_shadow_json(&mut self, id: &str, snapshot_payload: &str, learning_payload: &str, now: f64) -> PyResult<()> {
-        let id = CharacterId::new(id.to_owned()).map_err(|e| PyValueError::new_err(e.to_string()))?;
-        let snapshot_value: serde_json::Value = serde_json::from_str(snapshot_payload).map_err(|e| PyValueError::new_err(e.to_string()))?;
-        let profile: CharacterProfile = serde_json::from_value(snapshot_value.get("profile").cloned().ok_or_else(|| PyValueError::new_err("snapshot profile is missing"))?).map_err(|e| PyValueError::new_err(e.to_string()))?;
+    pub fn restore_shadow_json(
+        &mut self,
+        id: &str,
+        snapshot_payload: &str,
+        learning_payload: &str,
+        now: f64,
+    ) -> PyResult<()> {
+        let id =
+            CharacterId::new(id.to_owned()).map_err(|e| PyValueError::new_err(e.to_string()))?;
+        let snapshot_value: serde_json::Value = serde_json::from_str(snapshot_payload)
+            .map_err(|e| PyValueError::new_err(e.to_string()))?;
+        let profile: CharacterProfile = serde_json::from_value(
+            snapshot_value
+                .get("profile")
+                .cloned()
+                .ok_or_else(|| PyValueError::new_err("snapshot profile is missing"))?,
+        )
+        .map_err(|e| PyValueError::new_err(e.to_string()))?;
         if profile.id != id {
             return Err(PyValueError::new_err("snapshot character scope mismatch"));
         }
-        let captured_at = snapshot_value.get("captured_at").and_then(serde_json::Value::as_f64)
+        let captured_at = snapshot_value
+            .get("captured_at")
+            .and_then(serde_json::Value::as_f64)
             .ok_or_else(|| PyValueError::new_err("snapshot capture time is invalid"))?;
         let envelope = serde_json::json!({
             "schema_version": crate::AGGREGATE_SNAPSHOT_SCHEMA,
@@ -371,17 +509,26 @@ impl PySelfAwarenessRuntime {
             "snapshot": snapshot_value,
             "learning_json": learning_payload,
         });
-        let payload = serde_json::to_string(&envelope).map_err(|e| PyValueError::new_err(e.to_string()))?;
-        self.runtime.restore_aggregate_json(&id, &payload, now).map_err(|e| PyValueError::new_err(e.to_string()))
+        let payload =
+            serde_json::to_string(&envelope).map_err(|e| PyValueError::new_err(e.to_string()))?;
+        self.runtime
+            .restore_aggregate_json(&id, &payload, now)
+            .map_err(|e| PyValueError::new_err(e.to_string()))
     }
 
     pub fn rollback_learning(&mut self, id: &str, version: u64, now: f64) -> PyResult<u64> {
-        let id = CharacterId::new(id.to_owned()).map_err(|e| PyValueError::new_err(e.to_string()))?;
-        self.runtime.rollback_learning(&id, version, now).map_err(|e| PyValueError::new_err(e.to_string()))
+        let id =
+            CharacterId::new(id.to_owned()).map_err(|e| PyValueError::new_err(e.to_string()))?;
+        self.runtime
+            .rollback_learning(&id, version, now)
+            .map_err(|e| PyValueError::new_err(e.to_string()))
     }
 
     pub fn restore_learning_json(&mut self, id: &str, payload: &str, now: f64) -> PyResult<()> {
-        let id = CharacterId::new(id.to_owned()).map_err(|e| PyValueError::new_err(e.to_string()))?;
-        self.runtime.restore_learning_json(&id, payload, now).map_err(|e| PyValueError::new_err(e.to_string()))
+        let id =
+            CharacterId::new(id.to_owned()).map_err(|e| PyValueError::new_err(e.to_string()))?;
+        self.runtime
+            .restore_learning_json(&id, payload, now)
+            .map_err(|e| PyValueError::new_err(e.to_string()))
     }
 }

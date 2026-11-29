@@ -4,10 +4,12 @@
 //! their own modules; this layer owns the registry, scopes every call by `CharacterId`, applies
 //! explicit time and returns typed projections. Characters share implementation, never state.
 use crate::aggregate_snapshot::AggregateSnapshotError;
-use crate::events::{EmotionEvent, EventApplyOutcome, FeedbackCategory, RuntimeEventEffects, UserSignal};
+use crate::events::{
+    EmotionEvent, EventApplyOutcome, FeedbackCategory, RuntimeEventEffects, UserSignal,
+};
 use crate::identity::{CharacterId, CharacterProfile};
 use crate::introspection::{EvidenceStatus, ReflectionHint, SelfModel, SelfModelError};
-use crate::learning::{LearningError, LearningOutcome};
+use crate::learning::LearningError;
 use crate::memory::{EmotionalMemory, MemoryError};
 use crate::runtime::{CharacterRegistry, CharacterState};
 use crate::snapshot::SnapshotError;
@@ -193,7 +195,8 @@ impl SelfAwarenessRuntime {
         event.validate().map_err(SelfAwarenessError::Emotion)?;
         let id = CharacterId::new(event.character_id.clone())
             .map_err(|error| SelfAwarenessError::Emotion(error.to_string()))?;
-        let outcome = self.state_mut(&id)?
+        let outcome = self
+            .state_mut(&id)?
             .apply_event(&id, event.clone())
             .map_err(SelfAwarenessError::Emotion)?;
         Ok(matches!(outcome, EventApplyOutcome::Applied))
@@ -274,14 +277,14 @@ impl SelfAwarenessRuntime {
         payload: &str,
         now: i64,
     ) -> Result<(), SelfAwarenessError> {
-        self.state_mut(id)?.restore_emotional_memories(id, payload, now)?;
+        self.state_mut(id)?
+            .restore_emotional_memories(id, payload, now)?;
         Ok(())
     }
 
     pub fn memories_json(&self, id: &CharacterId, now: i64) -> Result<String, SelfAwarenessError> {
         Ok(self.state(id)?.serialize_emotional_memories(id, now)?)
     }
-
 
     /// Atomically replace a character's self-model after scope and evidence validation.
     pub fn replace_self_model(
@@ -396,7 +399,8 @@ impl SelfAwarenessRuntime {
         id: &CharacterId,
         now: f64,
     ) -> Result<String, SelfAwarenessError> {
-        self.registry.aggregate_snapshot_json(id, now)
+        self.registry
+            .aggregate_snapshot_json(id, now)
             .map_err(SelfAwarenessError::AggregateSnapshot)
     }
 
@@ -406,7 +410,8 @@ impl SelfAwarenessRuntime {
         payload: &str,
         now: f64,
     ) -> Result<(), SelfAwarenessError> {
-        self.registry.restore_aggregate_json(id, payload, now)
+        self.registry
+            .restore_aggregate_json(id, payload, now)
             .map_err(SelfAwarenessError::AggregateSnapshot)
     }
 

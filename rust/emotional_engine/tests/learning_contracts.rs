@@ -1,7 +1,7 @@
 //! Public KR-07 contracts: bounded explicit-feedback learning, isolation and rollback.
 use kira_emotional_engine::{
-    ChangeCause, CharacterId, CharacterProfile, CharacterState, FeedbackCategory, FeedbackEvidence,
-    EmotionEvent, EmotionEventPayload, EventApplyOutcome, EventProvenance, LearningError,
+    ChangeCause, CharacterId, CharacterProfile, CharacterState, EmotionEvent, EmotionEventPayload,
+    EventApplyOutcome, EventProvenance, FeedbackCategory, FeedbackEvidence, LearningError,
     LearningOutcome, LearningPolicy,
 };
 use std::collections::BTreeMap;
@@ -787,7 +787,6 @@ fn snapshot_schema_v3_leaves_learning_untouched() {
     );
 }
 
-
 #[test]
 fn canonical_feedback_event_updates_learning_and_emotion_once() {
     let kira = id("kira");
@@ -809,12 +808,22 @@ fn canonical_feedback_event_updates_learning_and_emotion_once() {
         EventApplyOutcome::Applied
     );
     assert_eq!(
-        state.learning(&kira).unwrap().evidence(FeedbackCategory::LikedSupport).unwrap().count,
+        state
+            .learning(&kira)
+            .unwrap()
+            .evidence(FeedbackCategory::LikedSupport)
+            .unwrap()
+            .count,
         1
     );
     let emotional: serde_json::Value = serde_json::from_str(
-        &state.emotional_engine(&kira).unwrap().to_state_json().unwrap()
-    ).unwrap();
+        &state
+            .emotional_engine(&kira)
+            .unwrap()
+            .to_state_json()
+            .unwrap(),
+    )
+    .unwrap();
     assert_eq!(emotional["emotions"]["content"], 14.0);
     assert_eq!(emotional["emotions"]["affectionate"], 6.0);
 
@@ -826,7 +835,12 @@ fn canonical_feedback_event_updates_learning_and_emotion_once() {
         EventApplyOutcome::Duplicate
     );
     assert_eq!(
-        state.learning(&kira).unwrap().evidence(FeedbackCategory::LikedSupport).unwrap().count,
+        state
+            .learning(&kira)
+            .unwrap()
+            .evidence(FeedbackCategory::LikedSupport)
+            .unwrap()
+            .count,
         1
     );
 }
@@ -850,14 +864,22 @@ fn feedback_event_confidence_scales_effects_and_learning_threshold() {
         state.apply_event(&kira, event).unwrap(),
         EventApplyOutcome::Applied
     );
-    assert!(state.learning(&kira).unwrap().evidence(FeedbackCategory::LikedSupport).is_none());
+    assert!(state
+        .learning(&kira)
+        .unwrap()
+        .evidence(FeedbackCategory::LikedSupport)
+        .is_none());
     let emotional: serde_json::Value = serde_json::from_str(
-        &state.emotional_engine(&kira).unwrap().to_state_json().unwrap()
-    ).unwrap();
+        &state
+            .emotional_engine(&kira)
+            .unwrap()
+            .to_state_json()
+            .unwrap(),
+    )
+    .unwrap();
     assert_eq!(emotional["emotions"]["content"], 7.0);
     assert_eq!(emotional["emotions"]["affectionate"], 3.0);
 }
-
 
 #[test]
 fn feedback_events_reject_invalid_confidence_and_cross_character_scope() {
@@ -879,7 +901,11 @@ fn feedback_events_reject_invalid_confidence_and_cross_character_scope() {
 
     assert!(kira_state.apply_event(&ren, event.clone()).is_err());
     assert_eq!(kira_state.learning(&kira).unwrap().version(), 0);
-    assert!(kira_state.learning(&kira).unwrap().evidence(FeedbackCategory::LikedTeasing).is_none());
+    assert!(kira_state
+        .learning(&kira)
+        .unwrap()
+        .evidence(FeedbackCategory::LikedTeasing)
+        .is_none());
 
     let mut invalid = event.clone();
     invalid.event_id = "invalid-confidence".to_owned();
@@ -903,11 +929,21 @@ fn feedback_events_reject_invalid_confidence_and_cross_character_scope() {
         EventApplyOutcome::Applied
     );
     assert_eq!(
-        kira_state.learning(&kira).unwrap().evidence(FeedbackCategory::LikedTeasing).unwrap().count,
+        kira_state
+            .learning(&kira)
+            .unwrap()
+            .evidence(FeedbackCategory::LikedTeasing)
+            .unwrap()
+            .count,
         1
     );
     assert_eq!(
-        ren_state.learning(&ren).unwrap().evidence(FeedbackCategory::LikedTeasing).unwrap().count,
+        ren_state
+            .learning(&ren)
+            .unwrap()
+            .evidence(FeedbackCategory::LikedTeasing)
+            .unwrap()
+            .count,
         1
     );
 }

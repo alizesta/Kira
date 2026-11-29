@@ -1,7 +1,7 @@
 use kira_emotional_engine::{
     CharacterId, CharacterProfile, CharacterState, EmotionEvent, EmotionEventPayload,
-    EventApplyOutcome, EventProvenance, EmotionalMemory, FeedbackCategory, MemoryCreateOutcome, MemoryError,
-    MemoryKind, MemoryProvenance, UserSignal,
+    EmotionalMemory, EventApplyOutcome, EventProvenance, FeedbackCategory, MemoryCreateOutcome,
+    MemoryError, MemoryKind, MemoryProvenance, UserSignal,
 };
 use std::collections::BTreeMap;
 
@@ -305,7 +305,6 @@ fn restored_duplicate_selection_preserves_python_list_order_not_timestamp_order(
     assert_eq!(saved[1].reinforcements, 1);
 }
 
-
 #[test]
 fn canonical_memory_events_are_atomic_scoped_and_idempotent() {
     let kira_id = CharacterId::new("kira").unwrap();
@@ -319,7 +318,8 @@ fn canonical_memory_events_are_atomic_scoped_and_idempotent() {
         16.0,
         100,
         Some(UserSignal::Stressed),
-    ).unwrap();
+    )
+    .unwrap();
     let event = EmotionEvent {
         event_id: "memory-create-1".into(),
         character_id: "kira".into(),
@@ -358,9 +358,8 @@ fn canonical_memory_events_are_atomic_scoped_and_idempotent() {
         kira.apply_event(&kira_id, reinforce).unwrap(),
         EventApplyOutcome::Applied
     );
-    let saved: Vec<EmotionalMemory> = serde_json::from_str(
-        &kira.serialize_emotional_memories(&kira_id, 110).unwrap()
-    ).unwrap();
+    let saved: Vec<EmotionalMemory> =
+        serde_json::from_str(&kira.serialize_emotional_memories(&kira_id, 110).unwrap()).unwrap();
     assert_eq!(saved[0].impact, 20.0);
     assert_eq!(saved[0].reinforcements, 1);
 
@@ -372,14 +371,23 @@ fn canonical_memory_events_are_atomic_scoped_and_idempotent() {
         provenance: EventProvenance::System,
         payload: EmotionEventPayload::MemoryCreated {
             memory: EmotionalMemory::new(
-                ren_id, "ren-memory", MemoryKind::Interaction, "private to Ren",
-                10.0, 111, None,
-            ).unwrap(),
+                ren_id,
+                "ren-memory",
+                MemoryKind::Interaction,
+                "private to Ren",
+                10.0,
+                111,
+                None,
+            )
+            .unwrap(),
         },
     };
     let before = kira.serialize_emotional_memories(&kira_id, 110).unwrap();
     assert!(kira.apply_event(&kira_id, foreign).is_err());
-    assert_eq!(kira.serialize_emotional_memories(&kira_id, 110).unwrap(), before);
+    assert_eq!(
+        kira.serialize_emotional_memories(&kira_id, 110).unwrap(),
+        before
+    );
 }
 
 #[test]
@@ -387,10 +395,17 @@ fn explicit_memory_prune_uses_a_scoped_idempotent_event() {
     let kira_id = CharacterId::new("kira").unwrap();
     let mut kira = CharacterState::new(profile("kira", "Kira")).unwrap();
     let memory = EmotionalMemory::new(
-        kira_id.clone(), "expired-memory", MemoryKind::Interaction,
-        "an expired emotional memory", 20.0, 1_000, Some(UserSignal::Stressed),
-    ).unwrap();
-    kira.create_emotional_memory(&kira_id, memory, 1_000).unwrap();
+        kira_id.clone(),
+        "expired-memory",
+        MemoryKind::Interaction,
+        "an expired emotional memory",
+        20.0,
+        1_000,
+        Some(UserSignal::Stressed),
+    )
+    .unwrap();
+    kira.create_emotional_memory(&kira_id, memory, 1_000)
+        .unwrap();
     let prune_at = 1_000 + kira_emotional_engine::memory::INTERACTION_TTL_SECONDS + 1;
     let event = EmotionEvent {
         event_id: "prune-expired-memories".into(),
@@ -427,7 +442,11 @@ fn reset_event_clears_character_learning_alongside_relationship_and_memory() {
         },
     };
     kira.apply_event(&kira_id, feedback).unwrap();
-    assert!(kira.learning(&kira_id).unwrap().evidence(FeedbackCategory::LikedSupport).is_some());
+    assert!(kira
+        .learning(&kira_id)
+        .unwrap()
+        .evidence(FeedbackCategory::LikedSupport)
+        .is_some());
 
     let reset = EmotionEvent {
         event_id: "reset-clears-learning".into(),
@@ -438,7 +457,11 @@ fn reset_event_clears_character_learning_alongside_relationship_and_memory() {
         payload: EmotionEventPayload::Reset,
     };
     kira.apply_event(&kira_id, reset).unwrap();
-    assert!(kira.learning(&kira_id).unwrap().evidence(FeedbackCategory::LikedSupport).is_none());
+    assert!(kira
+        .learning(&kira_id)
+        .unwrap()
+        .evidence(FeedbackCategory::LikedSupport)
+        .is_none());
     assert_eq!(kira.emotional_memory_count(&kira_id, 110).unwrap(), 0);
 }
 
@@ -454,9 +477,15 @@ fn reset_event_clears_only_the_owning_characters_emotional_memories() {
         (&mut ren, &ren_id, "ren-memory"),
     ] {
         let memory = EmotionalMemory::new(
-            id.clone(), memory_id, MemoryKind::Interaction, "private memory",
-            12.0, 100, None,
-        ).unwrap();
+            id.clone(),
+            memory_id,
+            MemoryKind::Interaction,
+            "private memory",
+            12.0,
+            100,
+            None,
+        )
+        .unwrap();
         state.create_emotional_memory(id, memory, 100).unwrap();
     }
 

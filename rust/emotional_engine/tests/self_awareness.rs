@@ -1,9 +1,10 @@
 //! Public contracts for the KR-08 unified self-awareness facade.
 use kira_emotional_engine::{
-    CapabilityEstimate, CapabilityEvidence, CapabilityLimit, CharacterId, CharacterProfile,
-    EmotionalEngine, EmotionalMemory, EvidenceSource, EvidenceStatus, FeedbackCategory, MemoryKind,
+    AggregateSnapshotError, CapabilityEstimate, CapabilityEvidence, CapabilityLimit, CharacterId,
+    CharacterProfile, EmotionEvent, EmotionEventPayload, EmotionalEngine, EmotionalMemory,
+    EventProvenance, EvidenceSource, EvidenceStatus, FeedbackCategory, MemoryKind,
     ReplyObservation, SelfAwarenessError, SelfAwarenessRuntime, SelfModel, SelfModelError,
-    AggregateSnapshotError, EmotionEvent, EmotionEventPayload, EventProvenance, UserSignal, UserTurn, DEFAULT_MODEL_SIGNAL_WEIGHT,
+    SnapshotError, UserSignal, UserTurn, DEFAULT_MODEL_SIGNAL_WEIGHT,
 };
 use std::collections::BTreeMap;
 
@@ -39,6 +40,22 @@ fn praise_turn() -> UserTurn {
 
 fn state_of(runtime: &mut SelfAwarenessRuntime, key: &str, now: f64) -> String {
     runtime.view(&id(key), now).unwrap().emotional_state_json
+}
+
+fn create_memory(
+    runtime: &mut SelfAwarenessRuntime,
+    owner: &CharacterId,
+    memory: EmotionalMemory,
+    occurred_at: f64,
+) -> Result<bool, SelfAwarenessError> {
+    runtime.apply_event(&EmotionEvent {
+        event_id: format!("memory-create-{}-{}", owner.as_str(), memory.id),
+        character_id: owner.as_str().to_owned(),
+        occurred_at,
+        confidence: 1.0,
+        provenance: EventProvenance::System,
+        payload: EmotionEventPayload::MemoryCreated { memory },
+    })
 }
 
 #[test]
@@ -100,21 +117,15 @@ fn interleaved_characters_never_share_private_state() {
         None,
     )
     .unwrap();
-    runtime
-        .create_memory(&kira, memory.clone(), T0 as i64)
-        .unwrap();
+    create_memory(&mut runtime, &kira, memory.clone(), T0 + 12.0).unwrap();
 
     assert_ne!(state_of(&mut runtime, "kira", T0 + 12.0), ren_before);
     assert_eq!(state_of(&mut runtime, "ren", T0 + 10.0), ren_before);
     assert_eq!(state_of(&mut runtime, "mika", T0 + 10.0), mika_before);
     assert_eq!(runtime.view(&kira, T0 + 12.0).unwrap().memory_count, 1);
     assert_eq!(runtime.view(&id("ren"), T0 + 12.0).unwrap().memory_count, 0);
-    assert_eq!(
-        runtime.create_memory(&id("ren"), memory, T0 as i64),
-        Err(SelfAwarenessError::Memory(
-            kira_emotional_engine::MemoryError::ScopeMismatch
-        ))
-    );
+    assert!(create_memory(&mut runtime, &id("ren"), memory, T0 + 12.0).is_err());
+    assert_eq!(runtime.view(&id("ren"), T0 + 12.0).unwrap().memory_count, 0);
     assert!(runtime
         .recall_memories(&id("mika"), None, T0 as i64, 4)
         .unwrap()
@@ -126,21 +137,47 @@ fn aggregate_memory_restore_recall_and_snapshot_are_character_scoped() {
     let mut runtime = trio();
     let kira = id("kira");
     let memory = EmotionalMemory::new(
-        kira.clone(), "kira-memory-aggregate", MemoryKind::Interaction,
-        "A difficult exam", 22.0, T0 as i64, Some(UserSignal::Stressed),
-    ).unwrap();
-    runtime.create_memory(&kira, memory, T0 as i64).unwrap();
+        kira.clone(),
+        "kira-memory-aggregate",
+        MemoryKind::Interaction,
+        "A difficult exam",
+        22.0,
+        T0 as i64,
+        Some(UserSignal::Stressed),
+    )
+    .unwrap();
+    create_memory(&mut runtime, &kira, memory, T0).unwrap();
     let serialized = runtime.memories_json(&kira, T0 as i64).unwrap();
     assert!(serialized.contains("A difficult exam"));
-    assert_eq!(runtime.recall_memories(&kira, Some("exam"), T0 as i64, 4).unwrap().len(), 1);
-    assert!(runtime.memories_json(&id("ren"), T0 as i64).unwrap().contains("[]"));
+    assert_eq!(
+        runtime
+            .recall_memories(&kira, Some("exam"), T0 as i64, 4)
+            .unwrap()
+            .len(),
+        1
+    );
+    assert!(runtime
+        .memories_json(&id("ren"), T0 as i64)
+        .unwrap()
+        .contains("[]"));
     let aggregate = runtime.aggregate_snapshot_json(&kira, T0 + 1.0).unwrap();
     assert!(aggregate.contains("kira-memory-aggregate"));
 
     let mut restored = trio();
-    restored.restore_aggregate_json(&kira, &aggregate, T0 + 1.0).unwrap();
-    assert_eq!(restored.memories_json(&kira, T0 as i64).unwrap(), serialized);
-    assert_eq!(restored.recall_memories(&kira, Some("exam"), T0 as i64, 4).unwrap().len(), 1);
+    restored
+        .restore_aggregate_json(&kira, &aggregate, T0 + 1.0)
+        .unwrap();
+    assert_eq!(
+        restored.memories_json(&kira, T0 as i64).unwrap(),
+        serialized
+    );
+    assert_eq!(
+        restored
+            .recall_memories(&kira, Some("exam"), T0 as i64, 4)
+            .unwrap()
+            .len(),
+        1
+    );
 }
 
 #[test]
@@ -148,9 +185,15 @@ fn typed_memory_events_are_atomic_deduplicated_and_character_scoped() {
     let mut runtime = trio();
     let kira = id("kira");
     let memory = EmotionalMemory::new(
-        kira.clone(), "typed-memory-1", MemoryKind::Interaction,
-        "Typed memory event", 16.0, T0 as i64, Some(UserSignal::Stressed),
-    ).unwrap();
+        kira.clone(),
+        "typed-memory-1",
+        MemoryKind::Interaction,
+        "Typed memory event",
+        16.0,
+        T0 as i64,
+        Some(UserSignal::Stressed),
+    )
+    .unwrap();
     let created = EmotionEvent {
         event_id: "memory-create-1".into(),
         character_id: "kira".into(),
@@ -177,10 +220,15 @@ fn typed_memory_events_are_atomic_deduplicated_and_character_scoped() {
         },
     };
     assert!(runtime.apply_event(&reinforced).unwrap());
-    let after = runtime.recall_memories(&kira, None, T0 as i64 + 1, 4).unwrap();
+    let after = runtime
+        .recall_memories(&kira, None, T0 as i64 + 1, 4)
+        .unwrap();
     assert_eq!(after[0].impact, 20.0);
     assert_eq!(after[0].reinforcements, 1);
-    assert!(runtime.recall_memories(&id("ren"), None, T0 as i64 + 1, 4).unwrap().is_empty());
+    assert!(runtime
+        .recall_memories(&id("ren"), None, T0 as i64 + 1, 4)
+        .unwrap()
+        .is_empty());
 }
 
 #[test]
@@ -188,12 +236,23 @@ fn aggregate_memory_restore_rejects_cross_character_records_atomically() {
     let mut runtime = trio();
     let kira = id("kira");
     let ren_memory = EmotionalMemory::new(
-        id("ren"), "ren-memory", MemoryKind::Interaction,
-        "Private memory", 10.0, T0 as i64, None,
-    ).unwrap();
+        id("ren"),
+        "ren-memory",
+        MemoryKind::Interaction,
+        "Private memory",
+        10.0,
+        T0 as i64,
+        None,
+    )
+    .unwrap();
     let payload = serde_json::to_string(&vec![ren_memory]).unwrap();
-    assert!(runtime.restore_memories(&kira, &payload, T0 as i64).is_err());
-    assert!(runtime.memories_json(&kira, T0 as i64).unwrap().contains("[]"));
+    assert!(runtime
+        .restore_memories(&kira, &payload, T0 as i64)
+        .is_err());
+    assert!(runtime
+        .memories_json(&kira, T0 as i64)
+        .unwrap()
+        .contains("[]"));
 }
 
 #[test]
@@ -373,17 +432,18 @@ fn snapshot_round_trip_recovers_into_a_fresh_runtime_and_rejects_foreign_scope()
     let ren_before = state_of(&mut runtime, "ren", T0 + 60.0);
     assert_eq!(
         runtime.restore_snapshot_json(&id("ren"), &payload, T0 + 60.0),
-        Err(SelfAwarenessError::AggregateSnapshot(AggregateSnapshotError::ScopeMismatch))
+        Err(SelfAwarenessError::AggregateSnapshot(
+            AggregateSnapshotError::ScopeMismatch
+        ))
     );
     assert_eq!(state_of(&mut runtime, "ren", T0 + 60.0), ren_before);
     assert!(matches!(
         recovered.restore_snapshot_json(&kira, &payload, T0 + 1.0),
         Err(SelfAwarenessError::AggregateSnapshot(
-            AggregateSnapshotError::InvalidTimestamp
+            AggregateSnapshotError::Snapshot(SnapshotError::InvalidTimestamp)
         ))
     ));
 }
-
 
 #[test]
 fn feedback_learning_is_owned_by_facade_and_survives_aggregate_restore() {
@@ -391,12 +451,16 @@ fn feedback_learning_is_owned_by_facade_and_survives_aggregate_restore() {
     let kira = id("kira");
     let ren = id("ren");
 
-    runtime.observe_feedback(&kira, FeedbackCategory::LikedSupport, T0).unwrap();
-    runtime.observe_feedback(
-        &kira,
-        FeedbackCategory::LikedSupport,
-        T0 + 8.0 * 60.0 * 60.0,
-    ).unwrap();
+    runtime
+        .observe_feedback(&kira, FeedbackCategory::LikedSupport, T0)
+        .unwrap();
+    runtime
+        .observe_feedback(
+            &kira,
+            FeedbackCategory::LikedSupport,
+            T0 + 8.0 * 60.0 * 60.0,
+        )
+        .unwrap();
 
     let kira_learning: serde_json::Value =
         serde_json::from_str(&runtime.learning_json(&kira).unwrap()).unwrap();
@@ -412,63 +476,75 @@ fn feedback_learning_is_owned_by_facade_and_survives_aggregate_restore() {
     let captured_at = T0 + 8.0 * 60.0 * 60.0 + 1.0;
     let aggregate = runtime.aggregate_snapshot_json(&kira, captured_at).unwrap();
     let mut restored = SelfAwarenessRuntime::new();
-    restored.restore_aggregate_json(&kira, &aggregate, captured_at).unwrap();
+    restored
+        .restore_aggregate_json(&kira, &aggregate, captured_at)
+        .unwrap();
     assert_eq!(
         restored.learning_json(&kira).unwrap(),
         runtime.learning_json(&kira).unwrap()
     );
 
     let before_rollback = restored.learning_json(&kira).unwrap();
-    let restored_version = restored.rollback_learning(&kira, 0, captured_at + 1.0).unwrap();
+    let restored_version = restored
+        .rollback_learning(&kira, 0, captured_at + 1.0)
+        .unwrap();
     assert_eq!(restored_version, 2);
     assert_ne!(restored.learning_json(&kira).unwrap(), before_rollback);
-    assert!(matches!(restored.learning_json(&ren), Err(SelfAwarenessError::UnknownCharacter)));
+    assert!(matches!(
+        restored.learning_json(&ren),
+        Err(SelfAwarenessError::UnknownCharacter)
+    ));
 }
 
 #[test]
 fn aggregate_restore_rejects_bad_learning_without_mutating_character() {
     let mut runtime = trio();
     let kira = id("kira");
-    runtime.observe_feedback(&kira, FeedbackCategory::LikedSupport, T0).unwrap();
-    let mut aggregate: serde_json::Value = serde_json::from_str(
-        &runtime.aggregate_snapshot_json(&kira, T0 + 1.0).unwrap()
-    ).unwrap();
+    runtime
+        .observe_feedback(&kira, FeedbackCategory::LikedSupport, T0)
+        .unwrap();
+    let mut aggregate: serde_json::Value =
+        serde_json::from_str(&runtime.aggregate_snapshot_json(&kira, T0 + 1.0).unwrap()).unwrap();
     aggregate["learning_json"] = serde_json::json!("{malformed");
     let before = runtime.learning_json(&kira).unwrap();
-    assert!(runtime.restore_aggregate_json(&kira, &aggregate.to_string(), T0 + 2.0).is_err());
+    assert!(runtime
+        .restore_aggregate_json(&kira, &aggregate.to_string(), T0 + 2.0)
+        .is_err());
     assert_eq!(runtime.learning_json(&kira).unwrap(), before);
 }
-
 
 #[test]
 fn legacy_v3_restore_preserves_live_learning_and_rebuilds_missing_learning_at_baseline() {
     let mut runtime = trio();
     let kira = id("kira");
-    runtime.observe_feedback(&kira, FeedbackCategory::LikedSupport, T0).unwrap();
-    runtime.observe_feedback(
-        &kira,
-        FeedbackCategory::LikedSupport,
-        T0 + 8.0 * 60.0 * 60.0,
-    ).unwrap();
+    runtime
+        .observe_feedback(&kira, FeedbackCategory::LikedSupport, T0)
+        .unwrap();
+    runtime
+        .observe_feedback(
+            &kira,
+            FeedbackCategory::LikedSupport,
+            T0 + 8.0 * 60.0 * 60.0,
+        )
+        .unwrap();
     let aggregate: serde_json::Value = serde_json::from_str(
-        &runtime.snapshot_json(&kira, T0 + 8.0 * 60.0 * 60.0 + 2.0).unwrap()
-    ).unwrap();
+        &runtime
+            .snapshot_json(&kira, T0 + 8.0 * 60.0 * 60.0 + 2.0)
+            .unwrap(),
+    )
+    .unwrap();
     let legacy_v3 = aggregate["snapshot"].to_string();
     let learning_before = runtime.learning_json(&kira).unwrap();
 
-    runtime.restore_snapshot_json(
-        &kira,
-        &legacy_v3,
-        T0 + 8.0 * 60.0 * 60.0 + 3.0,
-    ).unwrap();
+    runtime
+        .restore_snapshot_json(&kira, &legacy_v3, T0 + 8.0 * 60.0 * 60.0 + 3.0)
+        .unwrap();
     assert_eq!(runtime.learning_json(&kira).unwrap(), learning_before);
 
     let mut rebuilt = SelfAwarenessRuntime::new();
-    rebuilt.restore_snapshot_json(
-        &kira,
-        &legacy_v3,
-        T0 + 8.0 * 60.0 * 60.0 + 3.0,
-    ).unwrap();
+    rebuilt
+        .restore_snapshot_json(&kira, &legacy_v3, T0 + 8.0 * 60.0 * 60.0 + 3.0)
+        .unwrap();
     let rebuilt_learning: serde_json::Value =
         serde_json::from_str(&rebuilt.learning_json(&kira).unwrap()).unwrap();
     assert_eq!(rebuilt_learning["revision"]["version"], 0);
@@ -478,20 +554,19 @@ fn legacy_v3_restore_preserves_live_learning_and_rebuilds_missing_learning_at_ba
 fn aggregate_restore_rejects_backward_time_without_mutating_any_domain() {
     let mut runtime = trio();
     let kira = id("kira");
-    runtime.observe_feedback(
-        &kira,
-        FeedbackCategory::LikedSupport,
-        T0 + 100.0,
-    ).unwrap();
+    runtime
+        .observe_feedback(&kira, FeedbackCategory::LikedSupport, T0 + 100.0)
+        .unwrap();
     let learning_before = runtime.learning_json(&kira).unwrap();
     let emotion_before = state_of(&mut runtime, "kira", T0 + 100.0);
     let payload = runtime.aggregate_snapshot_json(&kira, T0 + 100.0).unwrap();
 
-    assert!(runtime.restore_aggregate_json(&kira, &payload, T0 + 99.0).is_err());
+    assert!(runtime
+        .restore_aggregate_json(&kira, &payload, T0 + 99.0)
+        .is_err());
     assert_eq!(runtime.learning_json(&kira).unwrap(), learning_before);
     assert_eq!(state_of(&mut runtime, "kira", T0 + 100.0), emotion_before);
 }
-
 
 #[test]
 fn canonical_events_are_character_scoped_deduplicated_and_persisted() {
@@ -523,7 +598,9 @@ fn canonical_events_are_character_scoped_deduplicated_and_persisted() {
 
     let snapshot = runtime.snapshot_json(&id("kira"), T0 + 2.0).unwrap();
     let mut restored = SelfAwarenessRuntime::new();
-    restored.restore_snapshot_json(&id("kira"), &snapshot, T0 + 2.0).unwrap();
+    restored
+        .restore_snapshot_json(&id("kira"), &snapshot, T0 + 2.0)
+        .unwrap();
     assert!(!restored.apply_event(&event).unwrap());
 }
 
@@ -551,7 +628,6 @@ fn canonical_event_rejection_is_atomic_and_does_not_consume_event_id() {
     assert!(!runtime.apply_event(&event).unwrap());
 }
 
-
 #[test]
 fn canonical_absence_return_initiative_and_reset_events_use_one_boundary() {
     let mut runtime = trio();
@@ -561,7 +637,9 @@ fn canonical_absence_return_initiative_and_reset_events_use_one_boundary() {
         occurred_at: T0 + 100.0,
         confidence: 1.0,
         provenance: EventProvenance::System,
-        payload: EmotionEventPayload::Absence { elapsed_seconds: 80.0 },
+        payload: EmotionEventPayload::Absence {
+            elapsed_seconds: 80.0,
+        },
     };
     assert!(runtime.apply_event(&absence).unwrap());
 
@@ -572,9 +650,8 @@ fn canonical_absence_return_initiative_and_reset_events_use_one_boundary() {
         ..absence.clone()
     };
     assert!(runtime.apply_event(&returned).unwrap());
-    let state: serde_json::Value = serde_json::from_str(
-        &state_of(&mut runtime, "mika", returned.occurred_at)
-    ).unwrap();
+    let state: serde_json::Value =
+        serde_json::from_str(&state_of(&mut runtime, "mika", returned.occurred_at)).unwrap();
     assert_eq!(state["emotions"]["affectionate"], 12.0);
     assert_eq!(state["emotions"]["lonely"], 5.0);
     assert!(state["emotions"].get("nostalgic").is_none());
@@ -604,7 +681,6 @@ fn canonical_absence_return_initiative_and_reset_events_use_one_boundary() {
     assert!(!runtime.apply_event(&absence).unwrap());
 }
 
-
 #[test]
 fn emotion_momentum_decays_and_hysteresis_prevents_near_tie_flapping() {
     let mut runtime = trio();
@@ -614,7 +690,9 @@ fn emotion_momentum_decays_and_hysteresis_prevents_near_tie_flapping() {
         occurred_at: T0 + 1.0,
         confidence: 0.5,
         provenance: EventProvenance::Classifier,
-        payload: EmotionEventPayload::UserMessage { signals: vec![UserSignal::Praise] },
+        payload: EmotionEventPayload::UserMessage {
+            signals: vec![UserSignal::Praise],
+        },
     };
     assert!(runtime.apply_event(&praise).unwrap());
     let first: serde_json::Value =
@@ -626,7 +704,9 @@ fn emotion_momentum_decays_and_hysteresis_prevents_near_tie_flapping() {
         event_id: "momentum-down-1".into(),
         occurred_at: T0 + 2.0,
         confidence: 0.5,
-        payload: EmotionEventPayload::UserMessage { signals: vec![UserSignal::Down] },
+        payload: EmotionEventPayload::UserMessage {
+            signals: vec![UserSignal::Down],
+        },
         ..praise.clone()
     };
     assert!(runtime.apply_event(&down).unwrap());
@@ -668,25 +748,35 @@ fn initiative_effects_are_scaled_by_each_characters_approved_profile_traits() {
         occurred_at: T0 + 1.0,
         confidence: 1.0,
         provenance: EventProvenance::System,
-        payload: EmotionEventPayload::Initiative { kind: "check_in".into(), intensity: 100.0, detail: None },
+        payload: EmotionEventPayload::Initiative {
+            kind: "check_in".into(),
+            intensity: 100.0,
+            detail: None,
+        },
     };
     let encoded = serde_json::to_value(&event).unwrap();
     assert_eq!(encoded["payload"]["kind"], "initiative");
     assert_eq!(encoded["payload"]["initiative_kind"], "check_in");
     assert!(runtime.apply_event(&event).unwrap());
-    let ren_event = EmotionEvent { character_id: "ren".into(), ..event };
+    let ren_event = EmotionEvent {
+        character_id: "ren".into(),
+        ..event
+    };
     assert!(runtime.apply_event(&ren_event).unwrap());
 
     let kira: serde_json::Value =
         serde_json::from_str(&state_of(&mut runtime, "kira", T0 + 1.0)).unwrap();
     let ren: serde_json::Value =
         serde_json::from_str(&state_of(&mut runtime, "ren", T0 + 1.0)).unwrap();
-    assert!(kira["emotions"]["affectionate"].as_f64().unwrap()
-        > ren["emotions"]["affectionate"].as_f64().unwrap());
-    assert!(kira["behaviors"]["gentle"].as_f64().unwrap()
-        > ren["behaviors"]["gentle"].as_f64().unwrap());
+    assert!(
+        kira["emotions"]["affectionate"].as_f64().unwrap()
+            > ren["emotions"]["affectionate"].as_f64().unwrap()
+    );
+    assert!(
+        kira["behaviors"]["gentle"].as_f64().unwrap()
+            > ren["behaviors"]["gentle"].as_f64().unwrap()
+    );
 }
-
 
 #[test]
 fn unsupported_initiative_kinds_are_rejected_before_character_mutation() {
@@ -707,7 +797,6 @@ fn unsupported_initiative_kinds_are_rejected_before_character_mutation() {
     assert!(runtime.apply_event(&event).is_err());
     assert_eq!(state_of(&mut runtime, "kira", T0), before);
 }
-
 
 #[test]
 fn zero_strength_checkin_records_initiative_metadata_without_emotion_impulses() {
@@ -731,6 +820,12 @@ fn zero_strength_checkin_records_initiative_metadata_without_emotion_impulses() 
         serde_json::from_str(&state_of(&mut runtime, "kira", T0 + 1.0)).unwrap();
     assert_eq!(after["emotions"], before["emotions"]);
     assert_eq!(after["behaviors"], before["behaviors"]);
-    assert_eq!(after["recent_events"].as_array().unwrap().last().unwrap()["name"], "proactive_check_in");
-    assert_eq!(after["recent_events"].as_array().unwrap().last().unwrap()["detail"], "exam-memory");
+    assert_eq!(
+        after["recent_events"].as_array().unwrap().last().unwrap()["name"],
+        "proactive_check_in"
+    );
+    assert_eq!(
+        after["recent_events"].as_array().unwrap().last().unwrap()["detail"],
+        "exam-memory"
+    );
 }

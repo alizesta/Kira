@@ -1,6 +1,6 @@
 //! Typed inputs crossing from Python classifiers into the deterministic core.
-use serde::{Deserialize, Deserializer, Serialize};
 use crate::memory::EmotionalMemory;
+use serde::{Deserialize, Deserializer, Serialize};
 use std::collections::BTreeMap;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
@@ -102,7 +102,6 @@ impl FeedbackCategory {
     }
 }
 
-
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum EventProvenance {
@@ -113,25 +112,46 @@ pub enum EventProvenance {
     System,
 }
 
-fn default_feedback_confidence() -> f64 { 1.0 }
+fn default_feedback_confidence() -> f64 {
+    1.0
+}
 
 /// Typed semantic event body. Adapters submit evidence; Rust owns its interpretation.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum EmotionEventPayload {
-    UserMessage { signals: Vec<UserSignal> },
-    ModelSignals { signals: Vec<UserSignal>, weight: f64 },
-    MemoryCreated { memory: EmotionalMemory },
-    MemoryReinforced { memory_id: String, impact_delta: f64 },
+    UserMessage {
+        signals: Vec<UserSignal>,
+    },
+    ModelSignals {
+        signals: Vec<UserSignal>,
+        weight: f64,
+    },
+    MemoryCreated {
+        memory: EmotionalMemory,
+    },
+    MemoryReinforced {
+        memory_id: String,
+        impact_delta: f64,
+    },
     MemoriesPruned,
     Feedback {
         category: FeedbackCategory,
         #[serde(default = "default_feedback_confidence")]
         evidence_confidence: f64,
     },
-    Reply { emotions: Vec<String>, intensity: f64 },
-    LibraryEvent { name: String, detail: Option<String>, effects: RuntimeEventEffects },
-    Absence { elapsed_seconds: f64 },
+    Reply {
+        emotions: Vec<String>,
+        intensity: f64,
+    },
+    LibraryEvent {
+        name: String,
+        detail: Option<String>,
+        effects: RuntimeEventEffects,
+    },
+    Absence {
+        elapsed_seconds: f64,
+    },
     Return,
     Initiative {
         #[serde(rename = "initiative_kind")]
@@ -156,13 +176,44 @@ pub struct EmotionEvent {
 }
 
 fn is_allowed_reply_emotion(name: &str) -> bool {
-    matches!(name,
-        "happy" | "sad" | "angry" | "fearful" | "disgusted" | "surprised" | "curious" |
-        "proud" | "arrogant" | "smug" | "playful" | "teasing" | "tsundere" | "bored" |
-        "frustrated" | "affectionate" | "flirty" | "shy" | "embarrassed" | "jealous" |
-        "laughing" | "annoyed" | "protective" | "excited" | "thinking" | "calm" |
-        "hopeful" | "disappointed" | "lonely" | "guilty" | "grateful" | "nostalgic" |
-        "confident" | "confused" | "relieved" | "content"
+    matches!(
+        name,
+        "happy"
+            | "sad"
+            | "angry"
+            | "fearful"
+            | "disgusted"
+            | "surprised"
+            | "curious"
+            | "proud"
+            | "arrogant"
+            | "smug"
+            | "playful"
+            | "teasing"
+            | "tsundere"
+            | "bored"
+            | "frustrated"
+            | "affectionate"
+            | "flirty"
+            | "shy"
+            | "embarrassed"
+            | "jealous"
+            | "laughing"
+            | "annoyed"
+            | "protective"
+            | "excited"
+            | "thinking"
+            | "calm"
+            | "hopeful"
+            | "disappointed"
+            | "lonely"
+            | "guilty"
+            | "grateful"
+            | "nostalgic"
+            | "confident"
+            | "confused"
+            | "relieved"
+            | "content"
     )
 }
 
@@ -173,9 +224,10 @@ impl EmotionEvent {
         }
         if self.character_id.is_empty()
             || self.character_id.len() > 80
-            || !self.character_id.bytes().all(|byte| {
-                byte.is_ascii_alphanumeric() || byte == b'_' || byte == b'-'
-            })
+            || !self
+                .character_id
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_' || byte == b'-')
         {
             return Err("character_id must be a canonical ASCII ID of 1..=80 characters".into());
         }
@@ -183,7 +235,10 @@ impl EmotionEvent {
             || self.occurred_at < 0.0
             || self.occurred_at >= i64::MAX as f64
         {
-            return Err("event timestamp must be finite, non-negative and within the supported clock range".into());
+            return Err(
+                "event timestamp must be finite, non-negative and within the supported clock range"
+                    .into(),
+            );
         }
         if !self.confidence.is_finite() || !(0.0..=1.0).contains(&self.confidence) {
             return Err("event confidence must be finite and within [0, 1]".into());
@@ -192,7 +247,9 @@ impl EmotionEvent {
             EmotionEventPayload::UserMessage { .. } => EventProvenance::Classifier,
             EmotionEventPayload::ModelSignals { .. } => EventProvenance::ModelInference,
             EmotionEventPayload::Feedback { .. } => EventProvenance::Classifier,
-            EmotionEventPayload::MemoryCreated { .. } | EmotionEventPayload::MemoryReinforced { .. } | EmotionEventPayload::MemoriesPruned => EventProvenance::System,
+            EmotionEventPayload::MemoryCreated { .. }
+            | EmotionEventPayload::MemoryReinforced { .. }
+            | EmotionEventPayload::MemoriesPruned => EventProvenance::System,
             EmotionEventPayload::Reply { .. } => EventProvenance::CharacterRuntime,
             EmotionEventPayload::LibraryEvent { .. } => EventProvenance::EmotionLibrary,
             EmotionEventPayload::Absence { .. }
@@ -201,7 +258,10 @@ impl EmotionEvent {
             | EmotionEventPayload::Reset => EventProvenance::System,
         };
         let provenance_matches = match (&self.payload, self.provenance) {
-            (EmotionEventPayload::LibraryEvent { .. }, EventProvenance::EmotionLibrary | EventProvenance::System) => true,
+            (
+                EmotionEventPayload::LibraryEvent { .. },
+                EventProvenance::EmotionLibrary | EventProvenance::System,
+            ) => true,
             _ => self.provenance == expected,
         };
         if !provenance_matches {
@@ -217,36 +277,53 @@ impl EmotionEvent {
                 Err("model signals must be <=16 and weight must be within [0, 1]".into())
             }
             EmotionEventPayload::MemoryCreated { memory } => {
-                if memory.character_id.as_str() != self.character_id || !memory.validate()
+                if memory.character_id.as_str() != self.character_id
+                    || !memory.validate()
                     || memory.created_at as f64 > self.occurred_at
-                    || memory.reinforced_at as f64 > self.occurred_at {
+                    || memory.reinforced_at as f64 > self.occurred_at
+                {
                     return Err("memory event scope, record or timestamp is invalid".into());
                 }
                 Ok(())
             }
-            EmotionEventPayload::MemoryReinforced { memory_id, impact_delta }
-                if memory_id.trim().is_empty() || memory_id.chars().count() > 96
-                    || !impact_delta.is_finite() || !(0.0..=100.0).contains(impact_delta) => {
+            EmotionEventPayload::MemoryReinforced {
+                memory_id,
+                impact_delta,
+            } if memory_id.trim().is_empty()
+                || memory_id.chars().count() > 96
+                || !impact_delta.is_finite()
+                || !(0.0..=100.0).contains(impact_delta) =>
+            {
                 Err("memory reinforcement payload is invalid or exceeds the 100-point bound".into())
             }
-            EmotionEventPayload::Feedback { evidence_confidence, .. }
-                if !evidence_confidence.is_finite() || !(0.0..=1.0).contains(evidence_confidence) =>
-            {
+            EmotionEventPayload::Feedback {
+                evidence_confidence,
+                ..
+            } if !evidence_confidence.is_finite() || !(0.0..=1.0).contains(evidence_confidence) => {
                 Err("feedback evidence confidence must be finite and within [0, 1]".into())
             }
-            EmotionEventPayload::Reply { emotions, intensity }
-                if emotions.len() > 3
-                    || !intensity.is_finite()
-                    || !(0.0..=100.0).contains(intensity)
-                    || emotions.iter().any(|name| !is_allowed_reply_emotion(name)) =>
+            EmotionEventPayload::Reply {
+                emotions,
+                intensity,
+            } if emotions.len() > 3
+                || !intensity.is_finite()
+                || !(0.0..=100.0).contains(intensity)
+                || emotions.iter().any(|name| !is_allowed_reply_emotion(name)) =>
             {
                 Err("reply emotions or intensity are outside the supported bounds".into())
             }
-            EmotionEventPayload::LibraryEvent { name, detail, effects } => {
+            EmotionEventPayload::LibraryEvent {
+                name,
+                detail,
+                effects,
+            } => {
                 if name.trim().is_empty() || name.chars().count() > 80 {
                     return Err("library event name must contain 1..=80 characters".into());
                 }
-                if detail.as_ref().is_some_and(|value| value.chars().count() > 180) {
+                if detail
+                    .as_ref()
+                    .is_some_and(|value| value.chars().count() > 180)
+                {
                     return Err("library event detail must not exceed 180 characters".into());
                 }
                 effects.validate()
@@ -256,11 +333,23 @@ impl EmotionEvent {
             {
                 Err("absence duration must be finite and non-negative".into())
             }
-            EmotionEventPayload::Initiative { kind, intensity, detail }
-                if !matches!(kind.as_str(), "check_in" | "comfort" | "celebrate" | "playful_prompt" | "curiosity_prompt" | "protect")
-                    || !intensity.is_finite()
-                    || !(0.0..=100.0).contains(intensity)
-                    || detail.as_ref().is_some_and(|value| value.chars().count() > 64) =>
+            EmotionEventPayload::Initiative {
+                kind,
+                intensity,
+                detail,
+            } if !matches!(
+                kind.as_str(),
+                "check_in"
+                    | "comfort"
+                    | "celebrate"
+                    | "playful_prompt"
+                    | "curiosity_prompt"
+                    | "protect"
+            ) || !intensity.is_finite()
+                || !(0.0..=100.0).contains(intensity)
+                || detail
+                    .as_ref()
+                    .is_some_and(|value| value.chars().count() > 64) =>
             {
                 Err("initiative kind or intensity is invalid".into())
             }
@@ -303,7 +392,9 @@ where
 
 fn validate_effect(name: &str, value: f64) -> Result<(), String> {
     if !value.is_finite() || !(-100.0..=100.0).contains(&value) {
-        return Err(format!("runtime event effect '{name}' must be finite and within [-100, 100]"));
+        return Err(format!(
+            "runtime event effect '{name}' must be finite and within [-100, 100]"
+        ));
     }
     Ok(())
 }
@@ -318,17 +409,63 @@ impl RuntimeEventEffects {
 
     pub fn validate(&self) -> Result<(), String> {
         const EMOTIONS: &[&str] = &[
-            "neutral", "happy", "sad", "angry", "fearful", "disgusted", "surprised", "curious",
-            "proud", "arrogant", "smug", "playful", "teasing", "tsundere", "bored",
-            "frustrated", "affectionate", "flirty", "shy", "embarrassed", "jealous",
-            "laughing", "annoyed", "protective", "excited", "thinking", "calm", "hopeful",
-            "disappointed", "lonely", "guilty", "grateful", "nostalgic", "confident",
-            "confused", "relieved", "content",
+            "neutral",
+            "happy",
+            "sad",
+            "angry",
+            "fearful",
+            "disgusted",
+            "surprised",
+            "curious",
+            "proud",
+            "arrogant",
+            "smug",
+            "playful",
+            "teasing",
+            "tsundere",
+            "bored",
+            "frustrated",
+            "affectionate",
+            "flirty",
+            "shy",
+            "embarrassed",
+            "jealous",
+            "laughing",
+            "annoyed",
+            "protective",
+            "excited",
+            "thinking",
+            "calm",
+            "hopeful",
+            "disappointed",
+            "lonely",
+            "guilty",
+            "grateful",
+            "nostalgic",
+            "confident",
+            "confused",
+            "relieved",
+            "content",
         ];
         const BEHAVIORS: &[&str] = &[
-            "playful", "teasing", "tsundere", "sarcastic", "quiet", "affectionate", "clingy",
-            "stubborn", "sulking", "cheerful", "reserved", "protective", "focused", "flirty",
-            "curious", "gentle", "formal", "energetic",
+            "playful",
+            "teasing",
+            "tsundere",
+            "sarcastic",
+            "quiet",
+            "affectionate",
+            "clingy",
+            "stubborn",
+            "sulking",
+            "cheerful",
+            "reserved",
+            "protective",
+            "focused",
+            "flirty",
+            "curious",
+            "gentle",
+            "formal",
+            "energetic",
         ];
         for (name, value) in &self.runtime_emotions {
             if !EMOTIONS.contains(&name.as_str()) {
@@ -338,15 +475,15 @@ impl RuntimeEventEffects {
         }
         for (name, value) in &self.runtime_behaviors {
             if !BEHAVIORS.contains(&name.as_str()) {
-                return Err(format!("runtime event behavior '{name}' is not allowlisted"));
+                return Err(format!(
+                    "runtime event behavior '{name}' is not allowlisted"
+                ));
             }
             validate_effect(name, *value)?;
         }
         Ok(())
     }
 }
-
-
 
 /// Result distinguishes a successful transition from an idempotent redelivery.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -433,7 +570,8 @@ mod tests {
     fn runtime_event_effects_validate_allowlists_and_bounded_magnitudes() {
         let effects = RuntimeEventEffects::from_json(
             r#"{"runtime_emotions":{"happy":12.0},"runtime_behaviors":null}"#,
-        ).unwrap();
+        )
+        .unwrap();
         assert_eq!(effects.runtime_emotions["happy"], 12.0);
         assert!(effects.runtime_behaviors.is_empty());
         for invalid in [
@@ -442,7 +580,10 @@ mod tests {
             r#"{"runtime_emotions":{"unknown_emotion":10.0}}"#,
             r#"{"runtime_behaviors":{"unknown_behavior":10.0}}"#,
         ] {
-            assert!(RuntimeEventEffects::from_json(invalid).is_err(), "{invalid}");
+            assert!(
+                RuntimeEventEffects::from_json(invalid).is_err(),
+                "{invalid}"
+            );
         }
     }
 

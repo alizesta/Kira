@@ -370,12 +370,31 @@ fn configured_event_effects_reject_unknown_keys_and_invalid_input_atomically() {
     let before = engine.to_json().unwrap();
 
     for (event, at, effects) in [
-        ("bad_json", 50_001.0, r#"{"runtime_emotions":{"happy":"not-a-number"}}"#),
-        ("unknown_emotion", 50_001.0, r#"{"runtime_emotions":{"not_an_emotion":20}}"#),
-        ("unknown_behavior", 50_001.0, r#"{"runtime_behaviors":{"not_a_behavior":20}}"#),
-        ("out_of_bounds", 50_001.0, r#"{"runtime_emotions":{"happy":100.1}}"#),
+        (
+            "bad_json",
+            50_001.0,
+            r#"{"runtime_emotions":{"happy":"not-a-number"}}"#,
+        ),
+        (
+            "unknown_emotion",
+            50_001.0,
+            r#"{"runtime_emotions":{"not_an_emotion":20}}"#,
+        ),
+        (
+            "unknown_behavior",
+            50_001.0,
+            r#"{"runtime_behaviors":{"not_a_behavior":20}}"#,
+        ),
+        (
+            "out_of_bounds",
+            50_001.0,
+            r#"{"runtime_emotions":{"happy":100.1}}"#,
+        ),
     ] {
-        assert!(engine.trigger_event(event, at, effects, None).is_err(), "{event}");
+        assert!(
+            engine.trigger_event(event, at, effects, None).is_err(),
+            "{event}"
+        );
         assert_eq!(engine.to_json().unwrap(), before, "{event} must be atomic");
     }
     assert!(engine.trigger_event("bad_time", -1.0, "{}", None).is_err());
@@ -637,21 +656,46 @@ fn public_typed_turn_deduplicates_model_signals_and_counts_the_user_message_once
         .expect("typed turn should combine classified and model-inferred signals");
 
     let state = snapshot(&engine);
-    assert_eq!(state["last_user_signals"], serde_json::json!(["thanks", "down"]));
+    assert_eq!(
+        state["last_user_signals"],
+        serde_json::json!(["thanks", "down"])
+    );
     assert_eq!(state["last_signal"].as_str(), Some("thanks"));
     assert_eq!(state["recent_events"].as_array().unwrap().len(), 2);
-    assert_eq!(state["recent_events"][0]["name"].as_str(), Some("user_message"));
-    assert_eq!(state["recent_events"][1]["name"].as_str(), Some("model_user_signal"));
+    assert_eq!(
+        state["recent_events"][0]["name"].as_str(),
+        Some("user_message")
+    );
+    assert_eq!(
+        state["recent_events"][1]["name"].as_str(),
+        Some("model_user_signal")
+    );
 
-    assert_close(state["emotions"]["grateful"].as_f64().unwrap(), 12.0, "classified thanks");
-    assert_close(state["emotions"]["sad"].as_f64().unwrap(), 9.0, "inferred down");
+    assert_close(
+        state["emotions"]["grateful"].as_f64().unwrap(),
+        12.0,
+        "classified thanks",
+    );
+    assert_close(
+        state["emotions"]["sad"].as_f64().unwrap(),
+        9.0,
+        "inferred down",
+    );
     assert_close(
         state["emotions"]["affectionate"].as_f64().unwrap(),
         14.4,
         "inferred down affectionate",
     );
-    assert_close(state["emotions"]["protective"].as_f64().unwrap(), 10.8, "inferred down protective");
-    assert_close(state["energy"].as_f64().unwrap(), 75.3, "single user-message energy charge");
+    assert_close(
+        state["emotions"]["protective"].as_f64().unwrap(),
+        10.8,
+        "inferred down protective",
+    );
+    assert_close(
+        state["energy"].as_f64().unwrap(),
+        75.3,
+        "single user-message energy charge",
+    );
     assert_close(
         state["relationship"]["familiarity"].as_f64().unwrap(),
         12.025,
@@ -710,7 +754,11 @@ fn public_typed_reply_and_feedback_apis_match_python_emotion_and_relationship_ef
     assert_eq!(reply["behaviors"]["cheerful"].as_f64().unwrap(), 8.0);
     assert_eq!(reply["behaviors"]["affectionate"].as_f64().unwrap(), 24.0);
     assert_eq!(reply["behaviors"]["gentle"].as_f64().unwrap(), 6.0);
-    assert_close(reply["energy"].as_f64().unwrap(), 75.65, "typed reply energy");
+    assert_close(
+        reply["energy"].as_f64().unwrap(),
+        75.65,
+        "typed reply energy",
+    );
     assert_close(
         reply["relationship"]["closeness"].as_f64().unwrap(),
         28.025,
@@ -719,7 +767,7 @@ fn public_typed_reply_and_feedback_apis_match_python_emotion_and_relationship_ef
 
     let mut feedback_engine = EmotionalEngine::new(now).unwrap();
     feedback_engine
-        .observe_typed_feedback(FeedbackCategory::LikedSupport, now)
+        .observe_typed_feedback(FeedbackCategory::LikedSupport, now, 1.0)
         .expect("typed feedback should apply emotion and relationship effects");
     let feedback = snapshot(&feedback_engine);
 
@@ -735,20 +783,27 @@ fn public_typed_reply_and_feedback_apis_match_python_emotion_and_relationship_ef
         50.04,
         "typed feedback trust",
     );
-    assert_close(feedback["energy"].as_f64().unwrap(), 76.0, "typed feedback energy");
+    assert_close(
+        feedback["energy"].as_f64().unwrap(),
+        76.0,
+        "typed feedback energy",
+    );
 }
-
 
 #[test]
 fn model_weight_and_reply_intensity_are_bounded_and_rejections_are_atomic() {
     let mut engine = EmotionalEngine::new(50_000.0).unwrap();
     let before = engine.to_json().unwrap();
     for weight in [-0.01, 1.01, f64::NAN, f64::INFINITY] {
-        assert!(engine.on_model_signals(vec!["praise".into()], 50_001.0, weight).is_err());
+        assert!(engine
+            .on_model_signals(vec!["praise".into()], 50_001.0, weight)
+            .is_err());
         assert_eq!(engine.to_json().unwrap(), before);
     }
     for intensity in [-0.01, 100.01, f64::NAN, f64::INFINITY] {
-        assert!(engine.observe_reply(vec!["happy".into()], intensity, 50_001.0).is_err());
+        assert!(engine
+            .observe_reply(vec!["happy".into()], intensity, 50_001.0)
+            .is_err());
         assert_eq!(engine.to_json().unwrap(), before);
     }
 }

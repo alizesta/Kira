@@ -1,6 +1,6 @@
 //! Character runtime registry: the hard isolation boundary for Kira, Ren and Mika.
-use crate::identity::{CharacterId, CharacterProfile};
 use crate::events::{EmotionEvent, EmotionEventPayload, EventApplyOutcome};
+use crate::identity::{CharacterId, CharacterProfile};
 use crate::introspection::{SelfModel, SelfModelError};
 use crate::learning::{
     FeedbackEvidence, LearningError, LearningOutcome, LearningPolicy, LearningState,
@@ -239,7 +239,6 @@ impl CharacterState {
         })
     }
 
-
     /// Validate and apply one canonical event through the sole persisted engine ledger.
     pub fn apply_event(
         &mut self,
@@ -253,46 +252,55 @@ impl CharacterState {
         // Apply against a staged engine first: duplicate IDs are detected before learning
         // timestamps are considered, and any learning rejection discards both staged domains.
         let mut next_engine = self.emotional_engine.clone();
-        let applied = next_engine.apply_event_with_profile(
-            &envelope,
-            &self.profile.baseline_traits,
-        )?;
+        let applied =
+            next_engine.apply_event_with_profile(&envelope, &self.profile.baseline_traits)?;
         if !applied {
             return Ok(EventApplyOutcome::Duplicate);
         }
         let mut next_learning = self.learning.clone();
         let mut next_memories = self.emotional_memories.clone();
         match &envelope.payload {
-            EmotionEventPayload::Feedback { category, evidence_confidence } => {
-                next_learning.record_feedback(
-                    character_id,
-                    FeedbackEvidence {
-                        category: *category,
-                        confidence: *evidence_confidence * envelope.confidence,
-                    },
-                    envelope.occurred_at,
-                ).map_err(|error| error.to_string())?;
+            EmotionEventPayload::Feedback {
+                category,
+                evidence_confidence,
+            } => {
+                next_learning
+                    .record_feedback(
+                        character_id,
+                        FeedbackEvidence {
+                            category: *category,
+                            confidence: *evidence_confidence * envelope.confidence,
+                        },
+                        envelope.occurred_at,
+                    )
+                    .map_err(|error| error.to_string())?;
             }
             EmotionEventPayload::MemoryCreated { memory } => {
-                next_memories.create(
-                    character_id,
-                    memory.clone(),
-                    envelope.occurred_at.floor() as i64,
-                ).map_err(|error| error.to_string())?;
+                next_memories
+                    .create(
+                        character_id,
+                        memory.clone(),
+                        envelope.occurred_at.floor() as i64,
+                    )
+                    .map_err(|error| error.to_string())?;
             }
-            EmotionEventPayload::MemoryReinforced { memory_id, impact_delta } => {
-                next_memories.reinforce(
-                    character_id,
-                    memory_id,
-                    *impact_delta,
-                    envelope.occurred_at.floor() as i64,
-                ).map_err(|error| error.to_string())?;
+            EmotionEventPayload::MemoryReinforced {
+                memory_id,
+                impact_delta,
+            } => {
+                next_memories
+                    .reinforce(
+                        character_id,
+                        memory_id,
+                        *impact_delta,
+                        envelope.occurred_at.floor() as i64,
+                    )
+                    .map_err(|error| error.to_string())?;
             }
             EmotionEventPayload::MemoriesPruned => {
-                next_memories.prune_expired(
-                    character_id,
-                    envelope.occurred_at.floor() as i64,
-                ).map_err(|error| error.to_string())?;
+                next_memories
+                    .prune_expired(character_id, envelope.occurred_at.floor() as i64)
+                    .map_err(|error| error.to_string())?;
             }
             EmotionEventPayload::Reset => {
                 next_memories = EmotionalMemoryStore::new(character_id.clone());
@@ -734,13 +742,21 @@ mod tests {
             state.apply_event(&id, event.clone()).unwrap(),
             EventApplyOutcome::Applied
         );
-        let after_first = state.emotional_engine(&id).unwrap().to_state_json().unwrap();
+        let after_first = state
+            .emotional_engine(&id)
+            .unwrap()
+            .to_state_json()
+            .unwrap();
         assert_eq!(
             state.apply_event(&id, event).unwrap(),
             EventApplyOutcome::Duplicate
         );
         assert_eq!(
-            state.emotional_engine(&id).unwrap().to_state_json().unwrap(),
+            state
+                .emotional_engine(&id)
+                .unwrap()
+                .to_state_json()
+                .unwrap(),
             after_first
         );
 
@@ -756,7 +772,11 @@ mod tests {
         };
         assert!(state.apply_event(&id, stale).is_err());
         assert_eq!(
-            state.emotional_engine(&id).unwrap().to_state_json().unwrap(),
+            state
+                .emotional_engine(&id)
+                .unwrap()
+                .to_state_json()
+                .unwrap(),
             after_first
         );
 
@@ -772,9 +792,12 @@ mod tests {
         };
         assert!(state.apply_event(&id, foreign).is_err());
         assert_eq!(
-            state.emotional_engine(&id).unwrap().to_state_json().unwrap(),
+            state
+                .emotional_engine(&id)
+                .unwrap()
+                .to_state_json()
+                .unwrap(),
             after_first
         );
     }
-
 }

@@ -186,8 +186,7 @@ impl AggregateSnapshot {
     ) -> Result<DecodedAggregate, AggregateSnapshotError> {
         let envelope: AggregateSnapshot = serde_json::from_value(value)
             .map_err(|error| AggregateSnapshotError::Serialization(error.to_string()))?;
-        if &envelope.character_id != expected_id || &envelope.snapshot.character_id != expected_id
-        {
+        if &envelope.character_id != expected_id || &envelope.snapshot.character_id != expected_id {
             return Err(AggregateSnapshotError::ScopeMismatch);
         }
         if envelope.snapshot.schema_version != CHARACTER_SNAPSHOT_SCHEMA {
@@ -271,11 +270,9 @@ impl CharacterRegistry {
         id: &CharacterId,
         now: f64,
     ) -> Result<String, AggregateSnapshotError> {
-        let state = self
-            .get_mut(id)
-            .ok_or(AggregateSnapshotError::Snapshot(
-                SnapshotError::MissingCharacter,
-            ))?;
+        let state = self.get_mut(id).ok_or(AggregateSnapshotError::Snapshot(
+            SnapshotError::MissingCharacter,
+        ))?;
         AggregateSnapshot::capture(state, id, now)?.to_json()
     }
 
@@ -289,11 +286,9 @@ impl CharacterRegistry {
     ) -> Result<(), AggregateSnapshotError> {
         let decoded = AggregateSnapshot::decode(payload, id, now)?;
         if self.get(id).is_some() {
-            let state = self
-                .get_mut(id)
-                .ok_or(AggregateSnapshotError::Snapshot(
-                    SnapshotError::MissingCharacter,
-                ))?;
+            let state = self.get_mut(id).ok_or(AggregateSnapshotError::Snapshot(
+                SnapshotError::MissingCharacter,
+            ))?;
             return AggregateSnapshot::restore_into(state, id, decoded, now);
         }
         let DecodedAggregate {

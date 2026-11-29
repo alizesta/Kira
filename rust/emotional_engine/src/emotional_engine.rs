@@ -14,7 +14,9 @@ mod transitions;
 
 use self::config::RuntimeConfig;
 use self::state::EmotionalState;
-use crate::events::{EmotionEvent, EmotionEventPayload, FeedbackCategory, RuntimeEventEffects, UserSignal};
+use crate::events::{
+    EmotionEvent, EmotionEventPayload, FeedbackCategory, RuntimeEventEffects, UserSignal,
+};
 use crate::relationship::RelationshipDeltas;
 use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyList};
@@ -110,6 +112,9 @@ impl EmotionalEngine {
             .map_err(|error| pyo3::exceptions::PyValueError::new_err(error.to_string()))?;
         let event: EmotionEvent = serde_json::from_str(payload)
             .map_err(|error| pyo3::exceptions::PyValueError::new_err(error.to_string()))?;
+        event
+            .validate()
+            .map_err(pyo3::exceptions::PyValueError::new_err)?;
         if event.character_id != expected.as_str() {
             return Err(pyo3::exceptions::PyValueError::new_err(
                 "event character scope does not match this Rust engine",
@@ -118,9 +123,11 @@ impl EmotionalEngine {
         let profile_traits: std::collections::BTreeMap<String, f64> =
             serde_json::from_str(profile_traits_json)
                 .map_err(|error| pyo3::exceptions::PyValueError::new_err(error.to_string()))?;
-        if profile_traits.values().any(|value| !value.is_finite() || !(0.0..=1.0).contains(value)) {
+        if profile_traits.iter().any(|(name, value)| {
+            name.trim().is_empty() || !value.is_finite() || !(0.0..=1.0).contains(value)
+        }) {
             return Err(pyo3::exceptions::PyValueError::new_err(
-                "profile traits must be finite and within [0, 1]",
+                "profile traits must have non-empty names and finite values within [0, 1]",
             ));
         }
         self.apply_event_with_profile(&event, &profile_traits)
@@ -249,7 +256,8 @@ impl EmotionalEngine {
     }
 
     pub fn runtime_config_json(&self) -> PyResult<String> {
-        serde_json::to_string(&self.config).map_err(|error| pyo3::exceptions::PyValueError::new_err(error.to_string()))
+        serde_json::to_string(&self.config)
+            .map_err(|error| pyo3::exceptions::PyValueError::new_err(error.to_string()))
     }
 
     pub fn to_json(&self) -> PyResult<String> {
@@ -301,37 +309,6 @@ impl EmotionalEngine {
             },
         )
     }
-
-    /// Apply a canonical event after checking its character scope and approved profile values.
-    #[pyo3(signature = (expected_character_id, payload, profile_traits_json="{}"))]
-    pub fn apply_event_json(
-        &mut self,
-        expected_character_id: &str,
-        payload: &str,
-        profile_traits_json: &str,
-    ) -> PyResult<bool> {
-        let event: EmotionEvent = serde_json::from_str(payload)
-            .map_err(pyo3::exceptions::PyValueError::new_err)?;
-        event.validate().map_err(pyo3::exceptions::PyValueError::new_err)?;
-        if event.character_id != expected_character_id {
-            return Err(pyo3::exceptions::PyValueError::new_err(
-                "event character scope does not match the Rust mirror",
-            ));
-        }
-        let profile_traits: std::collections::BTreeMap<String, f64> =
-            serde_json::from_str(profile_traits_json)
-                .map_err(pyo3::exceptions::PyValueError::new_err)?;
-        if profile_traits.iter().any(|(name, value)| {
-            name.trim().is_empty() || !value.is_finite() || !(0.0..=1.0).contains(value)
-        }) {
-            return Err(pyo3::exceptions::PyValueError::new_err(
-                "profile traits must have non-empty names and finite values within [0, 1]",
-            ));
-        }
-        EmotionalEngine::apply_event_with_profile(self, &event, &profile_traits)
-            .map_err(pyo3::exceptions::PyValueError::new_err)
-    }
-
 }
 
 impl EmotionalEngine {
@@ -377,16 +354,28 @@ impl EmotionalEngine {
         profile_traits: &std::collections::BTreeMap<String, f64>,
     ) -> Result<bool, String> {
         event.validate()?;
-        if self.state.processed_event_ids.iter().any(|seen| seen == &event.event_id) {
+        if self
+            .state
+            .processed_event_ids
+            .iter()
+            .any(|seen| seen == &event.event_id)
+        {
             return Ok(false);
         }
 
         let mut next = self.state.clone();
         match &event.payload {
             EmotionEventPayload::UserMessage { signals } => {
-                let names = signals.iter().map(|signal| signal.as_str().to_string()).collect();
+                let names = signals
+                    .iter()
+                    .map(|signal| signal.as_str().to_string())
+                    .collect();
                 transitions::observe_user_message_with_confidence(
-                    &mut next, &self.config, names, event.occurred_at, event.confidence,
+                    &mut next,
+                    &self.config,
+                    names,
+                    event.occurred_at,
+                    event.confidence,
                 )?;
             }
             EmotionEventPayload::MemoryCreated { .. }
@@ -394,27 +383,49 @@ impl EmotionalEngine {
             | EmotionEventPayload::MemoriesPruned => {
                 transitions::advance(&mut next, &self.config, event.occurred_at)?;
             }
-            EmotionEventPayload::Feedback { category, evidence_confidence } => {
+            EmotionEventPayload::Feedback {
+                category,
+                evidence_confidence,
+            } => {
                 transitions::advance(&mut next, &self.config, event.occurred_at)?;
                 transitions::observe_relationship_feedback_with_confidence(
-                    &mut next, &self.config, category.as_str(),
+                    &mut next,
+                    &self.config,
+                    category.as_str(),
                     *evidence_confidence * event.confidence,
                 )?;
             }
             EmotionEventPayload::ModelSignals { signals, weight } => {
-                let names = signals.iter().map(|signal| signal.as_str().to_string()).collect();
+                let names = signals
+                    .iter()
+                    .map(|signal| signal.as_str().to_string())
+                    .collect();
                 transitions::on_model_signals(
-                    &mut next, &self.config, names, event.occurred_at, *weight * event.confidence,
+                    &mut next,
+                    &self.config,
+                    names,
+                    event.occurred_at,
+                    *weight * event.confidence,
                 )?;
             }
-            EmotionEventPayload::Reply { emotions, intensity } => {
+            EmotionEventPayload::Reply {
+                emotions,
+                intensity,
+            } => {
                 transitions::observe_reply(
-                    &mut next, &self.config, emotions.clone(), *intensity * event.confidence,
+                    &mut next,
+                    &self.config,
+                    emotions.clone(),
+                    *intensity * event.confidence,
                     event.occurred_at,
                 )?;
                 transitions::observe_relationship_reply(&mut next, &self.config, emotions.clone());
             }
-            EmotionEventPayload::LibraryEvent { name, detail, effects } => {
+            EmotionEventPayload::LibraryEvent {
+                name,
+                detail,
+                effects,
+            } => {
                 let mut scaled_effects = effects.clone();
                 for amount in scaled_effects.runtime_emotions.values_mut() {
                     *amount *= event.confidence;
@@ -423,22 +434,38 @@ impl EmotionalEngine {
                     *amount *= event.confidence;
                 }
                 transitions::trigger_event(
-                    &mut next, &self.config, name, detail.as_deref(), event.occurred_at,
+                    &mut next,
+                    &self.config,
+                    name,
+                    detail.as_deref(),
+                    event.occurred_at,
                     &scaled_effects,
                 )?;
             }
             EmotionEventPayload::Absence { elapsed_seconds } => {
                 transitions::observe_absence(
-                    &mut next, &self.config, *elapsed_seconds, event.occurred_at,
+                    &mut next,
+                    &self.config,
+                    *elapsed_seconds,
+                    event.occurred_at,
                 )?;
             }
             EmotionEventPayload::Return => {
                 transitions::observe_return(&mut next, &self.config, event.occurred_at)?;
             }
-            EmotionEventPayload::Initiative { kind, intensity, detail } => {
+            EmotionEventPayload::Initiative {
+                kind,
+                intensity,
+                detail,
+            } => {
                 transitions::observe_initiative(
-                    &mut next, &self.config, profile_traits, kind,
-                    *intensity * event.confidence, detail.as_deref(), event.occurred_at,
+                    &mut next,
+                    &self.config,
+                    profile_traits,
+                    kind,
+                    *intensity * event.confidence,
+                    detail.as_deref(),
+                    event.occurred_at,
                 )?;
             }
             EmotionEventPayload::Reset => {
@@ -587,7 +614,10 @@ impl EmotionalEngine {
         let mut next = self.state.clone();
         transitions::advance(&mut next, &self.config, now)?;
         transitions::observe_relationship_feedback_with_confidence(
-            &mut next, &self.config, category.as_str(), confidence,
+            &mut next,
+            &self.config,
+            category.as_str(),
+            confidence,
         )?;
         self.state = next;
         Ok(())
