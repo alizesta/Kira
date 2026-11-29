@@ -13,27 +13,50 @@ if errorlevel 1 (
     exit /b 1
 )
 
-python -c "import maturin" >nul 2>nul
+if not defined KIRA_PYTHON (
+    if exist ".venv\Scripts\python.exe" (
+        set "KIRA_PYTHON=.venv\Scripts\python.exe"
+    ) else (
+        set "KIRA_PYTHON=python"
+    )
+)
+
+"%KIRA_PYTHON%" -c "import maturin" >nul 2>nul
 if errorlevel 1 (
-    echo ERROR: Maturin is missing from the active Python environment.
-    echo Install it with: python -m pip install maturin
+    echo ERROR: Maturin is missing from the selected Python environment.
+    echo Install it with: "%KIRA_PYTHON%" -m pip install maturin
     exit /b 1
 )
 
 pushd rust\emotional_engine
-python -m maturin develop --release --features python-extension
+"%KIRA_PYTHON%" -m maturin build --release --features python-extension --interpreter "%KIRA_PYTHON%"
 if errorlevel 1 (
     popd
-    echo ERROR: PyO3 extension build failed.
+    echo ERROR: PyO3 wheel build failed.
+    exit /b 1
+)
+
+set "KIRA_WHEEL="
+for %%F in (target\wheels\kira_emotional_engine-*.whl) do set "KIRA_WHEEL=%%F"
+if not defined KIRA_WHEEL (
+    popd
+    echo ERROR: Maturin did not produce the expected kira_emotional_engine wheel.
+    exit /b 1
+)
+
+"%KIRA_PYTHON%" -m pip install --force-reinstall "%KIRA_WHEEL%"
+if errorlevel 1 (
+    popd
+    echo ERROR: Could not install the built PyO3 wheel into the selected Python environment.
     exit /b 1
 )
 popd
 
-python -c "import kira_emotional_engine as m; required=('EmotionalEngine','CharacterState','SelfAwarenessRuntime'); missing=[name for name in required if not hasattr(m,name)]; assert not missing, 'Missing extension exports: '+', '.join(missing); print('PyO3 extension import OK:', ', '.join(required))"
+"%KIRA_PYTHON%" -c "import kira_emotional_engine as m; required=('EmotionalEngine','CharacterState','SelfAwarenessRuntime'); missing=[name for name in required if not hasattr(m,name)]; assert not missing, 'Missing extension exports: '+', '.join(missing); print('PyO3 extension import OK:', ', '.join(required))"
 if errorlevel 1 (
     echo ERROR: Built extension could not be imported or is missing required exports.
     exit /b 1
 )
 
-echo Rust extension build and import completed.
+echo Rust extension wheel build, install and import completed.
 exit /b 0
