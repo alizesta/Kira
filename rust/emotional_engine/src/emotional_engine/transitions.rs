@@ -311,8 +311,10 @@ pub(super) fn observe_reply(
 
     for (index, emotion) in valid.iter().enumerate() {
         let value = clamp(level * weights[index]);
-        let current = state.emotions.entry(emotion.clone()).or_insert(0.0);
-        *current = current.max(value);
+        let current = state.emotions.get(emotion).copied().unwrap_or(0.0);
+        if value > current {
+            bump_emotion(state, emotion, value - current);
+        }
         let behaviors: &[(&str, f64)] = match emotion.as_str() {
             "happy" => &[("cheerful", 8.0)],
             "sad" => &[("quiet", 8.0), ("gentle", 10.0)],
