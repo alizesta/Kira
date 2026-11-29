@@ -293,6 +293,7 @@ def _valid_self_model_payload(model: object, character_id: str, captured_at: flo
     ):
         return False
     evidence_ids = set()
+    evidence_by_id = {}
     for evidence in model["evidence"]:
         if (
             not isinstance(evidence, dict)
@@ -308,6 +309,7 @@ def _valid_self_model_payload(model: object, character_id: str, captured_at: flo
         ):
             return False
         evidence_ids.add(evidence["id"])
+        evidence_by_id[evidence["id"]] = evidence
     if model["active_hint"] is not None:
         hint = model["active_hint"]
         if (
@@ -320,6 +322,8 @@ def _valid_self_model_payload(model: object, character_id: str, captured_at: flo
             or not hint["evidence_ids"]
             or not all(isinstance(item, str) and item in evidence_ids for item in hint["evidence_ids"])
             or len(set(hint["evidence_ids"])) != len(hint["evidence_ids"])
+            or hint["evidence_ids"] != model["last_reflection_evidence_ids"]
+            or any(evidence_by_id[item]["observed_at"] > hint["created_at"] for item in hint["evidence_ids"])
             or not _is_json_integer(hint["created_at"])
             or not _is_json_integer(hint["expires_at"], minimum=1)
             or hint["created_at"] > captured_at
@@ -351,6 +355,18 @@ def _valid_self_model_payload(model: object, character_id: str, captured_at: flo
             or estimate["last_verified_at"] > captured_at
         ):
             return False
+        status = estimate["evidence_status"]
+        if status == "verified":
+            if not estimate["evidence_ids"] or estimate["confidence"] <= 0.0 or any(
+                evidence_by_id[item]["observed_at"] > estimate["last_verified_at"]
+                for item in estimate["evidence_ids"]
+            ):
+                return False
+        elif status == "inferred":
+            if not estimate["evidence_ids"] or estimate["confidence"] <= 0.0 or estimate["last_verified_at"] != 0:
+                return False
+        elif estimate["confidence"] != 0.0 or estimate["last_verified_at"] != 0:
+            return False
     for limit in model["limits"]:
         if (
             not isinstance(limit, dict)
@@ -375,6 +391,18 @@ def _valid_self_model_payload(model: object, character_id: str, captured_at: flo
             or limit["last_verified_at"] > captured_at
         ):
             return False
+        status = limit["evidence_status"]
+        if status == "verified":
+            if not limit["evidence_ids"] or limit["confidence"] <= 0.0 or any(
+                evidence_by_id[item]["observed_at"] > limit["last_verified_at"]
+                for item in limit["evidence_ids"]
+            ):
+                return False
+        elif status == "inferred":
+            if not limit["evidence_ids"] or limit["confidence"] <= 0.0 or limit["last_verified_at"] != 0:
+                return False
+        elif limit["confidence"] != 0.0 or limit["last_verified_at"] != 0:
+            return False
     if not all(
         isinstance(item, str) and item in evidence_ids
         for item in model["last_reflection_evidence_ids"]
@@ -387,9 +415,28 @@ def _valid_self_model_payload(model: object, character_id: str, captured_at: flo
         for history in model["reflection_evidence_history"]
     ):
         return False
-    if len(model["reflection_evidence_history"]) != model["reflection_window_count"]:
+    if (
+        len(model["reflection_evidence_history"]) != model["reflection_window_count"]
+        or model["reflection_window_count"] > 12
+        or len(model["last_reflection_evidence_ids"]) > 12
+        or len(set(model["last_reflection_evidence_ids"])) != len(model["last_reflection_evidence_ids"])
+    ):
         return False
-    if model["reflection_window_count"] > 12:
+    for history in model["reflection_evidence_history"]:
+        if (
+            not history
+            or len(history) > 12
+            or len(set(history)) != len(history)
+        ):
+            return False
+    if model["reflection_window_count"] == 0:
+        if model["last_reflection_at"] != 0 or model["reflection_window_started_at"] != 0 or model["last_reflection_evidence_ids"]:
+            return False
+    elif (
+        model["last_reflection_at"] < model["reflection_window_started_at"]
+        or not model["last_reflection_evidence_ids"]
+        or model["reflection_evidence_history"][-1] != model["last_reflection_evidence_ids"]
+    ):
         return False
     return True
 
