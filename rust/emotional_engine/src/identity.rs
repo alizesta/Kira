@@ -20,9 +20,11 @@ impl<'de> Deserialize<'de> for CharacterId {
 impl CharacterId {
     pub fn new(value: impl Into<String>) -> Result<Self, IdentityError> {
         let value = value.into();
+        // Match Python CharacterRegistry._normalise_profile: safe ASCII IDs
+        // may contain mixed case, underscores and hyphens, up to 80 characters.
         let valid = !value.is_empty()
-            && value.len() <= 32
-            && value.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-');
+            && value.len() <= 80
+            && value.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-');
         if !valid { return Err(IdentityError::InvalidId); }
         Ok(Self(value))
     }
@@ -67,7 +69,10 @@ impl<'de> Deserialize<'de> for CharacterProfile {
 
 impl CharacterProfile {
     pub fn validate(&self) -> Result<(), IdentityError> {
-        if self.display_name.trim().is_empty() || self.display_name.len() > 80 || self.identity_version == 0 {
+        if self.display_name.trim().is_empty()
+            || self.display_name.chars().count() > 80
+            || self.identity_version == 0
+        {
             return Err(IdentityError::InvalidProfile);
         }
         if self.baseline_traits.iter().any(|(k, v)| k.trim().is_empty() || !v.is_finite() || !(0.0..=1.0).contains(v)) {
@@ -87,8 +92,8 @@ impl std::error::Error for IdentityError {}
 #[cfg(test)]
 mod tests {
     use super::*;
-    #[test] fn serde_rejects_noncanonical_character_ids() {
-        assert!(serde_json::from_str::<CharacterId>("\"Kira\"").is_err());
+    #[test] fn serde_rejects_invalid_character_ids() {
+        assert!(serde_json::from_str::<CharacterId>("\"kira/path\"").is_err());
         assert!(serde_json::from_str::<CharacterId>("\"../kira\"").is_err());
         assert!(serde_json::from_str::<CharacterId>("\"\"").is_err());
         assert_eq!(serde_json::from_str::<CharacterId>("\"mika\"").unwrap().as_str(), "mika");
@@ -110,6 +115,22 @@ mod tests {
     }
 
     #[test]
+    fn profile_display_name_limit_counts_unicode_characters_not_utf8_bytes() {
+        let valid = CharacterProfile {
+            id: CharacterId::new("kira").unwrap(),
+            display_name: "کیرا".repeat(20),
+            identity_version: 1,
+            baseline_traits: BTreeMap::new(),
+        };
+        assert!(valid.validate().is_ok());
+        let invalid = CharacterProfile {
+            display_name: "ک".repeat(81),
+            ..valid
+        };
+        assert_eq!(invalid.validate(), Err(IdentityError::InvalidProfile));
+    }
+
+    #[test]
     fn serde_round_trips_valid_character_profiles() {
         let profile = CharacterProfile {
             id: CharacterId::new("ren").unwrap(),
@@ -125,8 +146,10 @@ mod tests {
 
     #[test] fn ids_are_canonical_and_bounded() {
         assert!(CharacterId::new("kira").is_ok());
-        assert!(CharacterId::new("Mika").is_err());
+        assert!(CharacterId::new("mika/path").is_err());
         assert!(CharacterId::new("../kira").is_err());
+        assert!(CharacterId::new("a".repeat(81)).is_err());
+        assert!(CharacterId::new(format!("{}-123456", "a".repeat(40))).is_ok());
         assert!(CharacterId::new("").is_err());
     }
 }
