@@ -16,7 +16,7 @@ class RustSnapshotPersistenceError(RuntimeError):
     """Raised when a character-scoped Rust snapshot cannot be saved or restored."""
 
 
-RUST_CHARACTER_SNAPSHOT_SCHEMA = 2
+RUST_CHARACTER_SNAPSHOT_SCHEMA = 3
 
 
 def _snapshot_timestamp(now: float) -> float:
