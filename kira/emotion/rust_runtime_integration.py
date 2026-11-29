@@ -122,6 +122,9 @@ class RustMoodShadowIntegration:
         impact: float, now: float, signal: str | None,
     ) -> None:
         """Mirror one accepted Python memory write as a typed aggregate event."""
+        rollout = self._rollout
+        if rollout is None or not rollout.is_enabled(character_id):
+            return
         try:
             with self._lock_for(character_id):
                 shadow = self._ensure_memory_facade(runtime, now, character_id)
@@ -142,6 +145,10 @@ class RustMoodShadowIntegration:
             with self._lock:
                 self._feedback_shadows.pop(character_id, None)
                 self._shadows.pop(character_id, None)
+            if hasattr(runtime, "memory_observer"):
+                runtime.memory_observer = None
+            if hasattr(runtime, "memory_recall_observer"):
+                runtime.memory_recall_observer = None
 
     def _sync_memory_facade(self, character_id: str, runtime: Any, now: float) -> None:
         rollout = self._rollout
@@ -525,6 +532,9 @@ class RustMoodShadowIntegration:
                         raise RustRolloutValidationError(
                             "emotion and aggregate event deduplication differ"
                         )
+                    if not emotion_applied:
+                        python_result["duplicate"] = True
+                        return shadow.snapshot(now)
                     emotion_state = json.loads(shadow.export_state()["emotional_state_json"])
                     aggregate_state = json.loads(
                         aggregate.view(character_id, now)["emotional_state_json"]
@@ -536,6 +546,8 @@ class RustMoodShadowIntegration:
                     return shadow.snapshot(now)
 
                 def validate(rust_snapshot: Any) -> bool:
+                    if python_result.get("duplicate"):
+                        return True
                     python_snapshot = python_call()
                     if not isinstance(python_snapshot, dict):
                         raise TypeError("Python runtime snapshot must be a mapping")
@@ -590,6 +602,8 @@ class RustMoodShadowIntegration:
                     with self._lock:
                         self._shadows.pop(character_id, None)
                         self._feedback_shadows.pop(character_id, None)
+                if python_result.get("duplicate"):
+                    return None
                 return python_call()
         except Exception as error:
             _log.warning(
