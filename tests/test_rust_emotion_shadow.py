@@ -23,6 +23,48 @@ from kira.emotion.rust_persistence import (
 )
 
 
+def _snapshot_payload(character_id, now, *, engine_extra=None):
+    """Build a structurally valid v3 bridge snapshot for persistence adapter unit tests."""
+    engine_state = {
+        "schema": 1, "updated_at": now, "emotions": {},
+        "behaviors": {"playful": 15.0, "affectionate": 14.0, "teasing": 8.0, "sarcastic": 6.0},
+        "energy": 76.0,
+        "relationship": {"trust": 50.0, "closeness": 28.0, "familiarity": 12.0, "comfort": 45.0, "tension": 0.0},
+        "last_signal": "", "last_interaction": 0.0, "last_user_signals": [], "recent_events": [],
+    }
+    engine_state.update(engine_extra or {})
+    runtime_config = {
+        "emotion_half_life_s": 1320.0, "behavior_half_life_s": 3300.0,
+        "energy_recovery_per_second": 0.0032, "user_message_energy_cost": 0.7,
+        "reply_energy_cost": 0.35, "relationship_tension_recovery_per_day": 2.0,
+        "wait_after_s": 2700.0, "away_after_s": 21600.0, "very_long_away_s": 86400.0,
+        "event_limit": 80,
+        "relationship_deltas": {
+            "thanks_closeness": 0.12, "thanks_comfort": 0.10,
+            "apology_tension": -0.8, "apology_trust": 0.08,
+            "hostile_tension": 0.5, "hostile_comfort": -0.12,
+            "familiarity_per_message": 0.025, "reply_closeness": 0.025,
+            "liked_feedback_comfort": 0.08, "liked_feedback_trust": 0.04,
+            "disliked_teasing_comfort": 0.10, "disliked_teasing_trust": 0.06,
+            "disliked_teasing_tension": -0.08, "accuracy_correction_trust": -0.12,
+        },
+    }
+    return {
+        "schema_version": 3, "character_id": character_id,
+        "profile": {"id": character_id, "display_name": character_id, "identity_version": 1, "baseline_traits": {}},
+        "captured_at": now,
+        "emotional_engine_json": json.dumps(engine_state),
+        "runtime_config_json": json.dumps(runtime_config),
+        "self_model": {
+            "character_id": character_id, "evidence": [], "capabilities": [], "limits": [],
+            "active_hint": None, "uncertainty_count": 0, "verified_corrections": 0, "error_count": 0,
+            "last_reflection_at": 0, "reflection_window_started_at": 0, "reflection_window_count": 0,
+            "last_reflection_evidence_ids": [], "reflection_evidence_history": [],
+        },
+        "emotional_memories": [],
+    }
+
+
 class RustEmotionShadowTests(unittest.TestCase):
     def test_complete_runtime_policy_mapping(self):
         library = SimpleNamespace(rules={"emotional_runtime": {
@@ -281,16 +323,7 @@ class RustEmotionShadowTests(unittest.TestCase):
                 self.value = value
 
             def snapshot_json(self, now):
-                return json.dumps({
-                    "schema_version": 3,
-                    "character_id": self.character_id,
-                    "profile": {},
-                    "captured_at": now,
-                    "emotional_engine_json": json.dumps({"value": self.value}),
-                    "runtime_config_json": "{}",
-                    "self_model": {},
-                    "emotional_memories": [],
-                })
+                return json.dumps(_snapshot_payload(self.character_id, now, engine_extra={"value": self.value}))
 
             def restore_snapshot_json(self, payload, now):
                 snapshot = json.loads(payload)
@@ -320,12 +353,7 @@ class RustEmotionShadowTests(unittest.TestCase):
             snapshot_calls = 0
             def snapshot_json(self, now):
                 self.snapshot_calls += 1
-                return json.dumps({
-                    "schema_version": 3, "character_id": "kira",
-                    "profile": {}, "captured_at": now,
-                    "emotional_engine_json": "{}", "runtime_config_json": "{}",
-                    "self_model": {}, "emotional_memories": [],
-                })
+                return json.dumps(_snapshot_payload(self.character_id, now))
             def restore_snapshot_json(self, payload, now):
                 raise AssertionError("invalid envelope must be rejected before Rust restore")
 
@@ -358,13 +386,7 @@ class RustEmotionShadowTests(unittest.TestCase):
             character_id = "mika"
             value = 1
             def snapshot_json(self, now):
-                return json.dumps({
-                    "schema_version": 3, "character_id": "mika",
-                    "profile": {}, "captured_at": now,
-                    "emotional_engine_json": json.dumps({"value": self.value}),
-                    "runtime_config_json": "{}", "self_model": {},
-                    "emotional_memories": [],
-                })
+                return json.dumps(_snapshot_payload(self.character_id, now, engine_extra={"value": self.value}))
 
         with tempfile.TemporaryDirectory() as directory:
             store = RustCharacterStatePersistence(directory, "mika")
@@ -409,12 +431,7 @@ class RustEmotionShadowTests(unittest.TestCase):
             snapshot_calls = 0
             def snapshot_json(self, now):
                 self.snapshot_calls += 1
-                return json.dumps({
-                    "schema_version": 3, "character_id": "kira",
-                    "profile": {}, "captured_at": now,
-                    "emotional_engine_json": "{}", "runtime_config_json": "{}",
-                    "self_model": {}, "emotional_memories": [],
-                })
+                return json.dumps(_snapshot_payload(self.character_id, now))
             def restore_snapshot_json(self, payload, now):
                 raise AssertionError("invalid envelope must be rejected before Rust restore")
 
@@ -439,12 +456,7 @@ class RustEmotionShadowTests(unittest.TestCase):
         class FakeCharacterState:
             character_id = "mika"
             def snapshot_json(self, now):
-                return json.dumps({
-                    "schema_version": 3, "character_id": "mika",
-                    "profile": {}, "captured_at": now,
-                    "emotional_engine_json": "{}", "runtime_config_json": "{}",
-                    "self_model": {}, "emotional_memories": [],
-                })
+                return json.dumps(_snapshot_payload(self.character_id, now))
             def restore_snapshot_json(self, payload, now):
                 raise AssertionError("invalid envelope must be rejected before Rust restore")
 
@@ -473,16 +485,7 @@ class RustEmotionShadowTests(unittest.TestCase):
 
             def snapshot_json(self, now):
                 self.snapshot_calls += 1
-                return json.dumps({
-                    "schema_version": 3,
-                    "character_id": "kira",
-                    "profile": {},
-                    "captured_at": now,
-                    "emotional_engine_json": "{}",
-                    "runtime_config_json": "{}",
-                    "self_model": {},
-                    "emotional_memories": [],
-                })
+                return json.dumps(_snapshot_payload(self.character_id, now))
 
         with tempfile.TemporaryDirectory() as directory:
             store = RustCharacterStatePersistence(directory, "kira")
@@ -524,12 +527,7 @@ class RustEmotionShadowTests(unittest.TestCase):
             def snapshot_json(self, now):
                 if self.fail:
                     raise RuntimeError("native snapshot validation failed")
-                snapshot = {
-                    "schema_version": 3, "character_id": "ren",
-                    "profile": {}, "captured_at": now,
-                    "emotional_engine_json": "{}", "runtime_config_json": "{}",
-                    "self_model": {}, "emotional_memories": [],
-                }
+                snapshot = _snapshot_payload(self.character_id, now)
                 if self.malformed:
                     snapshot["unexpected"] = True
                 return json.dumps(snapshot)
