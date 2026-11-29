@@ -26,10 +26,25 @@ class FakeRuntime:
         self.hints = []
         self.corrections = []
         self.saved = []
+        self.fail_save_once = False
         self.replaced = 0
 
     def snapshot_json(self, character_id, now):
-        return json.dumps({"snapshot": {"self_model": self.model}})
+        return json.dumps({
+            "schema_version": 4,
+            "character_id": character_id,
+            "captured_at": now,
+            "snapshot": {"self_model": self.model},
+            "errors": self.errors,
+            "hints": self.hints,
+        })
+
+    def restore_snapshot_json(self, character_id, payload, now):
+        aggregate = json.loads(payload)
+        assert aggregate["character_id"] == character_id
+        self.model = aggregate["snapshot"]["self_model"]
+        self.errors = aggregate.get("errors", [])
+        self.hints = aggregate.get("hints", [])
 
     def replace_self_model_json(self, character_id, payload, now):
         self.model = json.loads(payload)
@@ -50,6 +65,9 @@ class FakeRuntime:
 
     def save(self, character_id, now):
         self.saved.append((character_id, now))
+        if self.fail_save_once:
+            self.fail_save_once = False
+            raise OSError("simulated sidecar failure")
 
 
 def test_tool_outcomes_become_evidence_and_failures_count_as_errors():
@@ -198,3 +216,19 @@ def test_inferred_observation_does_not_downgrade_a_verified_capability():
     saved = runtime.model["capabilities"][0]
     assert saved["evidence_status"] == "verified"
     assert saved["evidence_ids"] == ["confirmed"]
+
+
+
+def test_observer_restores_previous_aggregate_when_persistence_fails():
+    runtime = FakeRuntime()
+    original = json.loads(json.dumps(runtime.model))
+    runtime.fail_save_once = True
+    with pytest.raises(OSError):
+        observer.observe_turn(
+            runtime, "kira",
+            [{"tool": "file.read", "status": "error"}],
+            None, 6000.0,
+        )
+    assert runtime.model == original
+    assert runtime.errors == []
+    assert runtime.saved == [("kira", 6000.0), ("kira", 6000.0)]
