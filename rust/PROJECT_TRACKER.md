@@ -209,15 +209,15 @@ Do not paste code, long explanations, full test output, repeated project backgro
 - **Next:** Run the 24 adapter tests plus workspace Cargo/PyO3 gates on approved local environments; keep KR-04 partial until Windows persistence recovery passes.
 
 
-### 2026-11-29 04:45 Iran — KR-04 — nested sidecar preflight — Agent: GPT-6 [IN_PROGRESS]
+### 2026-11-29 04:45 Iran — KR-04 — nested sidecar preflight — Agent: GPT-6 [CLAIM HISTORY — SUPERSEDED]
 - **Result:** Source audit found save preflight validates envelope/snapshot keys and timestamps but does not parse the nested engine/config JSON or validate nested container types. A schema-shaped corrupt file can therefore be overwritten. Scope: validate JSON object payloads and nested snapshot container types before advancing the live Rust clock; preserve existing file bytes on rejection.
 - **Files:** `kira/emotion/rust_persistence.py`, `tests/test_rust_emotion_shadow.py`, tracker.
 - **API:** No public API change.
 - **Deps:** None.
 - **Checks:** Compared save preflight with restore validation and reviewed existing fake snapshot fixtures to keep the guard compatible with adapter-only tests.
 - **Not run:** Python tests/py_compile and Cargo/PyO3 gates; local checkout unavailable. Hosted Actions prohibited.
-- **Status:** IN_PROGRESS — implementation not yet changed.
-- **Next:** Add bounded structural validation and a corrupted-inner-JSON preservation regression; fetch back and record verification limits.
+- **Status:** SUPERSEDED — implementation and result are recorded in the 04:47 partial handoff.
+- **Next:** See the 04:47 partial handoff for the completed source changes and remaining native/Windows verification.
 
 
 ### 2026-11-29 04:40 Iran — KR-03 — recall metadata parity — Agent: GPT-6 [PARTIAL]
@@ -231,15 +231,15 @@ Do not paste code, long explanations, full test output, repeated project backgro
 - **Next:** Run workspace gates locally, then complete/verify the Python legacy memory adapter and migration parity.
 
 
-### 2026-11-29 04:38 Iran — KR-03 — recall metadata parity — Agent: GPT-6 [IN_PROGRESS]
+### 2026-11-29 04:38 Iran — KR-03 — recall metadata parity — Agent: GPT-6 [CLAIM HISTORY — SUPERSEDED]
 - **Result:** Source comparison found Rust `EmotionalMemoryStore::recall` mutates persisted `last_recalled_at`/`recall_count`, while Python `EmotionalRuntime.recall_memories` returns copied records without updating stored memory. Scope: remove this Rust-only mutation and add a public CharacterState regression proving retrieval leaves serialized memory unchanged.
 - **Files:** `rust/emotional_engine/src/memory/store.rs`, `rust/emotional_engine/tests/memory_contracts.rs`, tracker.
 - **API:** No signature changes.
 - **Deps:** None.
 - **Checks:** Compared current Python recall implementation with Rust store and public memory contract; no other active KR-03 claim found.
 - **Not run:** Cargo fmt/check/test/Clippy; local checkout/toolchain unavailable. Hosted Actions prohibited.
-- **Status:** IN_PROGRESS — source changes not yet made.
-- **Next:** Remove recall side effects and add the public regression; fetch back and record verification limits.
+- **Status:** SUPERSEDED — implementation and result are recorded in the 04:40 partial handoff.
+- **Next:** See the 04:40 partial handoff for the completed source changes and remaining parity/native gates.
 
 
 ### 2026-11-29 04:37 Iran — KR-04 — public emotion-engine scope boundary — Agent: GPT-6 [PARTIAL]
@@ -253,15 +253,15 @@ Do not paste code, long explanations, full test output, repeated project backgro
 - **Next:** Run workspace fmt/check/test/Clippy and the actual PyO3/shadow suites on an approved local Rust 1.85+ checkout.
 
 
-### 2026-11-29 04:35 Iran — KR-04 — public emotion-engine scope boundary — Agent: GPT-6 [IN_PROGRESS]
+### 2026-11-29 04:35 Iran — KR-04 — public emotion-engine scope boundary — Agent: GPT-6 [CLAIM HISTORY — SUPERSEDED]
 - **Result:** Source audit found `CharacterState.emotional_engine` is public, allowing Rust callers to read/mutate character-private emotional state without supplying `CharacterId`. Scope: make the field private; add explicit ID-checked immutable/mutable accessors; update the PyO3 bridge and public contracts to use/test them. No domain transition or Python-visible API behavior changes intended.
 - **Files:** `rust/emotional_engine/src/runtime.rs`, `rust/emotional_engine/src/python_bridge.rs`, `rust/emotional_engine/tests/contracts.rs`, tracker.
 - **API:** Add scoped accessors returning `Result<&EmotionalEngine, SnapshotError>` and `Result<&mut EmotionalEngine, SnapshotError>`.
 - **Deps:** None.
 - **Checks:** Current branch/head and all in-crate direct field consumers inspected; no other task claim overlaps this narrow KR-04 boundary fix.
 - **Not run:** Cargo fmt/check/test/Clippy or PyO3 tests; local checkout/toolchain unavailable. Hosted Actions prohibited.
-- **Status:** IN_PROGRESS — source changes not yet made.
-- **Next:** Implement the scoped accessors and public wrong-character regression; fetch back and record verification limits.
+- **Status:** SUPERSEDED — implementation and result are recorded in the 04:37 partial handoff.
+- **Next:** See the 04:37 partial handoff for the completed source changes and remaining native verification.
 
 
 ### 2026-11-29 04:34 Iran — KR-09 — rollout readiness preflight — Agent: GPT-6 [BLOCKED]
