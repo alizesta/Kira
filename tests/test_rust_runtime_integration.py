@@ -487,7 +487,9 @@ class RustMoodShadowIntegrationTests(unittest.TestCase):
             kira = EmotionalRuntime(path=Path(directory) / "kira.json")
             ren = EmotionalRuntime(path=Path(directory) / "ren.json")
             mika = EmotionalRuntime(path=Path(directory) / "mika.json")
+            duplicate_kira = EmotionalRuntime(path=Path(directory) / "kira.json")
 
+            self.assertIs(kira._lock, duplicate_kira._lock)
             self.assertIsNot(kira._lock, ren._lock)
             self.assertIsNot(ren._lock, mika._lock)
             self.assertIsNot(kira._state, ren._state)
