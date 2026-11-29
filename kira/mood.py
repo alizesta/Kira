@@ -232,14 +232,14 @@ def _prepare_rust_shadow(runtime, now):
         return None
 
 
-def _verify_rust_shadow(runtime, shadow, now, operation, *, compare_events=True):
+def _verify_rust_shadow(python_snapshot, shadow, now, operation, *, compare_events=True):
     if shadow is None:
         return
     try:
         from .emotion.rust_runtime_integration import integration
 
         integration().verify(
-            _current_character_id(), runtime, shadow, now, operation,
+            _current_character_id(), python_snapshot, shadow, now, operation,
             compare_events=compare_events,
         )
     except Exception:
@@ -489,9 +489,9 @@ def on_user_message(text, now=None) -> list[str]:
     try:
         runtime = _runtime_for()
         rust_shadow = _prepare_rust_shadow(runtime, now)
-        runtime.on_user_message(text, found, now=now)
+        python_snapshot = runtime.on_user_message(text, found, now=now)
         _verify_rust_shadow(
-            runtime, rust_shadow, now,
+            python_snapshot, rust_shadow, now,
             lambda mirror: mirror.observe_user_message(found, now),
         )
         feedback = detect_feedback(text)
@@ -545,9 +545,9 @@ def on_model_user_states(states, now=None) -> list[str]:
     try:
         runtime = _runtime_for()
         rust_shadow = _prepare_rust_shadow(runtime, now)
-        runtime.on_model_signals(new, now=now)
+        python_snapshot = runtime.on_model_signals(new, now=now)
         _verify_rust_shadow(
-            runtime, rust_shadow, now,
+            python_snapshot, rust_shadow, now,
             lambda mirror: mirror.on_model_signals(new, now, weight=MODEL_STATE_WEIGHT),
         )
     except Exception:
@@ -584,9 +584,9 @@ def on_reply(emotions, intensity=None, now=None, text=""):
     try:
         runtime = _runtime_for()
         rust_shadow = _prepare_rust_shadow(runtime, now)
-        runtime.on_reply(emotions, intensity, now=now, text=text)
+        python_snapshot = runtime.on_reply(emotions, intensity, now=now, text=text)
         _verify_rust_shadow(
-            runtime, rust_shadow, now,
+            python_snapshot, rust_shadow, now,
             lambda mirror: mirror.observe_reply(emotions, now, intensity=level),
         )
     except Exception:
@@ -604,7 +604,7 @@ def on_event(name, detail=None):
         rust_shadow = _prepare_rust_shadow(runtime, now)
         result = runtime.trigger(name, detail, now=now)
         _verify_rust_shadow(
-            runtime, rust_shadow, now,
+            result, rust_shadow, now,
             lambda mirror: mirror.trigger(name, now, detail),
         )
         return result
