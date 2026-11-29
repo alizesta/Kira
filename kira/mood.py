@@ -729,10 +729,19 @@ def on_reply(emotions, intensity=None, now=None, text=""):
             repetition.record(_current_character_id(), text)
         except Exception:
             pass
-        return _apply_authoritative_event(
+        result = _apply_authoritative_event(
             timestamp, "character_runtime",
             {"kind": "reply", "emotions": valid, "intensity": level},
         )
+        if text and level >= 50.0 and any(
+            emotion in valid for emotion in ("sad", "angry", "fearful", "disappointed")
+        ):
+            from .emotion.rust_runtime_integration import integration
+            integration().observe_authoritative_memory(
+                _current_character_id(), "kira_emotion", str(text), level * 0.25,
+                timestamp, None,
+            )
+        return result
     _ensure_runtime_migration()
     """Carry the active character's reply emotions forward and update their behavioral disposition."""
     now = time.time() if now is None else now
