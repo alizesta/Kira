@@ -181,7 +181,7 @@ This is the single execution order for the remaining Kira Rust work. It consolid
 | Task | Consolidated scope | Required work and exit condition | Status |
 |---|---|---|---|
 | **1** | Rust foundation and engine decomposition (KR-01, KR-02A) | Preserve workspace/contracts, validated character scope, PyO3 boundary and build documentation; keep deterministic domain transitions pure Rust and PyO3-free; retain stable Python-facing APIs and serialization. | OWNER ACCEPTED — UNTESTED |
-| **2** | Emotion behavior parity and mismatch correction (KR-02B) | Match the frozen Python baseline for supported user signals, model proposals, replies, feedback effects, events, energy, decay, relationship and absence behavior. Resolve every mismatch recorded in §3C before parity is accepted. | IN PROGRESS — FIRST-ADVANCE SOURCE FIX COMMITTED; PARITY UNVERIFIED |
+| **2** | Emotion behavior parity and mismatch correction (KR-02B) | Match the frozen Python baseline for supported user signals, model proposals, replies, feedback effects, events, energy, decay, relationship and absence behavior. Resolve every mismatch recorded in §3C before parity is accepted. | SOURCE IMPLEMENTATION COMPLETE — RUNTIME PARITY UNVERIFIED |
 | **3** | Character-scoped emotional memory (KR-03) | Complete create/provenance/reinforce/recall/expiry/pruning/capacity/serialization, Python legacy migration and live adapter integration; reject malformed and cross-character records; preserve restart behavior. | IMPLEMENTED — LIVE MIGRATION PENDING |
 | **4** | Per-character self-state, time and persistence (KR-04) | Complete registry/aggregate ownership, explicit-time progression, monotonic timestamp policy (reject out-of-order advances before any mutation), versioned snapshots and atomic restore. Resolve the current gap where learning is serialized separately from schema-v3 CharacterSnapshot; add an explicit backward-compatible schema-v4 migration for the complete aggregate including learning, and never silently reinterpret schema v3. | IMPLEMENTED — INTEGRATION / MIGRATION PENDING |
 | **5** | Identity, self-model and introspection (KR-05, KR-06) | Integrate stable identity, capability estimates/limits and evidence status; complete bounded evidence-linked reflection, correction/uncertainty handling, TTL/cooldown/rate/recursion limits and snapshot lifecycle. Self-awareness contracts exist, but public facade/live integration remains incomplete. | IMPLEMENTED — INTEGRATION INCOMPLETE — UNVERIFIED |
@@ -222,7 +222,7 @@ The owner supplied output from the integration suite: 11 tests ran; 16 subtest f
 
 **Acceptance for Task 2:** every listed case and the complete supported signal/reply/event/batch/unknown-input matrix must match the frozen Python reference at the public runtime boundary; invalid and unknown inputs must remain safe and must not mutate state unexpectedly. Add regression fixtures for each reported case. Preserve these tests but **do not execute them while the owner's verification waiver remains active**.
 
-**Current implementation note:** the first-advance baseline defect has been corrected in `rust/emotional_engine/src/emotional_engine/transitions.rs`. Added regression cases cover the reported signal and reply values, `game_funny`, weighted model signals, batch signals and unknown input. The test code is retained but has not been run.
+**Current implementation note:** the first-advance baseline defect has been corrected in `rust/emotional_engine/src/emotional_engine/transitions.rs`. Existing parity fixtures cover 16 user signals, 20 reply emotions, 6 feedback categories, 17 configured events, model/batch paths, energy, decay, relationship and absence boundaries. Added regression cases cover the reported signal/reply values, `game_funny`, weighted model signals, batch signals, unknown input, and the public typed reply/feedback APIs. The test code is retained but has not been run. Source implementation is considered complete; runtime parity remains unverified.
 
 ## 3A. Previous tasks — agent handoff summary (KR-01 to KR-09)
 
@@ -1003,3 +1003,14 @@ Do not paste code, long explanations, full test output, repeated project backgro
 - **Not run:** Rust/Python tests, Cargo fmt/check/Clippy, PyO3 build/import, shadow parity and GitHub Actions/hosted runners, per the owner's active waiver and permanent hosted-runner prohibition.
 - **Status:** IN_PROGRESS — source correction and regression cases committed; Task 2 is not accepted until real runtime parity is verified when the waiver is lifted.
 - **Next:** When verification is authorized, run the real Python/PyO3 parity matrix and resolve any remaining mismatch without changing the frozen Python baseline.
+
+### 2026-11-29 — Task 2 / KR-02B — public typed-path parity coverage — Agent: GPT-6
+
+- **Review:** Rechecked the frozen Python runtime against Rust transitions, relationship rules, configuration defaults, state decay and the complete parity fixture. Static comparison found no additional mismatch in the 16 user signals, 20 reply behaviors, 6 feedback effects, 17 event definitions or 14 relationship deltas.
+- **Coverage addition:** Added a public-contract regression for `observe_typed_reply` and `observe_typed_feedback`, checking emotion values, behavior values, energy cost and relationship deltas together. This complements the first-advance regression coverage and existing full parity matrix.
+- **Files:** `rust/emotional_engine/tests/parity.rs`, `rust/PROJECT_TRACKER.md`.
+- **Commit:** `e856ad754d9dd00e2dc8f9ebc326b61533a88a33` (typed reply/feedback parity coverage).
+- **Checks:** GitHub fetch-back confirmed the new regression test and updated tracker.
+- **Not run:** All tests, Cargo fmt/check/Clippy, PyO3 build/import and shadow integration remain unexecuted under the active verification waiver.
+- **Status:** SOURCE IMPLEMENTATION COMPLETE — RUNTIME PARITY UNVERIFIED. Do not mark Task 2 accepted until the public Python/PyO3 parity matrix is run and passes.
+- **Next:** Owner must explicitly lift the test waiver before native/runtime verification; no production authority cutover is part of Task 2.
