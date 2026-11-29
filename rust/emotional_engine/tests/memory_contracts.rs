@@ -54,14 +54,13 @@ fn public_memory_lifecycle_preserves_scope_provenance_and_retention() {
         .recall_emotional_memories(&kira_id, Some("exam"), 1_002, 4)
         .unwrap();
     assert_eq!(recalled.len(), 1);
-    assert_eq!(recalled[0].last_recalled_at, 1_002);
-    assert_eq!(recalled[0].recall_count, 1);
-    let after_recall: Vec<EmotionalMemory> = serde_json::from_str(
-        &kira.serialize_emotional_memories(&kira_id, 1_002).unwrap(),
-    )
-    .unwrap();
-    assert_eq!(after_recall[0].last_recalled_at, 1_002);
-    assert_eq!(after_recall[0].recall_count, 1);
+    assert_eq!(recalled[0].last_recalled_at, 0);
+    assert_eq!(recalled[0].recall_count, 0);
+    let after_recall = kira.serialize_emotional_memories(&kira_id, 1_002).unwrap();
+    assert_eq!(after_recall, payload);
+    let after_recall: Vec<EmotionalMemory> = serde_json::from_str(&after_recall).unwrap();
+    assert_eq!(after_recall[0].last_recalled_at, 0);
+    assert_eq!(after_recall[0].recall_count, 0);
 
     restored_kira
         .restore_emotional_memories(&kira_id, &payload, 1_002)
