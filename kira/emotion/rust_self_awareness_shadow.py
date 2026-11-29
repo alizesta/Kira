@@ -16,6 +16,7 @@ from pathlib import Path
 from typing import Any, Mapping, Sequence
 
 from .rust_policy import build_runtime_kwargs
+from .rust_memory_migration import migrate_legacy_memories
 
 
 class RustSelfAwarenessUnavailable(RuntimeError):
@@ -97,6 +98,51 @@ class RustSelfAwarenessShadow:
                 "evidence_confidence": evidence_confidence,
             },
         })
+
+    def restore_memories(self, character_id: str, memories: Sequence[Mapping[str, Any]], now: float):
+        cid = self._id(character_id)
+        timestamp = float(now)
+        payload, report = migrate_legacy_memories(cid, memories, timestamp)
+        self._runtime.restore_memories_json(cid, payload, int(timestamp))
+        return report
+
+    def sync_memories(self, character_id: str, memories: Sequence[Mapping[str, Any]], now: float):
+        """Loss-aware sync of Python's legacy records into this character's aggregate store."""
+        report = self.restore_memories(character_id, memories, now)
+        self.save(character_id, now)
+        return report
+
+    def memories(self, character_id: str, now: float) -> list[dict[str, Any]]:
+        result = json.loads(self._runtime.memories_json(self._id(character_id), int(now)))
+        if not isinstance(result, list):
+            raise RustSelfAwarenessUnavailable("facade memory projection is not a list")
+        return result
+
+    def recall_memories(self, character_id: str, query: str | None, now: float, limit: int = 4) -> list[dict[str, Any]]:
+        result = json.loads(self._runtime.recall_memories_json(
+            self._id(character_id), query, int(now), int(limit),
+        ))
+        if not isinstance(result, list):
+            raise RustSelfAwarenessUnavailable("facade recall projection is not a list")
+        return result
+
+    def compare_memories(self, character_id: str, memories: Sequence[Mapping[str, Any]], now: float) -> dict[str, Any]:
+        expected_payload, report = migrate_legacy_memories(self._id(character_id), memories, now)
+        expected = json.loads(expected_payload)
+        actual = self.memories(character_id, now)
+        differences: list[tuple[str, Any]] = []
+        if report.dropped or report.adjusted:
+            differences.append(("legacy_migration_loss", {"dropped": report.dropped, "adjusted": report.adjusted}))
+        if len(expected) != len(actual):
+            differences.append(("count", (len(expected), len(actual))))
+        for index, (want, got) in enumerate(zip(expected, actual)):
+            for key in ("character_id", "id", "kind", "provenance", "text", "created_at",
+                        "reinforced_at", "last_recalled_at", "recall_count", "reinforcements", "speaker"):
+                if want.get(key) != got.get(key):
+                    differences.append((f"{index}.{key}", (want.get(key), got.get(key))))
+            if abs(float(want["impact"]) - float(got["impact"])) > 1e-6:
+                differences.append((f"{index}.impact", (want["impact"], got["impact"])))
+        return {"equal": not differences, "differences": differences}
 
     def rollback_learning(self, character_id: str, version: int, now: float) -> int:
         cid = self._id(character_id)
