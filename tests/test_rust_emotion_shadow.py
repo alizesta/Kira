@@ -310,7 +310,9 @@ class RustEmotionShadowTests(unittest.TestCase):
     def test_character_snapshot_persistence_rejects_foreign_future_and_stale_state(self):
         class FakeCharacterState:
             character_id = "kira"
+            snapshot_calls = 0
             def snapshot_json(self, now):
+                self.snapshot_calls += 1
                 return json.dumps({
                     "schema_version": 3, "character_id": "kira",
                     "captured_at": now, "value": 1,
@@ -324,8 +326,10 @@ class RustEmotionShadowTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 store.save(state, True)
             store.save(state, 100.25)
+            self.assertEqual(state.snapshot_calls, 1)
             with self.assertRaises(RustSnapshotPersistenceError):
                 store.save(state, 99.5)
+            self.assertEqual(state.snapshot_calls, 1)
 
             envelope = json.loads(store.path.read_text(encoding="utf-8"))
             envelope["character_id"] = "ren"
