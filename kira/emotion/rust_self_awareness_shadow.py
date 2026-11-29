@@ -414,8 +414,17 @@ class RustSelfAwarenessShadow:
         baseline_snapshot = journal["aggregate"].get("snapshot", {})
         current_memories = current_snapshot.get("emotional_memories", []) if isinstance(current_snapshot, dict) else []
         baseline_memories = baseline_snapshot.get("emotional_memories", []) if isinstance(baseline_snapshot, dict) else []
-        current_memory_ids = {str(item.get("id")) for item in current_memories if isinstance(item, dict)}
-        baseline_memory_ids = {str(item.get("id")) for item in baseline_memories if isinstance(item, dict)}
+        current_memory_records = {
+            str(item.get("id")): item for item in current_memories if isinstance(item, dict)
+        }
+        baseline_memory_records = {
+            str(item.get("id")): item for item in baseline_memories if isinstance(item, dict)
+        }
+        memory_keys = set(current_memory_records) | set(baseline_memory_records)
+        changed_memory_records = sum(
+            current_memory_records.get(key) != baseline_memory_records.get(key)
+            for key in memory_keys
+        )
         current_learning = json.loads(current_aggregate.get("learning_json", "{}"))
         baseline_learning = json.loads(journal["aggregate"].get("learning_json", "{}"))
         current_snapshot_copy = copy.deepcopy(current_aggregate)
@@ -429,11 +438,11 @@ class RustSelfAwarenessShadow:
         report = {
             "character_id": cid,
             "rollback_to": float(journal["captured_at"]),
-            "discarded_event_count": len(event_ids(current_aggregate) - event_ids(journal["aggregate"])),
-            "discarded_memory_count": len(current_memory_ids - baseline_memory_ids),
+            "discarded_retained_event_count": len(event_ids(current_aggregate) - event_ids(journal["aggregate"])),
+            "discarded_memory_change_count": changed_memory_records,
             "learning_version_before": int(current_learning.get("revision", {}).get("version", 0)),
             "learning_version_restored": int(baseline_learning.get("revision", {}).get("version", 0)),
-            "discarded_state_changes": current_snapshot_copy != baseline_snapshot_copy,
+            "aggregate_differs_from_checkpoint": current_snapshot_copy != baseline_snapshot_copy,
         }
         try:
             self._runtime.restore_snapshot_json(
