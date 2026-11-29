@@ -468,6 +468,7 @@ fn signal_names(signals: &[UserSignal]) -> Vec<String> {
 fn kira_emotional_engine(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_class::<EmotionalEngine>()?;
     module.add_class::<crate::python_bridge::PyCharacterState>()?;
+    module.add_class::<crate::python_bridge::PySelfAwarenessRuntime>()?;
     Ok(())
 }
 
