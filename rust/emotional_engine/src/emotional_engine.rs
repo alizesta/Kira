@@ -358,7 +358,9 @@ impl EmotionalEngine {
                 )?;
             }
             EmotionEventPayload::Reset => {
+                let accepted_ids = next.processed_event_ids.clone();
                 transitions::reset(&mut next, event.occurred_at)?;
+                next.processed_event_ids = accepted_ids;
             }
         }
 
