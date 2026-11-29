@@ -34,7 +34,7 @@ from kira.emotion.rust_persistence import (
 
 ROOT = Path(__file__).resolve().parents[1]
 EVENTS_PATH = ROOT / "emotion_library" / "events.json"
-NOW = 50_000.0
+NOW = 50_000.25
 
 
 class FixtureEmotionLibrary:
@@ -340,7 +340,7 @@ class RustEmotionShadowIntegrationTests(unittest.TestCase):
             restored = create_rust_character_state(
                 "kira", "Kira", library, NOW + 60.0, baseline_traits={"warmth": 0.7}
             )
-            self.assertEqual(store.restore(restored, NOW + 60.0), int(NOW))
+            self.assertEqual(store.restore(restored, NOW + 60.0), NOW)
             self.assertEqual(
                 json.loads(restored.self_model_json())["uncertainty_count"], 7
             )
