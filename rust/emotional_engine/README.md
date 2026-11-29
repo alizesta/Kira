@@ -24,6 +24,6 @@ The Python extension is built as a PyO3 extension module named `kira_emotional_e
 ## Design constraints
 
 - The caller supplies timestamps so tests are deterministic.
-- Unknown signals fail explicitly instead of silently changing state.
+- The single-signal compatibility method rejects unknown signal names with `ValueError`. The batched `observe_user_message` path mirrors Python classification: unsupported tags are ignored for effects but retained in the de-duplicated message record/event; energy and familiarity are still charged once for the message.
 - The LLM does not directly write numerical state.
 - The engine has no Qt, provider, network, or UI dependency.
