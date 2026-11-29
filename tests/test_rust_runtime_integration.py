@@ -496,12 +496,12 @@ class RustMoodShadowIntegrationTests(unittest.TestCase):
             self.assertIsNot(kira.relationship_engine, ren.relationship_engine)
 
             kira.on_user_message("Kira only", ["praise"], now=100.0)
-            ren.on_user_message("Ren only", ["thanks"], now=100.0)
-            mika.on_user_message("Mika only", ["achievement"], now=100.0)
+            ren.on_user_message("Ren only", ["hostile"], now=100.0)
+            mika.on_user_message("Mika only", ["apology"], now=100.0)
 
             self.assertEqual(kira._state["last_user_signals"], ["praise"])
-            self.assertEqual(ren._state["last_user_signals"], ["thanks"])
-            self.assertEqual(mika._state["last_user_signals"], ["achievement"])
+            self.assertEqual(ren._state["last_user_signals"], ["hostile"])
+            self.assertEqual(mika._state["last_user_signals"], ["apology"])
             self.assertNotEqual(kira._state["relationship"], ren._state["relationship"])
 
     def test_memory_observer_without_rollout_does_not_use_uninitialized_result(self):
