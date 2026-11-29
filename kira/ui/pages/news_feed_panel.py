@@ -650,8 +650,8 @@ class NewsFeedPanel(QFrame):
                 self.cards_layout.removeWidget(card)
                 self.cards_layout.addWidget(card, index // columns, index % columns)
             self._grid_columns = columns
-        for column in range(columns):
-            self.cards_layout.setColumnStretch(column, 1)
+        for column in range(3):
+            self.cards_layout.setColumnStretch(column, 1 if column < columns else 0)
         width = max(1, (available - spacing * (columns - 1)) // columns)
         for card in self._cards:
             card.setFixedWidth(width)
