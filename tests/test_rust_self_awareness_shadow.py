@@ -10,11 +10,13 @@ class FakeFacade:
     def __init__(self):
         self.snapshots = {}
         self.learning = {}
+        self.memories = {}
 
     def register_json(self, payload, now, runtime_config_json=None):
         data = json.loads(payload)
         self.snapshots[data["id"]] = {"character_id": data["id"], "profile": data, "captured_at": now}
         self.learning[data["id"]] = {"character_id": data["id"]}
+        self.memories[data["id"]] = []
 
     def observe_user_turn_json(self, cid, signals, model, weight, now):
         self.snapshots[cid]["turn"] = [json.loads(signals), json.loads(model), weight, now]
@@ -69,6 +71,32 @@ class FakeFacade:
         aggregate = json.loads(payload)
         self.snapshots[cid] = aggregate["snapshot"]
         self.learning[cid] = json.loads(aggregate["learning_json"])
+        self.memories[cid] = list(aggregate["snapshot"].get("emotional_memories", []))
+
+    def restore_memories_json(self, cid, payload, now):
+        records = json.loads(payload)
+        if any(item.get("character_id") != cid for item in records):
+            raise ValueError("scope mismatch")
+        self.memories[cid] = records
+
+    def create_memory_json(self, cid, payload, now):
+        self.memories[cid].append(json.loads(payload))
+        return "created"
+
+    def reinforce_memory(self, cid, memory_id, impact_delta, now):
+        for item in self.memories[cid]:
+            if item["id"] == memory_id:
+                item["impact"] = min(100.0, item["impact"] + impact_delta)
+                item["reinforced_at"] = now
+                item["reinforcements"] += 1
+                return
+        raise ValueError("not found")
+
+    def recall_memories_json(self, cid, query, now, limit):
+        return json.dumps(self.memories[cid][:limit])
+
+    def memories_json(self, cid, now):
+        return json.dumps(self.memories[cid])
 
     def restore_shadow_json(self, cid, snapshot, learning, now):
         self.snapshots[cid] = json.loads(snapshot)
@@ -111,6 +139,33 @@ class ShadowAdapterContracts(unittest.TestCase):
         self.assertNotIn("events", facade.snapshots["ren"])
         with self.assertRaises(ValueError):
             adapter.apply_event({**event, "character_id": "bad id"})
+
+    def test_legacy_memory_import_is_scoped_and_compared_losslessly(self):
+        facade = FakeFacade()
+        adapter = RustSelfAwarenessShadow(facade, ".")
+        adapter.register("kira", "Kira", {}, 100.0)
+        adapter.register("ren", "Ren", {}, 100.0)
+        legacy = [{
+            "kind": "interaction", "signal": "stressed",
+            "text": "Exam stress", "impact": 16.0, "created": 90.0,
+            "reinforced_at": 95.0, "last_recalled": 0.0,
+            "recall_count": 0, "reinforcements": 1,
+        }]
+        report = adapter.restore_memories("kira", legacy, 100.0)
+        self.assertTrue(report.lossless)
+        self.assertEqual(adapter.compare_memories("kira", legacy, 100.0)["equal"], True)
+        self.assertEqual(adapter.memories("kira", 100.0)[0]["character_id"], "kira")
+        self.assertEqual(adapter.recall_memories("kira", None, 100.0)[0]["text"], "Exam stress")
+        self.assertEqual(facade.memories["ren"], [])
+
+    def test_legacy_memory_migration_reports_future_or_malformed_records(self):
+        facade = FakeFacade()
+        adapter = RustSelfAwarenessShadow(facade, ".")
+        adapter.register("kira", "Kira", {}, 100.0)
+        legacy = [{"kind": "interaction", "text": "future", "impact": 8.0, "created": 101.0}]
+        report = adapter.restore_memories("kira", legacy, 100.0)
+        self.assertEqual(len(report.dropped), 1)
+        self.assertFalse(report.lossless)
 
     def test_self_model_and_reflection_adapter_operations_are_scoped(self):
         facade = FakeFacade()
