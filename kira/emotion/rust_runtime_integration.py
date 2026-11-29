@@ -238,19 +238,25 @@ class RustMoodShadowIntegration:
             if hasattr(runtime, "memory_recall_observer"):
                 runtime.memory_recall_observer = None
 
-    def observe_authoritative_memories(
-        self, character_id: str, text: str, signals: list[str], now: float,
+    def observe_authoritative_memory(
+        self, character_id: str, kind: str, text: str, impact: float,
+        now: float, signal: str | None = None,
     ) -> None:
-        """Create Rust-owned memories from the accepted high-signal user event."""
         if not self._authority.is_enabled(character_id):
             raise RustAuthorityError("Rust authority is not accepted for this character")
         aggregate = self._feedback_shadows.get(character_id)
         if aggregate is None:
             raise RustAuthorityError("authoritative memory aggregate is unavailable")
+        aggregate.observe_memory(character_id, kind, text, impact, now, signal)
+
+    def observe_authoritative_memories(
+        self, character_id: str, text: str, signals: list[str], now: float,
+    ) -> None:
+        """Create Rust-owned memories from the accepted high-signal user event."""
         for signal in dict.fromkeys(signals):
             if signal in ("down", "stressed", "excited", "apology", "goodbye"):
                 impact = 16.0 if signal in ("down", "stressed") else 9.0
-                aggregate.observe_memory(
+                self.observe_authoritative_memory(
                     character_id, "interaction", text, impact, now, signal,
                 )
 
