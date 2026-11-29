@@ -378,10 +378,15 @@ class RustEmotionShadowTests(unittest.TestCase):
             self.assertEqual(store.path.read_text(encoding="utf-8"), original)
             self.assertEqual(list(Path(directory).glob(".*.tmp")), [])
 
-    def test_character_snapshot_persistence_validates_character_ids(self):
-        for invalid in ("", "../kira", "Kira", "a" * 33):
+    def test_character_snapshot_persistence_matches_python_profile_id_contract(self):
+        for invalid in ("", "../kira", "bad/id", "a" * 81):
             with self.assertRaises(ValueError):
                 RustCharacterStatePersistence("unused", invalid)
+
+        for valid in ("kira", "Kira", "custom_character_01", "a" * 47, "a" * 80):
+            with self.subTest(valid=valid):
+                store = RustCharacterStatePersistence("unused", valid)
+                self.assertEqual(store.character_id, valid)
 
     def test_create_rust_character_state_uses_snapshot_bridge_and_runtime_policy(self):
         calls = {}
