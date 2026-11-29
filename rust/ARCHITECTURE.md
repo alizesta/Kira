@@ -280,3 +280,13 @@ The facade coordinates modules; it does not implement their policies. No module 
 ### KR-08 facade shadow integration
 
 The facade is exposed as an opt-in PyO3 `SelfAwarenessRuntime`; the wrapper scopes operations by validated character ID and delegates learning reads, feedback, rollback and restore to the one `CharacterState` owner. The Python `RustSelfAwarenessShadow` adapter stores an atomic, character-specific schema-v4 aggregate sidecar. Schema-v1 split sidecars remain readable through an explicit compatibility migration. This is not production wiring and does not change Python authority. Native and PyO3 acceptance remain outstanding.
+
+## Normative refinements extracted from the project tracker (2026-11-30)
+
+> These requirements extend the architecture above. Where older wording conflicts, these refinements govern. Keep the existing architecture diagrams and module ownership tables as the primary overview.
+
+### Natural emotional behavior invariants
+
+
+
+
