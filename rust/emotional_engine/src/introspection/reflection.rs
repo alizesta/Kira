@@ -26,7 +26,7 @@ impl ReflectionHint {
         now.is_finite() && now >= 0.0
             && !self.text.trim().is_empty()
             && self.text.chars().count() <= MAX_REFLECTION_HINT_CHARS
-            && !self.evidence_ids.is_empty() && self.evidence_ids.len() <= 12
+            && !self.evidence_ids.is_empty() && self.evidence_ids.len() <= MAX_REFLECTION_EVIDENCE_REFERENCES
             && self.evidence_ids.iter().all(|id| !id.trim().is_empty() && id.len() <= 96)
             && self.created_at >= 0 && self.expires_at > self.created_at
             && self.expires_at.saturating_sub(self.created_at) <= MAX_REFLECTION_TTL_SECONDS
