@@ -286,8 +286,14 @@ impl EmotionalEngine {
         )
     }
 
-    /// Apply a canonical event after checking that its character scope matches this mirror.
-    pub fn apply_event_json(&mut self, expected_character_id: &str, payload: &str) -> PyResult<bool> {
+    /// Apply a canonical event after checking its character scope and approved profile values.
+    #[pyo3(signature = (expected_character_id, payload, profile_traits_json="{}"))]
+    pub fn apply_event_json(
+        &mut self,
+        expected_character_id: &str,
+        payload: &str,
+        profile_traits_json: &str,
+    ) -> PyResult<bool> {
         let event: EmotionEvent = serde_json::from_str(payload)
             .map_err(pyo3::exceptions::PyValueError::new_err)?;
         event.validate().map_err(pyo3::exceptions::PyValueError::new_err)?;
@@ -296,7 +302,17 @@ impl EmotionalEngine {
                 "event character scope does not match the Rust mirror",
             ));
         }
-        EmotionalEngine::apply_event(self, &event)
+        let profile_traits: std::collections::BTreeMap<String, f64> =
+            serde_json::from_str(profile_traits_json)
+                .map_err(pyo3::exceptions::PyValueError::new_err)?;
+        if profile_traits.iter().any(|(name, value)| {
+            name.trim().is_empty() || !value.is_finite() || !(0.0..=1.0).contains(value)
+        }) {
+            return Err(pyo3::exceptions::PyValueError::new_err(
+                "profile traits must have non-empty names and finite values within [0, 1]",
+            ));
+        }
+        EmotionalEngine::apply_event_with_profile(self, &event, &profile_traits)
             .map_err(pyo3::exceptions::PyValueError::new_err)
     }
 
