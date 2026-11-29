@@ -723,3 +723,14 @@ Do not paste code, long explanations, full test output, repeated project backgro
 - **Checks:** GitHub fetch-back and static review of implementation, tests and documentation. Test suite not executed; no local checkout/toolchain in this environment. No hosted CI or user-PC test used.
 - **Status:** IN_PROGRESS — rollout now refuses unvalidated Rust results, but no production caller supplies the parity validator yet. Persistent feature flags, chat wiring, Windows extension build/import, restart/rollback and real Python/Rust parity remain outstanding.
 - **Next:** Implement durable opt-in flags with default-off semantics and explicit per-character disable/rollback. Do not wire Rust into production until a real parity validator and native acceptance gates are available.
+
+
+### 2026-11-29 — KR-09 — durable per-character rollout flags — Agent: GPT-6
+
+- **Result:** Added an explicitly injected `settings_path` to `RustRollout`. Persistent schema-v1 flags are per-character, default false, validated strictly, and updated under thread + OS process locks using fsync and atomic replacement. Corrupt settings are rejected rather than silently reset. Enabling is persisted before it becomes active in memory; disabling takes effect in memory before disk persistence. Rust failure or validator rejection attempts to persist that character's disable.
+- **Safety:** Persistence is opt-in and not wired to the application data directory or production chat. A failed persistence operation is surfaced; a failed enable cannot activate Rust. If durable disable cannot be written after a runtime failure, the current process remains disabled and diagnostics receive the persistence failure, but a later process may still read the prior on-disk enabled flag. This residual limitation must be addressed before production activation.
+- **Tests authored:** Restart persistence, default-off behavior, per-character isolation, manual rollback persistence, corrupt schema rejection, invalid character entry rejection and failed-enable fail-closed behavior.
+- **Files:** `kira/emotion/rust_rollout.py`, `tests/test_rust_rollout.py`, `rust/PYTHON_BRIDGE.md`, tracker.
+- **Checks:** GitHub fetch-back and static review. Tests not executed; local checkout/toolchain unavailable. No hosted CI or user-PC test used.
+- **Status:** IN_PROGRESS — durable flag infrastructure exists but is not wired into production. Residual failed-durable-disable handling, actual chat integration, Windows extension build/import and native Python/Rust parity remain outstanding.
+- **Next:** Close the durable-disable recovery gap and then add application integration only behind a real parity validator and successful native acceptance checks.
