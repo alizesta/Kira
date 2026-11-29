@@ -243,6 +243,91 @@ class RustMoodShadowIntegration:
                 self._shadows.pop(character_id, None)
             return False
 
+    def verify_event(
+        self,
+        character_id: str,
+        shadow: RustEmotionShadow | None,
+        event: dict[str, Any],
+        now: float,
+        python_operation: Callable[[], Any],
+        *,
+        compare_events: bool = True,
+    ) -> Any:
+        """Apply the canonical event in Rust first, then execute Python once as the parity oracle."""
+        rollout = self._rollout
+        python_result: dict[str, Any] = {"done": False}
+
+        def python_call() -> Any:
+            if not python_result["done"]:
+                python_result["done"] = True
+                try:
+                    python_result["value"] = python_operation()
+                except Exception as error:
+                    python_result["error"] = error
+            if "error" in python_result:
+                raise python_result["error"]
+            return python_result["value"]
+
+        if rollout is None or shadow is None or not rollout.is_enabled(character_id):
+            return python_call()
+
+        try:
+            with self._lock_for(character_id):
+                def rust_call() -> Any:
+                    shadow.apply_event(event)
+                    return shadow.snapshot(now)
+
+                def validate(rust_snapshot: Any) -> bool:
+                    python_snapshot = python_call()
+                    if not isinstance(python_snapshot, dict):
+                        raise TypeError("Python runtime snapshot must be a mapping")
+                    comparison = RustEmotionShadow.compare_snapshots(
+                        python_snapshot, rust_snapshot, now=now,
+                        compare_events=compare_events,
+                    )
+                    if not comparison["equal"]:
+                        raise RustRolloutValidationError(
+                            "canonical event shadow parity mismatch: " + repr(comparison["differences"])
+                        )
+                    memory = getattr(shadow, "memory", None)
+                    if memory is None:
+                        raise RustRolloutValidationError("shadow has no emotional-memory mirror")
+                    memory_comparison = memory.compare(now)
+                    if not memory_comparison["equal"]:
+                        raise RustRolloutValidationError(
+                            "memory parity mismatch: " + repr(memory_comparison["differences"])
+                        )
+                    recalled = python_snapshot.get("recalled_memories")
+                    if isinstance(recalled, list):
+                        recall_comparison = memory.compare_recall(
+                            recalled, python_snapshot.get("recall_query"), now, limit=4
+                        )
+                        if not recall_comparison["equal"]:
+                            raise RustRolloutValidationError(
+                                "memory recall mismatch: " + repr(recall_comparison["differences"])
+                            )
+                    return True
+
+                _result, route = rollout.dispatch(
+                    character_id, python_call, rust_call, validate
+                )
+                if route != "rust":
+                    with self._lock:
+                        self._shadows.pop(character_id, None)
+                return python_call()
+        except Exception as error:
+            _log.warning(
+                "Canonical Rust event shadow failed for %s; Python remains authoritative: %s",
+                character_id, error, exc_info=True,
+            )
+            try:
+                rollout.disable(character_id)
+            except Exception:
+                _log.warning("Unable to persist Rust shadow disable for %s", character_id, exc_info=True)
+            with self._lock:
+                self._shadows.pop(character_id, None)
+            return python_call()
+
     def reseed(self, character_id: str, runtime: Any, now: float) -> None:
         """Discard the mirror after a Python-only transition and seed from Python state."""
         rollout = self._rollout
