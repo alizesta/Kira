@@ -94,7 +94,7 @@ class RustEmotionShadow:
             self._event_sequence += 1
             sequence = self._event_sequence
         event = {
-            "event_id": f"{self._character_id}:{kind}:{int(float(now) * 1_000_000)}:{sequence}",
+            "event_id": f"evt:{kind}:{int(float(now) * 1_000_000)}:{sequence}",
             "character_id": self._character_id,
             "occurred_at": float(now),
             "confidence": float(confidence),
