@@ -517,6 +517,31 @@ class RustMoodShadowIntegrationTests(unittest.TestCase):
 
             self.assertIsNone(runtime.memory_observer)
 
+    def test_authoritative_self_model_mutations_are_counted_for_character_rollback(self):
+        with tempfile.TemporaryDirectory() as directory:
+            integration = RustMoodShadowIntegration(Path(directory) / "flags.json")
+            acceptance = {
+                gate: True for gate in integration.authority_required_gates()
+            }
+            integration._authority.set_enabled("kira", True, acceptance)
+
+            class Facade:
+                def record_user_confirmed_capability(self, *args, **kwargs):
+                    return {"verified": True}
+
+            integration._feedback_shadows["kira"] = Facade()
+            integration.record_user_confirmed_capability(
+                "kira", "web research", "kira-confirmation", 100.0,
+            )
+            self.assertEqual(integration._authority_mutations["kira"], 1)
+
+            with patch(
+                "kira.emotion.rust_self_model_observer.observe_turn",
+                return_value={"evidence": 2, "errors": 0, "hint": None},
+            ):
+                integration.observe_self_model_turn("kira", [], None, 101.0)
+            self.assertEqual(integration._authority_mutations["kira"], 2)
+
     def test_character_shadow_locks_are_independent_and_stable(self):
         with tempfile.TemporaryDirectory() as directory:
             integration = RustMoodShadowIntegration(Path(directory) / "flags.json")
