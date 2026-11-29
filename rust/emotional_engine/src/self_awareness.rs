@@ -65,6 +65,11 @@ impl From<SnapshotError> for SelfAwarenessError {
         Self::Snapshot(error)
     }
 }
+impl From<LearningError> for SelfAwarenessError {
+    fn from(error: LearningError) -> Self {
+        Self::Learning(error)
+    }
+}
 
 /// One user turn: classified signals, then optional model-inferred signals.
 #[derive(Clone, Debug, PartialEq)]
