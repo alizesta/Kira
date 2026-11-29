@@ -1029,3 +1029,9 @@ Do not paste code, long explanations, full test output, repeated project backgro
 - **Commit:** f7bae9de1c3e2911123524a6f71f36d8ca9c1716.
 - **Verification:** Source fetch-back only. Tests remain unexecuted under the active owner waiver.
 - **Status:** SOURCE IMPLEMENTATION COMPLETE — RUNTIME PARITY UNVERIFIED. Remaining acceptance work is execution of the complete Python/Rust parity and native integration test matrix after the owner lifts the waiver.
+
+
+### 2026-11-29 — Task 5 (KR-05/KR-06) — Agent: GPT-6 [IN_PROGRESS]
+- **Scope:** Close missing PyO3/facade adapter methods for evidence-backed self-model updates, uncertainty/error/correction counters and bounded reflection publishing, and surface validated projections through the Python shadow adapter. Preserve character scoping and atomic sidecar lifecycle; Python authority unchanged.
+- **Files:** `rust/emotional_engine/src/python_bridge.rs`, `kira/emotion/rust_self_awareness_shadow.py`, adapter tests and tracker.
+- **Acceptance:** Source implementation and regression coverage complete; only tests/verification remain. No verification under owner waiver.
