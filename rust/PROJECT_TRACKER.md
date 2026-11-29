@@ -105,6 +105,39 @@ The facade only coordinates. It must not duplicate domain rules or own emotion t
 16. Keep uncertainty explicit in typed inputs/state where useful (confidence, provenance, ambiguity). Confidence must influence whether and how strongly a signal is applied; low-confidence classification must not create a high-impact transition.
 17. Do not tune numerical constants by intuition alone. Centralize validated parameters, document their semantics/defaults, and tune against representative interaction scenarios when verification is re-enabled. Do not add complex adaptive machinery without evidence it improves behavior.
 
+### 2A. Pre-KR-10 implementation guardrails
+
+**Character baseline profiles — owner approval required**
+
+Before implementing character-specific tuning, define and approve a versioned profile for each character. Until an owner-approved value exists, agents must preserve the current validated/default behavior and must not infer personality traits or numerical values from a character's name, role, artwork or narrative assumptions.
+
+| Profile dimension | Kira | Ren | Mika | Rule |
+|---|---|---|---|---|
+| Reaction / response tempo | TBD — owner approval | TBD — owner approval | TBD — owner approval | No invented defaults or relative ranking |
+| Sensitivity to absence / return | TBD — owner approval | TBD — owner approval | TBD — owner approval | Must be contextual and elapsed-time-aware |
+| Ambiguity / low-confidence handling | TBD — owner approval | TBD — owner approval | TBD — owner approval | Follow invariant 10; profile may tune only bounded sensitivity |
+| Emotional momentum / recovery | TBD — owner approval | TBD — owner approval | TBD — owner approval | Centralized, validated and documented |
+| Expression / behavior hysteresis | TBD — owner approval | TBD — owner approval | TBD — owner approval | No abrupt switches from noisy evidence |
+
+The profile schema must distinguish owner-approved values from system defaults and runtime state. Profiles may contain only stable character-specific response policy; transient emotions, relationships, memories and learned traits remain in each character's private runtime state. Any profile change requires an explicit owner-approved source and a versioned change record. Until these values are approved, KR-10 may build the typed profile contract and safe defaults, but must not claim that character differentiation is fully tuned.
+
+**Preserve accepted task scope (KR-01–KR-09)**
+
+KR-10–KR-13 must build on the existing KR-01–KR-09 contracts and implementations. Do not perform broad rewrites, renames, module reorganizations or stylistic refactors of those tasks merely for preference. Prefer narrow adapter/facade integration and additive, backward-compatible changes. Revisit an earlier implementation only when a concrete contradiction, correctness defect, unsafe ownership split or missing contract blocks the current task; document the exact evidence, affected API/state contract and smallest necessary correction in the handoff. Do not silently change previously accepted behavior or weaken existing safeguards. Owner-accepted-but-untested work remains unverified; preservation is not a claim that it is defect-free.
+
+**Behavioral-naturalness acceptance scenarios — execute only when verification is reopened**
+
+In addition to isolation, persistence/restart, invalid-input and parity coverage, the KR-10–KR-13 acceptance suite must include deterministic, timestamp-controlled scenarios proving:
+
+- Ambiguous or low-confidence input does not cause a high-impact emotion, dominant-expression or behavior-policy flip; prior state is preserved or changes only within the documented low-confidence bound.
+- A short absence produces no abandonment-like reaction; longer absence effects emerge gradually and vary only according to approved relationship/profile policy.
+- Repeated small/noisy signals do not chatter across a dominant-expression or consequential behavior threshold; hysteresis stabilizes the output.
+- Elapsed-time progression is continuous and bounded, including repeated advances and out-of-order timestamps; time cannot move the character's progression reference backward.
+- Interleaved Kira/Ren/Mika events produce independent state, profile, relationship and memory outcomes.
+
+These scenarios are acceptance criteria to author/preserve now, but **must not be run** while the owner's verification waiver is active. Record expected bounds and profile versions in fixtures; do not encode arbitrary personality assumptions as expected outcomes.
+
+
 ## 3. Roadmap
 
 Architecture is a constraint across all tasks, not a separate feature to postpone. Percentages are rough implementation estimates, not test or acceptance scores.
