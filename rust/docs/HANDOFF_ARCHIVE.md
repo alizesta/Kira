@@ -1,0 +1,668 @@
+# Kira Rust — Historical Archive
+
+> Reference only. Do not read at task start. Contains resolved Task 2 diagnostics, compact previous-task summary and closed/superseded handoffs.
+
+## 3C. Newly reported parity failures — Task 2 blocker
+
+The owner supplied output from the integration suite: 11 tests ran; 16 subtest failures. Every reported failure is a behavior_scores difference. This is diagnostic evidence from the user's run, not a verification run performed during this task. Do not change expected Python behavior or weaken assertions merely to make parity green. Trace each difference to source mappings, transition order, defaults or adapter conversion and correct Rust behavior while preserving the frozen Python baseline unless an owner-approved behavior change is recorded.
+
+| Input path / case | Python score(s) | Rust score(s) | Observed discrepancy |
+|---|---|---|---|
+| Library event game_funny | playful 29; teasing 16 | playful 15; teasing 8 | playful −14; teasing −8 |
+| User signal praise | playful 23 | playful 15 | playful −8 |
+| User signal flirt | affectionate 26 | affectionate 14 | affectionate −12 |
+| User signal thanks | affectionate 22 | affectionate 14 | affectionate −8 |
+| User signal joke | playful 35; teasing 20 | playful 20; teasing 12 | playful −15; teasing −8 |
+| User signal bored | playful 31 | playful 16 | playful −15 |
+| User signal achievement | playful 23 | playful 15 | playful −8 |
+| User signal gaming | playful 27 | playful 15 | playful −12 |
+| Reply emotion proud | playful 21 | playful 15 | playful −6 |
+| Reply emotion smug | teasing 17 | teasing 9 | teasing −8 |
+| Reply emotion playful | playful 25 | playful 15 | playful −10 |
+| Reply emotion teasing | teasing 18 | teasing 10 | teasing −8 |
+| Reply emotion affectionate | affectionate 24 | affectionate 14 | affectionate −10 |
+| Reply emotion laughing | playful 25 | playful 15 | playful −10 |
+| Batch/model signal path | affectionate 22; playful 23 | affectionate 14; playful 15 | affectionate −8; playful −8 |
+| Unknown user signals | affectionate 22 | affectionate 14 | affectionate −8 despite unknown signal expected to have no additional effect |
+
+**Root cause and correction (2026-11-29):** Python `EmotionalRuntime._advance()` always runs decay even when the persisted `updated` timestamp is zero; elapsed time is zero, but `_decay(..., BEHAVIOR_BASELINE)` materializes `playful=15`, `affectionate=14`, `teasing=8` and `sarcastic=6` before impulses. Rust `transitions::advance()` previously returned early when `updated_at<=0`, skipping that zero-elapsed decay. This explains the consistent missing baseline across user signals, replies, configured events, batch/model state restoration and unknown signals. Rust now performs the zero-elapsed decay instead of returning early. The correction preserves the frozen maps and adds source-level regressions for every reported behavior-score family; it does not hardcode final output totals. Static source comparison also confirmed the supported signal/reply/feedback/event maps are aligned with the Python definitions. Runtime parity is still unverified.
+
+**Acceptance for Task 2:** every listed case and the complete supported signal/reply/event/batch/unknown-input matrix must match the frozen Python reference at the public runtime boundary; invalid and unknown inputs must remain safe and must not mutate state unexpectedly. Add regression fixtures for each reported case. Preserve these tests but **do not execute them while the owner's verification waiver remains active**.
+
+**Current implementation note:** the first-advance baseline defect has been corrected in `rust/emotional_engine/src/emotional_engine/transitions.rs`. Existing parity fixtures cover 16 user signals, 20 reply emotions, 6 feedback categories, 17 configured events, model/batch paths, energy, decay, relationship and absence boundaries. Added regression cases cover the reported signal/reply values, `game_funny`, weighted model signals, batch signals, unknown input, and the public typed reply/feedback APIs. The test code is retained but has not been run. Source implementation is considered complete; runtime parity remains unverified.
+
+## Previous task implementation summary
+
+## 3A. Previous tasks — agent handoff summary (KR-01 to KR-09)
+
+This is a compact status map so a new agent can understand what already exists without rereading the historical log. It is not a claim that the code was compiled or executed.
+
+| Task | Work already represented in source | Remaining caveat |
+|---|---|---|
+| KR-01 — Rust foundation | Workspace/crate structure, core contracts, character IDs, PyO3/build documentation and isolation foundations | Owner accepted without native verification; compile/runtime defects may remain |
+| KR-02A — Engine decomposition | Signal effects, state/config validation and pure Rust transition modules separated from PyO3 | Tests not executed; preserve the thin boundary and avoid duplicate adapter policy |
+| KR-02B — Emotion parity | User/reply/feedback/event mappings, energy/decay, relationship and absence effects ported with Python-baseline fixtures; first-advance behavior baseline correction and mismatch regression coverage committed | Real Python/PyO3 runtime parity remains unverified; live Python remains authoritative and production call path is not migrated |
+| KR-03 — Emotional memory | Character-scoped memory store, provenance, reinforce/recall/TTL/capacity and scoped serialization APIs | Python legacy memory migration and live adapter integration remain |
+| KR-04 — Self-state | Per-character aggregate/registry, explicit-time progression, schema-v3 snapshots and atomic scoped restore | Sidecar is opt-in; production persistence ownership is not migrated |
+| KR-05 — Identity & self-model | Stable identity, capability evidence/status/limits and character-scoped self-model contracts | Live integration and native verification remain |
+| KR-06 — Introspection/reflection | Evidence-linked errors/corrections, bounded reflection, TTL, cooldown, rate/recursion limits and snapshot support | Live application integration and native verification remain |
+| KR-07 — Adaptive learning | Character-scoped feedback-learning policy, bounded deltas, thresholds/cooldown, version history and rollback contracts | Python feedback adapter/live wiring and persistence integration remain |
+| KR-08 — Unified self-awareness | Facade/bridge contracts, learning projection and Python sidecar/shadow adapter components | Full orchestration and production use incomplete; Python still owns live emotion state |
+| KR-09 — Rollout scaffolding | Per-character opt-in flags, serialized dispatch locks, validator gate, fallback/rollback scaffolding, sidecar and Windows build/import script | Not a production cutover; no verified native build, real parity or live Rust-authoritative routing |
+
+**Current truth:** Rust already contains substantial domain implementations, but the app's live emotional state and transitions are still Python-led. KR-10–KR-13 are the remaining migration from “Rust implementation exists” to “the running product's complete emotional system is Rust-owned.”
+
+## Closed and superseded handoffs
+
+### 2026-11-29 22:00 Iran — Task 3 (KR-03) — live memory mirror, source work complete — Agent: Claude Sonnet 5.5 [CODING COMPLETE — TESTS NOT RUN]
+- **Result:** Live opt-in memory path done in shadow mode (Python authoritative): `RustMemoryShadow` (new `kira/emotion/rust_memory_shadow.py`) is seeded from Python memories via the loss-aware migration and mirrors every `EmotionalRuntime._memory` call through a new read-only `memory_observer` hook (Rust `create` already matches Python dedup/reinforce +4). The shadow-verification step now also fails closed on memory-store parity (kind/provenance/text/timestamps/reinforcements/impact/order) and ranked-recall parity (`snapshot` now returns `recall_query`). PyO3 `restore_emotional_memories_json` / `recall_emotional_memories_json` added earlier. Observer failure marks the mirror faulted and the character falls back to Python.
+- **Files:** `kira/emotion/rust_memory_shadow.py`, `kira/emotion/rust_memory_migration.py`, `kira/emotion/runtime.py`, `kira/emotion/rust_runtime_integration.py`, `rust/emotional_engine/src/python_bridge.rs`, `tests/test_rust_memory_migration.py`, tracker.
+- **API:** `RustMemoryShadow.{create,observe,compare,recall,compare_recall}`; `RustMoodShadowIntegration._create_shadow(runtime, now, character_id)` (new third arg); `EmotionalRuntime.memory_observer`.
+- **Deps:** None.
+- **Checks:** `py_compile` on all touched Python files (syntax only); static review of serde shapes and Rust `create` semantics.
+- **Not run:** all tests/builds (owner waiver). Known test work: `tests/test_rust_runtime_integration.py:208` calls `_create_shadow(runtime, 100.0)` (needs the character id and a stub for `RustMemoryShadow`); add shadow/parity tests for observe/compare/recall; Rust memory tests unchanged.
+- **Status:** coding complete for Task 3; verification pending. Persistence of the memory mirror is intentionally not added (disposable mirror, re-seeded from Python); Rust authority for memory is Task 9/10.
+- **Next:** author remaining Task 3 tests, then run them when the owner lifts the waiver.
+
+### 2026-11-29 — KR-09 implementation — Agent: GPT-6 [PARTIAL — VERIFICATION PENDING]
+- **Result:** Completed the opt-in mood shadow integration for Kira/Ren/Mika: user messages, model signals, replies and events are mirrored against Python snapshots; feedback/initiative/reset reseed from Python state. Rust never controls user-visible output or persistence. Persisted opt-in requires process-start preflight; failed durable rollback cannot auto-enable a stale flag after restart. Added a Windows script that builds, installs and imports the Maturin wheel into the selected interpreter, then runs a public PyO3 transition/snapshot/JSON round-trip smoke test.
+- **Static review fixes:** Added a per-character lock around the entire legacy + structured Python + Rust transition (not only separate prepare/verify calls), pinning the character context for the duration so concurrent same-character messages cannot reorder the shadow or switch character mid-transition. Rust seed creation now deep-copies the Python runtime state while holding its runtime lock, preventing torn snapshots. Rollout flag changes discard the cached mirror before persistence, so a failed disable/re-enable cannot leave a stale shadow for a later opt-in.
+- **Files:** `kira/emotion/rust_runtime_integration.py`, `kira/emotion/rust_rollout.py`, `kira/emotion/rust_policy.py`, `kira/mood.py`, `tests/test_rust_runtime_integration.py`, `tests/test_rust_rollout.py`, `tests/test_rust_emotion_shadow.py`, `scripts/build_rust_extension.bat`, `scripts/smoke_test_rust_extension.py`, `rust/PYTHON_BRIDGE.md`, `rust/README.md`, tracker.
+- **API:** `mood.set_rust_rollout_enabled(character_id, enabled)`; `RustRollout.is_configured(character_id)`; `RustRollout.activate_persisted(character_id, preflight)`.
+- **Checks:** 42 targeted isolated Python checks passed (22 rollout, 10 mood-integration, 10 focused policy/shadow projection cases); repeated 20 times with 20/20 success. An 8-process concurrent persistent-flag write test passed. Python syntax compilation passed for the staged harness sources. The harness used branch-fetched implementations/test cases but stubbed the compiled PyO3 module and full application runtime.
+- **Not run:** Full 24-case `test_rust_emotion_shadow.py` suite, full application Python suite, actual `kira.mood` import/behavior tests, Windows PyO3 wheel/import, cargo fmt/check/test/Clippy and live Python/Rust parity. Local checkout/toolchain unavailable; hosted Actions prohibited.
+- **Status:** Implementation complete; verification pending.
+- **Next:** Run the full Python test set, execute `scripts/build_rust_extension.bat` on supported Windows/Python, then run Rust workspace and live parity gates; fix any failures.
+
+### 2026-11-29 — KR-09 subtask — persistent activation fail-closed — Agent: GPT-6 [PARTIAL]
+- **Result:** Persisted enabled flags now represent intent only. A restarted process starts every character disabled and requires `activate_persisted(id, preflight)`; only literal `True` activates. Failed preflight disables locally and attempts durable rollback, so a stale disk flag cannot auto-reactivate after a failed write.
+- **Files:** `kira/emotion/rust_rollout.py`, `tests/test_rust_rollout.py`, `rust/PYTHON_BRIDGE.md`, tracker.
+- **API:** Added `RustRollout.is_configured(character_id: str) -> bool` and `RustRollout.activate_persisted(character_id: str, preflight: Callable[[], bool]) -> bool`.
+- **Checks:** GitHub fetch-back/static review only; tests not executed.
+- **Not run:** Python unit tests, Rust fmt/check/test/Clippy, Maturin build/import and Windows/PyO3 integration; local checkout/toolchain unavailable. Hosted Actions prohibited.
+- **Status:** PARTIAL — implementation and regression cases authored; execution remains pending.
+- **Next:** Wire a Python-authoritative per-character shadow observer into the real mood/runtime lifecycle only after tracing every runtime transition and ensuring unsupported operations cannot create false parity.
+
+### 2026-11-29 08:00 Iran — KR-08 — facade adapter + learning shadow — Agent: GPT-6 [PARTIAL]
+- **Result:** Registered PyO3 `SelfAwarenessRuntime`; added per-character `LearningState` feedback updates and validated learning JSON restore/export. Adapter supports configured runtime policy via `EmotionalEngine.with_config`; sidecars are atomic and scoped with timestamp/stale-write guards. Added 3 Python adapter tests.
+- **Files:** `python_bridge.rs`, `lib.rs`, `emotional_engine.rs`, `kira/emotion/rust_self_awareness_shadow.py`, `tests/test_rust_self_awareness_shadow.py`, `rust/PYTHON_BRIDGE.md`, `rust/ARCHITECTURE.md`, tracker.
+- **API:** PyO3 `SelfAwarenessRuntime::{register_json,observe_user_turn_json,observe_reply_json,observe_feedback,view_json,snapshot_json,restore_snapshot_json,learning_json,restore_learning_json,restore_shadow_json}`.
+- **Checks:** GitHub fetch-back and static API/schema review only; tests authored. No local Rust/Python execution in this environment.
+- **Not run:** cargo fmt/check/test/Clippy, maturin import, Python adapter tests, Windows/PyO3 shadow parity; toolchain/checkouts unavailable. Hosted Actions prohibited.
+- **Status:** PARTIAL — native compilation and adapter runtime execution are mandatory.
+- **Next:** Run Rust workspace gates, build/import extension, execute Python adapter tests and parity harness on local Rust 1.85+ checkout.
+
+### 2026-11-29 09:36 Iran — KR-08 — unified self-awareness facade — Agent: Claude 1 [PARTIAL]
+- **Result:** Added `self_awareness.rs`: `SelfAwarenessRuntime` owns the registry; duplicate IDs rejected; every call scoped by `CharacterId` with explicit time; typed `UserTurn`/`ReplyObservation`/`FeedbackCategory`/event orchestration in the Python shadow's order; memory, self-model, reflection, snapshot/restore delegate to existing modules (no domain rules duplicated); `view()` groups capabilities by validated evidence status so inferred/unknown never appear as verified. Added atomic native engine entry points (`observe_typed_turn/reply/feedback`, `trigger_typed_event`: clone-and-commit, rejection leaves state unchanged) and `FeedbackCategory::as_str`.
+- **Files:** `src/self_awareness.rs`, `tests/self_awareness.rs`, `src/emotional_engine.rs`, `src/events.rs`, `src/lib.rs`.
+- **Checks (local, Rust 1.100 via micromamba/conda-forge, run on the pushed tree):** `cargo fmt --check` ok; `cargo clippy --all-targets -D warnings` 0 warnings; `cargo test --workspace` all pass (lib 65 + 5 ignored, contracts 31, learning 15, memory 5, parity 11, self_awareness 6). Tests cover duplicate/unknown IDs, 3-character isolation, parity with direct engine calls, atomic rejection, evidence-status grouping, snapshot recovery into a fresh runtime and foreign-scope rejection.
+- **Not done:** Python adapter and shadow-mode parity for the facade; PyO3 facade class; KR-07 `learning` integration into the facade/view; `ARCHITECTURE.md` still lists `self_awareness` as Planned; Python/PyO3/Windows runs. Claim was not recorded before implementation (work was finished locally first; no other agent held KR-08).
+- **Status:** PARTIAL. KR-09 stays blocked.
+- **Next:** Python adapter + shadow parity for the facade, learning integration, then update `ARCHITECTURE.md`.
+
+### 2026-11-29 09:27 Iran — KR-01..07 — native gate repair — Agent: Claude 2
+- **Result:** `cargo fmt --check`, `cargo clippy --workspace --all-targets` (0 warnings) and `cargo test --workspace` pass locally (Rust 1.97). Fixed: 28 `contracts.rs` compile errors (integer-for-`f64`, missing scoped `CharacterState::record_evidence(&id, evidence, now)` added), `parity.rs` type error, 15 clippy warnings (PyO3 constructors keep their Python-visible signature via `allow(too_many_arguments)`), whole-crate rustfmt.
+- **Skipped by owner request (`#[ignore]`):** 4 `emotional_engine/tests.rs` tests (exact `f64` equality, e.g. 7.800000000000001 vs 7.8; `praise:playful` expects 8.0 but engine gives 23.0, a possible real parity mismatch to review) and `memory::recall` test (Arabic-Indic digits are tokenized, test expects none).
+- **Counts:** `--lib` 65 pass/5 ignored; `contracts` 31; `learning_contracts` 15; `memory_contracts` 5; `parity` 11.
+- **Not run:** Python shadow suite, PyO3/Windows build, GitHub Actions.
+- **Status:** KR-01..07 remain PARTIAL; Section 5 native gates now pass except the 5 ignored tests.
+- **Next:** Un-ignore and resolve the 5 tests; KR-08.
+
+### 2026-11-29 07:43 Iran — KR-02A — constructor timestamp validation — Agent: GPT-6 [IN_PROGRESS]
+- **Result:** Source audit found `EmotionalEngine::new(now)` silently ignored negative/NaN/infinite input and constructed epoch-zero state. Scope: make the native constructor fallible and have the PyO3 `#[new]` wrapper return `ValueError` on invalid timestamps without changing Python call syntax.
+- **Files:** `rust/emotional_engine/src/emotional_engine.rs`, direct Rust constructor call sites and tests, tracker.
+- **API:** Native `EmotionalEngine::new(f64) -> Result<Self, String>`; Python class constructor remains `EmotionalEngine(now=0.0)`.
+- **Deps:** None.
+- **Checks:** Constructor implementation and all known direct Rust call sites inventoried before editing.
+- **Not run:** Cargo fmt/check/test/Clippy or PyO3 import; no local checkout/toolchain. Hosted Actions prohibited.
+- **Status:** IN_PROGRESS — implementation not yet changed.
+- **Next:** Implement checked constructor, update native call sites and add invalid-time regressions.
+
+### 2026-11-29 07:40 Iran — KR-04 — duplicate registry insertion guard — Agent: GPT-6 [IN_PROGRESS]
+- **Result:** Source audit found `CharacterRegistry::insert` delegates to `HashMap::insert`, silently replacing any existing state with the same ID—even if the immutable profile differs. Scope: make insert reject duplicates without changing the existing aggregate; update call sites and add a public isolation regression.
+- **Files:** `rust/emotional_engine/src/runtime.rs`, `snapshot.rs`, `tests/contracts.rs`, runtime unit tests, tracker.
+- **API:** Change `CharacterRegistry::insert` to `Result<(), SnapshotError>`; add `SnapshotError::DuplicateCharacter`.
+- **Deps:** None.
+- **Checks:** Inspected all current registry insert call sites; only Rust tests plus internal restore insertion use the public method.
+- **Not run:** Cargo fmt/check/test/Clippy; local checkout/toolchain unavailable. Hosted Actions prohibited.
+- **Status:** IN_PROGRESS — implementation not yet changed.
+- **Next:** Implement reject-on-duplicate semantics and test that the original character identity/state remains intact.
+
+### 2026-11-29 07:36 Iran — KR-01 — Python profile identity parity — Agent: GPT-6 [IMPLEMENTED — OWNER VERIFICATION WAIVER]
+- **Result:** Aligned Rust CharacterId and Python Rust sidecar validation with the Python registry's ASCII ID contract: mixed-case letters, digits, underscores and hyphens, 1–80 characters. Rust profile display names count Unicode scalar values (not UTF-8 bytes) and enforce the 80-character limit.
+- **Files:** `rust/emotional_engine/src/identity.rs`, `kira/emotion/rust_persistence.py`, `tests/test_rust_identity_contract.py`.
+- **Regression coverage:** Rust unit tests cover invalid IDs, upper bound/long IDs, Persian Unicode display names and the display-name limit; new Python tests cover accepted/rejected sidecar IDs and Unicode profile display-name boundary.
+- **API/deps:** No function-signature changes; no dependencies added.
+- **Implementation status:** Complete; regression tests authored.
+- **Verification:** Tests and native Rust gates not executed in this environment. Owner waiver recorded below applies; do not represent these checks as passing.
+- **Status:** IMPLEMENTED; verification waived by owner for KR-01..KR-08.
+
+### 2026-11-29 07:34 Iran — KR-03 — expiry vs retention parity — Agent: GPT-6 [IN_PROGRESS]
+- **Result:** Deep comparison found Rust eagerly deletes expired records during advance/create/restore and excludes them from enumeration/count/export. Python keeps them in persisted memory until ordinary capacity eviction; TTL only excludes them from recall. Python also reinforces a matching expired record when the experience repeats. Scope: retain expired records, keep TTL filtering in recall, retain explicit prune as an opt-in operation, and cover duplicate-after-TTL plus snapshot round-trip.
+- **Files:** `rust/emotional_engine/src/memory/store.rs`, `memory.rs`, `runtime.rs`, `tests/memory_contracts.rs`, `ARCHITECTURE.md`, tracker.
+- **API:** No intended public signature changes.
+- **Deps:** None.
+- **Checks:** Compared Python `_memory`, `_normalize`, `recall_memories` and snapshot projection with Rust create/advance/restore/count/serialization paths.
+- **Not run:** Cargo fmt/check/test/Clippy; local checkout/toolchain unavailable. Hosted Actions prohibited.
+- **Status:** IN_PROGRESS — implementation not yet changed.
+- **Next:** Remove implicit pruning/filtering and add the public expiry-retention regression.
+
+### 2026-11-29 04:47 Iran — KR-04 — nested sidecar preflight — Agent: GPT-6 [PARTIAL]
+- **Result:** Save now rejects existing sidecars whose embedded engine/config values are not valid JSON objects, whose profile/self-model/memory containers have invalid types, or whose present nested character IDs conflict with the sidecar owner. Rejection occurs before calling the live Rust snapshot method, preserving the existing file and in-memory clock. Added a multi-case corruption-preservation regression.
+- **Files:** `kira/emotion/rust_persistence.py`, `tests/test_rust_emotion_shadow.py`, tracker.
+- **API:** No public API change. **Deps:** None.
+- **Checks:** Fetched back both files; static inspection confirms all guard cases and regression cases are present. Python helper suite now contains 24 test methods.
+- **Not run:** Python unittest/py_compile and Cargo/PyO3 suites; local checkout/toolchain unavailable. Hosted Actions prohibited.
+- **Status:** PARTIAL — runtime execution and Windows process-lock verification remain open.
+- **Next:** Run the 24 adapter tests plus workspace Cargo/PyO3 gates on approved local environments; keep KR-04 partial until Windows persistence recovery passes.
+
+### 2026-11-29 04:45 Iran — KR-04 — nested sidecar preflight — Agent: GPT-6 [CLAIM HISTORY — SUPERSEDED]
+- **Result:** Source audit found save preflight validates envelope/snapshot keys and timestamps but does not parse the nested engine/config JSON or validate nested container types. A schema-shaped corrupt file can therefore be overwritten. Scope: validate JSON object payloads and nested snapshot container types before advancing the live Rust clock; preserve existing file bytes on rejection.
+- **Files:** `kira/emotion/rust_persistence.py`, `tests/test_rust_emotion_shadow.py`, tracker.
+- **API:** No public API change.
+- **Deps:** None.
+- **Checks:** Compared save preflight with restore validation and reviewed existing fake snapshot fixtures to keep the guard compatible with adapter-only tests.
+- **Not run:** Python tests/py_compile and Cargo/PyO3 gates; local checkout unavailable. Hosted Actions prohibited.
+- **Status:** SUPERSEDED — implementation and result are recorded in the 04:47 partial handoff.
+- **Next:** See the 04:47 partial handoff for the completed source changes and remaining native/Windows verification.
+
+### 2026-11-29 04:40 Iran — KR-03 — recall metadata parity — Agent: GPT-6 [PARTIAL]
+- **Result:** Removed Rust-only mutation of `last_recalled_at`/`recall_count` and removed implicit pruning from retrieval; recall now returns ranked copies, matching Python's read-only `recall_memories`. `CharacterState::recall_emotional_memories` now takes `&self`.
+- **Files:** `rust/emotional_engine/src/memory/store.rs`, `rust/emotional_engine/src/runtime.rs`, `rust/emotional_engine/tests/memory_contracts.rs`, tracker.
+- **API:** `recall_emotional_memories(&self, &CharacterId, Option<&str>, i64, usize) -> Result<Vec<EmotionalMemory>, MemoryError>`.
+- **Deps:** None.
+- **Checks:** Fetched back all changed files; source confirms immutable recall and a public regression asserts serialized memory is byte-identical before/after retrieval.
+- **Not run:** Cargo fmt/check/test/Clippy; local checkout/toolchain unavailable. Hosted Actions prohibited.
+- **Status:** PARTIAL — native test execution and Python legacy-memory adapter/migration remain outstanding.
+- **Next:** Run workspace gates locally, then complete/verify the Python legacy memory adapter and migration parity.
+
+### 2026-11-29 04:38 Iran — KR-03 — recall metadata parity — Agent: GPT-6 [CLAIM HISTORY — SUPERSEDED]
+- **Result:** Source comparison found Rust `EmotionalMemoryStore::recall` mutates persisted `last_recalled_at`/`recall_count`, while Python `EmotionalRuntime.recall_memories` returns copied records without updating stored memory. Scope: remove this Rust-only mutation and add a public CharacterState regression proving retrieval leaves serialized memory unchanged.
+- **Files:** `rust/emotional_engine/src/memory/store.rs`, `rust/emotional_engine/tests/memory_contracts.rs`, tracker.
+- **API:** No signature changes.
+- **Deps:** None.
+- **Checks:** Compared current Python recall implementation with Rust store and public memory contract; no other active KR-03 claim found.
+- **Not run:** Cargo fmt/check/test/Clippy; local checkout/toolchain unavailable. Hosted Actions prohibited.
+- **Status:** SUPERSEDED — implementation and result are recorded in the 04:40 partial handoff.
+- **Next:** See the 04:40 partial handoff for the completed source changes and remaining parity/native gates.
+
+### 2026-11-29 04:37 Iran — KR-04 — public emotion-engine scope boundary — Agent: GPT-6 [PARTIAL]
+- **Result:** Made `CharacterState.emotional_engine` and aggregate `schema_version` private; added immutable/mutable engine accessors and a read-only schema getter. PyO3 reads/mutates the engine through ID-checked accessors. Added a public regression rejecting foreign IDs and migrated integration contracts from direct field access.
+- **Files:** `rust/emotional_engine/src/runtime.rs`, `rust/emotional_engine/src/python_bridge.rs`, `rust/emotional_engine/tests/contracts.rs`, tracker.
+- **API:** `emotional_engine(&CharacterId) -> Result<&EmotionalEngine, SnapshotError>`; `emotional_engine_mut(&CharacterId) -> Result<&mut EmotionalEngine, SnapshotError>`; `schema_version() -> u32`.
+- **Deps:** None.
+- **Checks:** Fetched back all three source files; static scan confirms no public mutable engine/schema fields and no unscoped field access in bridge/integration contracts. Wrong-scope public regression is authored.
+- **Not run:** Cargo fmt/check/test/Clippy or PyO3 suites; local checkout and toolchain unavailable. Hosted Actions prohibited.
+- **Status:** PARTIAL — native compilation and test execution remain mandatory.
+- **Next:** Run workspace fmt/check/test/Clippy and the actual PyO3/shadow suites on an approved local Rust 1.85+ checkout.
+
+### 2026-11-29 04:35 Iran — KR-04 — public emotion-engine scope boundary — Agent: GPT-6 [CLAIM HISTORY — SUPERSEDED]
+- **Result:** Source audit found `CharacterState.emotional_engine` is public, allowing Rust callers to read/mutate character-private emotional state without supplying `CharacterId`. Scope: make the field private; add explicit ID-checked immutable/mutable accessors; update the PyO3 bridge and public contracts to use/test them. No domain transition or Python-visible API behavior changes intended.
+- **Files:** `rust/emotional_engine/src/runtime.rs`, `rust/emotional_engine/src/python_bridge.rs`, `rust/emotional_engine/tests/contracts.rs`, tracker.
+- **API:** Add scoped accessors returning `Result<&EmotionalEngine, SnapshotError>` and `Result<&mut EmotionalEngine, SnapshotError>`.
+- **Deps:** None.
+- **Checks:** Current branch/head and all in-crate direct field consumers inspected; no other task claim overlaps this narrow KR-04 boundary fix.
+- **Not run:** Cargo fmt/check/test/Clippy or PyO3 tests; local checkout/toolchain unavailable. Hosted Actions prohibited.
+- **Status:** SUPERSEDED — implementation and result are recorded in the 04:37 partial handoff.
+- **Next:** See the 04:37 partial handoff for the completed source changes and remaining native verification.
+
+### 2026-11-29 04:34 Iran — KR-09 — rollout readiness preflight — Agent: GPT-6 [BLOCKED]
+- **Result:** Audited the current KR-09 entry, branch head and bridge/package surfaces. KR-07 is owned by Claude 2; KR-08 is not started, so the required unified facade is not available. The PyO3 bridge/sidecar remain opt-in with no production wiring. The crate requires Rust 1.85+ and PyO3 0.30.1; this environment has no local checkout or `cargo`, `rustc`, `rustfmt`, or `maturin`. A local clone attempt failed because DNS could not resolve GitHub. No rollout/authority switch is safe at this stage.
+- **Files:** `rust/PROJECT_TRACKER.md` only.
+- **API:** None. **Deps:** None.
+- **Checks:** Branch/tracker/package/bridge source fetched and reviewed; local toolchain availability checked; local clone attempted and blocked by DNS.
+- **Not run:** Cargo fmt/check/test/Clippy, Maturin build/import, Python↔Rust parity, Windows packaging/runtime, persistence recovery, flag/fallback/rollback tests. No hosted Actions used.
+- **Status:** BLOCKED — no production changes; KR-07/KR-08 and required local/Windows gates remain prerequisites.
+- **Next:** Resume KR-09 packaging and per-character rollout work only after KR-08 is complete and a local Rust + supported Windows/Python verification environment is available.
+
+### 2026-11-29 — KR-06/KR-05 — source-audit regression fixes — Agent: GPT-6
+- **Result:** Restored positive-confidence requirements for Verified/Inferred capability estimates and limits while retaining zero-confidence Unknown; reflection progression now expires hints when `now == expires_at`. Added public regressions for all four confidence cases and exact-boundary expiry. Confirmed timestamp-zero cooldown protection, legacy reflection migration/sanitization and per-window recursion history are already present; left them unchanged.
+- **Files:** `rust/emotional_engine/src/introspection/evidence.rs` (confidence guards), `introspection/reflection.rs` (Reflection policy/sanitizer), `runtime.rs` (expiry), `tests/contracts.rs`, tracker.
+- **API:** No signature or dependency changes.
+- **Checks:** GitHub fetch-back confirms all four confidence guards, exact expiry comparison, both public regression tests, and `pub(super)` sanitizer visibility after the module split. A static scan across 17 Rust source modules found no production `.unwrap()`, `.expect()`, `panic!`, `todo!` or `unimplemented!`; test-only unwraps remain inside test modules.
+- **Not run:** Cargo fmt/check/test/Clippy or PyO3/shadow suites; this execution container has no `cargo`, `rustc`, `rustfmt`, `maturin` or local checkout. Hosted CI prohibited.
+- **Status:** PARTIAL — native verification remains mandatory.
+- **Next:** Run workspace format/check/test/Clippy and PyO3/shadow suites on an approved local Rust 1.85+ checkout.
+
+### 2026-11-29 04:29 Iran — KR-07 — adaptive learning module — Agent: Claude 2
+- **Result:** New character-scoped `learning` module: Python rules, ±0.12 band, threshold 2 and 8 h cooldown, plus explicit delta cap, confidence floor, bounded versioned history, rollback and validated atomic JSON restore. Not in snapshot schema v3: `restore_snapshot` keeps it, `from_snapshot` starts at baseline.
+- **Files:** `src/learning.rs`, `src/learning/{profile,codec}.rs`, `tests/learning_contracts.rs`, `runtime.rs`, `lib.rs`.
+- **API:** `CharacterState::{learning, with_learning_policy, record_trait_feedback, rollback_learning, serialize_learning, restore_learning}`; public `LearningState`, `LearningPolicy`, `FeedbackEvidence`, `LearningOutcome`, `LearningError`.
+- **Deps:** None.
+- **Checks:** Rust 1.97: `cargo check` 0 warnings; `cargo test --test learning_contracts` 15/15; three deliberate mutations each failed a test; rustfmt and clippy clean on new files.
+- **Not run:** Workspace test/fmt/clippy: blocked by pre-existing failures.
+- **Status:** PARTIAL.
+- **Next:** Fix baseline items below, then KR-08.
+
+### 2026-11-29 04:29 Iran — KR-01..06 — first native run, baseline audit — Agent: Claude 2
+- **Result:** Library did not compile; fixed minimally: `runtime.rs` cast parse error, three `&f64` arguments in `transitions.rs`, missing `CharacterState::restore_snapshot_json` used by `python_bridge.rs`. Untouched: `tests/contracts.rs` 28 compile errors (integer-for-`f64`); `tests/parity.rs:256` `Option<&String>`; 5 failing `--lib` tests (4 in `emotional_engine/tests.rs`, 1 `memory::recall`); rustfmt fails in all older files; clippy 6 warnings (`emotional_engine.rs`, `memory.rs`).
+- **Files:** `runtime.rs`, `transitions.rs`. **API/Deps:** None.
+- **Checks:** `cargo check` exit 0; per-target `cargo test`: `memory_contracts` 5/5, `--lib` 65 pass/5 fail.
+- **Status:** BLOCKED for Section 5 gates.
+- **Next:** Task owners fix the listed items; then run `cargo test --workspace`.
+
+### 2026-11-29 — KR-04 — cross-process sidecar serialization — Agent: GPT-6
+- **Result:** Added a host-local OS file lock around the existing per-path thread lock. Save and restore now serialize across independent Kira processes; POSIX uses `flock`, Windows uses `msvcrt.locking`. Lock identity is derived from the resolved sidecar path.
+- **Files:** `kira/emotion/rust_persistence.py`, tracker.
+- **API:** No public API change. **Deps:** None.
+- **Checks:** Fetched back the implementation; static inspection confirms both save and restore use the combined lock and both platform-specific lock/unlock paths exist.
+- **Not run:** Python execution and Rust/PyO3 gates; requested scope excluded test execution and this environment has no local checkout/toolchain. Hosted Actions prohibited.
+- **Status:** PARTIAL — implementation committed; runtime verification remains open.
+- **Next:** Run the existing persistence/restart contracts on an approved local Python + Rust 1.85/PyO3 environment; inspect any platform-specific locking failures.
+
+### 2026-11-29 — KR-05 — identity and self-model contracts — Agent: Tina [PARTIAL]
+- **Result:** Bound live self-models to a validated character ID and made the `CharacterState` field private; all reads/replacements now pass scoped accessors and validation. Added typed evidence sources/records, referentially validated capability estimates, explicit capability limits and safe downgrade of legacy counter-only estimates to Unknown. Snapshot restore and PyO3 bridge enforce scope binding. Public tests cover status separation, missing/future/duplicate evidence, cross-character read/write rejection, snapshot round-trip and baseline-trait separation.
+- **Files:** `introspection.rs`, `runtime.rs`, `snapshot.rs`, `python_bridge.rs`, `lib.rs`, `tests/contracts.rs`, tracker. Existing `identity.rs` profile/ID validation was reviewed and retained.
+- **API:** Added `CapabilityEvidence`, `EvidenceSource`, `CapabilityLimit`, `SelfModelError`, `SelfModel::for_character`, `bind_to`, `record_evidence`, `set_capability`, `set_limit`, `capability_status` and `is_capability_verified`. No dependencies added.
+- **Checks:** Fetch-back of implementation, bridge, tests and tracker; static owner-binding and call-site review. Cargo/Rustfmt unavailable; Rust runtime checks not run.
+- **Not run:** Cargo fmt/check/test/Clippy or PyO3 tests; local Rust toolchain unavailable in this execution environment. Hosted Actions prohibited.
+- **Status:** PARTIAL — native verification remains mandatory.
+- **Next:** Run workspace Rustfmt/check/test/Clippy, `maturin develop --features python-extension` and Python shadow suites locally on Rust 1.85+; resolve every native or parity failure.
+
+### 2026-11-29 — KR-04 — failed-restore atomicity contract — Agent: GPT-6
+- **Result:** Added a public Rust contract proving a rejected restore cannot partially replace a populated character aggregate: emotional engine state, self-model, emotional memories and immutable identity are checked across invalid-engine and identity-change failures.
+- **Files:** `rust/emotional_engine/tests/contracts.rs`, tracker.
+- **API:** None. **Deps:** None.
+- **Checks:** Fetched back the public contract source; statically reviewed the test against `CharacterSnapshot::from_json` and `CharacterState::restore_snapshot` APIs.
+- **Not run:** Cargo fmt/check/test/Clippy and Python/PyO3 integration; local checkout/toolchain unavailable. Hosted Actions prohibited.
+- **Status:** PARTIAL — regression authored; execution gates remain open.
+- **Next:** Run the new public contract and complete KR-04 Python/Rust/PyO3 gates on the approved local Rust 1.85+ checkout.
+
+### 2026-11-29 — KR-04 — restore/write serialization — Agent: GPT-6
+- **Result:** Restore now shares the same resolved-path RLock as save, preventing same-process reads/restores from overlapping a writer's preflight, Rust restore and atomic replacement. Native restore I/O errors are normalized to the persistence error.
+- **Files:** `kira/emotion/rust_persistence.py`, `tests/test_rust_emotion_shadow.py`, tracker.
+- **API:** No public API change. **Deps:** None.
+- **Checks:** Fetched back both implementation files; static inspection confirms restore enters the same lock and a threaded regression holds restore while asserting save cannot start snapshot generation.
+- **Not run:** Python unittest/py_compile and Cargo fmt/check/test/Clippy/PyO3; no local checkout or Rust toolchain. Hosted Actions prohibited.
+- **Status:** PARTIAL — change authored; execution gates remain open.
+- **Next:** Run `python -m unittest tests.test_rust_emotion_shadow` and the native workspace/PyO3 gates on the approved local Rust 1.85+ checkout.
+
+### 2026-11-29 — KR-04 — snapshot sidecar write-path hardening — Agent: GPT-6
+- **Result:** Save now validates the exact v3 snapshot shape before replacement, wraps native `RuntimeError`, serializes same-process writers per resolved sidecar path, and uses unique same-directory temp files with cleanup. Added malformed-payload and concurrent-save regressions.
+- **Files:** `kira/emotion/rust_persistence.py`, `tests/test_rust_emotion_shadow.py`, tracker.
+- **API:** None. **Deps:** None.
+- **Checks:** Fetched back both changed files; static inspection confirms shape guard, lock, unique temp path and both tests. No runtime result claimed.
+- **Not run:** Python unit tests/py_compile and Cargo fmt/check/test/Clippy/PyO3; no local checkout or Rust toolchain. Hosted Actions prohibited.
+- **Status:** PARTIAL — implementation authored; execution gates remain open.
+- **Next:** Run focused Python adapter tests and native workspace/PyO3 gates on approved local Rust 1.85+ checkout; fix any failures.
+
+### 2026-11-29 — KR-04 — snapshot sidecar write-path hardening — Agent: GPT-6
+- **Result:** Claiming a narrow continuation after source audit: validate Rust-produced snapshot shape before writing; normalize bridge errors; prevent same-process concurrent writers for one character from racing; use unique temporary files with cleanup.
+- **Files:** `kira/emotion/rust_persistence.py`, `tests/test_rust_emotion_shadow.py`, tracker.
+- **API:** No public API change. **Deps:** None.
+- **Checks:** Fetched current branch, KR-04 DoD and current sidecar/tests. Confirmed save path validates scope/schema/time but not exact payload shape; fixed `.tmp` name permits same-character collisions.
+- **Not run:** Python tests and Rust/PyO3 gates; no repository checkout or Rust toolchain in execution container. Hosted Actions prohibited.
+- **Status:** PARTIAL — implementation slice committed; native/runtime verification remains open.
+- **Next:** Implement defensive write-path validation and regression coverage, then fetch back and record exact verification limits.
+
+### 2026-11-29 — KR-03 — restore insertion-order parity — Agent: Tina
+- **Result:** Removed timestamp sorting from restore, compaction and serialization views. Rust now preserves Python's memory-list insertion order, including for legacy data whose timestamps are not monotonic; capacity eviction still removes from the front.
+- **Files:** `rust/emotional_engine/src/memory/store.rs`, `rust/emotional_engine/tests/memory_contracts.rs`, tracker.
+- **API:** None. **Deps:** None.
+- **Checks:** Fetch-back/static review; added public regression with deliberately out-of-order timestamps to prove the last serialized duplicate is reinforced and list order survives serialization.
+- **Not run:** Cargo fmt/check/test/Clippy; local Rust 1.85+ toolchain/checkout unavailable. Hosted Actions prohibited.
+- **Status:** PARTIAL/BLOCKED — native verification remains mandatory.
+- **Next:** Run all workspace gates locally on Rust 1.85+; fix every compiler, test, formatting and lint failure before closing KR-03.
+
+### 2026-11-29 — KR-03 — tokenizer parity edge-case closure — Agent: Tina
+- **Result:** Fixed synonym-derived trigram recall and removed Rust-only Arabic-Indic digit rewriting; only Persian digits now normalize like Python.
+- **Files:** `rust/emotional_engine/src/memory/recall.rs`, `rust/emotional_engine/tests/memory_contracts.rs`, `rust/PROJECT_TRACKER.md`.
+- **API:** None. **Deps:** None.
+- **Checks:** Fetch-back/static review; added tokenizer and public CharacterState regressions for synonym trigrams, Arabic-Indic rejection and Persian-digit matching.
+- **Not run:** Cargo fmt/check/test/Clippy; no local checkout or Rust 1.85+ toolchain. Hosted Actions prohibited.
+- **Status:** PARTIAL/BLOCKED — native verification remains mandatory.
+- **Next:** Continue KR-03 memory lifecycle/restore parity audit; run all workspace gates on a local Rust 1.85+ checkout.
+
+### 2026-11-29 — KR-04 — sidecar validation hardening — Agent: GPT-6
+- **Result:** Hardened sidecar save/restore to reject unknown envelope/snapshot fields and invalid persisted timestamps (boolean, negative, non-finite or outside the supported range) before Rust state mutation. Preserved schema v1/v3 and atomic replace; aligned fake snapshots with the complete v3 shape.
+- **Files:** `kira/emotion/rust_persistence.py`, `tests/test_rust_emotion_shadow.py`, tracker.
+- **API:** No public API changes. **Deps:** None.
+- **Checks:** Fetched back both changed files; static inspection confirms strict shape/time guards and two focused regression tests. No runtime test result claimed.
+- **Not run:** Python unittest/py_compile and Cargo fmt/check/test/Clippy/PyO3; no local checkout, `cargo`, `rustc`, `rustfmt` or `maturin`. Hosted Actions prohibited.
+- **Status:** PARTIAL — native and Python execution gates remain open.
+- **Next:** Run focused Python adapter tests and full Rust/PyO3 gates on a local Rust 1.85+ checkout; resolve failures before accepting KR-04.
+
+### 2026-11-29 — KR-03 — memory lifecycle audit and public contract coverage — Agent: Tina
+- **Result:** Corrected Python/Rust recall-tokenizer mismatches (synonyms, Persian joiner/bidi marks and accepted character range). Added a public integration contract covering provenance, create/reinforce/recall, expiry, serialization/restore and cross-character read/write rejection.
+- **Files:** `rust/emotional_engine/src/memory/recall.rs`, `rust/emotional_engine/tests/memory_contracts.rs`, tracker.
+- **API:** No public API changes. **Deps:** None.
+- **Checks:** Fetch-back verified both source files; static source comparison against Python `_memory_tokens`; 12 memory-focused tests are authored across memory, recall, runtime and integration modules.
+- **Not run:** Cargo fmt/check/test/Clippy; Rust 1.85+ toolchain and local checkout unavailable. Hosted Actions prohibited.
+- **Status:** PARTIAL/BLOCKED — implementation and public contracts are committed; native acceptance remains unverified.
+- **Next:** Run workspace fmt/check/test/Clippy locally, fix all failures, then recheck PyO3 memory operations and parity.
+
+### 2026-11-29 — KR-03 — memory recall parity correction — Agent: Tina
+- **Result:** Audited Rust memory normalization against Python `_memory_tokens`. Fixed confirmed mismatches: worry synonym expansion, ZWNJ/ZWJ/bidi handling, Arabic alif-maksura normalization and token character range. Added focused regression coverage.
+- **Files:** `rust/emotional_engine/src/memory/recall.rs`, tracker.
+- **API:** No public API changes. **Deps:** None.
+- **Checks:** Fetch-back confirmed exact source and regression test. Static comparison against Python tokenization rules; 3 recall unit tests now authored.
+- **Not run:** Cargo fmt/check/test/Clippy; Rust toolchain and local checkout unavailable. Hosted Actions prohibited.
+- **Status:** PARTIAL/BLOCKED — KR-03 lifecycle contracts remain implemented, but native verification is mandatory.
+- **Next:** Continue auditing public memory lifecycle and snapshot/bridge edge cases; run native memory tests when Rust 1.85+ is available.
+
+### 2026-11-29 — KR-03 — lifecycle parity audit — Agent: Tina [PARTIAL/BLOCKED]
+- **Result:** Closed the confirmed recall-normalization and restored-duplicate reinforcement mismatches; public lifecycle/scope and new regression contracts are committed.
+- **Files:** `memory/recall.rs`, `memory/store.rs`, `tests/memory_contracts.rs`, tracker.
+- **API:** No public API changes. **Deps:** None.
+- **Checks:** GitHub fetch-back and static review; tokenizer, public scope, retention and restored-duplicate regressions authored. All four workspace Cargo gates attempted; each exited 127 because `cargo` is unavailable.
+- **Not run:** Rust formatting, compilation, tests and Clippy; no local Rust 1.85+ checkout/toolchain. Hosted Actions prohibited.
+- **Status:** PARTIAL/BLOCKED — native acceptance gates remain mandatory.
+- **Next:** Run workspace fmt/check/test/Clippy locally on Rust 1.85+ and fix every failure before closing KR-03.
+
+### 2026-11-29 — KR-02A/02B — full task audit and parity corrections — Agent: Tina
+- **Result:** Audited the complete emotion transition, state, policy, event, relationship and Python shadow bridge paths. Fixed a confirmed parity defect: batched user messages now ignore unsupported tags like Python while retaining the de-duplicated input/event detail and still charging/counting the message once. Hardened persisted state decoding for finite/non-negative interaction and event timestamps, bounded event metadata, and enforced restore-time bounds for updated/interaction/event timestamps. Fixed state projection to preserve Python event-name whitespace while retaining blank-name filtering and truncation.
+- **Files:** `emotional_engine/transitions.rs`, `emotional_engine/state.rs`, `emotional_engine.rs`, `emotional_engine/tests.rs`, `kira/emotion/rust_policy.py`, `tests/test_rust_emotion_shadow.py`, `tests/test_rust_emotion_shadow_integration.py`, `rust/PYTHON_BRIDGE.md`, `rust/PARITY_MATRIX.md`, tracker.
+- **API:** No public signature changes. **Deps:** None.
+- **Checks:** Fetch-back of all changed files; exact fixture comparison confirms all 17 configured event definitions still match source. Static inspection confirms 36 engine tests, 5 relationship tests, 11 parity tests, 18 adapter tests and 11 real-extension integration tests are authored. Added regressions for unknown tags, future persisted timestamps, invalid event metadata and event-name whitespace.
+- **Not run:** No local checkout, Cargo/Rust toolchain or maturin available. Cargo fmt/check/test/Clippy, Python suites and PyO3 build/import remain unrun. Hosted Actions prohibited.
+- **Status:** PARTIAL/BLOCKED — implementation corrections are committed; runtime acceptance is still pending.
+- **Next:** Run all workspace gates and both Python suites against the locally built real extension; resolve every compiler, test or parity failure.
+
+### 2026-11-29 — KR-04 — snapshot v3, PyO3 bridge and sidecar persistence — Agent: Hana
+- **Result:** Snapshot schema v3 preserves validated runtime policy and sub-second timestamps, and rejects engine-state/capture-time drift. Exact fractional time is used for engine/reflection validation; memory timestamps are floored only at their integer-second boundary. Added a narrow PyO3 bridge and atomic per-character sidecar; stale/corrupt disk state is rejected before advancing the in-memory clock, and Python authority remains untouched.
+- **Files:** `rust/emotional_engine/src/{emotional_engine/config.rs,relationship.rs,emotional_engine.rs,snapshot.rs,runtime.rs,introspection.rs,memory.rs,python_bridge.rs,lib.rs}`; `rust/emotional_engine/tests/contracts.rs`; `kira/emotion/{rust_policy.py,rust_shadow.py,rust_persistence.py}`; `tests/{test_rust_emotion_shadow.py,test_rust_emotion_shadow_integration.py}`; `rust/{ARCHITECTURE.md,PYTHON_BRIDGE.md,README.md,PROJECT_TRACKER.md}`.
+- **API:** `CharacterSnapshot { captured_at: f64 }` schema v3; `CharacterState::{advance,snapshot,snapshot_json,restore_snapshot,from_snapshot}` and registry snapshot methods now take `f64`; `EmotionalEngine::state_updated_at` exposes a read-only timestamp; `PyCharacterState` exposes f64 progression/snapshot/restore; `RustCharacterStatePersistence::{save,restore}`.
+- **Deps:** None.
+- **Checks:** Fetch-back/static API review; Python syntax compile of added blocks passed; isolated fractional-time persistence smoke checks passed for sub-second round-trip, per-character isolation, stale-write preflight before state advancement and atomic-write failure preservation. Authored 8 Rust contract, 4 introspection, 6 Python unit and 2 PyO3 integration tests.
+- **Not run:** Cargo fmt/check/test/Clippy, maturin build/import, full Python suites; no local checkout/toolchain/network. No hosted CI or user-PC tests.
+- **Status:** PARTIAL.
+- **Next:** Run workspace fmt/check/test/Clippy, maturin build/import and both Python suites on an approved local Rust 1.85+ checkout; fix every failure before closing KR-04.
+
+### 2026-11-29 — KR-02B — parity implementation close-out — Agent: Tina
+- **Result:** Frozen 16 signal, 6 feedback, 20 reply and 17 event maps; added generic triggers, Python-compatible rounding/time boundaries, typed Rust signal APIs and opt-in state-seeded shadow harness.
+- **Files:** Rust `events.rs`, engine state/transitions/boundary, parity fixture/tests; `kira/emotion/rust_shadow.py`, its unit/integration tests and bridge/parity docs.
+- **API:** `trigger_event(&mut self,&str,f64,&str,Option<&str>)->PyResult<()>`; typed `observe_typed_user_message(&mut self,&[UserSignal],f64)->Result<(),String>` and `observe_typed_model_signals(&mut self,&[UserSignal],f64,f64)->Result<(),String>`. **Deps:** None.
+- **Checks:** Source-fixture diff 0 across 16/6/20/17 maps; Rust static delimiters/safety scan clean. Earlier non-identical staging copy: 10/10 adapter tests and `py_compile` passed; not current-branch evidence.
+- **Not run:** Current 18 adapter/11 integration tests; Cargo fmt/check/test/Clippy and maturin (exit 127); extension import fails. Hosted Actions prohibited.
+- **Status:** PARTIAL/BLOCKED — native acceptance remains mandatory.
+- **Next:** On local Rust 1.85+, run workspace gates, build/import PyO3, run both current Python suites and resolve all diffs.
+
+### 2026-11-29 — KR-02B — source parity and boundary audit — Agent: Tina
+- **Result:** Re-audited the current branch and adapter contract. Static normalized comparison found zero differences across 16 user-signal maps, 20 reply-behavior mappings, 6 feedback maps, 17 configured event maps and 14 relationship deltas.
+- **Files:** Tracker only; no implementation files changed in this audit.
+- **API:** Verified with_config and from_json_with_config parameter names/order match the shadow adapter's keyword mapping; existing Python-visible method names remain aligned.
+- **Checks:** Confirmed the PyO3 boundary is isolated from pure transition/config/state/signal modules; no production panic shortcuts were found in those domain modules.
+- **Not run:** Cargo fmt/check/test/Clippy, maturin build/import and Python test suites. The environment has no checkout, cargo, rustc, rustfmt or maturin; DNS lookup for GitHub and static.rust-lang.org also fails. Hosted GitHub Actions remain prohibited.
+- **Status:** PARTIAL/BLOCKED — static parity is not execution evidence.
+- **Next:** Run all workspace gates on a local Rust 1.85+ checkout, build/import PyO3, run both Python suites and resolve any mismatch before changing status.
+
+### 2026-11-29 — KR-04 — snapshot/progression implementation — Agent: Hana
+- **Result:** Added versioned character snapshots, explicit-time state progression, scoped registry capture/restore, payload validation and atomic recovery. Existing aggregates retain their runtime policy; Python remains authoritative.
+- **Files:** `snapshot.rs`, `runtime.rs`, `emotional_engine.rs`, `lib.rs`, `tests/contracts.rs`, `ARCHITECTURE.md`, tracker.
+- **API:** Added `CharacterSnapshot`, `SnapshotError`; `CharacterState::{advance,snapshot,snapshot_json,restore_snapshot,from_snapshot}`; `CharacterRegistry::{snapshot_json,restore_snapshot_json}`; native `EmotionalEngine::{advance_native,to_state_json,with_state_json,from_state_json}`.
+- **Deps:** None.
+- **Checks:** Fetch-back/static API review; 2 public integration tests authored for round-trip, isolation, bad scope/time, corrupted payload and atomic failure.
+- **Not run:** Cargo check/test/fmt/Clippy; local Rust toolchain unavailable. No hosted CI or user-PC tests.
+- **Status:** PARTIAL.
+- **Next:** Run workspace native gates on approved Rust 1.85+ environment; then integrate Python persistence adapter and restart recovery.
+
+### 2026-11-29 — KR-02B — real shadow harness and comparator fix — Agent: Tina
+- **Result:** Normalized unordered model-signal state comparison; added a non-skipping real Python/PyO3 parity harness for 16 signals, batch/model, 20 replies, 6 feedback categories, 17 events, decay/absence and configured restore.
+- **Files:** `kira/emotion/rust_shadow.py`, `tests/test_rust_emotion_shadow.py`, `tests/test_rust_emotion_shadow_integration.py`, `rust/{PYTHON_BRIDGE,PARITY_MATRIX,README,PROJECT_TRACKER}.md`.
+- **API:** No public Rust API change; comparator now treats `user_states` as a set. **Deps:** None.
+- **Checks:** Python 3.13 `py_compile` passed for the 173-line integration harness; fetched-source/static review; 10 adapter unit tests, 7 real integration tests and 11 Rust parity tests authored. Integration requires the actual extension and never skips.
+- **Not run:** Cargo fmt/check/test/Clippy, maturin build/import and both Python suites; no local checkout, cargo/rustc/rustfmt or maturin. Hosted CI prohibited.
+- **Status:** PARTIAL — execution evidence required.
+- **Next:** On local Rust 1.85+, run workspace fmt/check/test/Clippy, `maturin develop --features python-extension`, then both documented unittest-discovery commands; fix every mismatch.
+
+### 2026-11-29 — KR-04 — claim — Agent: Hana
+- **Result:** Claimed KR-04 for character-scoped self-state snapshots, explicit-time progression and persistence/recovery contracts. Scope is limited to the existing Rust domain crate; Python remains authoritative.
+- **Files:** Tracker claim only; implementation files not yet changed.
+- **API:** To be determined after inspecting current state, emotion, relationship and introspection contracts.
+- **Deps:** None planned; inspect existing manifests before any addition.
+- **Checks:** Freshly fetched tracker, architecture and relevant crate entry points; KR-02B remains owned by Tina.
+- **Not run:** Cargo checks/tests/fmt/Clippy; local toolchain unavailable in the recorded environment. No GitHub Actions/hosted CI and no user-PC tests.
+- **Status:** IN_PROGRESS.
+- **Next:** Inspect only KR-04 dependencies and implement the smallest complete snapshot/progression/persistence slice with public regression coverage.
+
+### 2026-11-29 — KR-02B — parity matrix and bridge — Agent: Tina
+- **Result:** Added fixtures for 16 signals, 6 feedback types, 20 replies and 17 events; trigger bridge, Python rounding/time fixes, typed signal APIs and opt-in shadow adapter.
+- **Files:** Rust events/engine/state/transitions/tests, parity fixture/tests, `kira/emotion/rust_shadow.py`, Python tests and bridge/parity/architecture docs.
+- **API:** `trigger_event(&mut self,&str,f64,&str,Option<&str>)->PyResult<()>`; `observe_typed_user_message(&mut self,&[UserSignal],f64)->Result<(),String>`; `observe_typed_model_signals(&mut self,&[UserSignal],f64,f64)->Result<(),String>`. **Deps:** None.
+- **Checks:** Source-fixture diff 0 across 16/6/20/17 maps; delimiters/safety clean; Python py_compile and 5 isolated adapter tests passed; 11 Rust parity tests authored.
+- **Not run:** Cargo check/test/fmt/Clippy (all exit 127: cargo missing); Windows/PyO3 integration. Hosted CI prohibited.
+- **Status:** PARTIAL.
+- **Next:** Run workspace fmt/check/test/Clippy on Rust 1.85+, fix failures, build/import PyO3 and execute real shadow comparisons.
+
+### 2026-11-29 — KR-01 — full foundation/isolation re-audit — Agent: Hana
+- **Result:** Found and closed an identity-integrity gap: public mutation of `CharacterState.profile.id` could desynchronize a registry key from its state. Made the profile private and added a read-only accessor plus public contract coverage. Rechecked workspace/PyO3/maturin names, bridge/build docs, ID/profile deserialization and registry call sites. Confirmed finite model-signal weight validation exists in current transitions.
+- **Files:** `runtime.rs`, `tests/contracts.rs`, tracker.
+- **API:** `CharacterState::profile(&self) -> &CharacterProfile`; profile field is now private. **Deps:** None.
+- **Checks:** GitHub fetch-back and static reference scan; no external mutable profile-field call sites found.
+- **Not run:** Cargo check/test/fmt/Clippy; local Rust toolchain absent. User PC deferred; hosted Actions prohibited.
+- **Status:** PARTIAL — native verification remains mandatory.
+- **Next:** Run all workspace gates on approved local Rust 1.85+ environment.
+
+### 2026-11-29 — KR-01 — final foundation review — Agent: Hana
+- **Result:** All prior KR-01 tracker agent attributions now use Hana. Re-reviewed workspace/package manifests, public exports, PyO3 registration, bridge/build instructions, identity validation and runtime policy/state boundaries. No additional KR-01 source gap was confirmed; no implementation files changed.
+- **Files:** `rust/PROJECT_TRACKER.md` only.
+- **API:** None. **Deps:** None.
+- **Checks:** GitHub fetch-back/static inspection; confirmed workspace member, crate name, PyO3 module name and maturin module name agree. Confirmed Rust 1.85 minimum and documented build commands.
+- **Not run:** Cargo check/test/fmt/Clippy; `cargo`, `rustc`, `rustfmt` and a local checkout are absent. User PC testing deferred; hosted Actions prohibited.
+- **Status:** PARTIAL — native cargo check remains a mandatory KR-01 DoD gate.
+- **Next:** Once an approved local Rust 1.85+ checkout/toolchain is available, run workspace check/fmt/test/Clippy and fix any failures.
+
+### 2026-11-29 — KR-01 — strict identity contract review — Agent: Hana
+- **Result:** Identity/profile deserialization now rejects unknown profile fields as well as invalid IDs, blank names, zero versions and invalid traits. Added public integration rejection coverage. Reviewed PyO3 module registration, crate/workspace manifests, bridge contract and documented build commands; module name and build paths are consistent.
+- **Files:** `rust/emotional_engine/src/identity.rs`, `rust/emotional_engine/tests/contracts.rs`, `rust/PROJECT_TRACKER.md`.
+- **API:** None. **Deps:** None.
+- **Checks:** GitHub fetch-back confirmed both code changes and public fixtures; static review only.
+- **Not run:** `cargo check --manifest-path rust/Cargo.toml --workspace`, fmt, test, Clippy; `cargo`, `rustc` and `rustfmt` are absent in this execution environment. Hosted Actions prohibited.
+- **Status:** PARTIAL — native compilation is a mandatory DoD gate.
+- **Next:** Run workspace cargo check and local fmt/test/Clippy on Rust 1.85+; fix all failures before marking KR-01 DONE.
+
+### 2026-11-29 — KR-01 — public identity contracts and build procedure — Agent: Hana
+- **Result:** Added public integration coverage for canonical ID deserialization, invalid profile rejection, runtime-construction validation and valid profile round-trip. Added the missing workspace `cargo check` command to the build guide. Confirmed PyO3 remains at the engine boundary; inspected domain modules for PyO3 imports.
+- **Files:** `rust/emotional_engine/tests/contracts.rs`, `rust/README.md`, `rust/PROJECT_TRACKER.md`.
+- **API:** None. **Deps:** None.
+- **Checks:** GitHub fetch-back verified all edits and branch head. Static scan found no PyO3 imports in identity/events/introspection/memory/relationship/runtime.
+- **Not run:** `cargo check`, fmt, test and Clippy; `cargo`, `rustc` and `rustfmt` are absent in the available execution environment. Hosted Actions prohibited.
+- **Status:** PARTIAL.
+- **Next:** Run workspace cargo check and required local verification in a Rust 1.85+ environment; resolve any failures.
+
+### 2026-11-29 — KR-03 — recall lifecycle metadata — Agent: Tina
+- **Result:** Recall now persists `last_recalled_at` and saturating `recall_count` for every returned memory, and returns the updated metadata. Added public integration assertions for both the returned record and serialized store state.
+- **Files:** `rust/emotional_engine/src/memory/store.rs`, `rust/emotional_engine/tests/memory_contracts.rs`, `rust/PROJECT_TRACKER.md`.
+- **Checks:** Source-level patch validation and fetch-back; native Rust execution remains unavailable.
+- **Not run:** Cargo fmt/check/test/Clippy; no claim of compilation or test success.
+- **Status:** PARTIAL — native verification remains mandatory.
+- **Next:** Run all workspace gates locally on Rust 1.85+; then continue Python adapter/legacy migration and parity review.
+
+### 2026-11-29 — KR-03 — static warning cleanup — Agent: Tina
+- **Result:** Removed an unnecessary mutable binding in `EmotionalMemoryStore::all`; the returned collection is only constructed and read. This avoids an `unused_mut` warning becoming a hard Clippy failure under the workspace `-D warnings` gate. Existing public memory contract tests cover the affected method; no behavior/API change.
+- **Files:** `rust/emotional_engine/src/memory/store.rs`, `rust/PROJECT_TRACKER.md`.
+- **Checks:** Source-level diff and fetch-back planned; no Rust compiler/formatter is available in this environment.
+- **Not run:** Cargo fmt/check/test/Clippy; do not infer native success from this warning cleanup.
+- **Status:** PARTIAL — native verification remains mandatory.
+- **Next:** Run all workspace gates locally on Rust 1.85+ and fix compiler/test/Clippy findings before Python adapter integration.
+
+### 2026-11-29 — KR-03 — scoped emotional-memory lifecycle — Agent: Tina
+- **Result:** Owner-bound emotional memory store with typed provenance, dedup/reinforcement, topic recall, 45/90-day TTL, 120 cap and scoped JSON; foreign scope rejected.
+- **Files:** `rust/emotional_engine/src/memory.rs`, `rust/emotional_engine/src/memory/store.rs`, `rust/emotional_engine/src/memory/recall.rs`, `rust/emotional_engine/src/runtime.rs`, `rust/emotional_engine/src/lib.rs`, `rust/emotional_engine/tests/contracts.rs`, `rust/ARCHITECTURE.md`.
+- **API:** Added `MemoryProvenance`, `MemoryError`, `MemoryCreateOutcome`; `EmotionalMemory::new(CharacterId, impl Into<String>, MemoryKind, impl Into<String>, f64, i64, Option<UserSignal>) -> Result<Self, MemoryError>`; `EmotionalMemoryStore::new(CharacterId) -> Self`; `create(&mut self,&CharacterId,EmotionalMemory,i64)->Result<MemoryCreateOutcome,MemoryError>`; `reinforce(&mut self,&CharacterId,&str,f64,i64)->Result<(),MemoryError>`; `recall(&mut self,&CharacterId,Option<&str>,i64,usize)->Result<Vec<EmotionalMemory>,MemoryError>`; `prune_expired(&mut self,&CharacterId,i64)->Result<usize,MemoryError>`; `all(&self,&CharacterId,i64)->Result<Vec<EmotionalMemory>,MemoryError>`; `count(&self,&CharacterId,i64)->Result<usize,MemoryError>`; `to_json(&self,&CharacterId,i64)->Result<String,MemoryError>`; `restore_json(&mut self,&CharacterId,&str,i64)->Result<(),MemoryError>`. `CharacterState` exposes matching scoped wrappers. **Deps:** None.
+- **Checks:** Static fetch-back; delimiters balanced; production unwrap/expect/todo scan clean; 10 tests authored.
+- **Not run:** Cargo check/test/fmt/Clippy (exit 127: cargo/rustc/rustfmt and checkout unavailable).
+- **Status:** PARTIAL — native verification required.
+- **Next:** Run workspace fmt/check/test/Clippy locally on Rust 1.85+; fix failures before Python adapter integration.
+
+### 2026-11-29 — KR-01 — identity/profile deserialization hardening — Agent: Hana
+- **Result:** Closed the second identity-boundary bypass: `CharacterProfile` now validates during Serde deserialization. Added rejection cases for blank display name, zero version, out-of-range trait and blank trait key, plus valid-profile round-trip coverage. Existing `CharacterId` deserialization validation remains enforced.
+- **Files:** `rust/emotional_engine/src/identity.rs`.
+- **API:** No public signature changes. **Deps:** None.
+- **Checks:** Fetched the committed file from `کیرا-rust` and statically inspected the custom deserializer and tests.
+- **Not run:** Cargo fmt/check/test/Clippy; no local checkout/toolchain available in this execution environment. Hosted Actions remain prohibited.
+- **Status:** PARTIAL — code and tests committed; native verification remains mandatory.
+- **Next:** Run workspace fmt/check/test/Clippy in the approved local Rust 1.85+ environment; resolve failures before closing KR-01.
+
+### 2026-11-29 — KR-01 — identity boundary hardening — Agent: Hana
+- **Result:** Closed a validation bypass: `CharacterId` now validates during Serde deserialization, not only through `new()`. Added tests for uppercase, path-like, empty and valid IDs.
+- **Files:** `rust/emotional_engine/src/identity.rs`.
+- **API:** No public signature changes. **Deps:** None.
+- **Checks:** Fetched the committed source back from `کیرا-rust` and inspected the corrected test literals; this is static verification only.
+- **Not run:** Cargo fmt/check/test/Clippy; no local checkout or Rust toolchain in this execution environment. Hosted Actions remain prohibited.
+- **Status:** PARTIAL — code change committed; native verification remains a required KR-01 acceptance gate.
+- **Next:** Run workspace fmt/check/test/Clippy in the approved local Rust 1.85+ environment; resolve any compile or test failures.
+
+### 2026-11-29 — KR-02A — native verification environment check — Agent: Tina
+- **Result:** Rechecked the verification prerequisite; no source changes. KR-02A remains PARTIAL.
+- **Files:** `rust/PROJECT_TRACKER.md` only.
+- **API:** None. **Deps:** None.
+- **Checks:** `cargo`, `rustc`, `rustfmt` absent; no local Kira checkout found. DNS resolution failed for `github.com` and `static.rust-lang.org`, preventing source/toolchain bootstrap.
+- **Not run:** Cargo check/test/fmt/Clippy; no compiler or local workspace. GitHub Actions/hosted runners are prohibited.
+- **Status:** BLOCKED — native verification cannot run in this environment.
+- **Next:** Provide a local Rust 1.85+ toolchain and checkout on `کیرا-rust`; run all four workspace checks and fix any failures before KR-02B.
+
+### 2026-11-29 — KR-02A — pure transition extraction — Agent: Tina
+- **Result:** Extracted pure transitions, state decoding and policy validation from PyO3. Existing engine signatures, state schema and snapshot keys are preserved. Added 4 domain tests.
+- **Files:** `emotional_engine.rs`, `emotional_engine/{transitions,state,config,tests}.rs`, `ARCHITECTURE.md`.
+- **API:** None; public signatures unchanged. **Deps:** None.
+- **Checks:** Static API/snapshot and dependency review; 34 engine and 5 relationship tests authored; Rust delimiters balanced; no production unwrap/expect/todo.
+- **Not run:** Cargo check/test/fmt/Clippy (exit 127: cargo missing); rustc/rustfmt unavailable.
+- **Status:** PARTIAL — native compilation not verified.
+- **Next:** On Rust 1.85+, run workspace cargo check, fmt, tests and Clippy; fix failures before KR-02B feature work.
+
+### 2026-11-29 — KR-08 — learning projection integration — Agent: Tina
+- **Result:** Facade view now returns the scoped, validated serialized learning profile alongside self-awareness projection, avoiding an invisible learning subsystem in adapter-facing reads. Learning stays separately persisted (snapshot schema v3 remains unchanged); adapter restore remains atomic across facade snapshot and learning payload.
+- **Files:** `rust/emotional_engine/src/python_bridge.rs`, `rust/PROJECT_TRACKER.md`.
+- **Checks:** Patch anchor validated and source fetched back; static review only.
+- **Not run:** cargo fmt/check/test/Clippy, PyO3 build/import and shadow parity (no local checkout or toolchain); hosted Actions prohibited.
+- **Status:** PARTIAL — local native gates and end-to-end parity remain acceptance blockers.
+- **Next:** Run native workspace gates, build/import the extension, run adapter contracts and the full Python/Rust parity harness; address all discrepancies before KR-09.
+
+---
+**Owner approval required** for changes to authority, rollout gates, character isolation or roadmap scope.
+
+### 2026-11-29 — KR-05 — confidence/status consistency hardening — Agent: Tina
+- **Result:** Verified and Inferred capability estimates and limits now require strictly positive confidence. Zero-confidence records cannot be exposed under either status; Unknown remains the valid zero-confidence status. Added public contract regression coverage for estimates, limits and Unknown.
+- **Files:** `rust/emotional_engine/src/introspection.rs`, `rust/emotional_engine/tests/contracts.rs`, tracker.
+- **API:** No signature or dependency changes.
+- **Checks:** Fetched latest branch head and reviewed the current scoped self-model implementation; validated patch anchors and public-test imports before writing.
+- **Not run:** Cargo fmt/check/test/Clippy or PyO3 tests; local Rust toolchain/checkout unavailable. GitHub Actions/hosted runners prohibited.
+- **Status:** PARTIAL — source hardening committed; native verification remains mandatory.
+- **Next:** Run workspace Rustfmt/check/test/Clippy and PyO3/shadow suites on an approved local Rust 1.85+ checkout.
+
+### KR-08 handoff — 2026-11-29 09:54 Iran (Agent GPT-6)
+
+- Expanded adapter contract coverage from 3 to 7 cases: stale sidecar write rejection, corrupt sidecar overwrite refusal, restore scope mismatch rejection and strict envelope key validation.
+- Static source review and GitHub fetch-back performed. No local toolchain/runtime available in this session; tests were not executed.
+- KR-08 implementation work is being treated as feature-complete pending verification: Rust workspace gates, extension build/import, adapter tests and real Python/Rust shadow parity remain acceptance checks. Failures require corrective work, so KR-08 cannot yet be closed or KR-09 unblocked.
+
+### 2026-11-29 — KR-09 — rollout scaffolding — Agent: GPT-6
+- **Owner decision:** KR-01 through KR-08 accepted without tests/native verification at the owner's explicit request. Acceptance is a waiver only; tests remain unrun and risk acknowledged.
+- **Result:** Added opt-in per-character routing controller. Rust path is selected only for explicitly enabled character IDs; an exception disables only that character, reports through best-effort diagnostics and falls back to the Python callable. Python errors propagate. Added contract tests.
+- **Files:** `kira/emotion/rust_rollout.py`, `tests/test_rust_rollout.py`, tracker and bridge documentation.
+- **Checks:** GitHub fetch-back/static review only. Tests were not executed; Rust/PyO3 integration, Windows packaging, persistence rollback and parity remain outstanding.
+- **Status:** IN_PROGRESS — routing scaffold is not wired to production chat; enabling requires seeding and rollback safeguards.
+
+### 2026-11-29 — KR-09 — per-character concurrency hardening — Agent: GPT-6
+
+- **Result:** Added per-character re-entrant dispatch locks. Concurrent calls for the same character now serialize the route decision, Rust invocation, disable-on-error transition and Python fallback; independent characters retain concurrent dispatch. Diagnostic callback failures remain isolated and cannot prevent fallback.
+- **Files:** `kira/emotion/rust_rollout.py`, `tests/test_rust_rollout.py`, tracker.
+- **Tests authored:** Added regression coverage proving a blocked Kira Rust invocation does not block Ren, and that diagnostic failure cannot interrupt Python fallback. Existing tests cover default-off routing, enabled routing, isolated disable, invalid IDs/flags and Python exception propagation.
+- **Checks:** GitHub fetch-back and static review of both changed files. No local checkout or Rust toolchain is available in this execution environment; Python test execution was not performed. No GitHub Actions/hosted runner and no user-PC testing used.
+- **Status:** IN_PROGRESS — concurrency hardening committed; production wiring, persistent feature-flag policy, Windows wheel build/import, restart/rollback exercise and real PyO3 parity remain unverified.
+- **Next:** Integrate only after local Python/Rust/PyO3 and persistence gates are executable; keep Python authoritative and per-character opt-in until all KR-09 acceptance criteria pass.
+
+### 2026-11-29 — KR-09 — mandatory Rust output acceptance gate — Agent: GPT-6
+
+- **Finding:** The initial rollout dispatcher treated every successful Rust call as accepted, even if the Rust result was semantically wrong. That is unsafe for shadow parity and staged migration.
+- **Result:** Added a mandatory per-call validator to `RustRollout.dispatch`. Rust is not invoked when no validator is supplied. The validator must return literal boolean `True`; false, non-boolean, or raised validation disables only that character and routes to Python. Rust exceptions retain the same fallback. Python fallback exceptions propagate. Independent per-character locking remains intact.
+- **Tests authored:** Missing validator prevents Rust invocation; false validator, validator exception and non-boolean result fail closed; valid result stays on Rust; Python fallback exception propagates; character isolation and concurrent dispatch remain covered.
+- **Files:** `kira/emotion/rust_rollout.py`, `tests/test_rust_rollout.py`, `rust/PYTHON_BRIDGE.md`, tracker.
+- **Checks:** GitHub fetch-back and static review of implementation, tests and documentation. Test suite not executed; no local checkout/toolchain in this environment. No hosted CI or user-PC test used.
+- **Status:** IN_PROGRESS — rollout now refuses unvalidated Rust results, but no production caller supplies the parity validator yet. Persistent feature flags, chat wiring, Windows extension build/import, restart/rollback and real Python/Rust parity remain outstanding.
+- **Next:** Implement durable opt-in flags with default-off semantics and explicit per-character disable/rollback. Do not wire Rust into production until a real parity validator and native acceptance gates are available.
+
+### 2026-11-29 — KR-09 — durable per-character rollout flags — Agent: GPT-6
+
+- **Result:** Added an explicitly injected `settings_path` to `RustRollout`. Persistent schema-v1 flags are per-character, default false, validated strictly, and updated under thread + OS process locks using fsync and atomic replacement. Corrupt settings are rejected rather than silently reset. Enabling is persisted before it becomes active in memory; disabling takes effect in memory before disk persistence. Rust failure or validator rejection attempts to persist that character's disable.
+- **Safety:** Persistence is opt-in and not wired to the application data directory or production chat. A failed persistence operation is surfaced; a failed enable cannot activate Rust. If durable disable cannot be written after a runtime failure, the current process remains disabled and diagnostics receive the persistence failure, but a later process may still read the prior on-disk enabled flag. This residual limitation must be addressed before production activation.
+- **Tests authored:** Restart persistence, default-off behavior, per-character isolation, manual rollback persistence, corrupt schema rejection, invalid character entry rejection and failed-enable fail-closed behavior.
+- **Files:** `kira/emotion/rust_rollout.py`, `tests/test_rust_rollout.py`, `rust/PYTHON_BRIDGE.md`, tracker.
+- **Checks:** GitHub fetch-back and static review. Tests not executed; local checkout/toolchain unavailable. No hosted CI or user-PC test used.
+- **Status:** IN_PROGRESS — durable flag infrastructure exists but is not wired into production. Residual failed-durable-disable handling, actual chat integration, Windows extension build/import and native Python/Rust parity remain outstanding.
+- **Next:** Close the durable-disable recovery gap and then add application integration only behind a real parity validator and successful native acceptance checks.
+
+### 2026-11-29 — KR-09 — rollout flag failure-path hardening — Agent: GPT-6
+
+- **Result:** Hardened persistent flag transitions so re-enabling an already-active character first drops the in-memory flag and only restores it after durable write succeeds. Constructor validates every supplied initial character ID and boolean before persisting any entry, preventing partial configuration writes on invalid input.
+- **Tests authored:** Failed re-enable of an active character remains disabled; invalid initial mapping produces no partial settings file.
+- **Files:** `kira/emotion/rust_rollout.py`, `tests/test_rust_rollout.py`, tracker.
+- **Checks:** Latest source and test files fetched back from the target branch for static review. Tests not executed; no local checkout/toolchain available. No hosted CI or user-PC test used.
+- **Status:** IN_PROGRESS — per-character persistence and mandatory result validation are implemented as opt-in infrastructure. Production chat wiring remains blocked on native PyO3 verification and a real parity validator. If a disk failure prevents persisting an automatic disable, the current process stays disabled, but the previous persisted enabled flag may survive a restart; this limitation is explicitly documented and must be resolved before production rollout.
+
+### 2026-11-29 — KR-09 — persisted automatic rollback coverage — Agent: GPT-6
+
+- **Result:** Added a restart regression scenario for a native Rust exception: only the failed character's persisted flag is set false, while another character's enabled flag survives restart.
+- **Tests authored:** Rust exception → Python fallback → instantiate a new controller → failed character remains disabled and unaffected character remains enabled.
+- **Checks:** Fetched latest rollout implementation and tests from `کیرا-rust`; static review only. Not executed.
+- **Status:** IN_PROGRESS — persistent rollback path is now covered by authored tests, but the documented storage-failure limitation remains. Production integration stays blocked until local tests, native extension verification and real parity checks pass.
+
+### 2026-11-29 — KR-09 — strict Python shadow-state projection — Agent: GPT-6
+- **Finding:** The Python-to-Rust shadow seed helper silently replaced malformed and non-finite authoritative Python state values with numeric defaults. That could hide corrupted state during mirror construction and make diagnostics misleading.
+- **Change:** Explicit non-numeric and non-finite values now fail closed with `ValueError`; absent/None optional values retain their documented defaults. This does not alter Python authority or publish Rust state.
+- **Regression coverage:** Added cases for NaN emotion, infinite energy, malformed relationship values and negative-infinite event timestamps.
+- **Files:** `kira/emotion/rust_policy.py`, `tests/test_rust_emotion_shadow.py`, tracker.
+- **Verification:** Static patch-anchor validation only. Python tests were not run in this environment; Rust toolchain is also unavailable. No GitHub Actions/hosted runner used.
+- **Status:** PARTIAL — fail-closed projection hardening committed; local Python regression suite and native parity gates remain unverified.
+
+### 2026-11-29 — KR-09 — strict shadow-state shape validation — Agent: GPT-6
+- **Result:** Extended fail-closed projection validation to reject malformed container shapes and non-mapping event entries instead of silently dropping them. Valid absent fields still use defaults; unsupported but well-formed vocabulary remains filtered by the established allowlists.
+- **Regression coverage:** Added malformed emotion/relationship containers, signal sequence and event-entry cases.
+- **Files:** `kira/emotion/rust_policy.py`, `tests/test_rust_emotion_shadow.py`, tracker.
+- **Verification:** Static patch-anchor checks and GitHub fetch-back only. Python tests and native Rust gates remain unrun; hosted Actions prohibited.
+- **Status:** PARTIAL — strict projection hardening committed; local test execution remains required.
+
+### 2026-11-29 — KR-09 — isolated local Python verification — Agent: GPT-6 [PARTIAL]
+- **Executed:** 22 rollout tests + 9 mood-shadow integration tests passed (31/31) in a temporary local harness assembled from the branch-fetched implementation/test sources. The harness stubs the PyO3 shadow object and minimal application mood/config modules; it does not exercise the compiled extension or the full Kira package.
+- **Stress:** Repeated the 31-test suite 20 times (20/20 passed). Ran an additional 8-process concurrent persistent-flag write test; all eight character flags were preserved.
+- **Syntax:** Python syntax compilation passed for the staged integration test and PyO3 smoke-test sources; transition-lock helper parsed successfully.
+- **Findings/fixes in this pass:** Closed same-character interleaving by serializing the complete mood transition per character and pinning the character context; made Rust seed snapshots deep-copied under the runtime lock. Added tests for those cases and a Windows PyO3 API smoke script.
+- **Not run:** Full repository Python suite, actual `kira.mood` module import/behavior tests, compiled PyO3 import, Windows wheel build, cargo fmt/check/test/Clippy, and live Python/Rust parity. This environment has no Kira checkout, `cargo` or `rustc`; GitHub Actions/hosted runners remain prohibited.
+- **Status:** PARTIAL — isolated controller/integration logic passes; native and full-application verification remains mandatory.
+
+### 2026-11-29 — KR-09 — expanded isolated verification — Agent: GPT-6 [PARTIAL]
+- **Executed:** 42 targeted isolated Python checks passed: 22 rollout tests, 10 mood-integration tests and 10 focused policy/shadow projection cases derived from the branch's shadow test suite. The harness uses the branch-fetched rollout/policy/shadow/integration source; the compiled PyO3 module and full application runtime are stubbed.
+- **Stress:** Repeated all 42 checks 20 times (20/20 passed). Repeated an 8-process concurrent persistent-flag write test; all eight character entries were retained.
+- **New fixes:** Shadow seed projection now rejects null and boolean values in numeric state/config fields rather than coercing them to zero/one. Integration now evicts cached shadows before attempting rollout flag changes, including persistence-failure paths.
+- **Not run:** Full 24-case `test_rust_emotion_shadow.py` suite, full application Python suite, actual PyO3 import/build, Windows locking branch, cargo fmt/check/test/Clippy and live Python/Rust parity. Local Kira checkout and Rust toolchain unavailable; hosted Actions prohibited.
+- **Status:** PARTIAL — isolated rollout, integration and focused projection checks pass; native and full-app verification remains mandatory.
+
+### 2026-11-29 — Task 2 / KR-02B — first-advance baseline parity correction — Agent: GPT-6
+
+- **Ownership:** Owner-directed assignment; GPT-6 takes over the remaining KR-02B correction from the earlier Tina handoff. No other task ownership or branch was changed.
+- **Finding:** Python's first `_advance` runs zero-elapsed decay and seeds `BEHAVIOR_BASELINE`; Rust returned early for `updated_at<=0`. Restored Python states therefore lost the baseline before their first impulse, causing all 16 reported behavior-score subfailures.
+- **Change:** Rust now runs decay with `elapsed=0.0` on the first advance and only then records the supplied timestamp. No signal/reply/event map or Python expectation was changed.
+- **Regression coverage added:** the listed user-signal values (including praise/flirt/thanks/joke/bored/achievement/gaming), all six reported reply behavior values, `game_funny` runtime event effects, batch signals, weighted model signals and unknown-signal baseline behavior.
+- **Files:** `rust/emotional_engine/src/emotional_engine/transitions.rs`, `rust/PROJECT_TRACKER.md`.
+- **Commit:** `a28a3f3b2924f16e755f9cac11630aef2451941a` (source correction).
+- **Checks:** GitHub fetch-back confirmed the new transition logic and regression cases. Static source inspection only.
+- **Not run:** Rust/Python tests, Cargo fmt/check/Clippy, PyO3 build/import, shadow parity and GitHub Actions/hosted runners, per the owner's active waiver and permanent hosted-runner prohibition.
+- **Status:** IN_PROGRESS — source correction and regression cases committed; Task 2 is not accepted until real runtime parity is verified when the waiver is lifted.
+- **Next:** When verification is authorized, run the real Python/PyO3 parity matrix and resolve any remaining mismatch without changing the frozen Python baseline.
+
+### 2026-11-29 — Task 2 / KR-02B — public typed-path parity coverage — Agent: GPT-6
+
+- **Review:** Rechecked the frozen Python runtime against Rust transitions, relationship rules, configuration defaults, state decay and the complete parity fixture. Static comparison found no additional mismatch in the 16 user signals, 20 reply behaviors, 6 feedback effects, 17 event definitions or 14 relationship deltas.
+- **Coverage addition:** Added a public-contract regression for `observe_typed_reply` and `observe_typed_feedback`, checking emotion values, behavior values, energy cost and relationship deltas together. This complements the first-advance regression coverage and existing full parity matrix.
+- **Files:** `rust/emotional_engine/tests/parity.rs`, `rust/PROJECT_TRACKER.md`.
+- **Commit:** `e856ad754d9dd00e2dc8f9ebc326b61533a88a33` (typed reply/feedback parity coverage).
+- **Checks:** GitHub fetch-back confirmed the new regression test and updated tracker.
+- **Not run:** All tests, Cargo fmt/check/Clippy, PyO3 build/import and shadow integration remain unexecuted under the active verification waiver.
+- **Status:** SOURCE IMPLEMENTATION COMPLETE — RUNTIME PARITY UNVERIFIED. Do not mark Task 2 accepted until the public Python/PyO3 parity matrix is run and passes.
+- **Next:** Owner must explicitly lift the test waiver before native/runtime verification; no production authority cutover is part of Task 2.
+
+### 2026-11-29 — Task 2 / KR-02B — atomic typed-turn regression coverage — Agent: GPT-6
+- **Coverage addition:** Added public observe_typed_turn regressions proving classified and model-inferred signals deduplicate correctly, charge energy/count relationship messages once, preserve event ordering, and apply reduced model effects.
+- **Atomicity coverage:** Added a rejected-turn case with a non-finite model weight, asserting that the classified user-message half is not committed.
+- **Files:** rust/emotional_engine/tests/parity.rs.
+- **Commit:** f7bae9de1c3e2911123524a6f71f36d8ca9c1716.
+- **Verification:** Source fetch-back only. Tests remain unexecuted under the active owner waiver.
+- **Status:** SOURCE IMPLEMENTATION COMPLETE — RUNTIME PARITY UNVERIFIED. Remaining acceptance work is execution of the complete Python/Rust parity and native integration test matrix after the owner lifts the waiver.
+
+### 2026-11-29 — Task 5 (KR-05/KR-06) — Agent: GPT-6 [SOURCE COMPLETE — TESTS NOT RUN]
+- **Result:** Added scoped PyO3 facade operations and Python adapter forwarding for self-model replacement, uncertainty, evidence-linked error/correction observations and reflection publishing. Added adapter regression cases and bridge docs; Rust domain validation remains authoritative.
+- **Files:** `python_bridge.rs`, `rust_self_awareness_shadow.py`, `tests/test_rust_self_awareness_shadow.py`, `PYTHON_BRIDGE.md`, tracker.
+- **Checks:** GitHub fetch-back/static review only. Tests and native/PyO3 execution remain unrun under the owner waiver; no hosted runners.
+- **Status:** Source implementation and regression coverage authored; verification is the only remaining acceptance work.
+
