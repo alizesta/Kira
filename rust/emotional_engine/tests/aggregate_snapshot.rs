@@ -393,3 +393,65 @@ fn capture_of_an_unknown_character_is_a_typed_error() {
         Err(AggregateSnapshotError::Snapshot(_))
     ));
 }
+
+
+#[test]
+fn corrupt_nested_state_and_memory_payloads_are_rejected_before_restore_mutates() {
+    let kira = id("kira");
+    let mut source = registry_with(&["kira"]);
+    feed(&mut source, &kira, FeedbackCategory::LikedSupport, T0);
+    let valid_payload = source.aggregate_snapshot_json(&kira, T0 + 10.0).unwrap();
+    let valid: serde_json::Value = serde_json::from_str(&valid_payload).unwrap();
+
+    let mut target = registry_with(&["kira"]);
+    target
+        .get_mut(&kira)
+        .unwrap()
+        .advance(&kira, T0 + 20.0)
+        .unwrap();
+    let before_learning = learning_of(&target, &kira);
+    let before_engine = engine_json(&target, &kira);
+    let before_memories = target
+        .get(&kira)
+        .unwrap()
+        .serialize_emotional_memories(&kira, T0 + 20.0)
+        .unwrap();
+
+    let mut corrupt_engine = valid.clone();
+    corrupt_engine["snapshot"]["emotional_engine_json"] = serde_json::json!("{not-json");
+    let corrupt_engine = serde_json::to_string(&corrupt_engine).unwrap();
+    assert!(target
+        .restore_aggregate_json(&kira, &corrupt_engine, T0 + 30.0)
+        .is_err());
+
+    let mut corrupt_memories = valid;
+    corrupt_memories["snapshot"]["emotional_memories"] = serde_json::json!([{
+        "character_id": "ren",
+        "id": "foreign-memory",
+        "kind": "interaction",
+        "provenance": {"user_interaction": {"signal": "stressed"}},
+        "text": "private to Ren",
+        "created_at": 1_000,
+        "reinforced_at": 1_000,
+        "last_recalled_at": 0,
+        "recall_count": 0,
+        "reinforcements": 0,
+        "speaker": "user",
+        "impact": 20.0
+    }]);
+    let corrupt_memories = serde_json::to_string(&corrupt_memories).unwrap();
+    assert!(target
+        .restore_aggregate_json(&kira, &corrupt_memories, T0 + 30.0)
+        .is_err());
+
+    assert_eq!(learning_of(&target, &kira), before_learning);
+    assert_eq!(engine_json(&target, &kira), before_engine);
+    assert_eq!(
+        target
+            .get(&kira)
+            .unwrap()
+            .serialize_emotional_memories(&kira, T0 + 20.0)
+            .unwrap(),
+        before_memories
+    );
+}
