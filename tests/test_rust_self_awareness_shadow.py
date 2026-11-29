@@ -73,6 +73,17 @@ class FakeFacade:
     def publish_reflection_json(self, cid, payload, now):
         self.snapshots[cid]["reflection"] = [json.loads(payload), now]
 
+    def replace_self_model_json(self, cid, payload, now):
+        self.snapshots[cid]["self_model"] = json.loads(payload)
+
+    def record_verified_correction_json(self, cid, evidence_ids_json, now):
+        evidence_ids = json.loads(evidence_ids_json)
+        model = self.snapshots[cid]["self_model"]
+        if not evidence_ids:
+            raise ValueError("evidence IDs required")
+        model["verified_corrections"] = model.get("verified_corrections", 0) + 1
+        return model["verified_corrections"]
+
     def view_json(self, cid, now):
         return json.dumps({"character_id": cid, "now": now})
 
@@ -380,6 +391,39 @@ class ShadowAdapterContracts(unittest.TestCase):
             path.write_text(json.dumps(envelope), encoding="utf-8")
             with self.assertRaises(RuntimeError):
                 adapter.restore("kira", 3.0)
+
+    def test_trusted_user_confirmation_records_verified_capability_and_correction():
+        facade = FakeFacade()
+        with tempfile.TemporaryDirectory() as directory:
+            adapter = RustSelfAwarenessShadow(facade, directory)
+            adapter.register("kira", "Kira", {}, 1.0)
+            facade.snapshots["kira"]["self_model"] = {
+                "character_id": "kira",
+                "evidence": [],
+                "capabilities": [],
+                "limits": [],
+                "active_hint": None,
+                "uncertainty_count": 0,
+                "verified_corrections": 0,
+                "error_count": 0,
+                "last_reflection_at": 0,
+                "reflection_window_started_at": 0,
+                "reflection_window_count": 0,
+                "last_reflection_evidence_ids": [],
+                "reflection_evidence_history": [],
+            }
+            report = adapter.record_user_confirmed_capability(
+                "kira", "web research", "confirmation-1", 2.0,
+                confidence=1.0, limit="Requires network access", correction=True,
+            )
+            model = facade.snapshots["kira"]["self_model"]
+            self.assertTrue(report["verified"])
+            self.assertTrue(report["correction_recorded"])
+            self.assertEqual(model["evidence"][0]["source"], "user_confirmation")
+            self.assertEqual(model["capabilities"][0]["evidence_status"], "verified")
+            self.assertEqual(model["limits"][0]["evidence_status"], "verified")
+            self.assertEqual(model["verified_corrections"], 1)
+            self.assertTrue((Path(directory) / "kira.self_awareness.shadow.json").exists())
 
     def test_restore_uses_last_known_good_backup_when_primary_is_corrupt(self):
         facade = FakeFacade()
