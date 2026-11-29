@@ -1,7 +1,10 @@
+import json
+import tempfile
 import threading
 import unittest
+from pathlib import Path
 
-from kira.emotion.rust_rollout import RustRollout
+from kira.emotion.rust_rollout import RustRollout, RustRolloutSettingsError
 
 
 class RustRolloutTests(unittest.TestCase):
@@ -107,6 +110,50 @@ class RustRolloutTests(unittest.TestCase):
         self.assertFalse(worker.is_alive())
         self.assertEqual(result, [("kira-rust", "rust")])
 
+
+    def test_persistent_flags_survive_restart_and_remain_character_scoped(self):
+        with tempfile.TemporaryDirectory() as directory:
+            settings = Path(directory) / "rollout.json"
+            first = RustRollout(settings_path=settings)
+            self.assertFalse(first.is_enabled("kira"))
+            first.set_enabled("kira", True)
+            first.set_enabled("ren", False)
+
+            restarted = RustRollout(settings_path=settings)
+            self.assertTrue(restarted.is_enabled("kira"))
+            self.assertFalse(restarted.is_enabled("ren"))
+            self.assertFalse(restarted.is_enabled("mika"))
+
+            restarted.disable("kira")
+            after_rollback = RustRollout(settings_path=settings)
+            self.assertFalse(after_rollback.is_enabled("kira"))
+            self.assertFalse(after_rollback.is_enabled("ren"))
+
+    def test_corrupt_persistent_flags_fail_closed(self):
+        with tempfile.TemporaryDirectory() as directory:
+            settings = Path(directory) / "rollout.json"
+            settings.write_text("{broken", encoding="utf-8")
+            with self.assertRaises(RustRolloutSettingsError):
+                RustRollout({"kira": True}, settings_path=settings)
+
+    def test_persistent_flags_reject_unknown_or_invalid_entries(self):
+        with tempfile.TemporaryDirectory() as directory:
+            settings = Path(directory) / "rollout.json"
+            settings.write_text(json.dumps({
+                "schema_version": 1,
+                "characters": {"../kira": True},
+            }), encoding="utf-8")
+            with self.assertRaises(RustRolloutSettingsError):
+                RustRollout(settings_path=settings)
+
+    def test_failed_persistence_never_enables_rust(self):
+        with tempfile.TemporaryDirectory() as directory:
+            settings = Path(directory) / "is-a-directory"
+            settings.mkdir()
+            rollout = RustRollout(settings_path=settings)
+            with self.assertRaises(RustRolloutSettingsError):
+                rollout.set_enabled("kira", True)
+            self.assertFalse(rollout.is_enabled("kira"))
 
     def test_missing_validator_fails_closed_without_calling_rust(self):
         rollout = RustRollout({"kira": True})
