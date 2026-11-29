@@ -170,12 +170,15 @@ def _valid_engine_state_payload(value: object, captured_at: float) -> bool:
         return False
     required = {"schema", "updated_at", "emotions", "behaviors", "energy", "relationship"}
     relationship_fields = {"trust", "closeness", "familiarity", "comfort", "tension"}
+    from .runtime import BEHAVIORS, EMOTIONS
     if not required.issubset(state):
         return False
     relationship = state.get("relationship")
     if (
-        state.get("schema") != 1
-        or isinstance(state.get("schema"), bool)
+        not _is_json_integer(state.get("schema"), minimum=1)
+        or state.get("schema") != 1
+        or not all(isinstance(key, str) and key in EMOTIONS for key in state["emotions"])
+        or not all(isinstance(key, str) and key in BEHAVIORS for key in state["behaviors"])
         or not _is_finite_json_number(state.get("updated_at"), minimum=0.0, maximum=captured_at)
         or not _is_finite_json_number(state.get("energy"), minimum=0.0, maximum=100.0)
         or not isinstance(state.get("emotions"), dict)
@@ -219,6 +222,7 @@ def _valid_engine_state_payload(value: object, captured_at: float) -> bool:
                 not isinstance(event, dict)
                 or set(event) != {"name", "at", "detail"}
                 or not isinstance(event["name"], str)
+                or not event["name"].strip()
                 or len(event["name"]) > 80
                 or not isinstance(event["detail"], str)
                 or len(event["detail"]) > 180
@@ -277,6 +281,9 @@ def _valid_self_model_payload(model: object, character_id: str, captured_at: flo
             "evidence", "capabilities", "limits",
             "last_reflection_evidence_ids", "reflection_evidence_history",
         ))
+        or len(model["evidence"]) > 128
+        or len(model["capabilities"]) > 64
+        or len(model["limits"]) > 64
         or not all(_is_json_integer(model.get(name)) for name in (
             "uncertainty_count", "verified_corrections", "error_count",
             "last_reflection_at", "reflection_window_started_at", "reflection_window_count",
@@ -293,6 +300,7 @@ def _valid_self_model_payload(model: object, character_id: str, captured_at: flo
             or not isinstance(evidence["id"], str)
             or not evidence["id"].strip()
             or len(evidence["id"]) > 96
+            or not isinstance(evidence["source"], str)
             or evidence["source"] not in {"direct_observation", "tool_result", "user_confirmation"}
             or not _is_json_integer(evidence["observed_at"])
             or evidence["observed_at"] > captured_at
@@ -332,12 +340,13 @@ def _valid_self_model_payload(model: object, character_id: str, captured_at: flo
             or len(estimate["capability"]) > 64
             or not _is_finite_json_number(estimate["confidence"], minimum=0.0, maximum=1.0)
             or not _is_json_integer(estimate["evidence_count"])
+            or not isinstance(estimate["evidence_status"], str)
             or estimate["evidence_status"] not in evidence_statuses
             or not isinstance(estimate["evidence_ids"], list)
             or estimate["evidence_count"] != len(estimate["evidence_ids"])
             or len(estimate["evidence_ids"]) > 16
-            or len(set(estimate["evidence_ids"])) != len(estimate["evidence_ids"])
             or not all(isinstance(item, str) and item in evidence_ids for item in estimate["evidence_ids"])
+            or len(set(estimate["evidence_ids"])) != len(estimate["evidence_ids"])
             or not _is_json_integer(estimate["last_verified_at"])
             or estimate["last_verified_at"] > captured_at
         ):
@@ -356,11 +365,12 @@ def _valid_self_model_payload(model: object, character_id: str, captured_at: flo
             or not limit["description"].strip()
             or len(limit["description"]) > 180
             or not _is_finite_json_number(limit["confidence"], minimum=0.0, maximum=1.0)
+            or not isinstance(limit["evidence_status"], str)
             or limit["evidence_status"] not in evidence_statuses
             or not isinstance(limit["evidence_ids"], list)
             or len(limit["evidence_ids"]) > 16
-            or len(set(limit["evidence_ids"])) != len(limit["evidence_ids"])
             or not all(isinstance(item, str) and item in evidence_ids for item in limit["evidence_ids"])
+            or len(set(limit["evidence_ids"])) != len(limit["evidence_ids"])
             or not _is_json_integer(limit["last_verified_at"])
             or limit["last_verified_at"] > captured_at
         ):
@@ -434,7 +444,7 @@ def _valid_emotional_memory_payload(memory: object, character_id: str, captured_
     return True
 
 
-def _valid_rust_snapshot_payload(snapshot: object, character_id: str) -> bool:
+def _valid_rust_snapshot_payload_impl(snapshot: object, character_id: str) -> bool:
     if (
         not isinstance(snapshot, dict)
         or set(snapshot) != _RUST_SNAPSHOT_FIELDS
@@ -459,6 +469,13 @@ def _valid_rust_snapshot_payload(snapshot: object, character_id: str) -> bool:
             return False
         ids.add(memory["id"])
     return True
+
+
+def _valid_rust_snapshot_payload(snapshot: object, character_id: str) -> bool:
+    try:
+        return _valid_rust_snapshot_payload_impl(snapshot, character_id)
+    except (TypeError, ValueError, OverflowError, RecursionError):
+        return False
 
 
 def build_runtime_config_json(library: object | None, now: float) -> str:
