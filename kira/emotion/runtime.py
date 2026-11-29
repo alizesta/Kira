@@ -428,6 +428,37 @@ class EmotionalRuntime:
             self._save()
         return self.snapshot(now)
 
+    def on_initiative(self, kind, intensity, now=None):
+        """Apply one explicit character initiative using this profile's immutable baseline traits."""
+        now = self.clock() if now is None else float(now)
+        kind = str(kind)
+        policy = {
+            "check_in": ("warmth", "affectionate", "gentle"),
+            "comfort": ("empathy", "protective", "gentle"),
+            "celebrate": ("confidence", "happy", "cheerful"),
+            "playful_prompt": ("playfulness", "playful", "teasing"),
+            "curiosity_prompt": ("curiosity", "curious", "focused"),
+            "protect": ("assertiveness", "protective", "protective"),
+        }
+        if kind not in policy:
+            raise ValueError("unsupported initiative kind")
+        level = float(intensity)
+        if not math.isfinite(level) or not 0.0 <= level <= 100.0:
+            raise ValueError("initiative intensity must be finite and within [0, 100]")
+        trait_name, emotion, behavior = policy[kind]
+        trait_value = float(self.base_traits.get(trait_name, 0.5))
+        if not math.isfinite(trait_value) or not 0.0 <= trait_value <= 1.0:
+            raise ValueError("initiative profile trait must be finite and within [0, 1]")
+        trait_factor = 0.5 + trait_value
+        impulse = level * 0.25 * trait_factor
+        with self._lock:
+            self._advance(now)
+            self._bump("emotions", emotion, impulse)
+            self._bump("behaviors", behavior, impulse * 0.6)
+            self._event("initiative", now, f"{kind}:{level:.3f}:{trait_factor:.3f}")
+            self._save()
+        return self.snapshot(now)
+
     def mark_initiative_sent(self, memory_id=None, now=None):
         now = self.clock() if now is None else float(now)
         with self._lock:
