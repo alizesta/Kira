@@ -238,6 +238,7 @@ def observe_turn(
         try:
             runtime.restore_snapshot_json(character_id, previous_snapshot, timestamp)
             runtime.save(character_id, timestamp)
+            runtime.seal_recovery_generation(character_id)
         except Exception as recovery_error:
             raise SelfModelObservationError(
                 "observer failed and the previous aggregate could not be restored"
