@@ -28,6 +28,7 @@ impl ReflectionHint {
             && self.text.chars().count() <= MAX_REFLECTION_HINT_CHARS
             && !self.evidence_ids.is_empty() && self.evidence_ids.len() <= MAX_REFLECTION_EVIDENCE_REFERENCES
             && self.evidence_ids.iter().all(|id| !id.trim().is_empty() && id.len() <= 96)
+            && self.evidence_ids.iter().collect::<HashSet<_>>().len() == self.evidence_ids.len()
             && self.created_at >= 0 && self.expires_at > self.created_at
             && self.expires_at.saturating_sub(self.created_at) <= MAX_REFLECTION_TTL_SECONDS
             && self.created_at as f64 <= now && now < self.expires_at as f64
