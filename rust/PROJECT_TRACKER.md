@@ -58,7 +58,7 @@ The facade only coordinates. It must not duplicate domain rules or own emotion t
 | `behavior` | Delivery disposition, suppression and priority policy | Planned; partly embedded in engine |
 | `self_awareness` | Public facade coordinating all self-awareness domains | Planned |
 | `learning` | Character-scoped explicit-feedback trait learning: Python rules, bounds, cooldown, delta cap, confidence floor, versioned history and rollback | Implemented; Python adapter and snapshot persistence pending |
-| Python adapter | Per-character Rust snapshot sidecar, timestamps, policy projection and shadow mode | `rust_policy.py`, `rust_shadow.py`, `rust_persistence.py` implemented; opt-in only, no production wiring |
+| Python adapter | Per-character Rust snapshot sidecar, timestamps, policy projection and shadow mode | `rust_policy.py`, `rust_shadow.py`, `rust_persistence.py`; diagnostic mood shadow wired but default-off; Python remains authoritative |
 
 ### Dependency and code rules
 
@@ -203,9 +203,9 @@ Do not paste code, long explanations, full test output, repeated project backgro
 ## 7. Latest handoff
 
 ### 2026-11-29 — KR-09 implementation — Agent: GPT-6 [PARTIAL — VERIFICATION PENDING]
-- **Result:** Completed the opt-in mood shadow integration for Kira/Ren/Mika: user messages, model signals, replies and events are mirrored against Python snapshots; feedback/initiative/reset reseed from Python state. Rust never controls user-visible output or persistence. Persisted opt-in requires process-start preflight; failed durable rollback cannot auto-enable a stale flag after restart. Added a Windows script that builds, installs and imports the Maturin wheel into the selected interpreter.
+- **Result:** Completed the opt-in mood shadow integration for Kira/Ren/Mika: user messages, model signals, replies and events are mirrored against Python snapshots; feedback/initiative/reset reseed from Python state. Rust never controls user-visible output or persistence. Persisted opt-in requires process-start preflight; failed durable rollback cannot auto-enable a stale flag after restart. Added a Windows script that builds, installs and imports the Maturin wheel into the selected interpreter, then runs a public PyO3 transition/snapshot/JSON round-trip smoke test.
 - **Static review fixes:** Added a per-character lock around the entire legacy + structured Python + Rust transition (not only separate prepare/verify calls), preventing concurrent same-character messages from reordering the shadow. Rust seed creation now deep-copies the Python runtime state while holding its runtime lock, preventing torn snapshots.
-- **Files:** `kira/emotion/rust_runtime_integration.py`, `kira/emotion/rust_rollout.py`, `kira/mood.py`, `tests/test_rust_runtime_integration.py`, `tests/test_rust_rollout.py`, `scripts/build_rust_extension.bat`, `rust/PYTHON_BRIDGE.md`, `rust/README.md`, tracker.
+- **Files:** `kira/emotion/rust_runtime_integration.py`, `kira/emotion/rust_rollout.py`, `kira/mood.py`, `tests/test_rust_runtime_integration.py`, `tests/test_rust_rollout.py`, `scripts/build_rust_extension.bat`, `scripts/smoke_test_rust_extension.py`, `rust/PYTHON_BRIDGE.md`, `rust/README.md`, tracker.
 - **API:** `mood.set_rust_rollout_enabled(character_id, enabled)`; `RustRollout.is_configured(character_id)`; `RustRollout.activate_persisted(character_id, preflight)`.
 - **Checks:** Branch fetch-back and static call-site/API review only; 22 rollout tests and 7 mood-integration tests authored (29 total). Added coverage for isolated atomic state seeding, per-character lock identity and extension-load failure isolation. No runtime/build result claimed.
 - **Not run:** Python unit tests/py_compile, cargo fmt/check/test/Clippy, Maturin build/import, Windows/PyO3 and real parity. Local checkout/toolchain unavailable; hosted Actions prohibited.
