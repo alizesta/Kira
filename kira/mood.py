@@ -292,7 +292,7 @@ def _verify_rust_shadow(python_snapshot, shadow, now, operation, *, compare_even
         _log.warning("Optional Rust mood shadow verification failed", exc_info=True)
 
 
-def _verify_rust_event(runtime, now, shadow, event, python_operation):
+def _verify_rust_event(now, shadow, event, python_operation):
     """Run the Rust transition first; Python executes once as the comparison oracle."""
     try:
         from .emotion.rust_runtime_integration import integration
@@ -554,7 +554,7 @@ def on_user_message(text, now=None) -> list[str]:
                 {"kind": "user_message", "signals": found},
             )
             python_snapshot = _verify_rust_event(
-                runtime, now, rust_shadow, event,
+                now, rust_shadow, event,
                 lambda: runtime.on_user_message(text, found, now=now),
             )
             feedback = detect_feedback(text)
@@ -707,7 +707,7 @@ def on_character_initiative(kind, intensity, now=None):
                 {"kind": "initiative", "initiative_kind": str(kind), "intensity": float(intensity)},
             )
             return _verify_rust_event(
-                runtime, timestamp, rust_shadow, event,
+                timestamp, rust_shadow, event,
                 lambda: runtime.on_initiative(kind, intensity, now=timestamp),
             )
     except Exception:
@@ -758,7 +758,7 @@ def reset():
             def apply_python_reset():
                 runtime.reset(now=timestamp)
                 return runtime.snapshot(timestamp)
-            _verify_rust_event(runtime, timestamp, rust_shadow, event, apply_python_reset)
+            _verify_rust_event(timestamp, rust_shadow, event, apply_python_reset)
     except Exception:
         _log.warning("Unable to reset structured emotional state", exc_info=True)
 
