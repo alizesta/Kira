@@ -9,6 +9,7 @@ import importlib
 import json
 import math
 import threading
+import uuid
 from collections.abc import Mapping, Sequence
 from typing import Any
 
@@ -103,7 +104,7 @@ class RustEmotionShadow:
             self._event_sequence += 1
             sequence = self._event_sequence
         event = {
-            "event_id": f"evt:{kind}:{int(float(now) * 1_000_000)}:{sequence}",
+            "event_id": f"evt:{kind}:{int(float(now) * 1_000_000)}:{sequence}:{uuid.uuid4().hex}",
             "character_id": self._character_id,
             "occurred_at": float(now),
             "confidence": float(confidence),
