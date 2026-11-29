@@ -200,12 +200,12 @@ class RustMoodShadowIntegrationTests(unittest.TestCase):
             }
             captured = {}
 
-            def create(_library, _now, python_state=None):
+            def create(_library, _now, python_state=None, character_id=None):
                 captured["state"] = python_state
                 return _Shadow()
 
             with patch.object(RustEmotionShadow, "create", side_effect=create):
-                integration._create_shadow(runtime, 100.0)
+                integration._create_shadow(runtime, 100.0, "kira")
 
             runtime._state["emotions"]["happy"] = 99.0
             self.assertEqual(captured["state"]["emotions"]["happy"], 12.0)
