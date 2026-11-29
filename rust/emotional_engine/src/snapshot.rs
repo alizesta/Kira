@@ -14,7 +14,7 @@ pub struct CharacterSnapshot {
     pub schema_version: u32,
     pub character_id: CharacterId,
     pub profile: CharacterProfile,
-    pub captured_at: i64,
+    pub captured_at: f64,
     pub emotional_engine_json: String,
     pub runtime_config_json: String,
     pub self_model: SelfModel,
@@ -30,7 +30,7 @@ impl CharacterSnapshot {
     pub fn from_json(
         payload: &str,
         expected_id: &CharacterId,
-        now: i64,
+        now: f64,
     ) -> Result<Self, SnapshotError> {
         let snapshot: Self = serde_json::from_str(payload)
             .map_err(|error| SnapshotError::Serialization(error.to_string()))?;
@@ -38,8 +38,14 @@ impl CharacterSnapshot {
         Ok(snapshot)
     }
 
-    pub fn validate_for(&self, expected_id: &CharacterId, now: i64) -> Result<(), SnapshotError> {
-        if now < 0 || self.captured_at < 0 || self.captured_at > now {
+    pub fn validate_for(&self, expected_id: &CharacterId, now: f64) -> Result<(), SnapshotError> {
+        if !now.is_finite()
+            || now < 0.0
+            || now > i64::MAX as f64
+            || !self.captured_at.is_finite()
+            || self.captured_at < 0.0
+            || self.captured_at > now
+        {
             return Err(SnapshotError::InvalidTimestamp);
         }
         if self.schema_version != CHARACTER_SNAPSHOT_SCHEMA {
@@ -49,13 +55,13 @@ impl CharacterSnapshot {
             return Err(SnapshotError::ScopeMismatch);
         }
         self.profile.validate().map_err(|_| SnapshotError::InvalidProfile)?;
-        if !self.self_model.validate(self.captured_at) {
+        if !self.self_model.validate(self.captured_at.floor() as i64) {
             return Err(SnapshotError::InvalidSelfModel);
         }
         EmotionalEngine::from_snapshot_parts(
             &self.emotional_engine_json,
             &self.runtime_config_json,
-            self.captured_at as f64,
+            self.captured_at,
         ).map_err(SnapshotError::InvalidEmotionalState)?;
         if self.emotional_memories.len() > MAX_MEMORIES {
             return Err(SnapshotError::InvalidMemories("snapshot exceeds memory capacity".to_string()));
@@ -63,7 +69,7 @@ impl CharacterSnapshot {
         let mut memories = EmotionalMemoryStore::new(self.character_id.clone());
         let payload = serde_json::to_string(&self.emotional_memories)
             .map_err(|error| SnapshotError::Serialization(error.to_string()))?;
-        memories.restore_json(&self.character_id, &payload, self.captured_at)
+        memories.restore_json(&self.character_id, &payload, self.captured_at.floor() as i64)
             .map_err(|error| SnapshotError::InvalidMemories(error.to_string()))?;
         Ok(())
     }
