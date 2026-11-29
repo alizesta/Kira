@@ -281,6 +281,11 @@ class RustMoodShadowIntegration:
                     python_snapshot = python_call()
                     if not isinstance(python_snapshot, dict):
                         raise TypeError("Python runtime snapshot must be a mapping")
+                    if (isinstance(event.get("payload"), dict)
+                            and event["payload"].get("kind") == "reset"):
+                        memory_mirror = getattr(shadow, "memory", None)
+                        if memory_mirror is not None and callable(getattr(memory_mirror, "reseed", None)):
+                            memory_mirror.reseed(now)
                     comparison = RustEmotionShadow.compare_snapshots(
                         python_snapshot, rust_snapshot, now=now,
                         compare_events=compare_events,
