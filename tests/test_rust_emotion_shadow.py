@@ -93,6 +93,12 @@ class RustEmotionShadowTests(unittest.TestCase):
         invalid = SimpleNamespace(rules={"emotional_runtime": {"energy_recovery_per_second": float("inf")}})
         with self.assertRaises(ValueError):
             build_runtime_kwargs(invalid, 10.0)
+        for invalid_rules in (
+            {"event_limit": True},
+            {"energy_recovery_per_second": True},
+        ):
+            with self.subTest(invalid_rules=invalid_rules), self.assertRaises(ValueError):
+                build_runtime_kwargs(SimpleNamespace(rules={"emotional_runtime": invalid_rules}), 10.0)
 
     def test_relationship_delta_serializer_matches_python_numeric_coercion(self):
         library = SimpleNamespace(rules={"emotional_runtime": {
@@ -262,12 +268,15 @@ class RustEmotionShadowTests(unittest.TestCase):
             for invalid_state in (
                 {"emotions": {"happy": float("nan")}},
                 {"emotions": {"happy": None}},
+                {"emotions": {"happy": True}},
                 {"energy": float("inf")},
                 {"energy": None},
+                {"energy": True},
                 {"updated": None},
                 {"last_interaction": None},
                 {"relationship": {"trust": "not-a-number"}},
                 {"relationship": {"trust": None}},
+                {"relationship": {"trust": False}},
                 {"recent_events": [{"name": "message", "at": float("-inf")}]},
                 {"recent_events": [{"name": "message", "at": None}]},
                 {"emotions": []},
