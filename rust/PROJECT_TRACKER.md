@@ -202,6 +202,14 @@ Do not paste code, long explanations, full test output, repeated project backgro
 
 ## 7. Latest handoff
 
+### 2026-11-29 — KR-09 subtask — persistent activation fail-closed — Agent: GPT-6 [IN_PROGRESS]
+- **Scope:** Separate persisted rollout intent from process-local Rust activation; require an explicit successful preflight before a persisted enabled flag can activate after restart.
+- **Acceptance:** Restart never auto-enables a previously persisted Rust flag; explicit preflight must return literal `True`; failed preflight leaves the character disabled and attempts durable rollback. Other characters remain isolated.
+- **Files:** `kira/emotion/rust_rollout.py`, `tests/test_rust_rollout.py`, `rust/PYTHON_BRIDGE.md`, tracker.
+- **Checks:** Source review and fetch-back; native/Python execution unavailable in this environment.
+- **Next:** Implement fail-closed activation and update contract coverage/docs.
+
+
 ### 2026-11-29 08:00 Iran — KR-08 — facade adapter + learning shadow — Agent: GPT-6 [PARTIAL]
 - **Result:** Registered PyO3 `SelfAwarenessRuntime`; added per-character `LearningState` feedback updates and validated learning JSON restore/export. Adapter supports configured runtime policy via `EmotionalEngine.with_config`; sidecars are atomic and scoped with timestamp/stale-write guards. Added 3 Python adapter tests.
 - **Files:** `python_bridge.rs`, `lib.rs`, `emotional_engine.rs`, `kira/emotion/rust_self_awareness_shadow.py`, `tests/test_rust_self_awareness_shadow.py`, `rust/PYTHON_BRIDGE.md`, `rust/ARCHITECTURE.md`, tracker.
