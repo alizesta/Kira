@@ -463,6 +463,17 @@ class RustSelfAwarenessShadow:
                 persisted = json.loads(Path(runtime_path).read_text(encoding="utf-8"))
                 if persisted != runtime._state:
                     raise RustSelfAwarenessUnavailable("Python rollback projection was not durably reconciled")
+            # After a successful rollback, both recovery slots must point to the
+            # checkpoint; never leave a post-mutation aggregate as the fallback copy.
+            primary_path = self.directory / f"{cid}.self_awareness.shadow.json"
+            backup_path = primary_path.with_suffix(primary_path.suffix + ".bak")
+            restored_envelope = self._read_valid_envelope(primary_path, cid)
+            if restored_envelope is None:
+                raise RustSelfAwarenessUnavailable("restored aggregate sidecar is unreadable")
+            restored_encoded = json.dumps(
+                restored_envelope, allow_nan=False, ensure_ascii=False, separators=(",", ":")
+            )
+            self._atomic_write(backup_path, restored_encoded)
         except Exception as error:
             try:
                 self._runtime.restore_snapshot_json(
