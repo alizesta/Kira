@@ -321,12 +321,12 @@ impl EmotionalEngine {
             EmotionEventPayload::ModelSignals { signals, weight } => {
                 let names = signals.iter().map(|signal| signal.as_str().to_string()).collect();
                 transitions::on_model_signals(
-                    &mut next, &self.config, names, event.occurred_at, weight * event.confidence,
+                    &mut next, &self.config, names, event.occurred_at, *weight * event.confidence,
                 )?;
             }
             EmotionEventPayload::Reply { emotions, intensity } => {
                 transitions::observe_reply(
-                    &mut next, &self.config, emotions.clone(), intensity * event.confidence,
+                    &mut next, &self.config, emotions.clone(), *intensity * event.confidence,
                     event.occurred_at,
                 )?;
             }
