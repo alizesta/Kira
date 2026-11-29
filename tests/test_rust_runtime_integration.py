@@ -105,6 +105,41 @@ class RustMoodShadowIntegrationTests(unittest.TestCase):
             self.assertEqual(order, [("rust", "evt-1"), ("python", "once")])
             self.assertTrue(integration._rollout.is_enabled("kira"))
 
+    def test_canonical_reset_reseeds_memory_after_python_reset(self):
+        with tempfile.TemporaryDirectory() as directory:
+            integration = RustMoodShadowIntegration(Path(directory) / "flags.json")
+            integration.set_enabled("kira", True)
+            shadow = _Shadow()
+            order = []
+
+            class Memory:
+                def reseed(self, now):
+                    order.append(("memory", now))
+
+                def compare(self, now):
+                    return {"equal": True, "differences": {}}
+
+            shadow.memory = Memory()
+            shadow.apply_event = lambda event: order.append(("rust", event["payload"]["kind"]))
+            event = {
+                "event_id": "reset-1", "character_id": "kira", "occurred_at": 100.0,
+                "confidence": 1.0, "provenance": "system",
+                "payload": {"kind": "reset"},
+            }
+            python_snapshot = _Runtime().snapshot(100.0)
+
+            with patch.object(
+                RustEmotionShadow, "compare_snapshots",
+                return_value={"equal": True, "differences": {}},
+            ):
+                result = integration.verify_event(
+                    "kira", shadow, event, 100.0,
+                    lambda: (order.append(("python", "reset")) or python_snapshot),
+                )
+
+            self.assertEqual(result, python_snapshot)
+            self.assertEqual(order, [("rust", "reset"), ("python", "reset"), ("memory", 100.0)])
+
     def test_parity_mismatch_disables_only_the_affected_character(self):
         with tempfile.TemporaryDirectory() as directory:
             integration = RustMoodShadowIntegration(Path(directory) / "flags.json")
