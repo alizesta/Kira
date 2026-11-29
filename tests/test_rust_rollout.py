@@ -105,5 +105,50 @@ class RustRolloutTests(unittest.TestCase):
         self.assertEqual(result, [("kira-rust", "rust")])
 
 
+    def test_validator_rejection_disables_character_and_falls_back(self):
+        logs = []
+        rollout = RustRollout({"kira": True, "mika": True},
+                              lambda cid, error: logs.append((cid, type(error).__name__)))
+        self.assertEqual(
+            rollout.dispatch("kira", lambda: "python-value", lambda: "bad-rust-value",
+                             lambda value: value == "expected"),
+            ("python-value", "python_fallback"),
+        )
+        self.assertFalse(rollout.is_enabled("kira"))
+        self.assertTrue(rollout.is_enabled("mika"))
+        self.assertEqual(logs, [("kira", "RustRolloutValidationError")])
+
+    def test_validator_exception_is_fail_closed(self):
+        rollout = RustRollout({"kira": True})
+
+        def broken_validator(_value):
+            raise ValueError("parity comparison failed")
+
+        self.assertEqual(
+            rollout.dispatch("kira", lambda: "python", lambda: "rust",
+                             broken_validator),
+            ("python", "python_fallback"),
+        )
+        self.assertFalse(rollout.is_enabled("kira"))
+
+    def test_validator_must_return_boolean(self):
+        rollout = RustRollout({"kira": True})
+        self.assertEqual(
+            rollout.dispatch("kira", lambda: "python", lambda: "rust",
+                             lambda _value: 1),
+            ("python", "python_fallback"),
+        )
+        self.assertFalse(rollout.is_enabled("kira"))
+
+    def test_validated_result_keeps_rust_enabled(self):
+        rollout = RustRollout({"kira": True})
+        self.assertEqual(
+            rollout.dispatch("kira", lambda: "python", lambda: {"ok": True},
+                             lambda value: value.get("ok") is True),
+            ({"ok": True}, "rust"),
+        )
+        self.assertTrue(rollout.is_enabled("kira"))
+
+
 if __name__ == "__main__":
     unittest.main()
