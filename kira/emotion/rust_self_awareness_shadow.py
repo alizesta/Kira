@@ -337,6 +337,9 @@ class RustSelfAwarenessShadow:
             base_traits = copy.deepcopy(getattr(runtime, "base_traits", None))
         if not isinstance(python_state, dict) or not isinstance(base_traits, Mapping):
             raise RustSelfAwarenessUnavailable("Python fallback state is unavailable")
+        python_updated = python_state.get("updated", 0.0)
+        if isinstance(python_updated, bool) or not isinstance(python_updated, (int, float)) or not math.isfinite(float(python_updated)) or float(python_updated) > timestamp:
+            raise RustSelfAwarenessUnavailable("Python rollback checkpoint timestamp would move backwards")
         aggregate = json.loads(self._runtime.snapshot_json(cid, timestamp))
         if (
             not isinstance(aggregate, dict)
@@ -396,10 +399,13 @@ class RustSelfAwarenessShadow:
         runtime_path = getattr(runtime, "path", None)
         if runtime_lock is None or runtime_path is None or not callable(getattr(runtime, "_save", None)):
             raise RustSelfAwarenessUnavailable("Python runtime lacks a durable reconciliation interface")
-        current_aggregate = json.loads(self._runtime.snapshot_json(cid, timestamp))
         with runtime_lock:
             current_python_state = copy.deepcopy(runtime._state)
             current_base_traits = copy.deepcopy(runtime.base_traits)
+        python_updated = current_python_state.get("updated", 0.0)
+        if isinstance(python_updated, bool) or not isinstance(python_updated, (int, float)) or not math.isfinite(float(python_updated)) or float(python_updated) > timestamp:
+            raise RustSelfAwarenessUnavailable("rollback timestamp would move the Python projection backwards")
+        current_aggregate = json.loads(self._runtime.snapshot_json(cid, timestamp))
 
         def event_ids(payload: Mapping[str, Any]) -> set[str]:
             snapshot = payload.get("snapshot", {})
@@ -625,7 +631,8 @@ class RustSelfAwarenessShadow:
             raise RustSelfAwarenessUnavailable(
                 "existing shadow sidecar and recovery copy are unreadable; refusing overwrite"
             )
-        newest = previous or backup
+        newest_candidates = [item for item in (previous, backup) if item is not None]
+        newest = max(newest_candidates, key=lambda item: float(item["captured_at"])) if newest_candidates else None
         if newest is not None and float(newest["captured_at"]) > timestamp:
             raise RustSelfAwarenessUnavailable("refusing to overwrite newer shadow sidecar")
         if previous is not None:
