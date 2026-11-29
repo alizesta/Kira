@@ -86,7 +86,7 @@ Architecture is a constraint across all tasks, not a separate feature to postpon
 | KR-06 | Introspection & reflection | Bounded evidence-linked error/uncertainty reflection, TTL/rate limits | OWNER ACCEPTED — UNTESTED (explicit owner waiver; native verification deferred) |
 | KR-07 | Adaptive learning | Explicit-feedback updates, thresholds, cooldown, bounded deltas and provenance | OWNER ACCEPTED — UNTESTED (explicit owner waiver; native verification deferred) |
 | KR-08 | Unified Self-Awareness | Facade, typed orchestration, Python adapter, persistence compatibility and shadow mode; Rust authority only after all migration gates pass | OWNER ACCEPTED — UNTESTED (explicit owner waiver; native verification deferred) |
-| KR-09 | Production rollout | Windows/PyO3 packaging, parity acceptance, per-character rollout, feature flags and rollback | IN_PROGRESS — GPT-6 (2026-11-29): per-character opt-in router, isolated disable-on-error and Python fallback scaffold added; integration, Windows/PyO3, persistence rollback and parity remain unverified |
+| KR-09 | Production rollout | Windows/PyO3 packaging, parity acceptance, per-character rollout, feature flags and rollback | IN_PROGRESS — GPT-6: per-character router and restart-safe persisted intent/preflight are implemented; production shadow wiring, Windows/PyO3 build/import and real parity remain unverified |
 
 **Progress:** Owner explicitly accepted KR-01 through KR-08 without native or test verification (2026-11-29); these are owner-waived acceptance states, not verified/test-passing claims. KR-09 is IN_PROGRESS. The native verification waiver does not establish build correctness or production safety. Production readiness: **NOT ACCEPTED**; Python remains authoritative until the KR-09 integration and rollback decision.
 
@@ -202,12 +202,14 @@ Do not paste code, long explanations, full test output, repeated project backgro
 
 ## 7. Latest handoff
 
-### 2026-11-29 — KR-09 subtask — persistent activation fail-closed — Agent: GPT-6 [IN_PROGRESS]
-- **Scope:** Separate persisted rollout intent from process-local Rust activation; require an explicit successful preflight before a persisted enabled flag can activate after restart.
-- **Acceptance:** Restart never auto-enables a previously persisted Rust flag; explicit preflight must return literal `True`; failed preflight leaves the character disabled and attempts durable rollback. Other characters remain isolated.
+### 2026-11-29 — KR-09 subtask — persistent activation fail-closed — Agent: GPT-6 [PARTIAL]
+- **Result:** Persisted enabled flags now represent intent only. A restarted process starts every character disabled and requires `activate_persisted(id, preflight)`; only literal `True` activates. Failed preflight disables locally and attempts durable rollback, so a stale disk flag cannot auto-reactivate after a failed write.
 - **Files:** `kira/emotion/rust_rollout.py`, `tests/test_rust_rollout.py`, `rust/PYTHON_BRIDGE.md`, tracker.
-- **Checks:** Source review and fetch-back; native/Python execution unavailable in this environment.
-- **Next:** Implement fail-closed activation and update contract coverage/docs.
+- **API:** Added `RustRollout.is_configured(character_id: str) -> bool` and `RustRollout.activate_persisted(character_id: str, preflight: Callable[[], bool]) -> bool`.
+- **Checks:** GitHub fetch-back/static review only; tests not executed.
+- **Not run:** Python unit tests, Rust fmt/check/test/Clippy, Maturin build/import and Windows/PyO3 integration; local checkout/toolchain unavailable. Hosted Actions prohibited.
+- **Status:** PARTIAL — implementation and regression cases authored; execution remains pending.
+- **Next:** Wire a Python-authoritative per-character shadow observer into the real mood/runtime lifecycle only after tracing every runtime transition and ensuring unsupported operations cannot create false parity.
 
 
 ### 2026-11-29 08:00 Iran — KR-08 — facade adapter + learning shadow — Agent: GPT-6 [PARTIAL]
