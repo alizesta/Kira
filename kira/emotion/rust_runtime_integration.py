@@ -72,17 +72,20 @@ class RustMoodShadowIntegration:
         with runtime_lock:
             return copy.deepcopy(list((getattr(runtime, "_state", None) or {}).get("memories") or []))
 
-    def _ensure_memory_facade(self, runtime: Any, now: float, character_id: str) -> RustSelfAwarenessShadow:
+    def _ensure_memory_facade(self, runtime: Any, now: float, character_id: str, emotion_shadow: RustEmotionShadow | None = None, python_state: Any = None) -> RustSelfAwarenessShadow:
         shadow = self._feedback_shadows.get(character_id)
         if shadow is None:
             directory = DATA_DIR / "rust_feedback_shadow"
             shadow = RustSelfAwarenessShadow.create(directory)
+            if python_state is None:
+                python_state = copy.deepcopy(getattr(runtime, "_state", None) or {})
             shadow.register(
                 character_id,
                 character_id,
                 getattr(runtime, "base_traits", {}),
                 now,
                 getattr(runtime, "library", None),
+                python_state=python_state,
             )
             sidecar = directory / f"{character_id}.self_awareness.shadow.json"
             if sidecar.exists():
@@ -95,6 +98,21 @@ class RustMoodShadowIntegration:
                         + repr({"dropped": report.dropped, "adjusted": report.adjusted})
                     )
                 shadow.save(character_id, now)
+            if emotion_shadow is not None:
+                emotion_shadow.snapshot(now)
+                expected_state = json.loads(emotion_shadow.export_state()["emotional_state_json"])
+                actual_view = shadow.view(character_id, now)
+                actual_state = json.loads(actual_view["emotional_state_json"])
+                if expected_state != actual_state:
+                    raise RustRolloutValidationError("aggregate facade emotion state differs from scoped emotion mirror")
+            memory_comparison = shadow.compare_memories(
+                character_id, self._memory_source(runtime), now,
+            )
+            if not memory_comparison["equal"]:
+                raise RustRolloutValidationError(
+                    "aggregate facade memory state differs from Python source: "
+                    + repr(memory_comparison["differences"])
+                )
             self._feedback_shadows[character_id] = shadow
         return shadow
 
@@ -165,7 +183,7 @@ class RustMoodShadowIntegration:
         )
 
         # The aggregate facade owns the scoped memory store and its restart-safe sidecar.
-        memory_facade = self._ensure_memory_facade(runtime, now, character_id)
+        memory_facade = self._ensure_memory_facade(runtime, now, character_id, shadow, state_snapshot)
         if hasattr(runtime, "memory_observer"):
             runtime.memory_observer = lambda kind, text, impact, stamp, signal: self._sync_memory_facade(
                 character_id, runtime, stamp,
@@ -447,7 +465,13 @@ class RustMoodShadowIntegration:
         try:
             with self._lock_for(character_id):
                 def rust_call() -> Any:
-                    shadow.apply_event(event)
+                    emotion_applied = shadow.apply_event(event)
+                    aggregate = self._ensure_memory_facade(runtime, now, character_id, shadow)
+                    aggregate_applied = aggregate.apply_event(event)
+                    if emotion_applied != aggregate_applied:
+                        raise RustRolloutValidationError(
+                            "emotion and aggregate event deduplication differ"
+                        )
                     return shadow.snapshot(now)
 
                 def validate(rust_snapshot: Any) -> bool:
