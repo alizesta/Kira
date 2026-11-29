@@ -556,12 +556,7 @@ class RustEmotionShadowTests(unittest.TestCase):
                 if now == 100:
                     entered_old_snapshot.set()
                     time.sleep(0.1)
-                return json.dumps({
-                    "schema_version": 3, "character_id": "kira",
-                    "profile": {}, "captured_at": now,
-                    "emotional_engine_json": "{}", "runtime_config_json": "{}",
-                    "self_model": {}, "emotional_memories": [],
-                })
+                return json.dumps(_snapshot_payload(self.character_id, now))
 
         with tempfile.TemporaryDirectory() as directory:
             older_store = RustCharacterStatePersistence(directory, "kira")
@@ -593,12 +588,7 @@ class RustEmotionShadowTests(unittest.TestCase):
         def snapshot(now):
             if now == 200:
                 save_snapshot_started.set()
-            return json.dumps({
-                "schema_version": 3, "character_id": "kira",
-                "profile": {}, "captured_at": now,
-                "emotional_engine_json": "{}", "runtime_config_json": "{}",
-                "self_model": {}, "emotional_memories": [],
-            })
+            return json.dumps(_snapshot_payload("kira", now))
 
         class InitialState:
             character_id = "kira"
