@@ -29,13 +29,8 @@ pub struct EmotionalEngine {
 impl EmotionalEngine {
     #[new]
     #[pyo3(signature = (now=0.0))]
-    pub fn new(now: f64) -> Self {
-        let mut state = EmotionalState::default();
-        if now.is_finite() && now > 0.0 { state.updated_at = now; }
-        Self {
-            state,
-            config: RuntimeConfig::default(),
-        }
+    pub fn py_new(now: f64) -> PyResult<Self> {
+        Self::new(now).map_err(pyo3::exceptions::PyValueError::new_err)
     }
 
     /// Construct an engine with the same tunable policy keys used by Python EmotionalRuntime.
@@ -263,6 +258,17 @@ impl EmotionalEngine {
 }
 
 impl EmotionalEngine {
+    /// Construct a native engine only from a valid, explicit Unix timestamp.
+    pub fn new(now: f64) -> Result<Self, String> {
+        if !now.is_finite() || now < 0.0 {
+            return Err("now must be a finite non-negative timestamp".to_string());
+        }
+        let mut state = EmotionalState::default();
+        state.updated_at = now;
+        let config = RuntimeConfig::default().validate()?;
+        Ok(Self { state, config })
+    }
+
     /// Advance the deterministic state through the native Rust API.
     pub fn validate_advance_time(&self, now: f64) -> Result<(), String> {
         if !now.is_finite() || now < 0.0 {
@@ -344,7 +350,7 @@ impl EmotionalEngine {
         transitions::observe_user_message(&mut self.state, &self.config, names, now)
     }
 
-    /// Apply additional typed model-inferred signals at a bounded caller-selected weight.
+    /// Apply additional typed model-inferred signals at a finite caller-selected weight.
     pub fn observe_typed_model_signals(
         &mut self,
         signals: &[UserSignal],
