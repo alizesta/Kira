@@ -1,41 +1,109 @@
+import threading
 import unittest
+
 from kira.emotion.rust_rollout import RustRollout
+
 
 class RustRolloutTests(unittest.TestCase):
     def test_disabled_routes_python(self):
-        self.assertEqual(RustRollout().dispatch("kira", lambda: "py", lambda: "rs"), ("py", "python"))
+        self.assertEqual(
+            RustRollout().dispatch("kira", lambda: "py", lambda: "rs"),
+            ("py", "python"),
+        )
 
     def test_enabled_routes_rust(self):
-        self.assertEqual(RustRollout({"kira": True}).dispatch("kira", lambda: "py", lambda: "rs"), ("rs", "rust"))
+        self.assertEqual(
+            RustRollout({"kira": True}).dispatch("kira", lambda: "py", lambda: "rs"),
+            ("rs", "rust"),
+        )
 
     def test_rust_failure_fallback_and_character_disable(self):
         logs = []
-        rollout = RustRollout({"kira": True, "ren": True}, lambda cid, err: logs.append(cid))
+        rollout = RustRollout(
+            {"kira": True, "ren": True},
+            lambda cid, err: logs.append(cid),
+        )
+
         def fail():
             raise RuntimeError("native error")
-        self.assertEqual(rollout.dispatch("kira", lambda: "py", fail), ("py", "python_fallback"))
+
+        self.assertEqual(
+            rollout.dispatch("kira", lambda: "py", fail),
+            ("py", "python_fallback"),
+        )
         self.assertFalse(rollout.is_enabled("kira"))
         self.assertTrue(rollout.is_enabled("ren"))
         self.assertEqual(logs, ["kira"])
 
-    def test_python_exception_propagates(self):
+    def test_python_exception_propagates_without_disabling_rust(self):
         rollout = RustRollout({"kira": True})
+
         def fail():
             raise ValueError("python error")
+
         with self.assertRaisesRegex(ValueError, "python error"):
             rollout.dispatch("kira", fail, lambda: "rs")
         self.assertTrue(rollout.is_enabled("kira"))
 
     def test_id_and_flag_validation(self):
         rollout = RustRollout()
-        with self.assertRaises(ValueError): rollout.set_enabled("../kira", True)
-        with self.assertRaises(TypeError): rollout.set_enabled("kira", 1)
+        with self.assertRaises(ValueError):
+            rollout.set_enabled("../kira", True)
+        with self.assertRaises(TypeError):
+            rollout.set_enabled("kira", 1)
 
     def test_manual_disable_isolated(self):
         rollout = RustRollout({"kira": True, "ren": True})
         rollout.disable("kira")
         self.assertFalse(rollout.is_enabled("kira"))
         self.assertTrue(rollout.is_enabled("ren"))
+
+    def test_diagnostic_failure_does_not_block_python_fallback(self):
+        def broken_diagnostic(_character_id, _error):
+            raise RuntimeError("diagnostics unavailable")
+
+        rollout = RustRollout({"kira": True}, broken_diagnostic)
+
+        def fail():
+            raise RuntimeError("native unavailable")
+
+        self.assertEqual(
+            rollout.dispatch("kira", lambda: "py", fail),
+            ("py", "python_fallback"),
+        )
+        self.assertFalse(rollout.is_enabled("kira"))
+
+    def test_character_dispatch_locks_do_not_block_other_characters(self):
+        rollout = RustRollout({"kira": True, "ren": True})
+        rust_entered = threading.Event()
+        release_rust = threading.Event()
+        result = []
+
+        def slow_rust():
+            rust_entered.set()
+            if not release_rust.wait(timeout=2):
+                raise TimeoutError("test did not release Rust call")
+            return "kira-rust"
+
+        worker = threading.Thread(
+            target=lambda: result.append(
+                rollout.dispatch("kira", lambda: "kira-python", slow_rust)
+            )
+        )
+        worker.start()
+        try:
+            self.assertTrue(rust_entered.wait(timeout=2))
+            # A blocked Kira transition must not serialize Ren's independent state.
+            self.assertEqual(
+                rollout.dispatch("ren", lambda: "ren-python", lambda: "ren-rust"),
+                ("ren-rust", "rust"),
+            )
+        finally:
+            release_rust.set()
+            worker.join(timeout=2)
+        self.assertFalse(worker.is_alive())
+        self.assertEqual(result, [("kira-rust", "rust")])
+
 
 if __name__ == "__main__":
     unittest.main()
