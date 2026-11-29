@@ -96,9 +96,9 @@ When the owner lifts the waiver, run these gates and report exact results. Until
 ## 6. Active handoffs
 
 ### 2026-11-30 — Task 9 (KR-12) — Agent: GPT-6 [PARTIAL]
-- **Result:** Added scoped aggregate/PyO3 memory lifecycle APIs; loss-aware legacy migration; live create/reinforce and recall observers; canonical events now mirror into the same CharacterState aggregate as emotion/relationship/learning, with sidecar persistence after parity.
-- **Files:** `self_awareness.rs`, `python_bridge.rs`, `rust_self_awareness_shadow.py`, `rust_shadow.py`, `rust_runtime_integration.py`, `emotion/runtime.py`, focused Rust/Python tests, `ARCHITECTURE.md`, `PYTHON_BRIDGE.md`.
-- **API:** `SelfAwarenessRuntime.restore_memories/create_memory/recall_memories/reinforce_memory/memories_json`; PyO3 `restore_memories_json/create_memory_json/recall_memories_json/reinforce_memory/memories_json`.
+- **Result:** Added scoped aggregate/PyO3 memory lifecycle APIs and typed `MemoryCreated`/`MemoryReinforced` events. Legacy records migrate loss-aware; live memory writes are mirrored into both Rust transition engines so event ledgers and progression clocks stay aligned; recall is compared and aggregate sidecars persist after parity.
+- **Files:** `events.rs`, `runtime.rs`, `self_awareness.rs`, `python_bridge.rs`, `rust_memory_migration.py`, `rust_self_awareness_shadow.py`, `rust_shadow.py`, `rust_runtime_integration.py`, `emotion/runtime.py`, focused Rust/Python tests, `ARCHITECTURE.md`, `PYTHON_BRIDGE.md`.
+- **API:** `EmotionEventPayload::MemoryCreated/MemoryReinforced`; `SelfAwarenessRuntime.restore_memories/create_memory/recall_memories/reinforce_memory/memories_json`; PyO3 `restore_memories_json/create_memory_json/recall_memories_json/reinforce_memory/memories_json`.
 - **Deps:** None. **Checks:** GitHub fetch-back/static API and call-path review only.
 - **Not run:** Tests, builds, fmt, Clippy, PyO3 import, live parity and restart checks under owner waiver.
 - **Status:** PARTIAL — source integration authored; parity and restart/isolation acceptance deferred. **Next:** finish static review and update exact tracker/doc status; execute gates only after waiver is lifted.
