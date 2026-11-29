@@ -352,64 +352,14 @@ class RustMoodShadowIntegrationTests(unittest.TestCase):
             ])
             self.assertTrue(integration._rollout.is_enabled("kira"))
 
-    def test_accepted_authority_applies_events_without_python_and_blocks_unsafe_fallback(self):
+    def test_authority_activation_fails_closed_until_restart_and_rollback_gates_exist(self):
         with tempfile.TemporaryDirectory() as directory:
             integration = RustMoodShadowIntegration(Path(directory) / "flags.json")
             integration.set_enabled("kira", True)
-            state_json = json.dumps({
-                "emotions": {}, "behaviors": {}, "energy": 75.0,
-                "relationship": {}, "last_interaction": 0.0,
-                "last_user_signals": [], "recent_events": [],
-            })
-
-            class EmotionShadow:
-                memory_source = staticmethod(lambda: [])
-
-                def snapshot(self, now):
-                    return {}
-
-                def export_state(self):
-                    return {"emotional_state_json": state_json}
-
-            class Aggregate:
-                def __init__(self):
-                    self.events = []
-
-                def view(self, character_id, now):
-                    return {"emotional_state_json": state_json}
-
-                def compare_memories(self, character_id, memories, now):
-                    return {"equal": True, "differences": []}
-
-                def apply_event(self, event):
-                    self.events.append(event)
-                    return True
-
-                def save(self, character_id, now):
-                    return None
-
-                def production_snapshot(self, character_id, now):
-                    return {"emotion": "happy", "intensity": 20}
-
-            aggregate = Aggregate()
-            integration._shadows["kira"] = EmotionShadow()
-            integration._feedback_shadows["kira"] = aggregate
             acceptance = {name: True for name in integration.authority_required_gates()}
-            integration.set_authority_enabled("kira", True, acceptance)
-            event = {
-                "event_id": "authority-event-1", "character_id": "kira",
-                "occurred_at": 100.0, "confidence": 1.0, "provenance": "classifier",
-                "payload": {"kind": "user_message", "signals": ["stressed"]},
-            }
-            result = integration.verify_event(
-                "kira", None, event, 100.0,
-                lambda: self.fail("Python oracle must not run after authority acceptance"),
-            )
-            self.assertEqual(result, {"emotion": "happy", "intensity": 20})
-            self.assertEqual(aggregate.events, [event])
             with self.assertRaises(RustAuthorityError):
-                integration.set_authority_enabled("kira", False)
-            self.assertTrue(integration.is_authoritative("kira"))
+                integration.set_authority_enabled("kira", True, acceptance)
+            self.assertFalse(integration.is_authoritative("kira"))
 
     def test_live_memory_recall_is_compared_and_mismatch_disables_only_owner(self):
         with tempfile.TemporaryDirectory() as directory:
