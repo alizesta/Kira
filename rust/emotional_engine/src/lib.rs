@@ -27,7 +27,7 @@ pub use memory::{
     EmotionalMemory, EmotionalMemoryStore, MemoryCreateOutcome, MemoryError, MemoryKind,
     MemoryProvenance, MemorySpeaker,
 };
-pub use python_bridge::PyCharacterState;
+pub use python_bridge::{PyCharacterState, PySelfAwarenessRuntime};
 pub use relationship::{RelationshipDeltas, RelationshipState};
 pub use runtime::{CharacterRegistry, CharacterState};
 pub use self_awareness::{
