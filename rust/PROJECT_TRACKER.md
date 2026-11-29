@@ -80,7 +80,7 @@ Architecture is a constraint across all tasks, not a separate feature to postpon
 | KR-01 | Rust foundation | Workspace, contracts, PyO3/build docs, isolation and evaluation gates; native build verified | PARTIAL — CharacterState identity is now immutable through public APIs and covered by a public contract test; workspace/PyO3/docs and identity validation reviewed; native verification remains blocked by unavailable local Rust toolchain |
 | KR-02A | Modular engine decomposition | Split signal policy, state, config, tests and pure transitions from PyO3; stable API and behavior | PARTIAL — PyO3-free transition/config/state/signal modules and wrapper API contract are source-reviewed; only native workspace verification remains |
 | KR-02B | Emotion engine parity | Complete signal/reply/feedback/decay/energy/relationship/absence parity and Python fixtures | PARTIAL — supported mappings/operations, normalized policy/event bridge and persisted restart-continuation shadow scenario are implemented; only native Rust/PyO3 execution and zero-mismatch verification remain |
-| KR-03 | Emotional memory | Character-scoped create/provenance/reinforce/recall/expiry/capacity/serialization/isolation | PARTIAL — scoped lifecycle and tests authored; native Rust verification blocked |
+| KR-03 | Emotional memory | Character-scoped create/provenance/reinforce/recall/expiry/capacity/serialization/isolation | PARTIAL — [IN_PROGRESS] Agent: GPT-6 (2026-11-29 04:38 Iran): align recall metadata behavior with Python baseline; `recall_memories()` is read-only there, but Rust currently increments stored recall counters/timestamps. Acceptance: public regression proves recall ranking works and serialized memory remains unchanged after recall; native gates still required |
 | KR-04 | Self-state model | Reliable per-character state snapshots, time progression, projections and persistence | PARTIAL — closed the public unscoped emotional-engine field/schema mutation path; new read/write accessors require matching CharacterId and the PyO3 bridge uses them. Public wrong-scope regression added; native verification and remaining persistence/Windows gates still open |
 | KR-05 | Identity & self-model | Stable identity, capabilities/limits, verified/inferred/unknown evidence, trait separation | PARTIAL — character-bound self-model, evidence-linked capability/limit contracts, legacy-safe downgrade and public contracts authored; native verification pending |
 | KR-06 | Introspection & reflection | Bounded evidence-linked error/uncertainty reflection, TTL/rate limits | PARTIAL — GPT-6 (2026-11-29); scoped evidence/error/uncertainty APIs, TTL reflection lifecycle, 5-minute cooldown, 12-per-24-hour cap, per-window recursion history, snapshot persistence, legacy-hint sanitization and PyO3 bridge authored; local native verification pending |
@@ -198,6 +198,17 @@ Do not paste code, long explanations, full test output, repeated project backgro
 
 
 ## 7. Latest handoff
+
+### 2026-11-29 04:38 Iran — KR-03 — recall metadata parity — Agent: GPT-6 [IN_PROGRESS]
+- **Result:** Source comparison found Rust `EmotionalMemoryStore::recall` mutates persisted `last_recalled_at`/`recall_count`, while Python `EmotionalRuntime.recall_memories` returns copied records without updating stored memory. Scope: remove this Rust-only mutation and add a public CharacterState regression proving retrieval leaves serialized memory unchanged.
+- **Files:** `rust/emotional_engine/src/memory/store.rs`, `rust/emotional_engine/tests/memory_contracts.rs`, tracker.
+- **API:** No signature changes.
+- **Deps:** None.
+- **Checks:** Compared current Python recall implementation with Rust store and public memory contract; no other active KR-03 claim found.
+- **Not run:** Cargo fmt/check/test/Clippy; local checkout/toolchain unavailable. Hosted Actions prohibited.
+- **Status:** IN_PROGRESS — source changes not yet made.
+- **Next:** Remove recall side effects and add the public regression; fetch back and record verification limits.
+
 
 ### 2026-11-29 04:37 Iran — KR-04 — public emotion-engine scope boundary — Agent: GPT-6 [PARTIAL]
 - **Result:** Made `CharacterState.emotional_engine` and aggregate `schema_version` private; added immutable/mutable engine accessors and a read-only schema getter. PyO3 reads/mutates the engine through ID-checked accessors. Added a public regression rejecting foreign IDs and migrated integration contracts from direct field access.
