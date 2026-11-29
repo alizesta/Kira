@@ -304,6 +304,18 @@ def _verify_rust_event(now, shadow, event, python_operation):
     )
 
 
+def _verify_rust_feedback_event(runtime, now, event, python_operation):
+    """Run typed feedback through the Rust facade before the single Python parity oracle."""
+    try:
+        from .emotion.rust_runtime_integration import integration
+    except Exception:
+        _log.warning("Rust feedback integration unavailable", exc_info=True)
+        return python_operation()
+    return integration().verify_feedback_event(
+        _current_character_id(), runtime, event, now, python_operation,
+    )
+
+
 def _reseed_rust_shadow(runtime, now, character_id=None):
     try:
         from .emotion.rust_runtime_integration import integration
@@ -562,10 +574,14 @@ def on_user_message(text, now=None) -> list[str]:
             )
             feedback = detect_feedback(text)
             if feedback:
-                runtime.observe_feedback(feedback, text=text, now=now)
-                # Feedback learning/emotion impulses are not yet a complete Rust mirror
-                # contract; rebuild the disposable mirror from authoritative Python state.
-                _reseed_rust_shadow(runtime, now)
+                feedback_event = _canonical_rust_event(
+                    _current_character_id(), now, "classifier",
+                    {"kind": "feedback", "category": feedback},
+                )
+                _verify_rust_feedback_event(
+                    runtime, now, feedback_event,
+                    lambda: runtime.observe_feedback(feedback, text=text, now=now),
+                )
     except Exception:
         _log.warning("Unable to update user mood or feedback", exc_info=True)
     return found
