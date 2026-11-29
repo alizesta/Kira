@@ -200,8 +200,8 @@ Do not paste code, long explanations, full test output, repeated project backgro
 - **Result:** Restored duplicate experiences now reinforce the newest matching record, matching Python's reverse-order lookup instead of strengthening the oldest copy.
 - **Files:** `rust/emotional_engine/src/memory/store.rs`, `rust/emotional_engine/tests/memory_contracts.rs`, tracker.
 - **API:** None. **Deps:** None.
-- **Checks:** Fetch-back/static review; added public CharacterState regression for legacy duplicate restore and reinforcement selection.
-- **Not run:** Cargo fmt/check/test/Clippy; no local checkout or Rust 1.85+ toolchain. Hosted Actions prohibited.
+- **Checks:** Fetch-back/static review; public CharacterState regression authored. Tried `cargo fmt --manifest-path rust/Cargo.toml --all -- --check`, `cargo check --manifest-path rust/Cargo.toml --workspace`, `cargo test --manifest-path rust/Cargo.toml --workspace` and `cargo clippy --manifest-path rust/Cargo.toml --workspace --all-targets -- -D warnings`; each exited 127 (`cargo: command not found`).
+- **Not run:** Rust formatting, compilation, tests and Clippy could not start; no local checkout or Rust 1.85+ toolchain. Hosted Actions prohibited.
 - **Status:** PARTIAL/BLOCKED — native verification remains mandatory.
 - **Next:** Continue KR-03 restore/retention edge audit; run all workspace gates on a local Rust 1.85+ checkout.
 
