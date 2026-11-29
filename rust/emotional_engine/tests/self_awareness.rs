@@ -3,7 +3,7 @@ use kira_emotional_engine::{
     CapabilityEstimate, CapabilityEvidence, CapabilityLimit, CharacterId, CharacterProfile,
     EmotionalEngine, EmotionalMemory, EvidenceSource, EvidenceStatus, FeedbackCategory, MemoryKind,
     ReplyObservation, SelfAwarenessError, SelfAwarenessRuntime, SelfModel, SelfModelError,
-    AggregateSnapshotError, UserSignal, UserTurn, DEFAULT_MODEL_SIGNAL_WEIGHT,
+    AggregateSnapshotError, EmotionEvent, EmotionEventPayload, EventProvenance, UserSignal, UserTurn, DEFAULT_MODEL_SIGNAL_WEIGHT,
 };
 use std::collections::BTreeMap;
 
@@ -415,4 +415,59 @@ fn aggregate_restore_rejects_backward_time_without_mutating_any_domain() {
     assert!(runtime.restore_aggregate_json(&kira, &payload, T0 + 99.0).is_err());
     assert_eq!(runtime.learning_json(&kira).unwrap(), learning_before);
     assert_eq!(state_of(&mut runtime, "kira", T0 + 100.0), emotion_before);
+}
+
+
+#[test]
+fn canonical_events_are_character_scoped_deduplicated_and_persisted() {
+    let mut runtime = trio();
+    let event = EmotionEvent {
+        event_id: "turn-001".into(),
+        character_id: "kira".into(),
+        occurred_at: T0 + 1.0,
+        confidence: 0.5,
+        provenance: EventProvenance::Classifier,
+        payload: EmotionEventPayload::UserMessage {
+            signals: vec![UserSignal::Praise],
+        },
+    };
+    assert!(runtime.apply_event(&event).unwrap());
+    let after_first = state_of(&mut runtime, "kira", T0 + 1.0);
+    assert!(!runtime.apply_event(&event).unwrap());
+    assert_eq!(state_of(&mut runtime, "kira", T0 + 1.0), after_first);
+
+    let ren_event = EmotionEvent {
+        character_id: "ren".into(),
+        occurred_at: T0 + 1.0,
+        ..event.clone()
+    };
+    assert!(runtime.apply_event(&ren_event).unwrap());
+
+    let snapshot = runtime.snapshot_json(&id("kira"), T0 + 2.0).unwrap();
+    let mut restored = SelfAwarenessRuntime::new();
+    restored.restore_snapshot_json(&id("kira"), &snapshot, T0 + 2.0).unwrap();
+    assert!(!restored.apply_event(&event).unwrap());
+}
+
+#[test]
+fn canonical_event_rejection_is_atomic_and_does_not_consume_event_id() {
+    let mut runtime = trio();
+    let mut event = EmotionEvent {
+        event_id: "turn-retry".into(),
+        character_id: "kira".into(),
+        occurred_at: T0 + 1.0,
+        confidence: 0.7,
+        provenance: EventProvenance::ModelInference,
+        payload: EmotionEventPayload::ModelSignals {
+            signals: vec![UserSignal::Praise],
+            weight: 0.6,
+        },
+    };
+    event.occurred_at = T0 - 1.0;
+    assert!(runtime.apply_event(&event).is_err());
+    assert_eq!(state_of(&mut runtime, "kira", T0), state_of(&mut runtime, "kira", T0));
+
+    event.occurred_at = T0 + 1.0;
+    assert!(runtime.apply_event(&event).unwrap());
+    assert!(!runtime.apply_event(&event).unwrap());
 }
