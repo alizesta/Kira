@@ -125,8 +125,8 @@ A task is DONE only when its task-specific criteria below and the global verific
 - The PyO3 boundary exposes `CharacterState` via `python_bridge.rs` for explicit per-character construction, typed signals, validated self-model updates, emotional-memory operations and snapshot capture/restore. Domain modules remain PyO3-free.
 - `kira/emotion/rust_policy.py`, `rust_shadow.py` and `rust_persistence.py` separate policy projection, in-memory shadow mirroring and opt-in per-character snapshot sidecar persistence. The sidecar uses fsync + atomic replace, schema/scope/time validation and stale-write rejection; it never writes the authoritative Python state file.
 - Self-model snapshot validation now rejects capability evidence or reflection hints dated in the future; strict deserialization rejects unknown self-model and emotional-memory fields.
-- KR-04 tests authored: 8 public Rust contract tests, 4 introspection unit tests, 6 Python adapter tests and 2 real PyO3 restart/isolation integration tests. Fractional-time restore and rejected-backwards-time atomicity are covered. No Cargo or actual extension suite has run.
-- Added 11 memory/runtime contract tests (6 in `memory.rs`, 3 in `memory/recall.rs`, 1 in `runtime.rs`, 1 public API test in `tests/contracts.rs`); they have **not** been compiled or run.
+- KR-04 tests authored: 7 public Rust contract tests, 4 introspection unit tests, 6 Python adapter tests and 2 real PyO3 restart/isolation integration tests. Fractional-time restore and rejected-backwards-time atomicity are covered. No Cargo or actual extension suite has run.
+- Added 12 memory-focused tests (6 in `memory.rs`, 3 in `memory/recall.rs`, 1 in `runtime.rs`, 1 in `tests/contracts.rs` and 1 public integration test in `tests/memory_contracts.rs`); they have **not** been compiled or run.
 - Pure transitions, state decoding, runtime-policy validation and trigger-effect application remain PyO3-free. `RuntimeEventEffects` is JSON-validatable; `EmotionalEngine::trigger_event(&mut self, event: &str, now: f64, effects_json: &str, detail: Option<&str>) -> PyResult<()>` exposes the configured event path. Native consumers can call `observe_typed_user_message(&mut self, signals: &[UserSignal], now: f64) -> Result<(), String>` and `observe_typed_model_signals(&mut self, signals: &[UserSignal], now: f64, weight: f64) -> Result<(), String>`; the existing PyO3 string methods and reply/relationship split are preserved.
 - Added `rust/emotional_engine/tests/parity.rs` with 11 integration tests covering single/batch/model signals, all reply and feedback categories, event library impulses, decay/energy/absence boundaries, rounding, invalid trigger input and backward timestamps. Added two typed-signal contract calls for future Self-Awareness consumers.
 - `kira/emotion/rust_shadow.py` is an explicit opt-in helper: it maps runtime policy, mirrors user/model/reply/feedback/trigger/advance calls, seeds from loaded Python state and compares shared snapshots. It is not wired into production or the active chat path. An earlier isolated staging copy passed 10/10 adapter tests plus `py_compile`; its helper/test blob hashes differ from the current branch, so this is not evidence that the current 18-test suite passes.
@@ -196,6 +196,15 @@ Do not paste code, long explanations, full test output, repeated project backgro
 
 ## 7. Latest handoff
 
+### 2026-11-29 — KR-03 — memory lifecycle audit and public contract coverage — Agent: Tina
+- **Result:** Corrected Python/Rust recall-tokenizer mismatches (synonyms, Persian joiner/bidi marks and accepted character range). Added a public integration contract covering provenance, create/reinforce/recall, expiry, serialization/restore and cross-character read/write rejection.
+- **Files:** `rust/emotional_engine/src/memory/recall.rs`, `rust/emotional_engine/tests/memory_contracts.rs`, tracker.
+- **API:** No public API changes. **Deps:** None.
+- **Checks:** Fetch-back verified both source files; static source comparison against Python `_memory_tokens`; 12 memory-focused tests are authored across memory, recall, runtime and integration modules.
+- **Not run:** Cargo fmt/check/test/Clippy; Rust 1.85+ toolchain and local checkout unavailable. Hosted Actions prohibited.
+- **Status:** PARTIAL/BLOCKED — implementation and public contracts are committed; native acceptance remains unverified.
+- **Next:** Run workspace fmt/check/test/Clippy locally, fix all failures, then recheck PyO3 memory operations and parity.
+
 ### 2026-11-29 — KR-03 — memory recall parity correction — Agent: Tina
 - **Result:** Audited Rust memory normalization against Python `_memory_tokens`. Fixed confirmed mismatches: worry synonym expansion, ZWNJ/ZWJ/bidi handling, Arabic alif-maksura normalization and token character range. Added focused regression coverage.
 - **Files:** `rust/emotional_engine/src/memory/recall.rs`, tracker.
@@ -228,7 +237,7 @@ Do not paste code, long explanations, full test output, repeated project backgro
 - **Files:** `rust/emotional_engine/src/{emotional_engine/config.rs,relationship.rs,emotional_engine.rs,snapshot.rs,runtime.rs,introspection.rs,memory.rs,python_bridge.rs,lib.rs}`; `rust/emotional_engine/tests/contracts.rs`; `kira/emotion/{rust_policy.py,rust_shadow.py,rust_persistence.py}`; `tests/{test_rust_emotion_shadow.py,test_rust_emotion_shadow_integration.py}`; `rust/{ARCHITECTURE.md,PYTHON_BRIDGE.md,README.md,PROJECT_TRACKER.md}`.
 - **API:** `CharacterSnapshot { captured_at: f64 }` schema v3; `CharacterState::{advance,snapshot,snapshot_json,restore_snapshot,from_snapshot}` and registry snapshot methods now take `f64`; `PyCharacterState` exposes f64 progression/snapshot/restore; `RustCharacterStatePersistence::{save,restore}`.
 - **Deps:** None.
-- **Checks:** Fetch-back/static API review; Python syntax compile of added blocks passed; isolated fractional-time persistence smoke checks passed for sub-second round-trip, per-character isolation, stale-write rejection and atomic-write failure preservation. Authored 8 Rust contract, 4 introspection, 6 Python unit and 2 PyO3 integration tests.
+- **Checks:** Fetch-back/static API review; Python syntax compile of added blocks passed; isolated fractional-time persistence smoke checks passed for sub-second round-trip, per-character isolation, stale-write rejection and atomic-write failure preservation. Authored 7 Rust contract, 4 introspection, 6 Python unit and 2 PyO3 integration tests.
 - **Not run:** Cargo fmt/check/test/Clippy, maturin build/import, full Python suites; no local checkout/toolchain/network. No hosted CI or user-PC tests.
 - **Status:** PARTIAL.
 - **Next:** Run workspace fmt/check/test/Clippy, maturin build/import and both Python suites on an approved local Rust 1.85+ checkout; fix every failure before closing KR-04.
