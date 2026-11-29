@@ -336,6 +336,11 @@ impl PySelfAwarenessRuntime {
         self.runtime.restore_aggregate_json(&id, &payload, now).map_err(|e| PyValueError::new_err(e.to_string()))
     }
 
+    pub fn rollback_learning(&mut self, id: &str, version: u64, now: f64) -> PyResult<u64> {
+        let id = CharacterId::new(id.to_owned()).map_err(|e| PyValueError::new_err(e.to_string()))?;
+        self.runtime.rollback_learning(&id, version, now).map_err(|e| PyValueError::new_err(e.to_string()))
+    }
+
     pub fn restore_learning_json(&mut self, id: &str, payload: &str, now: f64) -> PyResult<()> {
         let id = CharacterId::new(id.to_owned()).map_err(|e| PyValueError::new_err(e.to_string()))?;
         self.runtime.restore_learning_json(&id, payload, now).map_err(|e| PyValueError::new_err(e.to_string()))
