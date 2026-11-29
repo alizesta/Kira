@@ -376,6 +376,14 @@ Every state-changing event entering the Rust runtime must carry, directly or thr
 
 Rust must validate the event kind, payload vocabulary, numeric bounds, timestamp policy, character scope and duplicate ID before applying effects. LLM-produced content is only a proposal and must not supply trusted provenance or bypass validation. Duplicate delivery must not apply an effect twice. Rejected events must leave the aggregate unchanged and return a typed, diagnosable error.
 
+**KR-12 emotional memory and relationship lifecycle**
+- Emotional memory is part of the same `CharacterState` aggregate as emotion, relationship and learning; do not keep a second per-character memory owner in a PyO3 adapter or sidecar.
+- `MemoryCreated` and `MemoryReinforced` are scoped, timestamped, idempotent canonical events. Apply the event ledger, memory-store mutation and emotion progression against staged state, then commit atomically.
+- Legacy Python memory migration must preserve provenance, counters, timestamps and ordering; every dropped or adjusted record is reported and prevents parity acceptance.
+- Recall filters by kind-specific TTL without silently deleting stored data. Explicit pruning is destructive and scoped. Reset clears that character's emotional memory and learned feedback evidence together with its emotion/relationship state.
+- User/reply/feedback/reset events update relationship state through the same engine transition boundary. Aggregate and transition mirrors must agree on relationship projection after every accepted event.
+- Schema-v4 aggregate persistence includes emotional memories and learning within the unchanged schema-v3 nested character snapshot. Sidecars remain per-character, atomic, monotonic and diagnostic until KR-13.
+
 **Natural behavior belongs to the Rust domain core**
 
 - Implement the naturalness invariants (9–17) as deterministic, bounded Rust policy: confidence-scaled effects, gradual momentum/decay, contextual absence/return, hysteresis and character-approved profile parameters.
