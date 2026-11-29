@@ -130,14 +130,45 @@ class RustRolloutTests(unittest.TestCase):
             first.set_enabled("ren", False)
 
             restarted = RustRollout(settings_path=settings)
-            self.assertTrue(restarted.is_enabled("kira"))
+            # Persisted opt-in is intent only; a fresh process must preflight.
+            self.assertTrue(restarted.is_configured("kira"))
+            self.assertFalse(restarted.is_enabled("kira"))
+            self.assertFalse(restarted.is_configured("ren"))
             self.assertFalse(restarted.is_enabled("ren"))
             self.assertFalse(restarted.is_enabled("mika"))
+            self.assertTrue(restarted.activate_persisted("kira", lambda: True))
+            self.assertTrue(restarted.is_enabled("kira"))
 
             restarted.disable("kira")
             after_rollback = RustRollout(settings_path=settings)
             self.assertFalse(after_rollback.is_enabled("kira"))
             self.assertFalse(after_rollback.is_enabled("ren"))
+
+    def test_persisted_enabled_flag_requires_successful_startup_preflight(self):
+        with tempfile.TemporaryDirectory() as directory:
+            settings = Path(directory) / "rollout.json"
+            first = RustRollout(settings_path=settings)
+            first.set_enabled("kira", True)
+
+            restarted = RustRollout(settings_path=settings)
+            self.assertTrue(restarted.is_configured("kira"))
+            self.assertFalse(restarted.is_enabled("kira"))
+            self.assertFalse(restarted.activate_persisted("kira", lambda: False))
+            self.assertFalse(restarted.is_enabled("kira"))
+            self.assertFalse(restarted.is_configured("kira"))
+
+            # Even if the durable rollback were to fail, a fresh controller
+            # never activates a persisted flag automatically.
+            after_rejection = RustRollout(settings_path=settings)
+            self.assertFalse(after_rejection.is_enabled("kira"))
+
+    def test_startup_preflight_must_return_literal_true(self):
+        with tempfile.TemporaryDirectory() as directory:
+            settings = Path(directory) / "rollout.json"
+            RustRollout({"kira": True}, settings_path=settings)
+            restarted = RustRollout(settings_path=settings)
+            self.assertFalse(restarted.activate_persisted("kira", lambda: 1))
+            self.assertFalse(restarted.is_enabled("kira"))
 
     def test_rust_failure_persists_character_rollback(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -155,6 +186,10 @@ class RustRolloutTests(unittest.TestCase):
             )
             restarted = RustRollout(settings_path=settings)
             self.assertFalse(restarted.is_enabled("kira"))
+            self.assertFalse(restarted.is_configured("kira"))
+            self.assertTrue(restarted.is_configured("ren"))
+            self.assertFalse(restarted.is_enabled("ren"))
+            self.assertTrue(restarted.activate_persisted("ren", lambda: True))
             self.assertTrue(restarted.is_enabled("ren"))
 
     def test_corrupt_persistent_flags_fail_closed(self):
