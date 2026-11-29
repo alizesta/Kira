@@ -454,11 +454,13 @@ class RustMoodShadowIntegration:
                     python_snapshot = python_call()
                     if not isinstance(python_snapshot, dict):
                         raise TypeError("Python runtime snapshot must be a mapping")
+                    memory_facade = getattr(shadow, "memory_facade", None)
+                    memory_source = getattr(shadow, "memory_source", None)
+                    if memory_facade is None or not callable(memory_source):
+                        raise RustRolloutValidationError("shadow has no aggregate emotional-memory store")
                     if (isinstance(event.get("payload"), dict)
                             and event["payload"].get("kind") == "reset"):
-                        memory_mirror = getattr(shadow, "memory", None)
-                        if memory_mirror is not None and callable(getattr(memory_mirror, "reseed", None)):
-                            memory_mirror.reseed(now)
+                        memory_facade.sync_memories(character_id, memory_source(), now)
                     comparison = RustEmotionShadow.compare_snapshots(
                         python_snapshot, rust_snapshot, now=now,
                         compare_events=compare_events,
@@ -467,22 +469,23 @@ class RustMoodShadowIntegration:
                         raise RustRolloutValidationError(
                             "canonical event shadow parity mismatch: " + repr(comparison["differences"])
                         )
-                    memory = getattr(shadow, "memory", None)
-                    if memory is None:
-                        raise RustRolloutValidationError("shadow has no emotional-memory mirror")
-                    memory_comparison = memory.compare(now)
+                    memory_comparison = memory_facade.compare_memories(
+                        character_id, memory_source(), now,
+                    )
                     if not memory_comparison["equal"]:
                         raise RustRolloutValidationError(
-                            "memory parity mismatch: " + repr(memory_comparison["differences"])
+                            "aggregate memory parity mismatch: " + repr(memory_comparison["differences"])
                         )
                     recalled = python_snapshot.get("recalled_memories")
                     if isinstance(recalled, list):
-                        recall_comparison = memory.compare_recall(
-                            recalled, python_snapshot.get("recall_query"), now, limit=4
+                        rust_recalled = memory_facade.recall_memories(
+                            character_id, python_snapshot.get("recall_query"), now, limit=4,
                         )
-                        if not recall_comparison["equal"]:
+                        rust_texts = [str(item.get("text") or "") for item in rust_recalled]
+                        python_texts = [str(item.get("text") or "") for item in recalled]
+                        if rust_texts != python_texts:
                             raise RustRolloutValidationError(
-                                "memory recall mismatch: " + repr(recall_comparison["differences"])
+                                "aggregate memory recall mismatch: " + repr((python_texts, rust_texts))
                             )
                     return True
 
