@@ -30,6 +30,7 @@ from kira.emotion.rust_shadow import RustEmotionShadow
 from kira.emotion.rust_self_awareness_shadow import RustSelfAwarenessShadow
 from kira.emotion.rust_persistence import (
     RustCharacterStatePersistence,
+    RustSnapshotPersistenceError,
     create_rust_character_state,
 )
 
@@ -481,6 +482,38 @@ class RustEmotionShadowIntegrationTests(unittest.TestCase):
                     json.loads(restored.self_model_json())["uncertainty_count"], uncertainty
                 )
                 self.assertIn(signal, restored.emotional_state_json())
+
+
+    def test_corrupt_character_snapshot_is_rejected_without_restore_or_overwrite(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="kira-rust-corrupt-snapshot-") as directory:
+            state = create_rust_character_state(
+                "kira", "Kira", FixtureEmotionLibrary(), NOW
+            )
+            store = RustCharacterStatePersistence(directory, "kira")
+            store.save(state, NOW)
+            original_state = state.emotional_state_json()
+            original_self_model = state.self_model_json()
+            original_memories = state.emotional_memories_json(int(NOW))
+
+            store.path.write_text("{corrupt-json", encoding="utf-8")
+            with self.assertRaises(RustSnapshotPersistenceError):
+                store.restore(state, NOW + 1.0)
+
+            self.assertEqual(state.emotional_state_json(), original_state)
+            self.assertEqual(state.self_model_json(), original_self_model)
+            self.assertEqual(
+                state.emotional_memories_json(int(NOW)), original_memories
+            )
+
+            class MustNotSerialize:
+                character_id = "kira"
+
+                @staticmethod
+                def snapshot_json(_now):
+                    raise AssertionError("corrupt disk state must be rejected before Rust advances")
+
+            with self.assertRaises(RustSnapshotPersistenceError):
+                store.save(MustNotSerialize(), NOW + 1.0)
 
 
 
