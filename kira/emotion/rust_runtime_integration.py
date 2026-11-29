@@ -504,9 +504,10 @@ class RustMoodShadowIntegration:
         try:
             with self._lock_for(character_id):
                 def rust_call() -> Any:
-                    aggregate = self._ensure_memory_facade(runtime, now, character_id, shadow)
-                    shadow.memory_facade = aggregate
-                    shadow.memory_source = lambda: self._memory_source(runtime)
+                    aggregate = getattr(shadow, "memory_facade", None)
+                    memory_source = getattr(shadow, "memory_source", None)
+                    if aggregate is None or not callable(memory_source):
+                        raise RustRolloutValidationError("shadow has no seeded aggregate memory facade")
                     emotion_applied = shadow.apply_event(event)
                     aggregate_applied = aggregate.apply_event(event)
                     if emotion_applied != aggregate_applied:
