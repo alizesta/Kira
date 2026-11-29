@@ -93,7 +93,7 @@ impl EmotionalMemoryStore {
     }
 
     pub fn recall(
-        &mut self,
+        &self,
         character_id: &CharacterId,
         query: Option<&str>,
         now: i64,
@@ -101,17 +101,9 @@ impl EmotionalMemoryStore {
     ) -> Result<Vec<EmotionalMemory>, MemoryError> {
         self.ensure_scope(character_id)?;
         validate_now(now)?;
-        self.prune_inner(now);
-        let mut recalled = super::recall::rank(&self.records, query, now, limit);
-        for item in &mut recalled {
-            if let Some(saved) = self.records.iter_mut().find(|saved| saved.id == item.id) {
-                saved.last_recalled_at = now;
-                saved.recall_count = saved.recall_count.saturating_add(1);
-                item.last_recalled_at = saved.last_recalled_at;
-                item.recall_count = saved.recall_count;
-            }
-        }
-        Ok(recalled)
+        // Python recall filters expired items for this result but never mutates
+        // the stored collection or its recall metadata.
+        Ok(super::recall::rank(&self.records, query, now, limit))
     }
 
     pub fn prune_expired(
