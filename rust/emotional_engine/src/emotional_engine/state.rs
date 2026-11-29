@@ -154,7 +154,9 @@ pub(super) fn decode(payload: &str) -> Result<EmotionalState, String> {
         });
     let invalid_momentum = state.emotion_momentum.iter().any(|(key, value)| {
         !EMOTIONS.contains(&key.as_str()) || !value.is_finite() || !(-100.0..=100.0).contains(value)
-    }) || state.active_emotion.as_ref().is_some_and(|name| !EMOTIONS.contains(&name.as_str()));
+    }) || state.active_emotion.as_ref().is_some_and(|name| {
+        !EMOTIONS.contains(&name.as_str()) || !state.emotions.contains_key(name)
+    });
     let invalid_recent_events = state.recent_events.len() > 80
         || state.recent_events.iter().any(|event| {
             !event.at.is_finite()
