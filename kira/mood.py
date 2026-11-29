@@ -351,6 +351,18 @@ def rust_authority_enabled(character_id=None):
     return integration().is_authoritative(owner)
 
 
+def _rust_authoritative_snapshot(now=None, query=None, character_id=None):
+    owner = _safe_character_id(character_id) if character_id is not None else _current_character_id()
+    from .emotion.rust_runtime_integration import integration
+
+    manager = integration()
+    if not manager.is_authoritative(owner):
+        return None
+    timestamp = time.time() if now is None else float(now)
+    # Once accepted, Rust read failures propagate. Never conceal them with Python fallback.
+    return manager.authoritative_snapshot(owner, timestamp, query)
+
+
 def set_character_traits(character_id, base_traits=None):
     """Update one character's baseline without changing the visible/default character."""
     runtime = _runtime_for(character_id)
@@ -801,9 +813,12 @@ def reset():
 
 # ---------------- reading the state ----------------
 def current(now=None, query=None) -> dict:
-    _ensure_runtime_migration()
     """Snapshot of current emotion, energy, behavioral disposition and the user's detected state."""
     now = time.time() if now is None else now
+    authoritative = _rust_authoritative_snapshot(now, query)
+    if authoritative is not None:
+        return authoritative
+    _ensure_runtime_migration()
     with _lock:
         state = _load()
     elapsed = now - state["updated"] if state["updated"] else 0
@@ -846,6 +861,9 @@ def _profile_trait_fallback(character_id=None):
 
 def _runtime_snapshot(now=None, query=None):
     """Read runtime state while preserving the active profile if its state store fails."""
+    authoritative = _rust_authoritative_snapshot(now, query)
+    if authoritative is not None:
+        return authoritative
     owner = _current_character_id()
     try:
         runtime = _runtime_for(owner)
@@ -878,9 +896,18 @@ def _runtime_snapshot(now=None, query=None):
 
 def avatar_hint(now=None):
     """Return the runtime's current emotional expression for the avatar, if recent and meaningful."""
-    _ensure_runtime_migration()
+    authoritative = _rust_authoritative_snapshot(now)
+    if authoritative is not None:
+        state = authoritative
+    else:
+        _ensure_runtime_migration()
+        try:
+            state = _runtime_for().snapshot(now)
+        except Exception:
+            state = None
     try:
-        state = _runtime_for().snapshot(now)
+        if state is None:
+            raise RuntimeError("active emotional snapshot unavailable")
         if state["age"] <= 120:
             if state["intensity"] >= 12 and state["emotion"] != "neutral":
                 return state["emotion"], max(18, state["intensity"])
@@ -916,15 +943,19 @@ def build_block(mode_name="chat", now=None, query=None) -> str:
 
 
 def _build_block(mode_name="chat", now=None, query=None) -> str:
-    _ensure_runtime_migration()
     """The structured runtime is authoritative; legacy rules add only situational guidance."""
     if mode_name == "strict":
         return ""
-    try:
-        layered = _runtime_for().build_prompt("task" if mode_name == "task" else "chat", now, query=query)
-    except Exception:
-        _log.exception("Emotional runtime prompt construction failed")
+    authoritative = _rust_authoritative_snapshot(now, query)
+    if authoritative is not None:
         layered = ""
+    else:
+        _ensure_runtime_migration()
+        try:
+            layered = _runtime_for().build_prompt("task" if mode_name == "task" else "chat", now, query=query)
+        except Exception:
+            _log.exception("Emotional runtime prompt construction failed")
+            layered = ""
     cur = current(now, query=query)
     states = cur["user_states"]
 
