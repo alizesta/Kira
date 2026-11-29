@@ -336,7 +336,7 @@ fn canonical_memory_events_are_atomic_scoped_and_idempotent() {
     assert_eq!(kira.emotional_memory_count(&kira_id, 100).unwrap(), 1);
 
     let mut retry = event.clone();
-    retry.occurred_at = 99.0;
+    retry.occurred_at = 100.0;
     assert_eq!(
         kira.apply_event(&kira_id, retry).unwrap(),
         EventApplyOutcome::Duplicate
