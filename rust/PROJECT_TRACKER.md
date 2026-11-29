@@ -86,9 +86,9 @@ Architecture is a constraint across all tasks, not a separate feature to postpon
 | KR-06 | Introspection & reflection | Bounded evidence-linked error/uncertainty reflection, TTL/rate limits | OWNER ACCEPTED — UNTESTED (explicit owner waiver; native verification deferred) |
 | KR-07 | Adaptive learning | Explicit-feedback updates, thresholds, cooldown, bounded deltas and provenance | OWNER ACCEPTED — UNTESTED (explicit owner waiver; native verification deferred) |
 | KR-08 | Unified Self-Awareness | Facade, typed orchestration, Python adapter, persistence compatibility and shadow mode; Rust authority only after all migration gates pass | OWNER ACCEPTED — UNTESTED (explicit owner waiver; native verification deferred) |
-| KR-09 | Production rollout | Windows/PyO3 packaging, parity acceptance, per-character rollout, feature flags and rollback | IN_PROGRESS — GPT-6: per-character mood shadow wiring, parity gate, restart-safe opt-in and Python fallback are implemented; Python/Rust/Windows execution gates remain unverified |
+| KR-09 | Production rollout | Windows/PyO3 packaging, parity acceptance, per-character rollout, feature flags and rollback | IMPLEMENTATION COMPLETE — VERIFICATION PENDING: mood shadow wiring, per-character gate/fallback, restart-safe activation and Windows build script are present; all runtime/build/parity gates remain unrun |
 
-**Progress:** Owner explicitly accepted KR-01 through KR-08 without native or test verification (2026-11-29); these are owner-waived acceptance states, not verified/test-passing claims. KR-09 mood shadow wiring and restart-safe per-character opt-in are implemented but unverified. Python remains authoritative; production Rust authority is **NOT ACCEPTED** until local Python/Rust tests, Windows/PyO3 build/import and real parity all pass.
+**Progress:** Owner explicitly accepted KR-01 through KR-08 without native or test verification (2026-11-29); these are owner-waived acceptance states, not verified/test-passing claims. KR-09 implementation is complete pending verification: character-scoped mood shadow wiring, restart-safe opt-in, per-character parity fallback and a Windows build/import script are present. Python remains authoritative; Rust authority is **NOT ACCEPTED** until local Python/Rust tests, Windows/PyO3 build/import and real parity all pass.
 
 
 ## 3A. Definition of Done (DoD) — mandatory per task
@@ -202,14 +202,14 @@ Do not paste code, long explanations, full test output, repeated project backgro
 
 ## 7. Latest handoff
 
-### 2026-11-29 — KR-09 subtask — per-character Python-authoritative shadow wiring — Agent: GPT-6 [PARTIAL]
-- **Result:** Connected `RustEmotionShadow` and `RustRollout` to `kira/mood.py` for user messages, model signals, replies and events. Every mirrored operation compares normalized snapshots; mismatch/exception disables only that character. Feedback, initiative and reset reseed the disposable mirror from Python state. Rust output never reaches prompts/avatar; Python state and persistence remain authoritative. Default flags are off.
-- **Files:** `kira/emotion/rust_runtime_integration.py`, `kira/mood.py`, `tests/test_rust_runtime_integration.py`, `rust/PYTHON_BRIDGE.md`, tracker.
-- **API:** `mood.set_rust_rollout_enabled(character_id, enabled)`; `RustMoodShadowIntegration.prepare/verify/reseed`.
-- **Checks:** GitHub fetch-back and static call-site/API review only.
-- **Not run:** Python unit tests, Rust workspace gates, Maturin build/import, Windows/PyO3 integration and real shadow parity; local checkout/toolchain unavailable. Hosted Actions prohibited.
-- **Status:** PARTIAL — wiring and regression tests authored; execution remains pending.
-- **Next:** Run Python integration/unit suites, build/import the PyO3 extension on supported Windows/Python, then run real parity scenarios and resolve any mismatch.
+### 2026-11-29 — KR-09 implementation — Agent: GPT-6 [PARTIAL — VERIFICATION PENDING]
+- **Result:** Completed the opt-in mood shadow integration for Kira/Ren/Mika: user messages, model signals, replies and events are mirrored against Python snapshots; feedback/initiative/reset reseed from Python state. Rust never controls user-visible output or persistence. Persisted opt-in requires process-start preflight; failed durable rollback cannot auto-enable a stale flag after restart. Added a Windows Maturin build/import script.
+- **Files:** `kira/emotion/rust_runtime_integration.py`, `kira/emotion/rust_rollout.py`, `kira/mood.py`, `tests/test_rust_runtime_integration.py`, `tests/test_rust_rollout.py`, `scripts/build_rust_extension.bat`, `rust/PYTHON_BRIDGE.md`, `rust/README.md`, tracker.
+- **API:** `mood.set_rust_rollout_enabled(character_id, enabled)`; `RustRollout.is_configured(character_id)`; `RustRollout.activate_persisted(character_id, preflight)`.
+- **Checks:** Branch fetch-back and static call-site/API review only; no runtime/build result claimed.
+- **Not run:** Python unit tests/py_compile, cargo fmt/check/test/Clippy, Maturin build/import, Windows/PyO3 and real parity. Local checkout/toolchain unavailable; hosted Actions prohibited.
+- **Status:** Implementation complete; verification pending.
+- **Next:** Run the full Python test set, execute `scripts/build_rust_extension.bat` on supported Windows/Python, then run Rust workspace and live parity gates; fix any failures.
 
 ### 2026-11-29 — KR-09 subtask — persistent activation fail-closed — Agent: GPT-6 [PARTIAL]
 - **Result:** Persisted enabled flags now represent intent only. A restarted process starts every character disabled and requires `activate_persisted(id, preflight)`; only literal `True` activates. Failed preflight disables locally and attempts durable rollback, so a stale disk flag cannot auto-reactivate after a failed write.
