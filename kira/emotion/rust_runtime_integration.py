@@ -19,6 +19,7 @@ from .rust_rollout import (
 )
 from .rust_memory_shadow import RustMemoryShadow
 from .rust_shadow import RustEmotionShadow
+from .rust_self_awareness_shadow import RustSelfAwarenessShadow
 
 _log = logging.getLogger(__name__)
 
@@ -30,6 +31,7 @@ class RustMoodShadowIntegration:
         self._lock = threading.RLock()
         self._character_locks: dict[str, threading.RLock] = {}
         self._shadows: dict[str, RustEmotionShadow] = {}
+        self._feedback_shadows: dict[str, RustSelfAwarenessShadow] = {}
         try:
             self._rollout: RustRollout | None = RustRollout(
                 diagnostic=self._diagnostic,
@@ -243,6 +245,60 @@ class RustMoodShadowIntegration:
             with self._lock:
                 self._shadows.pop(character_id, None)
             return False
+
+    def verify_feedback_event(
+        self,
+        character_id: str,
+        runtime: Any,
+        event: dict[str, Any],
+        now: float,
+        python_operation: Callable[[], Any],
+    ) -> Any:
+        """Apply a typed feedback event through the scoped Rust facade before Python's oracle."""
+        rollout = self._rollout
+        if rollout is None or not rollout.is_enabled(character_id):
+            return python_operation()
+        try:
+            with self._lock_for(character_id):
+                shadow = self._feedback_shadows.get(character_id)
+                if shadow is None:
+                    directory = DATA_DIR / "rust_feedback_shadow"
+                    shadow = RustSelfAwarenessShadow.create(directory)
+                    shadow.register(
+                        character_id,
+                        character_id,
+                        getattr(runtime, "base_traits", {}),
+                        now,
+                        getattr(runtime, "library", None),
+                    )
+                    sidecar = directory / f"{character_id}.self_awareness.shadow.json"
+                    if sidecar.exists():
+                        shadow.restore(character_id, now)
+                    self._feedback_shadows[character_id] = shadow
+                shadow.apply_event(event)
+                python_result = python_operation()
+                rust_view = shadow.view(character_id, now)
+                rust_learning = rust_view.get("learning", {})
+                rust_traits = rust_learning.get("traits", {}) if isinstance(rust_learning, dict) else {}
+                python_traits = python_result.get("personality_traits", {}) if isinstance(python_result, dict) else {}
+                if rust_traits and python_traits:
+                    names = set(rust_traits) | set(python_traits)
+                    differences = {
+                        name: (python_traits.get(name), rust_traits.get(name))
+                        for name in names
+                        if abs(float(python_traits.get(name, 0.0)) - float(rust_traits.get(name, 0.0))) > 0.001
+                    }
+                    if differences:
+                        self._diagnostic(character_id, RuntimeError(f"feedback trait parity mismatch: {differences}"))
+                        self._feedback_shadows.pop(character_id, None)
+                        return python_result
+                shadow.save(character_id, now)
+                return python_result
+        except Exception as error:
+            with self._lock:
+                self._feedback_shadows.pop(character_id, None)
+            self._diagnostic(character_id, error)
+            return python_operation()
 
     def verify_event(
         self,
