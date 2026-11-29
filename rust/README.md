@@ -61,3 +61,8 @@ The crate is being organized as a modular domain core rather than a single all-p
 - `kira/emotion/rust_policy.py`, `rust_shadow.py`, `rust_persistence.py`: policy projection, in-memory shadow and opt-in per-character sidecar persistence.
 
 The broader `self_awareness` coordinator and dedicated behavior/learning modules are architectural targets, not yet completed implementations. See `ARCHITECTURE.md` for ownership rules and migration boundaries. Do not interpret a planned module or a data contract as a finished capability.
+
+
+## KR-09 rollout scaffold
+
+`kira/emotion/rust_rollout.py` implements an opt-in per-character dispatch controller with default Python routing, isolated feature toggles, disable-on-Rust-error and Python fallback. It is not production-wired; native/PyO3, Windows packaging, state seeding/persistence rollback and parity gates remain unverified. Contract tests are in `tests/test_rust_rollout.py` (not run in this environment).
