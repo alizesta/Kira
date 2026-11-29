@@ -157,9 +157,11 @@ class ShadowAdapterContracts(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             adapter = RustSelfAwarenessShadow(facade, directory)
             adapter.register("kira", "Kira", {}, 10.0)
+            mirrored = []
+            mirror = lambda event: (mirrored.append(event["event_id"]) or True)
             self.assertTrue(adapter.observe_memory(
                 "kira", "interaction", "The user felt stressed before an exam",
-                16.0, 11.0, "stressed",
+                16.0, 11.0, "stressed", mirror=mirror,
             ))
             event = facade.snapshots["kira"]["events"][-1]
             self.assertEqual(event["provenance"], "system")
@@ -170,8 +172,9 @@ class ShadowAdapterContracts(unittest.TestCase):
             self.assertEqual(memory["impact"], 16.0)
             self.assertTrue(adapter.observe_memory(
                 "kira", "interaction", "The user felt stressed before an exam",
-                16.0, 12.0, "stressed",
+                16.0, 12.0, "stressed", mirror=mirror,
             ))
+            self.assertEqual(len(mirrored), 2)
             reinforcement = facade.snapshots["kira"]["events"][-1]
             self.assertEqual(reinforcement["payload"], {
                 "kind": "memory_reinforced", "memory_id": memory["id"], "impact_delta": 4.0,
