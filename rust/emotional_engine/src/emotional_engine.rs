@@ -331,8 +331,16 @@ impl EmotionalEngine {
                 )?;
             }
             EmotionEventPayload::LibraryEvent { name, detail, effects } => {
+                let mut scaled_effects = effects.clone();
+                for amount in scaled_effects.runtime_emotions.values_mut() {
+                    *amount *= event.confidence;
+                }
+                for amount in scaled_effects.runtime_behaviors.values_mut() {
+                    *amount *= event.confidence;
+                }
                 transitions::trigger_event(
-                    &mut next, &self.config, name, detail.as_deref(), event.occurred_at, effects,
+                    &mut next, &self.config, name, detail.as_deref(), event.occurred_at,
+                    &scaled_effects,
                 )?;
             }
             EmotionEventPayload::Absence { elapsed_seconds } => {
