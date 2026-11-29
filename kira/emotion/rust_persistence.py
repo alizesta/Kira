@@ -1,6 +1,8 @@
 """Opt-in persistence adapter for isolated Rust character-state snapshots."""
 from __future__ import annotations
 
+import errno
+import hashlib
 import importlib
 import json
 import math
@@ -8,6 +10,8 @@ import os
 import re
 import tempfile
 import threading
+import time
+from contextlib import contextmanager
 from collections.abc import Mapping
 from pathlib import Path
 
@@ -36,6 +40,51 @@ def _persistence_lock(path: Path) -> threading.RLock:
             lock = threading.RLock()
             _PERSISTENCE_LOCKS[key] = lock
         return lock
+
+
+@contextmanager
+def _process_persistence_lock(path: Path):
+    """Serialize sidecar access across independent processes on the same host."""
+    key = hashlib.sha256(os.fsencode(str(path.resolve()))).hexdigest()
+    lock_path = Path(tempfile.gettempdir()) / f"kira-rust-snapshot-{key}.lock"
+    with lock_path.open("a+b") as stream:
+        if os.name == "nt":
+            import msvcrt
+
+            stream.seek(0, os.SEEK_END)
+            if stream.tell() == 0:
+                stream.write(b"\\0")
+                stream.flush()
+            while True:
+                stream.seek(0)
+                try:
+                    msvcrt.locking(stream.fileno(), msvcrt.LK_NBLCK, 1)
+                    break
+                except OSError as exc:
+                    if exc.errno not in (errno.EACCES, errno.EAGAIN, errno.EDEADLK):
+                        raise
+                    time.sleep(0.05)
+            try:
+                yield
+            finally:
+                stream.seek(0)
+                msvcrt.locking(stream.fileno(), msvcrt.LK_UNLCK, 1)
+        else:
+            import fcntl
+
+            fcntl.flock(stream.fileno(), fcntl.LOCK_EX)
+            try:
+                yield
+            finally:
+                fcntl.flock(stream.fileno(), fcntl.LOCK_UN)
+
+
+@contextmanager
+def _sidecar_lock(path: Path):
+    """Use a consistent lock order for threads and separate Kira processes."""
+    with _persistence_lock(path):
+        with _process_persistence_lock(path):
+            yield
 
 
 def _snapshot_timestamp(now: float) -> float:
@@ -117,8 +166,8 @@ class RustCharacterStatePersistence:
         self.path = Path(directory) / f"{character_id}.snapshot.json"
 
     def save(self, character_state: object, now: float) -> Path:
-        # Serialize preflight, Rust clock advancement and replacement for this sidecar.
-        with _persistence_lock(self.path):
+        # Serialize preflight, Rust clock advancement and replacement across threads/processes.
+        with _sidecar_lock(self.path):
             return self._save_locked(character_state, now)
 
     def _save_locked(self, character_state: object, now: float) -> Path:
@@ -220,7 +269,7 @@ class RustCharacterStatePersistence:
         return self.path
 
     def restore(self, character_state: object, now: float) -> float:
-        # Keep readers and writers on this sidecar in one same-process critical section.
+        # Keep readers and writers on this sidecar in one cross-process critical section.
         with _persistence_lock(self.path):
             return self._restore_locked(character_state, now)
 
