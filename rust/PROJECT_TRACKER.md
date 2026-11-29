@@ -38,11 +38,13 @@ The ten original implementation tasks are closed as source-delivery milestones. 
 These stages supersede the old per-task open-implementation list. Complete them in order; keep Python authoritative until the final acceptance gates pass.
 
 ### Stage 1 — Close remaining implementation gaps
-- [ ] Add the missing capability/limit evidence feeds and verified-correction lifecycle to the Rust self-model.
-- [ ] Replace private observer access to `_feedback_shadows` with a public, character-scoped facade API.
-- [ ] Implement durable crash/restart recovery for Rust aggregate state.
-- [ ] Implement loss-aware, full-character rollback and Python projection reconciliation after Rust mutations.
-- [ ] Confirm every production mutation and semantic read has a defined Rust/Python ownership boundary.
+- [x] Added capability/limit evidence feeds and explicit verified-correction recording to the scoped Rust self-model observer. — SOURCE COMPLETE; verification deferred.
+- [x] Replaced observer access to private `_feedback_shadows` with a public, character-scoped integration/facade API. — SOURCE COMPLETE; verification deferred.
+- [x] Added atomic dual-slot aggregate sidecars with primary-to-backup recovery and durable self-model observer saves. — SOURCE COMPLETE; verification deferred.
+- [x] Added a durable pre-cutover checkpoint, loss report, full Rust aggregate restore and Python runtime reconciliation; authority can be disabled only after reconciliation succeeds. — SOURCE COMPLETE; verification deferred.
+- [x] Audited all emotional mutations, semantic reads and persistence owners in the Stage 1 ownership matrix in `ARCHITECTURE.md`. — SOURCE COMPLETE; verification deferred.
+
+**Stage 1 status:** all five implementation gaps have source-level implementations. No runtime/build/parity/Windows/PyO3 gate has been executed; Rust production authority remains disabled.
 
 ### Stage 2 — Behavioral and data correctness
 - [ ] Compare Python and Rust behavior for signals, model proposals, replies, feedback, decay, relationship, absence and memory.
@@ -67,7 +69,7 @@ These stages supersede the old per-task open-implementation list. Complete them 
 - [ ] Verify rollback, restart and end-to-end behavior for Kira, Ren and Mika.
 - [ ] Record final owner acceptance; keep authority disabled if any gate fails.
 
-**Current truth:** The ten source-delivery milestones are closed. Stage 1 still contains implementation gaps, and Stages 2–5 are release work. Python remains authoritative; Rust production authority is **NOT ACCEPTED**.
+**Current truth:** The ten source-delivery milestones and all five Stage 1 source gaps are implemented. Stage 1 runtime verification is deferred under the owner waiver; Stages 2–5 remain acceptance/release work. Python remains authoritative; Rust production authority is **NOT ACCEPTED**.
 
 ## 4. Verification policy — owner waiver active
 
@@ -115,6 +117,15 @@ When the owner lifts the waiver, run these gates and report exact results. Until
 - Never claim DONE while a required verification gate is deferred.
 
 ## 6. Active handoffs
+
+### 2026-11-30 — Stage 1 closure — Agent: Hana [SOURCE COMPLETE — VERIFICATION DEFERRED]
+- **Result:** Added scoped capability/limit evidence feeds and verified-correction recording; removed observer dependence on private facade storage; added durable primary/backup aggregate sidecars; added pre-cutover Python+Rust checkpoint and loss-aware full-character rollback with persisted Python reconciliation; documented the complete mutation/read/persistence ownership matrix.
+- **Files:** `rust/ARCHITECTURE.md`, `kira/emotion/rust_self_model_observer.py`, `kira/emotion/rust_self_awareness_shadow.py`, `kira/emotion/rust_runtime_integration.py`, `kira/mood.py`, `tests/test_rust_self_model_observer.py`, `tests/test_rust_self_awareness_shadow.py`.
+- **API:** `RustSelfAwarenessShadow.snapshot_json/replace_self_model_json/record_error_json/publish_reflection_json`; `RustMoodShadowIntegration.observe_self_model_turn/rollback_authoritative_character`; `mood.rollback_rust_authority`.
+- **Safety:** Authority activation remains hard-disabled. Cutover now requires a live Python runtime and a durable pre-cutover checkpoint; rollback restores both aggregate and Python state and verifies the Python file before authority is disabled. Verified capability status is not downgraded by weaker inferred observations.
+- **Checks:** GitHub fetch-back and static source inspection only. **Not run:** tests, builds, fmt, Clippy, PyO3, parity, restart, Windows, concurrency or GitHub Actions under owner waiver.
+- **Status:** Stage 1 source implementation complete; runtime behavior remains unverified. **Next:** Stage 2 behavioral/data correctness, followed by Stage 3–5 acceptance after the owner lifts the verification waiver.
+
 
 ### 2026-11-30 — Task 10 (KR-13) — Agent: GPT-6 [PARTIAL — CUTOVER LOCKED]
 - **Result:** Added aggregate-only production snapshot projection for mood, avatar and prompt context; explicit per-character acceptance gates; Rust-only canonical event/feedback/memory paths behind authority mode. Python remains default. Activation is hard-blocked until restart recovery and full character rollback are implemented.
