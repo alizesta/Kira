@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import json
 import logging
+from functools import wraps
 import os
 import re
 import threading
@@ -53,6 +54,15 @@ def _runtime_transition_lock(character_id=None):
             lock = threading.RLock()
             _RUNTIME_TRANSITION_LOCKS[owner] = lock
         return lock
+
+
+def _serialize_character_transition(function):
+    """Keep legacy mood, structured Python state and Rust shadow in one ordered step."""
+    @wraps(function)
+    def wrapped(*args, **kwargs):
+        with _runtime_transition_lock():
+            return function(*args, **kwargs)
+    return wrapped
 
 FILE_NAME = "kira_mood.json"
 HALF_LIFE = 900.0
@@ -456,6 +466,7 @@ def detect_user_states(text) -> list[str]:
 
 
 # ---------------- updates ----------------
+@_serialize_character_transition
 def on_user_message(text, now=None) -> list[str]:
     _ensure_runtime_migration()
     """Called once for every user message. Updates emotional, behavioral and conversational-energy layers."""
@@ -522,6 +533,7 @@ def on_user_message(text, now=None) -> list[str]:
 MODEL_STATE_WEIGHT = 0.6        # a state inferred by the model is less certain than a local keyword match
 
 
+@_serialize_character_transition
 def on_model_user_states(states, now=None) -> list[str]:
     """States the MODEL read from the user's last message (the [user:state] reply tag). Only states the local keyword
     detector did not already find for that message are applied, at reduced strength, without an energy cost."""
@@ -570,6 +582,7 @@ def on_model_user_states(states, now=None) -> list[str]:
     return new
 
 
+@_serialize_character_transition
 def on_reply(emotions, intensity=None, now=None, text=""):
     _ensure_runtime_migration()
     """Carry the active character's reply emotions forward and update their behavioral disposition."""
@@ -611,6 +624,7 @@ def on_reply(emotions, intensity=None, now=None, text=""):
 
 
 
+@_serialize_character_transition
 def on_event(name, detail=None):
     """Record application/avatar events in the provider-independent emotional runtime."""
     _ensure_runtime_migration()
@@ -630,6 +644,7 @@ def on_event(name, detail=None):
         return None
 
 
+@_serialize_character_transition
 def mark_initiative_sent(memory_id=None, now=None):
     _ensure_runtime_migration()
     try:
@@ -645,6 +660,7 @@ def mark_initiative_sent(memory_id=None, now=None):
         return None
 
 
+@_serialize_character_transition
 def reset():
     with _lock:
         _save({"scores": {}, "behavior_scores": {}, "energy": ENERGY_START, "energy_updated": time.time(),
