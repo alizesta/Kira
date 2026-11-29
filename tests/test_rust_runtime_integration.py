@@ -153,6 +153,42 @@ class RustMoodShadowIntegrationTests(unittest.TestCase):
             )
             self.assertTrue(integration._rollout.is_enabled("kira"))
 
+    def test_duplicate_feedback_event_does_not_replay_python_oracle(self):
+        with tempfile.TemporaryDirectory() as directory:
+            integration = RustMoodShadowIntegration(Path(directory) / "flags.json")
+            integration.set_enabled("kira", True)
+            calls = []
+
+            class Runtime(_Runtime):
+                base_traits = {"warmth": 0.76}
+                library = None
+
+            class Facade:
+                def register(self, character_id, display_name, baseline_traits, now, library):
+                    calls.append(("register", character_id))
+
+                def apply_event(self, event):
+                    calls.append(("rust-duplicate", event["event_id"]))
+                    return False
+
+            event = {
+                "event_id": "feedback-retry", "character_id": "kira",
+                "occurred_at": 100.0, "confidence": 1.0,
+                "provenance": "classifier",
+                "payload": {"kind": "feedback", "category": "liked_support"},
+            }
+            with patch("kira.emotion.rust_runtime_integration.DATA_DIR", Path(directory)), patch(
+                "kira.emotion.rust_runtime_integration.RustSelfAwarenessShadow.create",
+                return_value=Facade(),
+            ):
+                result = integration.verify_feedback_event(
+                    "kira", Runtime(), event, 100.0,
+                    lambda: calls.append(("python", "must-not-run")),
+                )
+            self.assertIsNone(result)
+            self.assertEqual(calls, [("register", "kira"), ("rust-duplicate", "feedback-retry")])
+            self.assertTrue(integration._rollout.is_enabled("kira"))
+
     def test_canonical_reset_reseeds_memory_after_python_reset(self):
         with tempfile.TemporaryDirectory() as directory:
             integration = RustMoodShadowIntegration(Path(directory) / "flags.json")
