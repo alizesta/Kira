@@ -278,40 +278,44 @@ impl SelfModel {
     }
 
     pub fn bind_to(&mut self, character_id: &CharacterId) -> bool {
-        match self.character_id.as_ref() {
-            Some(owner) => owner == character_id,
-            None => {
-                let evidence_by_id: HashMap<&str, &CapabilityEvidence> =
-                    self.evidence.iter().map(|item| (item.id.as_str(), item)).collect();
-                let invalid_hint = self.active_hint.as_ref().is_some_and(|hint| {
-                    hint.evidence_ids.iter().any(|id| {
-                        evidence_by_id.get(id.as_str())
-                            .is_none_or(|evidence| evidence.observed_at > hint.created_at)
-                    })
-                });
-                let invalid_history = self.reflection_evidence_history.iter().flatten()
-                    .any(|id| !evidence_by_id.contains_key(id.as_str()));
-                if invalid_hint || invalid_history {
-                    // Older snapshots could persist hints without their evidence records.
-                    // Drop only the unverifiable reflection state; preserve independent counters.
-                    self.active_hint = None;
-                    self.last_reflection_at = 0;
-                    self.reflection_window_started_at = 0;
-                    self.reflection_window_count = 0;
-                    self.last_reflection_evidence_ids.clear();
-                    self.reflection_evidence_history.clear();
-                } else if let Some(hint) = self.active_hint.as_ref() {
-                    // Migrate a legacy evidence-backed hint into the bounded rate-limit history.
-                    if self.reflection_window_count == 0 {
-                        self.last_reflection_at = hint.created_at;
-                        self.reflection_window_started_at = hint.created_at;
-                        self.reflection_window_count = 1;
-                        self.last_reflection_evidence_ids = hint.evidence_ids.clone();
-                        self.reflection_evidence_history = vec![hint.evidence_ids.clone()];
-                    }
-                }
-                self.character_id = Some(character_id.clone());
-                true
+        if self.character_id.as_ref().is_some_and(|owner| owner != character_id) {
+            return false;
+        }
+        self.sanitize_legacy_reflection();
+        self.character_id = Some(character_id.clone());
+        true
+    }
+
+    fn sanitize_legacy_reflection(&mut self) {
+        let evidence_by_id: HashMap<&str, &CapabilityEvidence> =
+            self.evidence.iter().map(|item| (item.id.as_str(), item)).collect();
+        let invalid_hint = self.active_hint.as_ref().is_some_and(|hint| {
+            hint.evidence_ids.iter().any(|id| {
+                evidence_by_id.get(id.as_str())
+                    .is_none_or(|evidence| evidence.observed_at > hint.created_at)
+            })
+        });
+        let invalid_history = self.reflection_evidence_history.iter().flatten()
+            .any(|id| !evidence_by_id.contains_key(id.as_str()));
+        let invalid_last = self.last_reflection_evidence_ids.iter()
+            .any(|id| !evidence_by_id.contains_key(id.as_str()));
+        if invalid_hint || invalid_history || invalid_last {
+            // Older snapshots could persist hints without their evidence records.
+            // Drop only unverifiable reflection state; preserve independent counters.
+            self.active_hint = None;
+            self.last_reflection_at = 0;
+            self.reflection_window_started_at = 0;
+            self.reflection_window_count = 0;
+            self.last_reflection_evidence_ids.clear();
+            self.reflection_evidence_history.clear();
+        } else if let Some(hint) = self.active_hint.as_ref() {
+            // Migrate a legacy evidence-backed hint into the bounded rate-limit history.
+            if self.reflection_window_count == 0 {
+                self.last_reflection_at = hint.created_at;
+                self.reflection_window_started_at = hint.created_at;
+                self.reflection_window_count = 1;
+                self.last_reflection_evidence_ids = hint.evidence_ids.clone();
+                self.reflection_evidence_history = vec![hint.evidence_ids.clone()];
             }
         }
     }
@@ -567,14 +571,14 @@ impl SelfModel {
     // has already been checked; restore then binds it before the state becomes live.
     pub fn validate_for(&self, character_id: &CharacterId, now: f64) -> bool {
         self.character_id.as_ref().is_none_or(|owner| owner == character_id)
-            && self.validate_contents(now)
+            && self.validate_contents(now, false)
     }
 
     pub fn validate_at_time(&self, now: f64) -> bool {
-        self.character_id.is_some() && self.validate_contents(now)
+        self.character_id.is_some() && self.validate_contents(now, true)
     }
 
-    fn validate_contents(&self, now: f64) -> bool {
+    fn validate_contents(&self, now: f64, require_reflection_evidence: bool) -> bool {
         if !now.is_finite()
             || now < 0.0
             || self.evidence.len() > MAX_SELF_MODEL_EVIDENCE
@@ -613,7 +617,7 @@ impl SelfModel {
             return false;
         }
 
-        if self.character_id.is_some() {
+        if require_reflection_evidence {
             if let Some(hint) = self.active_hint.as_ref() {
                 if hint.evidence_ids != self.last_reflection_evidence_ids
                 || !self.references_are_valid(&hint.evidence_ids, EvidenceStatus::Inferred, 0, now)
@@ -625,12 +629,12 @@ impl SelfModel {
                 }
             }
         }
-        if self.character_id.is_some() && !self.last_reflection_evidence_ids.is_empty()
+        if require_reflection_evidence && !self.last_reflection_evidence_ids.is_empty()
             && self.last_reflection_evidence_ids.iter().any(|id| !evidence_by_id.contains_key(id.as_str()))
         {
             return false;
         }
-        if self.character_id.is_some() && self.reflection_evidence_history.iter().flatten().any(|id| !evidence_by_id.contains_key(id.as_str())) {
+        if require_reflection_evidence && self.reflection_evidence_history.iter().flatten().any(|id| !evidence_by_id.contains_key(id.as_str())) {
             return false;
         }
 
