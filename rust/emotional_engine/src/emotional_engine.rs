@@ -19,6 +19,7 @@ use crate::relationship::RelationshipDeltas;
 use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyList};
 
+#[derive(Clone)]
 #[pyclass]
 pub struct EmotionalEngine {
     state: EmotionalState,
