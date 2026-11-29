@@ -779,9 +779,15 @@ mod tests {
             ren.record_uncertainty(&ren_id).unwrap();
         }
         ren.create_emotional_memory(&ren_id, ren_memory, 100).unwrap();
+        ren.observe_feedback_and_learn(
+            &ren_id,
+            crate::events::FeedbackCategory::LikedSupport,
+            100.0,
+        )
+        .unwrap();
         ren.emotional_engine_mut(&ren_id)
             .unwrap()
-            .observe_signal("thanks", 100.0)
+            .observe_relationship_signals(vec!["thanks".into()], true)
             .unwrap();
 
         let reset = EmotionEvent {
@@ -815,14 +821,17 @@ mod tests {
             .learning(&ren_id)
             .unwrap()
             .evidence(crate::events::FeedbackCategory::LikedSupport)
-            .is_none());
+            .is_some());
         assert_eq!(ren_after.profile().display_name, "Ren");
-        assert!(ren_after
-            .emotional_engine(&ren_id)
-            .unwrap()
-            .to_state_json()
-            .unwrap()
-            .contains("thanks"));
+        let ren_emotions: serde_json::Value = serde_json::from_str(
+            &ren_after.emotional_engine(&ren_id).unwrap().to_state_json().unwrap(),
+        )
+        .unwrap();
+        assert!(
+            ren_emotions["relationship"]["closeness"]
+                .as_f64()
+                .unwrap_or_default() > 28.0
+        );
     }
 
     #[test]
