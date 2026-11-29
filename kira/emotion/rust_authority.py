@@ -7,6 +7,7 @@ flags alone can never activate production authority.
 from __future__ import annotations
 
 import re
+import threading
 from collections.abc import Mapping
 
 _CHARACTER_ID = re.compile(r"[A-Za-z0-9_-]{1,80}")
@@ -27,6 +28,7 @@ class RustAuthorityError(RuntimeError):
 class RustAuthorityGate:
     def __init__(self) -> None:
         self._enabled: set[str] = set()
+        self._lock = threading.RLock()
 
     @staticmethod
     def _validate_id(character_id: str) -> str:
@@ -35,7 +37,9 @@ class RustAuthorityGate:
         return character_id
 
     def is_enabled(self, character_id: str) -> bool:
-        return self._validate_id(character_id) in self._enabled
+        cid = self._validate_id(character_id)
+        with self._lock:
+            return cid in self._enabled
 
     def set_enabled(
         self,
@@ -46,20 +50,21 @@ class RustAuthorityGate:
         cid = self._validate_id(character_id)
         if not isinstance(enabled, bool):
             raise TypeError("enabled must be a boolean")
-        if not enabled:
-            self._enabled.discard(cid)
-            return
-        if not isinstance(acceptance, Mapping):
-            raise RustAuthorityError("production authority requires an explicit acceptance record")
-        if set(acceptance) != _REQUIRED_GATES or any(
-            not isinstance(value, bool) or value is not True for value in acceptance.values()
-        ):
-            missing = sorted(_REQUIRED_GATES - set(acceptance))
-            extra = sorted(set(acceptance) - _REQUIRED_GATES)
-            raise RustAuthorityError(
-                f"production authority gates are incomplete (missing={missing}, extra={extra})"
-            )
-        self._enabled.add(cid)
+        with self._lock:
+            if not enabled:
+                self._enabled.discard(cid)
+                return
+            if not isinstance(acceptance, Mapping):
+                raise RustAuthorityError("production authority requires an explicit acceptance record")
+            if set(acceptance) != _REQUIRED_GATES or any(
+                not isinstance(value, bool) or value is not True for value in acceptance.values()
+            ):
+                missing = sorted(_REQUIRED_GATES - set(acceptance))
+                extra = sorted(set(acceptance) - _REQUIRED_GATES)
+                raise RustAuthorityError(
+                    f"production authority gates are incomplete (missing={missing}, extra={extra})"
+                )
+            self._enabled.add(cid)
 
     @staticmethod
     def required_gates() -> tuple[str, ...]:
