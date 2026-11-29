@@ -124,6 +124,8 @@ class RustMoodShadowIntegration:
         """Mirror one accepted Python memory write as a typed aggregate event."""
         rollout = self._rollout
         if rollout is None or not rollout.is_enabled(character_id):
+            if hasattr(runtime, "memory_observer"):
+                runtime.memory_observer = None
             return
         try:
             with self._lock_for(character_id):
@@ -159,35 +161,6 @@ class RustMoodShadowIntegration:
                 runtime.memory_observer = None
             if hasattr(runtime, "memory_recall_observer"):
                 runtime.memory_recall_observer = None
-
-    def _sync_memory_facade(self, character_id: str, runtime: Any, now: float) -> None:
-        rollout = self._rollout
-        if rollout is None or not rollout.is_enabled(character_id):
-            runtime.memory_observer = None
-            return
-        try:
-            with self._lock_for(character_id):
-                shadow = self._ensure_memory_facade(runtime, now, character_id)
-                report = shadow.sync_memories(character_id, self._memory_source(runtime), now)
-                comparison = shadow.compare_memories(character_id, self._memory_source(runtime), now)
-                if report.dropped or report.adjusted or not comparison["equal"]:
-                    raise RustRolloutValidationError(
-                        "aggregate memory sync mismatch: "
-                        + repr({"report": report.__dict__, "differences": comparison["differences"]})
-                    )
-        except Exception as error:
-            self._diagnostic(character_id, error)
-            rollout = self._rollout
-            if rollout is not None:
-                try:
-                    rollout.disable(character_id)
-                except Exception:
-                    _log.warning("Unable to disable character after memory sync failure", exc_info=True)
-            runtime.memory_observer = None
-            runtime.memory_recall_observer = None
-            with self._lock:
-                self._feedback_shadows.pop(character_id, None)
-                self._shadows.pop(character_id, None)
 
     def _verify_memory_recall(
         self, character_id: str, runtime: Any, query: str | None,
