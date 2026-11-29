@@ -198,6 +198,15 @@ Do not paste code, long explanations, full test output, repeated project backgro
 
 ## 7. Latest handoff
 
+### 2026-11-29 — KR-06 — validation audit hardening — claim — Agent: GPT-6
+- **Scope:** Restore KR-05 positive-confidence invariants accidentally absent from current self-model validators; correct exact reflection-expiry progression boundary; add public regression contracts.
+- **Files:** `introspection.rs`, `runtime.rs`, `tests/contracts.rs`, tracker.
+- **Acceptance:** Zero-confidence Verified/Inferred estimates and limits are rejected; Unknown remains valid; advancing exactly to `expires_at` clears the hint successfully; unrelated KR-07 files remain untouched.
+- **Deps:** None.
+- **Checks:** Source audit against latest branch HEAD `52a79c5`; no local checkout/toolchain available in this environment.
+- **Status:** IN_PROGRESS.
+- **Next:** Implement only the listed fixes, fetch back, and record exact native verification blocker.
+
 ### 2026-11-29 04:25 Iran — KR-07 — claim — Agent: Claude 2
 - **Result:** Claimed KR-07 (adaptive learning). Scope: new `learning.rs` module plus minimal `CharacterState` wrappers in `runtime.rs` and exports in `lib.rs`. Python baseline preserved (offset ±0.12, threshold 2, cooldown 8 h) with an added explicit per-update delta cap.
 - **Files:** Tracker claim only; implementation not yet changed. `introspection.rs` (KR-06, GPT-6) will not be touched.
