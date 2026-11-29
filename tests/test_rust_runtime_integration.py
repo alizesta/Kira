@@ -484,10 +484,10 @@ class RustMoodShadowIntegrationTests(unittest.TestCase):
 
     def test_emotional_runtime_instances_have_independent_state_and_locks(self):
         with tempfile.TemporaryDirectory() as directory:
-            kira = EmotionalRuntime(path=Path(directory) / "kira.json")
-            ren = EmotionalRuntime(path=Path(directory) / "ren.json")
-            mika = EmotionalRuntime(path=Path(directory) / "mika.json")
-            duplicate_kira = EmotionalRuntime(path=Path(directory) / "kira.json")
+            kira = EmotionalRuntime(path=Path(directory) / "kira.json", clock=lambda: 99.0)
+            ren = EmotionalRuntime(path=Path(directory) / "ren.json", clock=lambda: 99.0)
+            mika = EmotionalRuntime(path=Path(directory) / "mika.json", clock=lambda: 99.0)
+            duplicate_kira = EmotionalRuntime(path=Path(directory) / "kira.json", clock=lambda: 99.0)
 
             self.assertIs(kira._lock, duplicate_kira._lock)
             self.assertIsNot(kira._lock, ren._lock)
