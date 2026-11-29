@@ -102,6 +102,26 @@ class MoodStateTests(unittest.TestCase):
         self.assertEqual(block.count("Energy:"), 1)
         self.assertNotIn("Mood now:", block)
 
+
+    def test_character_initiative_is_dispatched_as_a_canonical_rust_event(self):
+        captured = {}
+
+        def verify(runtime, now, shadow, event, python_operation):
+            captured["event"] = event
+            return python_operation()
+
+        with patch.object(mood, "_ensure_runtime_migration"), \
+             patch.object(mood, "_prepare_rust_shadow", return_value=None), \
+             patch.object(mood, "_verify_rust_event", side_effect=verify):
+            result = mood.on_character_initiative("check_in", 60.0, now=1000.0)
+
+        self.assertIsInstance(result, dict)
+        self.assertEqual(captured["event"]["provenance"], "system")
+        self.assertEqual(captured["event"]["payload"], {
+            "kind": "initiative", "initiative_kind": "check_in", "intensity": 60.0,
+        })
+        self.assertGreater(result["emotions"]["affectionate"], 0)
+
     def test_reply_text_reaches_emotional_memory_through_legacy_facade(self):
         mood.on_reply(["sad"], intensity=70, now=1000, text="از اینکه تنها ماندی ناراحتم")
 
