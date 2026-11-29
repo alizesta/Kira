@@ -126,6 +126,8 @@ def observe_turn(
             failed_ids.append(evidence_id)
         elif source != "user_confirmation":
             reflection_ids.append(evidence_id)
+        if tool.get("verified_correction") is True and source == "user_confirmation":
+            correction_ids.append(evidence_id)
 
         capability = " ".join(str(tool.get("capability") or "").split())[:64]
         if capability and not failed:
@@ -154,8 +156,6 @@ def observe_turn(
                         "evidence_ids": evidence_ids,
                         "last_verified_at": whole if verified else 0,
                     })
-                if tool.get("verified_correction") is True and verified:
-                    correction_ids.append(evidence_id)
 
         limit_description = " ".join(str(tool.get("limit") or "").split())[:180]
         if capability and limit_description:
