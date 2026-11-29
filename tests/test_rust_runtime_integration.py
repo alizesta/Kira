@@ -162,6 +162,32 @@ class RustMoodShadowIntegrationTests(unittest.TestCase):
             self.assertFalse(integration._rollout.is_enabled("kira"))
             self.assertTrue(integration._rollout.is_enabled("ren"))
 
+    def test_failed_rollout_flag_write_discards_stale_shadow(self):
+        with tempfile.TemporaryDirectory() as directory:
+            integration = RustMoodShadowIntegration(Path(directory) / "flags.json")
+            integration.set_enabled("kira", True)
+            old_shadow = _Shadow()
+            with patch.object(RustEmotionShadow, "create", return_value=old_shadow):
+                self.assertIs(integration.prepare("kira", _Runtime(), 100.0), old_shadow)
+
+            with patch.object(
+                integration._rollout,
+                "_persist_flag",
+                side_effect=RustRolloutSettingsError("disk unavailable"),
+            ):
+                with self.assertRaises(RustRolloutSettingsError):
+                    integration.set_enabled("kira", False)
+
+            self.assertFalse(integration._rollout.is_enabled("kira"))
+            self.assertNotIn("kira", integration._shadows)
+
+            integration.set_enabled("kira", True)
+            new_shadow = _Shadow()
+            with patch.object(RustEmotionShadow, "create", return_value=new_shadow):
+                prepared = integration.prepare("kira", _Runtime(), 200.0)
+            self.assertIs(prepared, new_shadow)
+            self.assertIsNot(prepared, old_shadow)
+
     def test_seed_uses_an_isolated_atomic_copy_of_python_state(self):
         with tempfile.TemporaryDirectory() as directory:
             integration = RustMoodShadowIntegration(Path(directory) / "flags.json")
