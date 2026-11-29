@@ -1,0 +1,40 @@
+import unittest
+
+from kira.emotion.rust_authority import RustAuthorityError, RustAuthorityGate
+
+
+class RustAuthorityGateTests(unittest.TestCase):
+    def setUp(self):
+        self.gate = RustAuthorityGate()
+        self.acceptance = {name: True for name in self.gate.required_gates()}
+
+    def test_authority_defaults_off_and_is_character_scoped(self):
+        self.assertFalse(self.gate.is_enabled("kira"))
+        self.assertFalse(self.gate.is_enabled("ren"))
+        self.gate.set_enabled("kira", True, self.acceptance)
+        self.assertTrue(self.gate.is_enabled("kira"))
+        self.assertFalse(self.gate.is_enabled("ren"))
+
+    def test_authority_requires_every_explicit_acceptance_gate(self):
+        with self.assertRaises(RustAuthorityError):
+            self.gate.set_enabled("kira", True)
+        incomplete = dict(self.acceptance)
+        incomplete["windows_native_build"] = False
+        with self.assertRaises(RustAuthorityError):
+            self.gate.set_enabled("kira", True, incomplete)
+        self.assertFalse(self.gate.is_enabled("kira"))
+
+    def test_authority_can_always_be_disabled_and_is_not_persisted(self):
+        self.gate.set_enabled("kira", True, self.acceptance)
+        self.gate.set_enabled("kira", False)
+        self.assertFalse(self.gate.is_enabled("kira"))
+        restarted = RustAuthorityGate()
+        self.assertFalse(restarted.is_enabled("kira"))
+
+    def test_invalid_character_scope_is_rejected(self):
+        with self.assertRaises(ValueError):
+            self.gate.set_enabled("../kira", True, self.acceptance)
+
+
+if __name__ == "__main__":
+    unittest.main()
