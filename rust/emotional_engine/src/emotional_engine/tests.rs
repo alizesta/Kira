@@ -644,3 +644,39 @@ fn pure_runtime_policy_validation_rejects_invalid_values_without_python() {
     assert!(RuntimeConfig::default().validate().is_ok());
 }
 
+
+#[test]
+fn explicit_time_restore_rejects_future_interaction_and_event_timestamps() {
+    let engine = EmotionalEngine::new(1_000.0);
+    let config = engine.to_runtime_config_json().unwrap();
+
+    let mut future_interaction = serde_json::from_str::<serde_json::Value>(
+        &engine.to_json().unwrap(),
+    ).unwrap();
+    future_interaction["last_interaction"] = serde_json::json!(1_001.0);
+    let future_interaction = serde_json::to_string(&future_interaction).unwrap();
+    assert!(EmotionalEngine::from_state_json(&future_interaction, 1_000.0).is_err());
+    assert!(engine.with_state_json(&future_interaction, 1_000.0).is_err());
+    assert!(EmotionalEngine::from_snapshot_parts(
+        &future_interaction,
+        &config,
+        1_000.0,
+    ).is_err());
+
+    let mut future_event = serde_json::from_str::<serde_json::Value>(
+        &engine.to_json().unwrap(),
+    ).unwrap();
+    future_event["recent_events"] = serde_json::json!([{
+        "name": "future",
+        "at": 1_001.0,
+        "detail": "",
+    }]);
+    let future_event = serde_json::to_string(&future_event).unwrap();
+    assert!(EmotionalEngine::from_state_json(&future_event, 1_000.0).is_err());
+    assert!(engine.with_state_json(&future_event, 1_000.0).is_err());
+    assert!(EmotionalEngine::from_snapshot_parts(
+        &future_event,
+        &config,
+        1_000.0,
+    ).is_err());
+}
