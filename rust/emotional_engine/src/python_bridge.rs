@@ -63,19 +63,19 @@ impl PyCharacterState {
         self.character_id.as_str().to_owned()
     }
 
-    pub fn advance(&mut self, now: i64) -> PyResult<()> {
+    pub fn advance(&mut self, now: f64) -> PyResult<()> {
         self.state
             .advance(&self.character_id, now)
             .map_err(|error| PyValueError::new_err(error.to_string()))
     }
 
-    pub fn snapshot_json(&mut self, now: i64) -> PyResult<String> {
+    pub fn snapshot_json(&mut self, now: f64) -> PyResult<String> {
         self.state
             .snapshot_json(&self.character_id, now)
             .map_err(|error| PyValueError::new_err(error.to_string()))
     }
 
-    pub fn restore_snapshot_json(&mut self, payload: &str, now: i64) -> PyResult<()> {
+    pub fn restore_snapshot_json(&mut self, payload: &str, now: f64) -> PyResult<()> {
         self.state
             .restore_snapshot_json(&self.character_id, payload, now)
             .map_err(|error| PyValueError::new_err(error.to_string()))
