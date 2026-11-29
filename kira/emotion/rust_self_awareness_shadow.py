@@ -196,6 +196,15 @@ class RustSelfAwarenessShadow:
             raise RustSelfAwarenessUnavailable("facade recall projection is not a list")
         return result
 
+    def prune_expired_memories(self, character_id: str, now: float) -> int:
+        cid = self._id(character_id)
+        timestamp = float(now)
+        if not math.isfinite(timestamp) or timestamp < 0:
+            raise ValueError("memory timestamp must be finite and non-negative")
+        removed = int(self._runtime.prune_memories(cid, int(timestamp)))
+        self.save(cid, timestamp)
+        return removed
+
     def compare_memories(self, character_id: str, memories: Sequence[Mapping[str, Any]], now: float) -> dict[str, Any]:
         expected_payload, report = migrate_legacy_memories(self._id(character_id), memories, now)
         expected = json.loads(expected_payload)
