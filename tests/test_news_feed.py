@@ -455,16 +455,17 @@ class NewsFeedStoreTests(unittest.TestCase):
         for body, expected_start in cases:
             with self.subTest(body=body):
                 posts = _prepare_character_posts(sources, [{
-                    "source_ids": [0], "title": "خبر تازهٔ بازی",
+                    "source_ids": [0], "title": "سلام بچه‌ها، خبر تازهٔ بازی",
                     "body": body, "confidence": "reported",
                 }])
                 self.assertEqual(len(posts), 1)
+                self.assertEqual(posts[0]["title"], "خبر تازهٔ بازی")
                 self.assertTrue(posts[0]["summary"].startswith(expected_start))
                 self.assertNotRegex(posts[0]["summary"], r"^سلام\s+(?:بچه|دوستان)")
 
     def test_legacy_group_greetings_are_cleaned_when_posts_are_read(self):
         self.store.upsert_items("kira", [{
-            "title": "آپدیت تازهٔ بازی",
+            "title": "سلام بچه‌ها، آپدیت تازهٔ بازی",
             "summary": "سلام بچه‌ها، این آپدیت چند قابلیت تازه اضافه می‌کند.\n\nسطح اطمینان: گزارش‌شده",
             "url": "https://example.com/legacy-greeting",
             "category": "gaming_news",
@@ -472,6 +473,7 @@ class NewsFeedStoreTests(unittest.TestCase):
         }])
         posts = self.store.list_posts("kira")
         self.assertEqual(len(posts), 1)
+        self.assertEqual(posts[0]["title"], "آپدیت تازهٔ بازی")
         self.assertTrue(posts[0]["summary"].startswith("این آپدیت"))
         self.assertIn("سطح اطمینان: گزارش‌شده", posts[0]["summary"])
 
