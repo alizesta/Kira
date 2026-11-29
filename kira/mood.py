@@ -334,13 +334,20 @@ def set_rust_rollout_enabled(character_id, enabled):
 
 
 def set_rust_authority_enabled(character_id, enabled, acceptance=None):
-    """Explicitly accept Rust production authority for one character after every gate passes.
-
-    Authority is process-local and defaults off after restart. Disabling is always allowed.
-    """
+    """Explicitly accept Rust production authority after capturing a durable character rollback point."""
     from .emotion.rust_runtime_integration import integration
 
-    integration().set_authority_enabled(character_id, enabled, acceptance)
+    runtime = _runtime_for(character_id) if enabled else None
+    integration().set_authority_enabled(character_id, enabled, acceptance, runtime=runtime)
+
+
+def rollback_rust_authority(character_id, now=None):
+    """Restore the complete pre-cutover character snapshot into Python and Rust before disabling authority."""
+    from .emotion.rust_runtime_integration import integration
+
+    runtime = _runtime_for(character_id)
+    timestamp = time.time() if now is None else float(now)
+    return integration().rollback_authoritative_character(character_id, runtime, timestamp)
 
 
 def rust_authority_enabled(character_id=None):
