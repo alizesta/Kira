@@ -340,6 +340,36 @@ class RustSelfAwarenessShadow:
         payload = json.dumps(dict(model), allow_nan=False, ensure_ascii=False)
         self._runtime.replace_self_model_json(cid, payload, float(now))
 
+    def snapshot_json(self, character_id: str, now: float) -> str:
+        """Return the validated complete aggregate snapshot through the scoped facade."""
+        cid = self._id(character_id)
+        timestamp = float(now)
+        if not math.isfinite(timestamp) or timestamp < 0:
+            raise ValueError("timestamp must be finite and non-negative")
+        return str(self._runtime.snapshot_json(cid, timestamp))
+
+    def replace_self_model_json(self, character_id: str, payload: str, now: float) -> None:
+        cid = self._id(character_id)
+        encoded = str(payload)
+        json.loads(encoded)  # Reject malformed JSON before crossing the extension boundary.
+        self._runtime.replace_self_model_json(cid, encoded, float(now))
+
+    def record_error_json(self, character_id: str, evidence_ids_json: str, now: int) -> int:
+        cid = self._id(character_id)
+        evidence_ids = json.loads(str(evidence_ids_json))
+        if not isinstance(evidence_ids, list) or any(not isinstance(item, str) for item in evidence_ids):
+            raise ValueError("evidence_ids_json must encode a list of strings")
+        return int(self._runtime.record_error_json(cid, json.dumps(evidence_ids), int(now)))
+
+    def publish_reflection_json(self, character_id: str, payload: str, now: int) -> None:
+        cid = self._id(character_id)
+        hint = json.loads(str(payload))
+        if not isinstance(hint, dict):
+            raise ValueError("reflection payload must be an object")
+        self._runtime.publish_reflection_json(
+            cid, json.dumps(hint, allow_nan=False, ensure_ascii=False), int(now)
+        )
+
     def record_uncertainty(self, character_id: str) -> int:
         return int(self._runtime.record_uncertainty(self._id(character_id)))
 
