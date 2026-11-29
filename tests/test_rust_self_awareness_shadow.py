@@ -46,12 +46,15 @@ class ShadowAdapterContracts(unittest.TestCase):
     def test_character_scope_and_adapter_calls(self):
         facade = FakeFacade()
         adapter = RustSelfAwarenessShadow(facade, ".")
-        adapter.register("kira", "Kira", {}, 10.0)\n        adapter.register("ren", "Ren", {}, 10.0)
+        adapter.register("kira", "Kira", {}, 10.0)
+        adapter.register("ren", "Ren", {}, 10.0)
         adapter.observe_user_turn("kira", ["praise"], ["thanks"], 0.6, 11.0)
         adapter.observe_reply("kira", ["happy"], 35.0, 12.0)
         adapter.observe_feedback("kira", "liked_support", 13.0)
         self.assertEqual(adapter.view("kira", 14.0)["character_id"], "kira")
-        self.assertNotIn("turn", facade.snapshots["ren"])\n        self.assertNotIn("reply", facade.snapshots["ren"])\n        self.assertNotIn("feedback", facade.snapshots["ren"])
+        self.assertNotIn("turn", facade.snapshots["ren"])
+        self.assertNotIn("reply", facade.snapshots["ren"])
+        self.assertNotIn("feedback", facade.snapshots["ren"])
 
     def test_sidecar_round_trip_is_character_scoped(self):
         facade = FakeFacade()
