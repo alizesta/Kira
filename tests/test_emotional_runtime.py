@@ -113,6 +113,37 @@ class EmotionalRuntimeTests(unittest.TestCase):
         after = self.runtime.snapshot(now=1000 + 86400)["relationship"]["tension"]
         self.assertLess(after, before)
 
+
+    def test_character_initiative_uses_profile_traits_and_rejects_invalid_inputs_atomically(self):
+        warm = EmotionalRuntime(
+            self.library,
+            Path(self.temp.name) / "warm.json",
+            clock=lambda: 1000.0,
+            base_traits={"warmth": 0.9},
+        )
+        reserved = EmotionalRuntime(
+            self.library,
+            Path(self.temp.name) / "reserved.json",
+            clock=lambda: 1000.0,
+            base_traits={"warmth": 0.1},
+        )
+        warm_state = warm.on_initiative("check_in", 100.0, now=1000.0)
+        reserved_state = reserved.on_initiative("check_in", 100.0, now=1000.0)
+        self.assertGreater(
+            warm_state["emotions"]["affectionate"],
+            reserved_state["emotions"]["affectionate"],
+        )
+        self.assertGreater(
+            dict(warm_state["behaviors"])["gentle"],
+            dict(reserved_state["behaviors"])["gentle"],
+        )
+        before = warm.snapshot(now=1000.0)
+        with self.assertRaises(ValueError):
+            warm.on_initiative("unknown", 100.0, now=1001.0)
+        with self.assertRaises(ValueError):
+            warm.on_initiative("check_in", float("nan"), now=1001.0)
+        self.assertEqual(warm.snapshot(now=1000.0), before)
+
     def test_last_initiative_and_memory_id_are_persistent(self):
         self.runtime.mark_initiative_sent(memory_id="exam-123", now=1000)
         restored = EmotionalRuntime(self.library, self.path, clock=lambda: 1001)
