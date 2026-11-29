@@ -203,7 +203,7 @@ Do not paste code, long explanations, full test output, repeated project backgro
 - **Checks:** Fetch-back/static review; public CharacterState regression authored. Tried `cargo fmt --manifest-path rust/Cargo.toml --all -- --check`, `cargo check --manifest-path rust/Cargo.toml --workspace`, `cargo test --manifest-path rust/Cargo.toml --workspace` and `cargo clippy --manifest-path rust/Cargo.toml --workspace --all-targets -- -D warnings`; each exited 127 (`cargo: command not found`).
 - **Not run:** Rust formatting, compilation, tests and Clippy could not start; no local checkout or Rust 1.85+ toolchain. Hosted Actions prohibited.
 - **Status:** PARTIAL/BLOCKED — native verification remains mandatory.
-- **Next:** Continue KR-03 restore/retention edge audit; run all workspace gates on a local Rust 1.85+ checkout.
+- **Next:** Run workspace fmt/check/test/Clippy locally on Rust 1.85+ and fix every failure before closing KR-03.
 
 ### 2026-11-29 — KR-03 — tokenizer parity edge-case closure — Agent: Tina
 - **Result:** Fixed synonym-derived trigram recall and removed Rust-only Arabic-Indic digit rewriting; only Persian digits now normalize like Python.
@@ -242,14 +242,14 @@ Do not paste code, long explanations, full test output, repeated project backgro
 - **Status:** PARTIAL/BLOCKED — KR-03 lifecycle contracts remain implemented, but native verification is mandatory.
 - **Next:** Continue auditing public memory lifecycle and snapshot/bridge edge cases; run native memory tests when Rust 1.85+ is available.
 
-### 2026-11-29 — KR-03 — lifecycle parity audit — Agent: Tina [IN_PROGRESS]
-- **Result:** Claimed the KR-03 continuation to audit character-scoped emotional-memory lifecycle and exact Python parity; scope is limited to memory domain sources/tests and this tracker.
-- **Files:** Tracker claim only; implementation files unchanged.
-- **API:** No planned public API change; inspect current contracts before any modification. **Deps:** None.
-- **Checks:** Fresh branch head and tracker fetched; memory module, store, recall, runtime aggregate and Python memory policy inspected.
-- **Not run:** Cargo fmt/check/test/Clippy and Python runtime suites; local Rust toolchain/checkout unavailable. GitHub Actions/hosted runners prohibited.
-- **Status:** [IN_PROGRESS].
-- **Next:** Close confirmed memory-policy mismatches, add public-contract regressions, fetch back changed files and update this handoff with exact results.
+### 2026-11-29 — KR-03 — lifecycle parity audit — Agent: Tina [PARTIAL/BLOCKED]
+- **Result:** Closed the confirmed recall-normalization and restored-duplicate reinforcement mismatches; public lifecycle/scope and new regression contracts are committed.
+- **Files:** `memory/recall.rs`, `memory/store.rs`, `tests/memory_contracts.rs`, tracker.
+- **API:** No public API changes. **Deps:** None.
+- **Checks:** GitHub fetch-back and static review; tokenizer, public scope, retention and restored-duplicate regressions authored. All four workspace Cargo gates attempted; each exited 127 because `cargo` is unavailable.
+- **Not run:** Rust formatting, compilation, tests and Clippy; no local Rust 1.85+ checkout/toolchain. Hosted Actions prohibited.
+- **Status:** PARTIAL/BLOCKED — native acceptance gates remain mandatory.
+- **Next:** Run workspace fmt/check/test/Clippy locally on Rust 1.85+ and fix every failure before closing KR-03.
 
 ### 2026-11-29 — KR-02A/02B — full task audit and parity corrections — Agent: Tina
 - **Result:** Audited the complete emotion transition, state, policy, event, relationship and Python shadow bridge paths. Fixed a confirmed parity defect: batched user messages now ignore unsupported tags like Python while retaining the de-duplicated input/event detail and still charging/counting the message once. Hardened persisted state decoding for finite/non-negative interaction and event timestamps, bounded event metadata, and enforced restore-time bounds for updated/interaction/event timestamps. Fixed state projection to preserve Python event-name whitespace while retaining blank-name filtering and truncation.
