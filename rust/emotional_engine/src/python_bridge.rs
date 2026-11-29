@@ -117,6 +117,13 @@ impl PyCharacterState {
             .map_err(|error| PyValueError::new_err(error.to_string()))
     }
 
+    pub fn record_error_json(&mut self, evidence_ids_json: &str, now: i64) -> PyResult<u64> {
+        let evidence_ids: Vec<String> = serde_json::from_str(evidence_ids_json)
+            .map_err(|error| PyValueError::new_err(error.to_string()))?;
+        self.state.record_error(&self.character_id, &evidence_ids, now)
+            .map_err(|error| PyValueError::new_err(error.to_string()))
+    }
+
     pub fn record_verified_correction_json(&mut self, evidence_ids_json: &str, now: i64) -> PyResult<u64> {
         let evidence_ids: Vec<String> = serde_json::from_str(evidence_ids_json)
             .map_err(|error| PyValueError::new_err(error.to_string()))?;
