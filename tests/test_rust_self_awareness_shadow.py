@@ -19,6 +19,11 @@ class FakeFacade:
     def observe_user_turn_json(self, cid, signals, model, weight, now):
         self.snapshots[cid]["turn"] = [json.loads(signals), json.loads(model), weight, now]
 
+    def apply_event_json(self, payload):
+        event = json.loads(payload)
+        self.snapshots[event["character_id"]].setdefault("events", []).append(event)
+        return True
+
     def observe_reply_json(self, cid, emotions, intensity, now):
         self.snapshots[cid]["reply"] = [json.loads(emotions), intensity, now]
 
@@ -86,6 +91,21 @@ class ShadowAdapterContracts(unittest.TestCase):
         self.assertNotIn("turn", facade.snapshots["ren"])
         self.assertNotIn("reply", facade.snapshots["ren"])
         self.assertNotIn("feedback", facade.snapshots["ren"])
+
+
+    def test_canonical_event_adapter_forwards_scoped_typed_envelope(self):
+        facade = FakeFacade()
+        adapter = RustSelfAwarenessShadow(facade, ".")
+        adapter.register("kira", "Kira", {}, 10.0)
+        adapter.register("ren", "Ren", {}, 10.0)
+        event = {"event_id": "evt-1", "character_id": "kira", "occurred_at": 11.0,
+                 "confidence": 0.7, "provenance": "classifier",
+                 "payload": {"kind": "user_message", "signals": ["praise"]}}
+        self.assertTrue(adapter.apply_event(event))
+        self.assertEqual(facade.snapshots["kira"]["events"], [event])
+        self.assertNotIn("events", facade.snapshots["ren"])
+        with self.assertRaises(ValueError):
+            adapter.apply_event({**event, "character_id": "bad id"})
 
     def test_self_model_and_reflection_adapter_operations_are_scoped(self):
         facade = FakeFacade()
