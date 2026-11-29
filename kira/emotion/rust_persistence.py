@@ -270,7 +270,7 @@ class RustCharacterStatePersistence:
 
     def restore(self, character_state: object, now: float) -> float:
         # Keep readers and writers on this sidecar in one cross-process critical section.
-        with _persistence_lock(self.path):
+        with _sidecar_lock(self.path):
             return self._restore_locked(character_state, now)
 
     def _restore_locked(self, character_state: object, now: float) -> float:
