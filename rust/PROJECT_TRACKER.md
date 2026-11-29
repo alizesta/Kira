@@ -205,14 +205,14 @@ Do not paste code, long explanations, full test output, repeated project backgro
 
 ## 7. Latest handoff
 
-### 2026-11-29 — KR-04 — restore/write serialization — Agent: GPT-6 [IN_PROGRESS]
-- **Result:** Claiming a narrow KR-04 continuation: serialize restore with save for the same resolved sidecar path, and add a deterministic regression proving a restore cannot overlap a same-process save.
+### 2026-11-29 — KR-04 — restore/write serialization — Agent: GPT-6
+- **Result:** Restore now shares the same resolved-path RLock as save, preventing same-process reads/restores from overlapping a writer's preflight, Rust restore and atomic replacement. Native restore I/O errors are normalized to the persistence error.
 - **Files:** `kira/emotion/rust_persistence.py`, `tests/test_rust_emotion_shadow.py`, tracker.
 - **API:** No public API change. **Deps:** None.
-- **Checks:** Latest branch head and KR-04 source/tests fetched; confirmed save uses a per-path RLock but restore does not acquire it.
-- **Not run:** Python tests/py_compile and native Rust/PyO3 gates; no local checkout or Rust toolchain. Hosted Actions prohibited.
-- **Status:** [IN_PROGRESS].
-- **Next:** Implement a shared per-path critical section for restore and verify fetch-back plus available static checks.
+- **Checks:** Fetched back both implementation files; static inspection confirms restore enters the same lock and a threaded regression holds restore while asserting save cannot start snapshot generation.
+- **Not run:** Python unittest/py_compile and Cargo fmt/check/test/Clippy/PyO3; no local checkout or Rust toolchain. Hosted Actions prohibited.
+- **Status:** PARTIAL — change authored; execution gates remain open.
+- **Next:** Run `python -m unittest tests.test_rust_emotion_shadow` and the native workspace/PyO3 gates on the approved local Rust 1.85+ checkout.
 
 
 ### 2026-11-29 — KR-04 — snapshot sidecar write-path hardening — Agent: GPT-6
