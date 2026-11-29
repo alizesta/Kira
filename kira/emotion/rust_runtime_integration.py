@@ -261,7 +261,12 @@ class RustMoodShadowIntegration:
         def python_call() -> Any:
             if not python_result["done"]:
                 python_result["done"] = True
-                python_result["value"] = python_operation()
+                try:
+                    python_result["value"] = python_operation()
+                except Exception as error:
+                    python_result["error"] = error
+            if "error" in python_result:
+                raise python_result["error"]
             return python_result["value"]
 
         if rollout is None or not rollout.is_enabled(character_id):
@@ -287,7 +292,8 @@ class RustMoodShadowIntegration:
                 result = python_call()
                 rust_view = shadow.view(character_id, now)
                 rust_learning = rust_view.get("learning", {})
-                rust_traits = rust_learning.get("traits", {}) if isinstance(rust_learning, dict) else {}
+                rust_profile = rust_learning.get("profile", {}) if isinstance(rust_learning, dict) else {}
+                rust_traits = rust_profile.get("traits", {}) if isinstance(rust_profile, dict) else {}
                 python_traits = result.get("personality_traits", {}) if isinstance(result, dict) else {}
                 if rust_traits and python_traits:
                     names = set(rust_traits) | set(python_traits)
