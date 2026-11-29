@@ -22,6 +22,8 @@ MAX_EVIDENCE = 128            # mirrors the Rust self-model capacity
 MAX_TOOLS_PER_TURN = 8        # bounded evidence growth per turn
 MAX_ERROR_REFERENCES = 16     # Rust record_error limit
 MAX_REFLECTION_REFERENCES = 12
+MAX_CAPABILITY_EVIDENCE_REFERENCES = 16
+DEFAULT_INFERRED_CAPABILITY_CONFIDENCE = 0.5
 HINT_TTL_SECONDS = 3600
 HINT_MAX_CHARS = 220
 _UNSAFE = re.compile(r"[^A-Za-z0-9_.:-]+")
@@ -103,13 +105,96 @@ def observe_turn(
     added: list[dict[str, Any]] = []
     tool_ids: list[str] = []
     failed_ids: list[str] = []
+    capability_updates: list[dict[str, Any]] = []
+    limit_updates: list[dict[str, Any]] = []
+    correction_ids: list[str] = []
+    reflection_ids: list[str] = []
     for index, tool in enumerate(tool_list):
+        status = str(tool.get("status", "")).lower()
+        failed = status in FAILED_STATUSES
+        source = str(tool.get("source", "tool_result")).lower()
+        if source not in {"direct_observation", "tool_result", "user_confirmation"}:
+            source = "tool_result"
+        if failed and source == "user_confirmation":
+            source = "tool_result"
         evidence_id = _unique_id("tool", timestamp, index, tool.get("tool"), taken)
-        added.append({"id": evidence_id, "source": "tool_result", "observed_at": whole})
+        added.append({"id": evidence_id, "source": source, "observed_at": whole})
         tool_ids.append(evidence_id)
-        if str(tool.get("status", "")) in FAILED_STATUSES:
+        if failed:
             failed_ids.append(evidence_id)
-    reflection_ids = tool_ids[:MAX_REFLECTION_REFERENCES]
+        elif source != "user_confirmation":
+            reflection_ids.append(evidence_id)
+
+        capability = " ".join(str(tool.get("capability") or "").split())[:64]
+        if capability and not failed:
+            raw_confidence = tool.get("confidence", DEFAULT_INFERRED_CAPABILITY_CONFIDENCE)
+            try:
+                confidence = float(raw_confidence)
+            except (TypeError, ValueError):
+                confidence = 0.0
+            if math.isfinite(confidence) and 0.0 < confidence <= 1.0:
+                previous = next(
+                    (item for item in model.get("capabilities") or []
+                     if str(item.get("capability", "")).casefold() == capability.casefold()),
+                    {},
+                )
+                evidence_ids = list(dict.fromkeys(
+                    [str(item) for item in previous.get("evidence_ids") or []] + [evidence_id]
+                ))[-MAX_CAPABILITY_EVIDENCE_REFERENCES:]
+                verified = source == "user_confirmation"
+                capability_updates.append({
+                    "capability": capability,
+                    "confidence": confidence,
+                    "evidence_count": len(evidence_ids),
+                    "evidence_status": "verified" if verified else "inferred",
+                    "evidence_ids": evidence_ids,
+                    "last_verified_at": whole if verified else 0,
+                })
+                if tool.get("verified_correction") is True and verified:
+                    correction_ids.append(evidence_id)
+
+        limit_description = " ".join(str(tool.get("limit") or "").split())[:180]
+        if capability and limit_description:
+            raw_confidence = tool.get("limit_confidence", DEFAULT_INFERRED_CAPABILITY_CONFIDENCE)
+            try:
+                confidence = float(raw_confidence)
+            except (TypeError, ValueError):
+                confidence = 0.0
+            if math.isfinite(confidence) and 0.0 < confidence <= 1.0:
+                limit_updates.append({
+                    "capability": capability,
+                    "description": limit_description,
+                    "confidence": confidence,
+                    "evidence_status": "verified" if source == "user_confirmation" else "inferred",
+                    "evidence_ids": [evidence_id],
+                    "last_verified_at": whole if source == "user_confirmation" else 0,
+                })
+
+    for estimate in capability_updates:
+        capabilities = model.setdefault("capabilities", [])
+        existing_index = next(
+            (index for index, item in enumerate(capabilities)
+             if str(item.get("capability", "")).casefold() == estimate["capability"].casefold()),
+            None,
+        )
+        if existing_index is None:
+            capabilities.append(estimate)
+        else:
+            capabilities[existing_index] = estimate
+    for limit in limit_updates:
+        limits = model.setdefault("limits", [])
+        existing_index = next(
+            (index for index, item in enumerate(limits)
+             if str(item.get("capability", "")).casefold() == limit["capability"].casefold()
+             and str(item.get("description", "")).casefold() == limit["description"].casefold()),
+            None,
+        )
+        if existing_index is None:
+            limits.append(limit)
+        else:
+            limits[existing_index] = limit
+
+    reflection_ids = reflection_ids[:MAX_REFLECTION_REFERENCES]
     if hint_text and not reflection_ids:
         evidence_id = _unique_id("reply", timestamp, 0, (hint or {}).get("signature"), taken)
         added.append({"id": evidence_id, "source": "direct_observation", "observed_at": whole})
@@ -127,6 +212,12 @@ def observe_turn(
             character_id, json.dumps(failed_ids[:MAX_ERROR_REFERENCES]), whole
         )
         errors = 1
+    corrections = 0
+    if correction_ids:
+        runtime.record_verified_correction(
+            character_id, correction_ids[:MAX_ERROR_REFERENCES], whole
+        )
+        corrections = 1
     outcome: str | None = None
     if hint_text:
         payload = {
@@ -142,7 +233,15 @@ def observe_turn(
             outcome = "published"
         except ValueError as exc:
             outcome = f"rejected: {exc}"
-    return {"evidence": len(added), "errors": errors, "hint": outcome}
+    runtime.save(character_id, timestamp)
+    return {
+        "evidence": len(added),
+        "capabilities": len(capability_updates),
+        "limits": len(limit_updates),
+        "errors": errors,
+        "verified_corrections": corrections,
+        "hint": outcome,
+    }
 
 
 def observe_finished_turn(
