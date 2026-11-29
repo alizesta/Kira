@@ -11,6 +11,7 @@ import math
 import os
 import re
 import tempfile
+import uuid
 from pathlib import Path
 from typing import Any, Mapping, Sequence
 
@@ -74,8 +75,28 @@ class RustSelfAwarenessShadow:
     def observe_reply(self, character_id: str, emotions: Sequence[str], intensity: float, now: float) -> None:
         self._runtime.observe_reply_json(self._id(character_id), json.dumps(list(emotions)), float(intensity), float(now))
 
-    def observe_feedback(self, character_id: str, category: str, now: float) -> None:
-        self._runtime.observe_feedback(self._id(character_id), str(category), float(now))
+    def observe_feedback(
+        self, character_id: str, category: str, now: float, confidence: float = 1.0
+    ) -> bool:
+        cid = self._id(character_id)
+        timestamp = float(now)
+        evidence_confidence = float(confidence)
+        if not math.isfinite(timestamp) or timestamp < 0:
+            raise ValueError("feedback timestamp must be finite and non-negative")
+        if not math.isfinite(evidence_confidence) or not 0.0 <= evidence_confidence <= 1.0:
+            raise ValueError("feedback confidence must be finite and within [0, 1]")
+        return self.apply_event({
+            "event_id": f"feedback:{uuid.uuid4().hex}",
+            "character_id": cid,
+            "occurred_at": timestamp,
+            "confidence": 1.0,
+            "provenance": "classifier",
+            "payload": {
+                "kind": "feedback",
+                "category": str(category),
+                "evidence_confidence": evidence_confidence,
+            },
+        })
 
     def rollback_learning(self, character_id: str, version: int, now: float) -> int:
         return int(self._runtime.rollback_learning(self._id(character_id), int(version), float(now)))
