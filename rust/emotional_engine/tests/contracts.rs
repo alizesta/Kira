@@ -290,3 +290,20 @@ fn rejected_backwards_progression_does_not_expire_self_model_state() {
     assert!(state.advance(&kira_id, 90).is_err());
     assert!(state.self_model.active_hint.is_some());
 }
+
+
+#[test]
+fn character_snapshot_preserves_subsecond_time_across_new_registry_restore() {
+    let kira_id = CharacterId::new("kira").unwrap();
+    let mut state = CharacterState::new(profile("kira", "Kira")).unwrap();
+    let payload = state.snapshot_json(&kira_id, 100.25).unwrap();
+    let snapshot: serde_json::Value = serde_json::from_str(&payload).unwrap();
+    assert_eq!(snapshot["captured_at"], serde_json::json!(100.25));
+
+    let mut registry = CharacterRegistry::default();
+    registry.restore_snapshot_json(&kira_id, &payload, 100.75).unwrap();
+    let restored = registry.get(&kira_id).unwrap();
+    let engine_state: serde_json::Value =
+        serde_json::from_str(&restored.emotional_engine.to_state_json().unwrap()).unwrap();
+    assert_eq!(engine_state["updated_at"], serde_json::json!(100.75));
+}
