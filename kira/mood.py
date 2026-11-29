@@ -21,6 +21,7 @@ import os
 import re
 import threading
 import time
+import uuid
 from contextlib import contextmanager
 from contextvars import ContextVar
 
@@ -248,6 +249,23 @@ def _runtime_for(character_id=None) -> EmotionalRuntime:
             runtime = EmotionalRuntime(path=_runtime_path(owner))
             _RUNTIME_CACHE[owner] = runtime
         return runtime
+
+
+def _canonical_rust_event(character_id, now, provenance, payload, confidence=1.0):
+    """Build a fresh, JSON-safe event envelope for the Rust-owned transition boundary."""
+    timestamp = float(now)
+    if not isinstance(character_id, str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", character_id):
+        raise ValueError("canonical Rust event requires a valid character ID")
+    if not (0.0 <= float(confidence) <= 1.0):
+        raise ValueError("event confidence must be within [0, 1]")
+    return {
+        "event_id": uuid.uuid4().hex,
+        "character_id": character_id,
+        "occurred_at": timestamp,
+        "confidence": float(confidence),
+        "provenance": provenance,
+        "payload": payload,
+    }
 
 
 def _prepare_rust_shadow(runtime, now):
@@ -520,9 +538,13 @@ def on_user_message(text, now=None) -> list[str]:
         with _runtime_transition_lock():
             rust_shadow = _prepare_rust_shadow(runtime, now)
             python_snapshot = runtime.on_user_message(text, found, now=now)
+            event = _canonical_rust_event(
+                _current_character_id(), now, "classifier",
+                {"kind": "user_message", "signals": found},
+            )
             _verify_rust_shadow(
                 python_snapshot, rust_shadow, now,
-                lambda mirror: mirror.observe_user_message(found, now),
+                lambda mirror: mirror.apply_event(event),
             )
             feedback = detect_feedback(text)
             if feedback:
@@ -578,9 +600,13 @@ def on_model_user_states(states, now=None) -> list[str]:
         with _runtime_transition_lock():
             rust_shadow = _prepare_rust_shadow(runtime, now)
             python_snapshot = runtime.on_model_signals(new, now=now)
+            event = _canonical_rust_event(
+                _current_character_id(), now, "model_inference",
+                {"kind": "model_signals", "signals": new, "weight": MODEL_STATE_WEIGHT},
+            )
             _verify_rust_shadow(
                 python_snapshot, rust_shadow, now,
-                lambda mirror: mirror.on_model_signals(new, now, weight=MODEL_STATE_WEIGHT),
+                lambda mirror: mirror.apply_event(event),
             )
     except Exception:
         _log.warning("Unable to apply model-read user state", exc_info=True)
@@ -619,9 +645,13 @@ def on_reply(emotions, intensity=None, now=None, text=""):
         with _runtime_transition_lock():
             rust_shadow = _prepare_rust_shadow(runtime, now)
             python_snapshot = runtime.on_reply(emotions, intensity, now=now, text=text)
+            event = _canonical_rust_event(
+                _current_character_id(), now, "character_runtime",
+                {"kind": "reply", "emotions": emotions[:3], "intensity": level},
+            )
             _verify_rust_shadow(
                 python_snapshot, rust_shadow, now,
-                lambda mirror: mirror.observe_reply(emotions, now, intensity=level),
+                lambda mirror: mirror.apply_event(event),
             )
     except Exception:
         _log.warning("Unable to update reply mood", exc_info=True)
@@ -639,9 +669,16 @@ def on_event(name, detail=None):
         with _runtime_transition_lock():
             rust_shadow = _prepare_rust_shadow(runtime, now)
             result = runtime.trigger(name, detail, now=now)
+            from .emotion.rust_policy import build_trigger_effects_json
+            effects = json.loads(build_trigger_effects_json(runtime.library, name))
+            event = _canonical_rust_event(
+                _current_character_id(), now, "emotion_library",
+                {"kind": "library_event", "name": str(name), "detail": str(detail) if detail else None,
+                 "effects": effects},
+            )
             _verify_rust_shadow(
                 result, rust_shadow, now,
-                lambda mirror: mirror.trigger(name, now, detail),
+                lambda mirror: mirror.apply_event(event),
             )
             return result
     except Exception:
