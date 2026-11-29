@@ -51,15 +51,17 @@ These stages supersede the old per-task open-implementation list. Complete them 
 - [ ] Verify snapshot round-trips, legacy migration, restart recovery and corruption handling.
 - [ ] Verify confidence, hysteresis, momentum, initiative and timestamp edge cases.
 
-### Stage 3 — Character isolation and concurrency — [IN_PROGRESS] Agent: Hana
-- [ ] Verify Kira, Ren and Mika under concurrent operations.
-- [x] Static defect fixed: Reset event now clears self-model along with emotion, learning and emotional memory.
-- [ ] Prove strict isolation of emotion, identity, relationship, memory, self-model and learning state.
-- [ ] Verify failure and recovery for one character cannot mutate or disable another.
+### Stage 3 — Character isolation and concurrency — [SOURCE COMPLETE; VERIFICATION DEFERRED] Agent: Hana
+- [x] Added concurrent Kira/Ren/Mika shared-registry regression coverage across identity, emotion/relationship, memory, self-model and learning; Python runtime state and locks are character-local.
+- [x] Fixed reset to clear self-model, emotion/relationship, learning evidence and emotional memory atomically for the target character while preserving its identity and all other characters.
+- [x] Synchronized authority state and mutation accounting; all shadow/observer failure cleanup is serialized and scoped to the affected character.
+- [x] Added coverage for independent character locks, isolated Python runtimes, per-character failure/recovery, disabled observer behavior and full-domain reset.
+
+**Stage 3 status:** all identified source-level isolation/concurrency defects are addressed and regression coverage is authored. No concurrency or regression test was executed under the owner waiver; strict runtime isolation is **NOT YET VERIFIED**.
 
 ### Stage 4 — Native platform acceptance
 
-**Preflight — Agent: Hana [PRE-FLIGHT COMPLETE; ACCEPTANCE BLOCKED]:** Confirmed the existing Windows build path (`scripts/build_rust_extension.bat`), Maturin/PyO3 package configuration, three required module exports and runtime smoke test. Added the reproducible command/environment/evidence runbook at `docs/STAGE4_ACCEPTANCE.md` and declared pytest in `requirements-dev.txt` for the observer acceptance suite. **No Stage 4 build, test, fmt, Clippy, import or parity command was executed.** Stage 3 remains `IN_PROGRESS`; the owner verification waiver still prohibits local execution; the available execution host is Linux x86_64 with Python 3.13.5 and no Rust toolchain, not the supported Windows/MSVC host. Stage 4 remains blocked and all acceptance checkboxes stay open.
+**Preflight — Agent: Hana [PRE-FLIGHT COMPLETE; ACCEPTANCE BLOCKED]:** Confirmed the existing Windows build path (`scripts/build_rust_extension.bat`), Maturin/PyO3 package configuration, three required module exports and runtime smoke test. Added the reproducible command/environment/evidence runbook at `docs/STAGE4_ACCEPTANCE.md` and declared pytest in `requirements-dev.txt` for the observer acceptance suite. **No Stage 4 build, test, fmt, Clippy, import or parity command was executed.** Stage 3 source implementation is complete but its runtime isolation gate remains unverified; Stage 2 is also still open. The owner verification waiver still prohibits local execution; the available execution host is Linux x86_64 with Python 3.13.5 and no Rust toolchain, not the supported Windows/MSVC host. Stage 4 remains blocked and all acceptance checkboxes stay open.
 
 - [ ] Build and import the supported Windows/Python PyO3 package.
 - [ ] Run Rust formatting, compilation, unit/integration tests and Clippy.
@@ -73,7 +75,7 @@ These stages supersede the old per-task open-implementation list. Complete them 
 - [ ] Verify rollback, restart and end-to-end behavior for Kira, Ren and Mika.
 - [ ] Record final owner acceptance; keep authority disabled if any gate fails.
 
-**Current truth:** The ten source-delivery milestones and all five Stage 1 source gaps are implemented. Stage 1 runtime verification is deferred under the owner waiver; Stages 2–5 remain acceptance/release work. Python remains authoritative; Rust production authority is **NOT ACCEPTED**.
+**Current truth:** The ten source-delivery milestones and all five Stage 1 source gaps are implemented. Stage 3 source-level isolation/concurrency work and regression coverage are complete, but its runtime acceptance remains unverified under the owner waiver. Stage 2 remains open; Stages 2–5 remain acceptance/release work. Python remains authoritative; Rust production authority is **NOT ACCEPTED**.
 
 ## 4. Verification policy — owner waiver active
 
@@ -119,10 +121,13 @@ When the owner lifts the waiver, run these gates and report exact results. Until
 
 ## 6. Active handoffs
 
-### 2026-11-30 — Stage 3 — Agent: GPT-6 [IN_PROGRESS]
-- **Static correction:** Reset event now stages and resets `self_model` alongside engine, learning and emotional memories (`3d9c744ad5bd2466`).
-- **Scope:** Static review and fixes for character-private state isolation, concurrency and per-character rollback independence across Kira, Ren and Mika.
-- **Status:** Claimed; source review in progress.
+### 2026-11-30 — Stage 3 — Agent: Hana [SOURCE COMPLETE — VERIFICATION DEFERRED]
+- **Result:** Fixed shared Python runtime locks; synchronized the authority gate and per-character mutation accounting; serialized memory/authority writes; made mirror/observer cleanup character-local and atomic; reset clears emotion/relationship, learning evidence, memories and self-model together while preserving identity and other registry entries.
+- **Files:** `kira/emotion/runtime.py`, `kira/emotion/rust_authority.py`, `kira/emotion/rust_runtime_integration.py`, `rust/emotional_engine/src/runtime.rs`, `tests/test_rust_runtime_integration.py`, `tests/test_rust_emotion_shadow_integration.py`, `rust/ARCHITECTURE.md`.
+- **API:** Per-instance `EmotionalRuntime._lock`; validated `RustMoodShadowIntegration._lock_for`; synchronized `RustAuthorityGate`; scoped `_discard_character_shadows`.
+- **Coverage:** Added concurrent shared-registry Kira/Ren/Mika checks for identity, emotion/relationship, memory, verified self-model evidence and learning; Python runtime isolation; reset preservation; disabled observer and per-character failure/recovery cases.
+- **Checks:** GitHub fetch-back and static source review only. **Not run:** Python/Rust tests, concurrency execution, build, fmt, Clippy, PyO3, Windows or GitHub Actions under owner waiver.
+- **Status:** SOURCE COMPLETE; runtime isolation gate remains unverified. **Next:** Stage 2 correctness, then reopen Stage 3–5 runtime acceptance when the owner lifts the waiver.
 
 ## 7. Reference map
 
