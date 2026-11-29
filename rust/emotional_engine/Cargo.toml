@@ -4,7 +4,7 @@ version = "0.1.0"
 edition = "2021"
 rust-version = "1.85"
 description = "Deterministic Rust emotional-state engine for Kira characters"
-license = "MIT"
+license = "LicenseRef-Proprietary"
 
 [lib]
 name = "kira_emotional_engine"
