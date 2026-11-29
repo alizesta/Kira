@@ -23,7 +23,18 @@ class FakeFacade:
 
     def apply_event_json(self, payload):
         event = json.loads(payload)
-        self.snapshots[event["character_id"]].setdefault("events", []).append(event)
+        cid = event["character_id"]
+        self.snapshots[cid].setdefault("events", []).append(event)
+        body = event.get("payload", {})
+        if body.get("kind") == "memory_created":
+            self.memories[cid].append(body["memory"])
+        elif body.get("kind") == "memory_reinforced":
+            for memory in self.memories[cid]:
+                if memory["id"] == body["memory_id"]:
+                    memory["impact"] = min(100.0, memory["impact"] + body["impact_delta"])
+                    memory["reinforced_at"] = int(event["occurred_at"])
+                    memory["reinforcements"] += 1
+                    break
         return True
 
     def observe_reply_json(self, cid, emotions, intensity, now):
@@ -61,6 +72,7 @@ class FakeFacade:
     def snapshot_json(self, cid, now):
         self.snapshots[cid]["captured_at"] = now
         snapshot = dict(self.snapshots[cid])
+        snapshot["emotional_memories"] = list(self.memories[cid])
         return json.dumps({"schema_version": 4, "character_id": cid, "captured_at": now,
                            "snapshot": snapshot, "learning_json": json.dumps(self.learning[cid])})
 
@@ -156,6 +168,14 @@ class ShadowAdapterContracts(unittest.TestCase):
             self.assertEqual(memory["character_id"], "kira")
             self.assertEqual(memory["provenance"], {"user_interaction": {"signal": "stressed"}})
             self.assertEqual(memory["impact"], 16.0)
+            self.assertTrue(adapter.observe_memory(
+                "kira", "interaction", "The user felt stressed before an exam",
+                16.0, 12.0, "stressed",
+            ))
+            reinforcement = facade.snapshots["kira"]["events"][-1]
+            self.assertEqual(reinforcement["payload"], {
+                "kind": "memory_reinforced", "memory_id": memory["id"], "impact_delta": 4.0,
+            })
             sidecar = Path(directory) / "kira.self_awareness.shadow.json"
             self.assertTrue(sidecar.is_file())
             aggregate = json.loads(sidecar.read_text(encoding="utf-8"))["aggregate"]
