@@ -93,15 +93,6 @@ When the owner lifts the waiver, run these gates and report exact results. Until
 
 ## 6. Active handoffs
 
-### 2026-11-30 — Task 7 (KR-10) — Agent: GPT-6 [PARTIAL]
-- **Result:** Wired the opt-in production mood shadow call sites for classified user messages, model-inferred signals, assistant replies, emotion-library/application events and proactive check-in events through one canonical EmotionEvent envelope. Python still executes first and remains authoritative; Rust is used only for shadow comparison and cannot publish output.
-- **Implementation:** Added PyO3 EmotionalEngine.apply_event_json(expected_character_id, payload), character binding in RustEmotionShadow, event construction in kira/mood.py, and strict allowlist filtering for event effects to match Python's ignored-unknown-key behavior. User-message events also reproduce absence/reunion effects from the Rust last-interaction clock.
-- **Files:** emotional_engine.rs, events.rs, rust_shadow.py, rust_runtime_integration.py, rust_policy.py, mood.py, tests/test_rust_emotion_shadow.py, tests/test_rust_runtime_integration.py, PYTHON_BRIDGE.md, tracker.
-- **Regression coverage authored:** Scoped event forwarding, duplicate delivery, cross-character rejection, and updated shadow factory contract. Existing parity/transition coverage remains in place.
-- **Not routed through canonical event yet:** Explicit reset still reseeds the disposable Rust mirror from Python; feedback remains Python-owned and reseeds after applying feedback. Explicit absence/return are represented by the next user-message transition's elapsed-time/reunion handling rather than duplicate separate events.
-- **Checks:** GitHub fetch-back/static API review only. **Not run:** Rust/Python tests, formatting, Clippy, PyO3 build/import or parity, per owner waiver.
-- **Status:** PARTIAL — core live shadow event paths wired; reset/feedback lifecycle, initiative-specific profile behavior, profile momentum/hysteresis policy and all runtime verification remain.
-
 ### 2026-11-30 — Task 7 (KR-10) — Agent: GPT-6 [SUPERSEDED — SEE LATEST PARTIAL HANDOFF]
 - **Scope:** Introduce the canonical character-scoped event envelope and validated Rust application boundary for user turns, model proposals, replies and application events. Preserve Python authority and the existing KR-01–KR-09 contracts; do not modify Claude 2's KR-07 learning policy or start KR-11–KR-13 work.
 - **Acceptance:** Validate event ID, character scope, event type/payload, timestamp, confidence and provenance before mutation; deduplicate event delivery; reject invalid/out-of-order events atomically; expose the typed boundary through PyO3 and the opt-in shadow adapter.
