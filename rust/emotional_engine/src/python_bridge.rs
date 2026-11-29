@@ -183,7 +183,7 @@ impl PyCharacterState {
 
 
 // PyO3 facade bridge for the explicit KR-08 shadow adapter.
-use crate::events::{FeedbackCategory, UserSignal};
+use crate::events::FeedbackCategory;
 use crate::learning::{FeedbackEvidence, LearningState};
 use crate::self_awareness::{ReplyObservation, SelfAwarenessRuntime, UserTurn};
 use std::collections::HashMap;
@@ -232,12 +232,10 @@ impl PySelfAwarenessRuntime {
     pub fn observe_feedback(&mut self, id: &str, category: &str, now: f64) -> PyResult<()> {
         let id = CharacterId::new(id.to_owned()).map_err(|e| PyValueError::new_err(e.to_string()))?;
         let category = FeedbackCategory::parse(category).ok_or_else(|| PyValueError::new_err("unknown feedback category"))?;
+        let mut next_learning = self.learning.get(&id).cloned().ok_or_else(|| PyValueError::new_err("character learning profile is not registered"))?;
+        next_learning.record_feedback(&id, FeedbackEvidence::explicit(category), now).map_err(|e| PyValueError::new_err(e.to_string()))?;
         self.runtime.observe_feedback(&id, category, now).map_err(|e| PyValueError::new_err(e.to_string()))?;
-        if let Some(state) = self.learning.get_mut(&id) {
-            state.record_feedback(&id, FeedbackEvidence::explicit(category), now).map_err(|e| PyValueError::new_err(e.to_string()))?;
-        } else {
-            return Err(PyValueError::new_err("character learning profile is not registered"));
-        }
+        self.learning.insert(id, next_learning);
         Ok(())
     }
 
