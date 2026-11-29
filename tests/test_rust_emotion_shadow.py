@@ -461,6 +461,56 @@ class RustEmotionShadowTests(unittest.TestCase):
 
 
 
+    def test_save_refuses_schema_shaped_snapshot_with_corrupt_nested_payloads(self):
+        class FakeCharacterState:
+            character_id = "kira"
+            snapshot_calls = 0
+
+            def snapshot_json(self, now):
+                self.snapshot_calls += 1
+                return json.dumps({
+                    "schema_version": 3,
+                    "character_id": "kira",
+                    "profile": {},
+                    "captured_at": now,
+                    "emotional_engine_json": "{}",
+                    "runtime_config_json": "{}",
+                    "self_model": {},
+                    "emotional_memories": [],
+                })
+
+        with tempfile.TemporaryDirectory() as directory:
+            store = RustCharacterStatePersistence(directory, "kira")
+            state = FakeCharacterState()
+            store.save(state, 100)
+            valid = json.loads(store.path.read_text(encoding="utf-8"))
+
+            malformed = (
+                ("emotional_engine_json", "{"),
+                ("runtime_config_json", "not-json"),
+                ("profile", []),
+                ("self_model", []),
+                ("emotional_memories", {}),
+                ("emotional_memories", [[]]),
+            )
+            for field, value in malformed:
+                with self.subTest(field=field, value=value):
+                    envelope = json.loads(json.dumps(valid))
+                    envelope["snapshot"][field] = value
+                    store.path.write_text(
+                        json.dumps(envelope),
+                        encoding="utf-8",
+                    )
+                    original = store.path.read_bytes()
+
+                    with self.assertRaises(RustSnapshotPersistenceError):
+                        store.save(state, 200)
+
+                    self.assertEqual(store.path.read_bytes(), original)
+                    # Reject before snapshot_json advances the in-memory Rust clock.
+                    self.assertEqual(state.snapshot_calls, 1)
+
+
     def test_character_snapshot_save_rejects_malformed_rust_payload_before_replacing_file(self):
         class FakeCharacterState:
             character_id = "ren"
