@@ -256,9 +256,10 @@ When the owner later re-enables verification, execute these gates and report exa
 8. Never leave `todo!()`, `unimplemented!()`, mocks or placeholder logic in a task marked DONE.
 9. Before adding a crate, inspect every relevant workspace/package `Cargo.toml` and this ledger to avoid duplicate functionality. Add only a necessary dependency; record its exact crate name, version/spec, affected `Cargo.toml`, task, one-line reason and introducing agent. Do not add a dependency merely to satisfy a suggested implementation pattern.
 
-**Verification gate**
-10. A task cannot be marked DONE until `cargo check --manifest-path rust/Cargo.toml --workspace` passes with zero errors and, when tests exist, `cargo test --manifest-path rust/Cargo.toml --workspace` passes. Report warnings as well as errors; do not describe a warning-bearing build as warning-free. Run relevant formatting/Clippy checks when available.
-11. If the Rust toolchain or environment is unavailable, report the exact blocker and mark PARTIAL/BLOCKED; never imply compilation or tests passed.
+**Verification gate — owner waiver active**
+10. By current owner instruction, do not run any tests, builds, formatting, Clippy, PyO3 checks, shadow comparisons or GitHub Actions. Mark them NOT RUN / DEFERRED; never claim they passed.
+11. Agents may complete source implementation and static review without executing tests. Record exact files and static-review scope; distinguish implementation completion from runtime verification.
+12. All deferred checks remain release gates and must be run only after the owner explicitly lifts this waiver.
 
 ### Dependency ledger
 | Crate | Version/spec | Task / Cargo.toml | Reason | Added by |
