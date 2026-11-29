@@ -288,6 +288,9 @@ impl CharacterState {
                     envelope.occurred_at.floor() as i64,
                 ).map_err(|error| error.to_string())?;
             }
+            EmotionEventPayload::Reset => {
+                next_memories = EmotionalMemoryStore::new(character_id.clone());
+            }
             _ => {}
         }
         self.emotional_engine = next_engine;
