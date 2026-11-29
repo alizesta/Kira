@@ -442,6 +442,17 @@ class RustMoodShadowIntegration:
                     self._shadows.pop(character_id, None)
                     rollout.set_enabled(character_id, False)
                     return result
+                facade_state = json.loads(shadow.view(character_id, now)["emotional_state_json"])
+                emotion_state = json.loads(emotion_shadow.export_state()["emotional_state_json"])
+                if facade_state != emotion_state:
+                    raise RustRolloutValidationError("feedback aggregate emotion/relationship state mismatch")
+                memory_comparison = shadow.compare_memories(
+                    character_id, self._memory_source(runtime), now,
+                )
+                if not memory_comparison["equal"]:
+                    raise RustRolloutValidationError(
+                        "feedback aggregate memory mismatch: " + repr(memory_comparison["differences"])
+                    )
                 rust_view = shadow.view(character_id, now)
                 rust_learning = rust_view.get("learning", {})
                 rust_profile = rust_learning.get("profile", {}) if isinstance(rust_learning, dict) else {}
