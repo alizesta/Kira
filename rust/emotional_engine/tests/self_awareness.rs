@@ -347,7 +347,7 @@ fn feedback_learning_is_owned_by_facade_and_survives_aggregate_restore() {
     let restored_version = restored.rollback_learning(&kira, 0, captured_at + 1.0).unwrap();
     assert_eq!(restored_version, 2);
     assert_ne!(restored.learning_json(&kira).unwrap(), before_rollback);
-    assert_eq!(restored.learning_json(&ren), Err(SelfAwarenessError::UnknownCharacter).map(|_| String::new()));
+    assert!(matches!(restored.learning_json(&ren), Err(SelfAwarenessError::UnknownCharacter)));
 }
 
 #[test]
