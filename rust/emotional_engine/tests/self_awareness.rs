@@ -463,9 +463,10 @@ fn canonical_event_rejection_is_atomic_and_does_not_consume_event_id() {
             weight: 0.6,
         },
     };
+    let before = state_of(&mut runtime, "kira", T0);
     event.occurred_at = T0 - 1.0;
     assert!(runtime.apply_event(&event).is_err());
-    assert_eq!(state_of(&mut runtime, "kira", T0), state_of(&mut runtime, "kira", T0));
+    assert_eq!(state_of(&mut runtime, "kira", T0), before);
 
     event.occurred_at = T0 + 1.0;
     assert!(runtime.apply_event(&event).unwrap());
