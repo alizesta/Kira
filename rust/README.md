@@ -29,7 +29,7 @@ Build and import the Python extension on Windows from the repository root:
 scripts\build_rust_extension.bat
 ```
 
-The script uses the active `python` interpreter, requires Rust 1.85+ and Maturin, builds the release PyO3 module, then imports it and checks the `EmotionalEngine`, `CharacterState` and `SelfAwarenessRuntime` exports. If Maturin is missing, install it in that same environment with `python -m pip install maturin`.
+The script prefers `.venv\\Scripts\\python.exe` (or accepts an explicit `KIRA_PYTHON`), requires Rust 1.85+ and Maturin, builds and installs the release wheel into that interpreter, then imports it and checks the `EmotionalEngine`, `CharacterState` and `SelfAwarenessRuntime` exports. If Maturin is missing, install it in the selected environment with `python -m pip install maturin`.
 
 For a manual build from the crate directory:
 
