@@ -16,7 +16,7 @@ pub use aggregate_snapshot::{
     AggregateSnapshot, AggregateSnapshotError, DecodedAggregate, AGGREGATE_SNAPSHOT_SCHEMA,
 };
 pub use emotional_engine::EmotionalEngine;
-pub use events::{EmotionEvent, EmotionEventPayload, EventProvenance, FeedbackCategory, ReplyEmotion, RuntimeEventEffects, UserSignal};
+pub use events::{EmotionEvent, EmotionEventPayload, EventApplyOutcome, EventProvenance, FeedbackCategory, ReplyEmotion, RuntimeEventEffects, UserSignal};
 pub use identity::{CharacterId, CharacterProfile};
 pub use introspection::{
     CapabilityEstimate, CapabilityEvidence, CapabilityLimit, EvidenceSource, EvidenceStatus,
