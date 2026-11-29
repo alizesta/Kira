@@ -408,7 +408,7 @@ Relationship lifecycle transitions are carried by the same canonical event strea
 
 The implementation now has explicit per-character synchronization and cleanup boundaries:
 
-- Each `EmotionalRuntime` instance owns a distinct re-entrant lock, state object, relationship engine and caller-supplied persistence path. The module-level legacy lock constant remains for compatibility but is no longer shared by every character runtime.
+- Each character persistence path has its own re-entrant lock: runtime instances for the same file share that lock to serialize writes, while Kira, Ren and Mika paths use independent locks. State objects and relationship engines remain instance-local. The module-level legacy lock is retained only for the default Kira state path.
 - `RustMoodShadowIntegration` validates canonical character IDs before creating per-character locks. Transition, observer, authority and rollback operations serialize on the matching character lock; unrelated characters retain independent locks.
 - `RustAuthorityGate` synchronizes its enabled-character set. Authoritative mutation counters are updated while holding the corresponding integration character lock, including memory writes and canonical event commits before durable save.
 - A failed or disabled character mirror is discarded through a character-scoped cleanup path. Its emotion and aggregate mirrors and its runtime memory observers are removed without touching another character's maps or rollout flag.
