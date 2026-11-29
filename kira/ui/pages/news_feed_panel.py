@@ -151,8 +151,8 @@ class _CoverImageLabel(QLabel):
         self._original = QPixmap()
         self.setObjectName("newsCardCover")
         self.setAlignment(Qt.AlignCenter)
-        self.setMinimumHeight(82)
-        self.setFixedHeight(82)
+        self.setMinimumHeight(96)
+        self.setFixedHeight(96)
         self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
 
     def set_cover(self, data: bytes):
@@ -231,13 +231,13 @@ class _NewsCard(QFrame):
         self.setObjectName("newsStoryCard")
         self.setStyleSheet(_CARD_STYLE)
         self.setMinimumWidth(0)
-        self.setMinimumHeight(0)
-        self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
+        self.setMinimumHeight(354)
+        self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Preferred)
         self.setLayoutDirection(Qt.RightToLeft)
 
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(8, 8, 8, 8)
-        layout.setSpacing(5)
+        layout.setContentsMargins(10, 10, 10, 10)
+        layout.setSpacing(6)
 
         self.cover = _CoverImageLabel(self)
         layout.addWidget(self.cover)
@@ -253,13 +253,18 @@ class _NewsCard(QFrame):
         meta = QLabel("  ·  ".join(meta_parts), self)
         meta.setObjectName("newsCardCategory")
         meta.setWordWrap(True)
-        meta.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
+        meta.setMaximumHeight(36)
+        meta.setAlignment(Qt.AlignRight | Qt.AlignTop)
         layout.addWidget(meta)
 
-        title = QLabel(str(item.get("title") or "خبر"), self)
+        title_text = str(item.get("title") or "خبر").strip()
+        if len(title_text) > 112:
+            title_text = title_text[:109].rsplit(" ", 1)[0].rstrip(" ،؛:") + "…"
+        title = QLabel(title_text, self)
         title.setObjectName("newsCardTitle")
         title.setWordWrap(True)
-        title.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
+        title.setMaximumHeight(58)
+        title.setAlignment(Qt.AlignRight | Qt.AlignTop)
         title.setTextInteractionFlags(Qt.TextSelectableByMouse)
         layout.addWidget(title)
 
@@ -275,7 +280,7 @@ class _NewsCard(QFrame):
         body.setWordWrap(True)
         body.setAlignment(Qt.AlignRight | Qt.AlignTop)
         body.setTextInteractionFlags(Qt.TextSelectableByMouse)
-        body.setMaximumHeight(58)
+        body.setMaximumHeight(68)
         layout.addWidget(body)
         if confidence:
             confidence_label = QLabel(confidence, self)
@@ -285,12 +290,14 @@ class _NewsCard(QFrame):
                 "color:#b9a2ec;font-size:11px;background:rgba(109,72,176,65);"
                 "border:1px solid rgba(139,92,246,90);border-radius:7px;padding:4px 8px;"
             )
+            confidence_label.setMaximumHeight(26)
             layout.addWidget(confidence_label)
 
         layout.addStretch(1)
         open_button = QPushButton("مشاهدهٔ گزارش اصلی  ↗", self)
         open_button.setObjectName("newsCardOpen")
-        open_button.setMaximumHeight(28)
+        open_button.setMinimumHeight(30)
+        open_button.setMaximumHeight(30)
         open_button.setCursor(Qt.PointingHandCursor)
         article_url = str(item.get("url") or "").strip()
         open_button.clicked.connect(lambda _checked=False, url=article_url: _open_source(url))
@@ -344,6 +351,8 @@ class NewsFeedPanel(QFrame):
         self._image_cache: dict[str, bytes] = {}
         self._image_loading: set[str] = set()
         self._image_labels: dict[str, list[_CoverImageLabel]] = {}
+        self._cards: list[_NewsCard] = []
+        self._grid_columns = 0
 
         self.setObjectName("newsFeedPanel")
         self.setMinimumSize(0, 0)
@@ -412,10 +421,13 @@ class NewsFeedPanel(QFrame):
         self.cards_container = QWidget()
         self.cards_container.setObjectName("newsCardsContainer")
         self.cards_container.setLayoutDirection(Qt.LeftToRight)
+        self.cards_container.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Minimum)
+        self.cards_container.setMinimumWidth(0)
         self.cards_layout = QGridLayout(self.cards_container)
         self.cards_layout.setContentsMargins(7, 5, 7, 12)
         self.cards_layout.setHorizontalSpacing(12)
-        self.cards_layout.setVerticalSpacing(10)
+        self.cards_layout.setVerticalSpacing(12)
+        self.cards_scroll.setAlignment(Qt.AlignTop | Qt.AlignLeft)
         self.cards_scroll.setWidget(self.cards_container)
         self.feed_stack.addWidget(self.cards_scroll)
 
@@ -612,19 +624,27 @@ class NewsFeedPanel(QFrame):
                 )
 
     def _refresh_card_widths(self):
-        """Fit three columns of compact stories into the visible feed area."""
+        """Keep cards readable and let the grid collapse before its columns become cramped."""
         if not hasattr(self, "cards_scroll") or not hasattr(self, "cards_layout"):
             return
         margins = self.cards_layout.contentsMargins()
         available = (
             self.cards_scroll.viewport().width()
             - margins.left() - margins.right()
-            - 2 * self.cards_layout.horizontalSpacing()
         )
         if available <= 0:
             return
-        width = max(190, available // 3)
-        for card in self.cards_container.findChildren(_NewsCard):
+        spacing = max(0, self.cards_layout.horizontalSpacing())
+        columns = 3 if available >= 900 else 2 if available >= 560 else 1
+        if columns != self._grid_columns:
+            for index, card in enumerate(self._cards):
+                self.cards_layout.removeWidget(card)
+                self.cards_layout.addWidget(card, index // columns, index % columns)
+            self._grid_columns = columns
+        for column in range(columns):
+            self.cards_layout.setColumnStretch(column, 1)
+        width = max(1, (available - spacing * (columns - 1)) // columns)
+        for card in self._cards:
             card.setFixedWidth(width)
 
     def resizeEvent(self, event):
@@ -639,16 +659,20 @@ class NewsFeedPanel(QFrame):
                 widget.setParent(None)
                 widget.deleteLater()
         self._image_labels = {}
+        self._cards = []
+        self._grid_columns = 0
         if not items:
+            self.cards_scroll.verticalScrollBar().setValue(0)
             self.feed_stack.setCurrentWidget(self.empty_state)
             return
-        for index, item in enumerate(items):
+        for item in items:
             card = _NewsCard(item, self, self.cards_container)
-            card.setFixedHeight(270)
-            self.cards_layout.addWidget(card, index // 3, index % 3)
+            self._cards.append(card)
+            self.cards_layout.addWidget(card, 0, 0)
         self.cards_scroll.install_drag_targets(self.cards_container)
         self.feed_stack.setCurrentWidget(self.cards_scroll)
         self.cards_container.updateGeometry()
+        self.cards_scroll.verticalScrollBar().setValue(0)
         QTimer.singleShot(0, self._refresh_card_widths)
 
     def _register_image(self, article_url: str, image_url: str, label: _CoverImageLabel):
