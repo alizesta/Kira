@@ -148,9 +148,9 @@ class RustRolloutTests(unittest.TestCase):
 
     def test_failed_persistence_never_enables_rust(self):
         with tempfile.TemporaryDirectory() as directory:
-            settings = Path(directory) / "is-a-directory"
-            settings.mkdir()
+            settings = Path(directory) / "flags.json"
             rollout = RustRollout(settings_path=settings)
+            settings.mkdir()
             with self.assertRaises(RustRolloutSettingsError):
                 rollout.set_enabled("kira", True)
             self.assertFalse(rollout.is_enabled("kira"))
