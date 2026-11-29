@@ -6,6 +6,7 @@
 use crate::events::{FeedbackCategory, RuntimeEventEffects, UserSignal};
 use crate::identity::{CharacterId, CharacterProfile};
 use crate::introspection::{EvidenceStatus, ReflectionHint, SelfModel, SelfModelError};
+use crate::learning::{LearningError, LearningOutcome};
 use crate::memory::{EmotionalMemory, MemoryCreateOutcome, MemoryError};
 use crate::runtime::{CharacterRegistry, CharacterState};
 use crate::snapshot::SnapshotError;
@@ -26,6 +27,8 @@ pub enum SelfAwarenessError {
     Memory(MemoryError),
     SelfModel(SelfModelError),
     Snapshot(SnapshotError),
+    Learning(LearningError),
+    AggregateSnapshot(String),
 }
 
 impl fmt::Display for SelfAwarenessError {
@@ -39,6 +42,8 @@ impl fmt::Display for SelfAwarenessError {
             Self::Memory(error) => write!(f, "memory rejected: {error:?}"),
             Self::SelfModel(error) => write!(f, "self-model rejected: {error}"),
             Self::Snapshot(error) => write!(f, "snapshot rejected: {error}"),
+            Self::Learning(error) => write!(f, "learning rejected: {error}"),
+            Self::AggregateSnapshot(error) => write!(f, "aggregate snapshot rejected: {error}"),
         }
     }
 }
@@ -202,8 +207,8 @@ impl SelfAwarenessRuntime {
         now: f64,
     ) -> Result<(), SelfAwarenessError> {
         self.state_mut(id)?
-            .emotional_engine_mut(id)?
-            .observe_typed_feedback(category, now)
+            .observe_feedback_and_learn(id, category, now)
+            .map(|_| ())
             .map_err(SelfAwarenessError::Emotion)
     }
 
@@ -332,6 +337,49 @@ impl SelfAwarenessRuntime {
         }
         view.memory_count = state.emotional_memory_count(id, now.floor() as i64)?;
         Ok(view)
+    }
+
+    /// Read the one authoritative learning profile owned by CharacterState.
+    pub fn learning_json(&self, id: &CharacterId) -> Result<String, SelfAwarenessError> {
+        Ok(self.state(id)?.serialize_learning(id)?)
+    }
+
+    pub fn rollback_learning(
+        &mut self,
+        id: &CharacterId,
+        version: u64,
+        now: f64,
+    ) -> Result<u64, SelfAwarenessError> {
+        Ok(self.state_mut(id)?.rollback_learning(id, version, now)?)
+    }
+
+    pub fn restore_learning_json(
+        &mut self,
+        id: &CharacterId,
+        payload: &str,
+        now: f64,
+    ) -> Result<(), SelfAwarenessError> {
+        Ok(self.state_mut(id)?.restore_learning(id, payload, now)?)
+    }
+
+    /// Capture and restore the complete schema-v4 aggregate, including learning.
+    pub fn aggregate_snapshot_json(
+        &mut self,
+        id: &CharacterId,
+        now: f64,
+    ) -> Result<String, SelfAwarenessError> {
+        self.registry.aggregate_snapshot_json(id, now)
+            .map_err(|error| SelfAwarenessError::AggregateSnapshot(error.to_string()))
+    }
+
+    pub fn restore_aggregate_json(
+        &mut self,
+        id: &CharacterId,
+        payload: &str,
+        now: f64,
+    ) -> Result<(), SelfAwarenessError> {
+        self.registry.restore_aggregate_json(id, payload, now)
+            .map_err(|error| SelfAwarenessError::AggregateSnapshot(error.to_string()))
     }
 
     pub fn snapshot_json(
