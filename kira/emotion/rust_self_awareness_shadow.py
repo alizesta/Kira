@@ -114,8 +114,8 @@ class RustSelfAwarenessShadow:
         timestamp = float(now)
         text_value = str(text or "").strip()[:280]
         impact_value = float(impact)
-        if not math.isfinite(timestamp) or timestamp < 0:
-            raise ValueError("memory timestamp must be finite and non-negative")
+        if not math.isfinite(timestamp) or timestamp < 0 or timestamp >= (2**63 - 1):
+            raise ValueError("memory timestamp must be finite, non-negative and within the supported clock range")
         if not math.isfinite(impact_value):
             raise ValueError("memory impact must be finite")
         if not text_value:
@@ -210,8 +210,8 @@ class RustSelfAwarenessShadow:
     def prune_expired_memories(self, character_id: str, now: float) -> int:
         cid = self._id(character_id)
         timestamp = float(now)
-        if not math.isfinite(timestamp) or timestamp < 0:
-            raise ValueError("memory timestamp must be finite and non-negative")
+        if not math.isfinite(timestamp) or timestamp < 0 or timestamp >= (2**63 - 1):
+            raise ValueError("memory timestamp must be finite, non-negative and within the supported clock range")
         removed = int(self._runtime.prune_memories(cid, int(timestamp)))
         self.save(cid, timestamp)
         return removed
