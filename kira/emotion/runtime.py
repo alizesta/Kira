@@ -152,7 +152,7 @@ class EmotionalRuntime:
         self.config = _as_mapping(library.rules.get("emotional_runtime")) if library else {}
         self.path = Path(path) if path else Path(DATA_DIR) / STATE_FILE
         self.clock = clock
-        self._lock = LOCK
+        self._lock = threading.RLock()
         self.base_traits = self._normalise_traits(base_traits or BASE_TRAITS)
         self._state = self._load()
         self.relationship_engine = RelationshipEngine(DEFAULTS["relationship"])
