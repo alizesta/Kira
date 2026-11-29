@@ -1,4 +1,5 @@
 import tempfile
+import threading
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -10,6 +11,7 @@ from kira.emotion.rust_shadow import RustEmotionShadow
 class _Runtime:
     library = None
     _state = {"updated": 100.0, "emotions": {}, "behaviors": {}, "energy": 75.0}
+    _lock = threading.RLock()
 
     def snapshot(self, now):
         return {
@@ -94,6 +96,30 @@ class RustMoodShadowIntegrationTests(unittest.TestCase):
             self.assertFalse(accepted)
             self.assertFalse(integration._rollout.is_enabled("kira"))
             self.assertTrue(integration._rollout.is_enabled("ren"))
+
+    def test_seed_uses_an_isolated_atomic_copy_of_python_state(self):
+        with tempfile.TemporaryDirectory() as directory:
+            integration = RustMoodShadowIntegration(Path(directory) / "flags.json")
+            runtime = _Runtime()
+            runtime._state = {
+                "updated": 100.0,
+                "emotions": {"happy": 12.0},
+                "behaviors": {},
+                "energy": 75.0,
+            }
+            captured = {}
+
+            def create(_library, _now, python_state=None):
+                captured["state"] = python_state
+                return _Shadow()
+
+            with patch.object(RustEmotionShadow, "create", side_effect=create):
+                integration._create_shadow(runtime, 100.0)
+
+            runtime._state["emotions"]["happy"] = 99.0
+            self.assertEqual(captured["state"]["emotions"]["happy"], 12.0)
+            self.assertIsNot(captured["state"], runtime._state)
+            self.assertIsNot(captured["state"]["emotions"], runtime._state["emotions"])
 
     def test_persisted_opt_in_is_preflighted_and_seeded_from_python_state(self):
         with tempfile.TemporaryDirectory() as directory:
