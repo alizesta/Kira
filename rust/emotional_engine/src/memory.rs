@@ -262,24 +262,35 @@ mod tests {
     }
 
     #[test]
-    fn retention_uses_strict_kind_specific_ttl_and_capacity() {
+    fn ttl_filters_recall_but_does_not_delete_persisted_records() {
         let owner = id("mika");
-        let mut ttl_store = EmotionalMemoryStore::new(owner.clone());
+        let mut store = EmotionalMemoryStore::new(owner.clone());
         let interaction = memory(
             &owner,
             "interaction",
             MemoryKind::Interaction,
-            "old interaction",
-            20.0,
+            "a highly relevant old interaction",
+            100.0,
             0,
-            None,
+            Some(UserSignal::Stressed),
         );
-        ttl_store.create(&owner, interaction, 0).unwrap();
-        assert_eq!(ttl_store.count(&owner, INTERACTION_TTL_SECONDS).unwrap(), 1);
-        assert_eq!(ttl_store.count(&owner, INTERACTION_TTL_SECONDS + 1).unwrap(), 0);
+        store.create(&owner, interaction, 0).unwrap();
 
-        let mut store = EmotionalMemoryStore::new(owner.clone());
-        let mut character_emotion_store = EmotionalMemoryStore::new(owner.clone());
+        assert_eq!(store.count(&owner, INTERACTION_TTL_SECONDS).unwrap(), 1);
+        assert_eq!(store.recall(&owner, None, INTERACTION_TTL_SECONDS, 4).unwrap().len(), 1);
+        assert_eq!(store.count(&owner, INTERACTION_TTL_SECONDS + 1).unwrap(), 1);
+        assert!(store.recall(&owner, None, INTERACTION_TTL_SECONDS + 1, 4).unwrap().is_empty());
+        assert_eq!(store.all(&owner, INTERACTION_TTL_SECONDS + 1).unwrap().len(), 1);
+        assert_eq!(
+            serde_json::from_str::<Vec<EmotionalMemory>>(
+                &store.to_json(&owner, INTERACTION_TTL_SECONDS + 1).unwrap()
+            ).unwrap().len(),
+            1
+        );
+        assert_eq!(store.prune_expired(&owner, INTERACTION_TTL_SECONDS + 1).unwrap(), 1);
+        assert_eq!(store.count(&owner, INTERACTION_TTL_SECONDS + 1).unwrap(), 0);
+
+        let mut emotion_store = EmotionalMemoryStore::new(owner.clone());
         let character_emotion = memory(
             &owner,
             "character-emotion",
@@ -289,16 +300,18 @@ mod tests {
             0,
             None,
         );
-        character_emotion_store.create(&owner, character_emotion, 0).unwrap();
+        emotion_store.create(&owner, character_emotion, 0).unwrap();
         assert_eq!(
-            character_emotion_store.count(&owner, CHARACTER_EMOTION_TTL_SECONDS).unwrap(),
+            emotion_store.count(&owner, CHARACTER_EMOTION_TTL_SECONDS + 1).unwrap(),
             1
         );
+        assert!(emotion_store.recall(&owner, None, CHARACTER_EMOTION_TTL_SECONDS + 1, 4).unwrap().is_empty());
         assert_eq!(
-            character_emotion_store.count(&owner, CHARACTER_EMOTION_TTL_SECONDS + 1).unwrap(),
-            0
+            emotion_store.prune_expired(&owner, CHARACTER_EMOTION_TTL_SECONDS + 1).unwrap(),
+            1
         );
 
+        let mut capacity_store = EmotionalMemoryStore::new(owner.clone());
         for index in 0..(MAX_MEMORIES + 1) {
             let item = memory(
                 &owner,
@@ -309,11 +322,49 @@ mod tests {
                 1_000 + index as i64,
                 None,
             );
-            store.create(&owner, item, 1_000 + index as i64).unwrap();
+            capacity_store.create(&owner, item, 1_000 + index as i64).unwrap();
         }
-        assert_eq!(store.count(&owner, 1_000 + MAX_MEMORIES as i64).unwrap(), MAX_MEMORIES);
-        assert!(store.all(&owner, 1_000 + MAX_MEMORIES as i64).unwrap()
+        assert_eq!(capacity_store.count(&owner, 1_000 + MAX_MEMORIES as i64).unwrap(), MAX_MEMORIES);
+        assert!(capacity_store.all(&owner, 1_000 + MAX_MEMORIES as i64).unwrap()
             .iter().all(|item| item.id != "m-0"));
+    }
+
+    #[test]
+    fn repeating_an_expired_experience_reinforces_the_existing_python_memory() {
+        let owner = id("kira");
+        let mut store = EmotionalMemoryStore::new(owner.clone());
+        let first = memory(
+            &owner,
+            "first-id",
+            MemoryKind::Interaction,
+            "same old experience",
+            20.0,
+            0,
+            Some(UserSignal::Stressed),
+        );
+        store.create(&owner, first, 0).unwrap();
+
+        let repeated_at = INTERACTION_TTL_SECONDS + 1;
+        let duplicate = memory(
+            &owner,
+            "new-id",
+            MemoryKind::Interaction,
+            "same old experience",
+            5.0,
+            repeated_at,
+            Some(UserSignal::Stressed),
+        );
+        assert_eq!(
+            store.create(&owner, duplicate, repeated_at).unwrap(),
+            MemoryCreateOutcome::Reinforced
+        );
+
+        let saved = store.all(&owner, repeated_at).unwrap();
+        assert_eq!(saved.len(), 1);
+        assert_eq!(saved[0].id, "first-id");
+        assert_eq!(saved[0].impact, 24.0);
+        assert_eq!(saved[0].reinforcements, 1);
+        assert_eq!(saved[0].reinforced_at, repeated_at);
     }
 
     #[test]
