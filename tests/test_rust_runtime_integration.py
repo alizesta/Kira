@@ -306,9 +306,33 @@ class RustMoodShadowIntegrationTests(unittest.TestCase):
                     "last_recalled": 0.0, "recall_count": 0, "reinforcements": 0,
                 }]}
 
+            class EmotionShadow:
+                def apply_event(self, event):
+                    order.append(("emotion-event", event["event_id"]))
+                    return True
+
+                def export_state(self):
+                    return {"emotional_state_json": json.dumps({
+                        "emotions": {}, "behaviors": {}, "energy": 75.0,
+                        "relationship": {}, "last_interaction": 0.0,
+                        "user_states": [], "recent_events": [],
+                    })}
+
             class Facade:
-                def observe_memory(self, character_id, kind, text, impact, now, signal):
+                def observe_memory(self, character_id, kind, text, impact, now, signal, mirror=None):
                     order.append((character_id, kind, text, impact, now, signal))
+                    mirror({
+                        "event_id": "memory-test-1", "character_id": character_id,
+                        "occurred_at": now, "confidence": 1.0, "provenance": "system",
+                        "payload": {"kind": "memory_created", "memory": {}},
+                    })
+
+                def view(self, character_id, now):
+                    return {"emotional_state_json": json.dumps({
+                        "emotions": {}, "behaviors": {}, "energy": 75.0,
+                        "relationship": {}, "last_interaction": 0.0,
+                        "user_states": [], "recent_events": [],
+                    })}
 
                 def compare_memories(self, character_id, memories, now):
                     return {"equal": True, "differences": []}
@@ -316,14 +340,15 @@ class RustMoodShadowIntegrationTests(unittest.TestCase):
             runtime = Runtime()
             facade = Facade()
             integration._feedback_shadows["kira"] = facade
+            integration._shadows["kira"] = EmotionShadow()
             integration._record_memory_event(
                 "kira", runtime, "interaction", "The user was stressed before an exam",
                 16.0, 100.0, "stressed",
             )
-            self.assertEqual(order, [(
-                "kira", "interaction", "The user was stressed before an exam",
-                16.0, 100.0, "stressed",
-            )])
+            self.assertEqual(order, [
+                ("kira", "interaction", "The user was stressed before an exam", 16.0, 100.0, "stressed"),
+                ("emotion-event", "memory-test-1"),
+            ])
             self.assertTrue(integration._rollout.is_enabled("kira"))
 
     def test_canonical_reset_reseeds_memory_after_python_reset(self):
