@@ -114,6 +114,9 @@ When the owner lifts the waiver, run these gates and report exact results. Until
 
 ## 7. Reference map
 
-- `ARCHITECTURE.md`: target architecture, module ownership, event envelope, character profile guardrails and migration invariants.
-- `docs/TASKS_SPEC.md`: task-specific DoD and implementation scope. Read only the assigned task's section.
+- `ARCHITECTURE.md`: target architecture, verified source/module ownership (including aggregate snapshots and learning submodules), event envelope, character profile guardrails and migration invariants.
+- `PARITY_MATRIX.md`: Python/Rust behavior mapping and parity evidence; consult only for parity work.
+- `PYTHON_BRIDGE.md`: PyO3 and Python adapter contracts; consult only for bridge/integration work.
+- `SELF_AWARENESS_EVALUATION.md`: capability/evaluation criteria; consult only for self-awareness evaluation work.
+- `docs/TASKS_SPEC.md`: task acceptance criteria and implementation scope. Read only the assigned task's section.
 - `docs/HANDOFF_ARCHIVE.md`: closed/superseded handoffs and resolved Task 2 parity diagnosis. Do not read at task start.
