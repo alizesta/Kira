@@ -56,6 +56,18 @@ impl CharacterState {
         self.self_model.record_uncertainty(character_id)
     }
 
+    pub fn record_error(
+        &mut self,
+        character_id: &CharacterId,
+        evidence_ids: &[String],
+        now: i64,
+    ) -> Result<u64, SelfModelError> {
+        if &self.profile.id != character_id {
+            return Err(SelfModelError::ScopeMismatch);
+        }
+        self.self_model.record_error(character_id, evidence_ids, now)
+    }
+
     pub fn record_verified_correction(
         &mut self,
         character_id: &CharacterId,
