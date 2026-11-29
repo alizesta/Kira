@@ -181,8 +181,10 @@ fn character_snapshot_round_trips_full_state_and_keeps_registry_scopes_isolated(
 
     let wrong_scope = payload.replace("\"character_id\":\"kira\"", "\"character_id\":\"ren\"");
     assert!(registry.restore_snapshot_json(&kira_id, &wrong_scope, 300).is_err());
-    let future_capture = payload.replace("\"captured_at\":200", "\"captured_at\":500");
-    assert!(registry.restore_snapshot_json(&kira_id, &future_capture, 300).is_err());
+    let mut future_snapshot: serde_json::Value = serde_json::from_str(&payload).unwrap();
+    future_snapshot["captured_at"] = serde_json::json!(500.25);
+    let future_capture = serde_json::to_string(&future_snapshot).unwrap();
+    assert!(registry.restore_snapshot_json(&kira_id, &future_capture, 300.75).is_err());
 
     let before = registry.get(&kira_id).unwrap().self_model.uncertainty_count;
     let mut corrupted: serde_json::Value = serde_json::from_str(&payload).unwrap();
