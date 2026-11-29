@@ -270,6 +270,21 @@ impl EmotionalEngine {
             },
         )
     }
+
+    /// Apply a canonical event after checking that its character scope matches this mirror.
+    pub fn apply_event_json(&mut self, expected_character_id: &str, payload: &str) -> PyResult<bool> {
+        let event: EmotionEvent = serde_json::from_str(payload)
+            .map_err(pyo3::exceptions::PyValueError::new_err)?;
+        event.validate().map_err(pyo3::exceptions::PyValueError::new_err)?;
+        if event.character_id != expected_character_id {
+            return Err(pyo3::exceptions::PyValueError::new_err(
+                "event character scope does not match the Rust mirror",
+            ));
+        }
+        EmotionalEngine::apply_event(self, &event)
+            .map_err(pyo3::exceptions::PyValueError::new_err)
+    }
+
 }
 
 impl EmotionalEngine {
