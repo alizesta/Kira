@@ -298,7 +298,7 @@ class _NewsCard(QFrame):
                 "color:#b9a2ec;font-size:11px;background:rgba(109,72,176,65);"
                 "border:1px solid rgba(139,92,246,90);border-radius:7px;padding:4px 8px;"
             )
-            confidence_label.setMaximumHeight(22)
+            confidence_label.setMaximumHeight(26)
             layout.addWidget(confidence_label)
 
         layout.addStretch(1)
@@ -306,6 +306,7 @@ class _NewsCard(QFrame):
         open_button.setObjectName("newsCardOpen")
         open_button.setMinimumHeight(28)
         open_button.setMaximumHeight(28)
+        open_button.setStyleSheet("padding:3px 10px;font-size:11px;")
         open_button.setCursor(Qt.PointingHandCursor)
         article_url = str(item.get("url") or "").strip()
         open_button.clicked.connect(lambda _checked=False, url=article_url: _open_source(url))
