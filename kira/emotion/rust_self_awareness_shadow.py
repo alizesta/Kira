@@ -13,7 +13,7 @@ import re
 import tempfile
 import uuid
 from pathlib import Path
-from typing import Any, Mapping, Sequence
+from typing import Any, Callable, Mapping, Sequence
 
 from .rust_policy import build_runtime_kwargs, build_rust_state_json
 from .rust_memory_migration import memory_id, migrate_legacy_memories
