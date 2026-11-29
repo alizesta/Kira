@@ -140,6 +140,26 @@ fn character_state_exposes_identity_read_only_for_registry_key_stability() {
     assert_eq!(registry.get(&kira_id).unwrap().profile().display_name, "Kira");
 }
 
+#[test]
+fn public_emotional_engine_access_requires_matching_character_scope() {
+    let kira_id = CharacterId::new("kira").unwrap();
+    let ren_id = CharacterId::new("ren").unwrap();
+    let mut kira = CharacterState::new(profile("kira", "Kira")).unwrap();
+
+    assert!(kira.emotional_engine(&ren_id).is_err());
+    assert!(kira.emotional_engine_mut(&ren_id).is_err());
+
+    kira.emotional_engine_mut(&kira_id)
+        .unwrap()
+        .observe_signal("praise", 100.0)
+        .unwrap();
+    assert!(kira.emotional_engine(&kira_id)
+        .unwrap()
+        .to_json()
+        .unwrap()
+        .contains("\"praise\""));
+}
+
 
 #[test]
 fn character_snapshot_round_trips_full_state_and_keeps_registry_scopes_isolated() {
@@ -175,7 +195,7 @@ fn character_snapshot_round_trips_full_state_and_keeps_registry_scopes_isolated(
     assert_eq!(restored_kira.self_model(&kira_id).unwrap().uncertainty_count, 4);
     assert_eq!(restored_kira.schema_version, 1);
     assert_eq!(restored_kira.emotional_memory_count(&kira_id, 300).unwrap(), 1);
-    assert!(restored_kira.emotional_engine.to_json().unwrap().contains("\"praise\""));
+    assert!(restored_kira.emotional_engine(&kira_id).unwrap().to_json().unwrap().contains("\"praise\""));
     assert_eq!(registry.get(&ren_id).unwrap().self_model(&ren_id).unwrap().uncertainty_count, 9);
     assert_eq!(registry.get(&mika_id).unwrap().self_model(&mika_id).unwrap().uncertainty_count, 12);
 
