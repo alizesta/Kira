@@ -58,11 +58,14 @@ impl CharacterSnapshot {
         if !self.self_model.validate_at_time(self.captured_at) {
             return Err(SnapshotError::InvalidSelfModel);
         }
-        EmotionalEngine::from_snapshot_parts(
+        let engine = EmotionalEngine::from_snapshot_parts(
             &self.emotional_engine_json,
             &self.runtime_config_json,
             self.captured_at,
         ).map_err(SnapshotError::InvalidEmotionalState)?;
+        if (engine.state_updated_at() - self.captured_at).abs() > 1e-6 {
+            return Err(SnapshotError::StateTimestampMismatch);
+        }
         if self.emotional_memories.len() > MAX_MEMORIES {
             return Err(SnapshotError::InvalidMemories("snapshot exceeds memory capacity".to_string()));
         }
@@ -79,6 +82,7 @@ impl CharacterSnapshot {
 pub enum SnapshotError {
     ScopeMismatch,
     InvalidTimestamp,
+    StateTimestampMismatch,
     UnsupportedSchema,
     InvalidProfile,
     InvalidSelfModel,
@@ -94,6 +98,7 @@ impl fmt::Display for SnapshotError {
         match self {
             Self::ScopeMismatch => f.write_str("character snapshot scope mismatch"),
             Self::InvalidTimestamp => f.write_str("invalid or backwards snapshot timestamp"),
+            Self::StateTimestampMismatch => f.write_str("snapshot capture time does not match engine state time"),
             Self::UnsupportedSchema => f.write_str("unsupported character snapshot schema"),
             Self::InvalidProfile => f.write_str("invalid character profile in snapshot"),
             Self::InvalidSelfModel => f.write_str("invalid self-model in snapshot"),
