@@ -25,8 +25,8 @@ Execution order: Task 1 → 2 → 3 → 4 → 5 → 6 → 7 → 8 → 9 → 10. 
 | **1** | Rust foundation and engine decomposition (KR-01, KR-02A) | Preserve workspace/contracts, validated character scope, thin PyO3 boundary, stable Python APIs and pure Rust transitions. | OWNER ACCEPTED — UNTESTED |
 | **2** | Emotion behavior parity (KR-02B) | Match frozen Python behavior for signals, model proposals, replies, feedback, events, energy, decay, relationship and absence. | SOURCE COMPLETE — RUNTIME PARITY UNVERIFIED |
 | **3** | Character-scoped emotional memory (KR-03) | Complete lifecycle, provenance, capacity, serialization, legacy migration and live adapter integration; reject malformed/cross-character records. | CODING COMPLETE — TESTS NOT RUN |
-| **4** | Per-character self-state, time and persistence (KR-04) | Complete aggregate ownership, monotonic explicit-time progression, schema-v4 aggregate migration and atomic restore. | IMPLEMENTED — INTEGRATION / MIGRATION PENDING |
-| **5** | Identity, self-model and introspection (KR-05/06) | Integrate scoped identity, capability evidence, bounded reflection and uncertainty/correction lifecycle. | IMPLEMENTED — INTEGRATION INCOMPLETE / UNVERIFIED |
+| **4** | Per-character self-state, time and persistence (KR-04) | Complete aggregate ownership, monotonic explicit-time progression, schema-v4 aggregate migration and atomic restore. | SOURCE COMPLETE — runtime/migration verification deferred |
+| **5** | Identity, self-model and introspection (KR-05/06) | Integrate scoped identity, capability evidence, bounded reflection and uncertainty/correction lifecycle. | SOURCE IMPLEMENTED (turn observer) — capability/limit feeds and verification pending |
 | **6** | Adaptive learning, unified facade and rollout scaffolding (KR-07/08/09) | Single CharacterState learning owner, versioned aggregate persistence, orchestration-only facade and reversible per-character rollout. | SOURCE COMPLETE — NATIVE / PYTHON / PYO3 VERIFICATION DEFERRED |
 | **7** | Rust-owned emotion inputs and transitions (KR-10) | Route all live inputs through one typed, validated, deduplicated, atomic Rust transition boundary; add confidence-scaled momentum, hysteresis, contextual absence/return and profile-governed initiative. | SOURCE IMPLEMENTATION COMPLETE — runtime/parity verification deferred |
 | **8** | Rust-owned feedback and adaptive learning (KR-11) | Route feedback through typed Rust events and the single character-scoped learning owner with bounded updates and rollback. | SOURCE IMPLEMENTATION COMPLETE — runtime/parity verification deferred |
@@ -39,8 +39,8 @@ Execution order: Task 1 → 2 → 3 → 4 → 5 → 6 → 7 → 8 → 9 → 10. 
 
 - Task 2: source mapping review found no remaining mapping differences; first-advance baseline defect is corrected. Public runtime parity and native integration remain unverified.
 - Task 3: Rust memory contracts exist; Python legacy migration and live adapter integration remain.
-- Task 4: schema-v3 snapshots exist; learning must be included through explicit backward-compatible schema-v4 migration. Production persistence ownership is not migrated.
-- Task 5: self-model/introspection contracts and scoped bridge methods exist; live application integration and native verification remain.
+- Task 4: schema-v4 `AggregateSnapshot` (unchanged nested v3 + learning, monotonic-time guard) is implemented and wired through the facade, PyO3 and sidecar v2; bare v3 stays readable. Production persistence ownership is not migrated; runtime verification remains.
+- Task 5: self-model/introspection contracts and scoped bridge methods exist; an opt-in turn observer mirrors tool evidence, observed errors and reflection hints into the Rust self-model. Capability/limit feeds, verified corrections and native verification remain.
 - Task 6: learning is owned by CharacterState; aggregate snapshot/facade/adapter integration and native verification remain. See active handoff below.
 - Task 7: opt-in mood lifecycle now dispatches canonical user/model/reply/library/initiative/reset events to Rust before the Python parity oracle; Python remains authoritative pending parity. Feedback remains a later KR-11 path. See active handoff below.
 - Task 8: classifier-provenance feedback events now apply confidence-scaled emotion/relationship effects and stage learning in the same CharacterState commit; live opt-in feedback uses a per-character facade sidecar, compares learned traits to the Python oracle, and disables only the affected character on failure. Python remains authoritative pending parity.
@@ -103,6 +103,20 @@ When the owner lifts the waiver, run these gates and report exact results. Until
 - **Safety:** Shadow rollout alone cannot activate authority. Rust read failures do not fall back to Python after acceptance; deactivation is blocked after Rust mutations until rollback reconciliation. Authority flags are process-local and default off after restart.
 - **Checks:** GitHub fetch-back/static review only. **Not run:** tests, native build/import, full parity, restart, Windows/PyO3, concurrency or rollback gates under owner waiver.
 - **Status:** PARTIAL — no production cutover enabled. **Next:** implement durable restart recovery and loss-aware full-state rollback, then execute all KR-13 gates after the owner lifts the verification waiver.
+
+### 2026-11-30 — Task 5 (KR-05/06) — Agent: Claude 1 [SOURCE COMPLETE (observer) — VERIFICATION DEFERRED]
+- **Result:** Opt-in shadow observer mirrors each finished turn into the character's Rust self-model: tool outcomes become evidence, failed tools count as observed errors, and the Python reflection hint is offered to Rust's bounded reflection rules (a rejection is reported, not fatal). Python output is unchanged; the observer never creates a facade.
+- **Files:** `kira/emotion/rust_self_model_observer.py`, `kira/app/reflection_application.py`, `tests/test_rust_self_model_observer.py`.
+- **API:** `observe_turn(runtime, character_id, tools, hint, now)`, `observe_finished_turn(character_id, tools, hint, now=None)`. No Rust change: evidence is added by read-modify-write of the aggregate self-model through `replace_self_model_json`.
+- **Deps:** None. **Checks:** `py_compile` and static review. **Not run:** all tests, native/PyO3.
+- **Status:** SOURCE COMPLETE for evidence/error/reflection; capability estimates, limits and verified corrections have no Python source yet. **Next:** public facade accessor instead of private `_feedback_shadows`; run tests after waiver.
+
+### 2026-11-30 — Task 4 (KR-04) — Agent: Claude 1 [SOURCE COMPLETE — VERIFICATION DEFERRED]
+- **Result:** Schema-v4 `AggregateSnapshot` nests an unchanged v3 `CharacterSnapshot` plus the learning JSON. Bare v3 still decodes (no learning: live learning is kept on restore, baseline on rebuild). Restore validates everything, including the live learning policy, before the first mutation. Capture/restore reject `now` earlier than max(engine time, latest learning time) before mutating.
+- **Files:** `aggregate_snapshot.rs`, `lib.rs`, `tests/aggregate_snapshot.rs`.
+- **API:** `AggregateSnapshot::{capture,decode,restore_into,to_json}`, `CharacterRegistry::{aggregate_snapshot_json,restore_aggregate_json}`, `AGGREGATE_SNAPSHOT_SCHEMA = 4`. Facade/PyO3/sidecar wiring was added under Task 6. The claim was not recorded before editing (tracker was too large to patch then).
+- **Deps:** None. **Checks:** static review only. **Not run:** build, fmt, Clippy, tests.
+- **Status:** SOURCE COMPLETE. **Next:** compile and run `tests/aggregate_snapshot.rs` after the waiver is lifted.
 
 ### 2026-11-30 — Task 9 (KR-12) — Agent: GPT-6 [SOURCE COMPLETE — VERIFICATION DEFERRED]
 - **Result:** Unified emotion/relationship, emotional memory and learning inside one per-character `CharacterState` aggregate facade. Added scoped `MemoryCreated`/`MemoryReinforced`/`MemoriesPruned` canonical events with atomic memory+engine commit, duplicate protection, timestamp/scope validation, reset clearing memory and learned evidence, and explicit scoped pruning.
