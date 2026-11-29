@@ -295,6 +295,14 @@ fn rejected_backwards_progression_does_not_expire_self_model_state() {
     let mut state = CharacterState::new(profile("kira", "Kira")).unwrap();
     state.advance(&kira_id, 100).unwrap();
     let mut model = state.self_model(&kira_id).unwrap().clone();
+    model.record_evidence(
+        CapabilityEvidence {
+            id: "event-3".to_owned(),
+            source: EvidenceSource::ToolResult,
+            observed_at: 50,
+        },
+        100,
+    ).unwrap();
     model.active_hint = Some(ReflectionHint {
         text: "Retain this until a valid progression is accepted".to_owned(),
         evidence_ids: vec!["event-3".to_owned()],
