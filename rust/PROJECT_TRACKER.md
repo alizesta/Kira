@@ -80,7 +80,7 @@ The facade only coordinates. It must not duplicate domain rules or own emotion t
 | `snapshot` | Versioned, validated per-character state checkpoint including runtime policy | Implemented; schema v3 |
 | `python_bridge` | Thin PyO3 bridge for scoped CharacterState snapshots and self-model/memory operations | Implemented; opt-in, no production wiring |
 | `behavior` | Delivery disposition, suppression and priority policy | Planned; partly embedded in engine |
-| `self_awareness` | Public facade coordinating all self-awareness domains | Planned |
+| `self_awareness` | Public facade coordinating all self-awareness domains | IMPLEMENTED — INTEGRATION INCOMPLETE — UNVERIFIED |
 | `learning` | Character-scoped explicit-feedback trait learning: Python rules, bounds, cooldown, delta cap, confidence floor, versioned history and rollback | Implemented; Python adapter and snapshot persistence pending |
 | Python adapter | Per-character Rust snapshot sidecar, timestamps, policy projection and shadow mode | `rust_policy.py`, `rust_shadow.py`, `rust_persistence.py`; diagnostic mood shadow wired but default-off; Python remains authoritative |
 
@@ -174,29 +174,53 @@ Rust must validate the event kind, payload vocabulary, numeric bounds, timestamp
 
 KR-10 implementation may begin with inventory/contracts and additive adapters, but must not claim migration completion until: (1) aggregate ownership is unambiguous, (2) the canonical event envelope and deduplication policy are defined, (3) profile/default provenance is explicit, and (4) live user/reply/event/absence/return/initiative/reset paths are routed through the same Rust transition boundary. Preserve the existing KR-10–KR-13 order and all current verification prohibitions.
 
-## 3. Roadmap
+## 3. Canonical execution roadmap — exactly 10 tasks
 
-Architecture is a constraint across all tasks, not a separate feature to postpone. Percentages are rough implementation estimates, not test or acceptance scores.
+This is the single execution order for the remaining Kira Rust work. It consolidates the original KR-01–KR-09 foundation into Tasks 1–6 and maps KR-10–KR-13 directly to Tasks 7–10. Older KR identifiers remain as technical traceability references; they are not additional execution tasks.
 
-| ID | Task | Scope / exit condition | Status |
+| Task | Consolidated scope | Required work and exit condition | Status |
 |---|---|---|---|
-| KR-01 | Rust foundation | Workspace, contracts, PyO3/build docs, isolation and evaluation gates; native build verified | OWNER ACCEPTED — UNTESTED (explicit owner waiver; native verification deferred) |
-| KR-02A | Modular engine decomposition | Split signal policy, state, config, tests and pure transitions from PyO3; stable API and behavior | OWNER ACCEPTED — UNTESTED (explicit owner waiver; native verification deferred) |
-| KR-02B | Emotion engine parity | Complete signal/reply/feedback/decay/energy/relationship/absence parity and Python fixtures | OWNER ACCEPTED — UNTESTED (explicit owner waiver; native verification deferred) |
-| KR-03 | Emotional memory | Character-scoped create/provenance/reinforce/recall/expiry/capacity/serialization/isolation | OWNER ACCEPTED — UNTESTED (explicit owner waiver; native verification deferred) |
-| KR-04 | Self-state model | Reliable per-character state snapshots, time progression, projections and persistence | OWNER ACCEPTED — UNTESTED (explicit owner waiver; native verification deferred) |
-| KR-05 | Identity & self-model | Stable identity, capabilities/limits, verified/inferred/unknown evidence, trait separation | OWNER ACCEPTED — UNTESTED (explicit owner waiver; native verification deferred) |
-| KR-06 | Introspection & reflection | Bounded evidence-linked error/uncertainty reflection, TTL/rate limits | OWNER ACCEPTED — UNTESTED (explicit owner waiver; native verification deferred) |
-| KR-07 | Adaptive learning | Explicit-feedback updates, thresholds, cooldown, bounded deltas and provenance | OWNER ACCEPTED — UNTESTED (explicit owner waiver; native verification deferred) |
-| KR-08 | Unified Self-Awareness | Facade, typed orchestration, Python adapter, persistence compatibility and shadow mode; Rust authority only after all migration gates pass | OWNER ACCEPTED — UNTESTED (explicit owner waiver; native verification deferred) |
-| KR-09 | Production rollout | Windows/PyO3 packaging, parity acceptance, per-character rollout, feature flags and rollback | IMPLEMENTATION COMPLETE — VERIFICATION PENDING: mood shadow wiring, per-character gate/fallback, restart-safe activation and Windows build script are present; all runtime/build/parity gates remain unrun |
-| KR-10 | Rust-owned emotion inputs and transitions | Move semantic user-signal ingestion/validation and all live user/reply/event/absence emotion + behavior transitions to the typed Rust runtime; preserve Python/LLM only as untrusted signal proposers | NOT STARTED |
-| KR-11 | Rust-owned feedback and adaptive learning | Move feedback classification/application and learning updates into the per-character Rust runtime; enforce evidence, confidence, repetition, cooldown, delta bounds and versioned rollback | NOT STARTED |
-| KR-12 | Rust-owned emotional memory and relationship lifecycle | Connect character-scoped memory create/reinforce/recall/expiry/capacity and relationship drift/recovery to live events; migrate legacy data safely and persist/recover without cross-character leakage | NOT STARTED |
-| KR-13 | Production emotion authority cutover | Route every live mutation and read projection through Rust; make persistence, prompt context and semantic avatar-expression selection consume Rust state; prove restart/isolation/rollback/parity, then remove duplicate Python domain rules | NOT STARTED |
+| **1** | Rust foundation and engine decomposition (KR-01, KR-02A) | Preserve workspace/contracts, validated character scope, PyO3 boundary and build documentation; keep deterministic domain transitions pure Rust and PyO3-free; retain stable Python-facing APIs and serialization. | OWNER ACCEPTED — UNTESTED |
+| **2** | Emotion behavior parity and mismatch correction (KR-02B) | Match the frozen Python baseline for supported user signals, model proposals, replies, feedback effects, events, energy, decay, relationship and absence behavior. Resolve every mismatch recorded in §3C before parity is accepted. | IMPLEMENTED — PARITY FAILURES REPORTED — UNVERIFIED |
+| **3** | Character-scoped emotional memory (KR-03) | Complete create/provenance/reinforce/recall/expiry/pruning/capacity/serialization, Python legacy migration and live adapter integration; reject malformed and cross-character records; preserve restart behavior. | IMPLEMENTED — LIVE MIGRATION PENDING |
+| **4** | Per-character self-state, time and persistence (KR-04) | Complete registry/aggregate ownership, explicit-time progression, monotonic timestamp policy, versioned snapshots and atomic restore. Add backward-compatible schema migration when the complete aggregate (including learning) is persisted; never silently reinterpret schema v3. | IMPLEMENTED — INTEGRATION / MIGRATION PENDING |
+| **5** | Identity, self-model and introspection (KR-05, KR-06) | Integrate stable identity, capability estimates/limits and evidence status; complete bounded evidence-linked reflection, correction/uncertainty handling, TTL/cooldown/rate/recursion limits and snapshot lifecycle. Self-awareness contracts exist, but public facade/live integration remains incomplete. | IMPLEMENTED — INTEGRATION INCOMPLETE — UNVERIFIED |
+| **6** | Adaptive-learning foundation, unified facade and rollout scaffolding (KR-07, KR-08, KR-09) | Preserve bounded character-scoped learning policy, evidence/confidence/repetition thresholds, cooldown, per-update delta limits, version history and rollback. Eliminate duplicate LearningState ownership: CharacterState is the sole owner and PyO3/facade layers delegate to it. Coordinate learning persistence with versioned aggregate snapshots. Keep the facade orchestration-only. Clarify KR-09 as rollout scaffolding—not production cutover—and retain per-character flags, locks, validation, fallback and rollback until final acceptance. | IMPLEMENTATION PRESENT — OWNERSHIP / PERSISTENCE / VERIFICATION PENDING |
+| **7** | Rust-owned emotion inputs and transitions (KR-10) | Route user messages, model-inferred signals, replies, application/library events, absence/return, initiative and reset through one Rust transition boundary. Introduce canonical typed event envelope (event_id, character_id, event type/payload, occurred_at, bounded confidence/intensity and trusted provenance), deduplication and atomic rejection. Validate vocabulary, numeric ranges and timestamps before mutation. Implement confidence-scaled effects, momentum, gradual decay, contextual absence/return, hysteresis and owner-approved character profiles; Python/LLM may propose evidence but cannot apply semantic transitions. | NOT STARTED |
+| **8** | Rust-owned feedback and adaptive learning (KR-11) | Move feedback classification/application and emotion/behavior consequences into typed Rust events. Connect live feedback to the single CharacterState-owned learning policy; enforce provenance, confidence/repetition thresholds, cooldown, delta caps, versioned snapshots and character-local rollback. Remove Python-feedback-then-Rust-reseed only after parity is accepted. | NOT STARTED |
+| **9** | Rust-owned emotional memory and relationship lifecycle (KR-12) | Connect live memory creation, provenance, reinforcement, recall, expiry, pruning and capacity to CharacterState. Route relationship changes and away/return drift/recovery through the same scoped event lifecycle. Migrate legacy Python records loss-aware with schema/version handling; reject malformed or cross-character data; guarantee restart-safe recovery and Kira/Ren/Mika isolation. | NOT STARTED |
+| **10** | Production emotion-authority cutover (KR-13) | Route all production mutations and semantic reads through Rust. Replace Python-authoritative emotion/behavior/relationship/memory reads with immutable Rust projections for prompt context and semantic avatar expression; Python may only render/animate. Remove shadow-only wiring and duplicate Python domain rules after acceptance. Prove persistence/restart, Windows/PyO3, parity, concurrency/isolation, feature flags and per-character rollback before declaring Rust authoritative. | NOT STARTED |
 
-**Progress:** Owner explicitly accepted KR-01 through KR-08 without native or test verification (2026-11-29); these are owner-waived acceptance states, not verified/test-passing claims. KR-09 implementation is complete pending verification: character-scoped mood shadow wiring, restart-safe opt-in, per-character parity fallback, ordered per-character transition locking and a Windows build/import script are present. Python remains authoritative; Rust authority is **NOT ACCEPTED** until local Python/Rust tests, Windows/PyO3 build/import and real parity all pass.
+**Execution order:** Task 1 → 2 → 3 → 4 → 5 → 6 → 7 → 8 → 9 → 10. Tasks 7–10 are the four KR-10–KR-13 migration workstreams without scope reduction. Tasks 1–6 consolidate the original nine foundation tasks; source-level work and acceptance criteria remain traceable in §§3A–3B and historical task handoffs.
 
+**Current progress truth:** Tasks 1–6 contain substantial existing implementation, but this is not equivalent to native verification or live production integration. The reported parity failures in Task 2 are known blockers, not accepted parity. KR-09 provides opt-in rollout scaffolding only; Python remains the live authority. Rust authority is **NOT ACCEPTED** until Task 10's full gates pass.
+
+## 3C. Newly reported parity failures — Task 2 blocker
+
+The owner supplied output from the integration suite: 11 tests ran; 16 subtest failures. Every reported failure is a behavior_scores difference. This is diagnostic evidence from the user's run, not a verification run performed during this task. Do not change expected Python behavior or weaken assertions merely to make parity green. Trace each difference to source mappings, transition order, defaults or adapter conversion and correct Rust behavior while preserving the frozen Python baseline unless an owner-approved behavior change is recorded.
+
+| Input path / case | Python score(s) | Rust score(s) | Observed discrepancy |
+|---|---|---|---|
+| Library event game_funny | playful 29; teasing 16 | playful 15; teasing 8 | playful −14; teasing −8 |
+| User signal praise | playful 23 | playful 15 | playful −8 |
+| User signal flirt | affectionate 26 | affectionate 14 | affectionate −12 |
+| User signal thanks | affectionate 22 | affectionate 14 | affectionate −8 |
+| User signal joke | playful 35; teasing 20 | playful 20; teasing 12 | playful −15; teasing −8 |
+| User signal bored | playful 31 | playful 16 | playful −15 |
+| User signal achievement | playful 23 | playful 15 | playful −8 |
+| User signal gaming | playful 27 | playful 15 | playful −12 |
+| Reply emotion proud | playful 21 | playful 15 | playful −6 |
+| Reply emotion smug | teasing 17 | teasing 9 | teasing −8 |
+| Reply emotion playful | playful 25 | playful 15 | playful −10 |
+| Reply emotion teasing | teasing 18 | teasing 10 | teasing −8 |
+| Reply emotion affectionate | affectionate 24 | affectionate 14 | affectionate −10 |
+| Reply emotion laughing | playful 25 | playful 15 | playful −10 |
+| Batch/model signal path | affectionate 22; playful 23 | affectionate 14; playful 15 | affectionate −8; playful −8 |
+| Unknown user signals | affectionate 22 | affectionate 14 | affectionate −8 despite unknown signal expected to have no additional effect |
+
+**Required investigation:** inspect Python baseline maps and Rust USER_EFFECTS / REPLY_BEHAVIORS / configured RuntimeEventEffects, including scaling, additive accumulation, default state, batch ordering, rounding and PyO3 JSON conversion. Repeated lower Rust baselines (for example affectionate 14 vs 22/24/26 and playful 15 vs higher Python values) suggest a systematic missing or under-applied effect, but the root cause is not established. Check the unknown-signal case for state seeding/default mismatch separately from signal handling. Do not hardcode output totals instead of fixing the underlying mappings.
+
+**Acceptance for Task 2:** every listed case and the complete supported signal/reply/event/batch/unknown-input matrix must match the frozen Python reference at the public runtime boundary; invalid and unknown inputs must remain safe and must not mutate state unexpectedly. Add regression fixtures for each reported case. Preserve these tests but **do not execute them while the owner's verification waiver remains active**.
 
 ## 3A. Previous tasks — agent handoff summary (KR-01 to KR-09)
 
@@ -217,7 +241,7 @@ This is a compact status map so a new agent can understand what already exists w
 
 **Current truth:** Rust already contains substantial domain implementations, but the app's live emotional state and transitions are still Python-led. KR-10–KR-13 are the remaining migration from “Rust implementation exists” to “the running product's complete emotional system is Rust-owned.”
 
-## 3B. Definition of Done (DoD) — mandatory per task
+## 3B. KR-level Definition of Done (DoD) — traceability criteria for the 10 canonical tasks
 
 A task is DONE only when its task-specific criteria below and the global verification gate in Section 5 are satisfied. Tests must exercise public contracts and failure/invalid-input paths, not only internal happy paths.
 
@@ -243,7 +267,7 @@ A task is DONE only when its task-specific criteria below and the global verific
 **Learning-safety invariant:** Learning policy must declare and test its maximum per-update delta, confidence/evidence threshold, repetition threshold and cooldown. Learned values remain within the approved baseline bounds. Rollback restores a prior versioned character learning profile without rolling back unrelated characters or requiring a whole application downgrade.
 
 
-## 3B. Emotion migration execution plan — KR-10 through KR-13
+## 3D. Detailed implementation scope for canonical Tasks 7–10 (KR-10 through KR-13)
 
 These four tasks are the remaining end-to-end migration of Kira/Ren/Mika's live emotional system to Rust. They are separate from the existing Rust domain-module implementation: code existing in Rust does not count as migrated until the real application call path uses it.
 
