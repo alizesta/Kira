@@ -726,9 +726,8 @@ def mark_initiative_sent(memory_id=None, now=None):
             result_holder = {}
             event = _canonical_rust_event(
                 _current_character_id(), timestamp, "system",
-                {"kind": "library_event", "name": "proactive_check_in",
-                 "detail": str(memory_id) if memory_id else None,
-                 "effects": {"runtime_emotions": {}, "runtime_behaviors": {}}},
+                {"kind": "initiative", "initiative_kind": "check_in", "intensity": 0.0,
+                 "detail": str(memory_id)[:64] if memory_id else None},
             )
             def apply_python_initiative():
                 result_holder["value"] = runtime.mark_initiative_sent(memory_id=memory_id, now=timestamp)
