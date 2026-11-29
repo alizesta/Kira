@@ -255,6 +255,13 @@ def _reseed_rust_shadow(runtime, now):
         _log.warning("Unable to reseed optional Rust mood shadow", exc_info=True)
 
 
+def set_rust_rollout_enabled(character_id, enabled):
+    """Enable/disable diagnostic Rust shadowing for one character; Python stays authoritative."""
+    from .emotion.rust_runtime_integration import set_rust_rollout_enabled as set_enabled
+
+    set_enabled(character_id, enabled)
+
+
 def set_character_traits(character_id, base_traits=None):
     """Update one character's baseline without changing the visible/default character."""
     runtime = _runtime_for(character_id)
