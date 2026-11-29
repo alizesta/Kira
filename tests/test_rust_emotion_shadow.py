@@ -281,8 +281,12 @@ class RustEmotionShadowTests(unittest.TestCase):
                 return json.dumps({
                     "schema_version": 3,
                     "character_id": self.character_id,
+                    "profile": {},
                     "captured_at": now,
-                    "value": self.value,
+                    "emotional_engine_json": json.dumps({"value": self.value}),
+                    "runtime_config_json": "{}",
+                    "self_model": {},
+                    "emotional_memories": [],
                 })
 
             def restore_snapshot_json(self, payload, now):
@@ -291,7 +295,7 @@ class RustEmotionShadowTests(unittest.TestCase):
                     raise ValueError("scope mismatch")
                 if snapshot["captured_at"] > now:
                     raise ValueError("future snapshot")
-                self.value = snapshot["value"]
+                self.value = json.loads(snapshot["emotional_engine_json"])["value"]
 
         with tempfile.TemporaryDirectory() as directory:
             kira_store = RustCharacterStatePersistence(directory, "kira")
@@ -315,7 +319,9 @@ class RustEmotionShadowTests(unittest.TestCase):
                 self.snapshot_calls += 1
                 return json.dumps({
                     "schema_version": 3, "character_id": "kira",
-                    "captured_at": now, "value": 1,
+                    "profile": {}, "captured_at": now,
+                    "emotional_engine_json": "{}", "runtime_config_json": "{}",
+                    "self_model": {}, "emotional_memories": [],
                 })
             def restore_snapshot_json(self, payload, now):
                 raise AssertionError("invalid envelope must be rejected before Rust restore")
@@ -351,7 +357,10 @@ class RustEmotionShadowTests(unittest.TestCase):
             def snapshot_json(self, now):
                 return json.dumps({
                     "schema_version": 3, "character_id": "mika",
-                    "captured_at": now, "value": self.value,
+                    "profile": {}, "captured_at": now,
+                    "emotional_engine_json": json.dumps({"value": self.value}),
+                    "runtime_config_json": "{}", "self_model": {},
+                    "emotional_memories": [],
                 })
 
         with tempfile.TemporaryDirectory() as directory:
