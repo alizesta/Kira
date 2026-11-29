@@ -51,7 +51,7 @@ These stages supersede the old per-task open-implementation list. Complete them 
 - [ ] Verify snapshot round-trips, legacy migration, restart recovery and corruption handling.
 - [ ] Verify confidence, hysteresis, momentum, initiative and timestamp edge cases.
 
-### Stage 3 — Character isolation and concurrency
+### Stage 3 — Character isolation and concurrency — [IN_PROGRESS] Agent: GPT-6
 - [ ] Verify Kira, Ren and Mika under concurrent operations.
 - [ ] Prove strict isolation of emotion, identity, relationship, memory, self-model and learning state.
 - [ ] Verify failure and recovery for one character cannot mutate or disable another.
@@ -117,6 +117,13 @@ When the owner lifts the waiver, run these gates and report exact results. Until
 - Never claim DONE while a required verification gate is deferred.
 
 ## 6. Active handoffs
+
+### 2026-11-30 — Stage 3 — Agent: GPT-6 [IN_PROGRESS]
+- **Scope:** Static review and corrections for character-private state isolation, concurrent access, persistence namespace boundaries and per-character failure/rollback independence across Kira, Ren and Mika.
+- **Acceptance:** Fix confirmed source defects and document remaining unverified runtime gates. No tests/builds or hosted Actions under owner waiver.
+- **Status:** Claimed; source review in progress.
+
+
 
 ### 2026-11-30 — Stage 1 closure — Agent: Hana [SOURCE COMPLETE — VERIFICATION DEFERRED]
 - **Result:** Added scoped capability/limit evidence feeds and verified-correction recording; removed observer dependence on private facade storage; added durable primary/backup aggregate sidecars; added pre-cutover Python+Rust checkpoint and loss-aware full-character rollback with persisted Python reconciliation; documented the complete mutation/read/persistence ownership matrix.
