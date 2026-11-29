@@ -1,0 +1,10 @@
+{
+  "name": "Project Kira",
+  "description": "AI companion and multi-character assistant dashboard with adaptive emotion engine, Persian/English bilingual support, and server-side Gemini AI routing.",
+  "requestFramePermissions": [
+    "microphone"
+  ],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
