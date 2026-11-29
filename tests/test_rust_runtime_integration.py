@@ -150,7 +150,7 @@ class RustMoodShadowIntegrationTests(unittest.TestCase):
                     lambda: (order.append(("python", "once")) or python_snapshot),
                 )
             self.assertEqual(result, python_snapshot)
-            self.assertEqual(order, [("rust", "evt-1"), ("aggregate-rust", "evt-1"), ("python", "once")])
+            self.assertEqual(order, [("rust", "evt-1"), ("aggregate-rust", "evt-1"), ("python", "once"), ("save", "kira")])
             self.assertTrue(integration._rollout.is_enabled("kira"))
 
     def test_typed_feedback_runs_in_facade_before_python_oracle_once(self):
