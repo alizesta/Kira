@@ -154,6 +154,30 @@ class RustEmotionShadowTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             build_trigger_effects_json(bad, "bad")
 
+    def test_canonical_event_dispatch_is_character_scoped_and_deduplicated(self):
+        class Engine:
+            def __init__(self):
+                self.calls = []
+
+            def apply_event_json(self, character_id, payload):
+                self.calls.append((character_id, json.loads(payload)))
+                return len(self.calls) == 1
+
+        engine = Engine()
+        shadow = RustEmotionShadow(engine, character_id="kira")
+        event = {
+            "event_id": "event-1", "character_id": "kira", "occurred_at": 10.0,
+            "confidence": 1.0, "provenance": "classifier",
+            "payload": {"kind": "user_message", "signals": ["praise"]},
+        }
+        self.assertTrue(shadow.apply_event(event))
+        self.assertFalse(shadow.apply_event(event))
+        self.assertEqual(engine.calls[0][0], "kira")
+        self.assertEqual(engine.calls[0][1], event)
+        with self.assertRaises(ValueError):
+            shadow.apply_event({**event, "character_id": "ren"})
+        self.assertEqual(len(engine.calls), 2)
+
     def test_shadow_snapshot_projection_compares_python_rounding(self):
         python = {
             "emotions": {"happy": 15}, "behavior_scores": {"cheerful": 7},
