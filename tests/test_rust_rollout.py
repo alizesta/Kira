@@ -13,7 +13,7 @@ class RustRolloutTests(unittest.TestCase):
 
     def test_enabled_routes_rust(self):
         self.assertEqual(
-            RustRollout({"kira": True}).dispatch("kira", lambda: "py", lambda: "rs"),
+            RustRollout({"kira": True}).dispatch("kira", lambda: "py", lambda: "rs", lambda _value: True),
             ("rs", "rust"),
         )
 
@@ -28,7 +28,7 @@ class RustRolloutTests(unittest.TestCase):
             raise RuntimeError("native error")
 
         self.assertEqual(
-            rollout.dispatch("kira", lambda: "py", fail),
+            rollout.dispatch("kira", lambda: "py", fail, lambda _value: True),
             ("py", "python_fallback"),
         )
         self.assertFalse(rollout.is_enabled("kira"))
@@ -42,7 +42,7 @@ class RustRolloutTests(unittest.TestCase):
             raise ValueError("python error")
 
         with self.assertRaisesRegex(ValueError, "python error"):
-            rollout.dispatch("kira", fail, lambda: "rs")
+            rollout.dispatch("kira", fail, lambda: "rs", lambda _value: True)
         self.assertTrue(rollout.is_enabled("kira"))
 
     def test_id_and_flag_validation(self):
@@ -68,7 +68,7 @@ class RustRolloutTests(unittest.TestCase):
             raise RuntimeError("native unavailable")
 
         self.assertEqual(
-            rollout.dispatch("kira", lambda: "py", fail),
+            rollout.dispatch("kira", lambda: "py", fail, lambda _value: True),
             ("py", "python_fallback"),
         )
         self.assertFalse(rollout.is_enabled("kira"))
@@ -87,7 +87,7 @@ class RustRolloutTests(unittest.TestCase):
 
         worker = threading.Thread(
             target=lambda: result.append(
-                rollout.dispatch("kira", lambda: "kira-python", slow_rust)
+                rollout.dispatch("kira", lambda: "kira-python", slow_rust, lambda _value: True)
             )
         )
         worker.start()
@@ -95,7 +95,7 @@ class RustRolloutTests(unittest.TestCase):
             self.assertTrue(rust_entered.wait(timeout=2))
             # A blocked Kira transition must not serialize Ren's independent state.
             self.assertEqual(
-                rollout.dispatch("ren", lambda: "ren-python", lambda: "ren-rust"),
+                rollout.dispatch("ren", lambda: "ren-python", lambda: "ren-rust", lambda _value: True),
                 ("ren-rust", "rust"),
             )
         finally:
@@ -104,6 +104,17 @@ class RustRolloutTests(unittest.TestCase):
         self.assertFalse(worker.is_alive())
         self.assertEqual(result, [("kira-rust", "rust")])
 
+
+    def test_missing_validator_fails_closed_without_calling_rust(self):
+        rollout = RustRollout({"kira": True})
+        rust_called = []
+        self.assertEqual(
+            rollout.dispatch("kira", lambda: "python",
+                             lambda: rust_called.append(True) or "rust"),
+            ("python", "python_fallback"),
+        )
+        self.assertEqual(rust_called, [])
+        self.assertFalse(rollout.is_enabled("kira"))
 
     def test_validator_rejection_disables_character_and_falls_back(self):
         logs = []
