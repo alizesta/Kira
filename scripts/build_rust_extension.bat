@@ -29,7 +29,7 @@ if errorlevel 1 (
 )
 
 pushd rust\emotional_engine
-"%KIRA_PYTHON%" -m maturin build --release --features python-extension --interpreter "%KIRA_PYTHON%"
+"%KIRA_PYTHON%" -m maturin build --release --features python-extension --interpreter "%KIRA_PYTHON%" --out target/wheels
 if errorlevel 1 (
     popd
     echo ERROR: PyO3 wheel build failed.
