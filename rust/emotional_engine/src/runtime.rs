@@ -57,7 +57,7 @@ impl CharacterState {
         {
             next_self_model.active_hint = None;
         }
-        if !next_self_model.validate(now.floor() as i64) {
+        if !next_self_model.validate_at_time(now) {
             return Err(SnapshotError::InvalidSelfModel);
         }
         self.emotional_engine
