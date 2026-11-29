@@ -118,6 +118,7 @@ pub enum EventProvenance {
 pub enum EmotionEventPayload {
     UserMessage { signals: Vec<UserSignal> },
     ModelSignals { signals: Vec<UserSignal>, weight: f64 },
+    Feedback { category: FeedbackCategory, evidence_confidence: f64 },
     Reply { emotions: Vec<String>, intensity: f64 },
     LibraryEvent { name: String, detail: Option<String>, effects: RuntimeEventEffects },
     Absence { elapsed_seconds: f64 },
@@ -177,6 +178,7 @@ impl EmotionEvent {
         let expected = match &self.payload {
             EmotionEventPayload::UserMessage { .. } => EventProvenance::Classifier,
             EmotionEventPayload::ModelSignals { .. } => EventProvenance::ModelInference,
+            EmotionEventPayload::Feedback { .. } => EventProvenance::Classifier,
             EmotionEventPayload::Reply { .. } => EventProvenance::CharacterRuntime,
             EmotionEventPayload::LibraryEvent { .. } => EventProvenance::EmotionLibrary,
             EmotionEventPayload::Absence { .. }
@@ -199,6 +201,11 @@ impl EmotionEvent {
                 if signals.len() > 16 || !weight.is_finite() || !(0.0..=1.0).contains(weight) =>
             {
                 Err("model signals must be <=16 and weight must be within [0, 1]".into())
+            }
+            EmotionEventPayload::Feedback { evidence_confidence, .. }
+                if !evidence_confidence.is_finite() || !(0.0..=1.0).contains(evidence_confidence) =>
+            {
+                Err("feedback evidence confidence must be finite and within [0, 1]".into())
             }
             EmotionEventPayload::Reply { emotions, intensity }
                 if emotions.len() > 3
