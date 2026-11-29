@@ -54,6 +54,27 @@ impl CharacterState {
         self.learning.record_feedback(character_id, evidence, now)
     }
 
+    /// Apply feedback to both the emotional engine and learning profile atomically.
+    /// Learning is staged first; it is committed only after the emotion transition succeeds.
+    pub fn observe_feedback_and_learn(
+        &mut self,
+        character_id: &CharacterId,
+        category: crate::events::FeedbackCategory,
+        now: f64,
+    ) -> Result<LearningOutcome, String> {
+        if &self.profile.id != character_id {
+            return Err(LearningError::ScopeMismatch.to_string());
+        }
+        let mut next_learning = self.learning.clone();
+        let outcome = next_learning
+            .record_feedback(character_id, FeedbackEvidence::explicit(category), now)
+            .map_err(|error| error.to_string())?;
+        self.emotional_engine
+            .observe_typed_feedback(category, now)?;
+        self.learning = next_learning;
+        Ok(outcome)
+    }
+
     /// Restore an earlier learning-profile version of this character only.
     pub fn rollback_learning(
         &mut self,
