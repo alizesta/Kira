@@ -117,6 +117,32 @@ class RustMoodShadowIntegration:
             self._feedback_shadows[character_id] = shadow
         return shadow
 
+    def _record_memory_event(
+        self, character_id: str, runtime: Any, kind: str, text: str,
+        impact: float, now: float, signal: str | None,
+    ) -> None:
+        """Mirror one accepted Python memory write as a typed aggregate event."""
+        try:
+            with self._lock_for(character_id):
+                shadow = self._ensure_memory_facade(runtime, now, character_id)
+                shadow.observe_memory(character_id, kind, text, impact, now, signal)
+                comparison = shadow.compare_memories(character_id, self._memory_source(runtime), now)
+                if not comparison["equal"]:
+                    raise RustRolloutValidationError(
+                        "typed emotional-memory event mismatch: " + repr(comparison["differences"])
+                    )
+        except Exception as error:
+            self._diagnostic(character_id, error)
+            rollout = self._rollout
+            if rollout is not None:
+                try:
+                    rollout.disable(character_id)
+                except Exception:
+                    _log.warning("Unable to disable character after typed memory event failure", exc_info=True)
+            with self._lock:
+                self._feedback_shadows.pop(character_id, None)
+                self._shadows.pop(character_id, None)
+
     def _sync_memory_facade(self, character_id: str, runtime: Any, now: float) -> None:
         rollout = self._rollout
         if rollout is None or not rollout.is_enabled(character_id):
@@ -198,8 +224,8 @@ class RustMoodShadowIntegration:
         # The aggregate facade owns the scoped memory store and its restart-safe sidecar.
         memory_facade = self._ensure_memory_facade(runtime, now, character_id, shadow, state_snapshot)
         if hasattr(runtime, "memory_observer"):
-            runtime.memory_observer = lambda kind, text, impact, stamp, signal: self._sync_memory_facade(
-                character_id, runtime, stamp,
+            runtime.memory_observer = lambda kind, text, impact, stamp, signal: self._record_memory_event(
+                character_id, runtime, kind, text, impact, stamp, signal,
             )
         if hasattr(runtime, "memory_recall_observer"):
             runtime.memory_recall_observer = lambda query, stamp, limit, recalled: self._verify_memory_recall(
@@ -484,6 +510,14 @@ class RustMoodShadowIntegration:
                     if emotion_applied != aggregate_applied:
                         raise RustRolloutValidationError(
                             "emotion and aggregate event deduplication differ"
+                        )
+                    emotion_state = json.loads(shadow.export_state()["emotional_state_json"])
+                    aggregate_state = json.loads(
+                        aggregate.view(character_id, now)["emotional_state_json"]
+                    )
+                    if emotion_state != aggregate_state:
+                        raise RustRolloutValidationError(
+                            "aggregate emotion/relationship lifecycle diverged from transition mirror"
                         )
                     return shadow.snapshot(now)
 
