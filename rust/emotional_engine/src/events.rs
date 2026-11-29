@@ -138,6 +138,17 @@ pub struct EmotionEvent {
     pub payload: EmotionEventPayload,
 }
 
+fn is_allowed_reply_emotion(name: &str) -> bool {
+    matches!(name,
+        "happy" | "sad" | "angry" | "fearful" | "disgusted" | "surprised" | "curious" |
+        "proud" | "arrogant" | "smug" | "playful" | "teasing" | "tsundere" | "bored" |
+        "frustrated" | "affectionate" | "flirty" | "shy" | "embarrassed" | "jealous" |
+        "laughing" | "annoyed" | "protective" | "excited" | "thinking" | "calm" |
+        "hopeful" | "disappointed" | "lonely" | "guilty" | "grateful" | "nostalgic" |
+        "confident" | "confused" | "relieved" | "content"
+    )
+}
+
 impl EmotionEvent {
     pub fn validate(&self) -> Result<(), String> {
         if self.event_id.trim().is_empty() || self.event_id.chars().count() > 128 {
@@ -166,15 +177,21 @@ impl EmotionEvent {
             return Err("event provenance does not match its payload kind".into());
         }
         match &self.payload {
-            EmotionEventPayload::ModelSignals { weight, .. }
-                if !weight.is_finite() || !(0.0..=1.0).contains(weight) =>
-            {
-                Err("model signal weight must be finite and within [0, 1]".into())
+            EmotionEventPayload::UserMessage { signals } if signals.len() > 16 => {
+                Err("user message may contain at most 16 typed signals".into())
             }
-            EmotionEventPayload::Reply { intensity, .. }
-                if !intensity.is_finite() || !(0.0..=100.0).contains(intensity) =>
+            EmotionEventPayload::ModelSignals { signals, weight }
+                if signals.len() > 16 || !weight.is_finite() || !(0.0..=1.0).contains(weight) =>
             {
-                Err("reply intensity must be finite and within [0, 100]".into())
+                Err("model signals must be <=16 and weight must be within [0, 1]".into())
+            }
+            EmotionEventPayload::Reply { emotions, intensity }
+                if emotions.len() > 3
+                    || !intensity.is_finite()
+                    || !(0.0..=100.0).contains(intensity)
+                    || emotions.iter().any(|name| !is_allowed_reply_emotion(name)) =>
+            {
+                Err("reply emotions or intensity are outside the supported bounds".into())
             }
             EmotionEventPayload::LibraryEvent { name, effects, .. } => {
                 if name.trim().is_empty() || name.chars().count() > 80 {
@@ -249,7 +266,7 @@ impl RuntimeEventEffects {
 
     pub fn validate(&self) -> Result<(), String> {
         const EMOTIONS: &[&str] = &[
-            "happy", "sad", "angry", "fearful", "disgusted", "surprised", "curious",
+            "neutral", "happy", "sad", "angry", "fearful", "disgusted", "surprised", "curious",
             "proud", "arrogant", "smug", "playful", "teasing", "tsundere", "bored",
             "frustrated", "affectionate", "flirty", "shy", "embarrassed", "jealous",
             "laughing", "annoyed", "protective", "excited", "thinking", "calm", "hopeful",
