@@ -358,11 +358,11 @@ class RustEmotionShadowIntegrationTests(unittest.TestCase):
         with tempfile.TemporaryDirectory(prefix="kira-rust-three-character-") as directory:
             facade = RustSelfAwarenessShadow.create(directory)
             profiles = (
-                ("kira", "Kira", 0.31, "liked_support", "kira_only_capability"),
-                ("ren", "Ren", 0.57, "disliked_teasing", "ren_only_capability"),
-                ("mika", "Mika", 0.83, "liked_curiosity", "mika_only_capability"),
+                ("kira", "Kira", 0.31, "liked_support", "kira_only_capability", "praise"),
+                ("ren", "Ren", 0.57, "disliked_teasing", "ren_only_capability", "hostile"),
+                ("mika", "Mika", 0.83, "liked_curiosity", "mika_only_capability", "apology"),
             )
-            for character_id, display_name, warmth, _feedback, _capability in profiles:
+            for character_id, display_name, warmth, _feedback, _capability, _signal in profiles:
                 facade.register(
                     character_id,
                     display_name,
@@ -373,10 +373,11 @@ class RustEmotionShadowIntegrationTests(unittest.TestCase):
             barrier = threading.Barrier(len(profiles))
             failures: list[BaseException] = []
 
-            def mutate_character(profile: tuple[str, str, float, str, str]) -> None:
-                character_id, _display_name, _warmth, feedback, capability = profile
+            def mutate_character(profile: tuple[str, str, float, str, str, str]) -> None:
+                character_id, _display_name, _warmth, feedback, capability, signal = profile
                 try:
                     barrier.wait(timeout=3.0)
+                    facade.observe_user_turn(character_id, [signal], [], 0.0, NOW + 0.5)
                     facade.observe_feedback(character_id, feedback, NOW + 1.0)
                     facade.record_user_confirmed_capability(
                         character_id,
@@ -411,7 +412,8 @@ class RustEmotionShadowIntegrationTests(unittest.TestCase):
             self.assertEqual(failures, [])
 
             observed_warmth = set()
-            for character_id, display_name, warmth, _feedback, capability in profiles:
+            observed_relationships = set()
+            for character_id, display_name, warmth, _feedback, capability, _signal in profiles:
                 view = facade.view(character_id, NOW + 4.0)
                 emotion_state = json.loads(view["emotional_state_json"])
                 learning_traits = view["learning"]["profile"]["traits"]
@@ -432,8 +434,12 @@ class RustEmotionShadowIntegrationTests(unittest.TestCase):
                     "trust", "closeness", "familiarity", "comfort", "tension",
                 }.issubset(emotion_state["relationship"]))
                 observed_warmth.add(learning_traits["warmth"])
+                observed_relationships.add(
+                    tuple(sorted(emotion_state["relationship"].items()))
+                )
 
             self.assertEqual(len(observed_warmth), 3)
+            self.assertEqual(len(observed_relationships), 3)
             for character_id, *_ in profiles:
                 other_ids = {item[0] for item in profiles if item[0] != character_id}
                 own_memories = facade.recall_memories(character_id, None, NOW + 4.0, limit=8)
