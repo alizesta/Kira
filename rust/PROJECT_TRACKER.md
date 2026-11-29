@@ -80,9 +80,9 @@ The facade only coordinates. It must not duplicate domain rules or own emotion t
 | `snapshot` | Versioned, validated per-character state checkpoint including runtime policy | Implemented; schema v3 |
 | `python_bridge` | Thin PyO3 bridge for scoped CharacterState snapshots and self-model/memory operations | Implemented; opt-in, no production wiring |
 | `behavior` | Delivery disposition, suppression and priority policy | Planned; partly embedded in engine |
-| `self_awareness` | Public facade coordinating all self-awareness domains | IMPLEMENTED — INTEGRATION INCOMPLETE — UNVERIFIED |
-| `learning` | Character-scoped explicit-feedback trait learning: Python rules, bounds, cooldown, delta cap, confidence floor, versioned history and rollback | Implemented; Python adapter and snapshot persistence pending |
-| Python adapter | Per-character Rust snapshot sidecar, timestamps, policy projection and shadow mode | `rust_policy.py`, `rust_shadow.py`, `rust_persistence.py`; diagnostic mood shadow wired but default-off; Python remains authoritative |
+| `self_awareness` | Public facade coordinating all self-awareness domains | Scoped learning/rollback + schema-v4 aggregate snapshot integration authored; native/PyO3 verification deferred |
+| `learning` | Character-scoped explicit-feedback trait learning with bounded policy, cooldown, delta cap, confidence floor, versioned history and rollback | Sole `CharacterState` owner; facade/PyO3 delegate; aggregate schema-v4 persistence authored; verification deferred |
+| Python adapter | Per-character Rust aggregate sidecar, timestamps, projections and shadow mode | Self-awareness sidecar v2 stores schema-v4 aggregate and migrates v1 split sidecars; diagnostic only; Python remains authoritative |
 
 ### Dependency and code rules
 
@@ -391,11 +391,12 @@ Do not paste code, long explanations, full test output, repeated project backgro
 
 ### 2026-11-29 — Task 6 (KR-07/08/09) — Agent: GPT-6 [SOURCE COMPLETE — VERIFICATION DEFERRED]
 - **Result:** Removed the duplicate PyO3 learning map; feedback, projection, rollback and restore now delegate to the sole `CharacterState` owner. Facade snapshots use schema-v4 aggregates (unchanged v3 nested); v3 restore remains compatible. Python sidecar v2 stores one aggregate and migrates v1 split sidecars. Feedback learning is staged before emotion commit.
-- **Files:** `runtime.rs`, `self_awareness.rs`, `python_bridge.rs`, `tests/self_awareness.rs`, `rust_self_awareness_shadow.py`, `test_rust_self_awareness_shadow.py`, `ARCHITECTURE.md`, `PYTHON_BRIDGE.md`, tracker.
+- **Files:** `runtime.rs`, `self_awareness.rs`, `python_bridge.rs`, `tests/self_awareness.rs`, `rust_self_awareness_shadow.py`, `test_rust_self_awareness_shadow.py`, `ARCHITECTURE.md`, `PYTHON_BRIDGE.md`, `tests/self_awareness.rs` (legacy-v3/atomic-time cases), `test_rust_self_awareness_shadow.py` (v2/v4/v3 envelope assertions), tracker.
 - **API:** `CharacterState::observe_feedback_and_learn(&mut self, &CharacterId, crate::events::FeedbackCategory, f64) -> Result<LearningOutcome, String>`; facade scoped learning/rollback and aggregate snapshot APIs; PyO3 `rollback_learning(&mut self, &str, u64, f64) -> PyResult<u64>`.
 - **Deps:** None. **Checks:** GitHub fetch-back and static ownership/API review only.
 - **Not run:** All tests, builds, fmt, Clippy, PyO3 and Actions under owner waiver.
 - **Status:** SOURCE COMPLETE; native/runtime acceptance unverified.
+- **Additional static-review closure:** Added Rust regressions for bare-v3 restore preserving live learning versus baseline on fresh reconstruction, and for backward-time aggregate restore leaving emotion + learning unchanged. Python sidecar regression now asserts envelope v2 / aggregate v4 / nested snapshot v3. Corrected the tracker module inventory so it no longer claims facade/learning persistence are pending.
 - **Next:** Run Rust/Python/PyO3 aggregate, rollback, legacy-v3 and sidecar migration tests only after waiver is lifted.
 
 
