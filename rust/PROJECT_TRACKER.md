@@ -31,7 +31,7 @@ Execution order: Task 1 → 2 → 3 → 4 → 5 → 6 → 7 → 8 → 9 → 10. 
 | **7** | Rust-owned emotion inputs and transitions (KR-10) | Route all live inputs through one typed, validated, deduplicated, atomic Rust transition boundary; add confidence-scaled momentum, hysteresis, contextual absence/return and profile-governed initiative. | SOURCE IMPLEMENTATION COMPLETE — runtime/parity verification deferred |
 | **8** | Rust-owned feedback and adaptive learning (KR-11) | Route feedback through typed Rust events and the single character-scoped learning owner with bounded updates and rollback. | SOURCE IMPLEMENTATION COMPLETE — runtime/parity verification deferred |
 | **9** | Rust-owned emotional memory and relationship lifecycle (KR-12) | Route live memory and relationship lifecycle through CharacterState; loss-aware migration and restart-safe isolation. | SOURCE IMPLEMENTATION COMPLETE — runtime/parity/restart verification deferred |
-| **10** | Production emotion-authority cutover (KR-13) | Route all production mutations and semantic reads through Rust; prove parity, persistence, Windows/PyO3, isolation and rollback before authority acceptance. | [IN_PROGRESS] Agent: GPT-6 — reversible per-character authority gate, Rust projections for production reads and fail-closed rollback; default remains Python until explicit acceptance |
+| **10** | Production emotion-authority cutover (KR-13) | Route all production mutations and semantic reads through Rust; prove parity, persistence, Windows/PyO3, isolation and rollback before authority acceptance. | PARTIAL — Rust production read projection and per-character acceptance gate authored; activation hard-blocked until crash-restart recovery and full character rollback are implemented and verified |
 
 **Current truth:** Tasks 1–6 contain substantial source implementation but are not equivalent to native verification or live production integration. Task 2's first-advance baseline correction and regression coverage are committed; runtime parity is unverified. KR-09 is opt-in rollout scaffolding only. Python remains live authority; Rust authority is **NOT ACCEPTED**.
 
@@ -45,6 +45,7 @@ Execution order: Task 1 → 2 → 3 → 4 → 5 → 6 → 7 → 8 → 9 → 10. 
 - Task 7: opt-in mood lifecycle now dispatches canonical user/model/reply/library/initiative/reset events to Rust before the Python parity oracle; Python remains authoritative pending parity. Feedback remains a later KR-11 path. See active handoff below.
 - Task 8: classifier-provenance feedback events now apply confidence-scaled emotion/relationship effects and stage learning in the same CharacterState commit; live opt-in feedback uses a per-character facade sidecar, compares learned traits to the Python oracle, and disables only the affected character on failure. Python remains authoritative pending parity.
 - Task 9: scoped facade/PyO3 memory create, reinforce, recall, prune, restore and serialization APIs use the same CharacterState aggregate as emotion/relationship/learning. Live typed memory events reach both Rust transition mirrors; semantic state parity excludes only the durable event ledger, whose new IDs are restart-unique. The adapter performs loss-aware legacy import, live recall comparison, aggregate sidecar restore/save and per-character rollback. Source implementation is complete; runtime/restart/isolation parity remains unverified.
+- Task 10: added a Rust aggregate production read projection for mood/avatar/prompt context and an explicit per-character authority acceptance gate. Mood mutation entrypoints have a Rust-only path once accepted, but activation is deliberately hard-blocked until crash-restart recovery and full Python rollback reconciliation exist. Python remains default and no authority cutover is active.
 - The current execution environment previously lacked `rustc`, `cargo`, `rustfmt` and `maturin`; do not repeat environment probing while the verification waiver is active.
 - Python remains authoritative; shadow mode is diagnostic and must not alter user-visible output or persistence.
 
@@ -94,6 +95,14 @@ When the owner lifts the waiver, run these gates and report exact results. Until
 - Never claim DONE while a required verification gate is deferred.
 
 ## 6. Active handoffs
+
+### 2026-11-30 — Task 10 (KR-13) — Agent: GPT-6 [PARTIAL — CUTOVER LOCKED]
+- **Result:** Added aggregate-only production snapshot projection for mood, avatar and prompt context; explicit per-character acceptance gates; Rust-only canonical event/feedback/memory paths behind authority mode. Python remains default. Activation is hard-blocked until restart recovery and full character rollback are implemented.
+- **Files:** `rust_authority.py`, `rust_runtime_integration.py`, `rust_self_awareness_shadow.py`, `rust_shadow.py`, `mood.py`, authority/read-projection tests.
+- **API:** `mood.set_rust_authority_enabled`, `mood.rust_authority_enabled`, `RustSelfAwarenessShadow.production_snapshot`, `RustMoodShadowIntegration.authoritative_snapshot`.
+- **Safety:** Shadow rollout alone cannot activate authority. Rust read failures do not fall back to Python after acceptance; deactivation is blocked after Rust mutations until rollback reconciliation. Authority flags are process-local and default off after restart.
+- **Checks:** GitHub fetch-back/static review only. **Not run:** tests, native build/import, full parity, restart, Windows/PyO3, concurrency or rollback gates under owner waiver.
+- **Status:** PARTIAL — no production cutover enabled. **Next:** implement durable restart recovery and loss-aware full-state rollback, then execute all KR-13 gates after the owner lifts the verification waiver.
 
 ### 2026-11-30 — Task 9 (KR-12) — Agent: GPT-6 [SOURCE COMPLETE — VERIFICATION DEFERRED]
 - **Result:** Unified emotion/relationship, emotional memory and learning inside one per-character `CharacterState` aggregate facade. Added scoped `MemoryCreated`/`MemoryReinforced`/`MemoriesPruned` canonical events with atomic memory+engine commit, duplicate protection, timestamp/scope validation, reset clearing memory and learned evidence, and explicit scoped pruning.
