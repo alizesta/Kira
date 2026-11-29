@@ -51,7 +51,7 @@ These stages supersede the old per-task open-implementation list. Complete them 
 - [ ] Verify snapshot round-trips, legacy migration, restart recovery and corruption handling.
 - [ ] Verify confidence, hysteresis, momentum, initiative and timestamp edge cases.
 
-### Stage 3 — Character isolation and concurrency — [IN_PROGRESS] Agent: GPT-6
+### Stage 3 — Character isolation and concurrency — [IN_PROGRESS] Agent: Hana
 - [ ] Verify Kira, Ren and Mika under concurrent operations.
 - [ ] Prove strict isolation of emotion, identity, relationship, memory, self-model and learning state.
 - [ ] Verify failure and recovery for one character cannot mutate or disable another.
