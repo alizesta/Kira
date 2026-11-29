@@ -13,12 +13,14 @@ pub(super) fn advance(
     if !now.is_finite() || now < 0.0 {
         return Err("now must be a finite non-negative timestamp".to_string());
     }
-    if state.updated_at <= 0.0 {
-        state.updated_at = now;
-        return Ok(());
-    }
-
-    let elapsed = (now - state.updated_at).max(0.0);
+    // Python EmotionalRuntime._advance treats a never-advanced state (updated == 0) as
+    // zero elapsed time but still runs decay, which seeds the behavior baseline
+    // (playful/affectionate/teasing/sarcastic) before any impulse is applied.
+    let elapsed = if state.updated_at <= 0.0 {
+        0.0
+    } else {
+        (now - state.updated_at).max(0.0)
+    };
     decay(
         &mut state.emotions,
         elapsed,
@@ -361,4 +363,59 @@ fn adjust_behavior(state: &mut EmotionalState, name: &str, amount: f64) {
     }
     let value = state.behaviors.entry(name.to_string()).or_insert(0.0);
     *value = clamp(*value + amount);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::collections::BTreeMap;
+
+    /// Python EmotionalRuntime starts with updated=0 and empty behaviors.
+    fn python_like_state() -> EmotionalState {
+        EmotionalState {
+            updated_at: 0.0,
+            behaviors: BTreeMap::new(),
+            ..EmotionalState::default()
+        }
+    }
+
+    #[test]
+    fn first_advance_seeds_behavior_baseline_before_impulses_like_python() {
+        // Python's first _advance still runs _decay, which seeds the 15/14/8/6
+        // personality baseline, so signal impulses stack on it instead of replacing it.
+        let config = RuntimeConfig::default();
+        let now = 50_000.25;
+        let cases = [
+            ("flirt", "affectionate", 26.0),
+            ("thanks", "affectionate", 22.0),
+            ("joke", "playful", 35.0),
+            ("joke", "teasing", 20.0),
+            ("praise", "playful", 23.0),
+            ("bored", "playful", 31.0),
+            ("gaming", "playful", 27.0),
+        ];
+        for (signal, behavior, expected) in cases {
+            let mut state = python_like_state();
+            observe_user_message(&mut state, &config, vec![signal.to_string()], now).unwrap();
+            advance(&mut state, &config, now).unwrap();
+            assert_eq!(state.behaviors[behavior].round(), expected, "{signal}/{behavior}");
+            assert_eq!(state.behaviors["sarcastic"], 6.0, "{signal}");
+        }
+    }
+
+    #[test]
+    fn reply_emotions_stack_on_seeded_baseline_like_python() {
+        let config = RuntimeConfig::default();
+        let now = 50_000.25;
+        for (emotion, behavior, expected) in [
+            ("smug", "teasing", 17.0),
+            ("playful", "playful", 25.0),
+            ("affectionate", "affectionate", 24.0),
+        ] {
+            let mut state = python_like_state();
+            observe_reply(&mut state, &config, vec![emotion.to_string()], 57.5, now).unwrap();
+            advance(&mut state, &config, now).unwrap();
+            assert_eq!(state.behaviors[behavior].round(), expected, "{emotion}");
+        }
+    }
 }
