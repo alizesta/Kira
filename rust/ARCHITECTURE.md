@@ -404,6 +404,25 @@ The Python adapter imports legacy memory records through `rust_memory_migration.
 
 Relationship lifecycle transitions are carried by the same canonical event stream: user signals, replies, feedback, elapsed-time recovery, absence/reunion, initiative, library/application events and reset. Python remains the parity oracle and persistence authority until KR-13 acceptance; no Rust projection is published to user-facing output during this phase.
 
+## Stage 1 — production ownership boundary audit (2026-11-30)
+
+The following matrix is the explicit boundary for every migrated emotional-state domain. “Shadow” means Rust receives and validates the same operation while Python remains the comparison oracle and persistence authority; it does not imply Rust output is published.
+
+| Domain / operation | Input or mutation owner during migration | Semantic read owner during migration | Persistence owner during migration | Accepted post-cutover boundary |
+|---|---|---|---|---|
+| User signal classification | Python classifier proposes typed signals; Rust validates and applies canonical event in shadow | Python | Python runtime file; Rust aggregate sidecar is diagnostic | Rust validates/applies; Python only transports the proposal |
+| Model-proposed signals | LLM proposal is untrusted; Python adapter transports it; Rust validates/applies | Python | Python; Rust sidecar diagnostic | Rust validates and applies; LLM cannot write state |
+| Reply emotion, app/library event, initiative, absence/return, reset | Python call site submits typed event; Rust applies shadow event | Python | Python; Rust sidecar diagnostic | Rust facade owns all deterministic transitions and event ledger |
+| Feedback and learning | Python detector supplies explicit category; Rust applies typed feedback/learning in shadow | Python trait projection | Python runtime file; Rust aggregate sidecar diagnostic | Rust owns feedback effect, learning policy, version history and rollback |
+| Relationship lifecycle | Canonical event is submitted by Python adapter; Rust aggregate advances relationship | Python | Python runtime file; Rust aggregate sidecar diagnostic | Rust aggregate owns relationship mutation and projection |
+| Emotional memory create/reinforce/prune/recall | Python call sites submit scoped typed events; Rust aggregate mirrors and validates | Python recall result is oracle | Python runtime file; Rust aggregate sidecar diagnostic | Rust aggregate owns memory lifecycle, recall and persistence |
+| Capability/limit evidence, errors, verified corrections, reflection | Python observer supplies bounded observations; Rust self-model validates evidence links, status and reflection limits | Python reflection behavior remains authoritative | Rust aggregate sidecar is diagnostic; Python remains app persistence authority | Rust self-model owns validated evidence, capability/limit status, correction counts and bounded reflection |
+| Prompt, mood and semantic avatar expression | No Rust output is published in shadow mode | Python | Python | Read-only Rust aggregate projection; Python only renders the selected expression |
+| Native state snapshots and restore | Rust defines schemas and validates aggregate payloads; Python storage adapter transports bytes | Python remains authoritative until gates pass | Python source file plus per-character Rust diagnostic sidecar | Rust aggregate snapshot is the sole emotional-state persistence contract; Python storage adapter performs file I/O only |
+| Rollback | Learning-profile rollback exists in Rust; full-character rollback and Python reconciliation remain a Stage 1 blocker | Python | Python source remains recoverable; Rust sidecar is diagnostic | Character-local full aggregate rollback must reconcile Python projection before authority can be disabled |
+
+**Hard boundary:** no shadow adapter may mutate Python and then claim the Rust aggregate is authoritative. No semantic read may consume a Rust projection before per-character acceptance. Any full rollback must validate the complete character scope and snapshot before the first mutation, retain a recoverable pre-rollback aggregate, reconcile the Python projection losslessly, and fail closed if either side cannot be restored. Rust authority remains disabled until this contract is implemented and verified.
+
 ## KR-13 reversible authority cutover (not activated)
 
 Production reads can be projected from the Rust `CharacterState` aggregate through `production_snapshot`; the Mood facade routes current mood, avatar expression and prompt context through that projection only for an explicitly accepted character. Canonical mutations, feedback and high-signal memory events also have an aggregate-only path that skips the Python oracle once authority is accepted.
