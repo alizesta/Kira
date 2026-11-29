@@ -293,7 +293,7 @@ impl CharacterState {
     }
 
     pub fn recall_emotional_memories(
-        &mut self,
+        &self,
         character_id: &CharacterId,
         query: Option<&str>,
         now: i64,
