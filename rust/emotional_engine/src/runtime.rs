@@ -250,30 +250,30 @@ impl CharacterState {
         if envelope.character_id != character_id.as_str() || &self.profile.id != character_id {
             return Err("event character scope mismatch".to_string());
         }
-        // Stage learning independently and commit it only after the same event is
-        // accepted by the emotion engine. Duplicate IDs therefore cannot double-count.
-        let mut next_learning = match &envelope.payload {
-            EmotionEventPayload::Feedback { category, evidence_confidence } => {
-                let mut staged = self.learning.clone();
-                staged.record_feedback(
-                    character_id,
-                    FeedbackEvidence { category: *category, confidence: *evidence_confidence * envelope.confidence },
-                    envelope.occurred_at,
-                ).map_err(|error| error.to_string())?;
-                Some(staged)
-            }
-            _ => None,
-        };
-        let applied = self.emotional_engine.apply_event_with_profile(
+        // Apply against a staged engine first: duplicate IDs are detected before learning
+        // timestamps are considered, and any learning rejection discards both staged domains.
+        let mut next_engine = self.emotional_engine.clone();
+        let applied = next_engine.apply_event_with_profile(
             &envelope,
             &self.profile.baseline_traits,
         )?;
-        if applied {
-            if let Some(staged) = next_learning.take() {
-                self.learning = staged;
-            }
+        if !applied {
+            return Ok(EventApplyOutcome::Duplicate);
         }
-        Ok(if applied { EventApplyOutcome::Applied } else { EventApplyOutcome::Duplicate })
+        let mut next_learning = self.learning.clone();
+        if let EmotionEventPayload::Feedback { category, evidence_confidence } = &envelope.payload {
+            next_learning.record_feedback(
+                character_id,
+                FeedbackEvidence {
+                    category: *category,
+                    confidence: *evidence_confidence * envelope.confidence,
+                },
+                envelope.occurred_at,
+            ).map_err(|error| error.to_string())?;
+        }
+        self.emotional_engine = next_engine;
+        self.learning = next_learning;
+        Ok(EventApplyOutcome::Applied)
     }
 
     /// Advance this character's complete supported state using an explicit Unix timestamp.
