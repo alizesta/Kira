@@ -44,6 +44,18 @@ class RustMemoryShadow:
         apply_legacy_memories(state, character_id, python_memories, now)
         return cls(state, character_id, source)
 
+    def reseed(self, now: float) -> None:
+        """Rebuild the disposable memory mirror after an authoritative Python reset."""
+        with self._lock:
+            try:
+                replacement = type(self).create(
+                    self._character_id, self._source(), now, self._source,
+                )
+                self._state = replacement._state
+                self.faulted = None
+            except Exception as error:
+                self.faulted = f"{type(error).__name__}: {error}"
+
     def observe(self, kind: str, text: str, impact: float, now: float, signal: str | None) -> None:
         """Mirror one Python `_memory` call. Any failure marks the mirror faulted (compare fails)."""
         with self._lock:
