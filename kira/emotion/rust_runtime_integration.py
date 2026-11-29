@@ -6,6 +6,7 @@ authoritative. A Rust mirror is disposable and is rebuilt from the loaded Python
 from __future__ import annotations
 
 import copy
+import json
 import logging
 import threading
 from pathlib import Path
@@ -376,7 +377,7 @@ class RustMoodShadowIntegration:
             return python_call()
         try:
             with self._lock_for(character_id):
-                shadow = self._ensure_memory_facade(runtime, now, character_id)
+                shadow = self._ensure_memory_facade(runtime, now, character_id, emotion_shadow)
                 if emotion_shadow is None:
                     raise RustRolloutValidationError("feedback event has no synchronized emotion shadow")
                 learning_applied = shadow.apply_event(event)
