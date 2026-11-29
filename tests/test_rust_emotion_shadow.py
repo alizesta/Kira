@@ -495,11 +495,23 @@ class RustEmotionShadowTests(unittest.TestCase):
 
             malformed = (
                 ("emotional_engine_json", "{"),
+                ("emotional_engine_json", "{}"),
                 ("runtime_config_json", "not-json"),
+                ("runtime_config_json", "{}"),
                 ("profile", []),
+                ("profile", {}),
+                ("profile", {
+                    "id": "ren",
+                    "display_name": "Ren",
+                    "identity_version": 1,
+                    "baseline_traits": {},
+                }),
                 ("self_model", []),
+                ("self_model", {}),
+                ("self_model", {"character_id": "ren"}),
                 ("emotional_memories", {}),
                 ("emotional_memories", [[]]),
+                ("emotional_memories", [{}]),
             )
             for field, value in malformed:
                 with self.subTest(field=field, value=value):
