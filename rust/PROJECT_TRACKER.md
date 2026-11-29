@@ -81,7 +81,7 @@ Architecture is a constraint across all tasks, not a separate feature to postpon
 | KR-02A | Modular engine decomposition | Split signal policy, state, config, tests and pure transitions from PyO3; stable API and behavior | PARTIAL — PyO3-free transition/config/state/signal modules and wrapper API contract are source-reviewed; only native workspace verification remains |
 | KR-02B | Emotion engine parity | Complete signal/reply/feedback/decay/energy/relationship/absence parity and Python fixtures | PARTIAL — supported mappings/operations, normalized policy/event bridge and persisted restart-continuation shadow scenario are implemented; only native Rust/PyO3 execution and zero-mismatch verification remain |
 | KR-03 | Emotional memory | Character-scoped create/provenance/reinforce/recall/expiry/capacity/serialization/isolation | PARTIAL — scoped lifecycle and tests authored; native Rust verification blocked |
-| KR-04 | Self-state model | Reliable per-character state snapshots, time progression, projections and persistence | PARTIAL — schema-v3 snapshot and atomic sidecar retained; strict persisted-envelope shape and timestamp rejection hardened; native execution remains unverified |
+| KR-04 | Self-state model | Reliable per-character state snapshots, time progression, projections and persistence | [IN_PROGRESS] Agent: GPT-6 — harden snapshot write validation, same-process concurrent saves and temporary-file cleanup |
 | KR-05 | Identity & self-model | Stable identity, capabilities/limits, verified/inferred/unknown evidence, trait separation | NOT STARTED — initial identity contract |
 | KR-06 | Introspection & reflection | Bounded evidence-linked error/uncertainty reflection, TTL/rate limits | NOT STARTED — initial contract |
 | KR-07 | Adaptive learning | Explicit-feedback updates, thresholds, cooldown, bounded deltas and provenance | NOT STARTED |
@@ -195,6 +195,16 @@ Do not paste code, long explanations, full test output, repeated project backgro
 
 
 ## 7. Latest handoff
+
+### 2026-11-29 — KR-04 — snapshot sidecar write-path hardening — Agent: GPT-6 [IN_PROGRESS]
+- **Result:** Claiming a narrow continuation after source audit: validate Rust-produced snapshot shape before writing; normalize bridge errors; prevent same-process concurrent writers for one character from racing; use unique temporary files with cleanup.
+- **Files:** `kira/emotion/rust_persistence.py`, `tests/test_rust_emotion_shadow.py`, tracker.
+- **API:** No public API change. **Deps:** None.
+- **Checks:** Fetched current branch, KR-04 DoD and current sidecar/tests. Confirmed save path validates scope/schema/time but not exact payload shape; fixed `.tmp` name permits same-character collisions.
+- **Not run:** Python tests and Rust/PyO3 gates; no repository checkout or Rust toolchain in execution container. Hosted Actions prohibited.
+- **Status:** [IN_PROGRESS].
+- **Next:** Implement defensive write-path validation and regression coverage, then fetch back and record exact verification limits.
+
 
 ### 2026-11-29 — KR-03 — restore insertion-order parity — Agent: Tina
 - **Result:** Removed timestamp sorting from restore, compaction and serialization views. Rust now preserves Python's memory-list insertion order, including for legacy data whose timestamps are not monotonic; capacity eviction still removes from the front.
