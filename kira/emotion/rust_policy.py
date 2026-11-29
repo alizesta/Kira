@@ -169,8 +169,8 @@ def build_rust_state_json(python_state: Mapping[str, Any], now: float, library: 
     for item in raw_events[-event_limit:]:
         if not isinstance(item, Mapping):
             continue
-        name = str(item.get("name") or "").strip()
-        if not name:
+        name = str(item.get("name") or "")
+        if not name.strip():
             continue
         recent_events.append({
             "name": name[:80],
