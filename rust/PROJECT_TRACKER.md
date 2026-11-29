@@ -95,6 +95,16 @@ The facade only coordinates. It must not duplicate domain rules or own emotion t
 7. Identity is stable; emotion is transient; learned traits are bounded and evidence-backed.
 8. No hidden chain-of-thought storage. Reflection stores only short, expiring, evidence-linked outcomes.
 
+9. Natural emotional behavior must emerge from bounded, explainable state transitions—not a pile of arbitrary rules, instant mood flips or hard-coded dialogue tricks.
+10. Treat ambiguous user intent/emotion as uncertain evidence. Do not force a negative/positive label; preserve the prior state or apply only a small, low-confidence effect until evidence is sufficient.
+11. Keep character-specific response dynamics in validated per-character profiles. Shared code is expected; shared emotional parameters/state are not. Never invent Kira/Ren/Mika traits from names—use explicit character profiles and owner-approved tuning.
+12. Prefer a small, coherent set of interacting dimensions (for example energy, valence, arousal/tension, trust, intimacy and comfort) over a single dominant mood label. Avoid redundant variables that encode the same concept.
+13. Time progression must be continuous and elapsed-time-aware. Emotion momentum and gradual decay should prevent abrupt jumps and instant resets; use bounded rates and explicit timestamps.
+14. Use thresholds with hysteresis for consequential behavior/language changes. Small or noisy signals may update latent state without immediately switching the dominant expression or response policy.
+15. Away-time effects must be contextual: elapsed time interacts with relationship strength, prior interaction pattern and each character's own profile. A short pause must not be treated like abandonment; return effects should be gradual and character-scoped.
+16. Keep uncertainty explicit in typed inputs/state where useful (confidence, provenance, ambiguity). Confidence must influence whether and how strongly a signal is applied; low-confidence classification must not create a high-impact transition.
+17. Do not tune numerical constants by intuition alone. Centralize validated parameters, document their semantics/defaults, and tune against representative interaction scenarios when verification is re-enabled. Do not add complex adaptive machinery without evidence it improves behavior.
+
 ## 3. Roadmap
 
 Architecture is a constraint across all tasks, not a separate feature to postpone. Percentages are rough implementation estimates, not test or acceptance scores.
