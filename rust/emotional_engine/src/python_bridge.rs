@@ -279,6 +279,20 @@ impl PySelfAwarenessRuntime {
         state.to_json(&id).map_err(|e| PyValueError::new_err(e.to_string()))
     }
 
+    pub fn restore_shadow_json(&mut self, id: &str, snapshot_payload: &str, learning_payload: &str, now: f64) -> PyResult<()> {
+        let id = CharacterId::new(id.to_owned()).map_err(|e| PyValueError::new_err(e.to_string()))?;
+        let snapshot_value: serde_json::Value = serde_json::from_str(snapshot_payload).map_err(|e| PyValueError::new_err(e.to_string()))?;
+        let profile: CharacterProfile = serde_json::from_value(snapshot_value.get("profile").cloned().ok_or_else(|| PyValueError::new_err("snapshot profile is missing"))?).map_err(|e| PyValueError::new_err(e.to_string()))?;
+        if profile.id != id {
+            return Err(PyValueError::new_err("snapshot character scope mismatch"));
+        }
+        let mut next_learning = self.learning.get(&id).cloned().unwrap_or_else(|| LearningState::with_defaults(id.clone(), &profile.baseline_traits));
+        next_learning.restore_json(&id, learning_payload, now).map_err(|e| PyValueError::new_err(e.to_string()))?;
+        self.runtime.restore_snapshot_json(&id, snapshot_payload, now).map_err(|e| PyValueError::new_err(e.to_string()))?;
+        self.learning.insert(id, next_learning);
+        Ok(())
+    }
+
     pub fn restore_learning_json(&mut self, id: &str, payload: &str, now: f64) -> PyResult<()> {
         let id = CharacterId::new(id.to_owned()).map_err(|e| PyValueError::new_err(e.to_string()))?;
         let state = self.learning.get_mut(&id).ok_or_else(|| PyValueError::new_err("character learning profile is not registered"))?;
