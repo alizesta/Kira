@@ -406,7 +406,11 @@ pub(super) fn observe_initiative(
     };
     // Missing profile dimensions use a neutral 0.5 factor; approved profile traits
     // scale initiative strength in [0.5, 1.5] without changing shared policy.
-    let trait_factor = 0.5 + profile_traits.get(trait_name).copied().unwrap_or(0.5);
+    let trait_value = profile_traits.get(trait_name).copied().unwrap_or(0.5);
+    if !trait_value.is_finite() || !(0.0..=1.0).contains(&trait_value) {
+        return Err(format!("initiative profile trait {trait_name} must be finite and within [0, 1]"));
+    }
+    let trait_factor = 0.5 + trait_value;
     let impulse = intensity * 0.25 * trait_factor;
     bump_emotion(state, emotion, impulse);
     bump_behavior(state, behavior, impulse * 0.6);
