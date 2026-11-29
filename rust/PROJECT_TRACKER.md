@@ -206,16 +206,6 @@ Do not paste code, long explanations, full test output, repeated project backgro
 - **Next:** Run focused Python adapter tests and full Rust/PyO3 gates on a local Rust 1.85+ checkout; resolve failures before accepting KR-04.
 
 
-### 2026-11-29 — KR-04 — persistence adapter hardening — Agent: GPT-6 [IN_PROGRESS]
-- **Result:** Claimed the KR-04 continuation to audit strict snapshot-envelope validation and per-character restart persistence. Scope: `kira/emotion/rust_persistence.py` and its focused tests; preserve Python authority and existing schema/API.
-- **Files:** Tracker claim only; implementation files unchanged.
-- **API:** No public API change planned. **Deps:** None.
-- **Checks:** Refetched current `کیرا-rust` branch tracker and the exact persistence adapter/test sources; confirmed existing KR-04 snapshot/bridge/sidecar implementation and prior handoff.
-- **Not run:** Cargo fmt/check/test/Clippy, maturin/PyO3 and Python test execution; no local checkout or Rust toolchain in this environment. GitHub Actions/hosted runners prohibited.
-- **Status:** [IN_PROGRESS].
-- **Next:** Harden invalid persisted timestamp/envelope rejection, add regression tests, fetch back changed files and update the KR-04 handoff.
-
-
 ### 2026-11-29 — KR-03 — memory lifecycle audit and public contract coverage — Agent: Tina
 - **Result:** Corrected Python/Rust recall-tokenizer mismatches (synonyms, Persian joiner/bidi marks and accepted character range). Added a public integration contract covering provenance, create/reinforce/recall, expiry, serialization/restore and cross-character read/write rejection.
 - **Files:** `rust/emotional_engine/src/memory/recall.rs`, `rust/emotional_engine/tests/memory_contracts.rs`, tracker.
