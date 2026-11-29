@@ -411,6 +411,8 @@ def set_active_character(character_id, base_traits=None):
     """Select the visible/default profile while reusing its cached emotional runtime."""
     global _ACTIVE_CHARACTER_ID, _emotional_runtime, _runtime_migrated
     safe_id = _safe_character_id(character_id)
+    if rust_authority_enabled(safe_id) and base_traits is not None:
+        raise RuntimeError("profile trait changes are blocked while Rust authority is active")
     legacy_path = _path(safe_id)
     runtime_path = _runtime_path(safe_id)
     legacy_path.parent.mkdir(parents=True, exist_ok=True)
@@ -1106,6 +1108,27 @@ def _build_block(mode_name="chat", now=None, query=None) -> str:
         if mode_name == "task" and lines:
             lines.insert(0, "Delivery note for this practical request (substance and accuracy unchanged):")
         legacy = "\n".join(lines)
+
+    if authoritative is not None:
+        memories = authoritative.get("emotional_memories") or []
+        if memories:
+            memory_lines = [
+                str(item.get("text") or "").strip()[:280]
+                for item in memories[:4] if isinstance(item, dict) and str(item.get("text") or "").strip()
+            ]
+            if memory_lines:
+                legacy = "\\n".join(part for part in (
+                    legacy,
+                    "Relevant emotional memory (Rust CharacterState): " + " | ".join(memory_lines),
+                ) if part)
+        relationship = authoritative.get("relationship") or {}
+        if isinstance(relationship, dict):
+            relation = (
+                f"trust {int(round(float(relationship.get('trust', 50))))}/100, "
+                f"closeness {int(round(float(relationship.get('closeness', 28))))}/100, "
+                f"tension {int(round(float(relationship.get('tension', 0))))}/100"
+            )
+            legacy = "\\n".join(part for part in (legacy, "Relationship continuity (Rust): " + relation) if part)
 
     # Keep Task 02's deterministic character decision and safe fallback intact.
     decision_block = ""
