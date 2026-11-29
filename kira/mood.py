@@ -304,7 +304,7 @@ def _verify_rust_event(now, shadow, event, python_operation):
     )
 
 
-def _verify_rust_feedback_event(runtime, now, event, python_operation):
+def _verify_rust_feedback_event(runtime, emotion_shadow, now, event, python_operation):
     """Run typed feedback through the Rust facade before the single Python parity oracle."""
     try:
         from .emotion.rust_runtime_integration import integration
@@ -312,7 +312,7 @@ def _verify_rust_feedback_event(runtime, now, event, python_operation):
         _log.warning("Rust feedback integration unavailable", exc_info=True)
         return python_operation()
     return integration().verify_feedback_event(
-        _current_character_id(), runtime, event, now, python_operation,
+        _current_character_id(), runtime, emotion_shadow, event, now, python_operation,
     )
 
 
@@ -579,7 +579,7 @@ def on_user_message(text, now=None) -> list[str]:
                     {"kind": "feedback", "category": feedback, "evidence_confidence": 1.0},
                 )
                 _verify_rust_feedback_event(
-                    runtime, now, feedback_event,
+                    runtime, rust_shadow, now, feedback_event,
                     lambda: runtime.observe_feedback(feedback, text=text, now=now),
                 )
     except Exception:
