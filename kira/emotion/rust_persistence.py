@@ -110,6 +110,17 @@ def _valid_persisted_timestamp(value: object) -> bool:
     return math.isfinite(timestamp) and 0 <= timestamp < float(2**63)
 
 
+def _valid_json_object_payload(value: object) -> bool:
+    """Check that an embedded JSON payload is a valid object before replacing disk state."""
+    if not isinstance(value, str):
+        return False
+    try:
+        decoded = json.loads(value)
+    except (TypeError, ValueError, RecursionError):
+        return False
+    return isinstance(decoded, dict)
+
+
 def build_runtime_config_json(library: object | None, now: float) -> str:
     """Serialize the exact validated Python runtime policy for a Rust character aggregate."""
     policy = build_runtime_kwargs(library, now)
@@ -197,6 +208,27 @@ class RustCharacterStatePersistence:
                     "emotional_memories",
                 }
                 or previous_snapshot.get("character_id") != self.character_id
+                or not isinstance(previous_snapshot.get("profile"), dict)
+                or (
+                    previous_snapshot["profile"].get("id") is not None
+                    and previous_snapshot["profile"].get("id") != self.character_id
+                )
+                or not isinstance(previous_snapshot.get("self_model"), dict)
+                or (
+                    previous_snapshot["self_model"].get("character_id") is not None
+                    and previous_snapshot["self_model"].get("character_id") != self.character_id
+                )
+                or not _valid_json_object_payload(previous_snapshot.get("emotional_engine_json"))
+                or not _valid_json_object_payload(previous_snapshot.get("runtime_config_json"))
+                or not isinstance(previous_snapshot.get("emotional_memories"), list)
+                or any(
+                    not isinstance(memory, dict)
+                    or (
+                        memory.get("character_id") is not None
+                        and memory.get("character_id") != self.character_id
+                    )
+                    for memory in previous_snapshot["emotional_memories"]
+                )
                 or isinstance(previous_snapshot.get("schema_version"), bool)
                 or previous_snapshot.get("schema_version") != RUST_CHARACTER_SNAPSHOT_SCHEMA
                 or not _valid_persisted_timestamp(previous_snapshot.get("captured_at"))
