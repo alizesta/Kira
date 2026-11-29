@@ -1,6 +1,7 @@
 use kira_emotional_engine::{
-    CharacterId, CharacterProfile, CharacterState, EmotionalMemory, MemoryCreateOutcome,
-    MemoryError, MemoryKind, MemoryProvenance, UserSignal,
+    CharacterId, CharacterProfile, CharacterState, EmotionEvent, EmotionEventPayload,
+    EventApplyOutcome, EventProvenance, EmotionalMemory, MemoryCreateOutcome, MemoryError,
+    MemoryKind, MemoryProvenance, UserSignal,
 };
 use std::collections::BTreeMap;
 
@@ -302,4 +303,110 @@ fn restored_duplicate_selection_preserves_python_list_order_not_timestamp_order(
     assert_eq!(saved[1].id, "last-in-list");
     assert_eq!(saved[1].impact, 24.0);
     assert_eq!(saved[1].reinforcements, 1);
+}
+
+
+#[test]
+fn canonical_memory_events_are_atomic_scoped_and_idempotent() {
+    let kira_id = CharacterId::new("kira").unwrap();
+    let ren_id = CharacterId::new("ren").unwrap();
+    let mut kira = CharacterState::new(profile("kira", "Kira")).unwrap();
+    let memory = EmotionalMemory::new(
+        kira_id.clone(),
+        "memory-event-1",
+        MemoryKind::Interaction,
+        "The user was anxious about an exam",
+        16.0,
+        100,
+        Some(UserSignal::Stressed),
+    ).unwrap();
+    let event = EmotionEvent {
+        event_id: "memory-create-1".into(),
+        character_id: "kira".into(),
+        occurred_at: 100.0,
+        confidence: 1.0,
+        provenance: EventProvenance::System,
+        payload: EmotionEventPayload::MemoryCreated { memory },
+    };
+
+    assert_eq!(
+        kira.apply_event(&kira_id, event.clone()).unwrap(),
+        EventApplyOutcome::Applied
+    );
+    assert_eq!(kira.emotional_memory_count(&kira_id, 100).unwrap(), 1);
+
+    let mut retry = event.clone();
+    retry.occurred_at = 99.0;
+    assert_eq!(
+        kira.apply_event(&kira_id, retry).unwrap(),
+        EventApplyOutcome::Duplicate
+    );
+    assert_eq!(kira.emotional_memory_count(&kira_id, 100).unwrap(), 1);
+
+    let reinforce = EmotionEvent {
+        event_id: "memory-reinforce-1".into(),
+        character_id: "kira".into(),
+        occurred_at: 110.0,
+        confidence: 1.0,
+        provenance: EventProvenance::System,
+        payload: EmotionEventPayload::MemoryReinforced {
+            memory_id: "memory-event-1".into(),
+            impact_delta: 4.0,
+        },
+    };
+    assert_eq!(
+        kira.apply_event(&kira_id, reinforce).unwrap(),
+        EventApplyOutcome::Applied
+    );
+    let saved: Vec<EmotionalMemory> = serde_json::from_str(
+        &kira.serialize_emotional_memories(&kira_id, 110).unwrap()
+    ).unwrap();
+    assert_eq!(saved[0].impact, 20.0);
+    assert_eq!(saved[0].reinforcements, 1);
+
+    let foreign = EmotionEvent {
+        event_id: "memory-foreign".into(),
+        character_id: "ren".into(),
+        occurred_at: 111.0,
+        confidence: 1.0,
+        provenance: EventProvenance::System,
+        payload: EmotionEventPayload::MemoryCreated {
+            memory: EmotionalMemory::new(
+                ren_id, "ren-memory", MemoryKind::Interaction, "private to Ren",
+                10.0, 111, None,
+            ).unwrap(),
+        },
+    };
+    let before = kira.serialize_emotional_memories(&kira_id, 110).unwrap();
+    assert!(kira.apply_event(&kira_id, foreign).is_err());
+    assert_eq!(kira.serialize_emotional_memories(&kira_id, 110).unwrap(), before);
+}
+
+#[test]
+fn reset_event_clears_only_the_owning_characters_emotional_memories() {
+    let kira_id = CharacterId::new("kira").unwrap();
+    let ren_id = CharacterId::new("ren").unwrap();
+    let mut kira = CharacterState::new(profile("kira", "Kira")).unwrap();
+    let mut ren = CharacterState::new(profile("ren", "Ren")).unwrap();
+    for (state, id, owner, memory_id) in [
+        (&mut kira, &kira_id, "kira", "kira-memory"),
+        (&mut ren, &ren_id, "ren", "ren-memory"),
+    ] {
+        let memory = EmotionalMemory::new(
+            id.clone(), memory_id, MemoryKind::Interaction, "private memory",
+            12.0, 100, None,
+        ).unwrap();
+        state.create_emotional_memory(id, memory, 100).unwrap();
+        let reset = EmotionEvent {
+            event_id: format!("{owner}-reset"),
+            character_id: owner.to_owned(),
+            occurred_at: 110.0,
+            confidence: 1.0,
+            provenance: EventProvenance::System,
+            payload: EmotionEventPayload::Reset,
+        };
+        state.apply_event(id, reset).unwrap();
+    }
+    assert_eq!(kira.emotional_memory_count(&kira_id, 110).unwrap(), 0);
+    assert_eq!(ren.emotional_memory_count(&ren_id, 110).unwrap(), 0);
 }
