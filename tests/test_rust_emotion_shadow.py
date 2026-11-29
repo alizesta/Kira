@@ -169,6 +169,7 @@ class RustEmotionShadowTests(unittest.TestCase):
             "last_user_signals": ["thanks", "unsupported"],
             "recent_events": [
                 {"name": "user_message", "at": 1005.0, "detail": "ok"},
+                {"name": " event ", "at": 1006.0, "detail": "kept verbatim"},
                 {"name": "x" * 100, "at": 9000.0, "detail": "y" * 300},
             ],
             "memories": [{"text": "Python-owned memory"}],
@@ -190,9 +191,11 @@ class RustEmotionShadowTests(unittest.TestCase):
         })
         self.assertEqual(payload["last_user_signals"], ["thanks"])
         self.assertEqual(payload["recent_events"][0]["name"], "user_message")
-        self.assertEqual(payload["recent_events"][1]["at"], 2000.0)
-        self.assertEqual(len(payload["recent_events"][1]["name"]), 80)
-        self.assertEqual(len(payload["recent_events"][1]["detail"]), 180)
+        self.assertEqual(payload["recent_events"][1]["name"], " event ")
+        self.assertEqual(payload["recent_events"][1]["detail"], "kept verbatim")
+        self.assertEqual(payload["recent_events"][2]["at"], 2000.0)
+        self.assertEqual(len(payload["recent_events"][2]["name"]), 80)
+        self.assertEqual(len(payload["recent_events"][2]["detail"]), 180)
         self.assertNotIn("memories", payload)
         self.assertNotIn("personality_traits", payload)
         self.assertNotIn("feedback_evidence", payload)
