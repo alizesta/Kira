@@ -41,7 +41,7 @@ impl CharacterSnapshot {
     pub fn validate_for(&self, expected_id: &CharacterId, now: f64) -> Result<(), SnapshotError> {
         if !now.is_finite()
             || now < 0.0
-            || now > i64::MAX as f64
+            || now >= i64::MAX as f64
             || !self.captured_at.is_finite()
             || self.captured_at < 0.0
             || self.captured_at > now
