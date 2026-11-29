@@ -387,6 +387,7 @@ pub(super) fn observe_initiative(
     profile_traits: &BTreeMap<String, f64>,
     kind: &str,
     intensity: f64,
+    detail: Option<&str>,
     now: f64,
 ) -> Result<(), String> {
     if !matches!(kind, "check_in" | "comfort" | "celebrate" | "playful_prompt" | "curiosity_prompt" | "protect")
@@ -412,9 +413,15 @@ pub(super) fn observe_initiative(
     }
     let trait_factor = 0.5 + trait_value;
     let impulse = intensity * 0.25 * trait_factor;
-    bump_emotion(state, emotion, impulse);
-    bump_behavior(state, behavior, impulse * 0.6);
-    record_event(state, config, "initiative", now, format!("{kind}:{intensity:.3}:{trait_factor:.3}"));
+    if intensity > 0.0 {
+        bump_emotion(state, emotion, impulse);
+        bump_behavior(state, behavior, impulse * 0.6);
+    }
+    if kind == "check_in" && intensity == 0.0 {
+        record_event(state, config, "proactive_check_in", now, detail.unwrap_or_default().to_string());
+    } else {
+        record_event(state, config, "initiative", now, format!("{kind}:{intensity:.3}:{trait_factor:.3}"));
+    }
     Ok(())
 }
 
