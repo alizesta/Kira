@@ -1,4 +1,9 @@
+import json
+import tempfile
 import unittest
+from pathlib import Path
+
+from kira.emotion.rust_runtime_integration import RustMoodShadowIntegration
 
 from kira.emotion.rust_authority import RustAuthorityError, RustAuthorityGate
 
@@ -30,6 +35,42 @@ class RustAuthorityGateTests(unittest.TestCase):
         self.assertFalse(self.gate.is_enabled("kira"))
         restarted = RustAuthorityGate()
         self.assertFalse(restarted.is_enabled("kira"))
+
+    def test_integration_requires_active_parity_mirrors_before_authority(self):
+        with tempfile.TemporaryDirectory() as directory:
+            integration = RustMoodShadowIntegration(Path(directory) / "flags.json")
+            with self.assertRaises(RustAuthorityError):
+                integration.set_authority_enabled("kira", True, self.acceptance)
+            integration.set_enabled("kira", True)
+            state = {
+                "emotions": {"happy": 20.0}, "behaviors": {}, "energy": 75.0,
+                "relationship": {}, "last_interaction": 0.0,
+                "last_user_signals": [], "recent_events": [],
+            }
+            encoded = json.dumps(state)
+
+            class EmotionShadow:
+                memory_source = staticmethod(lambda: [])
+
+                def snapshot(self, now):
+                    return {}
+
+                def export_state(self):
+                    return {"emotional_state_json": encoded}
+
+            class Aggregate:
+                def view(self, character_id, now):
+                    return {"emotional_state_json": encoded}
+
+                def compare_memories(self, character_id, memories, now):
+                    return {"equal": True, "differences": []}
+
+            integration._shadows["kira"] = EmotionShadow()
+            integration._feedback_shadows["kira"] = Aggregate()
+            integration.set_authority_enabled("kira", True, self.acceptance)
+            self.assertTrue(integration.is_authoritative("kira"))
+            integration.set_authority_enabled("kira", False)
+            self.assertFalse(integration.is_authoritative("kira"))
 
     def test_invalid_character_scope_is_rejected(self):
         with self.assertRaises(ValueError):
