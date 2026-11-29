@@ -11,31 +11,55 @@ Build a maintainable Rust core for Kira, Ren and Mika's deterministic character-
 - Python remains authoritative until parity, persistence, Windows/PyO3, isolation and rollback gates pass.
 - Kira, Ren and Mika share implementation, **never private state** (emotion, identity, relationship, emotional memory, self-model or learning).
 - Shared user-evidence memory is application-owned; it is not character emotional memory.
-- Use explicit timestamps, typed contracts, deterministic tests and narrow module APIs.
-- No stubs, hidden fallbacks, skipped tests or claims of unrun checks.
-- **Owner decision — GitHub Actions budget is reserved for Kira Android.** Kira Rust must never use GitHub Actions or any GitHub-hosted runner: do not add/enable workflows, trigger runs, rerun jobs, or spend Actions minutes/usage on Rust. This prohibition remains in force even after the quota/limit resets. All Rust verification must run locally; if the local toolchain/environment is unavailable, report the exact blocker and leave the task PARTIAL/BLOCKED—never substitute hosted CI or claim unrun checks passed.
+- Use explicit timestamps, typed contracts, deterministic domain behavior and narrow module APIs.
+- **Current owner instruction (2026-11-29): skip all tests and verification for now**, including local tests/builds and GitHub Actions/hosted runners. Do not spend time installing toolchains or preparing CI. This is a temporary execution waiver, not evidence that code compiles or works; never claim skipped checks passed. Keep authored tests intact unless a task explicitly requires changing them.
+- GitHub Actions/hosted runners are prohibited for Kira Rust permanently; the Actions budget is reserved for Kira Android. Do not add/enable workflows or trigger/rerun jobs.
 - One agent owns one task/subtask at a time. Never edit a task already claimed as `[IN_PROGRESS]`; every claim must name the agent/model.
 
 ## 2. Target architecture — required design
 
-**Style: modular monolith with hexagonal boundaries.** Do not create microservices. Rust owns deterministic domain rules; Python is the adapter/composition layer until migration is accepted.
+**Final target: Rust is the sole authority for the complete emotional system of Kira, Ren and Mika.** Python remains only the application shell/adapters (UI, providers, audio, rendering and OS integration); it must not calculate, store as authority, or independently mutate character emotions, behavior, relationship, emotional memory or learning. Use a modular monolith with hexagonal boundaries; do not create microservices. During migration, the existing Python implementation is a temporary compatibility/reference path only. The temporary shadow/rollout bridge must be removed or reduced to a thin adapter after the Rust cutover.
 
 ```text
-Python UI / providers / persistence
-              |
-        Python adapter
-              |
-   SelfAwarenessRuntime (facade)
-              |
-       CharacterRegistry
-              |
- CharacterState [Kira | Ren | Mika]
-   |       |        |       |
- Emotion Identity Memory Relationship
-   |       |        |       |
- Behavior SelfModel Introspection Learning
-              |
-     typed events / snapshots
+Python application shell
+(UI / chat orchestration / LLM providers / audio / OS)
+                         |
+                Thin PyO3 adapter
+          (DTO conversion, errors, callbacks)
+                         |
+             Rust Application Facade
+              (event orchestration only)
+                         |
+                CharacterRegistry
+              /         |          \\
+        KiraState     RenState     MikaState
+              \\         |          /
+                CharacterState
+                         |
+   +---------------------+----------------------+
+   |                     |                      |
+Emotion Engine       Behavior Engine       Relationship
+   |                     |                      |
+Signal validation    delivery policy       trust/intimacy/
+transitions/decay    priority/suppression   comfort/tension
+   +---------------------+----------------------+
+                         |
+       Emotional Memory / Identity / Learning
+                         |
+          Self-Model / Introspection
+                         |
+        Versioned Character Snapshot API
+                         |
+              Persistence Port
+          (Rust owns schema + validation;
+           adapter performs file I/O only)
+
+Read-only projections from Rust:
+  -> prompt context
+  -> semantic avatar expression/state
+  -> diagnostics/telemetry
+Python UI may animate/render the returned avatar state,
+but may not choose or alter the character's emotion.
 ```
 
 The facade only coordinates. It must not duplicate domain rules or own emotion tables, memory policies, identity rules or learning thresholds.
@@ -95,7 +119,26 @@ Architecture is a constraint across all tasks, not a separate feature to postpon
 **Progress:** Owner explicitly accepted KR-01 through KR-08 without native or test verification (2026-11-29); these are owner-waived acceptance states, not verified/test-passing claims. KR-09 implementation is complete pending verification: character-scoped mood shadow wiring, restart-safe opt-in, per-character parity fallback, ordered per-character transition locking and a Windows build/import script are present. Python remains authoritative; Rust authority is **NOT ACCEPTED** until local Python/Rust tests, Windows/PyO3 build/import and real parity all pass.
 
 
-## 3A. Definition of Done (DoD) — mandatory per task
+## 3A. Previous tasks — agent handoff summary (KR-01 to KR-09)
+
+This is a compact status map so a new agent can understand what already exists without rereading the historical log. It is not a claim that the code was compiled or executed.
+
+| Task | Work already represented in source | Remaining caveat |
+|---|---|---|
+| KR-01 — Rust foundation | Workspace/crate structure, core contracts, character IDs, PyO3/build documentation and isolation foundations | Owner accepted without native verification; compile/runtime defects may remain |
+| KR-02A — Engine decomposition | Signal effects, state/config validation and pure Rust transition modules separated from PyO3 | Tests not executed; preserve the thin boundary and avoid duplicate adapter policy |
+| KR-02B — Emotion parity | User/reply/feedback/event mappings, energy/decay, relationship and absence effects ported with Python-baseline fixtures | Static mapping review only; live Python remains authoritative and production call path is not migrated |
+| KR-03 — Emotional memory | Character-scoped memory store, provenance, reinforce/recall/TTL/capacity and scoped serialization APIs | Python legacy memory migration and live adapter integration remain |
+| KR-04 — Self-state | Per-character aggregate/registry, explicit-time progression, schema-v3 snapshots and atomic scoped restore | Sidecar is opt-in; production persistence ownership is not migrated |
+| KR-05 — Identity & self-model | Stable identity, capability evidence/status/limits and character-scoped self-model contracts | Live integration and native verification remain |
+| KR-06 — Introspection/reflection | Evidence-linked errors/corrections, bounded reflection, TTL, cooldown, rate/recursion limits and snapshot support | Live application integration and native verification remain |
+| KR-07 — Adaptive learning | Character-scoped feedback-learning policy, bounded deltas, thresholds/cooldown, version history and rollback contracts | Python feedback adapter/live wiring and persistence integration remain |
+| KR-08 — Unified self-awareness | Facade/bridge contracts, learning projection and Python sidecar/shadow adapter components | Full orchestration and production use incomplete; Python still owns live emotion state |
+| KR-09 — Rollout scaffolding | Per-character opt-in flags, serialized dispatch locks, validator gate, fallback/rollback scaffolding, sidecar and Windows build/import script | Not a production cutover; no verified native build, real parity or live Rust-authoritative routing |
+
+**Current truth:** Rust already contains substantial domain implementations, but the app's live emotional state and transitions are still Python-led. KR-10–KR-13 are the remaining migration from “Rust implementation exists” to “the running product's complete emotional system is Rust-owned.”
+
+## 3B. Definition of Done (DoD) — mandatory per task
 
 A task is DONE only when its task-specific criteria below and the global verification gate in Section 5 are satisfied. Tests must exercise public contracts and failure/invalid-input paths, not only internal happy paths.
 
@@ -151,7 +194,7 @@ These four tasks are the remaining end-to-end migration of Kira/Ren/Mika's live 
 - Delete duplicate Python emotion-domain tables/rules only after all acceptance gates pass; retain thin adapters and presentation code.
 - Exit: Rust is the sole authority for persistent emotional state and deterministic emotion rules across Kira, Ren and Mika.
 
-**Sequencing and safety:** KR-10 → KR-11 → KR-12 → KR-13. KR-09's native Windows/PyO3 and runtime verification blockers must be resolved before production authority is enabled. Until the relevant parity and persistence gates pass, Python remains authoritative and Rust remains opt-in/shadow; never mark a task DONE based only on source presence or authored-but-unrun tests.
+**Sequencing and safety:** KR-10 → KR-11 → KR-12 → KR-13. The owner has temporarily waived all tests and verification, so agents must implement and review source carefully but must not run local tests/builds or GitHub Actions. This waiver does not establish parity or runtime readiness. Keep migration reversible and preserve legacy data. Do not silently switch authority: final cutover is an explicit KR-13 implementation step, while runtime correctness remains unverified until the owner later authorizes verification.
 
 ## 4. Current implementation facts and blockers
 
@@ -182,22 +225,19 @@ These four tasks are the remaining end-to-end migration of Kira/Ren/Mika's live 
 - Native toolchain: the 2026-11-29 Claude 2 session had Rust 1.97.0. Earlier exit-127 notes describe environments without a toolchain. Real gate results are in the baseline-audit handoff.
 - Current-branch Python unit/integration suites and all native Rust/PyO3 verification remain unrun; Windows extension build/import, persistence recovery and Kira/Ren/Mika restart isolation are not accepted.
 
-## 5. Acceptance gates
+## 5. Verification policy — temporarily waived by owner
 
-Keep each unchecked until evidence exists. These global checks apply to every task before it can be marked DONE; task-specific DoD in Section 3A also applies:
+**Current instruction:** Skip all testing and verification for Kira Rust, both local and GitHub Actions. Do not run `cargo fmt/check/test/clippy`, Python test suites, PyO3 builds/imports, Windows build scripts, shadow comparisons or hosted CI during this phase. Do not add CI workflows. This is a temporary owner-directed waiver; it does not mean any check passed.
 
-- [ ] `cargo fmt --manifest-path rust/Cargo.toml --all -- --check`
-- [ ] `cargo test --manifest-path rust/Cargo.toml --workspace`
-- [ ] `cargo clippy --manifest-path rust/Cargo.toml --workspace --all-targets -- -D warnings`
-- [ ] Python/Rust fixtures cover supported signals, replies, feedback, decay, relationship, absence and memory rules.
-- [ ] Persistence migration and round-trip/recovery preserve legacy Python data.
-- [ ] Kira/Ren/Mika interleaving, restart and persistence prove strict isolation.
-- [ ] PyO3 builds/imports and round-trips on supported Windows/Python.
-- [ ] Shadow mode compares identical events without Rust affecting user-visible output.
-- [ ] Per-character feature flag, fallback and rollback are verified.
-- [ ] Evaluation results are reproducible; code presence/model self-report is not evidence.
+Keep the following as deferred release gates, not current task blockers while the waiver is active:
+- Rust formatting, compilation, unit/integration tests and Clippy.
+- Python/Rust behavior parity across signals, replies, feedback, decay, relationship, absence and memory.
+- Legacy persistence migration, round-trip, restart recovery and corruption handling.
+- Kira/Ren/Mika concurrency and strict private-state isolation.
+- Supported Windows/Python PyO3 build/import.
+- Final authority cutover, prompt/avatar projections, feature rollback and end-to-end acceptance.
 
-GitHub Actions/hosted CI are excluded by owner decision. Run local checks whenever tooling is available.
+When the owner later re-enables verification, execute these gates and report exact results. Until then, report implementation/source review only; never imply tests or builds passed.
 
 ## 6. Agent protocol — compact handoffs are mandatory
 
