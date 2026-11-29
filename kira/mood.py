@@ -292,6 +292,19 @@ def _verify_rust_shadow(python_snapshot, shadow, now, operation, *, compare_even
         _log.warning("Optional Rust mood shadow verification failed", exc_info=True)
 
 
+def _verify_rust_event(runtime, now, shadow, event, python_operation):
+    """Run the Rust transition first; Python executes once as the comparison oracle."""
+    try:
+        from .emotion.rust_runtime_integration import integration
+
+        return integration().verify_event(
+            _current_character_id(), shadow, event, now, python_operation,
+        )
+    except Exception:
+        _log.warning("Canonical Rust event shadow verification failed", exc_info=True)
+        return python_operation()
+
+
 def _reseed_rust_shadow(runtime, now):
     try:
         from .emotion.rust_runtime_integration import integration
@@ -537,14 +550,13 @@ def on_user_message(text, now=None) -> list[str]:
         runtime = _runtime_for()
         with _runtime_transition_lock():
             rust_shadow = _prepare_rust_shadow(runtime, now)
-            python_snapshot = runtime.on_user_message(text, found, now=now)
             event = _canonical_rust_event(
                 _current_character_id(), now, "classifier",
                 {"kind": "user_message", "signals": found},
             )
-            _verify_rust_shadow(
-                python_snapshot, rust_shadow, now,
-                lambda mirror: mirror.apply_event(event),
+            python_snapshot = _verify_rust_event(
+                runtime, now, rust_shadow, event,
+                lambda: runtime.on_user_message(text, found, now=now),
             )
             feedback = detect_feedback(text)
             if feedback:
@@ -599,14 +611,13 @@ def on_model_user_states(states, now=None) -> list[str]:
         runtime = _runtime_for()
         with _runtime_transition_lock():
             rust_shadow = _prepare_rust_shadow(runtime, now)
-            python_snapshot = runtime.on_model_signals(new, now=now)
             event = _canonical_rust_event(
                 _current_character_id(), now, "model_inference",
                 {"kind": "model_signals", "signals": new, "weight": MODEL_STATE_WEIGHT},
             )
-            _verify_rust_shadow(
-                python_snapshot, rust_shadow, now,
-                lambda mirror: mirror.apply_event(event),
+            python_snapshot = _verify_rust_event(
+                runtime, now, rust_shadow, event,
+                lambda: runtime.on_model_signals(new, now=now),
             )
     except Exception:
         _log.warning("Unable to apply model-read user state", exc_info=True)
@@ -644,14 +655,13 @@ def on_reply(emotions, intensity=None, now=None, text=""):
         runtime = _runtime_for()
         with _runtime_transition_lock():
             rust_shadow = _prepare_rust_shadow(runtime, now)
-            python_snapshot = runtime.on_reply(emotions, intensity, now=now, text=text)
             event = _canonical_rust_event(
                 _current_character_id(), now, "character_runtime",
                 {"kind": "reply", "emotions": emotions[:3], "intensity": level},
             )
-            _verify_rust_shadow(
-                python_snapshot, rust_shadow, now,
-                lambda mirror: mirror.apply_event(event),
+            python_snapshot = _verify_rust_event(
+                runtime, now, rust_shadow, event,
+                lambda: runtime.on_reply(emotions, intensity, now=now, text=text),
             )
     except Exception:
         _log.warning("Unable to update reply mood", exc_info=True)
@@ -668,7 +678,6 @@ def on_event(name, detail=None):
         now = time.time()
         with _runtime_transition_lock():
             rust_shadow = _prepare_rust_shadow(runtime, now)
-            result = runtime.trigger(name, detail, now=now)
             from .emotion.rust_policy import build_trigger_effects_json
             effects = json.loads(build_trigger_effects_json(runtime.library, name))
             event = _canonical_rust_event(
@@ -676,11 +685,10 @@ def on_event(name, detail=None):
                 {"kind": "library_event", "name": str(name), "detail": str(detail) if detail else None,
                  "effects": effects},
             )
-            _verify_rust_shadow(
-                result, rust_shadow, now,
-                lambda mirror: mirror.apply_event(event),
+            return _verify_rust_event(
+                runtime, now, rust_shadow, event,
+                lambda: runtime.trigger(name, detail, now=now),
             )
-            return result
     except Exception:
         _log.warning("Unable to record emotional event %s", name, exc_info=True)
         return None
@@ -694,19 +702,20 @@ def mark_initiative_sent(memory_id=None, now=None):
         timestamp = time.time() if now is None else now
         with _runtime_transition_lock():
             rust_shadow = _prepare_rust_shadow(runtime, timestamp)
-            result = runtime.mark_initiative_sent(memory_id=memory_id, now=timestamp)
-            python_snapshot = runtime.snapshot(timestamp)
+            result_holder = {}
             event = _canonical_rust_event(
                 _current_character_id(), timestamp, "system",
                 {"kind": "library_event", "name": "proactive_check_in",
                  "detail": str(memory_id) if memory_id else None,
                  "effects": {"runtime_emotions": {}, "runtime_behaviors": {}}},
             )
-            _verify_rust_shadow(
-                python_snapshot, rust_shadow, timestamp,
-                lambda mirror: mirror.apply_event(event),
+            def apply_python_initiative():
+                result_holder["value"] = runtime.mark_initiative_sent(memory_id=memory_id, now=timestamp)
+                return runtime.snapshot(timestamp)
+            _verify_rust_event(
+                runtime, timestamp, rust_shadow, event, apply_python_initiative,
             )
-            return result
+            return result_holder.get("value")
     except Exception:
         _log.warning("Unable to persist proactive emotional initiative", exc_info=True)
         return None
