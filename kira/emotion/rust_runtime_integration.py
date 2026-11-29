@@ -48,6 +48,31 @@ class RustMoodShadowIntegration:
     def is_authoritative(self, character_id: str) -> bool:
         return self._authority.is_enabled(character_id)
 
+    def record_user_confirmed_capability(
+        self,
+        character_id: str,
+        capability: str,
+        evidence_id: str,
+        now: float,
+        confidence: float = 1.0,
+        limit: str | None = None,
+        correction: bool = False,
+    ) -> dict[str, Any]:
+        """Serialize an explicit trusted user-confirmation event into this character's facade."""
+        with self._lock_for(character_id):
+            facade = self._feedback_shadows.get(character_id)
+            if facade is None:
+                raise RustAuthorityError("character-scoped Rust self-model facade is unavailable")
+            try:
+                return facade.record_user_confirmed_capability(
+                    character_id, capability, evidence_id, now,
+                    confidence=confidence, limit=limit, correction=correction,
+                )
+            except Exception as error:
+                raise RustAuthorityError(
+                    f"verified self-model evidence was rejected for {character_id}"
+                ) from error
+
     def observe_self_model_turn(
         self,
         character_id: str,
