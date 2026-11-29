@@ -17,6 +17,7 @@ from .rust_rollout import (
     RustRolloutSettingsError,
     RustRolloutValidationError,
 )
+from .rust_memory_shadow import RustMemoryShadow
 from .rust_shadow import RustEmotionShadow
 
 _log = logging.getLogger(__name__)
@@ -61,7 +62,7 @@ class RustMoodShadowIntegration:
                 self._shadows.pop(character_id, None)
             rollout.set_enabled(character_id, enabled)
 
-    def _create_shadow(self, runtime: Any, now: float) -> RustEmotionShadow:
+    def _create_shadow(self, runtime: Any, now: float, character_id: str) -> RustEmotionShadow:
         runtime_state = getattr(runtime, "_state", None)
         runtime_lock = getattr(runtime, "_lock", None)
         if runtime_lock is None:
@@ -69,11 +70,30 @@ class RustMoodShadowIntegration:
         else:
             with runtime_lock:
                 state_snapshot = copy.deepcopy(runtime_state)
-        return RustEmotionShadow.create(
+        shadow = RustEmotionShadow.create(
             getattr(runtime, "library", None),
             now,
             python_state=state_snapshot,
         )
+
+        def memory_source() -> list[Any]:
+            state = getattr(runtime, "_state", None) or {}
+            if runtime_lock is None:
+                return copy.deepcopy(list(state.get("memories") or []))
+            with runtime_lock:
+                return copy.deepcopy(list(state.get("memories") or []))
+
+        # Memories seeded from the same deep-copied Python state, so both mirrors share one baseline.
+        memory = RustMemoryShadow.create(
+            character_id,
+            list((state_snapshot or {}).get("memories") or []),
+            now,
+            memory_source,
+        )
+        shadow.memory = memory
+        if hasattr(runtime, "memory_observer"):
+            runtime.memory_observer = memory.observe
+        return shadow
 
     def prepare(self, character_id: str, runtime: Any, now: float) -> RustEmotionShadow | None:
         """Get/create a mirror before Python applies the next transition."""
@@ -88,7 +108,7 @@ class RustMoodShadowIntegration:
                     candidate: dict[str, RustEmotionShadow] = {}
 
                     def preflight() -> bool:
-                        candidate["shadow"] = self._create_shadow(runtime, now)
+                        candidate["shadow"] = self._create_shadow(runtime, now, character_id)
                         return True
 
                     if not rollout.activate_persisted(character_id, preflight):
@@ -99,7 +119,7 @@ class RustMoodShadowIntegration:
                 with self._lock:
                     shadow = self._shadows.get(character_id)
                 if shadow is None:
-                    shadow = self._create_shadow(runtime, now)
+                    shadow = self._create_shadow(runtime, now, character_id)
                     with self._lock:
                         self._shadows[character_id] = shadow
                 return shadow
@@ -180,6 +200,23 @@ class RustMoodShadowIntegration:
                     raise RustRolloutValidationError(
                         "shadow parity mismatch: " + repr(comparison["differences"])
                     )
+                memory = getattr(shadow, "memory", None)
+                if memory is None:
+                    raise RustRolloutValidationError("shadow has no emotional-memory mirror")
+                memory_comparison = memory.compare(now)
+                if not memory_comparison["equal"]:
+                    raise RustRolloutValidationError(
+                        "memory parity mismatch: " + repr(memory_comparison["differences"])
+                    )
+                recalled = python_snapshot.get("recalled_memories")
+                if isinstance(recalled, list):
+                    recall_comparison = memory.compare_recall(
+                        recalled, python_snapshot.get("recall_query"), now, limit=4
+                    )
+                    if not recall_comparison["equal"]:
+                        raise RustRolloutValidationError(
+                            "memory recall mismatch: " + repr(recall_comparison["differences"])
+                        )
                 return True
 
             _result, route = rollout.dispatch(
@@ -212,7 +249,7 @@ class RustMoodShadowIntegration:
             return
         try:
             with self._lock_for(character_id):
-                shadow = self._create_shadow(runtime, now)
+                shadow = self._create_shadow(runtime, now, character_id)
                 if rollout.is_enabled(character_id):
                     with self._lock:
                         self._shadows[character_id] = shadow

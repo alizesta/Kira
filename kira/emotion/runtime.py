@@ -156,6 +156,8 @@ class EmotionalRuntime:
         self.base_traits = self._normalise_traits(base_traits or BASE_TRAITS)
         self._state = self._load()
         self.relationship_engine = RelationshipEngine(DEFAULTS["relationship"])
+        # Optional read-only observer (Rust shadow mirror). It never changes Python state.
+        self.memory_observer = None
 
     @staticmethod
     def _normalise_traits(values):
@@ -369,6 +371,7 @@ class EmotionalRuntime:
             existing["impact"] = _clamp(float(existing.get("impact", 0)) + 4.0)
             existing["reinforced_at"] = now
             existing["reinforcements"] = int(existing.get("reinforcements", 0)) + 1
+            self._notify_memory(kind, text, impact, now, signal)
             return
         # Only high-signal events become long-lived memories; ordinary chat stays in short event history.
         self._state["memories"].append({"kind": kind, "signal": signal, "speaker": "assistant" if kind == "kira_emotion" else "user", "text": text, "impact": _clamp(impact),
@@ -376,6 +379,17 @@ class EmotionalRuntime:
                                         "recall_count": 0, "reinforcements": 0})
         memory_limit = _safe_int(self.config.get("memory_limit", MAX_MEMORIES), MAX_MEMORIES, minimum=1, maximum=MAX_MEMORIES)
         self._state["memories"] = self._state["memories"][-memory_limit:]
+        self._notify_memory(kind, text, impact, now, signal)
+
+    def _notify_memory(self, kind, text, impact, now, signal):
+        observer = getattr(self, "memory_observer", None)
+        if observer is None:
+            return
+        try:
+            observer(kind, text, impact, now, signal)
+        except Exception:
+            # An observer failure must never affect Python's authoritative state.
+            self.memory_observer = None
 
     def observe_feedback(self, category, text="", now=None):
         """Learn from repeated, explicit feedback without letting one message rewrite Kira's identity."""
@@ -619,6 +633,7 @@ class EmotionalRuntime:
             rel = dict(self._state["relationship"])
             recalled = self.recall_memories(query, limit=4, now=now)
             return {
+                "recall_query": query,
                 "emotion": dominant[0], "intensity": int(round(dominant[1])),
                 "secondary_emotions": [(e, int(round(v))) for e, v in chosen[1:]],
                 "emotional_components": components, "composite_emotion": composite,
