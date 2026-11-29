@@ -694,6 +694,28 @@ def on_event(name, detail=None):
 
 
 @_serialize_character_transition
+def on_character_initiative(kind, intensity, now=None):
+    """Apply an explicit character initiative through the canonical per-character event boundary."""
+    _ensure_runtime_migration()
+    timestamp = time.time() if now is None else float(now)
+    try:
+        runtime = _runtime_for()
+        with _runtime_transition_lock():
+            rust_shadow = _prepare_rust_shadow(runtime, timestamp)
+            event = _canonical_rust_event(
+                _current_character_id(), timestamp, "system",
+                {"kind": "initiative", "initiative_kind": str(kind), "intensity": float(intensity)},
+            )
+            return _verify_rust_event(
+                runtime, timestamp, rust_shadow, event,
+                lambda: runtime.on_initiative(kind, intensity, now=timestamp),
+            )
+    except Exception:
+        _log.warning("Unable to apply character initiative", exc_info=True)
+        return None
+
+
+@_serialize_character_transition
 def mark_initiative_sent(memory_id=None, now=None):
     _ensure_runtime_migration()
     try:
