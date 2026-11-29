@@ -1,5 +1,6 @@
 //! Character runtime registry: the hard isolation boundary for Kira, Ren and Mika.
 use crate::identity::{CharacterId, CharacterProfile};
+use crate::events::{CharacterEvent, CharacterEventEnvelope, EventApplyOutcome};
 use crate::introspection::{SelfModel, SelfModelError};
 use crate::learning::{
     FeedbackEvidence, LearningError, LearningOutcome, LearningPolicy, LearningState,
@@ -7,7 +8,7 @@ use crate::learning::{
 use crate::memory::{EmotionalMemory, EmotionalMemoryStore, MemoryCreateOutcome, MemoryError};
 use crate::snapshot::{CharacterSnapshot, SnapshotError};
 use crate::EmotionalEngine;
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 
 pub const CHARACTER_STATE_SCHEMA: u32 = 1;
 
@@ -18,6 +19,7 @@ pub struct CharacterState {
     emotional_memories: EmotionalMemoryStore,
     learning: LearningState,
     schema_version: u32,
+    processed_event_ids: VecDeque<String>,
 }
 
 impl CharacterState {
@@ -235,7 +237,56 @@ impl CharacterState {
             emotional_engine,
             self_model: SelfModel::for_character(character_id),
             schema_version: CHARACTER_STATE_SCHEMA,
+            processed_event_ids: VecDeque::new(),
         })
+    }
+
+
+    /// Validate and apply one canonical event. Rejected events do not enter the deduplication
+    /// window; successful IDs are retained in a bounded per-character in-memory window.
+    pub fn apply_event(
+        &mut self,
+        character_id: &CharacterId,
+        envelope: CharacterEventEnvelope,
+    ) -> Result<EventApplyOutcome, String> {
+        envelope.validate_for(character_id)?;
+        if self.processed_event_ids.iter().any(|event_id| event_id == &envelope.event_id) {
+            return Ok(EventApplyOutcome::Duplicate);
+        }
+        let now = envelope.occurred_at;
+        match envelope.event {
+            CharacterEvent::UserMessage { signals } => {
+                self.emotional_engine
+                    .observe_typed_user_message(&signals, now)?;
+            }
+            CharacterEvent::ModelSignals { signals, weight } => {
+                self.emotional_engine
+                    .observe_typed_model_signals(&signals, now, weight * envelope.confidence)?;
+            }
+            CharacterEvent::AssistantReply { emotions, intensity } => {
+                self.emotional_engine
+                    .observe_typed_reply(&emotions, intensity * envelope.confidence, now)?;
+            }
+            CharacterEvent::ApplicationEvent { name, detail, mut effects } => {
+                for amount in effects.runtime_emotions.values_mut() {
+                    *amount *= envelope.confidence;
+                }
+                for amount in effects.runtime_behaviors.values_mut() {
+                    *amount *= envelope.confidence;
+                }
+                self.emotional_engine
+                    .trigger_typed_event(&name, detail.as_deref(), &effects, now)?;
+            }
+            CharacterEvent::TimeAdvance => {
+                self.advance(character_id, now)
+                    .map_err(|error| error.to_string())?;
+            }
+        }
+        self.processed_event_ids.push_back(envelope.event_id);
+        while self.processed_event_ids.len() > 1024 {
+            self.processed_event_ids.pop_front();
+        }
+        Ok(EventApplyOutcome::Applied)
     }
 
     /// Advance this character's complete supported state using an explicit Unix timestamp.
@@ -347,6 +398,7 @@ impl CharacterState {
             // Snapshot schema v3 does not carry learning, so a restore keeps it unchanged.
             learning: self.learning.clone(),
             schema_version: self.schema_version,
+            processed_event_ids: self.processed_event_ids.clone(),
         };
         restored.advance(expected_id, now)?;
         *self = restored;
@@ -400,6 +452,7 @@ impl CharacterState {
             emotional_memories,
             learning,
             schema_version: CHARACTER_STATE_SCHEMA,
+            processed_event_ids: VecDeque::new(),
         };
         restored.advance(expected_id, now)?;
         Ok(restored)
