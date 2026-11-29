@@ -404,6 +404,21 @@ The Python adapter imports legacy memory records through `rust_memory_migration.
 
 Relationship lifecycle transitions are carried by the same canonical event stream: user signals, replies, feedback, elapsed-time recovery, absence/reunion, initiative, library/application events and reset. Python remains the parity oracle and persistence authority until KR-13 acceptance; no Rust projection is published to user-facing output during this phase.
 
+## Stage 3 — character isolation and concurrency source audit (2026-11-30)
+
+The implementation now has explicit per-character synchronization and cleanup boundaries:
+
+- Each `EmotionalRuntime` instance owns a distinct re-entrant lock, state object, relationship engine and caller-supplied persistence path. The module-level legacy lock constant remains for compatibility but is no longer shared by every character runtime.
+- `RustMoodShadowIntegration` validates canonical character IDs before creating per-character locks. Transition, observer, authority and rollback operations serialize on the matching character lock; unrelated characters retain independent locks.
+- `RustAuthorityGate` synchronizes its enabled-character set. Authoritative mutation counters are updated while holding the corresponding integration character lock, including memory writes and canonical event commits before durable save.
+- A failed or disabled character mirror is discarded through a character-scoped cleanup path. Its emotion and aggregate mirrors and its runtime memory observers are removed without touching another character's maps or rollout flag.
+- Reset is an atomic aggregate event for one character: emotion/relationship engine, learning evidence, emotional memories and self-model are staged and committed together. Character profile identity is retained; other registry entries are untouched.
+- Aggregate snapshots and persistence retain the canonical `character_id` on profile, self-model, learning and every memory record. Rust APIs reject foreign scope on state, learning, self-model, memory and snapshot operations.
+
+**Authored regression coverage:** concurrent Kira/Ren/Mika operations through one shared self-awareness registry cover distinct identity, emotion/relationship projection, memory, verified self-model evidence and learning baselines; Python runtime instances and integration locks are checked for independent state/locks; observer-disabled behavior and character-local reset/failure cleanup are covered. Existing tests also cover per-character parity failure, extension-creation failure, restart snapshots and stale-mirror recovery.
+
+**Verification status:** source review and GitHub fetch-back only. The owner waiver remains active, so no Python/Rust tests, builds, concurrency runs, PyO3 checks or GitHub Actions have been executed. The authored coverage is not a passing isolation gate; Stage 3 runtime acceptance remains deferred.
+
 ## Stage 1 — production ownership boundary audit (2026-11-30)
 
 The following matrix is the explicit boundary for every migrated emotional-state domain. “Shadow” means Rust receives and validates the same operation while Python remains the comparison oracle and persistence authority; it does not imply Rust output is published.
