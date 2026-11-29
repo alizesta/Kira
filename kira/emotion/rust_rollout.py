@@ -1,19 +1,83 @@
 """KR-09 per-character rollout switch with fail-closed Python fallback.
 
-This controller is opt-in and does not mutate either runtime's state.
+This controller is opt-in and does not mutate either runtime's state. Persistent
+flags are available only when a caller explicitly injects a settings path.
 """
 from __future__ import annotations
 
+import errno
+import json
+import os
 import re
+import tempfile
 import threading
+import time
 from collections.abc import Callable, Mapping
+from contextlib import contextmanager
+from pathlib import Path
 from typing import Any
 
 _CHARACTER_ID = re.compile(r"[A-Za-z0-9_-]{1,80}")
+_SETTINGS_SCHEMA = 1
+_SETTINGS_LOCKS_GUARD = threading.Lock()
+_SETTINGS_LOCKS: dict[str, threading.RLock] = {}
 
 
 class RustRolloutValidationError(RuntimeError):
     """Raised when a Rust result fails the caller-supplied acceptance gate."""
+
+
+class RustRolloutSettingsError(RuntimeError):
+    """Raised when persistent rollout flags cannot be safely read or written."""
+
+
+def _settings_lock(path: Path) -> threading.RLock:
+    key = str(path.resolve())
+    with _SETTINGS_LOCKS_GUARD:
+        lock = _SETTINGS_LOCKS.get(key)
+        if lock is None:
+            lock = threading.RLock()
+            _SETTINGS_LOCKS[key] = lock
+        return lock
+
+
+@contextmanager
+def _process_settings_lock(path: Path):
+    """Serialize read/modify/replace across independent Kira processes."""
+    key = str(path.resolve())
+    lock_path = Path(tempfile.gettempdir()) / (
+        "kira-rust-rollout-" + __import__("hashlib").sha256(os.fsencode(key)).hexdigest() + ".lock"
+    )
+    with lock_path.open("a+b") as stream:
+        if os.name == "nt":
+            import msvcrt
+
+            stream.seek(0, os.SEEK_END)
+            if stream.tell() == 0:
+                stream.write(b"\\0")
+                stream.flush()
+            while True:
+                stream.seek(0)
+                try:
+                    msvcrt.locking(stream.fileno(), msvcrt.LK_NBLCK, 1)
+                    break
+                except OSError as exc:
+                    if exc.errno not in (errno.EACCES, errno.EAGAIN, errno.EDEADLK):
+                        raise
+                    time.sleep(0.05)
+            try:
+                yield
+            finally:
+                stream.seek(0)
+                msvcrt.locking(stream.fileno(), msvcrt.LK_UNLCK, 1)
+        else:
+            import fcntl
+
+            fcntl.flock(stream.fileno(), fcntl.LOCK_EX)
+            try:
+                yield
+            finally:
+                fcntl.flock(stream.fileno(), fcntl.LOCK_UN)
 
 
 class RustRollout:
@@ -23,11 +87,21 @@ class RustRollout:
         self,
         enabled_characters: Mapping[str, bool] | None = None,
         diagnostic: Callable[[str, Exception], None] | None = None,
+        *,
+        settings_path: str | Path | None = None,
     ) -> None:
         self._enabled: dict[str, bool] = {}
         self._diagnostic = diagnostic
+        self._settings_path = Path(settings_path) if settings_path is not None else None
         self._locks_guard = threading.Lock()
         self._character_locks: dict[str, threading.RLock] = {}
+        if self._settings_path is not None:
+            try:
+                self._enabled.update(self._read_settings())
+            except (OSError, ValueError, TypeError, RecursionError) as exc:
+                raise RustRolloutSettingsError(
+                    "persistent rollout settings are unreadable or invalid; Rust remains disabled"
+                ) from exc
         for character_id, enabled in (enabled_characters or {}).items():
             self.set_enabled(character_id, enabled)
 
@@ -45,6 +119,82 @@ class RustRollout:
                 self._character_locks[character_id] = lock
             return lock
 
+    def _read_settings_unlocked(self) -> dict[str, bool]:
+        path = self._settings_path
+        if path is None or not path.exists():
+            return {}
+        try:
+            payload = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError, TypeError, RecursionError) as exc:
+            raise RustRolloutSettingsError("rollout settings file is unreadable") from exc
+        if (
+            not isinstance(payload, dict)
+            or set(payload) != {"schema_version", "characters"}
+            or isinstance(payload.get("schema_version"), bool)
+            or payload.get("schema_version") != _SETTINGS_SCHEMA
+            or not isinstance(payload.get("characters"), dict)
+        ):
+            raise RustRolloutSettingsError("rollout settings schema is invalid")
+        flags = payload["characters"]
+        if any(
+            not isinstance(key, str)
+            or not _CHARACTER_ID.fullmatch(key)
+            or not isinstance(value, bool)
+            for key, value in flags.items()
+        ):
+            raise RustRolloutSettingsError("rollout settings contain invalid character flags")
+        return dict(flags)
+
+    def _read_settings(self) -> dict[str, bool]:
+        path = self._settings_path
+        if path is None:
+            return {}
+        with _settings_lock(path):
+            with _process_settings_lock(path):
+                return self._read_settings_unlocked()
+
+    def _persist_flag(self, character_id: str, enabled: bool) -> None:
+        path = self._settings_path
+        if path is None:
+            return
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            with _settings_lock(path):
+                with _process_settings_lock(path):
+                    flags = self._read_settings_unlocked()
+                    flags[character_id] = enabled
+                    encoded = json.dumps(
+                        {"schema_version": _SETTINGS_SCHEMA, "characters": flags},
+                        ensure_ascii=False,
+                        allow_nan=False,
+                        sort_keys=True,
+                        separators=(",", ":"),
+                    )
+                    temporary: Path | None = None
+                    try:
+                        with tempfile.NamedTemporaryFile(
+                            mode="w",
+                            encoding="utf-8",
+                            dir=path.parent,
+                            prefix=f".{path.name}.",
+                            suffix=".tmp",
+                            delete=False,
+                        ) as stream:
+                            temporary = Path(stream.name)
+                            stream.write(encoded)
+                            stream.flush()
+                            os.fsync(stream.fileno())
+                        os.replace(temporary, path)
+                        temporary = None
+                    finally:
+                        if temporary is not None:
+                            try:
+                                temporary.unlink(missing_ok=True)
+                            except OSError:
+                                pass
+        except (OSError, TypeError, ValueError, RustRolloutSettingsError) as exc:
+            raise RustRolloutSettingsError("could not persist rollout flag safely") from exc
+
     def is_enabled(self, character_id: str) -> bool:
         cid = self._validate_id(character_id)
         with self._lock_for(cid):
@@ -55,7 +205,15 @@ class RustRollout:
         if not isinstance(enabled, bool):
             raise TypeError("enabled must be a boolean")
         with self._lock_for(cid):
-            self._enabled[cid] = enabled
+            if not enabled:
+                # Disable in memory first: a failed disk write must not keep this
+                # process on Rust. The caller still receives the persistence error.
+                self._enabled[cid] = False
+                self._persist_flag(cid, False)
+                return
+            # Enabling is committed to disk before it becomes active in memory.
+            self._persist_flag(cid, True)
+            self._enabled[cid] = True
 
     def disable(self, character_id: str) -> None:
         self.set_enabled(character_id, False)
@@ -94,12 +252,18 @@ class RustRollout:
                     )
                 return result, "rust"
             except Exception as error:
-                # Disable before fallback so a failed Rust route cannot be re-entered.
                 self._enabled[cid] = False
+                if self._settings_path is not None:
+                    try:
+                        self._persist_flag(cid, False)
+                    except RustRolloutSettingsError as persist_error:
+                        # Keep this process disabled even if durable rollback fails.
+                        error = RustRolloutSettingsError(
+                            f"{error}; additionally failed to persist rollback: {persist_error}"
+                        )
                 if self._diagnostic is not None:
                     try:
                         self._diagnostic(cid, error)
                     except Exception:
-                        # Diagnostics must never prevent the safe Python fallback.
                         pass
                 return python_call(), "python_fallback"
