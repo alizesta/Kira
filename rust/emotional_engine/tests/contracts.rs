@@ -311,3 +311,20 @@ fn character_snapshot_preserves_subsecond_time_across_new_registry_restore() {
         serde_json::from_str(&restored.emotional_engine.to_state_json().unwrap()).unwrap();
     assert_eq!(engine_state["updated_at"], serde_json::json!(100.75));
 }
+
+
+#[test]
+fn character_snapshot_rejects_engine_state_older_than_capture_time() {
+    let kira_id = CharacterId::new("kira").unwrap();
+    let mut state = CharacterState::new(profile("kira", "Kira")).unwrap();
+    let payload = state.snapshot_json(&kira_id, 100.25).unwrap();
+    let mut snapshot: serde_json::Value = serde_json::from_str(&payload).unwrap();
+    let engine_json = snapshot["emotional_engine_json"].as_str().unwrap();
+    let mut engine_state: serde_json::Value = serde_json::from_str(engine_json).unwrap();
+    engine_state["updated_at"] = serde_json::json!(99.75);
+    snapshot["emotional_engine_json"] =
+        serde_json::Value::String(serde_json::to_string(&engine_state).unwrap());
+    let inconsistent = serde_json::to_string(&snapshot).unwrap();
+
+    assert!(CharacterSnapshot::from_json(&inconsistent, &kira_id, 100.75).is_err());
+}
