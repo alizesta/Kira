@@ -77,7 +77,7 @@ fn all_sixteen_python_user_signal_fixtures_match_emotions_behaviors_and_relation
 
     for case in signals {
         let signal = case["signal"].as_str().expect("signal name");
-        let mut engine = EmotionalEngine::new(50_000.0);
+        let mut engine = EmotionalEngine::new(50_000.0).unwrap();
         engine
             .observe_signal(signal, 50_000.0)
             .expect("supported Python signal must be accepted");
@@ -155,7 +155,7 @@ fn all_sixteen_python_signals_batch_once_and_preserve_order_and_relationship_cou
         apply_effects(&mut expected_behaviors, &case["suppressions"], 1.0, false);
     }
 
-    let mut engine = EmotionalEngine::new(50_000.0);
+    let mut engine = EmotionalEngine::new(50_000.0).unwrap();
     engine
         .observe_user_message(signals.clone(), 50_000.0)
         .expect("all supported signals must batch");
@@ -201,7 +201,7 @@ fn all_sixteen_python_model_inferred_signals_use_reduced_effects_without_message
         apply_effects(&mut expected_behaviors, &case["suppressions"], 0.6, false);
     }
 
-    let mut engine = EmotionalEngine::new(50_000.0);
+    let mut engine = EmotionalEngine::new(50_000.0).unwrap();
     engine
         .on_model_signals(signals.clone(), 50_000.0, 0.6)
         .expect("all supported inferred signals must be accepted");
@@ -231,7 +231,7 @@ fn all_twenty_python_reply_emotions_match_behavior_effects_and_reply_events() {
     assert_eq!(cases.len(), 20);
 
     for (emotion, effects) in cases {
-        let mut engine = EmotionalEngine::new(50_000.0);
+        let mut engine = EmotionalEngine::new(50_000.0).unwrap();
         engine
             .observe_reply(vec![emotion.clone()], 60.0, 50_000.0)
             .expect("supported reply emotion must be accepted");
@@ -280,7 +280,7 @@ fn all_seventeen_configured_library_events_apply_runtime_impulses() {
     assert_eq!(events.len(), 17);
 
     for (event, effects) in events {
-        let mut engine = EmotionalEngine::new(50_000.0);
+        let mut engine = EmotionalEngine::new(50_000.0).unwrap();
         let encoded_effects = serde_json::to_string(effects).unwrap();
         let detail = format!("fixture detail for {event}");
         engine
@@ -313,7 +313,7 @@ fn all_seventeen_configured_library_events_apply_runtime_impulses() {
 
 #[test]
 fn configured_event_effects_ignore_unknown_keys_and_reject_invalid_input_atomically() {
-    let mut engine = EmotionalEngine::new(50_000.0);
+    let mut engine = EmotionalEngine::new(50_000.0).unwrap();
     let before = engine.to_json().unwrap();
 
     assert!(engine
@@ -353,7 +353,7 @@ fn python_decimal_rounding_fixtures_match_runtime_event_impulses() {
         let effects = serde_json::json!({
             "runtime_emotions": {"happy": input}
         });
-        let mut engine = EmotionalEngine::new(50_000.0);
+        let mut engine = EmotionalEngine::new(50_000.0).unwrap();
         engine
             .trigger_event(
                 "rounding_fixture",
@@ -373,7 +373,7 @@ fn python_decimal_rounding_fixtures_match_runtime_event_impulses() {
 
 #[test]
 fn backward_timestamps_match_python_elapsed_and_updated_timestamp_policy() {
-    let mut engine = EmotionalEngine::new(2_000.0);
+    let mut engine = EmotionalEngine::new(2_000.0).unwrap();
     engine.observe_signal("down", 1_000.0).unwrap();
     let after_backwards_event = snapshot(&engine);
     assert_eq!(
@@ -404,7 +404,7 @@ fn all_six_python_feedback_fixtures_match_emotion_and_relationship_effects() {
     assert_eq!(cases.len(), 6);
 
     for (category, effects) in cases {
-        let mut engine = EmotionalEngine::new(50_000.0);
+        let mut engine = EmotionalEngine::new(50_000.0).unwrap();
         engine
             .observe_relationship_feedback(category)
             .expect("supported Python feedback category must be accepted");
@@ -450,7 +450,7 @@ fn configured_decay_energy_and_absence_boundaries_match_python_defaults() {
     assert_eq!(very_long_away, 86_400.0);
 
     let start = 50_000.0;
-    let mut engine = EmotionalEngine::new(start);
+    let mut engine = EmotionalEngine::new(start).unwrap();
     engine.observe_signal("excited", start).unwrap();
     engine.advance(start + emotion_half_life).unwrap();
     let state = snapshot(&engine);
@@ -461,7 +461,7 @@ fn configured_decay_energy_and_absence_boundaries_match_python_defaults() {
         "energy recovery",
     );
 
-    let mut behavior_engine = EmotionalEngine::new(start);
+    let mut behavior_engine = EmotionalEngine::new(start).unwrap();
     behavior_engine
         .trigger_event(
             "behavior_half_life",
@@ -477,14 +477,14 @@ fn configured_decay_energy_and_absence_boundaries_match_python_defaults() {
         "behavior half-life",
     );
 
-    let mut waiting = EmotionalEngine::new(start);
+    let mut waiting = EmotionalEngine::new(start).unwrap();
     waiting.observe_user_message(Vec::new(), start).unwrap();
     waiting.observe_user_message(Vec::new(), start + wait_after).unwrap();
     let waiting_state = snapshot(&waiting);
     assert_eq!(waiting_state["emotions"]["bored"].as_f64().unwrap(), 6.0);
     assert!(!waiting_state["emotions"].as_object().unwrap().contains_key("lonely"));
 
-    let mut reunion = EmotionalEngine::new(start);
+    let mut reunion = EmotionalEngine::new(start).unwrap();
     reunion.observe_user_message(Vec::new(), start).unwrap();
     reunion.observe_user_message(Vec::new(), start + away_after).unwrap();
     let reunion_state = snapshot(&reunion);
@@ -492,7 +492,7 @@ fn configured_decay_energy_and_absence_boundaries_match_python_defaults() {
     assert_eq!(reunion_state["emotions"]["lonely"].as_f64().unwrap(), 5.0);
     assert!(!reunion_state["emotions"].as_object().unwrap().contains_key("nostalgic"));
 
-    let mut very_long = EmotionalEngine::new(start);
+    let mut very_long = EmotionalEngine::new(start).unwrap();
     very_long.observe_user_message(Vec::new(), start).unwrap();
     very_long.observe_user_message(Vec::new(), start + very_long_away).unwrap();
     assert_eq!(
@@ -504,7 +504,7 @@ fn configured_decay_energy_and_absence_boundaries_match_python_defaults() {
 #[test]
 fn public_typed_signal_apis_are_consumable_without_string_reparsing() {
     let now = 50_000.0;
-    let mut user_engine = EmotionalEngine::new(now);
+    let mut user_engine = EmotionalEngine::new(now).unwrap();
     user_engine
         .observe_typed_user_message(&[UserSignal::Thanks, UserSignal::Praise], now)
         .expect("typed user signals must apply");
@@ -522,7 +522,7 @@ fn public_typed_signal_apis_are_consumable_without_string_reparsing() {
         "typed user familiarity",
     );
 
-    let mut model_engine = EmotionalEngine::new(now);
+    let mut model_engine = EmotionalEngine::new(now).unwrap();
     model_engine
         .observe_typed_model_signals(&[UserSignal::Down], now, 0.6)
         .expect("typed model signals must apply");
