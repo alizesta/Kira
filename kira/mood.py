@@ -254,7 +254,7 @@ def _runtime_for(character_id=None) -> EmotionalRuntime:
 def _canonical_rust_event(character_id, now, provenance, payload, confidence=1.0):
     """Build a fresh, JSON-safe event envelope for the Rust-owned transition boundary."""
     timestamp = float(now)
-    if not isinstance(character_id, str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", character_id):
+    if not isinstance(character_id, str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,80}", character_id):
         raise ValueError("canonical Rust event requires a valid character ID")
     if not (0.0 <= float(confidence) <= 1.0):
         raise ValueError("event confidence must be within [0, 1]")
