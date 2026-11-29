@@ -540,11 +540,18 @@ class RustSelfAwarenessShadow:
     ) -> dict[str, Any]:
         """Record evidence only after an explicit user confirmation from a trusted application path."""
         cid = self._id(character_id)
+        if (
+            isinstance(now, bool) or not isinstance(now, (int, float))
+            or not isinstance(capability, str) or not isinstance(evidence_id, str)
+            or isinstance(confidence, bool) or not isinstance(confidence, (int, float))
+            or (limit is not None and not isinstance(limit, str))
+        ):
+            raise ValueError("invalid user-confirmed capability evidence")
         timestamp = float(now)
-        name = " ".join(str(capability).split())
-        key = str(evidence_id).strip()
+        name = " ".join(capability.split())
+        key = evidence_id.strip()
         certainty = float(confidence)
-        description = " ".join(str(limit or "").split())
+        description = " ".join((limit or "").split())
         if (
             not math.isfinite(timestamp) or timestamp < 0 or timestamp >= (2**63 - 1)
             or not name or len(name) > 64
