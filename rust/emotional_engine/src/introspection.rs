@@ -224,6 +224,8 @@ pub struct SelfModel {
     pub reflection_window_count: u32,
     #[serde(default)]
     pub last_reflection_evidence_ids: Vec<String>,
+    #[serde(default)]
+    pub reflection_evidence_history: Vec<Vec<String>>,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -441,20 +443,24 @@ impl SelfModel {
             return Err(SelfModelError::RateLimited);
         }
         let mut current_ids = hint.evidence_ids.clone();
-        let mut previous_ids = self.last_reflection_evidence_ids.clone();
         current_ids.sort();
-        previous_ids.sort();
-        if !previous_ids.is_empty() && current_ids == previous_ids {
+        if self.reflection_evidence_history.iter().any(|saved| {
+            let mut saved_ids = saved.clone();
+            saved_ids.sort();
+            saved_ids == current_ids
+        }) {
             return Err(SelfModelError::RecursiveReflection);
         }
 
         if !window_is_current {
             self.reflection_window_started_at = now;
             self.reflection_window_count = 0;
+            self.reflection_evidence_history.clear();
         }
         self.reflection_window_count = self.reflection_window_count.saturating_add(1);
         self.last_reflection_at = now;
         self.last_reflection_evidence_ids = hint.evidence_ids.clone();
+        self.reflection_evidence_history.push(hint.evidence_ids.clone());
         self.active_hint = Some(hint);
         Ok(())
     }
@@ -522,6 +528,8 @@ impl SelfModel {
             || self.reflection_window_started_at < 0
             || self.reflection_window_count > MAX_REFLECTIONS_PER_WINDOW
             || self.last_reflection_evidence_ids.len() > MAX_REFLECTION_EVIDENCE_REFERENCES
+            || self.reflection_evidence_history.len() > MAX_REFLECTIONS_PER_WINDOW as usize
+            || self.reflection_evidence_history.iter().any(|ids| ids.is_empty() || ids.len() > MAX_REFLECTION_EVIDENCE_REFERENCES || ids.iter().collect::<HashSet<_>>().len() != ids.len())
             || self.last_reflection_evidence_ids.iter().any(|id| id.trim().is_empty() || id.len() > 96)
             || self.last_reflection_evidence_ids.iter().collect::<HashSet<_>>().len() != self.last_reflection_evidence_ids.len()
             || self.last_reflection_at as f64 > now
@@ -554,6 +562,9 @@ impl SelfModel {
         if !self.last_reflection_evidence_ids.is_empty()
             && self.last_reflection_evidence_ids.iter().any(|id| !evidence_by_id.contains_key(id.as_str()))
         {
+            return false;
+        }
+        if self.reflection_evidence_history.iter().flatten().any(|id| !evidence_by_id.contains_key(id.as_str())) {
             return false;
         }
 
