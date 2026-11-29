@@ -48,13 +48,17 @@ class FakeFacade:
 
     def snapshot_json(self, cid, now):
         self.snapshots[cid]["captured_at"] = now
-        return json.dumps(self.snapshots[cid])
+        snapshot = dict(self.snapshots[cid])
+        return json.dumps({"schema_version": 4, "character_id": cid, "captured_at": now,
+                           "snapshot": snapshot, "learning_json": json.dumps(self.learning[cid])})
 
     def learning_json(self, cid):
         return json.dumps(self.learning[cid])
 
     def restore_snapshot_json(self, cid, payload, now):
-        self.snapshots[cid] = json.loads(payload)
+        aggregate = json.loads(payload)
+        self.snapshots[cid] = aggregate["snapshot"]
+        self.learning[cid] = json.loads(aggregate["learning_json"])
 
     def restore_shadow_json(self, cid, snapshot, learning, now):
         self.snapshots[cid] = json.loads(snapshot)
@@ -110,6 +114,21 @@ class ShadowAdapterContracts(unittest.TestCase):
             self.assertFalse((Path(directory) / "ren.self_awareness.shadow.json").exists())
             self.assertEqual(adapter.restore("kira", 3.0), 2.0)
 
+
+    def test_legacy_split_sidecar_restores_through_aggregate_migration(self):
+        facade = FakeFacade()
+        with tempfile.TemporaryDirectory() as directory:
+            adapter = RustSelfAwarenessShadow(facade, directory)
+            adapter.register("kira", "Kira", {}, 1.0)
+            path = Path(directory) / "kira.self_awareness.shadow.json"
+            snapshot = dict(facade.snapshots["kira"])
+            snapshot["captured_at"] = 2.0
+            learning = dict(facade.learning["kira"])
+            path.write_text(json.dumps({"schema_version": 1, "character_id": "kira",
+                "captured_at": 2.0, "snapshot": snapshot, "learning": learning}), encoding="utf-8")
+            self.assertEqual(adapter.restore("kira", 3.0), 2.0)
+            self.assertEqual(facade.learning["kira"], learning)
+
     def test_rejects_stale_sidecar_overwrite(self):
         facade = FakeFacade()
         with tempfile.TemporaryDirectory() as directory:
@@ -138,7 +157,7 @@ class ShadowAdapterContracts(unittest.TestCase):
             adapter.save("kira", 2.0)
             path = Path(directory) / "kira.self_awareness.shadow.json"
             envelope = json.loads(path.read_text(encoding="utf-8"))
-            envelope["snapshot"]["character_id"] = "ren"
+            envelope["aggregate"]["character_id"] = "ren"
             path.write_text(json.dumps(envelope), encoding="utf-8")
             with self.assertRaises(RuntimeError):
                 adapter.restore("kira", 3.0)
