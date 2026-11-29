@@ -326,6 +326,81 @@ pub(super) fn observe_reply(
     Ok(())
 }
 
+pub(super) fn observe_absence(
+    state: &mut EmotionalState,
+    config: &RuntimeConfig,
+    elapsed_seconds: f64,
+    now: f64,
+) -> Result<(), String> {
+    if !elapsed_seconds.is_finite() || elapsed_seconds < 0.0 {
+        return Err("absence duration must be finite and non-negative".to_string());
+    }
+    advance(state, config, now)?;
+    apply_absence_effects(state, config, elapsed_seconds, now);
+    record_event(state, config, "absence", now, format!("{:.1}", elapsed_seconds / 3_600.0));
+    Ok(())
+}
+
+pub(super) fn observe_return(
+    state: &mut EmotionalState,
+    config: &RuntimeConfig,
+    now: f64,
+) -> Result<(), String> {
+    advance(state, config, now)?;
+    let gap = if state.last_interaction > 0.0 {
+        (now - state.last_interaction).max(0.0)
+    } else {
+        0.0
+    };
+    apply_absence_effects(state, config, gap, now);
+    state.last_interaction = now;
+    record_event(state, config, "return", now, format!("{:.1}", gap / 3_600.0));
+    Ok(())
+}
+
+pub(super) fn observe_initiative(
+    state: &mut EmotionalState,
+    config: &RuntimeConfig,
+    kind: &str,
+    intensity: f64,
+    now: f64,
+) -> Result<(), String> {
+    if kind.trim().is_empty() || kind.chars().count() > 64
+        || !intensity.is_finite() || !(0.0..=100.0).contains(&intensity)
+    {
+        return Err("initiative kind or intensity is invalid".to_string());
+    }
+    advance(state, config, now)?;
+    record_event(state, config, "initiative", now, format!("{kind}:{intensity:.3}"));
+    Ok(())
+}
+
+fn apply_absence_effects(
+    state: &mut EmotionalState,
+    config: &RuntimeConfig,
+    gap: f64,
+    _now: f64,
+) {
+    if gap >= config.away_after_s {
+        bump_emotion(state, "affectionate", 12.0);
+        bump_emotion(state, "lonely", 5.0);
+        bump_behavior(state, "clingy", 5.0);
+        if gap >= config.very_long_away_s {
+            bump_emotion(state, "nostalgic", 10.0);
+        }
+    } else if gap >= config.wait_after_s {
+        bump_emotion(state, "bored", 6.0);
+    }
+}
+
+pub(super) fn reset(state: &mut EmotionalState, now: f64) -> Result<(), String> {
+    if !now.is_finite() || now < state.updated_at {
+        return Err("reset timestamp must be valid and monotonic".to_string());
+    }
+    *state = EmotionalState { updated_at: now, ..EmotionalState::default() };
+    Ok(())
+}
+
 fn record_event(
     state: &mut EmotionalState,
     config: &RuntimeConfig,
