@@ -321,9 +321,11 @@ class RustEmotionShadowTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             store = RustCharacterStatePersistence(directory, "kira")
             state = FakeCharacterState()
-            store.save(state, 100)
+            with self.assertRaises(ValueError):
+                store.save(state, True)
+            store.save(state, 100.25)
             with self.assertRaises(RustSnapshotPersistenceError):
-                store.save(state, 99)
+                store.save(state, 99.5)
 
             envelope = json.loads(store.path.read_text(encoding="utf-8"))
             envelope["character_id"] = "ren"
