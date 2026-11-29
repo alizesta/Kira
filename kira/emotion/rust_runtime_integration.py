@@ -542,6 +542,14 @@ class RustMoodShadowIntegration:
                         raise RustRolloutValidationError(
                             "canonical event shadow parity mismatch: " + repr(comparison["differences"])
                         )
+                    facade_view = memory_facade.view(character_id, now)
+                    facade_state = json.loads(facade_view["emotional_state_json"])
+                    emotion_state = json.loads(shadow.export_state()["emotional_state_json"])
+                    if facade_state != emotion_state:
+                        raise RustRolloutValidationError(
+                            "aggregate emotion/relationship state mismatch: "
+                            + repr({"facade": facade_state, "emotion": emotion_state})
+                        )
                     memory_comparison = memory_facade.compare_memories(
                         character_id, memory_source(), now,
                     )
@@ -560,6 +568,7 @@ class RustMoodShadowIntegration:
                             raise RustRolloutValidationError(
                                 "aggregate memory recall mismatch: " + repr((python_texts, rust_texts))
                             )
+                    memory_facade.save(character_id, now)
                     return True
 
                 _result, route = rollout.dispatch(
