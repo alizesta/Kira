@@ -30,7 +30,12 @@ impl CapabilityEstimate {
     }
 
     pub fn validate_at(&self, now: i64) -> bool {
-        now >= 0 && self.last_verified_at <= now && self.validate()
+        self.validate_at_time(now as f64)
+    }
+
+    pub fn validate_at_time(&self, now: f64) -> bool {
+        now.is_finite() && now >= 0.0
+            && self.last_verified_at as f64 <= now && self.validate()
     }
 }
 
@@ -44,12 +49,17 @@ pub struct ReflectionHint {
 }
 impl ReflectionHint {
     pub fn validate(&self, now: i64) -> bool {
-        !self.text.trim().is_empty() && self.text.chars().count() <= MAX_REFLECTION_HINT_CHARS
+        self.validate_at_time(now as f64)
+    }
+
+    pub fn validate_at_time(&self, now: f64) -> bool {
+        now.is_finite() && now >= 0.0
+            && !self.text.trim().is_empty() && self.text.chars().count() <= MAX_REFLECTION_HINT_CHARS
             && !self.evidence_ids.is_empty() && self.evidence_ids.len() <= 12
             && self.evidence_ids.iter().all(|id| !id.trim().is_empty() && id.len() <= 96)
             && self.created_at >= 0 && self.expires_at >= self.created_at
             && self.expires_at.saturating_sub(self.created_at) <= MAX_REFLECTION_TTL_SECONDS
-            && self.created_at <= now && now <= self.expires_at
+            && self.created_at as f64 <= now && now <= self.expires_at as f64
     }
 }
 
@@ -63,8 +73,13 @@ pub struct SelfModel {
 }
 impl SelfModel {
     pub fn validate(&self, now: i64) -> bool {
-        self.capabilities.iter().all(|capability| capability.validate_at(now))
-            && self.active_hint.as_ref().map_or(true, |hint| hint.validate(now))
+        self.validate_at_time(now as f64)
+    }
+
+    pub fn validate_at_time(&self, now: f64) -> bool {
+        now.is_finite() && now >= 0.0
+            && self.capabilities.iter().all(|capability| capability.validate_at_time(now))
+            && self.active_hint.as_ref().map_or(true, |hint| hint.validate_at_time(now))
     }
 }
 
