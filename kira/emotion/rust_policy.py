@@ -115,11 +115,15 @@ def build_rust_state_json(python_state: Mapping[str, Any], now: float, library: 
     from .runtime import BEHAVIORS, DEFAULTS, EMOTIONS, USER_EFFECTS
 
     def finite_number(value: object, default: float = 0.0) -> float:
+        if value is None:
+            return default
         try:
             number = float(value)
-        except (TypeError, ValueError, OverflowError):
-            return default
-        return number if math.isfinite(number) else default
+        except (TypeError, ValueError, OverflowError) as exc:
+            raise ValueError("Python runtime state contains a non-numeric value") from exc
+        if not math.isfinite(number):
+            raise ValueError("Python runtime state contains a non-finite number")
+        return number
 
     def score_map(name: str, allowed: set[str]) -> dict[str, float]:
         raw = python_state.get(name, {})
