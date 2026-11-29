@@ -3,6 +3,7 @@
 //! The facade only coordinates. Emotion, relationship, memory and introspection rules stay in
 //! their own modules; this layer owns the registry, scopes every call by `CharacterId`, applies
 //! explicit time and returns typed projections. Characters share implementation, never state.
+use crate::aggregate_snapshot::AggregateSnapshotError;
 use crate::events::{FeedbackCategory, RuntimeEventEffects, UserSignal};
 use crate::identity::{CharacterId, CharacterProfile};
 use crate::introspection::{EvidenceStatus, ReflectionHint, SelfModel, SelfModelError};
@@ -28,7 +29,7 @@ pub enum SelfAwarenessError {
     SelfModel(SelfModelError),
     Snapshot(SnapshotError),
     Learning(LearningError),
-    AggregateSnapshot(String),
+    AggregateSnapshot(AggregateSnapshotError),
 }
 
 impl fmt::Display for SelfAwarenessError {
@@ -68,6 +69,11 @@ impl From<SnapshotError> for SelfAwarenessError {
 impl From<LearningError> for SelfAwarenessError {
     fn from(error: LearningError) -> Self {
         Self::Learning(error)
+    }
+}
+impl From<AggregateSnapshotError> for SelfAwarenessError {
+    fn from(error: AggregateSnapshotError) -> Self {
+        Self::AggregateSnapshot(error)
     }
 }
 
@@ -374,7 +380,7 @@ impl SelfAwarenessRuntime {
         now: f64,
     ) -> Result<String, SelfAwarenessError> {
         self.registry.aggregate_snapshot_json(id, now)
-            .map_err(|error| SelfAwarenessError::AggregateSnapshot(error.to_string()))
+            .map_err(SelfAwarenessError::AggregateSnapshot)
     }
 
     pub fn restore_aggregate_json(
@@ -384,7 +390,7 @@ impl SelfAwarenessRuntime {
         now: f64,
     ) -> Result<(), SelfAwarenessError> {
         self.registry.restore_aggregate_json(id, payload, now)
-            .map_err(|error| SelfAwarenessError::AggregateSnapshot(error.to_string()))
+            .map_err(SelfAwarenessError::AggregateSnapshot)
     }
 
     pub fn snapshot_json(
@@ -392,7 +398,7 @@ impl SelfAwarenessRuntime {
         id: &CharacterId,
         now: f64,
     ) -> Result<String, SelfAwarenessError> {
-        Ok(self.registry.snapshot_json(id, now)?)
+        self.aggregate_snapshot_json(id, now)
     }
 
     /// Restore one character atomically; a snapshot for an unregistered ID installs a new state.
@@ -402,6 +408,6 @@ impl SelfAwarenessRuntime {
         payload: &str,
         now: f64,
     ) -> Result<(), SelfAwarenessError> {
-        Ok(self.registry.restore_snapshot_json(id, payload, now)?)
+        self.restore_aggregate_json(id, payload, now)
     }
 }
