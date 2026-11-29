@@ -368,6 +368,7 @@ impl EmotionalEngine {
                     &mut next, &self.config, emotions.clone(), *intensity * event.confidence,
                     event.occurred_at,
                 )?;
+                transitions::observe_relationship_reply(&mut next, &self.config, emotions.clone());
             }
             EmotionEventPayload::LibraryEvent { name, detail, effects } => {
                 let mut scaled_effects = effects.clone();
