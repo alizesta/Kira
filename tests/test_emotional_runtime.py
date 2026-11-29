@@ -43,6 +43,16 @@ class EmotionalRuntimeTests(unittest.TestCase):
         self.assertGreaterEqual(high, low)
         self.assertLessEqual(high, 100)
 
+    def test_reset_anchors_the_new_state_clock(self):
+        self.runtime.on_user_message("I am stressed", ["stressed"], now=1000.0)
+        self.runtime.reset(now=5000.0)
+        state = self.runtime.snapshot(now=5000.0)
+        self.assertEqual(state["energy"], 76)
+        self.assertEqual(state["age"], 0.0)
+        self.assertEqual(state["emotions"], {})
+        self.assertEqual(state["memories"], [])
+        self.assertEqual(state["recent_events"], [])
+
     def test_combination_rules_are_shared_with_avatar_library(self):
         self.runtime.on_reply(["angry"], 80, now=1000)
         self.runtime.on_reply(["affectionate"], 80, now=1001)
