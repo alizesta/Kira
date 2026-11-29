@@ -114,11 +114,15 @@ class RustEmotionShadowTests(unittest.TestCase):
             {"thanks_closeness": 0.5},
         )
 
-        invalid = SimpleNamespace(rules={"emotional_runtime": {
-            "relationship_deltas": {"thanks_closeness": "not-a-number"},
-        }})
-        with self.assertRaises(ValueError):
-            build_runtime_kwargs(invalid, 10.0)
+        for invalid_deltas in (
+            {"thanks_closeness": "not-a-number"},
+            {"thanks_closeness": True},
+        ):
+            invalid = SimpleNamespace(rules={"emotional_runtime": {
+                "relationship_deltas": invalid_deltas,
+            }})
+            with self.subTest(invalid_deltas=invalid_deltas), self.assertRaises(ValueError):
+                build_runtime_kwargs(invalid, 10.0)
 
     def test_event_serializer_normalizes_numeric_values_and_ignores_non_string_keys(self):
         library = SimpleNamespace(events={"victory": {
@@ -273,12 +277,15 @@ class RustEmotionShadowTests(unittest.TestCase):
                 {"energy": None},
                 {"energy": True},
                 {"updated": None},
+                {"updated": True},
                 {"last_interaction": None},
+                {"last_interaction": False},
                 {"relationship": {"trust": "not-a-number"}},
                 {"relationship": {"trust": None}},
                 {"relationship": {"trust": False}},
                 {"recent_events": [{"name": "message", "at": float("-inf")}]},
                 {"recent_events": [{"name": "message", "at": None}]},
+                {"recent_events": [{"name": "message", "at": True}]},
                 {"emotions": []},
                 {"relationship": []},
                 {"last_user_signals": "thanks"},
