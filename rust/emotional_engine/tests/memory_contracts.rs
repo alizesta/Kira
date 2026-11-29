@@ -448,25 +448,27 @@ fn reset_event_clears_only_the_owning_characters_emotional_memories() {
     let ren_id = CharacterId::new("ren").unwrap();
     let mut kira = CharacterState::new(profile("kira", "Kira")).unwrap();
     let mut ren = CharacterState::new(profile("ren", "Ren")).unwrap();
-    for (state, id, owner, memory_id) in [
-        (&mut kira, &kira_id, "kira", "kira-memory"),
-        (&mut ren, &ren_id, "ren", "ren-memory"),
+
+    for (state, id, memory_id) in [
+        (&mut kira, &kira_id, "kira-memory"),
+        (&mut ren, &ren_id, "ren-memory"),
     ] {
         let memory = EmotionalMemory::new(
             id.clone(), memory_id, MemoryKind::Interaction, "private memory",
             12.0, 100, None,
         ).unwrap();
         state.create_emotional_memory(id, memory, 100).unwrap();
-        let reset = EmotionEvent {
-            event_id: format!("{owner}-reset"),
-            character_id: owner.to_owned(),
-            occurred_at: 110.0,
-            confidence: 1.0,
-            provenance: EventProvenance::System,
-            payload: EmotionEventPayload::Reset,
-        };
-        state.apply_event(id, reset).unwrap();
     }
+
+    let reset = EmotionEvent {
+        event_id: "kira-reset".into(),
+        character_id: "kira".into(),
+        occurred_at: 110.0,
+        confidence: 1.0,
+        provenance: EventProvenance::System,
+        payload: EmotionEventPayload::Reset,
+    };
+    kira.apply_event(&kira_id, reset).unwrap();
     assert_eq!(kira.emotional_memory_count(&kira_id, 110).unwrap(), 0);
-    assert_eq!(ren.emotional_memory_count(&ren_id, 110).unwrap(), 0);
+    assert_eq!(ren.emotional_memory_count(&ren_id, 110).unwrap(), 1);
 }
