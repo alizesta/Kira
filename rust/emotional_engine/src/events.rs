@@ -404,6 +404,28 @@ mod tests {
     }
 
     #[test]
+    fn memory_reinforcement_event_is_system_scoped_and_bounded() {
+        let mut event = EmotionEvent {
+            event_id: "memory-reinforce-1".into(),
+            character_id: "kira".into(),
+            occurred_at: 42.0,
+            confidence: 1.0,
+            provenance: EventProvenance::System,
+            payload: EmotionEventPayload::MemoryReinforced {
+                memory_id: "memory-1".into(),
+                impact_delta: 4.0,
+            },
+        };
+        assert!(event.validate().is_ok());
+        if let EmotionEventPayload::MemoryReinforced { impact_delta, .. } = &mut event.payload {
+            *impact_delta = 100.1;
+        }
+        assert!(event.validate().is_err());
+        event.provenance = EventProvenance::Classifier;
+        assert!(event.validate().is_err());
+    }
+
+    #[test]
     fn runtime_event_effects_validate_allowlists_and_bounded_magnitudes() {
         let effects = RuntimeEventEffects::from_json(
             r#"{"runtime_emotions":{"happy":12.0},"runtime_behaviors":null}"#,
