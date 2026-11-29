@@ -82,6 +82,7 @@ class RustMoodShadowIntegration:
 
     def set_authority_enabled(
         self, character_id: str, enabled: bool, acceptance: dict[str, bool] | None = None,
+        runtime: Any | None = None,
     ) -> None:
         if enabled and not self._authority_activation_supported:
             raise RustAuthorityError(
@@ -104,6 +105,10 @@ class RustMoodShadowIntegration:
             if emotion_shadow is None or aggregate is None:
                 raise RustAuthorityError("both Rust transition mirrors must be initialized before authority acceptance")
             now = time.time()
+            if runtime is None:
+                raise RustAuthorityError(
+                    "authority activation requires the live Python runtime to capture a durable rollback point"
+                )
             emotion_shadow.snapshot(now)
             facade_state = self._emotion_state_projection(
                 aggregate.view(character_id, now)["emotional_state_json"]
@@ -119,8 +124,37 @@ class RustMoodShadowIntegration:
             memory_comparison = aggregate.compare_memories(character_id, memory_source(), now)
             if not memory_comparison["equal"]:
                 raise RustAuthorityError("Rust aggregate memory projection is not in parity")
+            aggregate.capture_rollback_point(character_id, runtime, now)
             self._authority.set_enabled(character_id, True, acceptance)
         self._authority_mutations[character_id] = 0
+
+
+    def rollback_authoritative_character(
+        self, character_id: str, runtime: Any, now: float | None = None,
+    ) -> dict[str, Any]:
+        """Reconcile Python and Rust to the durable pre-cutover checkpoint before disabling authority."""
+        if not self._authority.is_enabled(character_id):
+            raise RustAuthorityError("character does not currently use Rust production authority")
+        timestamp = time.time() if now is None else float(now)
+        with self._lock_for(character_id):
+            aggregate = self._feedback_shadows.get(character_id)
+            if aggregate is None:
+                raise RustAuthorityError("accepted Rust aggregate is unavailable for rollback")
+            try:
+                report = aggregate.rollback_character(character_id, runtime, timestamp)
+            except Exception as error:
+                raise RustAuthorityError(
+                    "full-character rollback failed; Rust authority remains enabled"
+                ) from error
+            self._authority.set_enabled(character_id, False)
+            self._authority_mutations.pop(character_id, None)
+            rollout = self._rollout
+            if rollout is not None:
+                rollout.set_enabled(character_id, False)
+            with self._lock:
+                self._feedback_shadows.pop(character_id, None)
+                self._shadows.pop(character_id, None)
+            return report
 
     @staticmethod
     def authority_required_gates() -> tuple[str, ...]:
