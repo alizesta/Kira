@@ -307,21 +307,20 @@ class RustMoodShadowIntegration:
     ) -> None:
         """Mirror one accepted Python memory write as a typed aggregate event."""
         rollout = self._rollout
-        if self._authority.is_enabled(character_id):
-            with self._lock_for(character_id):
+        with self._lock_for(character_id):
+            if self._authority.is_enabled(character_id):
                 aggregate = self._feedback_shadows.get(character_id)
                 if aggregate is None:
                     raise RustAuthorityError("authoritative memory aggregate is unavailable")
                 applied = aggregate.observe_memory(character_id, kind, text, impact, now, signal)
-        if applied:
-            self._authority_mutations[character_id] = self._authority_mutations.get(character_id, 0) + 1
-            return
-        if rollout is None or not rollout.is_enabled(character_id):
-            if hasattr(runtime, "memory_observer"):
-                runtime.memory_observer = None
-            return
-        try:
-            with self._lock_for(character_id):
+                if applied:
+                    self._authority_mutations[character_id] = self._authority_mutations.get(character_id, 0) + 1
+                return
+            if rollout is None or not rollout.is_enabled(character_id):
+                if hasattr(runtime, "memory_observer"):
+                    runtime.memory_observer = None
+                return
+            try:
                 shadow = self._ensure_memory_facade(runtime, now, character_id)
                 emotion_shadow = self._shadows.get(character_id)
                 if emotion_shadow is None:
@@ -339,21 +338,20 @@ class RustMoodShadowIntegration:
                     raise RustRolloutValidationError(
                         "typed emotional-memory event mismatch: " + repr(comparison["differences"])
                     )
-        except Exception as error:
-            self._diagnostic(character_id, error)
-            rollout = self._rollout
-            if rollout is not None:
-                try:
-                    rollout.disable(character_id)
-                except Exception:
-                    _log.warning("Unable to disable character after typed memory event failure", exc_info=True)
-            with self._lock:
-                self._feedback_shadows.pop(character_id, None)
-                self._shadows.pop(character_id, None)
-            if hasattr(runtime, "memory_observer"):
-                runtime.memory_observer = None
-            if hasattr(runtime, "memory_recall_observer"):
-                runtime.memory_recall_observer = None
+            except Exception as error:
+                self._diagnostic(character_id, error)
+                if rollout is not None:
+                    try:
+                        rollout.disable(character_id)
+                    except Exception:
+                        _log.warning("Unable to disable character after typed memory event failure", exc_info=True)
+                with self._lock:
+                    self._feedback_shadows.pop(character_id, None)
+                    self._shadows.pop(character_id, None)
+                if hasattr(runtime, "memory_observer"):
+                    runtime.memory_observer = None
+                if hasattr(runtime, "memory_recall_observer"):
+                    runtime.memory_recall_observer = None
 
     def observe_authoritative_memory(
         self, character_id: str, kind: str, text: str, impact: float,
@@ -361,10 +359,13 @@ class RustMoodShadowIntegration:
     ) -> None:
         if not self._authority.is_enabled(character_id):
             raise RustAuthorityError("Rust authority is not accepted for this character")
-        aggregate = self._feedback_shadows.get(character_id)
-        if aggregate is None:
-            raise RustAuthorityError("authoritative memory aggregate is unavailable")
-        aggregate.observe_memory(character_id, kind, text, impact, now, signal)
+        with self._lock_for(character_id):
+            aggregate = self._feedback_shadows.get(character_id)
+            if aggregate is None:
+                raise RustAuthorityError("authoritative memory aggregate is unavailable")
+            applied = aggregate.observe_memory(character_id, kind, text, impact, now, signal)
+            if applied:
+                self._authority_mutations[character_id] = self._authority_mutations.get(character_id, 0) + 1
 
     def observe_authoritative_memories(
         self, character_id: str, text: str, signals: list[str], now: float,
