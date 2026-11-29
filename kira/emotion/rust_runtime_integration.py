@@ -331,6 +331,7 @@ class RustMoodShadowIntegration:
                     if differences:
                         self._diagnostic(character_id, RuntimeError(f"feedback trait parity mismatch: {differences}"))
                         self._feedback_shadows.pop(character_id, None)
+                        self._shadows.pop(character_id, None)
                         rollout.set_enabled(character_id, False)
                         return result
                 shadow.save(character_id, now)
