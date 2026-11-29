@@ -122,6 +122,41 @@ fn interleaved_characters_never_share_private_state() {
 }
 
 #[test]
+fn aggregate_memory_restore_recall_and_snapshot_are_character_scoped() {
+    let mut runtime = trio();
+    let kira = id("kira");
+    let memory = EmotionalMemory::new(
+        kira.clone(), "kira-memory-aggregate", MemoryKind::Interaction,
+        "A difficult exam", 22.0, T0 as i64, Some(UserSignal::Stressed),
+    ).unwrap();
+    runtime.create_memory(&kira, memory, T0 as i64).unwrap();
+    let serialized = runtime.memories_json(&kira, T0 as i64).unwrap();
+    assert!(serialized.contains("A difficult exam"));
+    assert_eq!(runtime.recall_memories(&kira, Some("exam"), T0 as i64, 4).unwrap().len(), 1);
+    assert!(runtime.memories_json(&id("ren"), T0 as i64).unwrap().contains("[]"));
+    let aggregate = runtime.aggregate_snapshot_json(&kira, T0 + 1.0).unwrap();
+    assert!(aggregate.contains("kira-memory-aggregate"));
+
+    let mut restored = trio();
+    restored.restore_aggregate_json(&kira, &aggregate, T0 + 1.0).unwrap();
+    assert_eq!(restored.memories_json(&kira, T0 as i64).unwrap(), serialized);
+    assert_eq!(restored.recall_memories(&kira, Some("exam"), T0 as i64, 4).unwrap().len(), 1);
+}
+
+#[test]
+fn aggregate_memory_restore_rejects_cross_character_records_atomically() {
+    let mut runtime = trio();
+    let kira = id("kira");
+    let ren_memory = EmotionalMemory::new(
+        id("ren"), "ren-memory", MemoryKind::Interaction,
+        "Private memory", 10.0, T0 as i64, None,
+    ).unwrap();
+    let payload = serde_json::to_string(&vec![ren_memory]).unwrap();
+    assert!(runtime.restore_memories(&kira, &payload, T0 as i64).is_err());
+    assert!(runtime.memories_json(&kira, T0 as i64).unwrap().contains("[]"));
+}
+
+#[test]
 fn user_turn_matches_direct_engine_calls_and_defaults_mirror_python() {
     assert_eq!(DEFAULT_MODEL_SIGNAL_WEIGHT, 0.6);
     let mut runtime = SelfAwarenessRuntime::new();
