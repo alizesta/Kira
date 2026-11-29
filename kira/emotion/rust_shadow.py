@@ -9,6 +9,7 @@ import importlib
 import math
 from collections.abc import Mapping, Sequence
 from typing import Any
+import json
 
 from .rust_policy import build_runtime_kwargs, build_rust_state_json, build_trigger_effects_json
 
@@ -19,9 +20,10 @@ class RustEmotionUnavailable(RuntimeError):
 class RustEmotionShadow:
     """Per-instance Rust mirror; never owns persistence or user-visible output."""
 
-    def __init__(self, engine: object, library: object | None = None) -> None:
+    def __init__(self, engine: object, library: object | None = None, character_id: str | None = None) -> None:
         self._engine = engine
         self._library = library
+        self._character_id = str(character_id) if character_id is not None else None
 
     @classmethod
     def create(
@@ -29,6 +31,7 @@ class RustEmotionShadow:
         library: object | None,
         now: float,
         python_state: Mapping[str, Any] | None = None,
+        character_id: str | None = None,
     ) -> "RustEmotionShadow":
         """Explicitly create a fresh mirror or seed it from loaded Python state."""
         try:
@@ -56,7 +59,22 @@ class RustEmotionShadow:
             payload = build_rust_state_json(python_state, now, library)
             policy.pop("now")
             engine = engine_type.from_json_with_config(payload, **policy)
-        return cls(engine, library)
+        return cls(engine, library, character_id)
+
+    def apply_event(self, event: Mapping[str, Any]) -> bool:
+        """Apply a validated, character-scoped event through the Rust transition boundary."""
+        if self._character_id is None:
+            raise RuntimeError("canonical events require a character-scoped Rust mirror")
+        if not isinstance(event, Mapping):
+            raise TypeError("event must be a mapping")
+        payload = dict(event)
+        if payload.get("character_id") != self._character_id:
+            raise ValueError("event character scope does not match this Rust mirror")
+        encoded = json.dumps(payload, ensure_ascii=False, allow_nan=False, separators=(",", ":"))
+        apply = getattr(self._engine, "apply_event_json", None)
+        if not callable(apply):
+            raise RustEmotionUnavailable("Rust extension lacks scoped apply_event_json")
+        return bool(apply(self._character_id, encoded))
 
     def advance(self, now: float) -> None:
         self._engine.advance(float(now))
