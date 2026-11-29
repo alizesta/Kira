@@ -138,6 +138,42 @@ In addition to isolation, persistence/restart, invalid-input and parity coverage
 These scenarios are acceptance criteria to author/preserve now, but **must not be run** while the owner's verification waiver is active. Record expected bounds and profile versions in fixtures; do not encode arbitrary personality assumptions as expected outcomes.
 
 
+### 2B. KR-10 architecture preflight — single ownership and event contract
+
+These safeguards consolidate the architecture review recommendations before KR-10. They complement invariants 9–17 and the owner/profile/preservation/behavioral guardrails in §2A; they do not change the KR-10 → KR-13 sequence.
+
+**One canonical per-character aggregate**
+
+- A single `CharacterState` owned by `CharacterRegistry` is the authoritative aggregate for that character's emotion engine, relationship, emotional memory, identity/self-model, introspection and adaptive learning.
+- Do not maintain a second authoritative copy of any domain inside a PyO3 wrapper, facade, adapter or parallel map. In particular, resolve the current ownership overlap where `runtime::CharacterState` contains `LearningState` while `PySelfAwarenessRuntime` also keeps learning in a separate `HashMap<CharacterId, LearningState>`.
+- KR-10–KR-13 must converge on one scoped mutation/read boundary. Adapters may cache immutable projections or persistence bytes only where explicitly justified; they must not independently mutate or become an alternative source of truth.
+- Snapshot/restore must capture and validate the complete aggregate consistently. If adding learning to the aggregate snapshot requires a schema migration, version and migrate it explicitly; do not silently change the existing schema-v3 sidecar contract.
+- Before changing accepted KR-01–KR-09 code, document the concrete ownership conflict, affected API/snapshot contract and smallest backward-compatible correction, following §2A's preservation rule.
+
+**Canonical typed event envelope**
+
+Every state-changing event entering the Rust runtime must carry, directly or through a validated enclosing context:
+
+- `event_id`: stable unique identifier used for idempotency/deduplication;
+- `character_id`: validated scope, never inferred from ambient/global state;
+- `event_type`: typed event kind and typed payload (user signal, model proposal, reply, feedback, application event, absence/return, initiative or reset);
+- `occurred_at`: explicit timestamp with documented monotonic/out-of-order handling;
+- `confidence` / intensity: finite, range-validated values where applicable;
+- `provenance` / source: distinguish direct user evidence, application observations and untrusted LLM proposals.
+
+Rust must validate the event kind, payload vocabulary, numeric bounds, timestamp policy, character scope and duplicate ID before applying effects. LLM-produced content is only a proposal and must not supply trusted provenance or bypass validation. Duplicate delivery must not apply an effect twice. Rejected events must leave the aggregate unchanged and return a typed, diagnosable error.
+
+**Natural behavior belongs to the Rust domain core**
+
+- Implement the naturalness invariants (9–17) as deterministic, bounded Rust policy: confidence-scaled effects, gradual momentum/decay, contextual absence/return, hysteresis and character-approved profile parameters.
+- Keep policy parameters centralized, validated and versioned; do not scatter thresholds or infer personality-specific values. Until owner-approved Kira/Ren/Mika profiles exist, use documented neutral/current-compatible defaults.
+- Python may classify/propose and render returned state, but may not apply a second semantic transition or choose the authoritative emotion/behavior/avatar expression.
+- The behavioral acceptance scenarios in §2A remain mandatory when verification is reopened; this preflight does not authorize running tests during the current waiver.
+
+**KR-10 entry checklist**
+
+KR-10 implementation may begin with inventory/contracts and additive adapters, but must not claim migration completion until: (1) aggregate ownership is unambiguous, (2) the canonical event envelope and deduplication policy are defined, (3) profile/default provenance is explicit, and (4) live user/reply/event/absence/return/initiative/reset paths are routed through the same Rust transition boundary. Preserve the existing KR-10–KR-13 order and all current verification prohibitions.
+
 ## 3. Roadmap
 
 Architecture is a constraint across all tasks, not a separate feature to postpone. Percentages are rough implementation estimates, not test or acceptance scores.
