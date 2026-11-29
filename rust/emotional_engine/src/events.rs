@@ -116,8 +116,7 @@ impl ReplyEmotion {
 }
 
 /// Numeric runtime effects from one trusted emotion-library event definition.
-/// Unknown emotion/behavior keys are retained for auditability and ignored by the
-/// transition layer, matching the Python runtime's allowlisted bump helpers.
+/// Keys and magnitudes are validated before any character state can be mutated.
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
 #[serde(default)]
 pub struct RuntimeEventEffects {
@@ -134,6 +133,13 @@ where
     Ok(Option::<BTreeMap<String, f64>>::deserialize(deserializer)?.unwrap_or_default())
 }
 
+fn validate_effect(name: &str, value: f64) -> Result<(), String> {
+    if !value.is_finite() || !(-100.0..=100.0).contains(&value) {
+        return Err(format!("runtime event effect '{name}' must be finite and within [-100, 100]"));
+    }
+    Ok(())
+}
+
 impl RuntimeEventEffects {
     pub fn from_json(payload: &str) -> Result<Self, String> {
         let effects: Self = serde_json::from_str(payload)
@@ -143,14 +149,30 @@ impl RuntimeEventEffects {
     }
 
     pub fn validate(&self) -> Result<(), String> {
-        for (name, value) in self
-            .runtime_emotions
-            .iter()
-            .chain(self.runtime_behaviors.iter())
-        {
-            if !value.is_finite() {
-                return Err(format!("runtime event effect '{name}' must be finite"));
+        const EMOTIONS: &[&str] = &[
+            "happy", "sad", "angry", "fearful", "disgusted", "surprised", "curious",
+            "proud", "arrogant", "smug", "playful", "teasing", "tsundere", "bored",
+            "frustrated", "affectionate", "flirty", "shy", "embarrassed", "jealous",
+            "laughing", "annoyed", "protective", "excited", "thinking", "calm", "hopeful",
+            "disappointed", "lonely", "guilty", "grateful", "nostalgic", "confident",
+            "confused", "relieved", "content",
+        ];
+        const BEHAVIORS: &[&str] = &[
+            "playful", "teasing", "tsundere", "sarcastic", "quiet", "affectionate", "clingy",
+            "stubborn", "sulking", "cheerful", "reserved", "protective", "focused", "flirty",
+            "curious", "gentle", "formal", "energetic",
+        ];
+        for (name, value) in &self.runtime_emotions {
+            if !EMOTIONS.contains(&name.as_str()) {
+                return Err(format!("runtime event emotion '{name}' is not allowlisted"));
             }
+            validate_effect(name, *value)?;
+        }
+        for (name, value) in &self.runtime_behaviors {
+            if !BEHAVIORS.contains(&name.as_str()) {
+                return Err(format!("runtime event behavior '{name}' is not allowlisted"));
+            }
+            validate_effect(name, *value)?;
         }
         Ok(())
     }
@@ -186,13 +208,19 @@ mod tests {
     }
 
     #[test]
-    fn runtime_event_effects_accept_null_maps_and_reject_non_finite_values() {
+    fn runtime_event_effects_validate_allowlists_and_bounded_magnitudes() {
         let effects = RuntimeEventEffects::from_json(
             r#"{"runtime_emotions":{"happy":12.0},"runtime_behaviors":null}"#,
-        )
-        .unwrap();
+        ).unwrap();
         assert_eq!(effects.runtime_emotions["happy"], 12.0);
         assert!(effects.runtime_behaviors.is_empty());
-        assert!(RuntimeEventEffects::from_json(r#"{"runtime_emotions":{"happy":1e999}}"#).is_err());
+        for invalid in [
+            r#"{"runtime_emotions":{"happy":1e999}}"#,
+            r#"{"runtime_emotions":{"happy":100.1}}"#,
+            r#"{"runtime_emotions":{"unknown_emotion":10.0}}"#,
+            r#"{"runtime_behaviors":{"unknown_behavior":10.0}}"#,
+        ] {
+            assert!(RuntimeEventEffects::from_json(invalid).is_err(), "{invalid}");
+        }
     }
 }
