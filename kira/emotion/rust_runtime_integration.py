@@ -62,6 +62,7 @@ class RustMoodShadowIntegration:
             # for a later opt-in after Python has continued changing independently.
             with self._lock:
                 self._shadows.pop(character_id, None)
+                self._feedback_shadows.pop(character_id, None)
             rollout.set_enabled(character_id, enabled)
 
     def _create_shadow(self, runtime: Any, now: float, character_id: str) -> RustEmotionShadow:
@@ -445,6 +446,10 @@ class RustMoodShadowIntegration:
                 if rollout.is_enabled(character_id):
                     with self._lock:
                         self._shadows[character_id] = shadow
+                        # A baseline/profile change invalidates the feedback facade's
+                        # construction-time profile. It will be rebuilt from the new
+                        # Python baseline on the next feedback event.
+                        self._feedback_shadows.pop(character_id, None)
         except Exception as error:
             _log.warning("Unable to reseed Rust shadow for %s: %s",
                          character_id, error, exc_info=True)
@@ -455,6 +460,7 @@ class RustMoodShadowIntegration:
                              character_id, exc_info=True)
             with self._lock:
                 self._shadows.pop(character_id, None)
+                self._feedback_shadows.pop(character_id, None)
 
 
 _INTEGRATION: RustMoodShadowIntegration | None = None
