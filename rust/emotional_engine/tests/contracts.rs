@@ -250,7 +250,7 @@ fn character_state_progression_rejects_wrong_scope_and_backwards_time() {
 #[test]
 fn character_snapshot_preserves_validated_runtime_policy_on_new_registry_restore() {
     let kira_id = CharacterId::new("kira").unwrap();
-    let default_engine = EmotionalEngine::new(0.0);
+    let default_engine = EmotionalEngine::new(0.0).unwrap();
     let state_json = default_engine.to_state_json().unwrap();
     let mut policy: serde_json::Value =
         serde_json::from_str(&default_engine.to_runtime_config_json().unwrap()).unwrap();
