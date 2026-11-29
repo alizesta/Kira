@@ -510,6 +510,7 @@ fn canonical_absence_return_initiative_and_reset_events_use_one_boundary() {
         payload: EmotionEventPayload::Initiative {
             kind: "check_in".into(),
             intensity: 40.0,
+            detail: None,
         },
         ..returned.clone()
     };
@@ -592,7 +593,7 @@ fn initiative_effects_are_scaled_by_each_characters_approved_profile_traits() {
         occurred_at: T0 + 1.0,
         confidence: 1.0,
         provenance: EventProvenance::System,
-        payload: EmotionEventPayload::Initiative { kind: "check_in".into(), intensity: 100.0 },
+        payload: EmotionEventPayload::Initiative { kind: "check_in".into(), intensity: 100.0, detail: None },
     };
     let encoded = serde_json::to_value(&event).unwrap();
     assert_eq!(encoded["payload"]["kind"], "initiative");
@@ -625,6 +626,7 @@ fn unsupported_initiative_kinds_are_rejected_before_character_mutation() {
         payload: EmotionEventPayload::Initiative {
             kind: "invented_behavior".into(),
             intensity: 90.0,
+            detail: None,
         },
     };
     assert!(runtime.apply_event(&event).is_err());
