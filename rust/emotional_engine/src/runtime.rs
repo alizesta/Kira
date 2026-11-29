@@ -363,7 +363,6 @@ impl CharacterState {
             // Snapshot schema v3 does not carry learning, so a restore keeps it unchanged.
             learning: self.learning.clone(),
             schema_version: self.schema_version,
-            processed_event_ids: self.processed_event_ids.clone(),
         };
         restored.advance(expected_id, now)?;
         *self = restored;
@@ -417,7 +416,6 @@ impl CharacterState {
             emotional_memories,
             learning,
             schema_version: CHARACTER_STATE_SCHEMA,
-            processed_event_ids: VecDeque::new(),
         };
         restored.advance(expected_id, now)?;
         Ok(restored)
