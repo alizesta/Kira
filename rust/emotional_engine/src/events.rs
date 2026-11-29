@@ -112,13 +112,19 @@ pub enum EventProvenance {
     System,
 }
 
+fn default_feedback_confidence() -> f64 { 1.0 }
+
 /// Typed semantic event body. Adapters submit evidence; Rust owns its interpretation.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum EmotionEventPayload {
     UserMessage { signals: Vec<UserSignal> },
     ModelSignals { signals: Vec<UserSignal>, weight: f64 },
-    Feedback { category: FeedbackCategory, evidence_confidence: f64 },
+    Feedback {
+        category: FeedbackCategory,
+        #[serde(default = "default_feedback_confidence")]
+        evidence_confidence: f64,
+    },
     Reply { emotions: Vec<String>, intensity: f64 },
     LibraryEvent { name: String, detail: Option<String>, effects: RuntimeEventEffects },
     Absence { elapsed_seconds: f64 },
