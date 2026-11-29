@@ -205,6 +205,16 @@ Do not paste code, long explanations, full test output, repeated project backgro
 
 ## 7. Latest handoff
 
+### 2026-11-29 — KR-04 — restore/write serialization — Agent: GPT-6 [IN_PROGRESS]
+- **Result:** Claiming a narrow KR-04 continuation: serialize restore with save for the same resolved sidecar path, and add a deterministic regression proving a restore cannot overlap a same-process save.
+- **Files:** `kira/emotion/rust_persistence.py`, `tests/test_rust_emotion_shadow.py`, tracker.
+- **API:** No public API change. **Deps:** None.
+- **Checks:** Latest branch head and KR-04 source/tests fetched; confirmed save uses a per-path RLock but restore does not acquire it.
+- **Not run:** Python tests/py_compile and native Rust/PyO3 gates; no local checkout or Rust toolchain. Hosted Actions prohibited.
+- **Status:** [IN_PROGRESS].
+- **Next:** Implement a shared per-path critical section for restore and verify fetch-back plus available static checks.
+
+
 ### 2026-11-29 — KR-04 — snapshot sidecar write-path hardening — Agent: GPT-6
 - **Result:** Save now validates the exact v3 snapshot shape before replacement, wraps native `RuntimeError`, serializes same-process writers per resolved sidecar path, and uses unique same-directory temp files with cleanup. Added malformed-payload and concurrent-save regressions.
 - **Files:** `kira/emotion/rust_persistence.py`, `tests/test_rust_emotion_shadow.py`, tracker.
