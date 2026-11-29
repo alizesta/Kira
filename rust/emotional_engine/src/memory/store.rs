@@ -34,7 +34,8 @@ impl EmotionalMemoryStore {
         }
         self.prune_inner(now);
 
-        if let Some(index) = self.records.iter().position(|saved| {
+        // Python scans restored memories in reverse order when reinforcing a duplicate.
+        if let Some(index) = self.records.iter().rposition(|saved| {
             saved.kind == memory.kind
                 && saved.provenance == memory.provenance
                 && saved.text == memory.text

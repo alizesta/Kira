@@ -127,3 +127,59 @@ fn public_memory_recall_matches_python_synonym_trigrams_and_digit_normalization(
     assert_eq!(digit_recall.len(), 1);
     assert_eq!(digit_recall[0].id, "persian-digits");
 }
+
+#[test]
+fn restored_duplicate_experiences_reinforce_the_latest_matching_record() {
+    let kira_id = CharacterId::new("kira").unwrap();
+    let mut kira = CharacterState::new(profile("kira", "Kira")).unwrap();
+    let first = EmotionalMemory::new(
+        kira_id.clone(),
+        "first-copy",
+        MemoryKind::Interaction,
+        "the same remembered experience",
+        10.0,
+        1_000,
+        Some(UserSignal::Stressed),
+    )
+    .unwrap();
+    let latest = EmotionalMemory::new(
+        kira_id.clone(),
+        "latest-copy",
+        MemoryKind::Interaction,
+        "the same remembered experience",
+        20.0,
+        1_001,
+        Some(UserSignal::Stressed),
+    )
+    .unwrap();
+    let payload = serde_json::to_string(&vec![first, latest]).unwrap();
+    kira.restore_emotional_memories(&kira_id, &payload, 1_001).unwrap();
+
+    let duplicate = EmotionalMemory::new(
+        kira_id.clone(),
+        "new-observation",
+        MemoryKind::Interaction,
+        "the same remembered experience",
+        5.0,
+        1_002,
+        Some(UserSignal::Stressed),
+    )
+    .unwrap();
+    assert_eq!(
+        kira.create_emotional_memory(&kira_id, duplicate, 1_002).unwrap(),
+        MemoryCreateOutcome::Reinforced
+    );
+
+    let saved: Vec<EmotionalMemory> = serde_json::from_str(
+        &kira.serialize_emotional_memories(&kira_id, 1_002).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(saved.len(), 2);
+    let first = saved.iter().find(|item| item.id == "first-copy").unwrap();
+    let latest = saved.iter().find(|item| item.id == "latest-copy").unwrap();
+    assert_eq!(first.impact, 10.0);
+    assert_eq!(first.reinforcements, 0);
+    assert_eq!(latest.impact, 24.0);
+    assert_eq!(latest.reinforcements, 1);
+    assert_eq!(latest.reinforced_at, 1_002);
+}

@@ -196,6 +196,15 @@ Do not paste code, long explanations, full test output, repeated project backgro
 
 ## 7. Latest handoff
 
+### 2026-11-29 — KR-03 — restored duplicate reinforcement parity — Agent: Tina
+- **Result:** Restored duplicate experiences now reinforce the newest matching record, matching Python's reverse-order lookup instead of strengthening the oldest copy.
+- **Files:** `rust/emotional_engine/src/memory/store.rs`, `rust/emotional_engine/tests/memory_contracts.rs`, tracker.
+- **API:** None. **Deps:** None.
+- **Checks:** Fetch-back/static review; added public CharacterState regression for legacy duplicate restore and reinforcement selection.
+- **Not run:** Cargo fmt/check/test/Clippy; no local checkout or Rust 1.85+ toolchain. Hosted Actions prohibited.
+- **Status:** PARTIAL/BLOCKED — native verification remains mandatory.
+- **Next:** Continue KR-03 restore/retention edge audit; run all workspace gates on a local Rust 1.85+ checkout.
+
 ### 2026-11-29 — KR-03 — tokenizer parity edge-case closure — Agent: Tina
 - **Result:** Fixed synonym-derived trigram recall and removed Rust-only Arabic-Indic digit rewriting; only Persian digits now normalize like Python.
 - **Files:** `rust/emotional_engine/src/memory/recall.rs`, `rust/emotional_engine/tests/memory_contracts.rs`, `rust/PROJECT_TRACKER.md`.
