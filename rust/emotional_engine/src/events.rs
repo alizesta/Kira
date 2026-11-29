@@ -126,6 +126,8 @@ pub enum EmotionEventPayload {
         #[serde(rename = "initiative_kind")]
         kind: String,
         intensity: f64,
+        #[serde(default)]
+        detail: Option<String>,
     },
     Reset,
 }
@@ -220,10 +222,11 @@ impl EmotionEvent {
             {
                 Err("absence duration must be finite and non-negative".into())
             }
-            EmotionEventPayload::Initiative { kind, intensity }
+            EmotionEventPayload::Initiative { kind, intensity, detail }
                 if !matches!(kind.as_str(), "check_in" | "comfort" | "celebrate" | "playful_prompt" | "curiosity_prompt" | "protect")
                     || !intensity.is_finite()
-                    || !(0.0..=100.0).contains(intensity) =>
+                    || !(0.0..=100.0).contains(intensity)
+                    || detail.as_ref().is_some_and(|value| value.chars().count() > 64) =>
             {
                 Err("initiative kind or intensity is invalid".into())
             }
