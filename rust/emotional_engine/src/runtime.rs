@@ -124,7 +124,7 @@ impl CharacterState {
             .map_err(SnapshotError::InvalidEmotionalState)?;
         let mut next_self_model = self.self_model.clone();
         if next_self_model.active_hint.as_ref()
-            .map_or(false, |hint| hint.expires_at as f64 < now)
+            .map_or(false, |hint| hint.expires_at as f64 <= now)
         {
             next_self_model.active_hint = None;
         }

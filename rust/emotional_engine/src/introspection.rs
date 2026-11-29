@@ -126,9 +126,15 @@ impl CapabilityEstimate {
             && self.evidence_count as usize == self.evidence_ids.len()
             && match self.evidence_status {
                 EvidenceStatus::Verified => {
-                    self.evidence_count > 0 && self.last_verified_at as f64 <= now
+                    self.evidence_count > 0
+                        && self.confidence > 0.0
+                        && self.last_verified_at as f64 <= now
                 }
-                EvidenceStatus::Inferred => self.evidence_count > 0 && self.last_verified_at == 0,
+                EvidenceStatus::Inferred => {
+                    self.evidence_count > 0
+                        && self.confidence > 0.0
+                        && self.last_verified_at == 0
+                },
                 EvidenceStatus::Unknown => self.confidence == 0.0 && self.last_verified_at == 0,
             }
     }
@@ -163,10 +169,14 @@ impl CapabilityLimit {
             && self.evidence_ids.iter().all(|id| !id.trim().is_empty() && id.len() <= 96)
             && match self.evidence_status {
                 EvidenceStatus::Verified => {
-                    !self.evidence_ids.is_empty() && self.last_verified_at as f64 <= now
+                    !self.evidence_ids.is_empty()
+                        && self.confidence > 0.0
+                        && self.last_verified_at as f64 <= now
                 }
                 EvidenceStatus::Inferred => {
-                    !self.evidence_ids.is_empty() && self.last_verified_at == 0
+                    !self.evidence_ids.is_empty()
+                        && self.confidence > 0.0
+                        && self.last_verified_at == 0
                 }
                 EvidenceStatus::Unknown => self.confidence == 0.0 && self.last_verified_at == 0,
             }

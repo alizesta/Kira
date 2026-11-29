@@ -835,3 +835,104 @@ fn legacy_snapshot_drops_reflection_hints_without_matching_evidence() {
     assert_eq!(model.reflection_window_count, 0);
     assert_eq!(model.error_count, 0);
 }
+
+#[test]
+fn verified_and_inferred_self_model_claims_require_positive_confidence() {
+    let kira_id = CharacterId::new("kira").unwrap();
+    let mut model = SelfModel::for_character(kira_id);
+
+    for (id, observed_at) in [
+        ("verified-estimate-proof", 10),
+        ("inferred-estimate-proof", 11),
+        ("verified-limit-proof", 12),
+        ("inferred-limit-proof", 13),
+    ] {
+        model.record_evidence(CapabilityEvidence {
+            id: id.to_owned(),
+            source: EvidenceSource::DirectObservation,
+            observed_at,
+        }, 20).unwrap();
+    }
+
+    let verified_estimate = CapabilityEstimate {
+        capability: "verified_zero_confidence".to_owned(),
+        confidence: 0.0,
+        evidence_count: 1,
+        evidence_status: EvidenceStatus::Verified,
+        evidence_ids: vec!["verified-estimate-proof".to_owned()],
+        last_verified_at: 10,
+    };
+    assert!(!verified_estimate.validate_at_time(20.0));
+    assert_eq!(
+        model.set_capability(verified_estimate, 20.0),
+        Err(SelfModelError::InvalidCapability)
+    );
+
+    let inferred_estimate = CapabilityEstimate {
+        capability: "inferred_zero_confidence".to_owned(),
+        confidence: 0.0,
+        evidence_count: 1,
+        evidence_status: EvidenceStatus::Inferred,
+        evidence_ids: vec!["inferred-estimate-proof".to_owned()],
+        last_verified_at: 0,
+    };
+    assert!(!inferred_estimate.validate_at_time(20.0));
+    assert_eq!(
+        model.set_capability(inferred_estimate, 20.0),
+        Err(SelfModelError::InvalidCapability)
+    );
+
+    let verified_limit = CapabilityLimit {
+        capability: "network".to_owned(),
+        description: "Zero-confidence verified network limit".to_owned(),
+        confidence: 0.0,
+        evidence_status: EvidenceStatus::Verified,
+        evidence_ids: vec!["verified-limit-proof".to_owned()],
+        last_verified_at: 12,
+    };
+    assert!(!verified_limit.validate_at_time(20.0));
+    assert_eq!(model.set_limit(verified_limit, 20.0), Err(SelfModelError::InvalidLimit));
+
+    let inferred_limit = CapabilityLimit {
+        capability: "filesystem".to_owned(),
+        description: "Zero-confidence inferred filesystem limit".to_owned(),
+        confidence: 0.0,
+        evidence_status: EvidenceStatus::Inferred,
+        evidence_ids: vec!["inferred-limit-proof".to_owned()],
+        last_verified_at: 0,
+    };
+    assert!(!inferred_limit.validate_at_time(20.0));
+    assert_eq!(model.set_limit(inferred_limit, 20.0), Err(SelfModelError::InvalidLimit));
+
+    model.set_capability(CapabilityEstimate {
+        capability: "unknown_capability".to_owned(),
+        confidence: 0.0,
+        evidence_count: 0,
+        evidence_status: EvidenceStatus::Unknown,
+        evidence_ids: vec![],
+        last_verified_at: 0,
+    }, 20.0).unwrap();
+}
+
+#[test]
+fn character_progression_expires_reflection_at_the_exact_boundary() {
+    let kira_id = CharacterId::new("kira").unwrap();
+    let mut state = CharacterState::new(profile("kira", "Kira")).unwrap();
+    state.record_evidence(CapabilityEvidence {
+        id: "exact-expiry-proof".to_owned(),
+        source: EvidenceSource::ToolResult,
+        observed_at: 100,
+    }, 100).unwrap();
+
+    let mut model = state.self_model(&kira_id).unwrap().clone();
+    model.publish_reflection(&kira_id, ReflectionHint {
+        text: "Expire at the exact timestamp boundary".to_owned(),
+        evidence_ids: vec!["exact-expiry-proof".to_owned()],
+        created_at: 100,
+        expires_at: 200,
+    }, 100).unwrap();
+    state.replace_self_model(&kira_id, model, 100.0).unwrap();
+
+    state.advance(&kira_id, 200.0).unwrap();
+    assert!(state.self_model(&kira_id).unwrap().active_hint.is_none());
+}
