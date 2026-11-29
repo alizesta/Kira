@@ -24,7 +24,7 @@ Execution order: Task 1 → 2 → 3 → 4 → 5 → 6 → 7 → 8 → 9 → 10. 
 |---|---|---|---|
 | **1** | Rust foundation and engine decomposition (KR-01, KR-02A) | Preserve workspace/contracts, validated character scope, thin PyO3 boundary, stable Python APIs and pure Rust transitions. | OWNER ACCEPTED — UNTESTED |
 | **2** | Emotion behavior parity (KR-02B) | Match frozen Python behavior for signals, model proposals, replies, feedback, events, energy, decay, relationship and absence. | SOURCE COMPLETE — RUNTIME PARITY UNVERIFIED |
-| **3** | Character-scoped emotional memory (KR-03) | Complete lifecycle, provenance, capacity, serialization, legacy migration and live adapter integration; reject malformed/cross-character records. | CODING COMPLETE — TESTS NOT RUN |
+| **3** | Character-scoped emotional memory (KR-03) | Complete lifecycle, provenance, capacity, serialization, legacy migration and live adapter integration; reject malformed/cross-character records. | SOURCE COMPLETE (live path completed under KR-12) — VERIFICATION DEFERRED |
 | **4** | Per-character self-state, time and persistence (KR-04) | Complete aggregate ownership, monotonic explicit-time progression, schema-v4 aggregate migration and atomic restore. | SOURCE COMPLETE — runtime/migration verification deferred |
 | **5** | Identity, self-model and introspection (KR-05/06) | Integrate scoped identity, capability evidence, bounded reflection and uncertainty/correction lifecycle. | SOURCE IMPLEMENTED (turn observer) — capability/limit feeds and verification pending |
 | **6** | Adaptive learning, unified facade and rollout scaffolding (KR-07/08/09) | Single CharacterState learning owner, versioned aggregate persistence, orchestration-only facade and reversible per-character rollout. | SOURCE COMPLETE — NATIVE / PYTHON / PYO3 VERIFICATION DEFERRED |
@@ -38,7 +38,7 @@ Execution order: Task 1 → 2 → 3 → 4 → 5 → 6 → 7 → 8 → 9 → 10. 
 ## 3. Open implementation facts and blockers
 
 - Task 2: source mapping review found no remaining mapping differences; first-advance baseline defect is corrected. Public runtime parity and native integration remain unverified.
-- Task 3: Rust memory contracts exist; Python legacy migration and live adapter integration remain.
+- Task 3: KR-03 memory contracts and scoped lifecycle are implemented; the later KR-12 work completes loss-aware Python legacy migration, live typed-event mirroring, recall parity checks and aggregate sidecar integration. Source path is complete; tests, runtime parity, restart and isolation verification remain deferred.
 - Task 4: schema-v4 `AggregateSnapshot` (unchanged nested v3 + learning, monotonic-time guard) is implemented and wired through the facade, PyO3 and sidecar v2; bare v3 stays readable. Production persistence ownership is not migrated; runtime verification remains.
 - Task 5: self-model/introspection contracts and scoped bridge methods exist; an opt-in turn observer mirrors tool evidence, observed errors and reflection hints into the Rust self-model. Capability/limit feeds, verified corrections and native verification remain.
 - Task 6: learning is owned by CharacterState; aggregate snapshot/facade/adapter integration and native verification remain. See active handoff below.
