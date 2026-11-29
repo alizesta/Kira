@@ -5,6 +5,7 @@ authoritative. A Rust mirror is disposable and is rebuilt from the loaded Python
 """
 from __future__ import annotations
 
+import copy
 import logging
 import threading
 from pathlib import Path
@@ -60,10 +61,17 @@ class RustMoodShadowIntegration:
                     self._shadows.pop(character_id, None)
 
     def _create_shadow(self, runtime: Any, now: float) -> RustEmotionShadow:
+        runtime_state = getattr(runtime, "_state", None)
+        runtime_lock = getattr(runtime, "_lock", None)
+        if runtime_lock is None:
+            state_snapshot = copy.deepcopy(runtime_state)
+        else:
+            with runtime_lock:
+                state_snapshot = copy.deepcopy(runtime_state)
         return RustEmotionShadow.create(
             getattr(runtime, "library", None),
             now,
-            python_state=getattr(runtime, "_state", None),
+            python_state=state_snapshot,
         )
 
     def prepare(self, character_id: str, runtime: Any, now: float) -> RustEmotionShadow | None:
