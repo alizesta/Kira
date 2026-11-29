@@ -29,7 +29,7 @@ Build and import the Python extension on Windows from the repository root:
 scripts\build_rust_extension.bat
 ```
 
-The script prefers `.venv\Scripts\python.exe` (or accepts an explicit `KIRA_PYTHON`), requires Rust 1.85+ and Maturin, builds and installs the release wheel into that interpreter, then imports it and checks the `EmotionalEngine`, `CharacterState` and `SelfAwarenessRuntime` exports. If Maturin is missing, install it in the selected environment with `python -m pip install maturin`.
+The script prefers `.venv\Scripts\python.exe` (or accepts an explicit `KIRA_PYTHON`), requires Rust 1.85+ and Maturin, builds and installs the release wheel into that interpreter, checks the `EmotionalEngine`, `CharacterState` and `SelfAwarenessRuntime` exports, then runs `scripts/smoke_test_rust_extension.py` against the real extension. The smoke test exercises user/model/reply/event transitions, snapshot fields and JSON state round-trip. If Maturin is missing, install it in the selected environment with `python -m pip install maturin`.
 
 For a manual build from the crate directory:
 
