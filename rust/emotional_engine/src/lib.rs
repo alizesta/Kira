@@ -14,7 +14,8 @@ pub use events::{FeedbackCategory, ReplyEmotion, RuntimeEventEffects, UserSignal
 pub use identity::{CharacterId, CharacterProfile};
 pub use introspection::{
     CapabilityEvidence, CapabilityEstimate, CapabilityLimit, EvidenceSource, EvidenceStatus,
-    ReflectionHint, SelfModel, SelfModelError,
+    ReflectionHint, SelfModel, SelfModelError, MAX_REFLECTION_EVIDENCE_REFERENCES,
+    MAX_REFLECTIONS_PER_WINDOW, REFLECTION_COOLDOWN_SECONDS, REFLECTION_WINDOW_SECONDS,
 };
 pub use memory::{
     EmotionalMemory, EmotionalMemoryStore, MemoryCreateOutcome, MemoryError, MemoryKind,
