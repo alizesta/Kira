@@ -126,6 +126,9 @@ class ShadowAdapterContracts(unittest.TestCase):
             path = Path(directory) / "kira.self_awareness.shadow.json"
             envelope = json.loads(path.read_text(encoding="utf-8"))
             self.assertEqual(envelope["character_id"], "kira")
+            self.assertEqual(envelope["schema_version"], 2)
+            self.assertEqual(envelope["aggregate"]["schema_version"], 4)
+            self.assertEqual(envelope["aggregate"]["snapshot"]["schema_version"], 3)
             self.assertFalse((Path(directory) / "ren.self_awareness.shadow.json").exists())
             self.assertEqual(adapter.restore("kira", 3.0), 2.0)
 
