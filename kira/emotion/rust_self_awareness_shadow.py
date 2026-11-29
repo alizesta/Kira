@@ -15,7 +15,7 @@ import uuid
 from pathlib import Path
 from typing import Any, Mapping, Sequence
 
-from .rust_policy import build_runtime_kwargs
+from .rust_policy import build_runtime_kwargs, build_rust_state_json
 from .rust_memory_migration import migrate_legacy_memories
 
 
@@ -47,9 +47,13 @@ class RustSelfAwarenessShadow:
             raise ValueError("character_id must be canonical ASCII")
         return character_id
 
-    def register(self, character_id: str, display_name: str, baseline_traits: Mapping[str, float], now: float, library: object | None = None) -> None:
+    def register(
+        self, character_id: str, display_name: str, baseline_traits: Mapping[str, float],
+        now: float, library: object | None = None, python_state: Mapping[str, Any] | None = None,
+    ) -> None:
         cid = self._id(character_id)
-        if not math.isfinite(float(now)) or now < 0:
+        timestamp = float(now)
+        if not math.isfinite(timestamp) or timestamp < 0:
             raise ValueError("timestamp must be finite and non-negative")
         payload = {"id": cid, "display_name": str(display_name), "identity_version": 1,
                    "baseline_traits": dict(baseline_traits)}
@@ -59,8 +63,12 @@ class RustSelfAwarenessShadow:
             engine_type = getattr(extension, "EmotionalEngine", None)
             if engine_type is None or not hasattr(engine_type, "with_config"):
                 raise RustSelfAwarenessUnavailable("extension lacks configured EmotionalEngine")
-            config_json = engine_type.with_config(**build_runtime_kwargs(library, now)).runtime_config_json()
-        self._runtime.register_json(json.dumps(payload, allow_nan=False, ensure_ascii=False), float(now), config_json)
+            config_json = engine_type.with_config(**build_runtime_kwargs(library, timestamp)).runtime_config_json()
+        state_json = build_rust_state_json(python_state, timestamp, library) if python_state is not None else None
+        self._runtime.register_json(
+            json.dumps(payload, allow_nan=False, ensure_ascii=False),
+            timestamp, config_json, state_json,
+        )
 
     def observe_user_turn(self, character_id: str, signals: Sequence[str], model_signals: Sequence[str], weight: float, now: float) -> None:
         self._runtime.observe_user_turn_json(self._id(character_id), json.dumps(list(signals)), json.dumps(list(model_signals)), float(weight), float(now))
@@ -98,6 +106,58 @@ class RustSelfAwarenessShadow:
                 "evidence_confidence": evidence_confidence,
             },
         })
+
+    def observe_memory(self, character_id: str, kind: str, text: str, impact: float,
+                       now: float, signal: str | None = None) -> bool:
+        cid = self._id(character_id)
+        timestamp = float(now)
+        text_value = str(text or "").strip()[:280]
+        if not text_value:
+            return False
+        kind_value = str(kind)
+        if kind_value not in ("interaction", "kira_emotion"):
+            raise ValueError("unsupported emotional memory kind")
+        signal_value = None if kind_value == "kira_emotion" else signal
+        created = int(timestamp)
+        record = {
+            "character_id": cid,
+            "id": memory_id(cid, kind_value, signal_value, text_value),
+            "kind": kind_value,
+            "provenance": ({"user_interaction": {"signal": signal_value}}
+                           if kind_value == "interaction" else "character_reply"),
+            "text": text_value,
+            "created_at": created, "reinforced_at": created, "last_recalled_at": 0,
+            "recall_count": 0, "reinforcements": 0,
+            "speaker": "user" if kind_value == "interaction" else "assistant",
+            "impact": _clamp(impact),
+        }
+        event = {
+            "event_id": f"memory:{uuid.uuid4().hex}",
+            "character_id": cid, "occurred_at": timestamp, "confidence": 1.0,
+            "provenance": "system",
+            "payload": {"kind": "memory_created", "memory": record},
+        }
+        applied = self.apply_event(event)
+        if applied:
+            self.save(cid, timestamp)
+        return applied
+
+    def snapshot(self, character_id: str, now: float) -> dict[str, Any]:
+        view = self.view(character_id, now)
+        state = json.loads(view.get("emotional_state_json", "{}"))
+        if not isinstance(state, dict):
+            raise RustSelfAwarenessUnavailable("facade emotional-state projection is invalid")
+        last_interaction = float(state.get("last_interaction", 0.0) or 0.0)
+        return {
+            "emotions": state.get("emotions", {}),
+            "behaviors": state.get("behaviors", {}),
+            "energy": state.get("energy", 0.0),
+            "relationship": state.get("relationship", {}),
+            "last_interaction": last_interaction,
+            "user_states": state.get("last_user_signals", []),
+            "recent_events": state.get("recent_events", []),
+            "age": max(0.0, float(now) - last_interaction) if last_interaction > 0 else 0.0,
+        }
 
     def restore_memories(self, character_id: str, memories: Sequence[Mapping[str, Any]], now: float):
         cid = self._id(character_id)
