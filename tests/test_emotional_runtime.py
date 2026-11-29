@@ -134,8 +134,8 @@ class EmotionalRuntimeTests(unittest.TestCase):
             reserved_state["emotions"]["affectionate"],
         )
         self.assertGreater(
-            dict(warm_state["behaviors"])["gentle"],
-            dict(reserved_state["behaviors"])["gentle"],
+            warm_state["behavior_scores"]["gentle"],
+            reserved_state["behavior_scores"]["gentle"],
         )
         before = warm.snapshot(now=1000.0)
         with self.assertRaises(ValueError):
