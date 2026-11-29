@@ -71,7 +71,7 @@ impl CharacterState {
             .record_feedback(character_id, FeedbackEvidence::explicit(category), now)
             .map_err(|error| error.to_string())?;
         self.emotional_engine
-            .observe_typed_feedback(category, now)?;
+            .observe_typed_feedback(category, now, 1.0)?;
         self.learning = next_learning;
         Ok(outcome)
     }
@@ -253,11 +253,11 @@ impl CharacterState {
         // Stage learning independently and commit it only after the same event is
         // accepted by the emotion engine. Duplicate IDs therefore cannot double-count.
         let mut next_learning = match &envelope.payload {
-            EmotionEventPayload::Feedback { category } => {
+            EmotionEventPayload::Feedback { category, evidence_confidence } => {
                 let mut staged = self.learning.clone();
                 staged.record_feedback(
                     character_id,
-                    FeedbackEvidence { category: *category, confidence: envelope.confidence },
+                    FeedbackEvidence { category: *category, confidence: *evidence_confidence * envelope.confidence },
                     envelope.occurred_at,
                 ).map_err(|error| error.to_string())?;
                 Some(staged)
