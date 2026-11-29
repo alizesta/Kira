@@ -702,3 +702,13 @@ Do not paste code, long explanations, full test output, repeated project backgro
 - **Files:** `kira/emotion/rust_rollout.py`, `tests/test_rust_rollout.py`, tracker and bridge documentation.
 - **Checks:** GitHub fetch-back/static review only. Tests were not executed; Rust/PyO3 integration, Windows packaging, persistence rollback and parity remain outstanding.
 - **Status:** IN_PROGRESS — routing scaffold is not wired to production chat; enabling requires seeding and rollback safeguards.
+
+
+### 2026-11-29 — KR-09 — per-character concurrency hardening — Agent: GPT-6
+
+- **Result:** Added per-character re-entrant dispatch locks. Concurrent calls for the same character now serialize the route decision, Rust invocation, disable-on-error transition and Python fallback; independent characters retain concurrent dispatch. Diagnostic callback failures remain isolated and cannot prevent fallback.
+- **Files:** `kira/emotion/rust_rollout.py`, `tests/test_rust_rollout.py`, tracker.
+- **Tests authored:** Added regression coverage proving a blocked Kira Rust invocation does not block Ren, and that diagnostic failure cannot interrupt Python fallback. Existing tests cover default-off routing, enabled routing, isolated disable, invalid IDs/flags and Python exception propagation.
+- **Checks:** GitHub fetch-back and static review of both changed files. No local checkout or Rust toolchain is available in this execution environment; Python test execution was not performed. No GitHub Actions/hosted runner and no user-PC testing used.
+- **Status:** IN_PROGRESS — concurrency hardening committed; production wiring, persistent feature-flag policy, Windows wheel build/import, restart/rollback exercise and real PyO3 parity remain unverified.
+- **Next:** Integrate only after local Python/Rust/PyO3 and persistence gates are executable; keep Python authoritative and per-character opt-in until all KR-09 acceptance criteria pass.
