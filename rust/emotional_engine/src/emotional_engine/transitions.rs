@@ -3,7 +3,7 @@ use super::config::RuntimeConfig;
 use super::signal_effects::{signal_effects, SignalEffects, BEHAVIORS, EMOTIONS};
 use super::state::{clamp, decay, round_three, EmotionalState, RecentEvent};
 use crate::events::{FeedbackCategory, RuntimeEventEffects, UserSignal};
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 
 pub(super) fn advance(
     state: &mut EmotionalState,
@@ -382,17 +382,33 @@ pub(super) fn observe_return(
 pub(super) fn observe_initiative(
     state: &mut EmotionalState,
     config: &RuntimeConfig,
+    profile_traits: &BTreeMap<String, f64>,
     kind: &str,
     intensity: f64,
     now: f64,
 ) -> Result<(), String> {
-    if kind.trim().is_empty() || kind.chars().count() > 64
+    if !matches!(kind, "check_in" | "comfort" | "celebrate" | "playful_prompt" | "curiosity_prompt" | "protect")
         || !intensity.is_finite() || !(0.0..=100.0).contains(&intensity)
     {
         return Err("initiative kind or intensity is invalid".to_string());
     }
     advance(state, config, now)?;
-    record_event(state, config, "initiative", now, format!("{kind}:{intensity:.3}"));
+    let (trait_name, emotion, behavior) = match kind {
+        "check_in" => ("warmth", "affectionate", "gentle"),
+        "comfort" => ("supportiveness", "protective", "gentle"),
+        "celebrate" => ("enthusiasm", "happy", "cheerful"),
+        "playful_prompt" => ("playfulness", "playful", "teasing"),
+        "curiosity_prompt" => ("curiosity", "curious", "focused"),
+        "protect" => ("protectiveness", "protective", "protective"),
+        _ => return Err("unsupported initiative kind".to_string()),
+    };
+    // Missing profile dimensions use a neutral 0.5 factor; approved profile traits
+    // scale initiative strength in [0.5, 1.5] without changing shared policy.
+    let trait_factor = 0.5 + profile_traits.get(trait_name).copied().unwrap_or(0.5);
+    let impulse = intensity * 0.25 * trait_factor;
+    bump_emotion(state, emotion, impulse);
+    bump_behavior(state, behavior, impulse * 0.6);
+    record_event(state, config, "initiative", now, format!("{kind}:{intensity:.3}:{trait_factor:.3}"));
     Ok(())
 }
 
