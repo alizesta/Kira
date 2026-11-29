@@ -3,7 +3,7 @@ use kira_emotional_engine::{
     CapabilityEstimate, CapabilityEvidence, CapabilityLimit, CharacterId, CharacterProfile,
     EmotionalEngine, EmotionalMemory, EvidenceSource, EvidenceStatus, FeedbackCategory, MemoryKind,
     ReplyObservation, SelfAwarenessError, SelfAwarenessRuntime, SelfModel, SelfModelError,
-    AggregateSnapshotError, SnapshotError, UserSignal, UserTurn, DEFAULT_MODEL_SIGNAL_WEIGHT,
+    AggregateSnapshotError, UserSignal, UserTurn, DEFAULT_MODEL_SIGNAL_WEIGHT,
 };
 use std::collections::BTreeMap;
 
