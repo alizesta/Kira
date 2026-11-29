@@ -41,30 +41,30 @@ impl CharacterState {
     }
 
     /// Advance this character's complete supported state using an explicit Unix timestamp.
-    pub fn advance(&mut self, character_id: &CharacterId, now: i64) -> Result<(), SnapshotError> {
+    pub fn advance(&mut self, character_id: &CharacterId, now: f64) -> Result<(), SnapshotError> {
         if &self.profile.id != character_id {
             return Err(SnapshotError::ScopeMismatch);
         }
-        if now < 0 {
+        if !now.is_finite() || now < 0.0 || now > i64::MAX as f64 {
             return Err(SnapshotError::InvalidTimestamp);
         }
         self.emotional_engine
-            .validate_advance_time(now as f64)
+            .validate_advance_time(now)
             .map_err(SnapshotError::InvalidEmotionalState)?;
         let mut next_self_model = self.self_model.clone();
         if next_self_model.active_hint.as_ref()
-            .map_or(false, |hint| hint.expires_at < now)
+            .map_or(false, |hint| hint.expires_at as f64 < now)
         {
             next_self_model.active_hint = None;
         }
-        if !next_self_model.validate(now) {
+        if !next_self_model.validate(now.floor() as i64) {
             return Err(SnapshotError::InvalidSelfModel);
         }
         self.emotional_engine
-            .advance_native(now as f64)
+            .advance_native(now)
             .map_err(SnapshotError::InvalidEmotionalState)?;
         self.emotional_memories
-            .prune_expired(character_id, now)
+            .prune_expired(character_id, now.floor() as i64)
             .map_err(|error| SnapshotError::InvalidMemories(error.to_string()))?;
         self.self_model = next_self_model;
         Ok(())
@@ -84,7 +84,7 @@ impl CharacterState {
             .to_runtime_config_json()
             .map_err(SnapshotError::InvalidEmotionalState)?;
         let emotional_memories = self.emotional_memories
-            .all(character_id, now)
+            .all(character_id, now.floor() as i64)
             .map_err(|error| SnapshotError::InvalidMemories(error.to_string()))?;
         Ok(CharacterSnapshot {
             schema_version: crate::snapshot::CHARACTER_SNAPSHOT_SCHEMA,
@@ -111,7 +111,7 @@ impl CharacterState {
         &mut self,
         expected_id: &CharacterId,
         snapshot: CharacterSnapshot,
-        now: i64,
+        now: f64,
     ) -> Result<(), SnapshotError> {
         snapshot.validate_for(expected_id, now)?;
         if snapshot.profile != self.profile {
@@ -120,12 +120,12 @@ impl CharacterState {
         let emotional_engine = EmotionalEngine::from_snapshot_parts(
             &snapshot.emotional_engine_json,
             &snapshot.runtime_config_json,
-            snapshot.captured_at as f64,
+            snapshot.captured_at,
         ).map_err(SnapshotError::InvalidEmotionalState)?;
         let mut emotional_memories = EmotionalMemoryStore::new(expected_id.clone());
         let memories_json = serde_json::to_string(&snapshot.emotional_memories)
             .map_err(|error| SnapshotError::Serialization(error.to_string()))?;
-        emotional_memories.restore_json(expected_id, &memories_json, snapshot.captured_at)
+        emotional_memories.restore_json(expected_id, &memories_json, snapshot.captured_at.floor() as i64)
             .map_err(|error| SnapshotError::InvalidMemories(error.to_string()))?;
         let mut restored = Self {
             profile: self.profile.clone(),
@@ -148,7 +148,7 @@ impl CharacterState {
         let emotional_engine = EmotionalEngine::from_snapshot_parts(
             &snapshot.emotional_engine_json,
             &snapshot.runtime_config_json,
-            snapshot.captured_at as f64,
+            snapshot.captured_at,
         ).map_err(SnapshotError::InvalidEmotionalState)?;
         let mut emotional_memories = EmotionalMemoryStore::new(expected_id.clone());
         let memories_json = serde_json::to_string(&snapshot.emotional_memories)
