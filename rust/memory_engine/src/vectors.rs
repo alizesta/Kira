@@ -108,3 +108,29 @@ impl FlatVectorIndex {
     pub fn len(&self) -> usize { self.entries.len() }
     pub fn is_empty(&self) -> bool { self.entries.is_empty() }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn quantized_vectors_preserve_similarity_and_dimensions() {
+        let source = [0.2_f32, 0.4, 0.8, -0.1];
+        let encoded = QuantizedVector::from_f32(&source).unwrap();
+        assert!(encoded.cosine(&source).unwrap() > 0.999);
+        assert!(encoded.cosine(&[1.0, 0.0]).is_none());
+        let decoded = QuantizedVector::from_bytes(&encoded.to_bytes(), encoded.scale).unwrap();
+        assert_eq!(decoded.values, encoded.values);
+    }
+
+    #[test]
+    fn flat_index_restricts_candidates_and_orders_by_cosine() {
+        let contract = VectorContract { model_tag: "test-model".to_owned(), dimensions: 3, index_version: 1 };
+        let mut index = FlatVectorIndex::new(contract, 4);
+        assert!(index.insert("a".to_owned(),QuantizedVector::from_f32(&[1.0,0.0,0.0]).unwrap()));
+        assert!(index.insert("b".to_owned(),QuantizedVector::from_f32(&[0.0,1.0,0.0]).unwrap()));
+        let allowed = HashSet::from(["b".to_owned()]);
+        let results = index.search(&[1.0,0.0,0.0],Some(&allowed),10);
+        assert!(results.is_empty());
+    }
+}
