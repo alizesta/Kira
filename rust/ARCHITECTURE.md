@@ -123,16 +123,16 @@ Python avatar/UI layer:
 | `memory` | character-owned emotional/interaction memories, retention, reinforcement, candidate selection and reply-memory eligibility | evidence facts about the user |
 | `introspection` | bounded self-state assessment, uncertainty and evidence-linked reflection | claims of sentience or hidden chain-of-thought |
 | `runtime` | per-character aggregate and registry; isolation boundary | UI, provider, filesystem policy |
-| Python adapter | raw legacy file paths, timestamp conversion, durable Rust-aggregate sidecar I/O, typed DTOs, prompt wording and avatar rendering | emotion decisions, legacy JSON parsing, Python-owned rollback state or silent production fallback |
+| Python adapter | raw legacy file paths, timestamp conversion, explicit config-override and raw event-effect serialization, durable Rust-aggregate sidecar I/O, model-tag syntax parsing, typed DTOs, prompt wording and avatar rendering | emotion decisions/classification/normalization, model-signal deduplication, memory eligibility, legacy JSON parsing, Python-owned rollback state or silent production fallback |
 
 ## Ownership and isolation invariants
 
 1. Kira, Ren and Mika have separate runtime instances and separate state namespaces. Every character-owned state, memory, reflection, self-model and learning record carries a validated `character_id`; storage keys and scoped lookups include that ID (for example, `(character_id, record_id)`). Unscoped character-private reads or mutations are forbidden.
 2. Shared user facts/evidence memory remain application-owned and are never copied into character-private emotional memory without an explicit policy.
 3. Character profile identity and baseline traits are distinct from transient emotion and learned trait deltas.
-4. Learned traits are clamped to the existing Python policy: baseline offsets in [-0.12, +0.12], direct feedback only, threshold 2, cooldown 8 hours. Rust learning policy must additionally declare and test a maximum per-update delta; changes to these baseline limits require explicit parity evidence and owner approval.
+4. Learned traits are owned by Rust: baseline offsets in [-0.12, +0.12], direct feedback only, threshold 2 and cooldown 8 hours. Rust learning policy must additionally declare and test a maximum per-update delta; changes to these baseline limits require explicit parity evidence and owner approval.
 5. Each character's learned profile is versioned/snapshot-capable. Rollback restores that character's prior learning profile only, without modifying other characters or requiring an application downgrade.
-6. The existing emotion and behavior half-lives remain 22 and 55 minutes; energy recovery remains 0.0032 points/second until parity evidence authorizes a change.
+6. Base emotion and behavior half-lives remain 22 and 55 minutes; Rust applies each character's validated decay rate (Kira 0.8, Ren 1.0, Mika 1.4) to effective half-lives and momentum decay. Energy recovery remains 0.0032 points/second.
 7. Emotional memories retain their current kinds and TTL policy (interaction 45 days, character-emotion 90 days), bounded by the current 120-memory cap.
 8. Reflection output is a short, expiring, evidence-linked hint for a later turn. It is not a claim about private thought, consciousness, or a guaranteed correction.
 9. Rust never invents user intent. Raw user text, explicit style feedback and weak reply-keyword emotion hints are classified by the native Rust classifier; model-emitted emotion tags are only parsed as structured adapter input. Rust owns model-signal vocabulary, deduplication/caps, reply normalization, emotional-memory selection and per-character decay-rate validation/application; typed events are validated again at the event boundary.
@@ -204,7 +204,7 @@ The facade coordinates modules; it does not implement their policies. No module 
 | `events` | Typed user signals, reply emotions, feedback categories and finite-validated runtime event effects | Implemented; public typed signal inputs available to native orchestration |
 | `relationship` | Character-owned relationship state and bounded drift | Implemented |
 | `identity` | Stable character identity and profile validation | Contract implemented; richer identity policy pending |
-| `memory` | Character-owned emotional memories, typed provenance, scoped lifecycle and recall | Implemented; Python adapter and legacy migration pending |
+| `memory` | Character-owned emotional memories, typed provenance, scoped lifecycle, candidate selection and reply-memory eligibility | Implemented; Python adapter only submits/persists typed records; native verification pending |
 | `introspection` | Self-model, evidence status, capability estimates and expiring reflection hints | Contract implemented; assessment lifecycle pending |
 | `runtime` | Per-character aggregate, explicit-time progression and scoped snapshot recovery | Implemented; Python sidecar adapter supports production authority and durable restart recovery |
 | `snapshot` | Versioned, validated per-character domain-state checkpoints including runtime policy | Implemented; legacy schema v3 |
@@ -212,10 +212,10 @@ The facade coordinates modules; it does not implement their policies. No module 
 | `learning` | Character-scoped feedback learning policy and public learning contracts | Implemented; owned by `CharacterState`; split into the following focused submodules |
 | `learning::codec` (`learning/codec.rs`) | Versioned serialization/deserialization and validation of learning payloads | Implemented; private submodule of `learning` |
 | `learning::profile` (`learning/profile.rs`) | Character learning state, bounded profile updates, revision history and rollback | Implemented; private submodule of `learning` |
-| `python_bridge` | Thin PyO3 wrapper for per-character snapshot, learning restore and persistence contracts | Implemented; production aggregate API is wired, native verification pending |
+| `python_bridge` | Thin PyO3 wrapper for per-character state, classification, behavior decisions, reply normalization, memory policy and persistence contracts | Implemented; production aggregate API is wired, native verification pending |
 | `behavior` | Delivery scoring, sensitive-context overrides, compatible secondary tendencies, initiative normalization and deterministic tie-breaking | Implemented in pure Rust and exposed through the character-scoped PyO3 facade; authored regression tests remain unexecuted |
 | `self_awareness` | Public facade coordinating identity, state, emotion, memory, introspection and learning | Rust facade + scoped learning APIs + aggregate snapshot integration authored; native/PyO3 verification pending |
-| Python adapter | Per-character Rust aggregate sidecar, timestamps, projections, owner-approved cutover, restart resume and explicit rollback | Source implemented; native/runtime acceptance pending |
+| Python adapter | Per-character Rust aggregate sidecar, timestamps, explicit config/event serialization, prompt projections and restart resume | Source implemented; native/runtime acceptance pending |
 
 
 
