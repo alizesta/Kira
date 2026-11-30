@@ -114,6 +114,39 @@ class SqlitePersistenceBoundaryTests(unittest.TestCase):
         )
         self.assertEqual(len(list(self.root.glob("kira_memory.corrupt-*.sqlite3"))), 1)
 
+    def test_recovery_restores_original_database_and_sidecars_when_rebuild_fails(self):
+        original_database = b"original damaged database bytes"
+        original_wal = b"original wal bytes"
+        original_shm = b"original shm bytes"
+        self.database.write_bytes(original_database)
+        wal_path = Path(str(self.database) + "-wal")
+        shm_path = Path(str(self.database) + "-shm")
+        wal_path.write_bytes(original_wal)
+        shm_path.write_bytes(original_shm)
+
+        def fail_rebuild(_rows, _conversations):
+            self.database.write_bytes(b"partial replacement database")
+            raise RuntimeError("simulated recovery rewrite failure")
+
+        recovery = SqliteRecoveryManager(
+            db_path_provider=lambda: self.database,
+            connection_manager=self.connections,
+            read_rows=lambda _path: [("salvaged-row",)],
+            read_conversations=lambda _path: [],
+            merge_rows=lambda backup, salvaged: [*backup, *salvaged],
+            write_recovery_state=fail_rebuild,
+            db_name="chat.sqlite3",
+            persistence_error=RuntimeError,
+        )
+
+        with self.assertRaisesRegex(RuntimeError, "simulated recovery rewrite failure"):
+            recovery.recover("simulated corruption")
+
+        self.assertEqual(self.database.read_bytes(), original_database)
+        self.assertEqual(wal_path.read_bytes(), original_wal)
+        self.assertEqual(shm_path.read_bytes(), original_shm)
+        self.assertEqual(list(self.root.glob("kira_memory.corrupt-*.sqlite3")), [])
+
     def test_recovery_rewrite_rolls_back_messages_when_metadata_conflicts(self):
         repository = SqliteChatRepository(db_path=self.database)
         self.assertEqual(repository.init_db(), [])
