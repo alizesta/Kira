@@ -80,9 +80,12 @@ pub(super) fn decay(
     values: &mut BTreeMap<String, f64>,
     elapsed: f64,
     half_life: f64,
+    decay_rate: f64,
     baseline: &[(&str, f64)],
 ) {
-    let factor = 0.5_f64.powf(elapsed.max(0.0) / half_life);
+    // Multiplying the exponent avoids underflow from dividing a valid subnormal
+    // half-life by the maximum supported decay rate.
+    let factor = 0.5_f64.powf((elapsed.max(0.0) / half_life) * decay_rate);
     values.retain(|name, value| {
         let floor = baseline
             .iter()
