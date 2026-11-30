@@ -115,21 +115,27 @@ if not exist .venv\Scripts\python.exe (
   )
 )
 if not exist .venv\Scripts\python.exe goto fail
-call .venv\Scripts\activate.bat
+set "VENV_PY=.venv\Scripts\python.exe"
+rem Use the venv interpreter explicitly; activation can fail in damaged or locked environments.
+"%VENV_PY%" -c "import sys; sys.exit(0 if (3,11)<=sys.version_info[:2]<=(3,12) else 1)" >nul 2>nul
+if errorlevel 1 (
+  echo ERROR: The virtual environment does not contain a working Python 3.11/3.12 interpreter.
+  goto fail
+)
 rem pip 23.1 introduced the dry-run resolver report used by install_deps.py.
-python -c "import pip,sys; v=tuple(int(x) for x in pip.__version__.split('.')[:2]); sys.exit(0 if v >= (23,1) else 1)" >nul 2>nul
+"%VENV_PY%" -c "import pip,sys; v=tuple(int(x) for x in pip.__version__.split('.')[:2]); sys.exit(0 if v >= (23,1) else 1)" >nul 2>nul
 if errorlevel 1 (
   echo Updating pip only because the dependency resolver preflight requires pip 23.1 or newer...
-  python -m pip install --upgrade "pip>=23.1,<27" --retries 10 --timeout 60
+  "%VENV_PY%" -m pip install --upgrade "pip>=23.1,<27" --retries 10 --timeout 60
   if errorlevel 1 goto netfail
 )
 
 echo.
 echo [DEPENDENCY LOCK] Preparing uv and generating reproducible Windows locks...
 if defined KIRA_PYPI_INDEX (
-  python -m pip install --upgrade uv --index-url "%KIRA_PYPI_INDEX%" --retries 10 --timeout 60
+  "%VENV_PY%" -m pip install --upgrade uv --index-url "%KIRA_PYPI_INDEX%" --retries 10 --timeout 60
 ) else (
-  python -m pip install --upgrade uv --retries 10 --timeout 60
+  "%VENV_PY%" -m pip install --upgrade uv --retries 10 --timeout 60
 )
 if errorlevel 1 goto netfail
 if not exist ".venv\Scripts\uv.exe" (
@@ -138,7 +144,7 @@ if not exist ".venv\Scripts\uv.exe" (
 )
 ".venv\Scripts\uv.exe" --version
 if errorlevel 1 goto netfail
-python scripts\generate_dependency_locks.py --uv ".venv\Scripts\uv.exe"
+"%VENV_PY%" scripts\generate_dependency_locks.py --uv ".venv\Scripts\uv.exe"
 if errorlevel 1 (
   echo ERROR: Reproducible dependency lock generation failed. Package installation was not started.
   goto netfail
@@ -147,12 +153,12 @@ echo [DEPENDENCY LOCK] Core locks are verified; optional locks are generated whe
 
 echo.
 echo [1/6] Resolving and installing core Kira dependencies...
-python install_deps.py requirements.txt --constraints constraints.txt
+"%VENV_PY%" install_deps.py requirements.txt --constraints constraints.txt
 if errorlevel 1 goto netfail
 
 echo.
 echo [2/6] Installing optional system and document integrations...
-python install_deps.py requirements-system-optional.txt --constraints constraints.txt
+"%VENV_PY%" install_deps.py requirements-system-optional.txt --constraints constraints.txt
 if errorlevel 1 (
   echo WARNING: Optional system integrations are unavailable.
   set "SYSTEM_SETUP_FAILED=1"
@@ -160,18 +166,18 @@ if errorlevel 1 (
 
 echo.
 echo [3/6] Installing optional local OCR Python dependencies...
-python install_deps.py requirements-ocr.txt --constraints constraints.txt
+"%VENV_PY%" install_deps.py requirements-ocr.txt --constraints constraints.txt
 if errorlevel 1 (
   echo WARNING: Python OCR dependencies are unavailable; other Kira features remain available.
   set "OCR_SETUP_FAILED=1"
 )
-python -m kira.vision_ocr --setup
+"%VENV_PY%" -m kira.vision_ocr --setup
 if errorlevel 1 set "OCR_RUNTIME_SETUP_FAILED=1"
 
 echo.
 echo [4/6] Installing optional microphone and audio dependencies as one group...
 if exist voice_failed.txt del voice_failed.txt
-python install_deps.py requirements-audio.txt --constraints constraints.txt
+"%VENV_PY%" install_deps.py requirements-audio.txt --constraints constraints.txt
 if errorlevel 1 (
   echo WARNING: Optional audio dependencies are unavailable.
   set "AUDIO_SETUP_FAILED=1"
@@ -188,7 +194,7 @@ if errorlevel 1 (
 
 echo.
 echo [6/6] Checking optional Ollama local runtime and model setup...
-python -m kira.setup_manager --interactive
+"%VENV_PY%" -m kira.setup_manager --interactive
 if errorlevel 1 (
   echo WARNING: Ollama setup is incomplete. Kira core installation remains available.
   set "OLLAMA_SETUP_FAILED=1"
@@ -206,7 +212,7 @@ if defined AUDIO_SETUP_FAILED echo WARNING: Optional audio dependencies need att
 if defined OCR_SETUP_FAILED echo WARNING: OCR Python dependencies need attention; other Vision features remain available.
 if defined OCR_RUNTIME_SETUP_FAILED echo WARNING: Native OCR runtime or required language data is incomplete; other Vision features remain available.
 if defined SYSTEM_SETUP_FAILED echo WARNING: Optional system integrations need attention.
-if defined OLLAMA_SETUP_FAILED echo WARNING: Local Ollama setup needs attention; rerun python -m kira.setup_manager --interactive.
+if defined OLLAMA_SETUP_FAILED echo WARNING: Local Ollama setup needs attention; rerun "%VENV_PY%" -m kira.setup_manager --interactive.
 echo OCR native engine and language data are installed only after explicit consent.
 echo Persian OCR requires the Tesseract fas language pack; English requires eng.
 if exist voice_failed.txt (
