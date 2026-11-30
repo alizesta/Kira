@@ -3,7 +3,7 @@ use crate::relationship::RelationshipDeltas;
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Copy, Debug, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[serde(default, deny_unknown_fields)]
 pub(super) struct RuntimeConfig {
     pub(super) emotion_half_life_s: f64,
     pub(super) behavior_half_life_s: f64,
@@ -16,6 +16,7 @@ pub(super) struct RuntimeConfig {
     pub(super) away_after_s: f64,
     pub(super) very_long_away_s: f64,
     pub(super) event_limit: usize,
+    pub(super) decay_rate: f64,
 }
 
 impl Default for RuntimeConfig {
@@ -32,6 +33,7 @@ impl Default for RuntimeConfig {
             away_after_s: 21_600.0,
             very_long_away_s: 86_400.0,
             event_limit: 80,
+            decay_rate: 1.0,
         }
     }
 }
@@ -39,6 +41,9 @@ impl Default for RuntimeConfig {
 impl RuntimeConfig {
     pub(super) fn validate(self) -> Result<Self, String> {
         self.relationship_deltas.validate()?;
+        if !self.decay_rate.is_finite() || !(0.1..=4.0).contains(&self.decay_rate) {
+            return Err("decay_rate must be finite and within [0.1, 4.0]".into());
+        }
         let positive = [
             ("emotion_half_life_s", self.emotion_half_life_s),
             ("behavior_half_life_s", self.behavior_half_life_s),
