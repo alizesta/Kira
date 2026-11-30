@@ -119,9 +119,8 @@ class GeminiTTSBackendTests(unittest.TestCase):
         self.assertEqual(self.client.calls, [])
 
     def test_non_google_provider_is_rejected(self):
-        self.settings["providers"]["google"]["service"] = "other"
-        self.settings["providers"]["google"].pop("service")
-        self.settings["providers"]["google"]["base_url"] = "https://example.test/v1"
+        self.settings["gemini_live_provider"] = "custom-google"
+        self.settings["providers"]["custom-google"] = {"base_url": "https://example.test/v1", "api_key": "test-key"}
         self.backend.speak("Hello", character_id="kira")
         _, synthesize, _ = self.speaker.calls[0]
         with self.assertRaisesRegex(RuntimeError, "Provider گوگل"):
