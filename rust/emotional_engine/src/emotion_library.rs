@@ -211,6 +211,9 @@ fn normalize_emotion(item: &mut Value) {
     set_string_default(object, "meaning", "");
     set_string_default(object, "reaction", "neutral");
     set_string_default(object, "fallback", "neutral");
+    if let Some(value) = object.get("fallback").and_then(Value::as_str) {
+        object.insert("fallback".to_owned(), Value::String(value.to_lowercase()));
+    }
     if !object.get("animation").is_some_and(Value::is_object) {
         object.insert("animation".to_owned(), serde_json::json!({}));
     }
@@ -232,7 +235,7 @@ fn normalize_emotion(item: &mut Value) {
         .or_else(|| object.get("duration").and_then(Value::as_str).and_then(|value| value.parse::<f64>().ok())) {
         object.insert("duration".to_owned(), Value::from(if duration.is_finite() { duration.max(0.2) } else { 6.0 }));
     } else {
-        object.entry("duration").or_insert(Value::Null);
+        object.insert("duration".to_owned(), Value::Null);
     }
     let mut transition = object.get("transition").and_then(Value::as_object).cloned().unwrap_or_default();
     let in_value = transition.get("in").and_then(Value::as_f64)
