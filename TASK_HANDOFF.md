@@ -597,3 +597,5 @@ Added a regression for the fresh Python-loaded epoch shape (zero timestamp, empt
 - Added rollback.bat and scripts/rollback_update.ps1. Rollback verifies snapshot integrity, refuses to reset when the branch differs or post-update working-tree/index changes exist, restores the previous commit and copies the saved executable/configuration files back.
 - Added backup_prev/ to .gitignore. Ignored user data, secrets, virtual environments and model caches are excluded from snapshots.
 - Not executed: no Windows CMD/PowerShell runtime is available in this GitHub-only environment; no low-disk simulation or end-to-end rollback was run. TASK-024 remains in progress until Windows acceptance checks are completed.
+
+- Final TASK-023 review fixes: live settings replacement now refreshes the bridge's complete character profile map (including removed profiles), parameterless `get_speakers()` resolves the active character, and late cloud-backend registration activates a matching configured `tts_engine`. Added regression tests for these cases.
