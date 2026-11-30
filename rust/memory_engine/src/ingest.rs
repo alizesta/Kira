@@ -987,4 +987,64 @@ mod tests {
         drop(store);
         std::fs::remove_dir_all(root).unwrap();
     }
+
+    #[test]
+    fn uncertainty_correction_and_like_dislike_supersession_match_policy() {
+        let (root, character, store) = test_store("supersession-policy", "kira");
+        let flags = ObservationFlags {
+            local_date: "2024-01-01".to_owned(),
+            local_hour: 12,
+            assistant_style_ok: false,
+        };
+
+        observe_message(&store, &character, "name-1", "user", "My name is Alex.", 10, &flags)
+            .unwrap().unwrap();
+        let alex = store.list_facts(&character, true, 100).unwrap()
+            .into_iter().find(|fact| fact.predicate == "name" && fact.value == "Alex").unwrap();
+        assert_eq!(alex.status, "active");
+
+        observe_message(&store, &character, "name-2", "user", "Maybe my name is Bob.", 11, &flags)
+            .unwrap().unwrap();
+        let after_uncertain = store.list_facts(&character, true, 100).unwrap();
+        let bob = after_uncertain.iter()
+            .find(|fact| fact.predicate == "name" && fact.value == "Bob").unwrap();
+        assert_eq!(bob.status, "uncertain");
+        assert_eq!(
+            after_uncertain.iter().find(|fact| fact.id == alex.id).unwrap().status,
+            "active",
+            "an uncertain replacement must not supersede an established value"
+        );
+
+        observe_message(&store, &character, "name-3", "user", "Actually, my name is Alice.", 12, &flags)
+            .unwrap().unwrap();
+        let after_correction = store.list_facts(&character, true, 100).unwrap();
+        let alice = after_correction.iter()
+            .find(|fact| fact.predicate == "name" && fact.value == "Alice").unwrap();
+        assert_eq!(alice.status, "active");
+        assert_eq!(alice.supersedes.len(), 2);
+        for old in [&alex, bob] {
+            assert_eq!(
+                after_correction.iter().find(|fact| fact.id == old.id).unwrap().status,
+                "superseded"
+            );
+        }
+
+        observe_message(&store, &character, "like-1", "user", "I really like green tea.", 13, &flags)
+            .unwrap().unwrap();
+        observe_message(&store, &character, "like-2", "user", "I really hate tea.", 14, &flags)
+            .unwrap().unwrap();
+        let final_facts = store.list_facts(&character, true, 100).unwrap();
+        assert_eq!(
+            final_facts.iter().find(|fact| fact.predicate == "like" && fact.value == "green tea").unwrap().status,
+            "superseded"
+        );
+        assert_eq!(
+            final_facts.iter().find(|fact| fact.predicate == "dislike" && fact.value == "tea").unwrap().status,
+            "active"
+        );
+
+        drop(store);
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
 }
