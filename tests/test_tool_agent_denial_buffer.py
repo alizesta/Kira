@@ -41,6 +41,31 @@ class ToolAgentDenialBufferTests(unittest.TestCase):
         self.assertEqual(visible, ["برنامه پیدا شد."])
         self.assertEqual(run_once.call_count, 2)
 
+    def test_successful_inventory_tool_is_not_replayed_for_catalog_retry(self):
+        agent = self._agent()
+        plan = ToolPlan(categories={"apps"}, schema_categories={"apps"})
+        visible = []
+        calls = []
+
+        def run_once(*args):
+            calls.append(1)
+            args[6]("Inventory ready.")
+            return {
+                "text": "Inventory ready.",
+                "tools": [{"tool": "windows_control_info", "status": "ok"}],
+            }
+
+        with patch.object(agent, "_direct_bridge", return_value=False), \
+             patch.object(agent, "_run_once", side_effect=run_once) as run_once_mock, \
+             patch.object(agent, "planning_enabled", return_value=False), \
+             patch.object(agent, "_schema_categories", return_value={"apps"}):
+            result = agent.run(None, [], "", 0.2, plan, on_chunk=visible.append)
+
+        self.assertEqual(result["text"], "Inventory ready.")
+        self.assertEqual(visible, ["Inventory ready."])
+        self.assertEqual(len(calls), 1)
+        run_once_mock.assert_called_once()
+
     def test_non_denial_first_answer_is_emitted_after_validation(self):
         agent = self._agent()
         plan = ToolPlan(categories={"apps"}, schema_categories={"apps"})
