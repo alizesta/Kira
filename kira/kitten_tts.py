@@ -114,6 +114,14 @@ def load_model(model="mini", cancel_event=None):
         return instance
 
 
+def get_speakers():
+    """Return the lightweight inventory of supported Kitten model variants."""
+    return [
+        {"id": key, "name": f"KittenTTS {key}", "engine": "kitten"}
+        for key in _MODEL_IDS
+    ]
+
+
 def runtime_installed():
     """True when the optional ONNX runtime stack is importable (cheap check, nothing is loaded)."""
     import importlib.util
