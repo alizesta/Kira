@@ -1,4 +1,4 @@
-"""Canonical Python-to-Rust emotion policy and state projection helpers."""
+"""Thin configuration and event-data serialization adapter for the Rust emotion engine."""
 from __future__ import annotations
 
 import json
@@ -99,7 +99,7 @@ def build_runtime_kwargs(
 
 
 def build_trigger_effects_json(library: object | None, event: str) -> str:
-    """Serialize only the data-driven numeric impulses from one library event."""
+    """Serialize raw library event effects; Rust owns allowlists, filtering and numeric bounds."""
     events = getattr(library, "events", {}) if library is not None else {}
     if not isinstance(events, Mapping):
         raise ValueError("emotion library events must be a mapping")
