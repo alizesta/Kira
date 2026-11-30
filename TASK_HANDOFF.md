@@ -637,3 +637,14 @@ Added a regression for the fresh Python-loaded epoch shape (zero timestamp, empt
 - Audio-format/error audit: Gemini Developer API's default TTS payload is raw mono 16-bit PCM (24 kHz), not a WAV container. The adapter now wraps PCM in a WAV header before Speaker validation/playback. TTS retries are restricted to transient 5xx/408/425 and transport timeout/connection failures; permanent API and malformed-payload errors are not retried.
 
 - Tool execution replay guard: the ToolAgent's full-catalog retry now runs only when all returned tool statuses are `unknown_tool`. A successful `windows_control_info` call no longer triggers a second `_run_once`; regression added in tests/test_tool_agent_denial_buffer.py.
+
+
+## High-risk audit remediation — 2026-11-30
+
+- Restored the full RustMoodShadowIntegration facade after the latest new-main commit replaced it with the retired legacy adapter; preserved the existing authority-marker API.
+- Fixed classification lock ordering by completing mood character-scope bootstrap before acquiring the integration character lock.
+- Changed idle per-character lock retention to weak references and added regression coverage for collection.
+- Made SQLite corruption recovery restore the original database and journal/WAL/SHM sidecars if the replacement rebuild fails; added a failure-path regression.
+- Added a manual-only core safety workflow. It is not automatically triggered, to preserve the repository owner's Actions quota.
+- Added regression tests for the database recovery rollback, lock ordering and idle lock cleanup.
+- Verification status: source and test changes are committed; local tests, native build and GitHub Actions have not been run.
