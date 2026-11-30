@@ -100,10 +100,10 @@ impl MemoryStore {
     fn open_checked(path: &Path, character_id: &CharacterId) -> Result<Connection, MemoryError> {
         let mut connection = Connection::open(path)?;
         connection.busy_timeout(BUSY_TIMEOUT)?;
+        Self::check_integrity(&connection)?;
         connection.pragma_update(None, "foreign_keys", "ON")?;
         connection.pragma_update(None, "synchronous", "NORMAL")?;
         let _: String = connection.query_row("PRAGMA journal_mode=WAL", [], |row| row.get(0))?;
-        Self::check_integrity(&connection)?;
         schema::initialize(&mut connection, character_id)?;
         Self::verify_character(&connection, character_id)?;
         Ok(connection)
@@ -174,7 +174,8 @@ impl MemoryStore {
     fn preserve_damaged_files(path: &Path) -> Result<(), MemoryError> {
         if !path.exists() { return Ok(()); }
         let stamp = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs();
-        let damaged = path.with_file_name(format!("memory.corrupt-{stamp}.sqlite3"));
+        let nanos = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_nanos();
+        let damaged = path.with_file_name(format!("memory.corrupt-{stamp}-{nanos}.sqlite3"));
         fs::rename(path, &damaged)?;
         for suffix in ["-wal", "-shm"] {
             let sidecar = PathBuf::from(format!("{}{suffix}", path.display()));
@@ -245,9 +246,24 @@ impl MemoryStore {
         if draft.valid_to.zip(draft.valid_from).is_some_and(|(end, start)| end < start) {
             return Err(MemoryError::InvalidInput("fact validity range is inverted"));
         }
+        if !matches!(draft.category.as_str(), "permanent" | "temporary" | "event" | "unverified")
+            || !matches!(draft.status.as_str(), "active" | "superseded" | "uncertain" | "retracted")
+            || !matches!(draft.tier.as_str(), "active" | "archive") {
+            return Err(MemoryError::InvalidInput("unsupported fact category, status, or tier"));
+        }
         let id = FactId::generate();
         let mut writer = self.writer()?;
         let transaction = writer.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        if let Some(supersedes) = draft.supersedes.as_deref() {
+            let belongs_to_character: bool = transaction.query_row(
+                "SELECT EXISTS(SELECT 1 FROM facts WHERE id=?1 AND character_id=?2)",
+                params![supersedes, self.character_id.as_str()],
+                |row| row.get(0),
+            )?;
+            if !belongs_to_character {
+                return Err(MemoryError::InvalidInput("superseded fact must belong to this character"));
+            }
+        }
         transaction.execute(
             "INSERT INTO facts(
                 id,character_id,subject,predicate,value,text,category,status,tier,source_kind,
