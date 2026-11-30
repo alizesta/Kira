@@ -1177,6 +1177,12 @@ class VoiceSettingsController(WindowFeatureController):
     def collect_voice_settings(self):
         s = self.context.services.settings
         page = self.context.views.voice_page
+        previous_tts_engine = str(s.get("tts_engine") or "piper")
+        selected_tts_engine = str(page.tts_engine.currentData() or "piper")
+        if selected_tts_engine != previous_tts_engine:
+            # An explicit local-engine change in the existing UI supersedes a
+            # previously selected bridge default; unchanged controls preserve cloud defaults.
+            s["default_tts_backend"] = selected_tts_engine
         s.update({
             "voice_rate": page.rate.value(),
             "voice_volume": page.volume.value() / 100.0,
