@@ -9,7 +9,7 @@ use crate::events::{
     UserSignal,
 };
 use crate::identity::{CharacterId, CharacterProfile};
-use crate::introspection::{CapabilityEvidence, CapabilityEstimate, CapabilityLimit, EvidenceSource, EvidenceStatus, ReflectionHint, SelfModel, SelfModelError, MAX_REFLECTION_EVIDENCE_REFERENCES};
+use crate::introspection::{CapabilityEvidence, CapabilityEstimate, CapabilityLimit, EvidenceSource, EvidenceStatus, ReflectionHint, SelfModel, SelfModelError, MAX_EVIDENCE_REFERENCES, MAX_REFLECTION_EVIDENCE_REFERENCES};
 use crate::learning::LearningError;
 use crate::memory::{EmotionalMemory, MemoryError, MemoryKind, MemoryProvenance};
 use crate::runtime::{CharacterRegistry, CharacterState};
@@ -345,8 +345,8 @@ impl SelfAwarenessRuntime {
         if !evidence_ids.iter().any(|saved| saved == key) {
             evidence_ids.push(key.to_owned());
         }
-        if evidence_ids.len() > MAX_REFLECTION_EVIDENCE_REFERENCES {
-            let excess = evidence_ids.len() - MAX_REFLECTION_EVIDENCE_REFERENCES;
+        if evidence_ids.len() > MAX_EVIDENCE_REFERENCES {
+            let excess = evidence_ids.len() - MAX_EVIDENCE_REFERENCES;
             evidence_ids.drain(0..excess);
         }
         model.set_capability(CapabilityEstimate {
@@ -365,8 +365,8 @@ impl SelfAwarenessRuntime {
             if !limit_ids.iter().any(|saved| saved == key) {
                 limit_ids.push(key.to_owned());
             }
-            if limit_ids.len() > MAX_REFLECTION_EVIDENCE_REFERENCES {
-                let excess = limit_ids.len() - MAX_REFLECTION_EVIDENCE_REFERENCES;
+            if limit_ids.len() > MAX_EVIDENCE_REFERENCES {
+                let excess = limit_ids.len() - MAX_EVIDENCE_REFERENCES;
                 limit_ids.drain(0..excess);
             }
             model.set_limit(CapabilityLimit {
