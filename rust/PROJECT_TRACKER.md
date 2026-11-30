@@ -96,8 +96,8 @@
 - Audited session close/release paths: queued chat and vision work are canceled/released per session when closing, not globally on switch.
 - Verified prompt/context composition carries explicit `character_id` and character-profile data into `ContextRequest`; `ContextBuilder` snapshots message objects and builds prompt from the request's character-scoped context.
 - Reviewed repetition guard: its recent-reply cache is keyed per character ID, so entries are not shared across profiles; no reset-on-switch should be applied to this shared module because it already isolates by owner.
-- Found and fixed a cross-session transient audio/UI leak: background session stream callbacks could reset or drive the shared front voice stream, apply shared voice emotion, suspend front progress UI, and update the companion bubble. These shared effects are now front-session guarded; background text streams still render into their own session transcript.
-- Added static regression contracts for front-only shared voice/bubble stream effects.
+- Found and fixed cross-session transient leaks: background stream callbacks could reset/drive shared front voice, apply shared voice emotion, suspend front progress UI, update companion bubble, or drive shared avatar body/reaction. These effects are now front-session guarded; background text streams still render into their own session transcript.
+- Added static regression contracts covering front-only shared voice/bubble/body/reaction effects.
 - Remaining: review additional transient state and run tests in a local runtime. Tests have not been run in this remote-only review.
 
 ## Progress Summary
