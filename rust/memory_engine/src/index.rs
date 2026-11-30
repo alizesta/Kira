@@ -238,3 +238,58 @@ fn adjust_corpus_stats(
     connection.execute("UPDATE meta SET value=?1 WHERE key='total_doc_len'",params![next_len.to_string()])?;
     Ok(())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{CharacterId, FactDraft, MemoryStore};
+
+    fn draft(text: &str, value: &str) -> FactDraft {
+        FactDraft {
+            subject: "user".to_owned(),
+            predicate: "note".to_owned(),
+            value: value.to_owned(),
+            text: text.to_owned(),
+            category: "permanent".to_owned(),
+            status: "active".to_owned(),
+            tier: "active".to_owned(),
+            source_kind: "test".to_owned(),
+            valid_from: 1,
+            valid_to: None,
+            supersedes: Vec::new(),
+            legacy: false,
+            origin_key: Some("index-test:stable".to_owned()),
+        }
+    }
+
+    #[test]
+    fn postings_follow_create_update_delete_and_character_scope() {
+        let nonce = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
+        let root = std::env::temp_dir().join(format!("kira-index-test-{nonce}"));
+        let kira = CharacterId::new("kira").unwrap();
+        let ren = CharacterId::new("ren").unwrap();
+        let kira_store = MemoryStore::open(&root, &kira).unwrap();
+        let ren_store = MemoryStore::open(&root, &ren).unwrap();
+
+        let created = kira_store.create_fact(
+            &kira, &draft("کاربر درباره سفر و اضطراب صحبت کرد","سفر و اضطراب"), 1
+        ).unwrap();
+        let first = kira_store.retrieve(&kira,"سفر اضطراب",6,2,DEFAULT_TERM_DF_CAP).unwrap();
+        assert!(first.iter().any(|item| item.id == created.id.as_str()));
+        assert!(ren_store.retrieve(&ren,"سفر اضطراب",6,2,DEFAULT_TERM_DF_CAP).unwrap().is_empty());
+
+        let changed = draft("کاربر درباره گرافیک و بازی صحبت کرد","گرافیک و بازی");
+        kira_store.update_fact(&kira,&created.id,&changed,3).unwrap();
+        assert!(kira_store.retrieve(&kira,"سفر اضطراب",6,4,DEFAULT_TERM_DF_CAP).unwrap().is_empty());
+        assert!(kira_store.retrieve(&kira,"گرافیک بازی",6,4,DEFAULT_TERM_DF_CAP).unwrap()
+            .iter().any(|item| item.id == created.id.as_str()));
+
+        assert!(kira_store.delete_fact(&kira,&created.id).unwrap());
+        assert!(kira_store.retrieve(&kira,"گرافیک بازی",6,5,DEFAULT_TERM_DF_CAP).unwrap().is_empty());
+
+        drop(kira_store);
+        drop(ren_store);
+        std::fs::remove_dir_all(root).unwrap();
+    }
+}
