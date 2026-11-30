@@ -67,6 +67,7 @@ class VoiceApplicationService(VoiceService):
         if default_engine not in backends:
             default_engine = "piper"
         self.tts_bridge = TTSBridge(backends, profiles, default_engine=default_engine)
+        self._stream_character_id = str(settings.get("active_character_id") or "kira").strip().lower()
         self.asr_manager = asr_manager if asr_manager is not None else ASRManager()
         self.listener_factory = listener_factory
         self.on_heard = on_heard
@@ -269,11 +270,22 @@ class VoiceApplicationService(VoiceService):
     def stop_speaking(self) -> None:
         self.speaker.stop()
 
-    def stream_reset(self) -> None:
-        self.speaker.stream_reset()
+    def stream_reset(self, character_id: str | None = None) -> None:
+        settings = self.settings or {}
+        cid = str(character_id or settings.get("active_character_id") or "kira").strip().lower()
+        self._stream_character_id = cid
+        try:
+            self.speaker.stream_reset(character_id=cid)
+        except TypeError:
+            self.speaker.stream_reset()
 
-    def stream_text(self, text: str, final: bool = False) -> None:
-        self.speaker.stream_text(text, final=final)
+    def stream_text(self, text: str, final: bool = False, *, character_id: str | None = None) -> None:
+        cid = str(character_id or self._stream_character_id or "kira").strip().lower()
+        self._stream_character_id = cid
+        try:
+            self.speaker.stream_text(text, final=final, character_id=cid)
+        except TypeError:
+            self.speaker.stream_text(text, final=final)
 
     def stream_end(self) -> None:
         self.speaker.stream_end()
