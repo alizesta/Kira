@@ -134,6 +134,27 @@ class RustMoodShadowIntegration:
                 self._authority_mutations[character_id] = self._authority_mutations.get(character_id, 0) + 1
             return observe_turn(facade, character_id, tools, hint, now)
 
+    def normalize_reply_emotions(
+        self, character_id: str, emotions: list[str], intensity: float,
+    ) -> tuple[list[str], float]:
+        """Apply the canonical Rust reply-emotion allowlist and intensity bounds."""
+        with self._lock_for(character_id):
+            if not self._authority.is_enabled(character_id):
+                raise RustAuthorityError(
+                    f"Rust emotion authority is not active for character {character_id}"
+                )
+            aggregate = self._feedback_shadows.get(character_id)
+            if aggregate is None:
+                raise RustAuthorityError(
+                    f"Rust emotion aggregate is unavailable for character {character_id}"
+                )
+            try:
+                return aggregate.normalize_reply_emotions(emotions, intensity)
+            except Exception as error:
+                raise RustAuthorityError(
+                    f"Rust reply metadata normalization failed for character {character_id}"
+                ) from error
+
     def default_model_signal_weight(self, character_id: str) -> float:
         """Read the model-signal evidence weight from the active Rust authority."""
         with self._lock_for(character_id):
