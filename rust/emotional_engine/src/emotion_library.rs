@@ -123,7 +123,25 @@ fn read_library_document(
             return None;
         }
     };
-    let payload = match std::fs::read_to_string(&path) {
+    let canonical_base = match base.canonicalize() {
+        Ok(path) => path,
+        Err(error) => {
+            warnings.push(format!("emotion-library base directory could not be resolved: {error}"));
+            return None;
+        }
+    };
+    let canonical_path = match path.canonicalize() {
+        Ok(path) if path.starts_with(&canonical_base) => path,
+        Ok(_) => {
+            warnings.push(format!("emotion-library path escapes its base directory: {relative}"));
+            return None;
+        }
+        Err(error) => {
+            warnings.push(format!("{} could not be resolved: {error}", path.file_name().and_then(|v| v.to_str()).unwrap_or(relative)));
+            return None;
+        }
+    };
+    let payload = match std::fs::read_to_string(&canonical_path) {
         Ok(payload) => payload,
         Err(error) => {
             warnings.push(format!("{} could not be read: {error}", path.file_name().and_then(|v| v.to_str()).unwrap_or(relative)));
@@ -248,7 +266,18 @@ pub fn load_directory_json(directory: &str) -> Result<String, String> {
                         .collect();
                     paths.sort();
                     for path in paths {
-                        let relative = match path.strip_prefix(base) {
+                        let canonical_base = match base.canonicalize() {
+                            Ok(value) => value,
+                            Err(_) => continue,
+                        };
+                        let canonical_path = match path.canonicalize() {
+                            Ok(value) if value.starts_with(&canonical_base) => value,
+                            _ => {
+                                warnings.push("emotion-library pack path escapes its base directory or is unreadable".to_owned());
+                                continue;
+                            }
+                        };
+                        let relative = match canonical_path.strip_prefix(&canonical_base) {
                             Ok(value) => value.to_string_lossy().replace('\\', "/"),
                             Err(_) => continue,
                         };
