@@ -28,3 +28,7 @@ This subsystem separates character behavior from the language model and Provider
 ## Current limitations
 
 Behavioral decisions and relevant-memory selection are deterministic code, but final text generation still depends on the language model; prompt compliance is not absolutely guaranteed. Personality learning is bounded and rule-based, not model training or free-form inference from every conversation. Emotional-memory retrieval uses token overlap, recency, and importance; this layer does not yet have its own embedding/semantic search. Simulated scenario tests measure logical consistency, not human behavior or genuine emotion.
+
+## Current ownership (2026-11-30)
+
+The Python runtime references above are historical. Emotion, energy, relationship, emotional memory and behavior-decision state are supplied by the Rust per-character aggregate. `kira/character/decision.py` is a thin adapter: scoring, sensitive-context detection, overrides, secondary tendencies and tie-breaking execute in `rust/emotional_engine/src/behavior.rs`; Python formats the returned decision into prompt wording. See [Rust Emotion Migration Audit](RUST_EMOTION_MIGRATION_AUDIT.md). Runtime parity and Windows acceptance remain pending.
