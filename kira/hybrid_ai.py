@@ -254,7 +254,10 @@ class HybridRouter:
             candidates = self._candidates()
             if heavy:
                 candidates = prioritize_heavy_vision(
-                    candidates, self._provider_cfg, route_model.is_google
+                    candidates,
+                    self._provider_cfg,
+                    route_model.is_google,
+                    self._prefer or self.settings.get("manual_route_id", ""),
                 )
             usage_blocked = self._usage_blocked_providers(candidates)
             for route in candidates:
