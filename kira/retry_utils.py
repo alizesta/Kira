@@ -23,7 +23,7 @@ def is_transient(exc: BaseException) -> bool:
     if kind in {"auth", "model", "request", "missing"}: return False
     return isinstance(exc, (TimeoutError, ConnectionError, subprocess.TimeoutExpired)) or retryable is True or kind in {"timeout", "network", "server", "rate"}
 
-def run_with_retry(operation: Callable[[], T], *, retries: int = MAX_RETRIES, cancel_event=None, sleep: Callable[[float], None] = time.sleep) -> T:
+def run_with_retry(operation: Callable[[], T], *, retries: int = MAX_RETRIES, cancel_event=None, sleep: Callable[[float], None] = time.sleep, on_retry: Callable[[int, BaseException, float], None] | None = None) -> T:
     """Retry at most twice; cancellation may be an event or a predicate."""
     attempts = max(0, min(MAX_RETRIES, int(retries)))
     for attempt in range(attempts + 1):
@@ -32,6 +32,8 @@ def run_with_retry(operation: Callable[[], T], *, retries: int = MAX_RETRIES, ca
         except Exception as exc:
             if attempt >= attempts or not is_transient(exc): raise
             delay = BASE_DELAY_SECONDS * (2 ** attempt)
+            if callable(on_retry):
+                on_retry(attempt + 1, exc, delay)
             if cancel_event is not None:
                 deadline = time.monotonic() + delay
                 while time.monotonic() < deadline:
