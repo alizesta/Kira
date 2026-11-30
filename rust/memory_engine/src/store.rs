@@ -1046,8 +1046,8 @@ fn validate_fact_draft(draft: &FactDraft) -> Result<(), MemoryError> {
     if !matches!(draft.tier.as_str(), "active" | "archive") {
         return Err(MemoryError::InvalidInput("unsupported fact tier"));
     }
-    if draft.valid_from < 0 || draft.valid_to.is_some_and(|end| end < draft.valid_from || end < 0) {
-        return Err(MemoryError::InvalidInput("fact validity interval is inverted"));
+    if draft.valid_from < 0 || draft.valid_to.is_some_and(|end| end < 0) {
+        return Err(MemoryError::InvalidInput("fact validity timestamps must be non-negative"));
     }
     if draft.origin_key.as_ref().is_some_and(|key| key.trim().is_empty()) {
         return Err(MemoryError::InvalidInput("origin key must be non-empty when supplied"));
