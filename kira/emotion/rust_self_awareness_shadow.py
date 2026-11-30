@@ -353,20 +353,12 @@ class RustSelfAwarenessShadow:
         self._runtime.replace_self_model_json(cid, encoded, float(now))
 
     def restore_snapshot_json(self, character_id: str, payload: str, now: float) -> None:
+        """Delegate all aggregate rollback validation and restoration to the Rust runtime."""
         cid = self._id(character_id)
-        aggregate = json.loads(str(payload))
         timestamp = float(now)
-        if (
-            not isinstance(aggregate, dict)
-            or aggregate.get("schema_version") != 4
-            or aggregate.get("character_id") != cid
-            or not math.isfinite(timestamp) or timestamp < 0
-            or float(aggregate.get("captured_at", -1)) > timestamp
-        ):
-            raise ValueError("invalid or out-of-scope aggregate rollback payload")
-        self._runtime.restore_snapshot_json(
-            cid, json.dumps(aggregate, allow_nan=False, ensure_ascii=False), timestamp
-        )
+        if not math.isfinite(timestamp) or timestamp < 0:
+            raise ValueError("rollback timestamp must be finite and non-negative")
+        self._runtime.restore_snapshot_json(cid, str(payload), timestamp)
 
 
     def record_error_json(self, character_id: str, evidence_ids_json: str, now: int) -> int:
