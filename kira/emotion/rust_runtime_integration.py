@@ -217,10 +217,13 @@ class RustMoodShadowIntegration:
             self._authority.set_enabled(character_id, False)
             self._authority_mutations.pop(character_id, None)
             rollout = self._rollout
-            if rollout is not None:
-                # If this persistence step fails, keep the active marker so startup
-                # recovery can retry the diagnostic-disable operation safely.
-                rollout.set_enabled(character_id, False)
+            if rollout is None:
+                raise RustAuthorityError(
+                    "rollout settings are unavailable; keeping the recovery marker until rollback intent is durable"
+                )
+            # If this persistence step fails, keep the active marker so startup
+            # recovery can retry the diagnostic-disable operation safely.
+            rollout.set_enabled(character_id, False)
             # Clear the marker only after aggregate, Python projection and rollout
             # settings have all been reconciled durably.
             self._clear_authority_active_marker(character_id)
@@ -433,13 +436,16 @@ class RustMoodShadowIntegration:
 
             # Clear persisted diagnostic intent too; a restarted process must not
             # reactivate a shadow from stale settings after authority recovery.
-            if self._rollout is not None:
-                try:
-                    self._rollout.disable(cid)
-                except Exception as error:
-                    raise RustAuthorityError(
-                        f"could not disable persisted Rust rollout for {cid}"
-                    ) from error
+            if self._rollout is None:
+                raise RustAuthorityError(
+                    f"Rust rollout settings are unavailable for {cid}; refusing to clear the recovery marker"
+                )
+            try:
+                self._rollout.disable(cid)
+            except Exception as error:
+                raise RustAuthorityError(
+                    f"could not disable persisted Rust rollout for {cid}"
+                ) from error
 
             # Keep the marker until both the latest aggregate and its Python projection
             # have been restored, persisted and read back successfully.
