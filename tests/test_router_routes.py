@@ -187,6 +187,34 @@ class RouterRouteTests(unittest.TestCase):
         with r.role_scope("surface"):
             self.assertEqual(r.vision_route_id(), gemini_route["id"])
 
+    def test_heavy_vision_prefers_hydrogen_then_gemini_38(self):
+        s, r = make("groq")
+        s["role_provider_allowlist"] = {"surface": ["ollama"], "deep": ["google"]}
+        google = routes.add_provider(
+            s, "Google AI Studio", "https://generativelanguage.googleapis.com/v1beta/openai",
+            "test-google-api-key-1234567890", local=False, enabled=True,
+        )
+        lite = routes.add_route(s, google, "gemini-flash-lite-latest", enabled=True)
+        flash = routes.add_route(s, google, "gemini-3.8-flash", enabled=True)
+        hydrogen = routes.add_route(s, google, "gemini-4-hydrogen", enabled=True)
+        with r.role_scope("surface"):
+            self.assertEqual(r.vision_route_id(heavy=True), hydrogen["id"])
+        routes.set_manual(s, lite["id"])
+        with r.role_scope("surface"):
+            self.assertEqual(r.vision_route_id(heavy=True), lite["id"])
+
+    def test_local_only_blocks_heavy_cloud_vision_even_with_surface_role(self):
+        s, r = make("groq")
+        s["network_policy"] = "local_only"
+        s["role_provider_allowlist"] = {"surface": ["ollama"], "deep": ["google"]}
+        google = routes.add_provider(
+            s, "Google AI Studio", "https://generativelanguage.googleapis.com/v1beta/openai",
+            "test-google-api-key-1234567890", local=False, enabled=True,
+        )
+        routes.add_route(s, google, "gemini-4-hydrogen", enabled=True)
+        with r.role_scope("surface"):
+            self.assertIsNone(r.vision_route_id(heavy=True))
+
     def test_duplicate_google_hydrogen_routes_are_not_retried_within_one_chat_turn(self):
         s, r = make("groq")
         google = routes.add_provider(
