@@ -111,7 +111,10 @@ class RustEmotionDirector:
         return True
 
     def event(self, name, now=None):
-        self.mood_service.on_event(name, character_id=self._cid())
+        # User messages are already submitted by MoodService.on_user_message.
+        # vision_unclear is submitted with its richer "eye" detail by the caller.
+        if name not in ("user_message", "vision_unclear"):
+            self.mood_service.on_event(name, character_id=self._cid())
         if name in ("tts_started", "response_started"):
             self._speaking = name == "tts_started"
         elif name in ("tts_stopped", "response_finished", "response_failed", "response_cancelled", "user_interrupt"):

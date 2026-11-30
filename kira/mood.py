@@ -898,9 +898,9 @@ def on_event(name, detail=None):
     """Record application/avatar events in the provider-independent emotional runtime."""
     if rust_authority_enabled():
         now = time.time()
-        runtime = _runtime_for()
+        from .emotion.library import Library
         from .emotion.rust_policy import build_trigger_effects_json
-        effects = json.loads(build_trigger_effects_json(runtime.library, name))
+        effects = json.loads(build_trigger_effects_json(Library.load(), name))
         return _apply_authoritative_event(
             now, "emotion_library",
             {"kind": "library_event", "name": str(name), "detail": str(detail) if detail else None,
