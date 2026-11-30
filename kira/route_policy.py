@@ -43,11 +43,16 @@ def _heavy_model_rank(route, provider_cfg, is_google):
     return len(_HEAVY_MODEL_PRIORITY) + 1
 
 
-def prioritize_heavy_vision(routes, provider_cfg, is_google):
-    """Stable heavy-vision ordering; non-target Gemini routes remain fallbacks."""
+def prioritize_heavy_vision(routes, provider_cfg, is_google, preferred_route_id=""):
+    """Stable heavy-vision ordering while preserving an explicit manual/preferred route."""
+    items = list(routes)
+    preferred = next(
+        (route for route in items if str(route.get("id") or "") == str(preferred_route_id or "")),
+        None,
+    )
     priority = {model: index for index, model in enumerate(_HEAVY_MODEL_PRIORITY)}
-    return sorted(
-        routes,
+    ordered = sorted(
+        items,
         key=lambda route: (
             0 if is_google(route.get("provider"), provider_cfg(route))
             and _model_id(route) in priority
@@ -56,6 +61,9 @@ def prioritize_heavy_vision(routes, provider_cfg, is_google):
             priority.get(_model_id(route), 99),
         ),
     )
+    if preferred is not None:
+        ordered = [preferred] + [route for route in ordered if route is not preferred]
+    return ordered
 
 
 
