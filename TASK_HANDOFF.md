@@ -469,6 +469,8 @@ Character specialization and generated portraits. The implementation is complete
 - Tests: tests/test_emotion_expansion.py. Known pre-existing failures: test_emotion_director streamed tag, test_emotional_runtime topic query, test_vision_pipeline OCR.
 
 ## TASK-019 — time-based emotional decay (2026-11-30)
+
+Added a regression for the fresh Python-loaded epoch shape (zero timestamp, empty emotion/behavior maps, otherwise default state): the first anchor must not grant a full interval of energy recovery, and baseline behaviors are materialized.
 - Working branch: `new-main` (per mandatory tracker rule; no task branch created).
 - Audited existing implementation: `EmotionalState.updated_at` provides elapsed-time tracking and exponential half-life decay already applies to emotion values and behavior baselines. TASK-019 retains shared decay settings; per-character profiles remain TASK-020.
 - Fixed energy recovery overflow in `rust/emotional_engine/src/emotional_engine/transitions.rs`: saturate at 100 before multiplying elapsed time by recovery rate.
