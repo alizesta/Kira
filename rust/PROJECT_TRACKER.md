@@ -269,3 +269,6 @@
 
 - Live UI integration follow-up: the voice settings page can mutate the shared settings dictionary without replacing it. The voice service now refreshes bridge profiles/default engine before discovery, direct speech and stream reset, and mirrors only routing/model keys into the Speaker's isolated per-character settings snapshot (preserving per-character rate/volume). Explicit local engine changes in the existing UI update the bridge default while unchanged UI values preserve a plugin/cloud default.
 - Added regression coverage for live UI engine changes after per-character settings snapshots have been applied. Tests remain unexecuted.
+
+- Additional stream lifecycle regression coverage: stopping a buffered cloud stream must discard its text without calling the cloud backend; switching from a cloud-backed character stream to a local-backed character stream must discard the old cloud buffer and resume local streaming. These tests are authored but not yet executed.
+- Scope clarification: the bridge deliberately exposes an SDK-neutral `CallableTTSBackend` and backend registration/injection. No concrete third-party cloud TTS SDK/provider is present in the repository to bind here; adding a vendor-specific provider would require selecting and configuring an actual provider. The acceptance path is exercised with injected cloud adapters.
