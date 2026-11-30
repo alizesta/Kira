@@ -543,7 +543,7 @@ mod model_signal_tests {
         let first = runtime.prepare_memory_event(
             &id, "interaction", "A meaningful user interaction", 16.0, 1.0, Some("down"),
         ).unwrap().unwrap();
-        assert!(matches!(first, EmotionEventPayload::MemoryCreated { .. }));
+        assert!(matches!(&first, EmotionEventPayload::MemoryCreated { .. }));
         runtime.apply_event(&EmotionEvent {
             event_id: "memory-create-1".into(),
             character_id: "kira".into(),
@@ -556,10 +556,12 @@ mod model_signal_tests {
         let second = runtime.prepare_memory_event(
             &id, "interaction", "A meaningful user interaction", 16.0, 2.0, Some("down"),
         ).unwrap().unwrap();
-        assert!(matches!(
-            second,
-            EmotionEventPayload::MemoryReinforced { impact_delta: 4.0, .. }
-        ));
+        match second {
+            EmotionEventPayload::MemoryReinforced { impact_delta, .. } => {
+                assert_eq!(impact_delta, 4.0);
+            }
+            _ => panic!("expected a native memory reinforcement event"),
+        }
         assert!(runtime.prepare_memory_event(
             &id, "interaction", "   ", 16.0, 2.0, Some("down"),
         ).unwrap().is_none());
