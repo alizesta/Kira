@@ -160,3 +160,14 @@
 - Replaced the profile tests with loader-backed tests that load the actual emotion library and assert distinct Kira/Ren/Mika rates, neutral fallback for unknown IDs, and Python serialization behavior; Rust tests cover invalid/missing rate behavior.
 - Prompt projection remains through the existing Rust-authoritative mood snapshot path; no Python decay was introduced.
 - Tests have not yet been executed. TASK-020 remains in progress pending local test execution and final integration checks.
+
+
+## TASK-019/020 Native Decay-Rate Regression Follow-up (2026-11-30)
+
+- The native Rust `RuntimeConfig` now owns a validated `decay_rate` multiplier (finite range 0.1–4.0, default 1.0); `transitions::advance` applies it to both emotion and behavior half-lives. Existing configurations without this field deserialize with the neutral default.
+- Updated all direct Rust `with_config` and `from_json_with_config` test call sites for the current PyO3/native signature.
+- Added native regression `character_decay_rates_produce_distinct_recovery_and_survive_snapshot_restore`: rates 0.8 and 1.4 must yield distinct monotonic recovery, and serialized runtime config must preserve the rate across `from_snapshot_parts` restoration.
+- Added Python bridge registration coverage asserting Kira/Mika rates from the loaded `reactions.json` reach native `with_config` separately.
+- TASK-020 profile data is loaded from `reactions.json` by `Library._add_reactions`; shared half-lives remain in `rules.json`. Prompt mood block consumes the selected character's current Rust authoritative snapshot.
+- Static inspection: 12 `with_config` and 3 `from_json_with_config` pre-existing Rust test invocations were migrated; native decay-rate test added. 45 Rust test functions are now present (one helper is not a test). No duplicate test annotation was observed in the inspected test file.
+- Verification is still blocked: local clone failed because the execution environment cannot resolve github.com; GitHub Actions remain intentionally unused. No cargo/pytest result is claimed. Keep both tasks in progress until local native and Python tests can run.
