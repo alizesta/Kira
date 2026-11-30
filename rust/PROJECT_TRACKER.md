@@ -189,3 +189,10 @@
 - Added Python regression tests for direct aggregate restore and durable sidecar restore, in addition to registration bridge coverage.
 - Current Rust emotional-engine test module contains 44 `#[test]` functions and two non-test helpers; no duplicate `#[test]` annotations were found in the latest static count. It includes the new distinct-rate + snapshot-restore regression.
 - Correction to earlier note: the previous count of 45 Rust test functions was inaccurate; the current count is 44 tests, 46 total function declarations.
+
+
+## TASK-019 Numerical Edge Audit (2026-11-30)
+
+- Removed a potential underflow in the rate application: transitions previously formed `half_life / decay_rate`, which can become zero for a valid subnormal positive half-life at the maximum rate. The decay exponent now computes `(elapsed / half_life) * decay_rate` directly for emotions, behaviors and momentum.
+- Added `minimum_positive_half_life_and_max_decay_rate_keep_zero_elapsed_stable` to verify a zero-time advance remains unchanged with the smallest positive f64 half-life and maximum supported rate.
+- The Rust engine test module now contains 45 `#[test]` functions and two helpers. Execution remains pending.
