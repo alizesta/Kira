@@ -44,7 +44,7 @@ These stages supersede the old per-task open-implementation list. Complete them 
 - [x] Added a durable pre-cutover checkpoint, loss report, full Rust aggregate restore and Python runtime reconciliation; authority can be disabled only after reconciliation succeeds. — SOURCE COMPLETE; verification deferred.
 - [x] Audited all emotional mutations, semantic reads and persistence owners in the Stage 1 ownership matrix in `ARCHITECTURE.md`. — SOURCE COMPLETE; verification deferred.
 
-**Stage 1 status:** all five implementation gaps have source-level implementations. No runtime/build/parity/Windows/PyO3 gate has been executed; Rust production authority remains disabled.
+**Stage 1 status:** all five implementation gaps have source-level implementations. The full-character rollback path is present in `RustSelfAwarenessShadow` (durable pre-cutover journal, aggregate restore, Python reconciliation/read-back and recovery on failure); it is not runtime-verified. Automatic crash-restart recovery remains a separate persistence/authority acceptance requirement. No runtime/build/parity/Windows/PyO3 gate has been executed; Rust production authority remains disabled.
 
 ### Stage 2 — Behavioral and data correctness — [SOURCE COMPLETE; VERIFICATION DEFERRED] Agent: Hana
 - [x] Completed the Python/Rust source parity audit for signals, model proposals, replies, feedback, decay, relationship, absence, memory and adaptive trait learning; added live PyO3 memory parity coverage.
@@ -71,7 +71,7 @@ These stages supersede the old per-task open-implementation list. Complete them 
 - [ ] Record exact commands, environments and results; do not infer PASS from source review.
 
 ### Stage 5 — Production authority cutover and release
-- [ ] Satisfy all six KR-13 gates: Windows native build, PyO3 import, full parity, persistence restart, concurrency isolation and character rollback.
+- [ ] Satisfy all six KR-13 gates: Windows native build, PyO3 import, full parity, persistence restart (including crash/restart recovery), concurrency isolation and character rollback (including destructive rollback/reconciliation).
 - [ ] Enable Rust authority independently per character only after explicit acceptance.
 - [ ] Verify production mood/avatar/prompt reads and mutations use Rust without unsafe Python fallback.
 - [ ] Verify rollback, restart and end-to-end behavior for Kira, Ren and Mika.
