@@ -85,15 +85,17 @@ class RustAuthorityGateTests(unittest.TestCase):
 
     def test_python_emotion_runtime_rejects_mutations_after_rust_cutover(self):
         from kira.emotion.runtime import EmotionalRuntime
+        from kira.emotion.rust_runtime_integration import integration
 
+        manager = integration()
         runtime = EmotionalRuntime()
         runtime.character_id = "kira"
-        self.gate.set_enabled("kira", True, owner_approved_unverified=True)
+        manager._authority.set_enabled("kira", True, owner_approved_unverified=True)
         try:
             with self.assertRaises(RuntimeError):
                 runtime.on_user_message("hello", now=100.0)
         finally:
-            self.gate.set_enabled("kira", False)
+            manager._authority.set_enabled("kira", False)
 
     def test_invalid_character_scope_is_rejected(self):
         with self.assertRaises(ValueError):
