@@ -156,7 +156,7 @@ if "%NEEDS_RUST%"=="1" (
   call scripts\build_rust_extension.bat
   if errorlevel 1 (
     echo [WARN] Rust extension build failed. Kira keeps using the Python engine, which stays authoritative.
-    echo [WARN] Needs Rust 1.85+ ^(cargo/rustc on PATH^) and maturin in .venv. Re-run update after fixing.
+    echo [WARN] Needs Rust 1.85+ ^(cargo/rustc on PATH^) and Visual Studio C++ Build Tools with Windows SDK. Maturin auto-installs in .venv.
   ) else (
     echo [RUST] Rust extension installed and smoke-tested.
   )
