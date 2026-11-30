@@ -1,11 +1,11 @@
 """Per-character Rust self-awareness facade and durable aggregate adapter.
 
-The facade is used for production authority after cutover. Python state is retained
-only as a migration and explicit rollback projection.
+The native extension owns import, state transitions, memories, learning and restart
+recovery. Python only supplies raw file bytes, serializes application calls and writes
+the validated aggregate envelope.
 """
 from __future__ import annotations
 
-import copy
 import importlib
 import json
 import math
