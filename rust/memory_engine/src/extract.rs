@@ -223,3 +223,70 @@ pub fn moment_category(kind: &str) -> &'static str {
 pub fn language_rule_text(rule: &LanguageRule) -> String {
     format!("In this user's colloquial usage, «{}» means «{}»; interpret it using the surrounding context.", rule.term, rule.meaning)
 }
+
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::Value;
+
+    #[test]
+    fn frozen_python_extraction_fixture_matches() {
+        let fixture: Value =
+            serde_json::from_str(include_str!("../fixtures/memory_task2_parity.json")).unwrap();
+        let reference = &fixture["normalization_extraction"];
+
+        for (input, expected) in reference["fact_extraction"].as_object().unwrap() {
+            let actual = extract_facts_detailed(input).unwrap();
+            assert_eq!(actual.len(), expected.as_array().unwrap().len(), "input: {input}");
+            for (fact, expected) in actual.iter().zip(expected.as_array().unwrap()) {
+                assert_eq!(fact.kind, expected["kind"].as_str().unwrap(), "input: {input}");
+                assert_eq!(fact.label, expected["label"].as_str().unwrap(), "input: {input}");
+                assert_eq!(fact.value, expected["value"].as_str().unwrap(), "input: {input}");
+                assert_eq!(fact.quote, expected["quote"].as_str().unwrap(), "input: {input}");
+                assert_eq!(fact.uncertain, expected["uncertain"].as_bool().unwrap(), "input: {input}");
+                assert_eq!(fact.correction, expected["correction"].as_bool().unwrap(), "input: {input}");
+            }
+        }
+
+        for (input, expected) in reference["moment_extraction"].as_object().unwrap() {
+            let actual = extract_moments(input).unwrap();
+            let expected = expected.as_array().unwrap();
+            assert_eq!(actual.len(), expected.len(), "input: {input}");
+            for (moment, expected) in actual.iter().zip(expected) {
+                assert_eq!(moment.kind, expected[0].as_str().unwrap(), "input: {input}");
+                assert_eq!(moment.sentence, expected[1].as_str().unwrap(), "input: {input}");
+            }
+        }
+
+        for (input, expected) in reference["explicit_language_rules"].as_object().unwrap() {
+            let actual = extract_language_rules(input).unwrap();
+            let expected = expected.as_array().unwrap();
+            assert_eq!(actual.len(), expected.len(), "input: {input}");
+            for (rule, expected) in actual.iter().zip(expected) {
+                assert_eq!(rule.term, expected["term"].as_str().unwrap(), "input: {input}");
+                assert_eq!(rule.meaning, expected["meaning"].as_str().unwrap(), "input: {input}");
+                assert_eq!(rule.quote, expected["quote"].as_str().unwrap(), "input: {input}");
+            }
+        }
+
+        for (input, expected) in reference["voice_sample_admission"].as_object().unwrap() {
+            let clean = clean_reply(input).unwrap();
+            assert_eq!(clean, expected["clean"].as_str().unwrap(), "input: {input}");
+            assert_eq!(voice_sample_allowed(&clean, true).unwrap(), expected["admit_style_ok"].as_bool().unwrap());
+            assert_eq!(voice_sample_allowed(&clean, false).unwrap(), expected["reject_style"].as_bool().unwrap());
+        }
+
+        for (input, expected) in reference["joke_detection"].as_object().unwrap() {
+            assert_eq!(contains_laughter(input).unwrap(), expected.as_bool().unwrap(), "input: {input}");
+        }
+
+        for case in reference["joke_link"].as_array().unwrap() {
+            let last_reply = case["last_assistant_reply"].as_str().unwrap();
+            let admitted = case["last_reply_style_ok"].as_bool().unwrap()
+                && voice_sample_allowed(last_reply, true).unwrap()
+                && contains_laughter(case["user_message"].as_str().unwrap()).unwrap();
+            assert_eq!(admitted, case["expected"].as_bool().unwrap());
+        }
+    }
+}
