@@ -256,6 +256,26 @@ class RouterRouteTests(unittest.TestCase):
                     self.assertEqual(r._prefer, vision_id)
                     self.assertEqual(r._role, "deep")
 
+    def test_heavy_vision_failover_keeps_hydrogen_then_38_order(self):
+        s, r = make("groq")
+        s["role_provider_allowlist"] = {"surface": ["ollama"], "deep": ["google"]}
+        google = routes.add_provider(
+            s, "Google AI Studio", "https://generativelanguage.googleapis.com/v1beta/openai",
+            "test-google-api-key-1234567890", local=False, enabled=True,
+        )
+        lite = routes.add_route(s, google, "gemini-flash-lite-latest", enabled=True)
+        flash = routes.add_route(s, google, "gemini-3.8-flash", enabled=True)
+        hydrogen = routes.add_route(s, google, "gemini-4-hydrogen", enabled=True)
+        with r.role_scope("surface"):
+            first = r.vision_route_id(heavy=True)
+            with r.vision_scope(first, heavy=True):
+                with r.role_scope("deep"):
+                    candidates = r._candidates()
+                    self.assertEqual(
+                        [item["id"] for item in candidates[:3]],
+                        [hydrogen["id"], flash["id"], lite["id"]],
+                    )
+
     def test_duplicate_google_hydrogen_routes_are_not_retried_within_one_chat_turn(self):
         s, r = make("groq")
         google = routes.add_provider(
