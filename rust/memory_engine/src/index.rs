@@ -141,18 +141,77 @@ pub(crate) fn rebuild_index_tx(
     transaction.execute("DELETE FROM postings WHERE character_id=?1", params![character_id.as_str()])?;
     transaction.execute("DELETE FROM doc_stats WHERE character_id=?1", params![character_id.as_str()])?;
     transaction.execute("DELETE FROM term_stats WHERE character_id=?1", params![character_id.as_str()])?;
-    transaction.execute("UPDATE meta SET value='0' WHERE key IN ('doc_count','total_doc_len')", [])?;
-    let ids = {
+
+    let documents = {
         let mut statement = transaction.prepare(
-            "SELECT id FROM facts WHERE character_id=?1 AND tier='active' AND status IN ('active','uncertain') ORDER BY id",
+            "SELECT f.id,f.text,f.value,COALESCE((SELECT MIN(e.quote) FROM evidence e
+             WHERE e.character_id=f.character_id AND e.fact_id=f.id),'')
+             FROM facts f WHERE f.character_id=?1 AND f.tier='active'
+             AND f.status IN ('active','uncertain') ORDER BY f.id",
         )?;
-        let rows = statement.query_map(params![character_id.as_str()], |row| row.get::<_, String>(0))?;
+        let rows = statement.query_map(params![character_id.as_str()], |row| {
+            Ok((
+                row.get::<_,String>(0)?,
+                row.get::<_,String>(1)?,
+                row.get::<_,String>(2)?,
+                row.get::<_,String>(3)?,
+            ))
+        })?;
         let mut values = Vec::new();
         for row in rows { values.push(row?); }
         values
     };
-    for id in &ids { refresh_fact(transaction, character_id, id)?; }
-    Ok(ids.len())
+
+    let mut term_df: HashMap<String,i64> = HashMap::new();
+    let mut document_count = 0_i64;
+    let mut total_length = 0_i64;
+    {
+        let mut document_insert = transaction.prepare(
+            "INSERT INTO doc_stats(character_id,fact_id,len) VALUES(?1,?2,?3)",
+        )?;
+        let mut posting_insert = transaction.prepare(
+            "INSERT INTO postings(character_id,term,fact_id,tf) VALUES(?1,?2,?3,?4)",
+        )?;
+        for (fact_id,display,value,quote) in &documents {
+            let mut frequencies: HashMap<String,i64> = HashMap::new();
+            for feature in text::tokens(&format!("{display} {value} {quote}")) {
+                *frequencies.entry(feature).or_default() += 1;
+            }
+            let length: i64 = frequencies.values().sum();
+            if length == 0 { continue; }
+            document_insert.execute(params![character_id.as_str(),fact_id,length])?;
+            document_count += 1;
+            total_length += length;
+            for (term,tf) in frequencies {
+                posting_insert.execute(params![character_id.as_str(),term,fact_id,tf])?;
+                *term_df.entry(term).or_default() += 1;
+            }
+        }
+    }
+    {
+        let mut term_insert = transaction.prepare(
+            "INSERT INTO term_stats(character_id,term,df) VALUES(?1,?2,?3)",
+        )?;
+        for (term,df) in term_df {
+            term_insert.execute(params![character_id.as_str(),term,df])?;
+        }
+    }
+    transaction.execute(
+        "UPDATE meta SET value=?1 WHERE key='doc_count'",
+        params![document_count.to_string()],
+    )?;
+    transaction.execute(
+        "UPDATE meta SET value=?1 WHERE key='total_doc_len'",
+        params![total_length.to_string()],
+    )?;
+    transaction.execute(
+        "INSERT OR IGNORE INTO pending_vectors(character_id,fact_id,queued_at,attempts)
+         SELECT f.character_id,f.id,unixepoch(),0 FROM facts f
+         WHERE f.character_id=?1 AND f.tier='active' AND f.status IN ('active','uncertain')
+         AND NOT EXISTS(SELECT 1 FROM vectors v WHERE v.character_id=f.character_id AND v.fact_id=f.id)",
+        params![character_id.as_str()],
+    )?;
+    Ok(document_count as usize)
 }
 
 pub fn rank_texts(texts: &[String], query: &str) -> Vec<usize> {
