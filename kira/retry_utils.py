@@ -14,7 +14,7 @@ def is_transient(exc: BaseException) -> bool:
     status = getattr(exc, "status_code", None)
     retryable = getattr(exc, "retryable", None)
     if retryable is False: return False
-    if status is not None: return status >= 500 or status in (408, 425, 429)
+    if status is not None: return status >= 500 or status in (408, 425)
     kind = str(getattr(exc, "kind", "") or "").lower()
     if kind in {"auth", "model", "request", "missing"}: return False
     return isinstance(exc, (TimeoutError, ConnectionError)) or retryable is True or kind in {"timeout", "network", "server", "rate"}
