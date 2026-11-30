@@ -168,6 +168,23 @@ impl SelfAwarenessRuntime {
         self.registry.get(id).is_some()
     }
 
+    /// Remove model-proposed signals already represented by the accepted user-turn signals.
+    pub fn unseen_model_signals(
+        &self,
+        id: &CharacterId,
+        signals: &[UserSignal],
+    ) -> Result<Vec<UserSignal>, SelfAwarenessError> {
+        let engine = self.state(id)?.emotional_engine(id)?;
+        let seen = engine.last_user_signals();
+        let mut result = Vec::new();
+        for signal in signals {
+            if !seen.iter().any(|name| name == signal.as_str()) && !result.contains(signal) {
+                result.push(*signal);
+            }
+        }
+        Ok(result)
+    }
+
     pub fn len(&self) -> usize {
         self.registry.len()
     }
