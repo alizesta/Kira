@@ -305,3 +305,5 @@
 - **Transferred durability set:** `7cb32e1` adds durable marker unlink; `070839c` uses it for authority marker cleanup; `020ecf8` safely handles an absent marker directory. Directory fsync remains POSIX-only by design; Windows uses unlink without directory fsync.
 - **Excluded after audit:** `30dbf75` and `77fcf59` target the retired Python runtime guard; `9180e40` and `02ccc8e` are stale Stage 5 tracker edits; `f2c19a0` and `2eca64b` duplicate explicit native-extension failure handling already present on `new-main`.
 - Static fetch-back review confirms all five fixes are present on `new-main`. Tests are intentionally left to the repository owner; no claim of runtime verification is made.
+
+- Gemini Developer API audio payloads are raw mono 16-bit PCM by default; the adapter wraps them as 24 kHz WAV before Speaker playback. TTS retries are limited to transient server/transport failures; permanent API errors and malformed audio are not retried.
