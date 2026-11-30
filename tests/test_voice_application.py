@@ -387,7 +387,8 @@ class VoiceApplicationServiceTests(unittest.TestCase):
         service.stream_text("new local reply", character_id="kira")
         service.stream_end()
         self.assertEqual(calls, [])
-        self.assertEqual(self.speaker.streamed[-1], ("new local reply", True))
+        self.assertEqual(self.speaker.streamed[-1], ("new local reply", False))
+        self.assertEqual(self.speaker.end_count, 1)
         self.assertEqual(service._stream_cloud_text, "")
 
     def test_get_speakers_defaults_to_active_character_and_settings_replace_profiles(self):
