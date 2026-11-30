@@ -60,7 +60,7 @@
 ### Phase 3 — Smart Model Routing & Silent Auto-Retry (Priority 3)
 *Goal: Cut Time-To-First-Token (TTFT) in half for casual chat while improving resilience against transient network/API failures.*
 
-- [ ] **TASK-021: Task-Based Fast vs. Heavy Model Router**
+- [~] **TASK-021: Task-Based Fast vs. Heavy Model Router**
   - **Target Layer:** Python Route Manager (`kira/` router & LLM client)
   - **Scope:** Route short, casual text turns (no image frame or heavy tool call required) to fast models (`qwen2.5:3b` local or `gemini-flash-lite-latest`), while automatically escalating OCR-heavy vision frames or complex tool-use turns to `gemini-3.8-flash` / `gemini-4-hydrogen`.
   - **Acceptance Criteria:** Casual chat routes to the fast tier with measurable TTFT reduction; vision/OCR and tool tasks escalate automatically.
