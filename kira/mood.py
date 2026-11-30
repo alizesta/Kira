@@ -410,8 +410,12 @@ def rust_authority_enabled(character_id=None):
 
 def _rust_authoritative_snapshot(now=None, query=None, character_id=None):
     owner = _safe_character_id(character_id) if character_id is not None else _current_character_id()
-    _ensure_runtime_migration(strict=True)
-    _ensure_rust_authority(owner)
+    token = _ACTIVE_CHARACTER_CONTEXT.set(owner)
+    try:
+        _ensure_runtime_migration(strict=True)
+        _ensure_rust_authority(owner)
+    finally:
+        _ACTIVE_CHARACTER_CONTEXT.reset(token)
     from .emotion.rust_runtime_integration import integration
 
     manager = integration()
