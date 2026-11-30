@@ -74,6 +74,7 @@ DEFAULTS = {
     "local_voice_asr_backend": "shenava",  # selected local ASR adapter
     "realtime_asr_enabled": True,          # local microphone ASR; file-based offline tests still work when disabled
     "tts_engine": "piper",                # piper = Persian (default) | kitten = English-only KittenTTS 2
+    "default_tts_backend": "piper",       # piper | kitten | gemini_cloud; per-character profiles override this default
     "kitten_model": "mini",               # pico | nano | mini
     "local_voice_tts": True,              # Piper local TTS only; no network or Windows voice fallback
     "local_voice_asr_model": "SajjadMajdi/shenava-koochik-fa-int8",
@@ -163,6 +164,7 @@ SETTING_CHOICES = {
     "voice_engine": frozenset({"gemini_live", "local"}),
     "stt_language": frozenset(STT_LANGUAGE_OPTIONS),
     "tts_engine": frozenset({"piper", "kitten"}),
+    "default_tts_backend": frozenset({"piper", "kitten", "gemini_cloud"}),
     "kitten_model": frozenset({"pico", "nano", "mini"}),
     "web_depth": frozenset({"basic", "advanced"}),
     "eye_mode_profile": frozenset({"competitive_safe", "story"}),
