@@ -253,7 +253,7 @@ impl SelfAwarenessRuntime {
                 let parsed = match signal {
                     Some(value) => Some(
                         UserSignal::parse(value)
-                            .ok_or(SelfAwarenessError::Memory(MemoryError::InvalidRecord))?,
+                            .ok_or(SelfAwarenessError::Emotion("memory projection is invalid".to_owned()))?,
                     ),
                     None => None,
                 };
@@ -790,7 +790,7 @@ impl SelfAwarenessRuntime {
         let last_interaction = state.get("last_interaction").and_then(serde_json::Value::as_f64).unwrap_or(0.0);
         let age = if last_interaction > 0.0 { (now - last_interaction).max(0.0) } else { 1.0e9 };
         let learning: serde_json::Value = serde_json::from_str(&self.learning_json(id)?)
-            .map_err(|error| SelfAwarenessError::Learning(LearningError::InvalidState(error.to_string())))?;
+            .map_err(|error| SelfAwarenessError::Emotion(error.to_string()))?;
         let traits = learning.get("profile").and_then(|value| value.get("traits"))
             .cloned().unwrap_or_else(|| serde_json::json!({}));
         let memories: serde_json::Value = serde_json::from_str(&self.memories_json(id, now)?)
@@ -812,14 +812,14 @@ impl SelfAwarenessRuntime {
         let updated = state.get("updated_at").and_then(serde_json::Value::as_f64).unwrap_or(now);
         let result = serde_json::json!({
             "emotion": top.0, "intensity": top.1.round() as i64,
-            "secondary": secondary_name, "secondary_emotions": secondary,
+            "secondary": secondary_name, "secondary_emotions": secondary.clone(),
             "user_states": state.get("last_user_signals").cloned().unwrap_or_else(|| serde_json::json!([])),
             "away_hours": if age >= 6.0 * 3600.0 { (age / 3600.0 * 10.0).round() / 10.0 } else { 0.0 },
             "age": age, "energy": energy, "energy_label": energy_label,
             "behavior": dominant_behavior, "dominant_behavior": dominant_behavior,
-            "behaviors": active_behaviors, "behavior_scores": behavior_scores,
+            "behaviors": active_behaviors.clone(), "behavior_scores": behavior_scores,
             "relationship": state.get("relationship").cloned().unwrap_or_else(|| serde_json::json!({})),
-            "emotional_memories": recalled, "recalled_memories": recalled,
+            "emotional_memories": recalled.clone(), "recalled_memories": recalled,
             "memories": memories, "emotional_memory_count": view.memory_count,
             "personality_traits": traits,
             "emotional_components": state.get("emotion_momentum").cloned().unwrap_or_else(|| serde_json::json!({})),
