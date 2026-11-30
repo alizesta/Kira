@@ -1,0 +1,31 @@
+"""Tests for bounded retry behavior."""
+import unittest
+from unittest import mock
+from kira.retry_utils import run_with_retry, is_transient
+
+class RetryUtilsTests(unittest.TestCase):
+    def test_retries_transient_failure_twice_then_succeeds(self):
+        attempts=[]; sleeps=[]
+        def op():
+            attempts.append(1)
+            if len(attempts)<3: raise TimeoutError("temporary")
+            return "ok"
+        self.assertEqual(run_with_retry(op,sleep=sleeps.append),"ok")
+        self.assertEqual(len(attempts),3); self.assertEqual(sleeps,[0.25,0.5])
+    def test_nontransient_failure_not_retried(self):
+        class AuthError(Exception): kind="auth"; retryable=False
+        attempts=[]
+        def op(): attempts.append(1); raise AuthError("no")
+        with mock.patch("kira.retry_utils.time.sleep") as sleeper:
+            with self.assertRaises(AuthError): run_with_retry(op)
+        self.assertEqual(len(attempts),1); sleeper.assert_not_called()
+    def test_status_classification(self):
+        class ServerError(Exception): status_code=503; retryable=True
+        class BadRequest(Exception): status_code=400; retryable=False
+        self.assertTrue(is_transient(ServerError())); self.assertFalse(is_transient(BadRequest()))
+    def test_retry_cap_is_two(self):
+        attempts=[]
+        def op(): attempts.append(1); raise TimeoutError()
+        with mock.patch("kira.retry_utils.time.sleep"):
+            with self.assertRaises(TimeoutError): run_with_retry(op,retries=10)
+        self.assertEqual(len(attempts),3)
