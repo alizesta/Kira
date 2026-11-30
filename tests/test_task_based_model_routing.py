@@ -1,10 +1,12 @@
 """Regression contracts for task-based fast/heavy model routing."""
 from contextlib import contextmanager
+import tempfile
 import unittest
 
 from kira import route_policy, routes
 from kira.vision_provider import VisionProviderExecutor
 from kira.vision_pipeline import needs_heavy_vision
+from kira.tools.agent import ToolAgent, ToolPlan
 
 
 class TaskBasedRouteTierTests(unittest.TestCase):
@@ -94,6 +96,51 @@ class TaskBasedRouteTierTests(unittest.TestCase):
             preferred_route_id="gemini-lite",
         )
         self.assertEqual(manual_first[0]["id"], "gemini-lite")
+
+
+class _ToolRouter:
+    def __init__(self):
+        self.role = ""
+        self.entered_roles = []
+
+    @contextmanager
+    def role_scope(self, role="", route_id=""):
+        previous = self.role
+        self.role = role
+        self.entered_roles.append(role)
+        try:
+            yield self
+        finally:
+            self.role = previous
+
+
+class ToolTaskTierTests(unittest.TestCase):
+    def test_multi_step_tool_planning_runs_under_deep_role(self):
+        with tempfile.TemporaryDirectory() as root:
+            agent = ToolAgent({}, data_dir=root, program_root=root)
+            router = _ToolRouter()
+            agent.planning_enabled = lambda: True
+            agent._schema_categories = lambda plan: set()
+            agent.run_planned = lambda *args, **kwargs: router.role
+            plan = ToolPlan(categories=set(), complex=True, session_id="kira")
+            result = agent._run_once(router, [], "system", 0.4, plan)
+            self.assertEqual(result, "deep")
+            self.assertEqual(router.entered_roles, ["deep"])
+
+    def test_deterministic_fast_command_does_not_enter_model_tier(self):
+        with tempfile.TemporaryDirectory() as root:
+            agent = ToolAgent({}, data_dir=root, program_root=root)
+            router = _ToolRouter()
+            agent._schema_categories = lambda plan: set()
+            agent._run_fast = lambda *args, **kwargs: "local-fast"
+            plan = ToolPlan(
+                categories=set(),
+                session_id="kira",
+                fast_call={"tool": "get_datetime", "args": {}},
+            )
+            result = agent._run_once(router, [], "system", 0.4, plan)
+            self.assertEqual(result, "local-fast")
+            self.assertEqual(router.entered_roles, [])
 
 
 class _VisionRouter:
