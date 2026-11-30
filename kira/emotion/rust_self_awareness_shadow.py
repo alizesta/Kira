@@ -279,42 +279,9 @@ class RustSelfAwarenessShadow:
                        now: float, signal: str | None = None) -> bool:
         cid = self._id(character_id)
         timestamp = float(now)
-        text_value = str(text or "").strip()[:280]
-        impact_value = float(impact)
-        if not math.isfinite(timestamp) or timestamp < 0 or timestamp >= (2**63 - 1):
-            raise ValueError("memory timestamp must be finite, non-negative and within the supported clock range")
-        if not math.isfinite(impact_value):
-            raise ValueError("memory impact must be finite")
-        if not text_value:
+        payload = self.prepare_memory_event(cid, kind, text, impact, timestamp, signal)
+        if payload is None:
             return False
-        kind_value = str(kind)
-        if kind_value not in ("interaction", "kira_emotion"):
-            raise ValueError("unsupported emotional memory kind")
-        signal_value = None if kind_value == "kira_emotion" else signal
-        created = int(timestamp)
-        record = {
-            "character_id": cid,
-            "id": self._runtime.legacy_memory_id(cid, kind_value, signal_value, text_value),
-            "kind": kind_value,
-            "provenance": ({"user_interaction": {"signal": signal_value}}
-                           if kind_value == "interaction" else "character_reply"),
-            "text": text_value,
-            "created_at": created, "reinforced_at": created, "last_recalled_at": 0,
-            "recall_count": 0, "reinforcements": 0,
-            "speaker": "user" if kind_value == "interaction" else "assistant",
-            "impact": min(100.0, max(0.0, impact_value)),
-        }
-        existing = next((
-            item for item in reversed(self.memories(cid, timestamp))
-            if item.get("kind") == kind_value
-            and item.get("provenance") == record["provenance"]
-            and item.get("text") == text_value
-        ), None)
-        payload = (
-            {"kind": "memory_reinforced", "memory_id": existing["id"], "impact_delta": 4.0}
-            if existing is not None else
-            {"kind": "memory_created", "memory": record}
-        )
         event = {
             "event_id": f"memory:{uuid.uuid4().hex}",
             "character_id": cid, "occurred_at": timestamp, "confidence": 1.0,
