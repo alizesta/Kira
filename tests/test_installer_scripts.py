@@ -66,6 +66,13 @@ class InstallerScriptTests(unittest.TestCase):
         self.assertIn('sys.exit(0 if (3,11)<=sys.version_info[:2]<=(3,12) else 1)', self.installer)
         self.assertNotIn('if not errorlevel 1 set "PY=python"\n)', self.installer)
 
+    def test_installer_uses_only_the_venv_interpreter_after_creation(self):
+        self.assertNotIn("activate.bat", self.installer)
+        self.assertIn('set "VENV_PY=.venv\\Scripts\\python.exe"', self.installer)
+        setup = self.installer.split('set "VENV_PY=.venv\\Scripts\\python.exe"', 1)[1]
+        self.assertNotRegex(setup, r"(?m)^\\s*python(?:\\s|$)")
+        self.assertIn('"%VENV_PY%" -m kira.setup_manager --interactive', setup)
+
     def test_optional_audio_group_uses_the_shared_dependency_resolver(self):
         self.assertIn(
             '"%VENV_PY%" install_deps.py requirements-audio.txt --constraints constraints.txt',
