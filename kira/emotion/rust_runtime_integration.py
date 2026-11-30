@@ -216,11 +216,14 @@ class RustMoodShadowIntegration:
                 ) from error
             self._authority.set_enabled(character_id, False)
             self._authority_mutations.pop(character_id, None)
-            # Keep the marker until both durable projections have been reconciled.
-            self._clear_authority_active_marker(character_id)
             rollout = self._rollout
             if rollout is not None:
+                # If this persistence step fails, keep the active marker so startup
+                # recovery can retry the diagnostic-disable operation safely.
                 rollout.set_enabled(character_id, False)
+            # Clear the marker only after aggregate, Python projection and rollout
+            # settings have all been reconciled durably.
+            self._clear_authority_active_marker(character_id)
             self._discard_character_shadows(character_id, runtime)
             return report
 
