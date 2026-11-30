@@ -51,6 +51,6 @@ The source cutover is implemented, but actual native activation and all runtime 
 
 ## Completion criteria
 
-**Source migration:** in progress — Rust owns active state, transitions, input classification and avatar semantics; the one-time legacy importer/recovery projection still needs final removal. No Python production emotion authority remains.
+**Source migration:** in progress — Rust owns active state, transitions, input classification, avatar semantics and restart recovery; the first-time legacy importer and dormant Python rollback-projection code still need final removal. No Python production emotion authority remains.
 
 **Runtime/release acceptance:** pending. Do not mark the six verification gates as passed until real evidence is collected under a later owner authorization.
