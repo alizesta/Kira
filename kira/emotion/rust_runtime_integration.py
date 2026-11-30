@@ -8,6 +8,7 @@ from __future__ import annotations
 import copy
 import json
 import logging
+import math
 import threading
 from pathlib import Path
 from typing import Any, Callable
@@ -181,7 +182,12 @@ class RustMoodShadowIntegration:
             ):
                 raise RustAuthorityError("Rust learning profile is not in parity with the Python character profile")
             aggregate.capture_rollback_point(character_id, runtime, now)
-            self._authority.set_enabled(character_id, True, acceptance)
+            self._mark_authority_active(character_id, now)
+            try:
+                self._authority.set_enabled(character_id, True, acceptance)
+            except Exception:
+                self._clear_authority_active_marker(character_id)
+                raise
             self._authority_mutations[character_id] = 0
 
 
@@ -204,11 +210,140 @@ class RustMoodShadowIntegration:
                 ) from error
             self._authority.set_enabled(character_id, False)
             self._authority_mutations.pop(character_id, None)
+            # Keep the marker until both durable projections have been reconciled.
+            self._clear_authority_active_marker(character_id)
             rollout = self._rollout
             if rollout is not None:
                 rollout.set_enabled(character_id, False)
             self._discard_character_shadows(character_id, runtime)
             return report
+
+    def _authority_marker_path(self, character_id: str) -> Path:
+        return DATA_DIR / "rust_feedback_shadow" / f"{character_id}.authority.active.json"
+
+    def _mark_authority_active(self, character_id: str, captured_at: float) -> None:
+        marker = {
+            "schema_version": 1,
+            "character_id": character_id,
+            "captured_at": float(captured_at),
+            "rollback_journal": f"{character_id}.authority.rollback.json",
+        }
+        path = self._authority_marker_path(character_id)
+        encoded = json.dumps(marker, allow_nan=False, ensure_ascii=False, separators=(",", ":"))
+        RustSelfAwarenessShadow._atomic_write(path, encoded)
+        try:
+            saved = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError, TypeError) as error:
+            raise RustAuthorityError("durable Rust authority marker read-back failed") from error
+        if saved != marker:
+            raise RustAuthorityError("durable Rust authority marker did not match its write")
+
+    def _clear_authority_active_marker(self, character_id: str) -> None:
+        path = self._authority_marker_path(character_id)
+        try:
+            path.unlink(missing_ok=True)
+        except OSError as error:
+            raise RustAuthorityError(
+                f"could not clear interrupted-authority marker for {character_id}"
+            ) from error
+
+    def recover_interrupted_authority(self, character_id: str, runtime: Any) -> bool:
+        """Restore the pre-cutover Python checkpoint before a character runtime is exposed."""
+        cid = RustAuthorityGate._validate_id(character_id)
+        marker_path = self._authority_marker_path(cid)
+        with self._lock_for(cid):
+            if not marker_path.exists():
+                return False
+            try:
+                marker = json.loads(marker_path.read_text(encoding="utf-8"))
+            except (OSError, ValueError, TypeError) as error:
+                raise RustAuthorityError(
+                    f"interrupted-authority marker is unreadable for {cid}; refusing runtime startup"
+                ) from error
+            if (
+                not isinstance(marker, dict)
+                or set(marker) != {"schema_version", "character_id", "captured_at", "rollback_journal"}
+                or marker.get("schema_version") != 1
+                or marker.get("character_id") != cid
+                or marker.get("rollback_journal") != f"{cid}.authority.rollback.json"
+                or isinstance(marker.get("captured_at"), bool)
+                or not isinstance(marker.get("captured_at"), (int, float))
+                or not math.isfinite(float(marker["captured_at"]))
+                or float(marker["captured_at"]) < 0
+            ):
+                raise RustAuthorityError(
+                    f"interrupted-authority marker failed scope/schema validation for {cid}"
+                )
+
+            journal_path = marker_path.with_name(marker["rollback_journal"])
+            try:
+                journal = json.loads(journal_path.read_text(encoding="utf-8"))
+            except (OSError, ValueError, TypeError) as error:
+                raise RustAuthorityError(
+                    f"pre-cutover rollback journal is unavailable for {cid}; refusing Python fallback"
+                ) from error
+            captured_at = float(marker["captured_at"])
+            if (
+                not isinstance(journal, dict)
+                or set(journal) != {
+                    "schema_version", "character_id", "captured_at",
+                    "aggregate", "python_state", "base_traits",
+                }
+                or journal.get("schema_version") != 1
+                or journal.get("character_id") != cid
+                or isinstance(journal.get("captured_at"), bool)
+                or not isinstance(journal.get("captured_at"), (int, float))
+                or not math.isfinite(float(journal["captured_at"]))
+                or float(journal["captured_at"]) != captured_at
+                or not isinstance(journal.get("aggregate"), dict)
+                or journal["aggregate"].get("schema_version") != 4
+                or journal["aggregate"].get("character_id") != cid
+                or not isinstance(journal.get("python_state"), dict)
+                or not isinstance(journal.get("base_traits"), dict)
+            ):
+                raise RustAuthorityError(
+                    f"pre-cutover rollback journal failed validation for {cid}; refusing Python fallback"
+                )
+
+            runtime_lock = getattr(runtime, "_lock", None)
+            runtime_path = getattr(runtime, "path", None)
+            if (
+                runtime_lock is None
+                or runtime_path is None
+                or not callable(getattr(runtime, "_save", None))
+                or not callable(getattr(runtime, "_advance", None))
+                or not callable(getattr(runtime, "_normalise_traits", None))
+            ):
+                raise RustAuthorityError(
+                    f"Python runtime cannot durably recover interrupted authority for {cid}"
+                )
+
+            recovery_time = time.time()
+            with runtime_lock:
+                runtime.base_traits = runtime._normalise_traits(journal["base_traits"])
+                runtime._state = copy.deepcopy(journal["python_state"])
+                runtime._advance(recovery_time)
+                runtime._save()
+                try:
+                    persisted = json.loads(Path(runtime_path).read_text(encoding="utf-8"))
+                except (OSError, ValueError, TypeError) as error:
+                    raise RustAuthorityError(
+                        f"Python recovery projection read-back failed for {cid}"
+                    ) from error
+                if persisted != runtime._state:
+                    raise RustAuthorityError(
+                        f"Python recovery projection did not reconcile for {cid}"
+                    )
+
+            # A crash may have interrupted rollback itself. Replaying this checkpoint
+            # is safe; remove the marker only after durable Python read-back succeeds.
+            self._clear_authority_active_marker(cid)
+            self._discard_character_shadows(cid, runtime)
+            _log.warning(
+                "Recovered interrupted Rust authority for %s to its pre-cutover Python checkpoint",
+                cid,
+            )
+            return True
 
     @staticmethod
     def authority_required_gates() -> tuple[str, ...]:
