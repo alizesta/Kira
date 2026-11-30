@@ -102,7 +102,6 @@ class RustMoodShadowIntegration:
                     character_id, capability, evidence_id, now,
                     confidence=confidence, limit=limit, correction=correction,
                 )
-                if self._authority.is_enabled(character_id):
                 return result
             except Exception as error:
                 raise RustAuthorityError(
@@ -133,7 +132,6 @@ class RustMoodShadowIntegration:
             if facade is None:
                 raise RustAuthorityError("authoritative Rust self-model facade is unavailable")
             report = observe_turn(facade, character_id, tools, hint, now)
-            if self._authority.is_enabled(character_id):
             return report
 
     def normalize_reply_emotions(
