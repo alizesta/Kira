@@ -641,17 +641,8 @@ def _build_block(mode_name="chat", now=None, query=None) -> str:
         )
         lines.append("Relationship continuity (Rust): " + relation)
 
-    try:
-        from .character.decision import DecisionEngine
-        decision_engine = DecisionEngine(cur.get("personality_traits") or BASE_TRAITS)
-        decision = decision_engine.decide(query or "", cur, mode_name)
-        decision_block = decision_engine.build_prompt(decision)
-    except Exception:
-        _log.exception("Character DecisionEngine failed; using a safe neutral delivery policy")
-        decision_block = (
-            "[CHARACTER DECISION — SAFE FALLBACK]\n"
-            "Use a clear, respectful and useful delivery. Keep the user's actual request primary. "
-            "In serious or sensitive contexts be calm, caring and practical; do not joke, tease or flirt. "
-            "Never let character style change accuracy, safety, privacy, tools, permissions or capabilities."
-        )
+    from .character.decision import DecisionEngine
+    decision_engine = DecisionEngine(cur.get("personality_traits") or BASE_TRAITS)
+    decision = decision_engine.decide(query or "", cur, mode_name)
+    decision_block = decision_engine.build_prompt(decision)
     return "\n".join(part for part in ("\n".join(lines), decision_block) if part)
