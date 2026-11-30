@@ -236,7 +236,7 @@ impl MemoryStore {
     }
 
     pub fn integrity_check(&self) -> Result<(), MemoryError> {
-        Self::check_integrity(&self.writer()?)
+        Self::check_integrity(&*self.writer()?)
     }
 
     pub fn insert_fact(&self, draft: &FactDraft, now: i64) -> Result<FactId, MemoryError> {
