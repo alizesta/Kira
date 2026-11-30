@@ -3,6 +3,7 @@
 Run after scripts/build_rust_extension.bat with the same Python interpreter.
 """
 import json
+from importlib.machinery import EXTENSION_SUFFIXES
 
 import kira_emotional_engine as engine_module
 
@@ -10,7 +11,14 @@ import kira_emotional_engine as engine_module
 REQUIRED_EXPORTS = ("EmotionalEngine", "CharacterState", "SelfAwarenessRuntime")
 missing = [name for name in REQUIRED_EXPORTS if not hasattr(engine_module, name)]
 if missing:
-    raise RuntimeError("Missing PyO3 exports: " + ", ".join(missing))
+    raise RuntimeError("Missing extension exports: " + ", ".join(missing))
+
+module_path = getattr(engine_module, "__file__", None)
+if not module_path or not any(module_path.endswith(suffix) for suffix in EXTENSION_SUFFIXES):
+    raise RuntimeError(
+        "kira_emotional_engine resolved to a non-native module instead of a compiled extension: "
+        + repr(module_path)
+    )
 
 engine = engine_module.EmotionalEngine.with_config(now=100.0)
 engine.observe_user_message(["down"], 100.0)
@@ -48,4 +56,9 @@ restored_snapshot = restored.snapshot(103.0)
 if restored_snapshot["emotions"] != snapshot["emotions"]:
     raise RuntimeError("State round-trip changed the emotion projection")
 
-print("PyO3 runtime smoke test passed:", ", ".join(REQUIRED_EXPORTS))
+print(
+    "PyO3 runtime smoke test passed:",
+    ", ".join(REQUIRED_EXPORTS),
+    "from",
+    module_path,
+)
