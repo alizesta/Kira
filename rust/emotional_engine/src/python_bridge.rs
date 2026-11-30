@@ -1,5 +1,5 @@
 //! PyO3 adapters for the pure-Rust per-character runtime and snapshot contracts.
-use crate::events::{EmotionEvent, EventApplyOutcome, UserSignal};
+use crate::behavior;\nuse crate::events::{EmotionEvent, EventApplyOutcome, UserSignal};
 use crate::identity::{CharacterId, CharacterProfile};
 use crate::introspection::{ReflectionHint, SelfModel};
 use crate::memory::{EmotionalMemory, MemoryCreateOutcome};
@@ -427,6 +427,35 @@ impl PySelfAwarenessRuntime {
         self.runtime
             .observe_feedback(&id, category, now)
             .map_err(|e| PyValueError::new_err(e.to_string()))
+    }
+
+    /// Select delivery behaviour in the native Rust policy for one registered character.
+    pub fn decide_behavior_json(
+        &self,
+        id: &str,
+        user_text: &str,
+        mood_json: &str,
+        mode_name: &str,
+        initiative: &str,
+    ) -> PyResult<String> {
+        let id = CharacterId::new(id.to_owned())
+            .map_err(|error| PyValueError::new_err(error.to_string()))?;
+        // A registered character is required; this prevents ambient/global policy state.
+        self.runtime.learning_json(&id)
+            .map_err(|error| PyValueError::new_err(error.to_string()))?;
+        let mood: serde_json::Value = serde_json::from_str(mood_json)
+            .map_err(|error| PyValueError::new_err(error.to_string()))?;
+        if !mood.is_object() {
+            return Err(PyValueError::new_err("behavior mood payload must be an object"));
+        }
+        if let Some(scope) = mood.get("character_id").and_then(serde_json::Value::as_str) {
+            if scope != id.as_str() {
+                return Err(PyValueError::new_err("behavior character scope mismatch"));
+            }
+        }
+        let decision = behavior::decide(user_text, &mood, mode_name, initiative);
+        serde_json::to_string(&decision)
+            .map_err(|error| PyValueError::new_err(error.to_string()))
     }
 
     pub fn view_json(&mut self, id: &str, now: f64) -> PyResult<String> {
