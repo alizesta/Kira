@@ -736,7 +736,7 @@ class RustSelfAwarenessShadow:
     def _read_valid_envelope(cls, path: Path, character_id: str) -> dict[str, Any] | None:
         try:
             envelope = json.loads(path.read_text(encoding="utf-8"))
-        except (OSError, ValueError, TypeError):
+        except (OSError, ValueError, TypeError, RecursionError):
             return None
         if not isinstance(envelope, dict):
             return None
@@ -793,7 +793,7 @@ class RustSelfAwarenessShadow:
         if not isinstance(profile, Mapping) or profile.get("id") != cid:
             raise RustSelfAwarenessUnavailable("aggregate character profile is invalid or out of scope")
 
-        from .runtime import BEHAVIORS, DEFAULTS, EMOTIONS, RELATIONSHIP_KEYS, USER_EFFECTS
+        from .runtime import BEHAVIORS, EMOTIONS, RELATIONSHIP_KEYS, USER_EFFECTS
         from ..character.traits import BASE_TRAITS
 
         raw_baseline = profile.get("baseline_traits")
