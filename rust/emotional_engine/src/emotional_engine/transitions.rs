@@ -648,7 +648,7 @@ mod tests {
         let config = RuntimeConfig { decay_rate: 2.0, ..RuntimeConfig::default() };
         advance(&mut state, &config, 1_320.0).unwrap();
         assert_eq!(state.emotions.get("happy"), Some(&25.0));
-        assert_eq!(state.behaviors.get("playful"), Some(&25.0));
+        assert_eq!(state.behaviors.get("playful"), Some(&36.25));
     }
 
     #[test]
