@@ -16,7 +16,6 @@ from typing import Any, Callable
 
 from ..config import DATA_DIR
 from .rust_authority import RustAuthorityError, RustAuthorityGate
-from .rust_rollout import RustRollout, RustRolloutSettingsError
 from .rust_self_awareness_shadow import RustSelfAwarenessShadow
 
 _log = logging.getLogger(__name__)
@@ -30,26 +29,11 @@ class RustMoodShadowIntegration:
         self._character_locks: dict[str, threading.RLock] = {}
         self._feedback_shadows: dict[str, RustSelfAwarenessShadow] = {}
         self._authority = RustAuthorityGate()
-        self._authority_activation_supported = False  # Verified gate-based activation remains separate from explicit owner override.
         self._authority_mutations: dict[str, int] = {}
-        try:
-            self._rollout: RustRollout | None = RustRollout(
-                diagnostic=self._diagnostic,
-                settings_path=settings_path or (DATA_DIR / "rust_rollout.json"),
-            )
-        except RustRolloutSettingsError:
-            self._rollout = None
-            _log.exception("Rust rollout settings invalid; all characters remain on Python")
 
     def classify_user_message(self, character_id: str, text: str) -> list[str]:
         with self._lock_for(character_id):
             facade = self._feedback_shadows.get(character_id)
-            if facade is None and self is integration():
-                from .. import mood
-
-                with mood.character_scope(character_id):
-                    pass
-                facade = self._feedback_shadows.get(character_id)
             if facade is None and self is integration():
                 from .. import mood
 
@@ -70,12 +54,6 @@ class RustMoodShadowIntegration:
     def classify_feedback(self, character_id: str, text: str) -> str | None:
         with self._lock_for(character_id):
             facade = self._feedback_shadows.get(character_id)
-            if facade is None and self is integration():
-                from .. import mood
-
-                with mood.character_scope(character_id):
-                    pass
-                facade = self._feedback_shadows.get(character_id)
             if facade is None and self is integration():
                 from .. import mood
 
@@ -219,10 +197,6 @@ class RustMoodShadowIntegration:
             )
         if runtime is None:
             raise RustAuthorityError("native legacy import requires a read-only character file source")
-        rollout = self._rollout
-        if rollout is None:
-            raise RustAuthorityError("Rust rollout settings are unavailable")
-
         with self._lock_for(character_id):
             if self._authority.is_enabled(character_id):
                 return
@@ -247,10 +221,6 @@ class RustMoodShadowIntegration:
                     self._clear_authority_active_marker(character_id)
                 except Exception:
                     _log.exception("Unable to clear failed Rust authority marker for %s", character_id)
-                try:
-                    rollout.disable(character_id)
-                except Exception:
-                    _log.exception("Unable to disable failed Rust cutover rollout for %s", character_id)
                 self._discard_character_shadows(character_id, runtime)
                 raise
 
@@ -260,13 +230,6 @@ class RustMoodShadowIntegration:
                 runtime.memory_observer = None
             if hasattr(runtime, "memory_recall_observer"):
                 runtime.memory_recall_observer = None
-            try:
-                rollout.disable(character_id)
-            except Exception:
-                _log.exception(
-                    "Rust authority is active for %s but diagnostic rollout cleanup failed",
-                    character_id,
-                )
             self._authority_mutations[character_id] = 0
 
     def rollback_authoritative_character(
@@ -468,13 +431,6 @@ class RustMoodShadowIntegration:
                     f"latest durable Rust aggregate could not be restored for {cid}; refusing Python fallback"
                 ) from error
 
-            if self._rollout is None:
-                raise RustAuthorityError(f"Rust rollout settings are unavailable for {cid}")
-            try:
-                self._rollout.disable(cid)
-            except Exception as error:
-                raise RustAuthorityError(f"could not disable persisted Rust rollout for {cid}") from error
-
             self._discard_character_shadows(cid)
             owner_approved = schema == 2 and marker.get("owner_approved_unverified") is True
             if owner_approved and not self.is_authority_rollback_disabled(cid):
@@ -517,16 +473,9 @@ class RustMoodShadowIntegration:
         _log.warning("Rust diagnostic rollout disabled for %s: %s", character_id, error)
 
     def set_enabled(self, character_id: str, enabled: bool) -> None:
-        """Diagnostic Python-parity shadows are retired; only the Rust authority path remains."""
+        """The legacy diagnostic rollout no longer controls production emotion state."""
         if enabled:
             raise RustAuthorityError("diagnostic emotion shadows have been retired")
-        if self._authority.is_enabled(character_id):
-            raise RustAuthorityError("cannot disable Rust emotion authority")
-        rollout = self._rollout
-        if rollout is None:
-            raise RustRolloutSettingsError("Rust rollout settings are unavailable")
-        rollout.set_enabled(character_id, False)
-        self._discard_character_shadows(character_id)
 
     def _ensure_memory_facade(
         self, runtime: Any, now: float, character_id: str,
