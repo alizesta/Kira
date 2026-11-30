@@ -284,6 +284,19 @@ class RustMoodShadowIntegration:
                 raise
             if clear_rollback_disable:
                 self._clear_authority_rollback_disabled_marker(character_id)
+            # The aggregate is now the only Rust owner. Drop the narrow diagnostic
+            # transition mirror and detach Python callbacks so no second path can mutate.
+            self._shadows.pop(character_id, None)
+            if runtime is not None:
+                runtime.memory_observer = None
+                runtime.memory_recall_observer = None
+            try:
+                rollout.disable(character_id)
+            except Exception:
+                _log.exception(
+                    "Rust authority is active for %s but diagnostic rollout cleanup failed",
+                    character_id,
+                )
             self._authority_mutations[character_id] = 0
 
     def rollback_authoritative_character(
