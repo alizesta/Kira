@@ -62,6 +62,12 @@ impl From<io::Error> for MemoryError {
     }
 }
 
+impl From<regex::Error> for MemoryError {
+    fn from(value: regex::Error) -> Self {
+        Self::Regex(value.to_string())
+    }
+}
+
 impl From<serde_json::Error> for MemoryError {
     fn from(value: serde_json::Error) -> Self {
         Self::Json(value)
