@@ -3,8 +3,11 @@ mod error;
 mod ids;
 pub mod extract;
 pub mod ingest;
+pub mod index;
+pub mod retrieve;
 pub mod store;
 pub mod text;
+pub mod vectors;
 
 pub use error::MemoryError;
 pub use ids::{CharacterId, FactId};
