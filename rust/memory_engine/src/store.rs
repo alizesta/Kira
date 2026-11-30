@@ -171,7 +171,6 @@ impl MemoryStore {
         insert_fact(&transaction, character_id, &id, draft, now)?;
         let record = query_fact(&transaction, character_id, &id)?
             .ok_or_else(|| MemoryError::CorruptDatabase("inserted fact could not be read back".to_owned()))?;
-        crate::index::refresh_fact(&transaction, character_id, id.as_str())?;
         transaction.commit()?;
         Ok(record)
     }
@@ -1178,7 +1177,7 @@ fn verify_identity(connection: &Connection, character_id: &CharacterId) -> Resul
         });
     }
     let version: i64 = connection.query_row("PRAGMA user_version", [], |row| row.get(0))?;
-    if version != SCHEMA_VERSION {
+    if version > SCHEMA_VERSION {
         return Err(MemoryError::SchemaVersion { found: version, supported: SCHEMA_VERSION });
     }
     let metadata_version: Option<String> = connection.query_row(
