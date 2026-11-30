@@ -446,7 +446,7 @@ class RustMoodShadowIntegration:
                 runtime._save_durable()
                 try:
                     persisted = json.loads(Path(runtime_path).read_text(encoding="utf-8"))
-                except (OSError, ValueError, TypeError) as error:
+                except (OSError, ValueError, TypeError, RecursionError) as error:
                     raise RustAuthorityError(
                         f"Python recovery projection read-back failed for {cid}"
                     ) from error
