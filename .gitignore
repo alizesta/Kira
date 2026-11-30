@@ -39,3 +39,6 @@ dependency-locks/
 
 # Kira self-repair staging (user copies files over by hand)
 kira_fixes/
+
+# Local pre-update rollback snapshots
+backup_prev/
