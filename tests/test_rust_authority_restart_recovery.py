@@ -29,6 +29,9 @@ class _Runtime:
         self.path.parent.mkdir(parents=True, exist_ok=True)
         self.path.write_text(json.dumps(self._state), encoding="utf-8")
 
+    def _save_durable(self) -> None:
+        self._save()
+
 
 class _RecoveryShadow:
     def register(self, *args, **kwargs):
@@ -255,7 +258,7 @@ def test_runtime_factory_recovers_before_returning_character_runtime(monkeypatch
 def test_interrupted_authority_keeps_marker_when_python_projection_cannot_be_saved(tmp_path, monkeypatch):
     manager = _manager(tmp_path, monkeypatch)
     runtime = _Runtime(tmp_path / "characters" / "kira.json")
-    runtime._save = lambda: None
+    runtime._save_durable = lambda: None
     _write_recovery_files(manager, tmp_path, "kira", 10.0)
 
     with pytest.raises(RustAuthorityError, match="Python recovery projection read-back failed"):
