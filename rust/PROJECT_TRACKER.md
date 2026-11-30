@@ -203,4 +203,5 @@
 - Added bounded retry helper (`kira/retry_utils.py`): transient errors are retried at most twice with 250ms then 500ms delay; non-transient/auth errors are not retried; cancellation interrupts delay.
 - Wired sentence-level TTS synthesis worker to retry transient synthesis errors silently before surfacing failure.
 - Added unit coverage for retry count, delays, transient classification and permanent failures.
-- LLM request-path integration remains pending. Tests authored but not executed in remote-only environment.
+- Wired retry utility into non-streaming LLM chat and native tool-call execution; streamed turns are not replayed after partial output.
+- Tests authored but not executed in remote-only environment.
