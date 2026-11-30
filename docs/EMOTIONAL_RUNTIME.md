@@ -46,3 +46,7 @@ User-state detection is still primarily based on local rules and text, not deep 
 - Assistant messages train memory and mood only when complete and when observation has not been disabled.
 - Assistant-message observation is enabled only for complete status. The `save_message` path is tested to ensure the gate runs before memory is called. Cancelled/interrupted messages and local replies are excluded from memory training.
 - Default retention is 45 days for user-interaction memories and 90 days for Kira reply emotion memories. Repeated reinforcement refreshes a memory's retention period.
+
+## Current implementation ownership — 2026-11-30
+
+The production emotional state and deterministic emotional policy are now owned by the native Rust per-character aggregate. This supersedes the earlier Python-runtime descriptions in this historical guide. Rust owns classification, emotion/behavior transitions and decay, energy, relationship progression, memory policy, feedback learning, behavior decisions and initiative effects. Python is limited to application orchestration, model-tag syntax parsing, emotion-library/configuration input, prompt formatting, avatar rendering and filesystem persistence of Rust-owned snapshots. The cutover is implemented in source but full parity, Windows restart, concurrent character isolation and rollback acceptance remain runtime-unverified. See [Rust Emotion Migration Audit](RUST_EMOTION_MIGRATION_AUDIT.md).
