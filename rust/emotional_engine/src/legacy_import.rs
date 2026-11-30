@@ -44,7 +44,7 @@ fn string(value: Option<&Value>, fallback: &str, label: &str) -> Result<String, 
     }
 }
 
-fn stable_memory_id(character_id: &str, kind: &str, signal: Option<&str>, text: &str) -> String {
+pub fn memory_id(character_id: &str, kind: &str, signal: Option<&str>, text: &str) -> String {
     // Two independently seeded FNV-1a lanes provide a deterministic 128-bit migration key
     // without introducing a new runtime dependency.
     fn lane(bytes: &[u8], seed: u64) -> u64 {
@@ -101,7 +101,7 @@ fn import_memories(character_id: &str, raw: Option<&Value>, now: f64) -> Result<
         } else {
             None
         };
-        let id = stable_memory_id(character_id, kind, signal, text);
+        let id = memory_id(character_id, kind, signal, text);
         if !seen.insert(id.clone()) {
             continue;
         }
