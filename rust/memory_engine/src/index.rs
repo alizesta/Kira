@@ -65,8 +65,22 @@ pub(crate) fn refresh_fact(
                         params![character_id.as_str(), term, fact_id, tf],
                     )?;
                 }
+                connection.execute(
+                    "INSERT OR IGNORE INTO pending_vectors(character_id,fact_id,queued_at,attempts) VALUES(?1,?2,unixepoch(),0)",
+                    params![character_id.as_str(), fact_id],
+                )?;
             }
+        } else {
+            connection.execute(
+                "DELETE FROM pending_vectors WHERE character_id=?1 AND fact_id=?2",
+                params![character_id.as_str(), fact_id],
+            )?;
         }
+    } else {
+        connection.execute(
+            "DELETE FROM pending_vectors WHERE character_id=?1 AND fact_id=?2",
+            params![character_id.as_str(), fact_id],
+        )?;
     }
 
     let mut affected: HashSet<String> = old_terms.into_iter().collect();
