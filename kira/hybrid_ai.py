@@ -259,16 +259,10 @@ class HybridRouter:
         try:
             candidates = self._candidates()
             if heavy:
-                # A surface-role route is tuned for fast text, not heavy
-                # image analysis. Only a deep-role preference may pin Vision;
-                # the global manual route remains authoritative for either role.
-                preferred_route_id = self._prefer if _ROLE.get() == "deep" else ""
-                if preferred_route_id:
-                    from . import usage
-                    if not usage.role_allowed(_ROLE.get()):
-                        preferred_route_id = ""
-                if not preferred_route_id:
-                    preferred_route_id = self.settings.get("manual_route_id", "")
+                # Role-specific text routes (surface or deep) must not
+                # suppress the heavy Vision tier. Only the global manual route
+                # remains authoritative for an explicit user-selected model.
+                preferred_route_id = self.settings.get("manual_route_id", "")
                 candidates = prioritize_heavy_vision(
                     candidates,
                     self._provider_cfg,
