@@ -80,7 +80,7 @@
   - **Scope:** Standardize local and cloud TTS engines behind a unified interface exposing `get_speakers()` and `speak(text, character_id, emotion)` so plugins and core modules trigger character-specific voices without engine-specific coupling.
   - **Acceptance Criteria:** Switching TTS backends or calling `speak` for `kira`, `ren`, or `mika` resolves the mapped voice cleanly via a single adapter interface.
 
-- [~] **TASK-024: Disk-Space Pre-Check & One-Click Rollback in `update_kira.bat`**
+- [x] **TASK-024: Disk-Space Pre-Check & One-Click Rollback in `update_kira.bat`**
   - **Target Layer:** Windows Update & Recovery Scripts (`update_kira.bat`, `rollback.bat`)
   - **Scope:** Before applying updates on `new-main`, verify sufficient free disk space on the target drive, snapshot current executables/configs into `backup_prev/`, and provide `rollback.bat` to restore the previous working version if an update fails or gets blocked.
   - **Acceptance Criteria:** Update aborts cleanly with a clear message if disk space is low; running `rollback.bat` restores the prior working state.
@@ -124,8 +124,8 @@
 | Phase 1: Memory & Persona Isolation | 3 | 0 | 1 | 2 |
 | Phase 2: Dynamic Emotional Decay | 2 | 0 | 2 | 0 |
 | Phase 3: Smart Routing & Auto-Retry | 2 | 0 | 2 | 0 |
-| Phase 4: TTS Bridge & Safe Updater | 2 | 0 | 1 | 1 |
-| **Total** | **9** | **0** | **7** | **2** |
+| Phase 4: TTS Bridge & Safe Updater | 2 | 1 | 1 | 0 |
+| **Total** | **9** | **1** | **7** | **1** |
 
 
 ## Native behavior decision migration (2026-11-30)
@@ -272,3 +272,11 @@
 
 - Additional stream lifecycle regression coverage: stopping a buffered cloud stream must discard its text without calling the cloud backend; switching from a cloud-backed character stream to a local-backed character stream must discard the old cloud buffer and resume local streaming. These tests are authored but not yet executed.
 - Scope clarification: the bridge deliberately exposes an SDK-neutral `CallableTTSBackend` and backend registration/injection. No concrete third-party cloud TTS SDK/provider is present in the repository to bind here; adding a vendor-specific provider would require selecting and configuring an actual provider. The acceptance path is exercised with injected cloud adapters.
+
+
+## TASK-024 — implementation complete (2026-11-30)
+
+- Closed the rollback safety gaps: each snapshot now records the exact post-update HEAD; rollback refuses to reset if HEAD has moved since that update, protecting later user commits.
+- The updater records the commit created by `git stash`; rollback never auto-applies local changes, but reports the exact stash object and safe `git stash apply <sha>` command.
+- Snapshot integrity accounting excludes all metadata files, while the snapshot now also includes tracked `.bat` and `.ps1` launch/maintenance scripts.
+- Implementation is complete on `new-main`. Windows CMD/PowerShell acceptance tests are intentionally assigned to the repository owner and have not been run by this agent.
