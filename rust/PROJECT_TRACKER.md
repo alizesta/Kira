@@ -172,3 +172,12 @@
 - TASK-020 profile data is loaded from `reactions.json` by `Library._add_reactions`; shared half-lives remain in `rules.json`. Prompt mood block consumes the selected character's current Rust authoritative snapshot.
 - Static inspection: 12 `with_config` and 3 `from_json_with_config` pre-existing Rust test invocations were migrated; native decay-rate test added. 45 Rust test functions are now present (one helper is not a test). No duplicate test annotation was observed in the inspected test file.
 - Verification is still blocked: local clone failed because the execution environment cannot resolve github.com; GitHub Actions remain intentionally unused. No cargo/pytest result is claimed. Keep both tasks in progress until local native and Python tests can run.
+
+
+## TASK-020 Durable Restore Policy Update (2026-11-30)
+
+- Fixed an important restart/migration edge: an existing schema-v4 aggregate carries its prior `runtime_config_json`, which previously overwrote newly configured character decay profiles when restored.
+- `RustSelfAwarenessShadow.restore` and `restore_snapshot_json` now accept the active emotion library and replace only the aggregate snapshot's runtime config with the freshly validated character-scoped config before delegating the full restore to Rust. Emotional state, identity, learning and memories remain native-validated/restored.
+- `RustMoodShadowIntegration._ensure_memory_facade` supplies the active runtime library during sidecar restore; interrupted-authority recovery loads the canonical library and reapplies the same profile before native read-back.
+- Added Python regression coverage for replacing a persisted neutral config with the current Mika profile during restore. Existing native regression covers rate-specific decay and retention of the config in snapshot serialization/restoration.
+- TASK-020 remains in progress until tests run; TASK-019 also remains in progress pending native acceptance execution.
