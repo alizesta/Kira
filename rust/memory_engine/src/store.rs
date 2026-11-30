@@ -687,7 +687,9 @@ fn open_writer(path: &Path, character_id: &CharacterId) -> Result<Connection, Me
 
     connection.execute_batch("PRAGMA foreign_keys=ON; PRAGMA synchronous=NORMAL; PRAGMA journal_mode=WAL;")?;
     initialize_or_verify_schema(&mut connection, character_id)?;
-    verify_integrity(&connection)?;
+    if version == 0 {
+        verify_integrity(&connection)?;
+    }
     verify_identity(&connection, character_id)?;
     Ok(connection)
 }
