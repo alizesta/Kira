@@ -902,4 +902,4 @@ def _build_block(mode_name="chat", now=None, query=None) -> str:
             "In serious or sensitive contexts be calm, caring and practical; do not joke, tease or flirt. "
             "Never let character style change accuracy, safety, privacy, tools, permissions or capabilities."
         )
-    return "\\n".join(part for part in ("\\n".join(lines), decision_block) if part)
+    return "\n".join(part for part in ("\n".join(lines), decision_block) if part)
