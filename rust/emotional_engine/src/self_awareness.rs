@@ -241,10 +241,13 @@ impl SelfAwarenessRuntime {
         }
         let (memory_kind, signal_value) = match kind {
             "interaction" => {
-                let parsed = signal
-                    .map(UserSignal::parse)
-                    .transpose()
-                    .ok_or(SelfAwarenessError::Memory(MemoryError::InvalidRecord))?;
+                let parsed = match signal {
+                    Some(value) => Some(
+                        UserSignal::parse(value)
+                            .ok_or(SelfAwarenessError::Memory(MemoryError::InvalidRecord))?,
+                    ),
+                    None => None,
+                };
                 (MemoryKind::Interaction, parsed)
             }
             "kira_emotion" if signal.is_none() => (MemoryKind::CharacterEmotion, None),
