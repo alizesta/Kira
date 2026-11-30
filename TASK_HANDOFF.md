@@ -681,3 +681,11 @@ Added a regression for the fresh Python-loaded epoch shape (zero timestamp, empt
 - `sqlite_repository.py` now passes a dynamic transaction-boundary callback to `SqlitePendingMessageQueue`, rather than the bound `_db` method captured during initialization. This ensures replacing/instrumenting `_db` affects both message writes and queue flushes consistently.
 - Commit: `1710d92` (`fix(chat): keep pending queue transaction boundary dynamic`).
 - The prior CI failure (507 expected pending rows, only 1 observed) is explained by the queue flushing via a captured original `_db` during each subsequent message add; this fix addresses that injection seam. Await CI confirmation; not yet verified.
+
+## Rust emotion source audit — 2026-11-30
+
+- Audited the production source boundary on `new-main`: deterministic emotion state/policy is owned by the native Rust per-character aggregate; Python remains the application, model-metadata, configuration, prompt/avatar and filesystem adapter.
+- Added `docs/RUST_EMOTION_MIGRATION_AUDIT.md` with the responsibility matrix, ownership estimate, source evidence and explicit verification gaps.
+- Replaced the stale `rust/PYTHON_BRIDGE.md` shadow-mode/Python-authority description and synchronized the English/Persian emotional runtime, emotional state and character-decision guides.
+- Static source status: core emotional decisions/state 100% Rust. Whole emotion-related subsystem estimate (including adapter and presentation) approximately 85% Rust / 15% Python; this is responsibility-weighted, not LOC.
+- Runtime acceptance remains open: full parity, Windows restart/recovery, concurrent Kira/Ren/Mika isolation and per-character rollback. No test suite or new Windows build was executed as part of this documentation audit.
