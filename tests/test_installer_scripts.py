@@ -36,9 +36,9 @@ class InstallerScriptTests(unittest.TestCase):
         )
 
     def test_installer_generates_all_hash_locks_before_installing_dependencies(self):
-        uv_install = 'python -m pip install --upgrade uv --retries 10 --timeout 60'
-        generate = 'python scripts\\generate_dependency_locks.py --uv ".venv\\Scripts\\uv.exe"'
-        core_install = 'python install_deps.py requirements.txt --constraints constraints.txt'
+        uv_install = '"%VENV_PY%" -m pip install --upgrade uv --retries 10 --timeout 60'
+        generate = '"%VENV_PY%" scripts\\generate_dependency_locks.py --uv ".venv\\Scripts\\uv.exe"'
+        core_install = '"%VENV_PY%" install_deps.py requirements.txt --constraints constraints.txt'
         self.assertIn(uv_install, self.installer)
         self.assertIn(generate, self.installer)
         self.assertIn('if errorlevel 1 goto netfail', self.installer)
@@ -51,7 +51,7 @@ class InstallerScriptTests(unittest.TestCase):
         self.assertIn(r'^dependency-locks/.*\.txt$', self.updater)
 
     def test_installer_keeps_ollama_setup_separate_from_python_dependency_groups(self):
-        self.assertIn("python -m kira.setup_manager --interactive", self.installer)
+        self.assertIn('"%VENV_PY%" -m kira.setup_manager --interactive', self.installer)
         self.assertNotIn("Ollama.Ollama", self.installer)
         self.assertNotIn("ollama serve", self.installer)
         self.assertNotIn("setup_local_chat_model.py", self.installer)
@@ -68,7 +68,7 @@ class InstallerScriptTests(unittest.TestCase):
 
     def test_optional_audio_group_uses_the_shared_dependency_resolver(self):
         self.assertIn(
-            "python install_deps.py requirements-audio.txt --constraints constraints.txt",
+            '"%VENV_PY%" install_deps.py requirements-audio.txt --constraints constraints.txt',
             self.installer,
         )
         self.assertNotIn("for %%P in (%PKGS%) do", self.installer)
@@ -129,7 +129,7 @@ if __name__ == "__main__":
 , self.updater)
 
     def test_installer_keeps_ollama_setup_separate_from_python_dependency_groups(self):
-        self.assertIn("python -m kira.setup_manager --interactive", self.installer)
+        self.assertIn('"%VENV_PY%" -m kira.setup_manager --interactive', self.installer)
         self.assertNotIn("Ollama.Ollama", self.installer)
         self.assertNotIn("ollama serve", self.installer)
         self.assertNotIn("setup_local_chat_model.py", self.installer)
@@ -146,7 +146,7 @@ if __name__ == "__main__":
 
     def test_optional_audio_group_uses_the_shared_dependency_resolver(self):
         self.assertIn(
-            "python install_deps.py requirements-audio.txt --constraints constraints.txt",
+            '"%VENV_PY%" install_deps.py requirements-audio.txt --constraints constraints.txt',
             self.installer,
         )
         self.assertNotIn("for %%P in (%PKGS%) do", self.installer)
@@ -207,7 +207,7 @@ if __name__ == "__main__":
 , self.updater)
 
     def test_installer_keeps_ollama_setup_separate_from_python_dependency_groups(self):
-        self.assertIn("python -m kira.setup_manager --interactive", self.installer)
+        self.assertIn('"%VENV_PY%" -m kira.setup_manager --interactive', self.installer)
         self.assertNotIn("Ollama.Ollama", self.installer)
         self.assertNotIn("ollama serve", self.installer)
         self.assertNotIn("setup_local_chat_model.py", self.installer)
@@ -228,7 +228,7 @@ if __name__ == "__main__":
 
     def test_optional_audio_group_uses_the_shared_dependency_resolver(self):
         self.assertIn(
-            "python install_deps.py requirements-audio.txt --constraints constraints.txt",
+            '"%VENV_PY%" install_deps.py requirements-audio.txt --constraints constraints.txt',
             self.installer,
         )
         self.assertNotIn("for %%P in (%PKGS%) do", self.installer)
@@ -289,7 +289,7 @@ if __name__ == "__main__":
 , self.updater)
 
     def test_installer_keeps_ollama_setup_separate_from_python_dependency_groups(self):
-        self.assertIn("python -m kira.setup_manager --interactive", self.installer)
+        self.assertIn('"%VENV_PY%" -m kira.setup_manager --interactive', self.installer)
         self.assertNotIn("Ollama.Ollama", self.installer)
         self.assertNotIn("ollama serve", self.installer)
         self.assertNotIn("setup_local_chat_model.py", self.installer)
@@ -306,7 +306,7 @@ if __name__ == "__main__":
 
     def test_optional_audio_group_uses_the_shared_dependency_resolver(self):
         self.assertIn(
-            "python install_deps.py requirements-audio.txt --constraints constraints.txt",
+            '"%VENV_PY%" install_deps.py requirements-audio.txt --constraints constraints.txt',
             self.installer,
         )
         self.assertNotIn("for %%P in (%PKGS%) do", self.installer)
