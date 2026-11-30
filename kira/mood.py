@@ -568,67 +568,15 @@ def _build_block(mode_name="chat", now=None, query=None) -> str:
     if mode_name == "strict":
         return ""
     cur = _rust_authoritative_snapshot(now, query)
-    states = cur.get("user_states") or []
-    lines = []
-    if mode_name == "chat":
-        emotion = str(cur.get("emotion", "neutral") or "neutral")
-        intensity = int(cur.get("intensity", 0) or 0)
-        if intensity >= 25:
-            lines.append(
-                f"Emotional expression guidance: {emotion} ~{intensity}/100 - "
-                f"{SHOW.get(emotion, 'measured and natural')}. Keep emotional continuity; avoid abrupt mood flips."
-            )
-        else:
-            lines.append("Mood now: calm and balanced (low emotional intensity).")
-        energy_guidance = {
-            "exhausted": "very low conversational energy; be brief and gentle",
-            "tired": "low conversational energy; keep the pace relaxed",
-            "low": "somewhat low conversational energy; avoid forced excitement",
-            "normal": "normal conversational energy",
-            "active": "lively conversational energy",
-            "hyper": "very high conversational energy; energetic but not chaotic",
-        }
-        energy_label = str(cur.get("energy_label", "normal"))
-        lines.append(
-            f"Energy: {energy_label} ({int(cur.get('energy', 76))}/100) - "
-            f"{energy_guidance.get(energy_label, energy_guidance['normal'])}."
-        )
-        active = cur.get("behaviors") or []
-        if active:
-            disposition = ", ".join(
-                f"{name} ({BEHAVIOR_SHOW.get(name, name)})" for name, _value in active[:2]
-            )
-            lines.append("Behavioral disposition (how to deliver, not a separate mood): " + disposition + ".")
-        away_hours = float(cur.get("away_hours", 0.0) or 0.0)
-        if away_hours:
-            lines.append(
-                f"He was away for about {away_hours:.0f} hours. "
-                "She may show once, naturally, that she noticed; do not turn it into a speech."
-            )
-    for name in states:
-        if name in USER_STATES and (mode_name == "chat" or name in SERIOUS):
-            lines.append("Reading him right now: " + USER_STATES[name][1])
-    if mode_name == "task" and lines:
-        lines.insert(0, "Delivery note for this practical request (substance and accuracy unchanged):")
+    from kira_emotional_engine import build_emotional_prompt_json
 
-    memories = cur.get("emotional_memories") or []
-    memory_lines = [
-        str(item.get("text") or "").strip()[:280]
-        for item in memories[:4]
-        if isinstance(item, dict) and str(item.get("text") or "").strip()
-    ]
-    if memory_lines:
-        lines.append("Relevant emotional memory (Rust): " + " | ".join(memory_lines))
-    relationship = cur.get("relationship") or {}
-    if isinstance(relationship, dict):
-        relation = (
-            f"trust {int(round(float(relationship.get('trust', 50))))}/100, "
-            f"closeness {int(round(float(relationship.get('closeness', 28))))}/100, "
-            f"tension {int(round(float(relationship.get('tension', 0))))}/100"
-        )
-        lines.append("Relationship continuity (Rust): " + relation)
+    emotional_block = build_emotional_prompt_json(
+        json.dumps(cur, ensure_ascii=False, allow_nan=False, separators=(",", ":")),
+        mode_name,
+    )
 
     from .character.decision import DecisionEngine
     decision_engine = DecisionEngine(cur.get("personality_traits") or BASE_TRAITS)
     decision = decision_engine.decide(query or "", cur, mode_name)
-    return "\n".join(part for part in ("\n".join(lines), decision_block) if part)
+    decision_block = DecisionEngine.build_prompt(decision)
+    return "\\n".join(part for part in (emotional_block, decision_block) if part)
