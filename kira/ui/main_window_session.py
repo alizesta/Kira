@@ -1028,7 +1028,7 @@ class SessionController(WindowFeatureController):
                 old._speech_live = False
             self.feature_controller("runtime").safe_stop_speaker()
             try:
-                self.context.services.voice_application_service.stream_reset()
+                self.context.services.voice_application_service.stream_reset(character_id=cid)
             except Exception:                           # noqa: BLE001
                 _log.exception("Could not reset streamed voice while switching characters")
             attachment_controller = self.context.get_peer_if_materialized("attachments_vision")
