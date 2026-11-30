@@ -518,18 +518,22 @@ class RustMoodShadowIntegration:
                 raise RustAuthorityError(f"interrupted-authority marker timestamp is invalid for {cid}")
 
             sidecar = DATA_DIR / "rust_feedback_shadow" / f"{cid}.self_awareness.shadow.json"
-            envelope = RustSelfAwarenessShadow._read_valid_envelope(sidecar, cid)
-            if envelope is None:
-                envelope = RustSelfAwarenessShadow._read_valid_envelope(
+            candidates = (
+                RustSelfAwarenessShadow._read_valid_envelope(sidecar, cid),
+                RustSelfAwarenessShadow._read_valid_envelope(
                     sidecar.with_name(sidecar.name + ".bak"), cid,
-                )
-            if (
-                not isinstance(envelope, dict)
-                or envelope.get("schema_version") != RustSelfAwarenessShadow.ENVELOPE_SCHEMA
-                or not isinstance(envelope.get("aggregate"), dict)
-                or float(envelope.get("captured_at", -1)) < captured_at
-                or float(envelope.get("captured_at", recovery_time + 1)) > recovery_time
-            ):
+                ),
+            )
+            valid_candidates = [
+                item for item in candidates
+                if isinstance(item, dict)
+                and set(item) == {"schema_version", "character_id", "captured_at", "aggregate"}
+                and item.get("schema_version") == RustSelfAwarenessShadow.ENVELOPE_SCHEMA
+                and isinstance(item.get("aggregate"), dict)
+                and captured_at <= float(item["captured_at"]) <= recovery_time
+            ]
+            envelope = max(valid_candidates, key=lambda item: float(item["captured_at"])) if valid_candidates else None
+            if envelope is None:
                 raise RustAuthorityError(
                     f"latest durable Rust aggregate is missing, stale or invalid for {cid}; refusing Python fallback"
                 )
