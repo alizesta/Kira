@@ -135,7 +135,7 @@ Python avatar/UI layer:
 6. The existing emotion and behavior half-lives remain 22 and 55 minutes; energy recovery remains 0.0032 points/second until parity evidence authorizes a change.
 7. Emotional memories retain their current kinds and TTL policy (interaction 45 days, character-emotion 90 days), bounded by the current 120-memory cap.
 8. Reflection output is a short, expiring, evidence-linked hint for a later turn. It is not a claim about private thought, consciousness, or a guaranteed correction.
-9. Rust never invents user intent. Raw user text, explicit style feedback and weak reply-keyword emotion hints are classified by the native Rust classifier; model-emitted emotion tags are only parsed as structured adapter input. Rust owns model-signal vocabulary, deduplication/caps, reply normalization and emotional-memory selection; typed events are validated again at the event boundary.
+9. Rust never invents user intent. Raw user text, explicit style feedback and weak reply-keyword emotion hints are classified by the native Rust classifier; model-emitted emotion tags are only parsed as structured adapter input. Rust owns model-signal vocabulary, deduplication/caps, reply normalization, emotional-memory selection and per-character decay-rate validation/application; typed events are validated again at the event boundary.
 10. Every state-changing API takes an explicit timestamp or injected clock. Tests must not depend on wall-clock sleeps.
 11. No legacy Python state is deleted or rewritten during shadow mode.
 
@@ -198,7 +198,7 @@ The facade coordinates modules; it does not implement their policies. No module 
 |---|---|---|
 | `emotional_engine::signal_effects` | Signal vocabulary and signal-to-emotion/behavior impulses | Implemented; extracted from the engine |
 | `emotional_engine::state` | Serializable emotion state, recent events, state decoding, clamp and decay primitives | Implemented; pure Rust, no PyO3 dependency |
-| `emotional_engine::config` | Validated runtime policy and relationship-delta configuration | Implemented; pure Rust validation, no PyO3 dependency |
+| `emotional_engine::config` | Validated runtime policy, relationship deltas and per-character decay-rate configuration | Implemented; Rust owns defaults, bounds and effective half-life calculation |
 | `emotional_engine::transitions` | Pure deterministic state transitions, relationship updates, away-time effects and event retention | Implemented; no PyO3 dependency; reached through boundary wrappers |
 | `emotional_engine` | Backward-compatible PyO3 API, error conversion, snapshot projection and generic `trigger_event` bridge | Implemented as a thin compatibility boundary delegating domain changes to `transitions` |
 | `events` | Typed user signals, reply emotions, feedback categories and finite-validated runtime event effects | Implemented; public typed signal inputs available to native orchestration |
