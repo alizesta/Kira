@@ -548,3 +548,11 @@ Added a regression for the fresh Python-loaded epoch shape (zero timestamp, empt
 - Wired sentence-level TTS synthesis worker to retry transient failures before surfacing failure.
 - Added `tests/test_retry_utils.py` coverage for retry count, delays, classification and permanent failures. LLM retry is wired for non-streaming chat and native tool-call execution; streaming responses are not replayed.
 - Tests authored but not run; remote environment cannot execute Python application/tests.
+
+## TASK-021 — Hana — 2026-11-30
+- Changed: `kira/route_policy.py`, `kira/hybrid_ai.py`, `kira/vision_provider.py`, `kira/tools/agent.py`, `tests/test_task_based_model_routing.py`, `docs/ROUTE_MANAGER_GUIDE.md`, `rust/PROJECT_TRACKER.md`.
+- Routing: fast surface tier prefers Qwen 2.5 3B then Gemini Flash Lite; deep/tool tier prefers Gemini 4 Hydrogen then Gemini 3.8 Flash; OCR/detail vision requests use the heavy tier.
+- Safety: existing provider/role allowlists, local-only policy, cooldown/eligibility and manual route overrides remain in force.
+- Tests authored: `python -m pytest tests/test_task_based_model_routing.py` (not run; owner verification waiver remains active).
+- Bridge/schema: no provider schema or dependency changes.
+- Pending: measure real TTFT and verify configured model availability plus runtime behavior when local tests are re-authorized.
