@@ -1,9 +1,4 @@
-"""Per-character adapter for Rust-owned emotional state.
-
-Rust owns deterministic emotion, behavior, relationship, memory and learning state.
-Rust performs typed input classification and owns all emotion transitions. Python only formats prompts and renders the avatar.
-Legacy files are passed to a native Rust importer; Python contains no emotion engine or fallback.
-"""
+"""Per-character Rust emotion adapter. Python formats prompts and renders avatar assets only."""
 from __future__ import annotations
 
 import json
@@ -230,66 +225,8 @@ def _canonical_rust_event(character_id, now, provenance, payload, confidence=1.0
     }
 
 
-def _prepare_rust_shadow(runtime, now):
-    try:
-        from .emotion.rust_runtime_integration import integration
-
-        return integration().prepare(_current_character_id(), runtime, now)
-    except Exception:
-        _log.warning("Unable to prepare optional Rust mood shadow", exc_info=True)
-        return None
-
-
-def _verify_rust_shadow(python_snapshot, shadow, now, operation, *, compare_events=True):
-    if shadow is None:
-        return
-    try:
-        from .emotion.rust_runtime_integration import integration
-
-        integration().verify(
-            _current_character_id(), python_snapshot, shadow, now, operation,
-            compare_events=compare_events,
-        )
-    except Exception:
-        _log.warning("Optional Rust mood shadow verification failed", exc_info=True)
-
-
-def _verify_rust_event(now, shadow, event, python_operation):
-    """Run the Rust transition first; Python executes once as the comparison oracle."""
-    try:
-        from .emotion.rust_runtime_integration import integration
-    except Exception:
-        _log.warning("Canonical Rust shadow integration unavailable", exc_info=True)
-        return python_operation()
-    return integration().verify_event(
-        _current_character_id(), shadow, event, now, python_operation,
-    )
-
-
-def _verify_rust_feedback_event(runtime, emotion_shadow, now, event, python_operation):
-    """Run typed feedback through the Rust facade before the single Python parity oracle."""
-    try:
-        from .emotion.rust_runtime_integration import integration
-    except Exception:
-        _log.warning("Rust feedback integration unavailable", exc_info=True)
-        return python_operation()
-    return integration().verify_feedback_event(
-        _current_character_id(), runtime, emotion_shadow, event, now, python_operation,
-    )
-
-
-def _reseed_rust_shadow(runtime, now, character_id=None):
-    try:
-        from .emotion.rust_runtime_integration import integration
-
-        owner = _safe_character_id(character_id) if character_id is not None else _current_character_id()
-        integration().reseed(owner, runtime, now)
-    except Exception:
-        _log.warning("Unable to reseed optional Rust mood shadow", exc_info=True)
-
-
 def set_rust_rollout_enabled(character_id, enabled):
-    """Enable/disable diagnostic parity mirroring; production authority is managed separately."""
+    """Control the retired diagnostic mirror; enabling it is intentionally rejected."""
     from .emotion.rust_runtime_integration import set_rust_rollout_enabled as set_enabled
 
     set_enabled(character_id, enabled)
