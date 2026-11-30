@@ -539,6 +539,11 @@ impl EmotionalEngine {
         Ok(Self { state, config })
     }
 
+    /// Expose the latest accepted user-signal names for native duplicate suppression.
+    pub fn last_user_signals(&self) -> &[String] {
+        &self.state.last_user_signals
+    }
+
     /// Apply validated typed signals from native Rust orchestration without string reparsing.
     pub fn observe_typed_user_message(
         &mut self,
