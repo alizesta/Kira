@@ -1,3 +1,7 @@
+## 2026-12-01 00:40 Iran — Mika's snake is a front-facing head; character emblem moved next to "Online"
+- `assets/icons/snake.svg`: Mika's emblem is now the head of a snake seen from the front (like Kira's cat and Ren's bull), not the whole serpent.
+- `kira/ui/chat_shell.py` `_picture_tabs`: the neon emblem no longer sits on the character picture; it takes the place of the green dot before "Online / آنلاین" in each character tab (`_place_status_badge`, kept in place by `_BadgePlacer` on resize/show).
+
 ## 2026-12-01 00:24 Iran — Rust bridge cleanup (legacy import, signal parsing, config defaults)
 - `import_legacy_runtime_files` no longer replaces the whole `SelfAwarenessRuntime`; it installs only the imported character through the atomic aggregate restore, so other registered characters (Kira/Ren/Mika) stay untouched.
 - `python_bridge.rs`: signal parsing is explicit: `parse_signals_strict` (unknown name = error) for user/model turns and memory candidates, `parse_supported_model_signals` (unsupported model tags skipped, Python parity) only for `unseen_model_signals_json`. Imports moved to the top, file is rustfmt-clean.

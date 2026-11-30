@@ -1175,11 +1175,44 @@ def _wrap_theme(context, controller, page, raw_style) -> None:
     controller.apply_chat_theme = themed
 
 
+def _place_status_badge(button, badge) -> None:
+    """Put the emblem on the second text line, where the green "online" dot used to be (never on the picture)."""
+    icon_w = button.iconSize().width() if not button.icon().isNull() else 0
+    ls = button.fontMetrics().lineSpacing()
+    y = (button.height() - 2 * ls) // 2 + ls + (ls - badge.height()) // 2
+    if button.layoutDirection() == Qt.RightToLeft:
+        x = button.width() - 10 - icon_w - 4 - badge.width()
+    else:
+        x = 10 + icon_w + 4 + 1
+    badge.move(max(0, x), max(0, y))
+    badge.raise_()
+    badge.show()
+
+
+class _BadgePlacer(QObject):
+    """Keeps the emblem on the status line when the tab is resized, restyled or shown."""
+
+    def __init__(self, button, badge) -> None:
+        super().__init__(button)
+        self._button = button
+        self._badge = badge
+
+    def eventFilter(self, obj, event):                    # noqa: N802 - Qt API
+        if obj is self._button and event.type() in (QEvent.Resize, QEvent.Show, QEvent.StyleChange, QEvent.FontChange):
+            _place_status_badge(self._button, self._badge)
+        return False
+
+
 def _picture_tabs(context) -> None:
     for character_id, button in dict(getattr(context.views, "char_tab_buttons", {}) or {}).items():
         lines = button.text().splitlines()
         display_name = lines[0].split("  ")[0].strip() if lines else button.text().strip()
-        button.setText(f"{display_name}\n\u200e● {'آنلاین' if _is_fa(context) else 'Online'}")
+        badge_size = 16
+        status_text = "آنلاین" if _is_fa(context) else "Online"
+        fm = button.fontMetrics()
+        space = max(1, fm.horizontalAdvance(" "))
+        lead = " " * (-(-(badge_size + 4) // space))        # blank room for the emblem, where the green dot used to be
+        button.setText(f"{display_name}\n\u200e{lead}{status_text}")
         badge = button.findChild(QLabel, "quickPeopleBadge")
         if badge is None:
             badge = QLabel(button)
@@ -1187,10 +1220,13 @@ def _picture_tabs(context) -> None:
             badge.setAttribute(Qt.WA_TransparentForMouseEvents, True)
         icon_name = _BADGES.get(character_id, "star")
         colour = "#ff5964" if character_id == "ren" else "#f472b6" if character_id == "mika" else "#c4a6ff"
-        badge.setPixmap(make_icon(icon_name, normal=colour, hover="#ffffff").pixmap(18, 18))
-        badge.setFixedSize(18, 18)
-        badge.move(35, 2)
-        badge.raise_()
+        badge.setPixmap(make_icon(icon_name, normal=colour, hover="#ffffff").pixmap(badge_size, badge_size))
+        badge.setFixedSize(badge_size, badge_size)
+        _place_status_badge(button, badge)
+        if button.findChild(QObject, "quickPeopleBadgeFilter") is None:
+            watcher = _BadgePlacer(button, badge)
+            watcher.setObjectName("quickPeopleBadgeFilter")
+            button.installEventFilter(watcher)
         if button.icon().isNull():
             pixmap = _character_pixmap(context, character_id, 48)
             if pixmap is not None:
