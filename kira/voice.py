@@ -631,6 +631,12 @@ class Speaker(QObject):
             or self.settings.get("tts_engine")
             or "piper"
         ).strip().lower()
+        if engine not in ("piper", "kitten"):
+            # Speaker is the local-only fallback. Cloud engines are routed by
+            # TTSBridge; a direct local call must use the configured local engine.
+            engine = str(self.settings.get("tts_engine") or "piper").strip().lower()
+            if engine not in ("piper", "kitten"):
+                engine = "piper"
         selected_voice = str(getattr(s, "voice_id", "") or profile.get("voice_id") or "").strip()
         if engine == "kitten":
             if not Speaker._ARABIC_SCRIPT.search(str(text)):
