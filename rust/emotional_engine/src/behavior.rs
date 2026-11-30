@@ -174,7 +174,7 @@ fn components(mood: &Value) -> Vec<(String,f64)> {
                 out.push((name,clamp(strength,0.0,100.0)/100.0));
             } else if let Some(name)=item.as_str() { out.push((name.to_owned(),1.0)); }
         }
-    } else if let Some(momentum)=mood.get("emotional_components").and_then(Value::as_object).filter(|map| !map.is_empty()) {
+    } else if let Some(momentum)=mood.get("emotional_components").and_then(Value::as_object).filter(|map| map.values().any(|value| number(Some(value),0.0).abs() > f64::EPSILON)) {
         let mut ranked:Vec<(&String,&Value)>=momentum.iter().collect();
         ranked.sort_by(|(name_a,value_a),(name_b,value_b)| {
             number(Some(value_b),0.0).abs().total_cmp(&number(Some(value_a),0.0).abs())
@@ -331,6 +331,15 @@ mod tests {
         assert!(result.serious_context);
         assert_eq!(result.behaviour,"gentle");
         assert!(!result.secondary_behaviours.iter().any(|v|v=="flirty"||v=="playful"));
+    }
+    #[test]
+    fn signed_emotion_momentum_changes_delivery_weight() {
+        let positive=serde_json::json!({"emotion":"neutral","emotional_components":{"happy":100.0}});
+        let negative=serde_json::json!({"emotion":"neutral","emotional_components":{"happy":-100.0}});
+        let upbeat=decide("",&positive,"chat","wait");
+        let restrained=decide("",&negative,"chat","wait");
+        assert_eq!(upbeat.behaviour,"playful");
+        assert_ne!(upbeat.behaviour,restrained.behaviour);
     }
     #[test]
     fn deterministic_tie_break_uses_declared_order() {
