@@ -42,7 +42,18 @@ pub fn classify_reply_emotion(
 
     let (id, hits, _) = best?;
     let integer = |key: &str, default: i64| {
-        config.get(key).and_then(serde_json::Value::as_i64).unwrap_or(default)
+        match config.get(key) {
+            Some(serde_json::Value::Number(number)) => number
+                .as_i64()
+                .or_else(|| number.as_f64().map(|value| value.trunc() as i64))
+                .unwrap_or(default),
+            Some(serde_json::Value::String(value)) => value
+                .parse::<i64>()
+                .or_else(|_| value.parse::<f64>().map(|number| number.trunc() as i64))
+                .unwrap_or(default),
+            Some(serde_json::Value::Bool(value)) => i64::from(*value),
+            _ => default,
+        }
     };
     let min_hits = integer("min_hits", 1);
     if (hits as i64) < min_hits {
@@ -300,6 +311,16 @@ mod reply_tests {
         assert_eq!(
             classify_reply_emotion("hello", &emotions, &serde_json::Value::Null),
             Some(("first".to_owned(), 30))
+        );
+    }
+
+    #[test]
+    fn reply_keyword_fallback_matches_integer_coercion_for_numeric_config() {
+        let emotions = serde_json::json!([{"id":"happy","priority":1,"keywords":["great","nice"]}]);
+        let config = serde_json::json!({"base":31.9,"per_hit":"7","max":54.8});
+        assert_eq!(
+            classify_reply_emotion("great nice", &emotions, &config),
+            Some(("happy".to_owned(), 38))
         );
     }
 
