@@ -98,3 +98,23 @@ def test_interrupted_authority_marker_cannot_restore_another_character(tmp_path,
 
     assert runtime._state == {"updated": 1.0, "value": "live"}
     assert marker_path.exists()
+
+
+def test_runtime_factory_recovers_before_returning_character_runtime(monkeypatch):
+    from kira import mood
+
+    calls = []
+
+    class _RecoveryManager:
+        def recover_interrupted_authority(self, character_id, runtime):
+            calls.append((character_id, runtime))
+
+    monkeypatch.setattr(integration_module, "integration", lambda: _RecoveryManager())
+    monkeypatch.setattr(mood, "_RUNTIME_CACHE", {})
+    monkeypatch.setattr(mood, "_RUNTIME_RECOVERY_CHECKED", set())
+    monkeypatch.setattr(mood, "EmotionalRuntime", lambda path: object())
+
+    runtime = mood._runtime_for("ren")
+
+    assert calls == [("ren", runtime)]
+    assert mood._RUNTIME_CACHE["ren"] is runtime
