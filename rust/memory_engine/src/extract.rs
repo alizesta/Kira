@@ -173,7 +173,7 @@ pub fn extract_moments(text: &str) -> Result<Vec<ExtractedMoment>, MemoryError> 
 pub fn extract_language_rules(text: &str) -> Result<Vec<LanguageRule>, MemoryError> {
     let patterns = patterns()?;
     let mut rules = Vec::new();
-    const TERM_STOP: &[&str] = &["من","تو","او","ما","شما","اونا","این","اون","آن","همین","همون","که","پس","خب","حالا","ولی","اگه","اگر","وقتی","هم","همه","هیچی","اینکه","آیا","i","you","it","this","that"];
+    const TERM_STOP: &[&str] = &["من","تو","او","ما","شما","اونا","این","اون","آن","همین","همون","که","پس","خب","حالا","ولی","اگه","اگر","وقتی","یعنی","هم","همه","هیچی","اینکه","آیا","i","you","it","this","that"];
     const TERM_CONDITIONAL: &[&str] = &["اگه","اگر","وقتی","هر","تا","چون","if","when","because"];
     for captures in patterns.explicit_meaning.captures_iter(text) {
         let term = captures.name("term").map(|value| collapse(value.as_str())).unwrap_or_default();
