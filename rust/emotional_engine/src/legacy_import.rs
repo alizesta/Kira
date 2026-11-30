@@ -97,13 +97,19 @@ fn import_memories(character_id: &str, raw: Option<&Value>, now: f64) -> Result<
         let recall_count = counter(item.get("recall_count"), 0, "memory recall_count")?;
         let reinforcements = counter(item.get("reinforcements"), 0, "memory reinforcements")?;
         let signal = if kind == "interaction" {
-            item.get("signal").and_then(Value::as_str).filter(|value| UserSignal::parse(value).is_some())
+            match item.get("signal").and_then(Value::as_str) {
+                Some(value) if UserSignal::parse(value).is_some() => Some(value),
+                Some(value) if !value.is_empty() => {
+                    return Err(format!("legacy memory {index} has an unsupported user signal"));
+                }
+                _ => None,
+            }
         } else {
             None
         };
         let id = memory_id(character_id, kind, signal, text);
         if !seen.insert(id.clone()) {
-            continue;
+            return Err(format!("legacy memory {index} duplicates an earlier record"));
         }
         let provenance = if kind == "interaction" {
             json!({"user_interaction": {"signal": signal}})
@@ -126,7 +132,7 @@ fn import_memories(character_id: &str, raw: Option<&Value>, now: f64) -> Result<
         }));
     }
     if migrated.len() > 120 {
-        migrated.drain(..migrated.len() - 120);
+        return Err("legacy emotional-memory count exceeds the native retention limit".to_owned());
     }
     serde_json::to_string(&migrated).map_err(|error| error.to_string())
 }
