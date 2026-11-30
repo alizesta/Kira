@@ -240,6 +240,7 @@ fn ingest_fact_tx(
             "UPDATE facts SET status='superseded', updated_at=?3 WHERE character_id=?1 AND id=?2",
             params![character_id.as_str(), old_id.as_str(), now],
         )?;
+        crate::index::refresh_fact(transaction, character_id, old_id.as_str())?;
     }
     let fact_id = FactId::generate(character_id);
     insert_fact(transaction, character_id, &fact_id, &draft, now)?;
