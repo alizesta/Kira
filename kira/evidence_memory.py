@@ -18,10 +18,14 @@ Design (evidence-first memory, written for Kira from scratch):
 * Everything is local (SQLite in the data folder, outside the program folder). Every public function is safe to call at any time and
   never raises into the chat: a failure here means "no evidence memory this turn", never a broken conversation.
 * The default backend is "off": no embedding request is ever made unless the user turns it on in settings.json.
+* Character isolation (TASK-017): every character owns a separate database. Kira keeps the legacy file in the data folder; any other
+  character uses ``characters/<character_id>/kira_evidence.sqlite3``. The active character is selected with ``character_scope()``
+  (default: kira), so a query can only ever see rows of the selected character: there is no unscoped read or write.
 """
 from __future__ import annotations
 
 import contextlib
+import contextvars
 import hashlib
 import json
 import logging
@@ -78,13 +82,66 @@ _lock = threading.RLock()
 _ensure_lock = threading.Lock()
 _settings: dict = {}
 _enabled = True
-_ready_path: str | None = None
+_ready_path: str | None = None            # ready database of the default character (kira)
+_ready_paths: set[str] = set()            # ready databases of every other character
 _embed_fail_until = 0.0
 _query_fail_until = 0.0
-_backfill_running = False
-_vector_job_running = False
-_tok_cache: dict[str, tuple[float, list[str]]] = {}
+_backfill_running = False                 # kira
+_vector_job_running = False               # kira
+_backfill_active: set[str] = set()        # other characters with a running backfill
+_vector_jobs_active: set[str] = set()     # other characters with a running vector pass
+_backfill_requested: set[str] = set()     # other characters whose backfill was already started in this process
 usage_hook = None
+
+DEFAULT_CHARACTER = "kira"
+_current_character = contextvars.ContextVar("kira_evidence_character", default=DEFAULT_CHARACTER)
+
+
+def _safe_character_id(value) -> str:
+    value = re.sub(r"[^a-z0-9_-]", "", str(value or DEFAULT_CHARACTER).strip().lower())[:32]
+    return value or DEFAULT_CHARACTER
+
+
+@contextlib.contextmanager
+def character_scope(character_id=DEFAULT_CHARACTER):
+    """Select the isolated evidence database of one character for this execution context (threads started here inherit it)."""
+    token = _current_character.set(_safe_character_id(character_id))
+    try:
+        yield
+    finally:
+        _current_character.reset(token)
+
+
+def current_character_id() -> str:
+    return _current_character.get()
+
+
+class _CharacterTokenCache:
+    """Disposable token cache whose keys include the character: equal fact ids of two characters can never share an entry."""
+
+    def __init__(self) -> None:
+        self._items: dict[tuple[str, str], tuple[float, list[str]]] = {}
+
+    @staticmethod
+    def _key(key) -> tuple[str, str]:
+        return (_current_character.get(), str(key))
+
+    def get(self, key, default=None):
+        return self._items.get(self._key(key), default)
+
+    def __setitem__(self, key, value) -> None:
+        self._items[self._key(key)] = value
+
+    def pop(self, key, default=None):
+        return self._items.pop(self._key(key), default)
+
+    def clear(self) -> None:
+        character = _current_character.get()
+        for key in [item for item in list(self._items) if item[0] == character]:
+            self._items.pop(key, None)
+
+
+_tok_cache = _CharacterTokenCache()
 
 _STORAGE = SQLiteEvidenceStorage(DB_NAME)
 _INDEX = EvidenceIndexer(_tok_cache)
@@ -99,7 +156,8 @@ def configure(settings) -> None:
     _enabled = str(_settings.get("evidence_memory", "auto")).lower() != "off"
     if _enabled:
         try:
-            _start_background(_backfill_once)
+            with character_scope(DEFAULT_CHARACTER):
+                _start_background(_backfill_once)
         except RuntimeError:
             # Evidence backfill is optional and rebuildable; inability to create
             # a worker must not make settings/bootstrap fail or disturb Chat.
@@ -111,7 +169,10 @@ def enabled() -> bool:
 
 
 def _path() -> Path:
-    return _STORAGE.path(DATA_DIR)
+    character_id = _current_character.get()
+    if character_id == DEFAULT_CHARACTER:
+        return _STORAGE.path(DATA_DIR)                                # legacy location, unchanged
+    return _STORAGE.path(Path(DATA_DIR) / "characters" / character_id)
 
 
 def _mark_ready(path: str) -> None:
@@ -124,7 +185,12 @@ def _quarantine_file(path: Path, why: str) -> None:
 
 
 def _ensure() -> None:
-    _STORAGE.ensure(_path(), lambda: _ready_path, _mark_ready)
+    path = _path()
+    if _current_character.get() == DEFAULT_CHARACTER:
+        _STORAGE.ensure(path, lambda: _ready_path, _mark_ready)
+        return
+    key = str(path)
+    _STORAGE.ensure(path, lambda: key if key in _ready_paths else None, _ready_paths.add)
 
 
 @contextlib.contextmanager
@@ -134,8 +200,31 @@ def _db():
 
 
 def _start_background(fn, *args) -> None:
-    thread = threading.Thread(target=fn, args=args, daemon=True, name="kira-evidence")
+    # The worker runs in a copy of the caller's context so it keeps working on the same character's database.
+    context = contextvars.copy_context()
+    thread = threading.Thread(target=context.run, args=(fn, *args), daemon=True, name="kira-evidence")
     thread.start()
+
+
+def _flag_active(default_flag: bool, others: set[str]) -> bool:
+    character_id = _current_character.get()
+    return default_flag if character_id == DEFAULT_CHARACTER else character_id in others
+
+
+def ensure_backfill() -> None:
+    """Start the one-time history import for the CURRENT character (once per process). Never raises."""
+    character_id = _current_character.get()
+    if not _enabled:
+        return
+    with _lock:
+        if character_id == DEFAULT_CHARACTER or character_id in _backfill_requested:
+            return
+        _backfill_requested.add(character_id)
+    try:
+        _start_background(_backfill_once)
+    except RuntimeError:
+        with _lock:
+            _backfill_requested.discard(character_id)
 
 
 def _meta_get(con, key, default=""):
@@ -154,7 +243,7 @@ def _find_message_id(role, content):
     """Row id of the saved chat message with exactly this text (newest first); None when it cannot be found."""
     try:
         from .memory import message_id_for
-        return message_id_for(role, content, "kira")
+        return message_id_for(role, content, _current_character.get())
     except Exception:                                                  # noqa: BLE001 - provenance is best effort
         return None
 
@@ -398,18 +487,26 @@ def _backfill_once() -> None:
     """Index what the chat already contains (only messages not seen before: quotes come from the saved history, with their original dates),
     and, on the very first run, import persona facts whose source message no longer exists (as 'legacy': no evidence is claimed)."""
     global _backfill_running
+    character_id = _current_character.get()
     with _lock:
-        if _backfill_running:
+        if _flag_active(_backfill_running, _backfill_active):
             return
-        _backfill_running = True
+        if character_id == DEFAULT_CHARACTER:
+            _backfill_running = True
+        else:
+            _backfill_active.add(character_id)
     try:
         from . import persona_memory
         from .memory import rows_with_ids
         with _lock, _db() as con:
             upto = int(_meta_get(con, "seen_upto", "0") or 0)
             first_run = _meta_get(con, "backfilled") != "1"
-        rows = rows_with_ids(limit=BACKFILL_MESSAGES, after_id=upto, character_id="kira")
-        persona_items = persona_memory.list_items() if first_run else []      # read BEFORE taking our lock (lock order: never persona inside evidence)
+        rows = rows_with_ids(limit=BACKFILL_MESSAGES, after_id=upto, character_id=character_id)
+        if first_run:
+            with persona_memory.character_scope(character_id):               # read BEFORE taking our lock (lock order: never persona inside evidence)
+                persona_items = persona_memory.list_items()
+        else:
+            persona_items = []
         with _lock, _db() as con:
             newest = upto
             for mid, role, content, created in rows:
@@ -440,7 +537,10 @@ def _backfill_once() -> None:
         _log.warning("Evidence-memory history backfill failed; it will retry on a later startup", exc_info=True)
     finally:
         with _lock:
-            _backfill_running = False
+            if character_id == DEFAULT_CHARACTER:
+                _backfill_running = False
+            else:
+                _backfill_active.discard(character_id)
 
 
 # ----------------------------------------------------------------------------------------------- embedding provider boundary
@@ -482,19 +582,27 @@ def _unpack(blob) -> list[float]:
 def schedule_vector_backfill() -> None:
     """Compute missing vectors in the background; a successful batch schedules the next batch."""
     global _vector_job_running
+    character_id = _current_character.get()
     with _lock:
-        if _vector_job_running or _embedding_config() is None or time.time() < _embed_fail_until:
+        if _flag_active(_vector_job_running, _vector_jobs_active) or _embedding_config() is None or time.time() < _embed_fail_until:
             return
-        _vector_job_running = True
+        if character_id == DEFAULT_CHARACTER:
+            _vector_job_running = True
+        else:
+            _vector_jobs_active.add(character_id)
     try:
         _start_background(_vector_pass)
     except RuntimeError:
         with _lock:
-            _vector_job_running = False
+            if character_id == DEFAULT_CHARACTER:
+                _vector_job_running = False
+            else:
+                _vector_jobs_active.discard(character_id)
 
 
 def _vector_pass() -> None:
     global _vector_job_running
+    character_id = _current_character.get()
     reschedule = False
     try:
         config = _embedding_config()
@@ -514,7 +622,10 @@ def _vector_pass() -> None:
         _log.debug("Optional evidence-memory vector backfill failed; lexical retrieval remains available", exc_info=True)
     finally:
         with _lock:
-            _vector_job_running = False
+            if character_id == DEFAULT_CHARACTER:
+                _vector_job_running = False
+            else:
+                _vector_jobs_active.discard(character_id)
         if reschedule and time.time() >= _embed_fail_until:
             schedule_vector_backfill()
 
@@ -693,24 +804,26 @@ def _finite_timestamp(value) -> float:
         return 0.0
 
 
-def build_block(query, budget=1500):
+def build_block(query, budget=1500, heading=None):
     """The facts section of the system prompt for THIS message. '' = nothing relevant. None = the evidence layer cannot be used right now
     (switched off, still being built, error): the caller then uses the older fact list, so memory never silently disappears."""
     if not _enabled:
         return None
     try:
         with _lock, _db() as con:
-            if _meta_get(con, "backfilled") != "1":
-                return None
+            backfilled = _meta_get(con, "backfilled") == "1"
     except Exception:                                                  # noqa: BLE001
         _log.warning("Evidence-memory index is unavailable; falling back to persona memory", exc_info=True)
+        return None
+    if not backfilled:
+        ensure_backfill()                                              # first use by a non-default character: build its own index
         return None
     facts = retrieve(query)
     body = render(facts, max(200, budget - 160))
     line = interest_line(140 if budget >= 1200 else 0, query=query)
     if not body and not line:
         return ""
-    head = "What she knows about him that fits this message (each item comes from something he really wrote; the date is when he said it):"
+    head = heading or "What she knows about him that fits this message (each item comes from something he really wrote; the date is when he said it):"
     return head + ("\n" + body if body else "") + (("\n" + line) if line else "")
 
 
