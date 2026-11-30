@@ -192,8 +192,10 @@ class HybridRouter:
         # an active image/Vision scope. Outside Vision, an empty route_id keeps
         # the existing automatic-routing behavior.
         preferred = str(route_id or "")
-        if not preferred and _VISION_ONLY.get():
-            preferred = _PREFER.get()
+        if _VISION_ONLY.get():
+            # Once a Vision route is selected, nested role preferences cannot
+            # replace it; only the outer selection/manual choice decides it.
+            preferred = _PREFER.get() or preferred
         route_token = _PREFER.set(preferred)
         try:
             yield self
