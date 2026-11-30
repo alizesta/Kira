@@ -266,3 +266,6 @@
 - TASK-023 source changes and regression tests are authored. Execution and Windows audio acceptance are still pending; keep task in progress until those checks are run.
 
 - Local backend precedence correction: when `default_tts_backend` selected Kitten but the legacy `tts_engine` setting still said Piper, the bridge and Speaker could disagree. Local synthesis and the Kitten eligibility helper now honor the bridge's selected default before the legacy setting; added a regression test for conflicting values.
+
+- Live UI integration follow-up: the voice settings page can mutate the shared settings dictionary without replacing it. The voice service now refreshes bridge profiles/default engine before discovery, direct speech and stream reset, and mirrors only routing/model keys into the Speaker's isolated per-character settings snapshot (preserving per-character rate/volume). Explicit local engine changes in the existing UI update the bridge default while unchanged UI values preserve a plugin/cloud default.
+- Added regression coverage for live UI engine changes after per-character settings snapshots have been applied. Tests remain unexecuted.
