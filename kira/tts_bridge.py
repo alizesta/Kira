@@ -6,6 +6,7 @@ selection and keeps callers independent from Piper, Kitten, or cloud SDKs.
 from __future__ import annotations
 
 from copy import deepcopy
+from pathlib import Path
 from typing import Any, Callable, Protocol
 
 
@@ -180,6 +181,14 @@ class TTSBridge:
                 for item in self.backends[engine].get_speakers()
                 if isinstance(item, dict) and item.get("id")
             }
-            if available and voice_id not in available:
+            if engine == "piper" and voice_id != "mana" and voice_id not in available:
+                model = Path(voice_id).expanduser()
+                if (
+                    not model.is_file()
+                    or model.suffix.lower() != ".onnx"
+                    or not Path(str(model) + ".json").is_file()
+                ):
+                    raise ValueError("Piper voice_id must be 'mana' or an existing ONNX model with its JSON sidecar")
+            elif available and voice_id not in available:
                 raise ValueError(f"Voice '{voice_id}' is not available from backend '{engine}'")
         self.profiles[cid] = {"engine": engine, "voice_id": voice_id}
