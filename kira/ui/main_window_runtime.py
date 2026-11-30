@@ -76,7 +76,7 @@ class RuntimeController(RuntimeVoiceMixin, WindowFeatureController):
         self.context.session._t_first = None
         self.context.session._speech_live = False                                   # speech of THIS reply has started while it is still being written
         if self.context.state.cur is self.context.state.front:
-            self.context.services.voice_application_service.stream_reset()
+            self.context.services.voice_application_service.stream_reset(character_id=self.context.state.cur.cid)
         self.context.session.timer.start()
 
     def _speak_stream(self, text):
@@ -85,7 +85,7 @@ class RuntimeController(RuntimeVoiceMixin, WindowFeatureController):
                 or not (self.context.views.voice_btn.isChecked() and self.context.services.settings.get("stream_speech", True))):
             return
         try:
-            self.context.services.voice_application_service.stream_text(text)
+            self.context.services.voice_application_service.stream_text(text, character_id=self.context.state.cur.cid)
             self.context.session._speech_live = True
         except Exception as exc:                                    # noqa: BLE001
             self.feature_controller("session").on_voice_error(f"صدا ناموفق بود: {type(exc).__name__}: {exc}")
