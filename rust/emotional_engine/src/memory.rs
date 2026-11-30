@@ -12,6 +12,34 @@ pub const MAX_MEMORIES: usize = 120;
 pub const INTERACTION_TTL_SECONDS: i64 = 45 * 86_400;
 pub const CHARACTER_EMOTION_TTL_SECONDS: i64 = 90 * 86_400;
 
+/// Select durable user-interaction memories from already classified Rust signals.
+pub fn interaction_memory_candidates(signals: &[UserSignal]) -> Vec<(&'static str, f64)> {
+    let mut seen = Vec::new();
+    let mut candidates = Vec::new();
+    for signal in signals {
+        if seen.contains(signal) {
+            continue;
+        }
+        seen.push(*signal);
+        let impact = match signal {
+            UserSignal::Down | UserSignal::Stressed => 16.0,
+            UserSignal::Excited | UserSignal::Apology | UserSignal::Goodbye => 9.0,
+            _ => continue,
+        };
+        candidates.push((signal.as_str(), impact));
+    }
+    candidates
+}
+
+/// Decide whether a completed character reply is important enough for emotional memory.
+pub fn should_store_reply_memory(emotions: &[String], intensity: f64) -> bool {
+    intensity.is_finite()
+        && intensity >= 50.0
+        && emotions.iter().any(|emotion| {
+            matches!(emotion.as_str(), "sad" | "angry" | "fearful" | "disappointed")
+        })
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum MemoryKind {
