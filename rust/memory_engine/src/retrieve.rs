@@ -50,8 +50,11 @@ pub fn retrieve_lexical(
     term_df_cap: usize,
 ) -> Result<Vec<RetrievedFact>, MemoryError> {
     let query = query.chars().take(500).collect::<String>();
-    if !text::needs_recall(&query) || now < 0 {
+    if now < 0 {
         return Ok(Vec::new());
+    }
+    if !text::needs_recall(&query) {
+        return pinned_only(connection, character_id, limit, now);
     }
     let features = text::query_tokens(&query);
     if features.is_empty() {
@@ -59,18 +62,18 @@ pub fn retrieve_lexical(
     }
 
     let doc_count: i64 = connection.query_row(
-        "SELECT COUNT(*) FROM doc_stats WHERE character_id=?1",
-        params![character_id.as_str()],
-        |row| row.get(0),
-    )?;
+        "SELECT value FROM meta WHERE key='doc_count'",
+        [],
+        |row| row.get::<_, String>(0),
+    )?.parse().map_err(|_| MemoryError::CorruptDatabase("invalid document count metadata".to_owned()))?;
     if doc_count <= 0 {
         return pinned_only(connection, character_id, limit, now);
     }
     let total_len: i64 = connection.query_row(
-        "SELECT COALESCE(SUM(len),0) FROM doc_stats WHERE character_id=?1",
-        params![character_id.as_str()],
-        |row| row.get(0),
-    )?;
+        "SELECT value FROM meta WHERE key='total_doc_len'",
+        [],
+        |row| row.get::<_, String>(0),
+    )?.parse().map_err(|_| MemoryError::CorruptDatabase("invalid document length metadata".to_owned()))?;
     let average_len = (total_len as f64 / doc_count as f64).max(1.0);
 
     let mut term_data = Vec::new();
@@ -143,16 +146,14 @@ pub fn retrieve_lexical(
 
     let mut output = pinned_only(connection, character_id, limit, now)?;
     let mut seen: HashSet<String> = output.iter().map(|item| item.id.clone()).collect();
-    let active_single: HashSet<(String, String)> = scored.iter()
-        .filter(|(candidate, _)| candidate.status == "active" && is_single_valued(&candidate.predicate))
-        .map(|(candidate, _)| (candidate.subject.clone(), candidate.predicate.clone()))
-        .collect();
     for (candidate, mut score) in scored {
-        if candidate.status == "uncertain"
-            && is_single_valued(&candidate.predicate)
-            && active_single.contains(&(candidate.subject.clone(), candidate.predicate.clone()))
-        {
-            continue;
+        if candidate.status == "uncertain" && is_single_valued(&candidate.predicate) {
+            let has_certain: bool = connection.query_row(
+                "SELECT EXISTS(SELECT 1 FROM facts WHERE character_id=?1 AND subject=?2 AND predicate=?3 AND status='active' AND tier='active' AND (valid_to IS NULL OR valid_to>?4))",
+                params![character_id.as_str(),candidate.subject,candidate.predicate,now],
+                |row| row.get(0),
+            )?;
+            if has_certain { continue; }
         }
         if candidate.status == "uncertain" { score *= UNCERTAIN_WEIGHT; }
         if !seen.insert(candidate.id.clone()) { continue; }
@@ -175,7 +176,7 @@ pub fn retrieve_lexical(
 fn pinned_only(
     connection: &Connection,
     character_id: &CharacterId,
-    limit: usize,
+    _limit: usize,
     now: i64,
 ) -> Result<Vec<RetrievedFact>, MemoryError> {
     let mut statement = connection.prepare(
@@ -195,7 +196,6 @@ fn pinned_only(
     )?;
     let mut values = Vec::new();
     for row in rows { values.push(row?); }
-    values.truncate(limit.max(1));
     Ok(values)
 }
 
