@@ -1,4 +1,4 @@
-"""Loads and validates the external emotion library (JSON only, versioned, no code execution)."""
+"""Maps the Rust-validated emotion-library DTO to presentation-facing Python objects."""
 import json
 from pathlib import Path
 
