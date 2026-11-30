@@ -259,7 +259,7 @@ impl SelfAwarenessRuntime {
         };
         let created_at = now.floor() as i64;
         let existing = self.state(id)?
-            .recall_emotional_memories(id, None, created_at, 120)?
+            .all_emotional_memories(id, created_at)?
             .into_iter()
             .filter(|memory| {
                 memory.kind == memory_kind
