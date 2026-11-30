@@ -29,8 +29,7 @@ impl FactId {
     pub fn generate() -> Self {
         static COUNTER: AtomicU64 = AtomicU64::new(0);
         let nanos = SystemTime::now().duration_since(UNIX_EPOCH)
-            .map(|duration| duration.as_nanos())
-            .unwrap_or(0);
+            .map_or(0, |duration| duration.as_nanos());
         let sequence = COUNTER.fetch_add(1, Ordering::Relaxed);
         Self(format!("f_{nanos:032x}_{sequence:016x}"))
     }
