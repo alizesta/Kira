@@ -576,3 +576,8 @@ Added a regression for the fresh Python-loaded epoch shape (zero timestamp, empt
 - Added tests: `tests/test_tts_bridge.py`; extended `tests/test_voice_application.py` and `tests/test_voice_tts.py` for routing, cloud adapter callbacks, speaker discovery, backend switching, validation rollback, character isolation, engine selection and emotion normalization.
 - Tests were not run: this environment has GitHub repository access but no checked-out project/runtime, and GitHub Actions execution is prohibited by project rules. No pass claim is made.
 - Remaining: connect a concrete cloud TTS provider/plugin to the callable adapter, complete integration review, then run focused Python tests and Windows audio acceptance locally. TASK-023 remains in progress.
+
+
+- TASK-023 follow-up: Piper and Kitten are separate backend IDs; Kitten discovery lists pico/nano/mini without loading models. The composition factory accepts cloud/plugin backend injection, and service registration uses the shared interface.
+- Preserved the global settings reference while applying per-character voice-rate/volume snapshots; voice-profile updates are mirrored into the active Speaker settings snapshot. Direct and streamed UI speech calls carry explicit character IDs.
+- Static review fixed Kitten-to-Piper Persian fallback, scalar emotion normalization, malformed profile handling/rollback and stream cancellation reset. No tests executed.
