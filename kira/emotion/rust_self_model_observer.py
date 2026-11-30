@@ -1,10 +1,9 @@
-"""Opt-in KR-05/06 shadow observer: mirrors a finished turn into the Rust self-model.
+"""Application evidence adapter for the Rust-owned character self-model.
 
-Python stays authoritative. For a character whose Rust facade already exists (rollout enabled) this records
-the turn's tool outcomes as evidence, counts failed tools as observed errors and offers the Python reflection
-hint to Rust's bounded reflection rules. It never raises, never changes user-visible output and never
-creates a facade of its own. A rejected reflection is reported, not treated as a failure: Rust enforces
-cooldown and window limits that Python's single pending hint does not.
+Python converts completed-turn tool summaries into bounded candidate evidence and
+supplies optional reflection text. The Rust SelfAwarenessRuntime remains authoritative:
+it validates and stores evidence, capability status, limits and reflection policy.
+This adapter does not own a parallel self-model or alter user-visible output.
 """
 from __future__ import annotations
 
