@@ -2,6 +2,7 @@
 mod aggregate_snapshot;
 pub mod emotion_parser;
 mod legacy_import;
+mod persistence;
 pub mod behavior;
 pub mod classifier;
 pub mod emotional_engine;
