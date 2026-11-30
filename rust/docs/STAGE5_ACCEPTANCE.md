@@ -27,7 +27,7 @@ The owner has provisionally asked that the outstanding tests be treated as accep
 6. Before any authority activation, run the live cutover preflight for that character. It must confirm transition parity, aggregate/emotion parity, memory parity, learning-profile parity and durable rollback checkpoint capture.
 7. Obtain explicit owner acceptance for that character and its exact evidence set. Only then may the six-gate acceptance map be supplied to the authority gate.
 8. Verify production mood, prompt and avatar semantic reads plus all canonical mutations use the Rust aggregate. A Rust read/mutation error after cutover must be visible and fail closed; no Python semantic fallback is allowed.
-9. Exercise the rollback path on the accepted character. Confirm Python and Rust are reconciled to the pre-cutover checkpoint, the durable Python projection is read back successfully, recovery slots are sealed, authority is disabled, the active marker is cleared, and only that character's shadows are discarded.
+9. Exercise the rollback path on the accepted character. Confirm Python and Rust are reconciled to the pre-cutover checkpoint, the durable Python projection is read back successfully, recovery slots are sealed, authority and persisted rollout intent are disabled, only that character's process-local shadows are discarded, and the active marker is cleared last.
 10. Repeat from a clean per-character acceptance record for Ren and Mika. Never enable all characters as one batch.
 11. Record final owner approval and release evidence. If any required artifact or reconciliation step is absent or fails, leave that character on Python and do not claim release acceptance.
 
