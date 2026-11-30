@@ -534,6 +534,14 @@ impl CharacterState {
         self.emotional_memories.count(character_id, now)
     }
 
+    pub fn all_emotional_memories(
+        &self,
+        character_id: &CharacterId,
+        now: i64,
+    ) -> Result<Vec<EmotionalMemory>, MemoryError> {
+        self.emotional_memories.all(character_id, now)
+    }
+
     pub fn serialize_emotional_memories(
         &self,
         character_id: &CharacterId,
