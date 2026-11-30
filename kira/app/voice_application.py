@@ -230,6 +230,17 @@ class VoiceApplicationService(VoiceService):
         if not callable(getattr(backend, "get_speakers", None)) or not callable(getattr(backend, "speak", None)):
             raise TypeError("TTS backend must implement get_speakers() and speak()")
         self.tts_bridge.backends[key] = backend
+        settings = self.settings or {}
+        configured_default = str(settings.get("default_tts_backend") or "").strip().lower()
+        if configured_default == key:
+            self.tts_bridge.set_default_engine(key)
+
+    def set_default_tts_backend(self, engine_id: str) -> None:
+        self.tts_bridge.set_default_engine(engine_id)
+        settings = self.settings
+        if not isinstance(settings, dict):
+            raise TypeError("Voice settings must be a mutable mapping")
+        settings["default_tts_backend"] = str(engine_id).strip().lower()
 
     def set_character_tts_profile(self, character_id: str, profile: dict[str, Any]) -> None:
         settings = self.settings
