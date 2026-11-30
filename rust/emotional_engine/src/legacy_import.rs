@@ -187,28 +187,37 @@ fn import_learning(
         }
     }
 
-    let raw_evidence = raw_state.get("feedback_evidence").and_then(Value::as_object);
+    let raw_evidence = match raw_state.get("feedback_evidence") {
+        None | Some(Value::Null) => None,
+        Some(value) => Some(value.as_object().ok_or_else(|| "legacy feedback_evidence must be an object".to_owned())?),
+    };
     let mut evidence = Map::new();
     let mut latest_evidence_at = 0.0_f64;
     let mut applied_category: Option<FeedbackCategory> = None;
     if let Some(raw_evidence) = raw_evidence {
         for (category, value) in raw_evidence {
-            let Some(category_type) = FeedbackCategory::parse(category) else { continue };
+            let category_type = FeedbackCategory::parse(category)
+                .ok_or_else(|| format!("legacy feedback evidence has unsupported category {category}"))?;
             let record = value.as_object().ok_or_else(|| format!("legacy feedback evidence {category} must be an object"))?;
             let count = counter(record.get("count"), 0, "feedback count")?;
             let applied = counter(record.get("applied"), 0, "feedback applied")?;
             if applied > count {
                 return Err(format!("legacy feedback evidence {category} has applied > count"));
             }
-            let last_at = bounded_time(record.get("last_at"), 0.0, now, "feedback last_at")?;
-            latest_evidence_at = latest_evidence_at.max(last_at);
+            let last_at = match record.get("last_at") {
+                None | Some(Value::Null) => None,
+                Some(value) => Some(bounded_time(Some(value), 0.0, now, "feedback last_at")?),
+            };
+            if let Some(at) = last_at {
+                latest_evidence_at = latest_evidence_at.max(at);
+            }
             if applied > 0 && applied_category.is_none() {
                 applied_category = Some(category_type);
             }
             evidence.insert(category.clone(), json!({
                 "count": count,
                 "applied": applied,
-                "last_at": if record.contains_key("last_at") { json!(last_at) } else { Value::Null },
+                "last_at": last_at,
             }));
         }
     }
