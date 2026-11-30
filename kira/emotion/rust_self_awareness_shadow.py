@@ -1,8 +1,8 @@
-"""Per-character Rust self-awareness facade and durable aggregate adapter.
+"""Per-character Rust self-awareness facade and native persistence adapter.
 
-The native extension owns import, state transitions, memories, learning and restart
-recovery. Python only supplies raw file bytes, serializes application calls and writes
-the validated aggregate envelope.
+The native extension owns import, state transitions, memories, learning, durable
+aggregate files, sidecar recovery, rollback checkpoints and authority markers.
+Python supplies application inputs and retains only the platform-facing facade.
 """
 from __future__ import annotations
 
@@ -819,6 +819,13 @@ class RustSelfAwarenessShadow:
         self, character_id: str, captured_at: float, owner_approved_unverified: bool,
     ) -> None:
         cid = self._id(character_id)
+        if (
+            isinstance(captured_at, bool)
+            or not isinstance(captured_at, (int, float))
+            or not math.isfinite(float(captured_at))
+            or float(captured_at) < 0
+        ):
+            raise ValueError("authority marker timestamp must be finite and non-negative")
         if not isinstance(owner_approved_unverified, bool):
             raise TypeError("owner_approved_unverified must be a boolean")
         self._runtime.write_authority_active_marker(
@@ -837,6 +844,13 @@ class RustSelfAwarenessShadow:
         self, character_id: str, disabled_at: float,
     ) -> None:
         cid = self._id(character_id)
+        if (
+            isinstance(disabled_at, bool)
+            or not isinstance(disabled_at, (int, float))
+            or not math.isfinite(float(disabled_at))
+            or float(disabled_at) < 0
+        ):
+            raise ValueError("rollback marker timestamp must be finite and non-negative")
         self._runtime.write_authority_rollback_disabled_marker(
             cid, str(self.directory), float(disabled_at)
         )
