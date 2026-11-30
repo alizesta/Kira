@@ -509,7 +509,7 @@ class RuntimeController(RuntimeVoiceMixin, WindowFeatureController):
     def say(self, text):
         if self.context.views.voice_btn.isChecked():
             try:
-                self.context.services.voice_application_service.speak(text)
+                self.context.services.voice_application_service.speak(text, character_id=self.context.state.cur.cid)
             except Exception as exc:                              # noqa: BLE001
                 self.feature_controller("session").on_voice_error(f"صدا ناموفق بود: {type(exc).__name__}: {exc}")
 
@@ -519,7 +519,7 @@ class RuntimeController(RuntimeVoiceMixin, WindowFeatureController):
             self._last_idle = time.time()
             lines = self.context.state.reactions.get("_idle", {}).get(self.context.services.settings.get("ui_lang", "fa"), [])
             if lines and self.context.views.voice_btn.isChecked():
-                self.context.services.voice_application_service.speak(random.choice(lines), -5, -3, cache=True)
+                self.context.services.voice_application_service.speak(random.choice(lines), -5, -3, cache=True, character_id=self.context.state.cur.cid)
 
     # ---------- click reactions ----------
 
@@ -556,7 +556,7 @@ class RuntimeController(RuntimeVoiceMixin, WindowFeatureController):
         lang = self.context.services.settings.get("ui_lang", "fa")
         lines = cfg.get(lang) or cfg.get("fa") or []
         if lines and self.context.views.voice_btn.isChecked():
-            self.context.services.voice_application_service.speak(random.choice(lines), cfg.get("rate"), cfg.get("pitch"), cache=True)
+            self.context.services.voice_application_service.speak(random.choice(lines), cfg.get("rate"), cfg.get("pitch"), cache=True, character_id=self.context.state.cur.cid)
 
     # ---------- voice, microphone, wake mode ----------
 
