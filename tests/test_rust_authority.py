@@ -83,6 +83,18 @@ class RustAuthorityGateTests(unittest.TestCase):
                 integration.set_authority_enabled("kira", True, self.acceptance)
             self.assertFalse(integration.is_authoritative("kira"))
 
+    def test_python_emotion_runtime_rejects_mutations_after_rust_cutover(self):
+        from kira.emotion.runtime import EmotionalRuntime
+
+        runtime = EmotionalRuntime()
+        runtime.character_id = "kira"
+        self.gate.set_enabled("kira", True, owner_approved_unverified=True)
+        try:
+            with self.assertRaises(RuntimeError):
+                runtime.on_user_message("hello", now=100.0)
+        finally:
+            self.gate.set_enabled("kira", False)
+
     def test_invalid_character_scope_is_rejected(self):
         with self.assertRaises(ValueError):
             self.gate.set_enabled("../kira", True, self.acceptance)
