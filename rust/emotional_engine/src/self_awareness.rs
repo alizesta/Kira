@@ -326,7 +326,7 @@ impl SelfAwarenessRuntime {
         let description: String = limit.unwrap_or("").split_whitespace()
             .collect::<Vec<_>>().join(" ").chars().take(180).collect();
         if name.is_empty() || key.is_empty() || key.len() > 96
-            || (limit.is_some() && description.is_empty()) {
+            {
             return Err(SelfAwarenessError::SelfModel(SelfModelError::InvalidEvidence));
         }
         let whole = now.floor() as i64;
