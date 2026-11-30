@@ -40,7 +40,15 @@ pub(super) fn advance(
             ("sarcastic", 6.0),
         ],
     );
-    state.energy = clamp(state.energy + elapsed * config.energy_recovery_per_second);
+    // Saturate before multiplication: elapsed * recovery_rate can overflow even
+    // when both inputs are finite, and clamp() treats non-finite values as zero.
+    let energy_room = (100.0 - state.energy).max(0.0);
+    let recovery_rate = config.energy_recovery_per_second;
+    if recovery_rate > 0.0 && elapsed >= energy_room / recovery_rate {
+        state.energy = 100.0;
+    } else {
+        state.energy = clamp(state.energy + elapsed * recovery_rate);
+    }
     state
         .relationship
         .advance_with_recovery(elapsed, config.relationship_tension_recovery_per_day);
