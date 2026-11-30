@@ -6,36 +6,18 @@ import math
 from collections.abc import Mapping
 from typing import Any
 
-_RELATIONSHIP_DELTA_KEYS = (
-    "thanks_closeness",
-    "thanks_comfort",
-    "apology_tension",
-    "apology_trust",
-    "hostile_tension",
-    "hostile_comfort",
-    "familiarity_per_message",
-    "reply_closeness",
-    "liked_feedback_comfort",
-    "liked_feedback_trust",
-    "disliked_teasing_comfort",
-    "disliked_teasing_trust",
-    "disliked_teasing_tension",
-    "accuracy_correction_trust",
+_RUNTIME_RULE_KEYS = (
+    "emotion_half_life_s",
+    "behavior_half_life_s",
+    "energy_recovery_per_second",
+    "user_message_energy_cost",
+    "reply_energy_cost",
+    "relationship_tension_recovery_per_day",
+    "wait_after_s",
+    "away_after_s",
+    "very_long_away_s",
+    "event_limit",
 )
-
-
-_DEFAULTS: dict[str, float | int] = {
-    "emotion_half_life_s": 1_320.0,
-    "behavior_half_life_s": 3_300.0,
-    "energy_recovery_per_second": 0.0032,
-    "user_message_energy_cost": 0.7,
-    "reply_energy_cost": 0.35,
-    "relationship_tension_recovery_per_day": 2.0,
-    "wait_after_s": 2_700.0,
-    "away_after_s": 21_600.0,
-    "very_long_away_s": 86_400.0,
-    "event_limit": 80,
-}
 
 def _library_runtime_rules(library: object | None) -> Mapping[str, Any]:
     rules = getattr(library, "rules", {}) if library is not None else {}
@@ -48,26 +30,17 @@ def _library_runtime_rules(library: object | None) -> Mapping[str, Any]:
 
 
 def build_runtime_kwargs(library: object | None, now: float) -> dict[str, Any]:
-    """Build the complete PyO3 constructor mapping from the Python policy."""
+    """Project explicit library overrides; Rust owns every runtime default and validation rule."""
     timestamp = float(now)
     if not math.isfinite(timestamp) or timestamp < 0:
         raise ValueError("now must be a finite non-negative timestamp")
 
     rules = _library_runtime_rules(library)
     kwargs: dict[str, Any] = {"now": timestamp}
-    for key, default in _DEFAULTS.items():
-        value = rules.get(key, default)
-        if key == "event_limit":
-            if isinstance(value, bool):
-                raise ValueError("event_limit must be numeric, not boolean")
-            try:
-                number = float(value)
-            except (TypeError, ValueError, OverflowError) as exc:
-                raise ValueError("event_limit must be numeric") from exc
-            if not math.isfinite(number):
-                raise ValueError("event_limit must be finite")
-            kwargs[key] = max(1, min(80, int(number)))
+    for key in _RUNTIME_RULE_KEYS:
+        if key not in rules:
             continue
+        value = rules[key]
         if isinstance(value, bool):
             raise ValueError(f"{key} must be numeric, not boolean")
         try:
@@ -76,24 +49,22 @@ def build_runtime_kwargs(library: object | None, now: float) -> dict[str, Any]:
             raise ValueError(f"{key} must be numeric") from exc
         if not math.isfinite(number):
             raise ValueError(f"{key} must be finite")
-        kwargs[key] = number
+        kwargs[key] = int(number) if key == "event_limit" else number
 
     deltas = rules.get("relationship_deltas", {})
     if not isinstance(deltas, Mapping):
         raise ValueError("relationship_deltas must be a mapping")
     normalized_deltas: dict[str, float] = {}
-    for key in _RELATIONSHIP_DELTA_KEYS:
-        if key not in deltas:
-            continue
-        if isinstance(deltas[key], bool):
+    for key, value in deltas.items():
+        if isinstance(value, bool):
             raise ValueError(f"relationship_deltas.{key} must be numeric, not boolean")
         try:
-            number = float(deltas[key])
+            number = float(value)
         except (TypeError, ValueError, OverflowError) as exc:
             raise ValueError(f"relationship_deltas.{key} must be numeric") from exc
         if not math.isfinite(number):
             raise ValueError(f"relationship_deltas.{key} must be finite")
-        normalized_deltas[key] = number
+        normalized_deltas[str(key)] = number
     kwargs["relationship_deltas_json"] = json.dumps(
         normalized_deltas,
         ensure_ascii=False,
