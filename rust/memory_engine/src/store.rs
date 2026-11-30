@@ -1079,7 +1079,16 @@ fn create_verified_backup(
     File::open(&temporary)?.sync_all()?;
     fs::rename(&temporary, &destination_path)?;
     let candidates = backup_candidates(directory)?;
-    for old in candidates.into_iter().skip(BACKUP_RETENTION) {
+    let mut verified = Vec::new();
+    for candidate in candidates {
+        match open_verified_backup(&candidate, character_id) {
+            Ok(_) => verified.push(candidate),
+            Err(error @ MemoryError::CharacterMismatch { .. }) => return Err(error),
+            Err(error @ MemoryError::SchemaVersion { .. }) => return Err(error),
+            Err(_) => continue,
+        }
+    }
+    for old in verified.into_iter().skip(BACKUP_RETENTION) {
         fs::remove_file(old)?;
     }
     Ok(destination_path)
