@@ -1189,10 +1189,3 @@ mod tests {
     }
 }
 
-
-impl Drop for MemoryStore {
-    fn drop(&mut self) {
-        let character_id = self.character_id.clone();
-        let _ = self.checkpoint_and_backup(&character_id);
-    }
-}
