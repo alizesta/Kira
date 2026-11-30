@@ -138,7 +138,14 @@ class GeminiTTSBackend:
         )
         error.status_code = status
         error.kind = "server" if status is not None and status >= 500 else "network"
-        error.retryable = status is None or status >= 500 or status in (408, 425)
+        transport_failure = isinstance(exc, (TimeoutError, ConnectionError)) or any(
+            token in type(exc).__name__.lower()
+            for token in ("timeout", "connecterror", "connectionerror")
+        )
+        error.retryable = (
+            status >= 500 or status in (408, 425)
+            if status is not None else transport_failure
+        )
         error.same_target_retryable = True
         return error
 
