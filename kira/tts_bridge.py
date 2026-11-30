@@ -68,7 +68,7 @@ class LocalSpeakerBackend:
             "engine": "piper",
         }]
 
-    def speak(self, text: str, *, character_id: str, emotion=None, voice_id=None):
+    def speak(self, text: str, *, character_id: str, emotion=None, voice_id=None, **options):
         if emotion is not None:
             setter = getattr(self.speaker, "set_emotion", None)
             if callable(setter):
