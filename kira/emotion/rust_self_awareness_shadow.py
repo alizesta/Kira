@@ -747,9 +747,13 @@ class RustSelfAwarenessShadow:
             or envelope.get("character_id") != character_id
             or isinstance(captured_at, bool)
             or not isinstance(captured_at, (int, float))
-            or not math.isfinite(float(captured_at))
-            or float(captured_at) < 0
         ):
+            return None
+        try:
+            captured_number = float(captured_at)
+        except (TypeError, ValueError, OverflowError):
+            return None
+        if not math.isfinite(captured_number) or captured_number < 0:
             return None
         return envelope
 
@@ -766,7 +770,10 @@ class RustSelfAwarenessShadow:
         def require_number(value: Any, label: str, low: float = 0.0, high: float | None = None) -> float:
             if isinstance(value, bool) or not isinstance(value, (int, float)):
                 raise RustSelfAwarenessUnavailable(f"aggregate {label} is not numeric")
-            number = float(value)
+            try:
+                number = float(value)
+            except (TypeError, ValueError, OverflowError) as error:
+                raise RustSelfAwarenessUnavailable(f"aggregate {label} is outside its numeric range") from error
             if not math.isfinite(number) or number < low or (high is not None and number > high):
                 raise RustSelfAwarenessUnavailable(f"aggregate {label} is outside its valid range")
             return number
