@@ -112,16 +112,13 @@ fn import_memories(character_id: &str, raw: Option<&Value>, now: f64) -> Result<
         }
         let impact = number(item.get("impact"), 0.0, "memory impact")?.clamp(0.0, 100.0);
         let created = bounded_time(item.get("created"), 0.0, now, "memory created")?.floor() as i64;
-        let reinforced = bounded_time(
+        let reinforced = (bounded_time(
             item.get("reinforced_at").or_else(|| item.get("created")),
             created as f64,
             now,
             "memory reinforced_at",
-        )?.floor() as i64;
+        )?.floor() as i64).max(created);
         let recalled = bounded_time(item.get("last_recalled"), 0.0, now, "memory last_recalled")?.floor() as i64;
-        if reinforced < created {
-            return Err(format!("legacy memory {index} was reinforced before creation"));
-        }
         let recall_count = counter(item.get("recall_count"), 0, "memory recall_count")?;
         let reinforcements = counter(item.get("reinforcements"), 0, "memory reinforcements")?;
         let signal = if kind == "interaction" {
