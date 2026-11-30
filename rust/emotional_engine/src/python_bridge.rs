@@ -754,6 +754,19 @@ impl PySelfAwarenessRuntime {
         serde_json::to_string(&decision).map_err(|error| PyValueError::new_err(error.to_string()))
     }
 
+    /// Return the stable production snapshot DTO from the native character aggregate.
+    pub fn production_snapshot_json(
+        &mut self,
+        id: &str,
+        now: f64,
+        query: Option<&str>,
+    ) -> PyResult<String> {
+        let id = CharacterId::new(id.to_owned())
+            .map_err(|error| PyValueError::new_err(error.to_string()))?;
+        self.runtime.production_snapshot_json(&id, now, query)
+            .map_err(|error| PyValueError::new_err(error.to_string()))
+    }
+
     pub fn view_json(&mut self, id: &str, now: f64) -> PyResult<String> {
         let id =
             CharacterId::new(id.to_owned()).map_err(|e| PyValueError::new_err(e.to_string()))?;
