@@ -258,16 +258,13 @@ class RustMoodShadowIntegration:
                 # Seed both Rust views from the migrated Python state, but do not
                 # manufacture six-gate acceptance booleans or run diagnostic dispatch.
                 try:
-                    if not rollout.is_enabled(character_id):
-                        rollout.set_enabled(character_id, True)
-                    emotion_shadow = self._shadows.get(character_id)
-                    if emotion_shadow is None:
-                        emotion_shadow = self._create_shadow(runtime, now, character_id)
-                        self._shadows[character_id] = emotion_shadow
+                    # Production cutover imports the complete legacy payload directly
+                    # into the Rust aggregate. The disposable Python-parity emotion
+                    # mirror is not constructed or consulted.
                     aggregate = self._feedback_shadows.get(character_id)
                     if aggregate is None:
                         aggregate = self._ensure_memory_facade(
-                            runtime, now, character_id, emotion_shadow,
+                            runtime, now, character_id, emotion_shadow=None,
                         )
                         self._feedback_shadows[character_id] = aggregate
                 except Exception:
