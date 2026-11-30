@@ -26,24 +26,14 @@ fn resolve_name(value: &str, library: &Value) -> Option<String> {
     None
 }
 
-fn split_names(value: &str) -> Vec<&str> {
-    let mut parts = Vec::new();
-    let mut start = 0;
-    let lower = value.to_lowercase();
-    let bytes = lower.as_bytes();
-    let mut i = 0;
-    while i < bytes.len() {
-        let separator = matches!(bytes[i], b'+' | b'&' | b'/' | b',')
-            || (i + 5 <= bytes.len() && &lower[i..i + 5] == " and ");
-        if separator {
-            if start < i { parts.push(value[start..i].trim()); }
-            let width = if i + 5 <= bytes.len() && &lower[i..i + 5] == " and " { 5 } else { 1 };
-            i += width;
-            start = i;
-        } else { i += 1; }
-    }
-    if start < value.len() { parts.push(value[start..].trim()); }
-    parts
+fn split_names(value: &str) -> Vec<String> {
+    value.to_lowercase()
+        .replace(" and ", "|")
+        .split(|ch| matches!(ch, '+' | '&' | '/' | ',' | '|'))
+        .map(str::trim)
+        .filter(|part| !part.is_empty())
+        .map(str::to_owned)
+        .collect()
 }
 
 fn parse_token(token: &str, library: &Value) -> Option<(Vec<String>, Option<u8>)> {
@@ -71,7 +61,7 @@ fn parse_token(token: &str, library: &Value) -> Option<(Vec<String>, Option<u8>)
     if value.is_empty() { return None; }
     let mut ids = Vec::new();
     for part in split_names(&value) {
-        let id = resolve_name(part, library)?;
+        let id = resolve_name(&part, library)?;
         if !ids.contains(&id) { ids.push(id); }
     }
     if ids.is_empty() { None } else { Some((ids, intensity)) }
@@ -104,7 +94,7 @@ pub fn parse_reply_tags(value: &str, library: &Value) -> Result<String, String> 
         let Some(relative_end) = raw[start + 1..].find(']') else { break; };
         let end = start + 1 + relative_end;
         let token = &raw[start + 1..end];
-        if token.len() <= 60 && !token.contains(['[', ']', '\n']) {
+        if token.len() <= 60 && !token.chars().any(|ch| matches!(ch, '[' | ']' | '\n')) {
             if let Some(parsed) = parse_token(token, library) {
                 remove.push((start, end + 1));
                 if found.is_none() { found = Some(parsed); }
