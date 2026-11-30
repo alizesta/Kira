@@ -226,6 +226,23 @@ pub struct PySelfAwarenessRuntime {
 
 #[pymethods]
 impl PySelfAwarenessRuntime {
+
+    /// Classify raw user text into typed emotion inputs in Rust.
+    pub fn classify_user_message_json(&self, text: &str) -> PyResult<String> {
+        let signals: Vec<&str> = crate::classifier::classify_user_message(text)
+            .iter()
+            .map(|signal| signal.as_str())
+            .collect();
+        serde_json::to_string(&signals)
+            .map_err(|error| PyValueError::new_err(error.to_string()))
+    }
+
+    /// Classify explicit character-style feedback in Rust.
+    pub fn classify_feedback(&self, text: &str) -> Option<String> {
+        crate::classifier::classify_feedback(text)
+            .map(|category| category.as_str().to_owned())
+    }
+
     #[new]
     #[allow(clippy::new_without_default)]
     pub fn new() -> Self {

@@ -83,6 +83,24 @@ class RustSelfAwarenessShadow:
             )
             self._runtime.restore_learning_json(cid, learning_json, timestamp)
 
+    def classify_user_message(self, text: str) -> list[str]:
+        try:
+            result = json.loads(self._runtime.classify_user_message_json(str(text or "")))
+        except Exception as error:
+            raise RustSelfAwarenessUnavailable("Rust user-state classification failed") from error
+        if not isinstance(result, list) or any(not isinstance(item, str) for item in result):
+            raise RustSelfAwarenessUnavailable("Rust user-state classifier returned an invalid payload")
+        return result
+
+    def classify_feedback(self, text: str) -> str | None:
+        try:
+            result = self._runtime.classify_feedback(str(text or ""))
+        except Exception as error:
+            raise RustSelfAwarenessUnavailable("Rust feedback classification failed") from error
+        if result is not None and not isinstance(result, str):
+            raise RustSelfAwarenessUnavailable("Rust feedback classifier returned an invalid payload")
+        return result
+
     def observe_user_turn(self, character_id: str, signals: Sequence[str], model_signals: Sequence[str], weight: float, now: float) -> None:
         self._runtime.observe_user_turn_json(self._id(character_id), json.dumps(list(signals)), json.dumps(list(model_signals)), float(weight), float(now))
 

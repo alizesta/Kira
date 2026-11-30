@@ -20,7 +20,6 @@ from contextvars import ContextVar
 
 from .config import DATA_DIR
 from .emotion.runtime import EmotionalRuntime, EMOTIONS as RUNTIME_EMOTIONS, STATE_FILE
-from .character.learning import detect_feedback
 from .character.traits import BASE_TRAITS
 from .character.text import normalize_detection_text
 from .character import repetition
@@ -670,11 +669,17 @@ def _negated(t: str, m) -> bool:
 
 
 def detect_user_states(text) -> list[str]:
-    t = _norm(text)
-    if not t.strip():
-        return []
-    return [name for name, (rx, *_rest) in USER_STATES.items()
-            if any(not _negated(t, m) for m in rx.finditer(t))]
+    """Classify the user's emotional signals in the native Rust engine."""
+    from .emotion.rust_runtime_integration import integration
+
+    return integration().classify_user_message(_current_character_id(), str(text or ""))
+
+
+def detect_feedback(text):
+    """Classify explicit style feedback in Rust; Python never decides learning categories."""
+    from .emotion.rust_runtime_integration import integration
+
+    return integration().classify_feedback(_current_character_id(), str(text or ""))
 
 
 # ---------------- updates ----------------
