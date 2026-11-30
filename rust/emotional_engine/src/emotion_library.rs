@@ -400,10 +400,10 @@ fn usable_reaction(reaction_id: &str, reactions: &Value, profile: &Value) -> Opt
     while !current.is_empty() && seen.insert(current.clone()) {
         let reaction = reactions.get(&current)?;
         let requirements_met = reaction.get("requires").and_then(Value::as_array).is_none_or(|required| {
-            required.iter().filter_map(Value::as_str).all(|name| {
+            required.iter().all(|item| item.as_str().is_some_and(|name| {
                 profile.get("capabilities").and_then(|caps| caps.get(name))
                     .and_then(Value::as_bool).unwrap_or(false)
-            })
+            }))
         });
         if requirements_met { return Some(reaction.clone()); }
         current = reaction.get("fallback").and_then(Value::as_str).unwrap_or("").to_owned();
