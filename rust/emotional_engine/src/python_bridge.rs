@@ -1,5 +1,6 @@
 //! PyO3 adapters for the pure-Rust per-character runtime and snapshot contracts.
-use crate::behavior;\nuse crate::events::{EmotionEvent, EventApplyOutcome, UserSignal};
+use crate::behavior;
+use crate::events::{EmotionEvent, EventApplyOutcome, UserSignal};
 use crate::identity::{CharacterId, CharacterProfile};
 use crate::introspection::{ReflectionHint, SelfModel};
 use crate::memory::{EmotionalMemory, MemoryCreateOutcome};
