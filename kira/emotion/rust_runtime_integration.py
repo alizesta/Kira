@@ -126,7 +126,18 @@ class RustMoodShadowIntegration:
         runtime: Any | None = None,
         *,
         owner_approved_unverified: bool = False,
+        clear_rollback_disable: bool = False,
     ) -> None:
+        if not isinstance(clear_rollback_disable, bool):
+            raise TypeError("clear_rollback_disable must be a boolean")
+        if (
+            enabled and owner_approved_unverified
+            and self.is_authority_rollback_disabled(character_id)
+            and not clear_rollback_disable
+        ):
+            raise RustAuthorityError(
+                "this character was explicitly rolled back; manual re-enable must clear the rollback marker"
+            )
         if enabled and not self._authority_activation_supported and not owner_approved_unverified:
             raise RustAuthorityError(
                 "verified production activation remains blocked; an explicit owner-approved cutover is required"
@@ -243,6 +254,8 @@ class RustMoodShadowIntegration:
                         _log.exception("Unable to disable failed Rust cutover rollout for %s", character_id)
                     self._discard_character_shadows(character_id, runtime)
                 raise
+            if clear_rollback_disable:
+                self._clear_authority_rollback_disabled_marker(character_id)
             self._authority_mutations[character_id] = 0
 
     def rollback_authoritative_character(
@@ -262,6 +275,9 @@ class RustMoodShadowIntegration:
                 raise RustAuthorityError(
                     "full-character rollback failed; Rust authority remains enabled"
                 ) from error
+            # Persist the explicit rollback choice before disabling the live gate.
+            # If this write fails, Rust remains authoritative and the active marker survives.
+            self._write_authority_rollback_disabled_marker(character_id, timestamp)
             self._authority.set_enabled(character_id, False)
             self._authority_mutations.pop(character_id, None)
             rollout = self._rollout
@@ -282,6 +298,58 @@ class RustMoodShadowIntegration:
 
     def _authority_marker_path(self, character_id: str) -> Path:
         return DATA_DIR / "rust_feedback_shadow" / f"{character_id}.authority.active.json"
+
+    def _authority_disabled_path(self, character_id: str) -> Path:
+        return DATA_DIR / "rust_feedback_shadow" / f"{character_id}.authority.disabled.json"
+
+    def is_authority_rollback_disabled(self, character_id: str) -> bool:
+        cid = RustAuthorityGate._validate_id(character_id)
+        path = self._authority_disabled_path(cid)
+        if not path.exists():
+            return False
+        try:
+            payload = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError, TypeError, RecursionError) as error:
+            raise RustAuthorityError(
+                f"Rust authority rollback marker is unreadable for {cid}; refusing automatic reactivation"
+            ) from error
+        if (
+            not isinstance(payload, dict)
+            or set(payload) != {"schema_version", "character_id", "disabled_at"}
+            or payload.get("schema_version") != 1
+            or payload.get("character_id") != cid
+            or isinstance(payload.get("disabled_at"), bool)
+            or not isinstance(payload.get("disabled_at"), (int, float))
+            or not math.isfinite(float(payload["disabled_at"]))
+            or float(payload["disabled_at"]) < 0
+        ):
+            raise RustAuthorityError(
+                f"Rust authority rollback marker failed validation for {cid}"
+            )
+        return True
+
+    def _write_authority_rollback_disabled_marker(self, character_id: str, disabled_at: float) -> None:
+        cid = RustAuthorityGate._validate_id(character_id)
+        marker = {"schema_version": 1, "character_id": cid, "disabled_at": float(disabled_at)}
+        path = self._authority_disabled_path(cid)
+        RustSelfAwarenessShadow._atomic_write(
+            path,
+            json.dumps(marker, allow_nan=False, ensure_ascii=False, separators=(",", ":")),
+        )
+        try:
+            saved = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError, TypeError, RecursionError) as error:
+            raise RustAuthorityError("Rust authority rollback marker read-back failed") from error
+        if saved != marker:
+            raise RustAuthorityError("Rust authority rollback marker did not match its write")
+
+    def _clear_authority_rollback_disabled_marker(self, character_id: str) -> None:
+        try:
+            self._authority_disabled_path(character_id).unlink(missing_ok=True)
+        except OSError as error:
+            raise RustAuthorityError(
+                f"could not clear explicit rollback marker for {character_id}"
+            ) from error
 
     def _mark_authority_active(
         self,
@@ -540,7 +608,7 @@ class RustMoodShadowIntegration:
             # Keep the marker until both the latest aggregate and its Python projection
             # have been restored, persisted and read back successfully.
             self._discard_character_shadows(cid, runtime)
-            if owner_approved_unverified:
+            if owner_approved_unverified and not self.is_authority_rollback_disabled(cid):
                 # The durable active marker is also the restart-resume intent.
                 # Keep it until an explicit character-local rollback completes.
                 with self._lock:
