@@ -1,27 +1,6 @@
 @echo off
-setlocal
+setlocal EnableExtensions
 cd /d "%~dp0.."
-
-where cargo >nul 2>nul
-if errorlevel 1 (
-    echo ERROR: Rust cargo is not installed or is not on PATH.
-    exit /b 1
-)
-where rustc >nul 2>nul
-if errorlevel 1 (
-    echo ERROR: Rust rustc is not installed or is not on PATH.
-    exit /b 1
-)
-where cl.exe >nul 2>nul
-if errorlevel 1 (
-    echo ERROR: MSVC C++ compiler cl.exe is missing. Run from an initialized Visual Studio Build Tools environment.
-    exit /b 1
-)
-where link.exe >nul 2>nul
-if errorlevel 1 (
-    echo ERROR: MSVC linker link.exe is missing. Install the MSVC C++ Build Tools and Windows SDK.
-    exit /b 1
-)
 
 if not defined KIRA_PYTHON (
     if exist ".venv\Scripts\python.exe" (
@@ -32,11 +11,71 @@ if not defined KIRA_PYTHON (
 )
 if exist "%KIRA_PYTHON%" for %%I in ("%KIRA_PYTHON%") do set "KIRA_PYTHON=%%~fI"
 
+"%KIRA_PYTHON%" -c "import sys; sys.exit(0 if (3,11)<=sys.version_info[:2]<=(3,12) else 1)" >nul 2>nul
+if errorlevel 1 (
+    echo ERROR: Rust extension builds require the selected Kira Python environment to use Python 3.11 or 3.12.
+    exit /b 1
+)
+
+where cargo >nul 2>nul
+if errorlevel 1 (
+    echo ERROR: Rust cargo is not installed or is not on PATH.
+    echo Install Rust from https://rustup.rs/ and reopen the terminal.
+    exit /b 1
+)
+where rustc >nul 2>nul
+if errorlevel 1 (
+    echo ERROR: Rust rustc is not installed or is not on PATH.
+    echo Install Rust from https://rustup.rs/ and reopen the terminal.
+    exit /b 1
+)
+set "RUSTC_VERSION="
+for /f "tokens=2" %%V in ('rustc --version 2^>nul') do set "RUSTC_VERSION=%%V"
+if not defined RUSTC_VERSION (
+    echo ERROR: Could not determine the installed Rust compiler version.
+    exit /b 1
+)
+"%KIRA_PYTHON%" -c "import sys; v=tuple(int(x) for x in '%RUSTC_VERSION%'.split('-')[0].split('.')[:3]); sys.exit(0 if v >= (1,85,0) else 1)" >nul 2>nul
+if errorlevel 1 (
+    echo ERROR: Rust 1.85 or newer is required; found %RUSTC_VERSION%.
+    echo Update Rust with: rustup update stable
+    exit /b 1
+)
+
+rem Locate Visual Studio Build Tools and initialize the MSVC environment automatically.
+if not defined VSCMD_VER (
+    set "VSWHERE=%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe"
+    set "VSINSTALL="
+    if exist "%VSWHERE%" (
+        for /f "usebackq tokens=*" %%I in (`"%VSWHERE%" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath`) do set "VSINSTALL=%%I"
+    )
+    if defined VSINSTALL (
+        if exist "%VSINSTALL%\Common7\Tools\VsDevCmd.bat" (
+            call "%VSINSTALL%\Common7\Tools\VsDevCmd.bat" -arch=amd64 -host_arch=amd64 >nul
+        )
+    )
+)
+where cl.exe >nul 2>nul
+if errorlevel 1 (
+    echo ERROR: MSVC C++ compiler cl.exe is unavailable.
+    echo Install Visual Studio Build Tools with "Desktop development with C++" and a Windows 10/11 SDK.
+    echo Download: https://visualstudio.microsoft.com/visual-cpp-build-tools/
+    exit /b 1
+)
+where link.exe >nul 2>nul
+if errorlevel 1 (
+    echo ERROR: MSVC linker link.exe is unavailable. Repair the C++ Build Tools and Windows SDK installation.
+    exit /b 1
+)
+
 "%KIRA_PYTHON%" -c "import maturin" >nul 2>nul
 if errorlevel 1 (
-    echo ERROR: Maturin is missing from the selected Python environment.
-    echo Install it with: "%KIRA_PYTHON%" -m pip install maturin
-    exit /b 1
+    echo Maturin is missing; installing it into the selected Kira Python environment...
+    "%KIRA_PYTHON%" -m pip install "maturin>=1.7,<2"
+    if errorlevel 1 (
+        echo ERROR: Could not install maturin into the selected Python environment.
+        exit /b 1
+    )
 )
 
 pushd rust\emotional_engine
