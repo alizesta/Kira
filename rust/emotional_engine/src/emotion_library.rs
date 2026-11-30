@@ -197,17 +197,26 @@ fn merge_named_map(target: &mut Value, incoming: Option<&Value>) {
     }
 }
 
+fn set_string_default(object: &mut serde_json::Map<String, Value>, key: &str, default: &str) {
+    let valid = object.get(key).and_then(Value::as_str).is_some_and(|value| !value.trim().is_empty());
+    if !valid { object.insert(key.to_owned(), Value::String(default.to_owned())); }
+}
+
 fn normalize_emotion(item: &mut Value) {
     let Some(object) = item.as_object_mut() else { return; };
     let id = object.get("id").and_then(Value::as_str).unwrap_or("").trim().to_lowercase();
     object.insert("id".to_owned(), Value::String(id.clone()));
-    object.entry("name").or_insert_with(|| Value::String(id.clone()));
-    object.entry("category").or_insert_with(|| Value::String("other".to_owned()));
-    object.entry("meaning").or_insert_with(|| Value::String(String::new()));
-    object.entry("reaction").or_insert_with(|| Value::String("neutral".to_owned()));
-    object.entry("fallback").or_insert_with(|| Value::String("neutral".to_owned()));
-    object.entry("animation").or_insert_with(|| serde_json::json!({}));
-    object.entry("keywords").or_insert_with(|| serde_json::json!({}));
+    set_string_default(object, "name", &id);
+    set_string_default(object, "category", "other");
+    set_string_default(object, "meaning", "");
+    set_string_default(object, "reaction", "neutral");
+    set_string_default(object, "fallback", "neutral");
+    if !object.get("animation").is_some_and(Value::is_object) {
+        object.insert("animation".to_owned(), serde_json::json!({}));
+    }
+    if !object.get("keywords").is_some_and(Value::is_object) {
+        object.insert("keywords".to_owned(), serde_json::json!({}));
+    }
     let aliases = object.get("aliases").and_then(Value::as_array).cloned().unwrap_or_default();
     object.insert("aliases".to_owned(), Value::Array(aliases.iter().filter_map(Value::as_str)
         .map(|value| Value::String(value.trim().to_lowercase())).collect()));
