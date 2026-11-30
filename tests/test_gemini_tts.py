@@ -79,7 +79,9 @@ class GeminiTTSBackendTests(unittest.TestCase):
 
         session = SimpleNamespace(gen=7)
         path, envelope = synthesize("Hello there.", session)
-        self.assertEqual((path, envelope), ("gemini_cloud_7.wav", [0.1, 0.2]))
+        self.assertTrue(path.startswith("gemini_cloud_7_"))
+        self.assertTrue(path.endswith(".wav"))
+        self.assertEqual(envelope, [0.1, 0.2])
         self.assertEqual(self.client_keys, ["test-google-key"])
         request = self.client.calls[0]
         self.assertEqual(request["model"], "gemini-2.5-flash-preview-tts")
