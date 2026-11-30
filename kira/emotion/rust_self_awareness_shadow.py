@@ -106,6 +106,36 @@ class RustSelfAwarenessShadow:
             raise RustSelfAwarenessUnavailable("Rust feedback classifier returned an invalid payload")
         return result
 
+    def classify_reply_emotion(
+        self, text: str, library: object, config: Mapping[str, Any],
+    ) -> tuple[str, int] | None:
+        emotions = [
+            {
+                "id": str(emotion.id),
+                "priority": int(emotion.priority),
+                "keywords": list(emotion.keywords),
+            }
+            for emotion in library.emotions.values()
+        ]
+        try:
+            encoded = self._runtime.classify_reply_emotion_json(
+                str(text or ""),
+                json.dumps(emotions, ensure_ascii=False, allow_nan=False, separators=(",", ":")),
+                json.dumps(dict(config), ensure_ascii=False, allow_nan=False, separators=(",", ":")),
+            )
+            result = json.loads(encoded)
+        except Exception as error:
+            raise RustSelfAwarenessUnavailable("Rust reply emotion classification failed") from error
+        if result is None:
+            return None
+        if (
+            not isinstance(result, list) or len(result) != 2
+            or not isinstance(result[0], str) or isinstance(result[1], bool)
+            or not isinstance(result[1], int)
+        ):
+            raise RustSelfAwarenessUnavailable("Rust reply emotion classifier returned an invalid payload")
+        return result[0], result[1]
+
     def observe_user_turn(self, character_id: str, signals: Sequence[str], model_signals: Sequence[str], weight: float, now: float) -> None:
         self._runtime.observe_user_turn_json(self._id(character_id), json.dumps(list(signals)), json.dumps(list(model_signals)), float(weight), float(now))
 
