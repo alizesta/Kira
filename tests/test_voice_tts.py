@@ -154,6 +154,31 @@ class LocalTtsPlaybackTests(unittest.TestCase):
         prepare.assert_called_once_with("/voices/ren.onnx")
         self.assertEqual(synthesize.call_args.args[1], "/voices/ren.onnx")
 
+    def test_streamed_local_session_keeps_explicit_character_identity(self):
+        from kira.voice_prosody import resolve_prosody
+
+        session = SimpleNamespace(
+            character_id="ren",
+            input_done=False,
+            consumed="",
+            splitter=SimpleNamespace(push=mock.Mock(return_value=["Hello"]), flush=mock.Mock(return_value=[])),
+        )
+        speaker = SimpleNamespace(
+            _stream_dead=False,
+            _stream_character_id="kira",
+            _session=None,
+            _prosody=resolve_prosody(),
+            stop=mock.Mock(),
+            _new_session=mock.Mock(return_value=session),
+            _enqueue=mock.Mock(),
+            _pump=mock.Mock(),
+        )
+        Speaker.stream_text(speaker, "Hello", character_id="ren")
+        speaker._new_session.assert_called_once_with(None, None, False, character_id="ren")
+        self.assertEqual(speaker._stream_character_id, "ren")
+        self.assertTrue(session.streaming)
+        speaker._enqueue.assert_called_once_with(session, ["Hello"])
+
     def test_scalar_emotion_label_is_normalized_for_local_synthesis(self):
         from kira.voice_prosody import resolve_prosody
 
