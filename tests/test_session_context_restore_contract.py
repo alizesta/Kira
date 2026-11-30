@@ -53,6 +53,22 @@ class SessionContextRestoreContract(unittest.TestCase):
         self.assertNotIn("chat_application_service.clear", source)
         self.assertNotIn("coordinator.clear", source)
 
+    def test_background_completion_and_error_callbacks_are_front_ui_guarded(self):
+        done = ast.unparse(method_node("on_stream_done", RUNTIME_SOURCE))
+        error = ast.unparse(method_node("on_error", RUNTIME_SOURCE))
+        finish = ast.unparse(method_node("finish_request", RUNTIME_SOURCE))
+        events = ast.unparse(method_node("on_stream_event", RUNTIME_SOURCE))
+        self.assertIn("self.context.state.cur is self.context.state.front", done)
+        self.assertIn("self.context.state.cur is self.context.state.front", error)
+        self.assertIn("front_session", finish)
+        self.assertIn("if front_session", finish)
+        self.assertIn("self.context.state.cur is self.context.state.front", events)
+
+    def test_background_tool_events_do_not_mutate_front_progress_status(self):
+        events = ast.unparse(method_node("on_tool_event", RUNTIME_SOURCE))
+        self.assertIn("self.context.state.cur is self.context.state.front", events)
+        self.assertIn("kode_activity", events)
+
 
 if __name__ == "__main__":
     unittest.main()
