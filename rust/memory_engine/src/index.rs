@@ -18,6 +18,11 @@ pub(crate) fn refresh_fact(
     character_id: &CharacterId,
     fact_id: &str,
 ) -> Result<(), MemoryError> {
+    let old_len: Option<i64> = connection.query_row(
+        "SELECT len FROM doc_stats WHERE character_id=?1 AND fact_id=?2",
+        params![character_id.as_str(), fact_id],
+        |row| row.get(0),
+    ).optional()?;
     let old_terms = {
         let mut statement = connection.prepare(
             "SELECT term FROM postings WHERE character_id=?1 AND fact_id=?2",
@@ -109,19 +114,12 @@ pub(crate) fn refresh_fact(
             )?;
         }
     }
-    let (doc_count, total_len): (i64, i64) = connection.query_row(
-        "SELECT COUNT(*), COALESCE(SUM(len),0) FROM doc_stats WHERE character_id=?1",
-        params![character_id.as_str()],
-        |row| Ok((row.get(0)?, row.get(1)?)),
-    )?;
-    connection.execute(
-        "INSERT INTO meta(key,value) VALUES('doc_count',?1) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
-        params![doc_count.to_string()],
-    )?;
-    connection.execute(
-        "INSERT INTO meta(key,value) VALUES('total_doc_len',?1) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
-        params![total_len.to_string()],
-    )?;
+    let new_len: Option<i64> = connection.query_row(
+        "SELECT len FROM doc_stats WHERE character_id=?1 AND fact_id=?2",
+        params![character_id.as_str(), fact_id],
+        |row| row.get(0),
+    ).optional()?;
+    adjust_corpus_stats(connection, old_len, new_len)?;
     Ok(())
 }
 
@@ -132,6 +130,7 @@ pub(crate) fn rebuild_index_tx(
     transaction.execute("DELETE FROM postings WHERE character_id=?1", params![character_id.as_str()])?;
     transaction.execute("DELETE FROM doc_stats WHERE character_id=?1", params![character_id.as_str()])?;
     transaction.execute("DELETE FROM term_stats WHERE character_id=?1", params![character_id.as_str()])?;
+    transaction.execute("UPDATE meta SET value='0' WHERE key IN ('doc_count','total_doc_len')", [])?;
     let ids = {
         let mut statement = transaction.prepare(
             "SELECT id FROM facts WHERE character_id=?1 AND tier='active' AND status IN ('active','uncertain') ORDER BY id",
@@ -167,6 +166,11 @@ pub(crate) fn remove_fact(
     character_id: &CharacterId,
     fact_id: &str,
 ) -> Result<(), MemoryError> {
+    let old_len: Option<i64> = connection.query_row(
+        "SELECT len FROM doc_stats WHERE character_id=?1 AND fact_id=?2",
+        params![character_id.as_str(),fact_id],
+        |row| row.get(0),
+    ).optional()?;
     let old_terms = {
         let mut statement = connection.prepare(
             "SELECT term FROM postings WHERE character_id=?1 AND fact_id=?2",
@@ -195,11 +199,28 @@ pub(crate) fn remove_fact(
             )?;
         }
     }
-    let (doc_count,total_len):(i64,i64)=connection.query_row(
-        "SELECT COUNT(*),COALESCE(SUM(len),0) FROM doc_stats WHERE character_id=?1",
-        params![character_id.as_str()],|row|Ok((row.get(0)?,row.get(1)?))
-    )?;
-    connection.execute("UPDATE meta SET value=?1 WHERE key='doc_count'",params![doc_count.to_string()])?;
-    connection.execute("UPDATE meta SET value=?1 WHERE key='total_doc_len'",params![total_len.to_string()])?;
+    adjust_corpus_stats(connection, old_len, None)?;
+    Ok(())
+}
+
+fn adjust_corpus_stats(
+    connection: &Connection,
+    old_len: Option<i64>,
+    new_len: Option<i64>,
+) -> Result<(), MemoryError> {
+    let delta_count = i64::from(new_len.is_some()) - i64::from(old_len.is_some());
+    let delta_len = new_len.unwrap_or(0) - old_len.unwrap_or(0);
+    let current_count: i64 = connection.query_row(
+        "SELECT value FROM meta WHERE key='doc_count'", [], |row| row.get::<_, String>(0),
+    )?.parse().map_err(|_| MemoryError::CorruptDatabase("invalid document count metadata".to_owned()))?;
+    let current_len: i64 = connection.query_row(
+        "SELECT value FROM meta WHERE key='total_doc_len'", [], |row| row.get::<_, String>(0),
+    )?.parse().map_err(|_| MemoryError::CorruptDatabase("invalid document length metadata".to_owned()))?;
+    let next_count = current_count.checked_add(delta_count).filter(|value| *value >= 0)
+        .ok_or_else(|| MemoryError::CorruptDatabase("document count metadata underflow".to_owned()))?;
+    let next_len = current_len.checked_add(delta_len).filter(|value| *value >= 0)
+        .ok_or_else(|| MemoryError::CorruptDatabase("document length metadata underflow".to_owned()))?;
+    connection.execute("UPDATE meta SET value=?1 WHERE key='doc_count'",params![next_count.to_string()])?;
+    connection.execute("UPDATE meta SET value=?1 WHERE key='total_doc_len'",params![next_len.to_string()])?;
     Ok(())
 }
