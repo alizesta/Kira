@@ -49,16 +49,17 @@ def build_runtime_kwargs(
     if profile is not None:
         if not isinstance(profile, Mapping):
             raise ValueError(f"decay profile for {character_id!r} must be a mapping")
-        rate = profile.get("decay_rate", 1.0)
-        if isinstance(rate, bool):
-            raise ValueError("decay_rate must be numeric, not boolean")
-        try:
-            rate = float(rate)
-        except (TypeError, ValueError, OverflowError) as exc:
-            raise ValueError("decay_rate must be numeric") from exc
-        if not math.isfinite(rate):
-            raise ValueError("decay_rate must be finite")
-        kwargs["decay_rate"] = rate
+        if "decay_rate" in profile:
+            rate = profile["decay_rate"]
+            if isinstance(rate, bool):
+                raise ValueError("decay_rate must be numeric, not boolean")
+            try:
+                rate = float(rate)
+            except (TypeError, ValueError, OverflowError) as exc:
+                raise ValueError("decay_rate must be numeric") from exc
+            if not math.isfinite(rate):
+                raise ValueError("decay_rate must be finite")
+            kwargs["decay_rate"] = rate
     for key in _RUNTIME_RULE_KEYS:
         if key not in rules:
             continue
