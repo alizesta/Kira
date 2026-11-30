@@ -236,9 +236,8 @@ impl PySelfAwarenessRuntime {
             .map_err(|error| PyValueError::new_err(error.to_string()))?;
         let signals: Vec<UserSignal> = names
             .iter()
-            .map(|name| UserSignal::parse(name)
-                .ok_or_else(|| PyValueError::new_err(format!("unknown signal: {name}"))))
-            .collect::<PyResult<Vec<_>>>()?;
+            .filter_map(|name| UserSignal::parse(name))
+            .collect();
         let unseen = self.runtime.unseen_model_signals(&id, &signals)
             .map_err(|error| PyValueError::new_err(error.to_string()))?;
         let names: Vec<&str> = unseen.iter().map(|signal| signal.as_str()).collect();
