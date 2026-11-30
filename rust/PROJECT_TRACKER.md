@@ -315,3 +315,13 @@
 - Added `RustMoodShadowIntegration.has_active_authority_marker(character_id)` to expose a lock-protected check for the durable active-authority marker without duplicating its path logic.
 - Clarified the missing-native-extension exception in `RustSelfAwarenessShadow.create()` to state that production emotion cutover cannot proceed without the Rust extension.
 - No tests were run; runtime verification remains with the repository owner.
+
+
+## High-risk audit remediation (2026-11-30)
+
+- [~] **Database recovery rollback:** recovery restores the original quarantined database and its -journal / -wal / -shm sidecars if quarantine movement, backup merge, or replacement write fails. A failed partial replacement is removed before the original files are returned. Regression coverage is authored; execution remains pending.
+- [~] **Rust integration lock ordering:** classification facade bootstrap enters mood.character_scope() before acquiring the per-character integration lock, removing the lock-order inversion in user-message and feedback classification. Regression coverage asserts the integration lock is not held during mood-scope bootstrap.
+- [~] **Idle lock retention:** the per-character lock registry uses weak values. Idle locks can be collected instead of being retained for every character ID ever seen. The native Rust aggregate uses owned state values; no Arc / Rc reference-cycle graph was found in the inspected core, so no speculative Rust ownership rewrite was made.
+- [~] **Test/CI coverage:** added a manual-only core safety workflow for Rust formatting/tests/Clippy and focused Python persistence/integration regressions. It is intentionally not triggered automatically, preserving the repository owner's GitHub Actions quota.
+- [~] **Tracker/source consistency:** restored the complete RustMoodShadowIntegration implementation that the eef2d6b commit had replaced with the retired 191-line runtime adapter. The restored implementation retains has_active_authority_marker; kira/mood.py and existing integration tests depend on this facade. The lock-order and weak-lock changes are applied on top of it.
+- **Verification:** regression tests are authored but not executed. No GitHub Actions run was triggered. Keep these items in progress until the owner authorizes local/native verification.
