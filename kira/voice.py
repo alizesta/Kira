@@ -207,6 +207,7 @@ class _Session:
         self.cond = threading.Condition()
         self.error_sent = False
         self.streaming = False          # fed while the reply is still being written
+        self.synthesizer = None          # optional injected cloud/backend sentence synthesizer
 
 
 class Speaker(QObject):
@@ -341,6 +342,40 @@ class Speaker(QObject):
             self._start_worker(sess)
         except Exception as e:                # a voice problem must never break the chat
             self._report(f"شروع صدا ناموفق بود: {type(e).__name__}: {e}")
+
+    def speak_with_synthesizer(
+        self, text, synthesizer, *, character_id="kira", voice_id=None,
+        emotion=None, rate=None, pitch=None, cache=False,
+    ):
+        """Run an injected sentence synthesizer off the Qt thread using the normal playback queue."""
+        if not callable(synthesizer):
+            raise TypeError("synthesizer must be callable")
+        try:
+            pieces = [piece for piece in (clean_for_speech(item) for item in split_sentences(text)) if piece]
+            if not pieces:
+                return
+            emotion_ids = [emotion] if isinstance(emotion, str) else emotion
+            prosody = dict(resolve_prosody(emotion_ids)) if emotion_ids is not None else dict(self._prosody)
+            self.stop()
+            self._prosody = prosody
+            session = self._new_session(
+                rate, pitch, cache, character_id=character_id,
+                voice_id=voice_id, emotion=emotion_ids,
+            )
+            session.prosody = dict(prosody)
+            session.sentences = pieces
+            session.input_done = True
+            session.synthesizer = synthesizer
+            self._start_worker(session)
+        except Exception as exc:
+            self._report(f"شروع صدای ابری ناموفق بود: {type(exc).__name__}: {exc}")
+
+    def prepare_generated_audio(self, audio: bytes, tag: str):
+        """Validate a generated WAV and stage it in Speaker's managed temporary directory."""
+        safe_tag = re.sub(r"[^a-zA-Z0-9_-]", "_", str(tag or "cloud"))
+        return self._save_local_wav(
+            f"generated_{safe_tag}", audio, False, "", ""
+        )
 
     def stream_active(self):
         s = self._session
@@ -540,7 +575,18 @@ class Speaker(QObject):
                         s.cond.wait(0.25)
                     text = s.sentences[idx]
                 try:
-                    result = (s.paths[idx], []) if idx in s.paths else run_with_retry(lambda: self._synth(s, idx, text), cancel_event=lambda: s.gen != self._gen)
+                    if idx in s.paths:
+                        result = (s.paths[idx], [])
+                    elif callable(s.synthesizer):
+                        result = run_with_retry(
+                            lambda: s.synthesizer(text, s),
+                            cancel_event=lambda: s.gen != self._gen,
+                        )
+                    else:
+                        result = run_with_retry(
+                            lambda: self._synth(s, idx, text),
+                            cancel_event=lambda: s.gen != self._gen,
+                        )
                 except Exception as exc:
                     result = None
                     if s.gen == self._gen:
