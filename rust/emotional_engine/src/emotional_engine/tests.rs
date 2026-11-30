@@ -59,6 +59,20 @@ fn epoch_state_with_emotions_decays_even_when_behavior_map_is_empty() {
 }
 
 #[test]
+fn epoch_state_with_empty_maps_still_recovers_energy_and_relationship() {
+    let mut engine = EmotionalEngine::new(0.0).unwrap();
+    engine.state.emotions.clear();
+    engine.state.behaviors.clear();
+    engine.state.energy = 76.0;
+    engine.state.relationship.tension = 50.0;
+
+    engine.advance(86_400.0).unwrap();
+
+    assert_eq!(engine.state.energy, 100.0);
+    assert_eq!(engine.state.relationship.tension, 48.0);
+}
+
+#[test]
 fn constructor_rejects_invalid_timestamps_instead_of_defaulting_to_epoch() {
     for invalid in [-1.0, f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
         assert!(EmotionalEngine::new(invalid).is_err(), "{invalid}");
