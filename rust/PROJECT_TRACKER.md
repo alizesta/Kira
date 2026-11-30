@@ -332,3 +332,10 @@
 - The migration retains the nearest allowed learned value for each trait; invalid/non-numeric values and invalid evidence continue to fail closed.
 - Added a Rust regression covering both upper and lower band overflow for `assertiveness` and `warmth`, then restores the generated learning payload through the native validator.
 - Verification: regression authored; Rust tests/build were not executed in this GitHub-only environment. Owner-run tests remain pending.
+
+## Legacy learned-trait startup migration fix (2026-11-30)
+
+- Fixed first-start Rust Authority migration when a legacy `personality_traits` snapshot contains drift but has no corresponding `feedback_evidence.applied` record. Previously the native importer rejected the entire character import and aborted Kira startup.
+- The importer now refuses to invent feedback provenance: unverified trait drift falls back to the character's canonical baseline while existing feedback evidence records are retained. Verified learned traits with applied evidence continue through the existing bounded/clamped migration path.
+- Added a Rust regression covering drift with only observed (not applied) feedback evidence and asserting both baseline restoration and evidence preservation.
+- Tests/build/PyO3 import were not run; owner verification remains required on Windows.
