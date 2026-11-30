@@ -336,7 +336,10 @@ class VoiceApplicationService(VoiceService):
             self._stream_cloud_text = ""
             self._stream_cloud_mode = False
             if text.strip():
-                self.tts_bridge.speak(text, character_id, emotion=emotion)
+                try:
+                    self.tts_bridge.speak(text, character_id, emotion=emotion)
+                except Exception as exc:
+                    self.on_error(f"TTS synthesis failed: {type(exc).__name__}: {exc}")
             return
         self.speaker.stream_end()
 
