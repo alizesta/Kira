@@ -160,6 +160,10 @@ class RustMoodShadowIntegration:
             )
         if not enabled:
             with self._lock_for(character_id):
+                if self._authority_marker_path(character_id).exists():
+                    raise RustAuthorityError(
+                        "cannot disable a cut-over character directly; use full character rollback"
+                    )
                 if self._authority.is_enabled(character_id) and self._authority_mutations.get(character_id, 0) > 0:
                     raise RustAuthorityError(
                         "cannot return to Python after Rust mutations until the character rollback projection is reconciled"
