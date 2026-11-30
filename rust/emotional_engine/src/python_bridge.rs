@@ -5,7 +5,6 @@ use crate::identity::{CharacterId, CharacterProfile};
 use crate::introspection::{ReflectionHint, SelfModel};
 use crate::memory::{EmotionalMemory, MemoryCreateOutcome};
 use crate::runtime::CharacterState;
-use crate::self_awareness::SelfAwarenessRuntime;
 use crate::EmotionalEngine;
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
@@ -263,8 +262,6 @@ pub fn resolve_emotion_name_json(name: &str, emotions_json: &str) -> PyResult<Op
 use crate::events::FeedbackCategory;
 use crate::self_awareness::{ReplyObservation, SelfAwarenessRuntime, UserTurn};
 
-#[pyclass(name = "SelfAwarenessRuntime")]
-
 fn restore_stored_envelope(
     runtime: &mut SelfAwarenessRuntime,
     id: &CharacterId,
@@ -336,6 +333,7 @@ fn restore_stored_envelope(
         .map_err(|error| error.to_string())
 }
 
+#[pyclass(name = "SelfAwarenessRuntime")]
 pub struct PySelfAwarenessRuntime {
     runtime: SelfAwarenessRuntime,
 }
