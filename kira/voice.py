@@ -332,8 +332,12 @@ class Speaker(QObject):
                 emotion_ids = emotion.get("emotions") or ()
                 emotion_intensity = emotion.get("intensity")
             else:
-                emotion_ids = [emotion] if isinstance(emotion, str) else emotion
+                emotion_ids = emotion
                 emotion_intensity = None
+            if isinstance(emotion_ids, str):
+                emotion_ids = [emotion_ids]
+            elif not isinstance(emotion_ids, (list, tuple, set)):
+                emotion_ids = ()
             prosody = (
                 dict(resolve_prosody(emotion_ids, emotion_intensity))
                 if emotion_ids is not None else dict(self._prosody)
