@@ -29,14 +29,33 @@ def _library_runtime_rules(library: object | None) -> Mapping[str, Any]:
     return runtime
 
 
-def build_runtime_kwargs(library: object | None, now: float) -> dict[str, Any]:
-    """Project explicit library overrides; Rust owns every runtime default and validation rule."""
+def build_runtime_kwargs(
+    library: object | None, now: float, character_id: str | None = None,
+) -> dict[str, Any]:
+    """Project shared and owner-scoped decay policy into the Rust runtime config."""
     timestamp = float(now)
     if not math.isfinite(timestamp) or timestamp < 0:
         raise ValueError("now must be a finite non-negative timestamp")
 
     rules = _library_runtime_rules(library)
     kwargs: dict[str, Any] = {"now": timestamp}
+    profiles = rules.get("character_decay_profiles", {})
+    if not isinstance(profiles, Mapping):
+        raise ValueError("character_decay_profiles must be a mapping")
+    profile = profiles.get(str(character_id)) if character_id is not None else None
+    if profile is not None:
+        if not isinstance(profile, Mapping):
+            raise ValueError(f"decay profile for {character_id!r} must be a mapping")
+        rate = profile.get("decay_rate", 1.0)
+        if isinstance(rate, bool):
+            raise ValueError("decay_rate must be numeric, not boolean")
+        try:
+            rate = float(rate)
+        except (TypeError, ValueError, OverflowError) as exc:
+            raise ValueError("decay_rate must be numeric") from exc
+        if not math.isfinite(rate) or not 0.1 <= rate <= 4.0:
+            raise ValueError("decay_rate must be finite and within [0.1, 4.0]")
+        kwargs["_character_decay_rate"] = rate
     for key in _RUNTIME_RULE_KEYS:
         if key not in rules:
             continue
@@ -50,6 +69,12 @@ def build_runtime_kwargs(library: object | None, now: float) -> dict[str, Any]:
         if not math.isfinite(number):
             raise ValueError(f"{key} must be finite")
         kwargs[key] = int(number) if key == "event_limit" else number
+
+    rate = kwargs.pop("_character_decay_rate", None)
+    if rate is not None:
+        # A larger weight shortens the half-life; a smaller weight slows recovery.
+        kwargs["emotion_half_life_s"] = float(kwargs.get("emotion_half_life_s", 1320.0)) / rate
+        kwargs["behavior_half_life_s"] = float(kwargs.get("behavior_half_life_s", 3300.0)) / rate
 
     deltas = rules.get("relationship_deltas", {})
     if not isinstance(deltas, Mapping):
