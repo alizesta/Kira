@@ -2,7 +2,7 @@
 
 Rust owns deterministic emotion, behavior, relationship, memory and learning state.
 Rust performs typed input classification and owns all emotion transitions. Python only formats prompts and renders the avatar.
-The legacy Python runtime is used only to import existing state once. It is never a production authority or fallback.
+The legacy Python runtime is retained only for one-time state import and restart compatibility projection. It is never a production authority or fallback.
 """
 from __future__ import annotations
 
@@ -613,20 +613,6 @@ def reset():
 def current(now=None, query=None) -> dict:
     """Read the authoritative Rust character snapshot; Python has no emotion-state fallback."""
     return _rust_authoritative_snapshot(now, query)
-
-
-def _profile_trait_fallback(character_id=None):
-    """Use the built-in profile baseline when its runtime is unavailable."""
-    owner = _safe_character_id(character_id or _current_character_id())
-    try:
-        from .personas import CHARACTERS
-        profile = CHARACTERS.get(owner) or {}
-        traits = profile.get("traits")
-        if isinstance(traits, dict) and traits:
-            return dict(traits)
-    except Exception:
-        _log.exception("Could not resolve built-in traits for character %s", owner)
-    return dict(BASE_TRAITS)
 
 
 def _runtime_snapshot(now=None, query=None):
