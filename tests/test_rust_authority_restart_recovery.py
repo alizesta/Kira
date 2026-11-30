@@ -133,13 +133,15 @@ def _aggregate(character_id: str, captured_at: float) -> dict:
 
 
 def _journal(character_id: str, captured_at: float) -> dict:
+    from kira.character.traits import BASE_TRAITS
+
     return {
         "schema_version": 1,
         "character_id": character_id,
         "captured_at": captured_at,
         "aggregate": _aggregate(character_id, captured_at),
         "python_state": {"updated": captured_at, "value": "pre-cutover"},
-        "base_traits": {"warmth": 0.8},
+        "base_traits": dict(BASE_TRAITS),
     }
 
 
@@ -176,7 +178,8 @@ def test_interrupted_authority_restores_latest_rust_aggregate_and_python_project
     assert runtime._state["memories"][0]["signal"] == "praise"
     assert runtime._state["memories"][0]["reinforcements"] == 1
     assert runtime._state["last_initiative"] == 9.5
-    assert runtime.base_traits
+    from kira.character.traits import BASE_TRAITS
+    assert runtime.base_traits == BASE_TRAITS
     assert json.loads(runtime.path.read_text(encoding="utf-8")) == runtime._state
     assert json.loads(sidecar.read_text(encoding="utf-8"))["aggregate"]["character_id"] == "kira"
     assert not manager._authority_marker_path("kira").exists()
