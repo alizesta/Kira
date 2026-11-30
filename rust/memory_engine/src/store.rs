@@ -223,6 +223,27 @@ impl MemoryStore {
         crate::retrieve::retrieve_lexical(&connection, character_id, query, limit, now, term_df_cap)
     }
 
+    /// Hybrid retrieval with candidate-restricted vector similarity and RRF.
+    pub fn retrieve_hybrid(
+        &self,
+        character_id: &CharacterId,
+        query: &str,
+        query_vector: Option<&[f32]>,
+        model_tag: Option<&str>,
+        index_version: u32,
+        limit: usize,
+        now: i64,
+        term_df_cap: usize,
+        flat_index_cap: usize,
+    ) -> Result<Vec<crate::retrieve::RetrievedFact>, MemoryError> {
+        self.ensure_scope(character_id)?;
+        let connection = self.open_reader(character_id)?;
+        crate::retrieve::retrieve_hybrid(
+            &connection, character_id, query, query_vector, model_tag, index_version,
+            limit, now, term_df_cap, flat_index_cap,
+        )
+    }
+
     /// Rebuild disposable lexical postings from authoritative facts in one transaction.
     pub fn rebuild_index(&self, character_id: &CharacterId) -> Result<usize, MemoryError> {
         self.ensure_scope(character_id)?;
