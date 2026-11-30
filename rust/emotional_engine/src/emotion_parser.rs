@@ -117,20 +117,26 @@ pub fn parse_reply_tags(value: &str, library: &Value) -> Result<String, String> 
         raw = trimmed.split_once('\n').map(|(_, rest)| rest.to_owned()).unwrap_or_default();
     }
 
-    if found.is_none() {
-        let first = raw.trim();
-        let bare = first.trim_end_matches(['.', '!', ',', ':', ';']).trim();
-        if !bare.is_empty() && !bare.contains('\n') {
-            if let Some(id) = resolve_name(bare, library) { found = Some((vec![id], None)); }
+    let legacy_moods = ["neutral", "happy", "excited", "sad", "bored", "angry", "shy", "surprised", "thinking", "sleepy"];
+    let mut retained_lines = Vec::new();
+    for line in raw.lines() {
+        let bare = line.trim().trim_end_matches(|c: char| matches!(c, '.' | '!' | ',' | ':' | ';')).trim();
+        if legacy_moods.iter().any(|mood| bare.eq_ignore_ascii_case(mood)) {
+            if found.is_none() {
+                if let Some(id) = resolve_name(bare, library) { found = Some((vec![id], None)); }
+            }
+            continue;
         }
-    }
-    raw = raw.lines().filter(|line| {
         let lower = line.trim().to_lowercase();
-        !(lower.starts_with("mood:") || lower.starts_with("mood=")
+        if lower.starts_with("mood:") || lower.starts_with("mood=")
             || lower.starts_with("emotion:") || lower.starts_with("emotion=")
             || lower.starts_with("حالت:") || lower.starts_with("حالت=")
-            || lower.starts_with("情绪：") || lower.starts_with("情绪:"))
-    }).collect::<Vec<_>>().join("\n");
+            || lower.starts_with("情绪：") || lower.starts_with("情绪:") {
+            continue;
+        }
+        retained_lines.push(line);
+    }
+    raw = retained_lines.join("\n");
     let text = clean_whitespace(&raw);
     let parsed = match found {
         Some((emotions, intensity)) => ParsedReply { text, emotions, intensity, source: "tag" },
