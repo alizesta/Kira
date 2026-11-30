@@ -119,7 +119,18 @@ class TTSBridge:
         for engine_id, backend in self.backends.items():
             if not callable(getattr(backend, "get_speakers", None)) or not callable(getattr(backend, "speak", None)):
                 raise TypeError(f"TTS backend '{engine_id}' must implement get_speakers() and speak()")
-        self.profiles = {}
+        self.profiles: dict[str, dict[str, str]] = {}
+        self.set_profiles(profiles or {})
+        self.default_character_id = self._normalise_character_id(default_character_id)
+        self.default_engine = str(default_engine or "local").strip().lower()
+        if not self.backends:
+            raise ValueError("At least one TTS backend must be registered")
+        if self.default_engine not in self.backends:
+            raise ValueError(f"Default TTS backend is not registered: {self.default_engine}")
+
+    def set_profiles(self, profiles: dict[str, dict[str, Any]]) -> None:
+        """Replace the complete persisted profile map, including deleted characters."""
+        normalized: dict[str, dict[str, str]] = {}
         if isinstance(profiles, dict):
             for character_id, profile in profiles.items():
                 if not isinstance(profile, dict):
@@ -128,16 +139,11 @@ class TTSBridge:
                     cid = self._normalise_character_id(character_id)
                 except ValueError:
                     continue
-                self.profiles[cid] = {
+                normalized[cid] = {
                     "engine": str(profile.get("engine") or "").strip().lower(),
                     "voice_id": str(profile.get("voice_id") or "").strip(),
                 }
-        self.default_character_id = self._normalise_character_id(default_character_id)
-        self.default_engine = str(default_engine or "local").strip().lower()
-        if not self.backends:
-            raise ValueError("At least one TTS backend must be registered")
-        if self.default_engine not in self.backends:
-            raise ValueError(f"Default TTS backend is not registered: {self.default_engine}")
+        self.profiles = normalized
 
     @staticmethod
     def _normalise_character_id(character_id: str | None) -> str:
