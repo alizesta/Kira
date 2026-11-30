@@ -58,6 +58,31 @@ pub struct FactRecord {
 }
 
 #[derive(Clone, Debug, PartialEq)]
+pub struct SummaryRecord {
+    pub id: String,
+    pub text: String,
+    pub ts: i64,
+    pub count: i64,
+    pub source_ids: String,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct VoiceSampleRecord {
+    pub id: String,
+    pub text: String,
+    pub ts: i64,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct HabitRecord {
+    pub hour_counts: Vec<u64>,
+    pub messages: u64,
+    pub chars: u64,
+    pub first_seen: Option<i64>,
+    pub distinct_days: u64,
+}
+
+#[derive(Clone, Debug, PartialEq)]
 pub struct EvidenceRecord {
     pub id: i64,
     pub fact_id: String,
@@ -281,6 +306,171 @@ impl MemoryStore {
             records.push(row?);
         }
         Ok(records)
+    }
+
+    pub fn put_summary(
+        &self,
+        character_id: &CharacterId,
+        summary: &SummaryRecord,
+    ) -> Result<(), MemoryError> {
+        self.ensure_scope(character_id)?;
+        if summary.id.trim().is_empty() || summary.text.trim().is_empty() || summary.count < 0 {
+            return Err(MemoryError::InvalidInput("summary fields are invalid"));
+        }
+        let source_ids: serde_json::Value = serde_json::from_str(&summary.source_ids)?;
+        if !source_ids.is_array() {
+            return Err(MemoryError::InvalidInput("summary source_ids must be a JSON array"));
+        }
+        let mut connection = self.lock_writer()?;
+        let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        transaction.execute(
+            "INSERT INTO summaries(id, character_id, text, ts, count, source_ids) VALUES(?1, ?2, ?3, ?4, ?5, ?6) ON CONFLICT(id) DO UPDATE SET text=excluded.text, ts=excluded.ts, count=excluded.count, source_ids=excluded.source_ids WHERE summaries.character_id=excluded.character_id",
+            params![summary.id, character_id.as_str(), summary.text, summary.ts, summary.count, summary.source_ids],
+        )?;
+        transaction.commit()?;
+        Ok(())
+    }
+
+    pub fn list_summaries(
+        &self,
+        character_id: &CharacterId,
+        limit: usize,
+    ) -> Result<Vec<SummaryRecord>, MemoryError> {
+        self.ensure_scope(character_id)?;
+        let connection = self.open_reader(character_id)?;
+        let mut statement = connection.prepare(
+            "SELECT id, text, ts, count, source_ids FROM summaries WHERE character_id=?1 ORDER BY ts DESC, id LIMIT ?2",
+        )?;
+        let rows = statement.query_map(params![character_id.as_str(), limit.clamp(1, 10_000) as i64], |row| {
+            Ok(SummaryRecord {
+                id: row.get(0)?,
+                text: row.get(1)?,
+                ts: row.get(2)?,
+                count: row.get(3)?,
+                source_ids: row.get(4)?,
+            })
+        })?;
+        let mut items = Vec::new();
+        for row in rows { items.push(row?); }
+        Ok(items)
+    }
+
+    pub fn delete_summary(
+        &self,
+        character_id: &CharacterId,
+        summary_id: &str,
+    ) -> Result<bool, MemoryError> {
+        self.ensure_scope(character_id)?;
+        let mut connection = self.lock_writer()?;
+        let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let changed = transaction.execute(
+            "DELETE FROM summaries WHERE character_id=?1 AND id=?2",
+            params![character_id.as_str(), summary_id],
+        )?;
+        transaction.commit()?;
+        Ok(changed != 0)
+    }
+
+    pub fn put_voice_sample(
+        &self,
+        character_id: &CharacterId,
+        sample: &VoiceSampleRecord,
+    ) -> Result<(), MemoryError> {
+        self.ensure_scope(character_id)?;
+        if sample.id.trim().is_empty() || sample.text.trim().is_empty() {
+            return Err(MemoryError::InvalidInput("voice sample fields are required"));
+        }
+        let mut connection = self.lock_writer()?;
+        let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        transaction.execute(
+            "INSERT INTO voice_samples(id, character_id, text, ts) VALUES(?1, ?2, ?3, ?4) ON CONFLICT(id) DO UPDATE SET text=excluded.text, ts=excluded.ts WHERE voice_samples.character_id=excluded.character_id",
+            params![sample.id, character_id.as_str(), sample.text, sample.ts],
+        )?;
+        transaction.commit()?;
+        Ok(())
+    }
+
+    pub fn list_voice_samples(
+        &self,
+        character_id: &CharacterId,
+        limit: usize,
+    ) -> Result<Vec<VoiceSampleRecord>, MemoryError> {
+        self.ensure_scope(character_id)?;
+        let connection = self.open_reader(character_id)?;
+        let mut statement = connection.prepare(
+            "SELECT id, text, ts FROM voice_samples WHERE character_id=?1 ORDER BY ts DESC, id LIMIT ?2",
+        )?;
+        let rows = statement.query_map(params![character_id.as_str(), limit.clamp(1, 10_000) as i64], |row| {
+            Ok(VoiceSampleRecord { id: row.get(0)?, text: row.get(1)?, ts: row.get(2)? })
+        })?;
+        let mut items = Vec::new();
+        for row in rows { items.push(row?); }
+        Ok(items)
+    }
+
+    pub fn delete_voice_sample(
+        &self,
+        character_id: &CharacterId,
+        sample_id: &str,
+    ) -> Result<bool, MemoryError> {
+        self.ensure_scope(character_id)?;
+        let mut connection = self.lock_writer()?;
+        let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let changed = transaction.execute(
+            "DELETE FROM voice_samples WHERE character_id=?1 AND id=?2",
+            params![character_id.as_str(), sample_id],
+        )?;
+        transaction.commit()?;
+        Ok(changed != 0)
+    }
+
+    pub fn set_habits(
+        &self,
+        character_id: &CharacterId,
+        habits: &HabitRecord,
+    ) -> Result<(), MemoryError> {
+        self.ensure_scope(character_id)?;
+        if habits.hour_counts.len() != 24 {
+            return Err(MemoryError::InvalidInput("habit hour_counts must contain 24 buckets"));
+        }
+        let encoded = serde_json::to_string(&habits.hour_counts)?;
+        let mut connection = self.lock_writer()?;
+        let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        transaction.execute(
+            "INSERT INTO habits(character_id, hour_counts, messages, chars, first_seen, distinct_days) VALUES(?1, ?2, ?3, ?4, ?5, ?6) ON CONFLICT(character_id) DO UPDATE SET hour_counts=excluded.hour_counts, messages=excluded.messages, chars=excluded.chars, first_seen=excluded.first_seen, distinct_days=excluded.distinct_days",
+            params![
+                character_id.as_str(), encoded, habits.messages as i64, habits.chars as i64,
+                habits.first_seen, habits.distinct_days as i64
+            ],
+        )?;
+        transaction.commit()?;
+        Ok(())
+    }
+
+    pub fn get_habits(
+        &self,
+        character_id: &CharacterId,
+    ) -> Result<Option<HabitRecord>, MemoryError> {
+        self.ensure_scope(character_id)?;
+        let connection = self.open_reader(character_id)?;
+        let row: Option<(String, i64, i64, Option<i64>, i64)> = connection.query_row(
+            "SELECT hour_counts, messages, chars, first_seen, distinct_days FROM habits WHERE character_id=?1",
+            params![character_id.as_str()],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?, row.get(4)?)),
+        ).optional()?;
+        row.map(|(encoded, messages, chars, first_seen, distinct_days)| {
+            let hour_counts: Vec<u64> = serde_json::from_str(&encoded)?;
+            if hour_counts.len() != 24 || messages < 0 || chars < 0 || distinct_days < 0 {
+                return Err(MemoryError::CorruptDatabase("stored habit counters are invalid".to_owned()));
+            }
+            Ok(HabitRecord {
+                hour_counts,
+                messages: messages as u64,
+                chars: chars as u64,
+                first_seen,
+                distinct_days: distinct_days as u64,
+            })
+        }).transpose()
     }
 
     /// Quarantine payloads are retained for inspection; callers must avoid
