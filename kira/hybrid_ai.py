@@ -301,12 +301,12 @@ class HybridRouter:
             "qwen3.5", "qwen35", "minicpm-v", "pixtral", "molmo", "internvl",
             "llama-3.2-vision",
         )
-        if cfg.get("vision_enabled") is True:
-            return True
-        # Embedding endpoints do not accept conversational image input, even when
-        # their provider family also offers multimodal generation models.
+        # Embedding endpoints do not accept conversational image input, even
+        # when the provider is otherwise opted in for custom Vision routes.
         if "embedding" in model or model.startswith("text-embedding"):
             return False
+        if cfg.get("vision_enabled") is True:
+            return True
         if provider == "ollama":
             # Capabilities belong to a specific Ollama server + model pair.
             endpoint = str(self.settings.get("ollama_url") or "http://localhost:11434").rstrip("/")
