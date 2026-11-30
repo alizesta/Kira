@@ -149,6 +149,13 @@ When the owner lifts the waiver, run these gates and report exact results. Until
 - **Blockers:** Owner verification waiver; Stage 2 runtime parity and Stage 3 runtime isolation gates; supported Windows/MSVC host required.
 - **Next:** After owner lifts waiver and accepts Stages 2–3, execute the exact Windows acceptance runbook and record real evidence. No PASS is claimed.
 
+### 2026-11-30 — Stage 5 — Agent: Hana [SOURCE PREPARATION — VERIFICATION DEFERRED]
+- **Result:** Added a per-character durable authority-active marker before cutover and startup recovery before `_runtime_for` returns a character runtime. Recovery validates marker/journal scope, restores the pre-cutover Python state and traits, verifies the persisted projection, then clears the marker. Missing/corrupt evidence blocks startup.
+- **Files:** `kira/mood.py`, `kira/emotion/rust_runtime_integration.py`, `tests/test_rust_authority_restart_recovery.py`, `rust/docs/STAGE5_ACCEPTANCE.md`, `rust/PROJECT_TRACKER.md`.
+- **Coverage authored:** Successful recovery, missing-journal fail-closed behavior and cross-character marker rejection.
+- **Checks:** GitHub fetch-back and static source inspection only. No Python tests, builds, imports, parity, formatting, Clippy, Windows/PyO3 or GitHub Actions run.
+- **Status:** Source implementation added; runtime restart recovery, native sidecar reconciliation, full rollback and Stage 2–4 acceptance remain unverified. Authority hard block remains active.
+
 ## 7. Reference map
 
 - `ARCHITECTURE.md`: target architecture, verified source/module ownership (including aggregate snapshots and learning submodules), event envelope, character profile guardrails and migration invariants.
