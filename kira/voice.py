@@ -556,11 +556,12 @@ class Speaker(QObject):
         from .voice_prosody import expand_persian_numbers
 
         profile_map = self.settings.get("character_tts_profiles") or {}
-        profile = profile_map.get(s.character_id, {}) if isinstance(profile_map, dict) else {}
+        character_id = str(getattr(s, "character_id", "kira") or "kira").strip().lower()
+        profile = profile_map.get(character_id, {}) if isinstance(profile_map, dict) else {}
         profile = profile if isinstance(profile, dict) else {}
         engine = str(profile.get("engine") or self.settings.get("tts_engine") or "piper").strip().lower()
-        selected_voice = str(s.voice_id or profile.get("voice_id") or "").strip()
-        if engine == "kitten" and not self._ARABIC_SCRIPT.search(str(text)):
+        selected_voice = str(getattr(s, "voice_id", "") or profile.get("voice_id") or "").strip()
+        if engine == "kitten" and not Speaker._ARABIC_SCRIPT.search(str(text)):
             return self._synth_kitten(s, idx, text, selected_voice or None)
         if selected_voice == "mana":
             model_path = ""
@@ -658,7 +659,8 @@ class Speaker(QObject):
         """One English sentence with KittenTTS 2 (CPU ONNX); same file/envelope contract as the Piper path."""
         from . import kitten_tts
         profile_map = self.settings.get("character_tts_profiles") or {}
-        profile = profile_map.get(s.character_id, {}) if isinstance(profile_map, dict) else {}
+        character_id = str(getattr(s, "character_id", "kira") or "kira").strip().lower()
+        profile = profile_map.get(character_id, {}) if isinstance(profile_map, dict) else {}
         profile = profile if isinstance(profile, dict) else {}
         model = str(selected_model or profile.get("model") or self.settings.get("kitten_model") or "mini").lower()
         if not kitten_tts.runtime_installed():
