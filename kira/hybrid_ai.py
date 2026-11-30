@@ -60,6 +60,9 @@ from .hybrid_providers import (  # noqa: F401 - re-exported for backward compati
     redact,
 )
 
+_VISION_HEAVY = contextvars.ContextVar("kira_vision_heavy", default=False)
+
+
 class HybridRouter:
     """Ordered Route router: manual choice > priority order; per-route timeout and cooldown; failover; streaming; metrics."""
 
@@ -240,6 +243,13 @@ class HybridRouter:
             is_google=route_model.is_google,
             supports_vision=self._route_supports_vision,
         )
+        if _VISION_ONLY.get() and _VISION_HEAVY.get():
+            ordered = prioritize_heavy_vision(
+                ordered,
+                self._provider_cfg,
+                route_model.is_google,
+                _PREFER.get() or self.settings.get("manual_route_id", ""),
+            )
         self.last_route_decisions = [
             {"route_id": item.route_id, "allowed": item.allowed, "reason": item.reason}
             for item in decisions
@@ -326,13 +336,15 @@ class HybridRouter:
         return any(token in model for token in known)
 
     @contextlib.contextmanager
-    def vision_scope(self, route_id=""):
-        """Restrict this request and all failovers to routes known to accept images."""
+    def vision_scope(self, route_id="", *, heavy=False):
+        """Restrict this request to Vision routes and preserve its fast/heavy tier across failover."""
         prefer_token = _PREFER.set(str(route_id or ""))
         vision_token = _VISION_ONLY.set(True)
+        heavy_token = _VISION_HEAVY.set(bool(heavy))
         try:
             yield self
         finally:
+            _VISION_HEAVY.reset(heavy_token)
             _VISION_ONLY.reset(vision_token)
             _PREFER.reset(prefer_token)
 
