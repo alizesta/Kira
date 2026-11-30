@@ -65,7 +65,7 @@
   - **Scope:** Route short, casual text turns (no image frame or heavy tool call required) to fast models (`qwen2.5:3b` local or `gemini-flash-lite-latest`), while automatically escalating OCR-heavy vision frames or complex tool-use turns to `gemini-3.8-flash` / `gemini-4-hydrogen`.
   - **Acceptance Criteria:** Casual chat routes to the fast tier with measurable TTFT reduction; vision/OCR and tool tasks escalate automatically.
 
-- [ ] **TASK-022: Silent Exponential-Backoff Auto-Retry for LLM & TTS**
+- [~] **TASK-022: Silent Exponential-Backoff Auto-Retry for LLM & TTS**
   - **Target Layer:** Python API Client & TTS Dispatcher
   - **Scope:** Wrap LLM inference and TTS synthesis calls with a silent retry handler (up to 2 retries with short exponential backoff) on transient timeouts/5xx errors before surfacing a fallback message.
   - **Acceptance Criteria:** Simulated single-packet/timeout failures recover transparently without user-facing error responses.
@@ -196,3 +196,11 @@
 - Removed a potential underflow in the rate application: transitions previously formed `half_life / decay_rate`, which can become zero for a valid subnormal positive half-life at the maximum rate. The decay exponent now computes `(elapsed / half_life) * decay_rate` directly for emotions, behaviors and momentum.
 - Added `minimum_positive_half_life_and_max_decay_rate_keep_zero_elapsed_stable` to verify a zero-time advance remains unchanged with the smallest positive f64 half-life and maximum supported rate.
 - The Rust engine test module now contains 45 `#[test]` functions and two helpers. Execution remains pending.
+
+
+## TASK-022 Initial Implementation Notes (2026-11-30)
+- Started on existing `new-main`; no branch created.
+- Added bounded retry helper (`kira/retry_utils.py`): transient errors are retried at most twice with 250ms then 500ms delay; non-transient/auth errors are not retried; cancellation interrupts delay.
+- Wired sentence-level TTS synthesis worker to retry transient synthesis errors silently before surfacing failure.
+- Added unit coverage for retry count, delays, transient classification and permanent failures.
+- LLM request-path integration remains pending. Tests authored but not executed in remote-only environment.
