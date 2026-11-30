@@ -137,14 +137,14 @@
 - Removed duplicated Python trait-learning deltas, offsets, thresholds and cooldown constants from `kira/character/traits.py`; only stable profile baseline defaults remain.
 - Audited `kira/emotion/lifecycle.py`: it only gates event submission by role and completed-stream status, so it remains a transport/session lifecycle adapter; Rust validates and owns the resulting state transitions.
 - Removed Python runtime-default constants from `rust_policy.py`; Python now serializes only explicit library overrides and Rust supplies defaults and validates runtime configuration.
-- Moved reply-emotion normalization, model-signal allowlisting/deduplication/capping, user-interaction memory candidate selection/impact, and reply-memory eligibility into Rust. `mood.py` now forwards inputs and persists Rust-selected memory DTOs; `parser.py` only extracts model-tag syntax.
+- Moved reply-emotion normalization, model-signal allowlisting/deduplication/capping, user-interaction memory candidate selection/impact, reply-memory eligibility, and runtime event-effect allowlist/filtering into Rust. `mood.py` now forwards inputs and persists Rust-selected memory DTOs; `parser.py` only extracts model-tag syntax; `rust_policy.py` serializes raw event/config data.
 - Emotion library JSON loading, alias resolution, reaction/animation selection, stable profile defaults, prompt wording and completed-stream lifecycle gating remain Python presentation/config/transport adapters.
 - Seventeen Rust regression tests across behavior, classifier, events, memory, model-signal deduplication and per-character decay are authored but not executed under the owner verification waiver. Native compilation and PyO3/Windows acceptance remain unverified.
 
 
 ## TASK-020 Implementation Notes
 
-- Added character-scoped `decay_rate` profiles to `emotion_library/rules.json`: Kira 0.8 (slower recovery), Ren 1.0 (shared baseline), Mika 1.4 (faster recovery).
+- Added character-scoped `decay_rate` profiles to top-level `character_decay_profiles` in `emotion_library/reactions.json`: Kira 0.8 (slower recovery), Ren 1.0 (shared baseline), Mika 1.4 (faster recovery).
 - `kira/emotion/rust_policy.py` now selects the character profile from `Library.character_decay_profiles` and passes only the explicit finite rate to Rust. Python no longer calculates adjusted half-lives or validates the rate range.
 - `RustSelfAwarenessShadow.register` passes the explicit character ID. Rust `RuntimeConfig` owns the default rate, validates the [0.1, 4.0] range, persists it compatibly in snapshots, and computes effective emotion/behavior half-lives inside native transitions.
 - Updated `tests/test_emotion_decay_profiles.py` to assert distinct rates are passed unchanged, unknown/missing profiles omit the override, and finite out-of-range values are left for Rust validation. Rust config/transition tests cover range validation and actual decay scaling.
@@ -155,8 +155,8 @@
 ## TASK-020 Reactions Integration Correction (2026-11-30)
 
 - Moved per-character `decay_rate` profiles from the transitional `rules.json` location into top-level `character_decay_profiles` in `reactions.json`, matching the task's explicit data contract.
-- `Library._add_reactions` now loads those profiles into `Library.character_decay_profiles`; `rust_policy.build_runtime_kwargs` resolves the exact character ID from that loaded library and validates its rate before projecting the per-character emotion/behavior half-lives into Rust.
+- `Library._add_reactions` loads those profiles into `Library.character_decay_profiles`; `rust_policy.build_runtime_kwargs` resolves the exact character ID and passes its finite rate unchanged. Rust validates its range and computes effective emotion/behavior half-lives.
 - Removed the profiles from shared `rules.json`; shared runtime decay values remain there. The Rust aggregate snapshot stores `runtime_config_json`, so its existing restore path reconstructs the per-character config rather than relying on registration defaults.
-- Replaced the profile tests with loader-backed tests that load the actual emotion library and assert distinct Kira/Ren/Mika half-lives, neutral fallback for unknown IDs, and invalid/missing rate behavior.
+- Replaced the profile tests with loader-backed tests that load the actual emotion library and assert distinct Kira/Ren/Mika rates, neutral fallback for unknown IDs, and Python serialization behavior; Rust tests cover invalid/missing rate behavior.
 - Prompt projection remains through the existing Rust-authoritative mood snapshot path; no Python decay was introduced.
 - Tests have not yet been executed. TASK-020 remains in progress pending local test execution and final integration checks.
