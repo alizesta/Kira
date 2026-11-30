@@ -335,6 +335,24 @@ impl PySelfAwarenessRuntime {
         }
     }
 
+    /// Prepare a validated create/reinforce memory event entirely in Rust.
+    pub fn prepare_memory_event_json(
+        &self,
+        character_id: &str,
+        kind: &str,
+        text: &str,
+        impact: f64,
+        now: f64,
+        signal: Option<&str>,
+    ) -> PyResult<String> {
+        let id = CharacterId::new(character_id.to_owned())
+            .map_err(|error| PyValueError::new_err(error.to_string()))?;
+        let payload = self.runtime.prepare_memory_event(&id, kind, text, impact, now, signal)
+            .map_err(|error| PyValueError::new_err(error.to_string()))?;
+        serde_json::to_string(&payload)
+            .map_err(|error| PyValueError::new_err(error.to_string()))
+    }
+
     /// Build a deterministic character-scoped ID for a new emotional memory.
     pub fn legacy_memory_id(
         &self,
