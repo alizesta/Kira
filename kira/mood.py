@@ -66,7 +66,6 @@ def _serialize_character_transition(function):
 
 FILE_NAME = "kira_mood.json"
 ENERGY_START = 78.0
-EMOTIONS = tuple(SHOW.keys())
 STATE_FILE = "kira_emotional_state.json"
 SHOW = {
     "happy": "light, bright, quick to laugh", "sad": "quieter, softer, shorter, a little vulnerable", "angry": "sharp, clipped, openly irritated",
@@ -83,6 +82,7 @@ SHOW = {
     "nostalgic": "softly remembering the past", "confident": "self-assured without being dismissive",
     "confused": "puzzled and seeking clarity", "relieved": "letting tension go", "content": "quietly satisfied",
 }
+EMOTIONS = tuple(SHOW.keys())
 
 # Behavioral disposition is separate from emotion: it changes HOW the active character responds, not WHAT they feel.
 BEHAVIORS = ("playful", "teasing", "tsundere", "sarcastic", "quiet", "affectionate", "clingy", "stubborn",
