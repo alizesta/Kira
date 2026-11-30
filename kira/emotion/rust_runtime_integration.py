@@ -355,6 +355,10 @@ class RustMoodShadowIntegration:
     def _authority_disabled_path(self, character_id: str) -> Path:
         return DATA_DIR / "rust_feedback_shadow" / f"{character_id}.authority.disabled.json"
 
+    def has_active_authority_marker(self, character_id: str) -> bool:
+        cid = RustAuthorityGate._validate_id(character_id)
+        return self._authority_marker_path(cid).exists()
+
     def is_authority_rollback_disabled(self, character_id: str) -> bool:
         cid = RustAuthorityGate._validate_id(character_id)
         path = self._authority_disabled_path(cid)
