@@ -240,6 +240,25 @@ pub fn build_emotional_prompt_json(state_json: &str, mode: &str) -> PyResult<Str
     Ok(crate::emotion_prompt::build_emotional_prompt(&state, mode))
 }
 
+
+/// Validate a versioned emotion-library JSON document in native Rust.
+#[pyfunction]
+pub fn validate_emotion_library_document_json(payload: &str, expected_kind: &str) -> PyResult<String> {
+    crate::emotion_library::validate_document(payload, expected_kind)
+        .map_err(PyValueError::new_err)
+}
+
+/// Resolve an emotion ID, display name, or alias using the native library vocabulary.
+#[pyfunction]
+pub fn resolve_emotion_name_json(name: &str, emotions_json: &str) -> PyResult<Option<String>> {
+    let emotions: serde_json::Value = serde_json::from_str(emotions_json)
+        .map_err(|error| PyValueError::new_err(error.to_string()))?;
+    if !emotions.is_array() {
+        return Err(PyValueError::new_err("emotion vocabulary must be an array"));
+    }
+    Ok(crate::emotion_library::resolve_name(name, &emotions))
+}
+
 // PyO3 facade bridge for the explicit KR-08 shadow adapter.
 use crate::events::FeedbackCategory;
 use crate::self_awareness::{ReplyObservation, SelfAwarenessRuntime, UserTurn};
