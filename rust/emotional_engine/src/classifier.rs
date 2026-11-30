@@ -51,7 +51,7 @@ pub fn classify_reply_emotion(
                 .parse::<i64>()
                 .or_else(|_| value.parse::<f64>().map(|number| number.trunc() as i64))
                 .unwrap_or(default),
-            Some(serde_json::Value::Bool(value)) => i64::from(*value),
+            Some(serde_json::Value::Bool(value)) => if *value { 1 } else { 0 },
             _ => default,
         }
     };
