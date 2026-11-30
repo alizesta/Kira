@@ -1,9 +1,8 @@
 """Per-character adapter for Rust-owned emotional state.
 
 Rust owns deterministic emotion, behavior, relationship, memory and learning state.
-Python performs typed input classification, prompt wording and avatar rendering.
-The legacy Python runtime is retained only for import and an explicit emergency
-rollback; it is never a silent fallback after Rust authority has been activated.
+Rust performs typed input classification and owns all emotion transitions. Python only formats prompts and renders the avatar.
+The legacy Python runtime is used only to import existing state once. It is never a production authority or fallback.
 """
 from __future__ import annotations
 
@@ -387,17 +386,8 @@ def record_rust_user_confirmed_capability(
 
 
 def rollback_rust_authority(character_id, now=None):
-    """Restore one character's full Rust checkpoint and persist an explicit rollback opt-out."""
-    from .emotion.rust_runtime_integration import integration
-
-    owner = _safe_character_id(character_id)
-    with _runtime_transition_lock(owner):
-        token = _ACTIVE_CHARACTER_CONTEXT.set(owner)
-        try:
-            runtime = _runtime_for(owner)
-            return integration().rollback_authoritative_character(owner, runtime, now)
-        finally:
-            _ACTIVE_CHARACTER_CONTEXT.reset(token)
+    """Python emotional authority has been retired; rollback to it is disabled."""
+    raise RuntimeError("Python emotion rollback is disabled; Rust remains the sole authority.")
 
 def rust_authority_enabled(character_id=None):
     """Return whether the character's Rust aggregate is the active production authority."""
@@ -685,339 +675,110 @@ def detect_feedback(text):
 # ---------------- updates ----------------
 @_serialize_character_transition
 def on_user_message(text, now=None) -> list[str]:
-    if rust_authority_enabled():
-        timestamp = time.time() if now is None else float(now)
-        found = detect_user_states(text)
-        _apply_authoritative_event(
-            timestamp, "classifier", {"kind": "user_message", "signals": found},
-        )
-        from .emotion.rust_runtime_integration import integration
-        integration().observe_authoritative_memories(_current_character_id(), text, found, timestamp)
-        feedback = detect_feedback(text)
-        if feedback:
-            _apply_authoritative_feedback(timestamp, feedback)
-        return found
-    _ensure_runtime_migration()
-    """Called once for every user message. Updates emotional, behavioral and conversational-energy layers."""
-    now = time.time() if now is None else now
-    with _lock:
-        state = _load()
-        gap = now - state["last_chat"] if state["last_chat"] else 0
-        elapsed = now - state["updated"] if state["updated"] else 0
-        scores = _faded(state["scores"], elapsed)
-        behavior_scores = _faded_behaviors(state["behavior_scores"], elapsed)
-        energy = _energy_at(state, now)
-        found = detect_user_states(text)
-
-        for name in found:
-            _rx, _guide, impulses, cool = USER_STATES[name]
-            for emo in cool:
-                if emo in scores:
-                    scores[emo] *= 0.35
-            for emo, amount in impulses.items():
-                _bump(scores, emo, amount)
-
-            for behavior in USER_BEHAVIOR_COOL.get(name, ()):
-                if behavior in behavior_scores:
-                    behavior_scores[behavior] *= 0.35
-            for behavior, amount in USER_BEHAVIOR_IMPULSES.get(name, {}).items():
-                _bump(behavior_scores, behavior, amount)
-
-        away = gap / 3600 if gap >= AWAY_AFTER else 0.0
-        if away:
-            _bump(scores, "affectionate", 18)
-            _bump(scores, "jealous", 8)
-            _bump(behavior_scores, "affectionate", 10)
-            _bump(behavior_scores, "clingy", 8)
-
-        energy = max(0.0, energy - ENERGY_USER_COST)
-        state.update({
-            "scores": {k: round(v, 2) for k, v in scores.items()},
-            "behavior_scores": {k: round(v, 2) for k, v in behavior_scores.items()},
-            "energy": round(energy, 2), "energy_updated": now,
-            "updated": now, "last_chat": now, "user_states": found,
-            "away_hours": round(away, 1),
-        })
-        _save(state)
-    try:
-        runtime = _runtime_for()
-        with _runtime_transition_lock():
-            rust_shadow = _prepare_rust_shadow(runtime, now)
-            event = _canonical_rust_event(
-                _current_character_id(), now, "classifier",
-                {"kind": "user_message", "signals": found},
-            )
-            python_snapshot = _verify_rust_event(
-                now, rust_shadow, event,
-                lambda: runtime.on_user_message(text, found, now=now),
-            )
-            feedback = detect_feedback(text)
-            if feedback:
-                feedback_event = _canonical_rust_event(
-                    _current_character_id(), now, "classifier",
-                    {"kind": "feedback", "category": feedback, "evidence_confidence": 1.0},
-                )
-                _verify_rust_feedback_event(
-                    runtime, rust_shadow, now, feedback_event,
-                    lambda: runtime.observe_feedback(feedback, text=text, now=now),
-                )
-    except Exception:
-        _log.warning("Unable to update user mood or feedback", exc_info=True)
+    """Classify and apply one user turn through the character-scoped Rust aggregate."""
+    timestamp = time.time() if now is None else float(now)
+    found = detect_user_states(text)
+    _apply_authoritative_event(
+        timestamp, "classifier", {"kind": "user_message", "signals": found},
+    )
+    from .emotion.rust_runtime_integration import integration
+    integration().observe_authoritative_memories(
+        _current_character_id(), str(text or ""), found, timestamp,
+    )
+    feedback = detect_feedback(text)
+    if feedback:
+        _apply_authoritative_feedback(timestamp, feedback)
     return found
 
 
 MODEL_STATE_WEIGHT = 0.6        # a state inferred by the model is less certain than a local keyword match
 
 
+MODEL_STATE_WEIGHT = 0.6
+
+
 @_serialize_character_transition
 def on_model_user_states(states, now=None) -> list[str]:
-    """States the MODEL read from the user's last message (the [user:state] reply tag). Only states the local keyword
-    detector did not already find for that message are applied, at reduced strength, without an energy cost."""
-    if rust_authority_enabled():
-        timestamp = time.time() if now is None else float(now)
-        wanted = [s for s in dict.fromkeys(states or ()) if s in USER_STATES]
-        current_state = _rust_authoritative_snapshot(timestamp) or {}
-        seen = set(current_state.get("user_states") or [])
-        new = [signal for signal in wanted if signal not in seen]
-        if new:
-            _apply_authoritative_event(
-                timestamp, "model_inference",
-                {"kind": "model_signals", "signals": new, "weight": MODEL_STATE_WEIGHT},
-            )
-        return new
-    _ensure_runtime_migration()
-    now = time.time() if now is None else now
-    wanted = [s for s in dict.fromkeys(states or ()) if s in USER_STATES]
+    """Apply model-provided user-state evidence through Rust without double-counting."""
+    timestamp = time.time() if now is None else float(now)
+    wanted = [signal for signal in dict.fromkeys(states or ()) if signal in USER_STATES]
     if not wanted:
         return []
-    with _lock:
-        state = _load()
-        new = [s for s in wanted if s not in state["user_states"]]
-        if not new:
-            return []
-        elapsed = now - state["updated"] if state["updated"] else 0
-        scores = _faded(state["scores"], elapsed)
-        behavior_scores = _faded_behaviors(state["behavior_scores"], elapsed)
-        for name in new:
-            _rx, _guide, impulses, cool = USER_STATES[name]
-            for emo in cool:
-                if emo in scores:
-                    scores[emo] *= 0.5
-            for emo, amount in impulses.items():
-                _bump(scores, emo, amount * MODEL_STATE_WEIGHT)
-            for behavior in USER_BEHAVIOR_COOL.get(name, ()):
-                if behavior in behavior_scores:
-                    behavior_scores[behavior] *= 0.5
-            for behavior, amount in USER_BEHAVIOR_IMPULSES.get(name, {}).items():
-                _bump(behavior_scores, behavior, amount * MODEL_STATE_WEIGHT)
-        state.update({
-            "scores": {k: round(v, 2) for k, v in scores.items()},
-            "behavior_scores": {k: round(v, 2) for k, v in behavior_scores.items()},
-            "updated": now, "user_states": list(dict.fromkeys(list(state["user_states"]) + new)),
-        })
-        _save(state)
-    try:
-        runtime = _runtime_for()
-        with _runtime_transition_lock():
-            rust_shadow = _prepare_rust_shadow(runtime, now)
-            event = _canonical_rust_event(
-                _current_character_id(), now, "model_inference",
-                {"kind": "model_signals", "signals": new, "weight": MODEL_STATE_WEIGHT},
-            )
-            python_snapshot = _verify_rust_event(
-                now, rust_shadow, event,
-                lambda: runtime.on_model_signals(new, now=now),
-            )
-    except Exception:
-        _log.warning("Unable to apply model-read user state", exc_info=True)
+    current_state = _rust_authoritative_snapshot(timestamp)
+    seen = set(current_state.get("user_states") or [])
+    new = [signal for signal in wanted if signal not in seen]
+    if new:
+        _apply_authoritative_event(
+            timestamp, "model_inference",
+            {"kind": "model_signals", "signals": new, "weight": MODEL_STATE_WEIGHT},
+        )
     return new
 
 
 @_serialize_character_transition
 def on_reply(emotions, intensity=None, now=None, text=""):
-    if rust_authority_enabled():
-        timestamp = time.time() if now is None else float(now)
-        valid = [emotion for emotion in (emotions or []) if emotion in EMOTIONS and emotion != "neutral"][:3]
-        level = max(0.0, min(100.0, float(intensity))) if intensity is not None else 35.0
-        try:
-            repetition.record(_current_character_id(), text)
-        except Exception:
-            pass
-        result = _apply_authoritative_event(
-            timestamp, "character_runtime",
-            {"kind": "reply", "emotions": valid, "intensity": level},
-        )
-        if text and level >= 50.0 and any(
-            emotion in valid for emotion in ("sad", "angry", "fearful", "disappointed")
-        ):
-            from .emotion.rust_runtime_integration import integration
-            integration().observe_authoritative_memory(
-                _current_character_id(), "kira_emotion", str(text), level * 0.25,
-                timestamp, None,
-            )
-        return result
-    _ensure_runtime_migration()
-    """Carry the active character's reply emotions forward and update their behavioral disposition."""
-    now = time.time() if now is None else now
-    emotions = [e for e in (emotions or []) if e in EMOTIONS and e != "neutral"]
+    """Submit model-selected reply emotions to Rust exactly once."""
+    timestamp = time.time() if now is None else float(now)
+    valid = [emotion for emotion in (emotions or []) if emotion in EMOTIONS and emotion != "neutral"][:3]
     level = max(0.0, min(100.0, float(intensity))) if intensity is not None else 35.0
-    with _lock:
-        state = _load()
-        elapsed = now - state["updated"] if state["updated"] else 0
-        scores = _faded(state["scores"], elapsed)
-        behavior_scores = _faded_behaviors(state["behavior_scores"], elapsed)
-        for i, emo in enumerate(emotions[:3]):
-            scores[emo] = max(scores.get(emo, 0.0), level * (0.85, 0.6, 0.42)[i])
-            for behavior, amount in REPLY_BEHAVIOR.get(emo, {}).items():
-                _bump(behavior_scores, behavior, amount * (level / 60.0))
-        energy = max(0.0, _energy_at(state, now) - ENERGY_REPLY_COST)
-        state.update({
-            "scores": {k: round(v, 2) for k, v in scores.items()},
-            "behavior_scores": {k: round(v, 2) for k, v in behavior_scores.items()},
-            "energy": round(energy, 2), "energy_updated": now, "updated": now,
-        })
-        _save(state)
     try:
         repetition.record(_current_character_id(), text)
-    except Exception:  # noqa: BLE001 - a guard must never break replies
-        pass
-    try:
-        runtime = _runtime_for()
-        with _runtime_transition_lock():
-            rust_shadow = _prepare_rust_shadow(runtime, now)
-            event = _canonical_rust_event(
-                _current_character_id(), now, "character_runtime",
-                {"kind": "reply", "emotions": emotions[:3], "intensity": level},
-            )
-            python_snapshot = _verify_rust_event(
-                now, rust_shadow, event,
-                lambda: runtime.on_reply(emotions, intensity, now=now, text=text),
-            )
     except Exception:
-        _log.warning("Unable to update reply mood", exc_info=True)
-
-
+        _log.debug("Could not update reply repetition guard", exc_info=True)
+    result = _apply_authoritative_event(
+        timestamp, "character_runtime",
+        {"kind": "reply", "emotions": valid, "intensity": level},
+    )
+    if text and level >= 50.0 and any(
+        emotion in valid for emotion in ("sad", "angry", "fearful", "disappointed")
+    ):
+        from .emotion.rust_runtime_integration import integration
+        integration().observe_authoritative_memory(
+            _current_character_id(), "kira_emotion", str(text), level * 0.25,
+            timestamp, None,
+        )
+    return result
 
 
 @_serialize_character_transition
 def on_event(name, detail=None):
-    """Record application/avatar events in the provider-independent emotional runtime."""
-    if rust_authority_enabled():
-        now = time.time()
-        from .emotion.library import Library
-        from .emotion.rust_policy import build_trigger_effects_json
-        effects = json.loads(build_trigger_effects_json(Library.load(), name))
-        return _apply_authoritative_event(
-            now, "emotion_library",
-            {"kind": "library_event", "name": str(name), "detail": str(detail) if detail else None,
-             "effects": effects},
-        )
-    _ensure_runtime_migration()
-    try:
-        runtime = _runtime_for()
-        now = time.time()
-        with _runtime_transition_lock():
-            rust_shadow = _prepare_rust_shadow(runtime, now)
-            from .emotion.rust_policy import build_trigger_effects_json
-            effects = json.loads(build_trigger_effects_json(runtime.library, name))
-            event = _canonical_rust_event(
-                _current_character_id(), now, "emotion_library",
-                {"kind": "library_event", "name": str(name), "detail": str(detail) if detail else None,
-                 "effects": effects},
-            )
-            return _verify_rust_event(
-                now, rust_shadow, event,
-                lambda: runtime.trigger(name, detail, now=now),
-            )
-    except Exception:
-        _log.warning("Unable to record emotional event %s", name, exc_info=True)
-        return None
+    """Submit a configured application event to the Rust emotional aggregate."""
+    timestamp = time.time()
+    from .emotion.library import Library
+    from .emotion.rust_policy import build_trigger_effects_json
+    effects = json.loads(build_trigger_effects_json(Library.load(), name))
+    return _apply_authoritative_event(
+        timestamp, "emotion_library",
+        {"kind": "library_event", "name": str(name), "detail": str(detail) if detail else None,
+         "effects": effects},
+    )
 
 
 @_serialize_character_transition
 def on_character_initiative(kind, intensity, now=None):
-    """Apply an explicit character initiative through the canonical per-character event boundary."""
-    if rust_authority_enabled():
-        timestamp = time.time() if now is None else float(now)
-        return _apply_authoritative_event(
-            timestamp, "system",
-            {"kind": "initiative", "initiative_kind": str(kind), "intensity": float(intensity)},
-        )
-    _ensure_runtime_migration()
+    """Apply a character initiative through the Rust event boundary."""
     timestamp = time.time() if now is None else float(now)
-    try:
-        runtime = _runtime_for()
-        with _runtime_transition_lock():
-            rust_shadow = _prepare_rust_shadow(runtime, timestamp)
-            event = _canonical_rust_event(
-                _current_character_id(), timestamp, "system",
-                {"kind": "initiative", "initiative_kind": str(kind), "intensity": float(intensity)},
-            )
-            return _verify_rust_event(
-                timestamp, rust_shadow, event,
-                lambda: runtime.on_initiative(kind, intensity, now=timestamp),
-            )
-    except Exception:
-        _log.warning("Unable to apply character initiative", exc_info=True)
-        return None
+    return _apply_authoritative_event(
+        timestamp, "system",
+        {"kind": "initiative", "initiative_kind": str(kind), "intensity": float(intensity)},
+    )
 
 
 @_serialize_character_transition
 def mark_initiative_sent(memory_id=None, now=None):
-    if rust_authority_enabled():
-        timestamp = time.time() if now is None else float(now)
-        _apply_authoritative_event(
-            timestamp, "system",
-            {"kind": "initiative", "initiative_kind": "check_in", "intensity": 0.0,
-             "detail": str(memory_id)[:64] if memory_id else None},
-        )
-        return timestamp
-    _ensure_runtime_migration()
-    try:
-        runtime = _runtime_for()
-        timestamp = time.time() if now is None else now
-        with _runtime_transition_lock():
-            rust_shadow = _prepare_rust_shadow(runtime, timestamp)
-            result_holder = {}
-            event = _canonical_rust_event(
-                _current_character_id(), timestamp, "system",
-                {"kind": "initiative", "initiative_kind": "check_in", "intensity": 0.0,
-                 "detail": str(memory_id)[:64] if memory_id else None},
-            )
-            def apply_python_initiative():
-                result_holder["value"] = runtime.mark_initiative_sent(memory_id=memory_id, now=timestamp)
-                return runtime.snapshot(timestamp)
-            _verify_rust_event(
-                timestamp, rust_shadow, event, apply_python_initiative,
-            )
-            return result_holder.get("value")
-    except Exception:
-        _log.warning("Unable to persist proactive emotional initiative", exc_info=True)
-        return None
+    timestamp = time.time() if now is None else float(now)
+    _apply_authoritative_event(
+        timestamp, "system",
+        {"kind": "initiative", "initiative_kind": "check_in", "intensity": 0.0,
+         "detail": str(memory_id)[:64] if memory_id else None},
+    )
+    return timestamp
 
 
 @_serialize_character_transition
 def reset():
-    timestamp = time.time()
-    if rust_authority_enabled():
-        _apply_authoritative_event(timestamp, "system", {"kind": "reset"})
-        return
-    with _lock:
-        _save({"scores": {}, "behavior_scores": {}, "energy": ENERGY_START, "energy_updated": timestamp,
-               "updated": timestamp, "last_chat": 0.0, "user_states": [], "away_hours": 0.0})
-    try:
-        runtime = _runtime_for()
-        with _runtime_transition_lock():
-            rust_shadow = _prepare_rust_shadow(runtime, timestamp)
-            event = _canonical_rust_event(
-                _current_character_id(), timestamp, "system", {"kind": "reset"},
-            )
-            def apply_python_reset():
-                runtime.reset(now=timestamp)
-                return runtime.snapshot(timestamp)
-            _verify_rust_event(timestamp, rust_shadow, event, apply_python_reset)
-    except Exception:
-        _log.warning("Unable to reset structured emotional state", exc_info=True)
+    """Reset the active character's emotional state in Rust."""
+    _apply_authoritative_event(time.time(), "system", {"kind": "reset"})
 
 
 # ---------------- reading the state ----------------
