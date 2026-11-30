@@ -10,7 +10,7 @@
 ## Mandatory Tracker & Agent Rules
 
 1. **Single Source of Truth:** Every agent (Claude, ChatGPT, Gemini, Codex) MUST read this tracker before picking up a task and update the task status (`[ ]` → `[~]` In Progress → `[x]` Done) upon completion.
-2. **Branch Discipline & No Repository Cloning:** Work directly on `new-main` in the existing repository—do NOT clone/fork a separate repository or spin up parallel repo copies. Do NOT commit to legacy `کیرا-rust` or `main`.
+2. **Branch Discipline & No Unrequested Cloning:** Do NOT clone/fork the repository into a new repo or create extra copies/branches; work directly on the existing `new-main` branch in place. Do NOT commit to legacy `کیرا-rust` or `main`.
 3. **Strict `character_id` Isolation:** Every memory, emotion, TTS voice profile, and backup operation MUST explicitly scope by `character_id` (`kira`, `ren`, `mika`). Cross-character leakage is a critical regression.
 4. **Atomic & Testable Tasks:** Execute tasks sequentially by priority phase. Every completed task MUST include unit tests (Rust `cargo test` and/or Python `pytest`) and pass existing regression checks.
 5. **No Unrequested UI/3D Scope:** Do NOT modify VRM models, 3D assets, or frontend visual layouts unless explicitly specified in a task. Focus strictly on core runtime, memory, routing, audio bridge, and update resilience.
