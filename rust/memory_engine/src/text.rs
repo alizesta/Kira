@@ -224,7 +224,12 @@ pub fn bm25(
 
 /// Return source indices ranked by lexical relevance, retaining all hits above
 /// the configured fraction of the best score.
-pub fn rank_texts(texts: &[String], query: &str, min_ratio: f64) -> Vec<usize> {
+pub fn rank_texts(texts: &[String], query: &str) -> Vec<usize> {
+    rank_texts_with_ratio(texts, query, MIN_BM25_RATIO)
+}
+
+/// Rank with an explicit minimum fraction of the best BM25 score.
+pub fn rank_texts_with_ratio(texts: &[String], query: &str, min_ratio: f64) -> Vec<usize> {
     if !needs_recall(query) {
         return Vec::new();
     }
