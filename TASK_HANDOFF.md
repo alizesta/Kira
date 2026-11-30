@@ -560,3 +560,5 @@ Added a regression for the fresh Python-loaded epoch shape (zero timestamp, empt
 - Follow-up hardening: TTS retry backoff now checks session-generation cancellation through a predicate; regression coverage added for cancellation during wait. This was reviewed statically, not executed.
 
 - Retry/failover audit hardening: HTTP 429 is no longer immediately retried (provider cooldown/Retry-After owns recovery). Provider errors can independently mark same-target retry safety; Google endpoint errors remain eligible for alternate-route failover but are never replayed against the same target because failed requests may consume daily quota. Added regression coverage for 429 and same-target safety. Tests remain unexecuted.
+
+- Additional integration audit: provider-level regression coverage now verifies Google failures remain failover-eligible while same-target retries are disabled. Local TTS retry classification now includes `subprocess.TimeoutExpired`, covering Piper process timeouts without retrying permanent model/configuration errors. Corresponding tests added; execution remains pending.
