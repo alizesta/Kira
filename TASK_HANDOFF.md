@@ -668,3 +668,10 @@ Added a regression for the fresh Python-loaded epoch shape (zero timestamp, empt
 
 
 - Test-suite scope note: the pre-existing tests/test_rust_runtime_integration.py targets a retired integration API and is excluded from the new manual workflow. Current lock-order and weak-lock behavior is covered by tests/test_rust_integration_lock_safety.py; migration of the legacy module remains separate.
+
+
+## CI follow-up fixes — 2026-11-30
+
+- Fixed the emergency SQLite spool overflow regression: the 500-row limit applies to the in-memory cache only, not the durable disk spool. The spool previously rejected writes once the combined spool/cache count hit the cache limit, dropping queued writes after the first cached row under the regression scenario.
+- Updated the legacy-schema migration contract test to assert the current schema version (2), including the receipt table introduced for idempotent spool replay.
+- CI still reports a broader set of unrelated failures across UI architecture, persistence migration rollback, provider/application wiring, and release/portable tests; those have not yet been resolved or verified. Do not treat this branch as green.
