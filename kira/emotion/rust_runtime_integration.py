@@ -164,6 +164,12 @@ class RustMoodShadowIntegration:
             raise RustAuthorityError(
                 "verified production activation remains blocked; an explicit owner-approved cutover is required"
             )
+        if enabled:
+            with self._lock_for(character_id):
+                if self._authority.is_enabled(character_id):
+                    if clear_rollback_disable:
+                        self._clear_authority_rollback_disabled_marker(character_id)
+                    return
         if not enabled:
             with self._lock_for(character_id):
                 if self._authority_marker_path(character_id).exists():
