@@ -164,7 +164,7 @@ def _runtime_for(character_id=None) -> EmotionalRuntime:
             # while Rust authority was live. Recover before exposing this runtime.
             from .emotion.rust_runtime_integration import integration
 
-            integration().recover_interrupted_authority(owner, runtime)
+            integration().recover_interrupted_authority(owner)
             _RUNTIME_RECOVERY_CHECKED.add(owner)
         return runtime
 
