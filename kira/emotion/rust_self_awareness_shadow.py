@@ -657,12 +657,21 @@ class RustSelfAwarenessShadow:
                 "clingy", "stubborn", "sulking", "cheerful", "reserved", "flirty",
                 "energetic", "balanced",
             }
-            or result.get("initiative") not in {"act", "ask", "wait"}
+            or isinstance(result.get("intensity"), bool)
+            or not isinstance(result.get("intensity"), int)
+            or not 20 <= result["intensity"] <= 100
+            or not isinstance(result.get("traits"), dict)
             or not isinstance(result.get("serious_context"), bool)
-            or isinstance(result.get("priority"), bool)
-            or not isinstance(result.get("priority"), int)
+            or result.get("initiative") not in {"wait", "offer", "ask", "act"}
             or not isinstance(result.get("reasons"), list)
             or any(not isinstance(reason, str) for reason in result["reasons"])
+            or not isinstance(result.get("secondary_behaviours"), list)
+            or any(name not in {
+                "playful", "teasing", "gentle", "protective", "focused", "assertive",
+                "affectionate", "curious", "quiet", "tsundere", "confident", "sarcastic",
+                "clingy", "stubborn", "sulking", "cheerful", "reserved", "flirty",
+                "energetic", "balanced",
+            } for name in result["secondary_behaviours"])
         ):
             raise RustSelfAwarenessUnavailable("Rust behavior policy returned an invalid decision")
         return result
