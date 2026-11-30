@@ -331,7 +331,7 @@ class RustMoodShadowIntegration:
             if (
                 runtime_lock is None
                 or runtime_path is None
-                or not callable(getattr(runtime, "_save", None))
+                or not callable(getattr(runtime, "_save_durable", None))
                 or not callable(getattr(runtime, "_advance", None))
                 or not callable(getattr(runtime, "_normalise_traits", None))
             ):
@@ -422,7 +422,7 @@ class RustMoodShadowIntegration:
                 runtime.base_traits = runtime._normalise_traits(projection["base_traits"])
                 runtime._state = copy.deepcopy(projection["state"])
                 runtime._advance(recovery_time)
-                runtime._save()
+                runtime._save_durable()
                 try:
                     persisted = json.loads(Path(runtime_path).read_text(encoding="utf-8"))
                 except (OSError, ValueError, TypeError) as error:
