@@ -31,17 +31,21 @@ fn normalized(input: &str) -> String {
     let mut out = String::with_capacity(input.len());
     for ch in input.chars() {
         match ch {
-            '\u{200c}' | '\u{200d}' | '\u{0640}' => out.push(' '),
+            '\u{200c}' | '\u{200d}' | '\u{0640}' | '\u{00a0}' => out.push(' '),
             'ي' | 'ى' => out.push('ی'),
             'ك' => out.push('ک'),
             'ۀ' => out.push('ه'),
+            '\u{ff01}'..='\u{ff5e}' => {
+                if let Some(ascii) = char::from_u32(ch as u32 - 0xfee0) {
+                    out.push(ascii.to_ascii_lowercase());
+                }
+            }
             '\u{064b}'..='\u{065f}' | '\u{0670}' => {}
             c => out.extend(c.to_lowercase()),
         }
     }
     out.split_whitespace().collect::<Vec<_>>().join(" ")
 }
-
 fn is_word(c: char) -> bool {
     c.is_alphanumeric() || ('آ'..='ی').contains(&c)
 }
