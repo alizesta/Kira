@@ -615,13 +615,28 @@ class RustMoodShadowIntegration:
     def observe_authoritative_memories(
         self, character_id: str, text: str, signals: list[str], now: float,
     ) -> None:
-        """Create Rust-owned memories from the accepted high-signal user event."""
-        for signal in dict.fromkeys(signals):
-            if signal in ("down", "stressed", "excited", "apology", "goodbye"):
-                impact = 16.0 if signal in ("down", "stressed") else 9.0
-                self.observe_authoritative_memory(
-                    character_id, "interaction", text, impact, now, signal,
-                )
+        """Apply Rust-selected interaction-memory candidates; Python only persists the DTOs."""
+        with self._lock_for(character_id):
+            if not self._authority.is_enabled(character_id):
+                raise RustAuthorityError("Rust authority is not active for interaction memories")
+            aggregate = self._feedback_shadows.get(character_id)
+            if aggregate is None:
+                raise RustAuthorityError("authoritative memory aggregate is unavailable")
+            candidates = aggregate.interaction_memory_candidates(signals)
+            for signal, impact in candidates:
+                aggregate.observe_memory(character_id, "interaction", text, impact, now, signal)
+                self._authority_mutations[character_id] = self._authority_mutations.get(character_id, 0) + 1
+
+    def should_store_reply_memory(
+        self, character_id: str, emotions: list[str], intensity: float,
+    ) -> bool:
+        with self._lock_for(character_id):
+            if not self._authority.is_enabled(character_id):
+                raise RustAuthorityError("Rust authority is not active for reply-memory decisions")
+            aggregate = self._feedback_shadows.get(character_id)
+            if aggregate is None:
+                raise RustAuthorityError("authoritative memory aggregate is unavailable")
+            return aggregate.should_store_reply_memory(emotions, intensity)
 
     def verify_feedback_event(
         self, character_id: str, runtime: Any, emotion_shadow: Any,
