@@ -63,7 +63,7 @@ These stages supersede the old per-task open-implementation list. Complete them 
 
 ### Stage 4 — Native platform acceptance
 
-**Preflight — Agent: Hana [PRE-FLIGHT COMPLETE; ACCEPTANCE BLOCKED]:** Confirmed the existing Windows build path (`scripts/build_rust_extension.bat`), Maturin/PyO3 package configuration, three required module exports and runtime smoke test. Added the reproducible command/environment/evidence runbook at `docs/STAGE4_ACCEPTANCE.md` and declared pytest in `requirements-dev.txt` for the observer acceptance suite. **No Stage 4 build, test, fmt, Clippy, import or parity command was executed.** Stages 2 and 3 source implementations and regression coverage are complete, but their runtime parity/isolation gates remain unverified. The owner verification waiver still prohibits local execution; the available execution host is Linux x86_64 with Python 3.13.5 and no Rust toolchain, not the supported Windows/MSVC host. Stage 4 remains blocked and all acceptance checkboxes stay open.
+**Preflight — Agent: Hana [PRE-FLIGHT COMPLETE; ACCEPTANCE BLOCKED]:** Confirmed the existing Windows build path (`scripts/build_rust_extension.bat`), Maturin/PyO3 package configuration, three required module exports and runtime smoke test. Added the reproducible command/environment/evidence runbook at `docs/STAGE4_ACCEPTANCE.md` and declared pytest in `requirements-dev.txt`. A static audit found the build script invokes `python -m maturin` while the development requirements did not install Maturin; added the compatible `maturin>=1.7,<2` requirement so the documented setup is self-contained. **No Stage 4 build, test, fmt, Clippy, import or parity command was executed.** Stages 2 and 3 source implementations and regression coverage are complete, but their runtime parity/isolation gates remain unverified. The owner verification waiver still prohibits local execution; the available execution host is Linux x86_64 with Python 3.13.5 and no Rust toolchain, not the supported Windows/MSVC host. Stage 4 remains blocked and all acceptance checkboxes stay open.
 
 - [ ] Build and import the supported Windows/Python PyO3 package.
 - [ ] Run Rust formatting, compilation, unit/integration tests and Clippy.
@@ -77,7 +77,7 @@ These stages supersede the old per-task open-implementation list. Complete them 
 - [ ] Verify rollback, restart and end-to-end behavior for Kira, Ren and Mika.
 - [ ] Record final owner acceptance; keep authority disabled if any gate fails.
 
-**Current truth:** The ten source-delivery milestones, all five Stage 1 source gaps, and Stage 2–3 source implementations/regression coverage are complete. Stage 2 runtime parity and Stage 3 concurrency/isolation remain unverified under the owner waiver. Stages 2–5 remain acceptance/release work. Python remains authoritative; Rust production authority is **NOT ACCEPTED**.
+**Current truth:** The ten source-delivery milestones, all five Stage 1 source gaps, and Stage 2–3 source implementations/regression coverage are complete. Stage 2 runtime parity and Stage 3 concurrency/isolation remain unverified under the owner waiver. Stage 4 native acceptance remains blocked; Stage 5 cutover/release is not accepted. Python remains authoritative; Rust production authority is **NOT ACCEPTED**.
 
 ## 4. Verification policy — owner waiver active
 
@@ -137,6 +137,13 @@ When the owner lifts the waiver, run these gates and report exact results. Until
 - **Coverage:** Added concurrent shared-registry Kira/Ren/Mika checks for identity, emotion/relationship, memory, verified self-model evidence and learning; Python runtime isolation; reset preservation; disabled observer and per-character failure/recovery cases.
 - **Checks:** GitHub fetch-back and static source review only. **Not run:** Python/Rust tests, concurrency execution, build, fmt, Clippy, PyO3, Windows or GitHub Actions under owner waiver.
 - **Status:** SOURCE COMPLETE; runtime isolation gate remains unverified. **Next:** Reopen Stage 2–5 runtime acceptance when the owner lifts the verification waiver.
+
+### 2026-11-30 — Stage 4 — Agent: Hana [PREFLIGHT HARDENED — ACCEPTANCE BLOCKED]
+- **Result:** Static-audited the Windows wheel build flow and found Maturin was required by the batch script but absent from the documented development dependency install. Added `maturin>=1.7,<2` to `requirements-dev.txt`; existing runbook already pins the same compatible range.
+- **Files:** `requirements-dev.txt`, `rust/PROJECT_TRACKER.md`.
+- **Checks:** GitHub fetch-back and static review only. No build, import, test, fmt, Clippy, parity or GitHub Actions run.
+- **Blockers:** Owner verification waiver; Stage 2 runtime parity and Stage 3 runtime isolation gates; supported Windows/MSVC host required.
+- **Next:** After owner lifts waiver and accepts Stages 2–3, execute the exact Windows acceptance runbook and record real evidence. No PASS is claimed.
 
 ## 7. Reference map
 
