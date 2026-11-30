@@ -222,6 +222,12 @@ class VoiceApplicationService(VoiceService):
             raise TypeError("Voice settings must be a dictionary")
         self._settings = value
         self.speaker.settings = value
+        self.tts_bridge.set_profiles(value.get("character_tts_profiles") or {})
+        configured_default = str(
+            value.get("default_tts_backend") or value.get("tts_engine") or ""
+        ).strip().lower()
+        if configured_default in self.tts_bridge.backends:
+            self.tts_bridge.set_default_engine(configured_default)
 
     def set_emotion(self, emotions=(), intensity=None) -> None:
         """Forward reply emotion metadata to local prosody and buffered cloud synthesis."""
@@ -232,7 +238,9 @@ class VoiceApplicationService(VoiceService):
             setter(emotions, intensity)
 
     def get_speakers(self, character_id: str | None = None):
-        """List voices exposed by the backend mapped to the requested character."""
+        """List voices exposed by the backend mapped to the requested or active character."""
+        if character_id is None:
+            character_id = self.settings.get("active_character_id") or "kira"
         return self.tts_bridge.get_speakers(character_id)
 
     def register_tts_backend(self, engine_id: str, backend: Any) -> None:
