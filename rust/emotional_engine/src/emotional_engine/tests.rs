@@ -36,7 +36,6 @@ fn configured_engine_with_relationship_deltas() -> EmotionalEngine {
 }
 
 #[test]
-#[test]
 fn epoch_timestamp_still_applies_elapsed_decay_for_initialized_engine() {
     let mut engine = EmotionalEngine::new(0.0).unwrap();
     engine.state.emotions.insert("excited".into(), 80.0);
@@ -47,6 +46,19 @@ fn epoch_timestamp_still_applies_elapsed_decay_for_initialized_engine() {
     assert_eq!(engine.state.updated_at, 1_320.0);
 }
 
+#[test]
+fn epoch_state_with_emotions_decays_even_when_behavior_map_is_empty() {
+    let mut engine = EmotionalEngine::new(0.0).unwrap();
+    engine.state.behaviors.clear();
+    engine.state.emotions.insert("excited".into(), 80.0);
+
+    engine.advance(1_320.0).unwrap();
+
+    assert_eq!(engine.state.emotions["excited"], 40.0);
+    assert_eq!(engine.state.updated_at, 1_320.0);
+}
+
+#[test]
 fn constructor_rejects_invalid_timestamps_instead_of_defaulting_to_epoch() {
     for invalid in [-1.0, f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
         assert!(EmotionalEngine::new(invalid).is_err(), "{invalid}");
