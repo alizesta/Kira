@@ -89,6 +89,59 @@
 
 Order: Memory Task 1 → 2 → 3 → 4 → 5 → 6 → 7. Tasks 2 and 3 may proceed in parallel after Memory Task 1 if their claimants coordinate on the shared store API. Chat history (`kira/chat/persistence.py`, `kira/memory.py` shim), emotion state, embedding-provider calls, and the LLM memory-writer call stay in Python.
 
+**Every agent working on a Memory Task MUST first read this Memory Agent Brief and `rust/MEMORY_ARCHITECTURE.md`.**
+
+### Memory Agent Brief (facts about the current Python memory module)
+
+**Verification note:** this brief comes from reading `persona_memory.py`, `evidence_memory.py`, `evidence_memory_index.py`, `evidence_memory_retrieval.py`, `evidence_memory_storage.py`, `kira/memory.py`, and the architecture/ownership docs on `new-main`. NOT yet read: `evidence_memory_repository.py`, `evidence_memory_models.py`, `evidence_memory_embeddings.py`, `kira/voice_memory.py`, `kira/style_probe.py`, the `kira/services` Memory service and its Core interface, and the consumers listed below. Read them before changing any signature or porting their behavior.
+
+**1. Scope boundary**
+- IN: `kira/persona_memory.py`, `kira/evidence_memory.py`, `evidence_memory_index.py`, `evidence_memory_models.py`, `evidence_memory_repository.py`, `evidence_memory_retrieval.py`, `evidence_memory_storage.py`, the application Memory service in `kira/services`.
+- OUT: `kira/memory.py` is only a compatibility shim over `kira/chat/persistence.py` (chat history; `ChatPersistence` is its sole owner). Rust never opens the chat database. Also OUT: emotion/mood state, `style_probe.classify`, embedding-provider network calls and usage telemetry (`evidence_memory_embeddings.py`, `usage_hook`), the LLM memory-writer call and `WRITER_PROMPT`, `budget_for` (route-dependent prompt budget), UI.
+
+**2. Consumers (public contract must not change)**
+- Chat observe hook (calls `persona_memory.observe(role, content)` for every saved message), system-prompt builder (`personality.build_system_prompt` appends `build_block(...)`), Initiative (memory candidate selection), RuntimeSettings (`evidence_memory.configure(settings)`), memory window UI (`list_items`, `update_item`, `delete_item`, `add_note`, `forget_conversation`, `forget_all`), optional Memory Writer (`writer_cursor`, `set_writer_cursor`, `ingest_model_facts`), character switching (`set_active_character` / `character_scope`), history backfill.
+
+**3. Current legacy storage (read-only sources for migration)**
+- Persona JSON: Kira `DATA_DIR/kira_persona_memory.json`; others `DATA_DIR/kira_persona_memory_<id>.json`. Sections: `voice`, `facts`, `moments`, `summaries`, `habits{hours[24],messages,chars,first_seen,days}`, `summarized`.
+- Voice samples: Kira inside the persona JSON; others `DATA_DIR/characters/<id>/voice_memory.json`.
+- Evidence SQLite: Kira `DATA_DIR/kira_evidence.sqlite3`; others `DATA_DIR/characters/<id>/kira_evidence.sqlite3`. Tables: `facts`, `evidence`, `vectors`, `quarantine`, `meta` (keys include `backfilled`, `seen_upto`, `writer_upto`), `embedding_indexes`.
+- Persona item id = `sha1(kind|text)[:8]`; evidence fact id = `sha1(subject|predicate|norm(value))[:12]`; the memory window shows evidence-only items as `"ev:" + id`. Legacy-imported rows have `legacy=1`, `source_kind="legacy"`. Migration must map these ids (`origin_key`) so existing UI ids/links stay resolvable.
+
+**4. Constants to preserve (parity)**
+- Persona: MAX_VOICE 30, MAX_FACTS 40, MAX_MOMENTS 30, MAX_SUMMARIES 12, VOICE_SHOWN 5, FACTS_SHOWN 14, MOMENTS_SHOWN 8, SUMMARIES_SHOWN 3, DIGEST_LINES 8, BLOCK_BUDGET 4200, SUMMARY_CHUNK 30, SUMMARY_KEEP 40, HABIT_MIN_MESSAGES 15, TTL event 45 d / promise 30 d / joke 120 d. Notes are capped to 15 inside the 40-fact limit.
+- Evidence: BM25 k1 1.4, b 0.75, MIN_BM25_RATIO 0.35, RRF_K 60, EMBED_MIN_COS 0.45 (also floor = best − 0.15), DEFAULT_TOP_K 6 (`memory_top_k` setting), PINNED_MAX 3, uncertain weight 0.7, MAX_ROWS 5000, BACKFILL_MESSAGES 3000, EVENT_TTL event 45 d / promise 30 d, DEFAULT_BUDGET 4200, "earlier value" window 14 d.
+- Single-valued predicates: name, age, job, place, nick, pref_len. Pinned: name, nick, pref_len. Categories: permanent | temporary | event | unverified. Statuses: active | superseded | uncertain | retracted. Summary labels supplied by the caller come from the mood service state names (down, stressed, frustrated, excited, praise, flirt).
+- Settings: `evidence_memory` ("auto" default / "off"), `memory_top_k`, embedding backend config (default off: no embedding request is ever made unless the user enables it).
+
+**5. Behaviors that are easy to get wrong**
+- Quote rule: a fact is stored only if its quote is a literal substring of the source message after Persian-aware normalization; otherwise it goes to quarantine. Assistant words are never facts about the user. Questions (including fullwidth `？` and Persian `؟`, and unmarked questions) are never facts.
+- Hedged statements are stored `uncertain` and never replace a certain single-valued fact; explicit corrections ("no, my name is…") are decisive; like/dislike about the same thing replace each other; superseded rows are kept, not erased.
+- Non-Kira characters get different headers and NO older-chat digest (legacy chat rows carry no character id; never attribute them to another character). Kira keeps the digest.
+- `build_block` evidence layer returns `None` = "unusable, use the persona list" vs `""` = "nothing relevant". In the single Rust store this distinction must be redefined explicitly (no silent loss of memory); document the chosen semantics in `PARITY_MATRIX.md`.
+- `forget_conversation` clears voice samples and summaries only (facts, moments, habits stay). `forget_all` clears everything and must not be re-imported by backfill (history watermark).
+- `observe` must never raise into chat. Joke detection needs the previous assistant reply per character (`_last_reply`, reset on character switch).
+- Summaries are extractive (no model call); `maintain` folds aged-out messages once `SUMMARY_CHUNK` have aged out beyond the window plus `SUMMARY_KEEP`; if the chat store was replaced (summarized > rows) counters reset.
+- Habits are reported only after 15 messages and always marked "observed", never as something the user said.
+- `query_from_context` joins a short turn (< 25 chars) to the previous user turn only for anaphoric follow-ups; small talk is never joined.
+
+**6. Known defects of the Python module (fix them, do NOT port them)**
+- Retrieval scans all live facts per message and rebuilds BM25 statistics each query; cosine is computed in Python over every candidate.
+- Two stores (JSON + SQLite) kept in sync by manual compensating rollback (not transactional).
+- The JSON file is fully read, parsed and rewritten on nearly every operation; `_save` swallows write errors (silent memory loss).
+- IDs derive from text (editing text changes the id).
+- Hard storage caps silently discard older persona items.
+- Process-global lock and chat-thread execution of retrieval; circular persona↔evidence dependency guarded only by lock-order comments.
+
+**7. Parity rule**
+- Port behavior, not defects. Frozen fixtures are generated from the Python implementations BEFORE any Python code is deleted. Every intentional deviation is listed in `PARITY_MATRIX.md`. Retrieval fixtures cover Persian, English, mixed text, synonyms, small talk, uncertain/superseded facts, and expiry.
+
+**8. Hard design rules (from MEMORY_ARCHITECTURE.md)**
+- Store: `{DATA_DIR}/memory_v2/<character_id>/memory.sqlite3`, WAL, one writer + read-only readers, `character_id` verified on open, `CharacterId` required by every API, all mutations transactional and idempotent by message id.
+- Failure: no Python reimplementation or silent fallback; a failing/slow read yields no memory block for that turn with a recorded diagnostic; management operations raise explicit errors; legacy files are never modified by migration.
+- Boundary: Python passes `style_ok` flags, per-message state labels, integer budgets, vectors, and chat-history batches; Rust does no network I/O and never logs memory text above debug.
+- Dependencies allowed: `rusqlite` (bundled, backup), `regex`, `serde`, `serde_json`, `pyo3` (same version as the emotional engine). Anything else must be recorded in the task first.
+
 ### Memory Task 1 — Core Store, Identity, Schema & Recovery
 **Status:** [ ] TODO
 
