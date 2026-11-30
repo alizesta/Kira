@@ -34,7 +34,8 @@ class FakeRouter:
             self.events.append("role-exit")
             self.role = self.role_route = None
 
-    def vision_route_id(self):
+    def vision_route_id(self, *, heavy=False):
+        self.heavy_vision = bool(heavy)
         self.events.append("vision-select")
         assert self.role == "answer"
         assert self.role_route == "text-route"
