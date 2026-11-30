@@ -674,6 +674,52 @@ class RustSelfAwarenessShadow:
             raise RustSelfAwarenessUnavailable("Rust behavior policy returned an invalid decision")
         return result
 
+    def _memory_read_timestamp(self, now: float) -> int:
+        timestamp = float(now)
+        if not math.isfinite(timestamp) or timestamp < 0 or timestamp >= 2**63:
+            raise ValueError("memory timestamp must be finite and within the supported range")
+        return int(timestamp)
+
+    @staticmethod
+    def _decode_memory_records(payload: str, operation: str) -> list[dict[str, Any]]:
+        try:
+            records = json.loads(payload)
+        except (TypeError, ValueError) as error:
+            raise RustSelfAwarenessUnavailable(
+                f"Rust {operation} returned invalid JSON"
+            ) from error
+        if not isinstance(records, list) or any(not isinstance(item, dict) for item in records):
+            raise RustSelfAwarenessUnavailable(
+                f"Rust {operation} returned an invalid memory collection"
+            )
+        return records
+
+    def memories(self, character_id: str, now: float) -> list[dict[str, Any]]:
+        """Return all unexpired memories from the character-scoped Rust aggregate."""
+        cid = self._id(character_id)
+        timestamp = self._memory_read_timestamp(now)
+        try:
+            payload = self._runtime.memories_json(cid, timestamp)
+        except Exception as error:
+            raise RustSelfAwarenessUnavailable("Rust emotional-memory read failed") from error
+        return self._decode_memory_records(payload, "emotional-memory read")
+
+    def recall_memories(
+        self, character_id: str, query: str | None, now: float, limit: int = 4,
+    ) -> list[dict[str, Any]]:
+        """Recall ranked memories without crossing character boundaries."""
+        cid = self._id(character_id)
+        timestamp = self._memory_read_timestamp(now)
+        if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 128:
+            raise ValueError("memory recall limit must be an integer within [1, 128]")
+        if query is not None and not isinstance(query, str):
+            raise TypeError("memory recall query must be a string or None")
+        try:
+            payload = self._runtime.recall_memories_json(cid, query, timestamp, limit)
+        except Exception as error:
+            raise RustSelfAwarenessUnavailable("Rust emotional-memory recall failed") from error
+        return self._decode_memory_records(payload, "emotional-memory recall")
+
     def view(self, character_id: str, now: float) -> dict[str, Any]:
         result = json.loads(self._runtime.view_json(self._id(character_id), float(now)))
         if not isinstance(result, dict):
