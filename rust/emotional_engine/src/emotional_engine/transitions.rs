@@ -16,10 +16,13 @@ pub(super) fn advance(
     if now < state.updated_at {
         return Err("event timestamp is older than the character state".to_string());
     }
-    // A fresh Python-loaded state is identified by its zero timestamp and
-    // unmaterialized behavior map. A normally constructed engine at the Unix
-    // epoch already has its baseline and must still accrue elapsed time.
-    let elapsed = if state.updated_at == 0.0 && state.behaviors.is_empty() {
+    // A fresh Python-loaded state has no materialized behavior or emotion
+    // values. An initialized/restored state with active emotions must still
+    // accrue elapsed time at the Unix epoch, even if its behavior map is empty.
+    let elapsed = if state.updated_at == 0.0
+        && state.behaviors.is_empty()
+        && state.emotions.is_empty()
+    {
         0.0
     } else {
         now - state.updated_at
