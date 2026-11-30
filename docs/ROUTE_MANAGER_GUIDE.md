@@ -6,7 +6,7 @@ Open it from the ☰ menu → **Route**.
 
 - **API / Provider:** a connection with a key (Groq, Mistral, Google AI Studio, Cloudflare, OpenRouter, or a custom provider) or local Ollama. Add APIs with **Add API** at the top of this page; see `API_MANAGER.md`.
 - **Route:** one model on one Provider. Each Route has its own settings and priority.
-- **Priority is list order.** The upper Route is tried first. If it fails, failover moves to the next one.
+- **Priority is list order within an automatic tier.** Task-aware surface/deep routing may reorder Routes across tiers; their configured order is preserved within each tier. Manual use and per-role preferred routes still take precedence. If a Route fails, failover moves to the next eligible Route.
 
 - **Grouped cloud model:** Route displays the same cloud Model ID from multiple Providers as one row. The `3x` suffix means three provider-specific Routes are enabled and eligible. These Routes remain separate internally, preserving each API key's quota, timeout, health and failover behavior. Local Ollama models are not merged with cloud models.
 
