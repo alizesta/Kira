@@ -72,7 +72,7 @@
 - Only necessary application/platform and presentation adapters remain.
 
 ### Task 4 — Integration & Acceptance
-**Status:** [ ] TODO
+**Status:** [~] - @Hana
 
 **Scope**
 - Integrate Tasks 1–3 into the production Rust emotion path.
