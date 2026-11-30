@@ -237,10 +237,9 @@ class VoiceApplicationService(VoiceService):
     def speak(self, text, rate=None, pitch=None, cache=False, *, character_id=None, emotion=None):
         settings = self.settings or {}
         cid = character_id or settings.get("active_character_id") or "kira"
-        # Preserve legacy rate/pitch/cache controls for the built-in local speaker.
-        if str(self.tts_bridge.profiles.get(str(cid).lower(), {}).get("engine") or "local").lower() == "local":
-            return self.speaker.speak(text, rate, pitch, cache=cache)
-        return self.tts_bridge.speak(text, cid, emotion=emotion)
+        return self.tts_bridge.speak(
+            text, cid, emotion=emotion, rate=rate, pitch=pitch, cache=cache
+        )
 
     def stop_speaking(self) -> None:
         self.speaker.stop()
