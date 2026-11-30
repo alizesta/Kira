@@ -16,6 +16,8 @@ import sysconfig
 import tempfile
 from pathlib import Path
 
+from kira.dependency_health import only_intentionally_omitted_dependencies
+
 PIP = [sys.executable, "-m", "pip"]
 LOCK_GROUPS = {
     "requirements.txt": "core",
@@ -273,6 +275,9 @@ def install(
             failure = f"pip install exited with status {code}"
         else:
             code, output = run_pip(["check"], runner)
+            if code and only_intentionally_omitted_dependencies(output):
+                out("Pip check: only the deliberately omitted KittenML 0.9.8 PyTorch extras are missing; Kira validates its ONNX runtime separately.")
+                code = 0
             if code:
                 out("ERROR: pip check found an incompatible or missing installed dependency.")
                 if output.strip():
