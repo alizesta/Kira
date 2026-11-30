@@ -175,6 +175,22 @@ pub struct EmotionEvent {
     pub payload: EmotionEventPayload,
 }
 
+/// Normalize model reply metadata at the Rust boundary, preserving the legacy adapter contract.
+pub fn normalize_reply_emotions(
+    emotions: Vec<String>,
+    intensity: f64,
+) -> Result<(Vec<String>, f64), String> {
+    if !intensity.is_finite() {
+        return Err("reply intensity must be finite".into());
+    }
+    let selected = emotions
+        .into_iter()
+        .filter(|name| name != "neutral" && is_allowed_reply_emotion(name))
+        .take(3)
+        .collect();
+    Ok((selected, intensity.clamp(0.0, 100.0)))
+}
+
 fn is_allowed_reply_emotion(name: &str) -> bool {
     matches!(
         name,
