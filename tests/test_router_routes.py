@@ -227,6 +227,21 @@ class RouterRouteTests(unittest.TestCase):
         with r.role_scope("surface"):
             self.assertIsNone(r.vision_route_id(heavy=True))
 
+    def test_reflection_vision_does_not_bypass_its_provider_allowlist(self):
+        s, r = make("groq", ollama=False)
+        s["role_provider_allowlist"] = {
+            "surface": ["ollama"],
+            "deep": ["google"],
+            "reflection": ["ollama"],
+        }
+        google = routes.add_provider(
+            s, "Google AI Studio", "https://generativelanguage.googleapis.com/v1beta/openai",
+            "test-google-api-key-1234567890", local=False, enabled=True,
+        )
+        routes.add_route(s, google, "gemini-4-hydrogen", enabled=True)
+        with r.role_scope("reflection"):
+            self.assertIsNone(r.vision_route_id(heavy=True))
+
     def test_deep_role_text_preference_does_not_override_heavy_vision_tier(self):
         s, r = make("groq")
         s["role_provider_allowlist"] = {"surface": ["ollama"], "deep": ["google"]}
