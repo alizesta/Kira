@@ -35,7 +35,7 @@ class RustMoodShadowIntegration:
         self._shadows: dict[str, RustEmotionShadow] = {}
         self._feedback_shadows: dict[str, RustSelfAwarenessShadow] = {}
         self._authority = RustAuthorityGate()
-        self._authority_activation_supported = False  # KR-13 remains locked pending restart recovery + full rollback.
+        self._authority_activation_supported = False  # KR-13 remains locked pending runtime-verified restart recovery + full rollback.
         self._authority_mutations: dict[str, int] = {}
         try:
             self._rollout: RustRollout | None = RustRollout(
