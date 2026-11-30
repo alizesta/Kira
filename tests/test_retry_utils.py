@@ -82,3 +82,12 @@ class RetryUtilsTests(unittest.TestCase):
         self.assertEqual(run_with_retry(operation, sleep=sleeps.append), "audio")
         self.assertEqual(len(attempts), 2)
         self.assertEqual(sleeps, [0.25])
+
+    def test_boolean_cancellation_flag_is_supported(self):
+        attempts = []
+        with self.assertRaisesRegex(RuntimeError, "cancelled"):
+            run_with_retry(lambda: attempts.append(1), cancel_event=True)
+        self.assertEqual(attempts, [])
+
+    def test_false_boolean_cancellation_flag_allows_operation(self):
+        self.assertEqual(run_with_retry(lambda: "ok", cancel_event=False), "ok")
