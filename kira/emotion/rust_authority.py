@@ -46,13 +46,24 @@ class RustAuthorityGate:
         character_id: str,
         enabled: bool,
         acceptance: Mapping[str, bool] | None = None,
+        *,
+        owner_approved_unverified: bool = False,
     ) -> None:
         cid = self._validate_id(character_id)
         if not isinstance(enabled, bool):
             raise TypeError("enabled must be a boolean")
+        if not isinstance(owner_approved_unverified, bool):
+            raise TypeError("owner_approved_unverified must be a boolean")
         with self._lock:
             if not enabled:
                 self._enabled.discard(cid)
+                return
+            if owner_approved_unverified:
+                if acceptance is not None:
+                    raise RustAuthorityError(
+                        "owner-approved unverified cutover cannot be combined with a fabricated gate record"
+                    )
+                self._enabled.add(cid)
                 return
             if not isinstance(acceptance, Mapping):
                 raise RustAuthorityError("production authority requires an explicit acceptance record")
