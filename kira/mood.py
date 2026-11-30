@@ -497,24 +497,6 @@ def _ensure_rust_authority(character_id=None):
 
 
 
-# ---------------- reading the user ----------------
-# A keyword is ignored when the same clause negates it: "استرس ندارم", "بدون استرس", "نمی‌ترسم", "don't feel bad".
-_CLAUSE = re.compile(r"[.,!?؟،;:\n]|(?:^|\s)(?:ولی|اما|but)(?:\s|$)")
-_NEG_AFTER = re.compile(
-    r"^(?:اصلا|اصلاً|هیچ|دیگه|واقعا|واقعاً|چندان|اونقدر|آنقدر|خیلی)?\s*(?:نیست(?:م|ی|یم)?(?:\s|$)|ندارم|نداره|نداریم|نداشته\s*باش|نکن|نباش|"
-    r"نمی\s*شم|نمی\s*شه|نمیاد|نمی\s*آد|نمی\s*یاد|not\b|never\b|no longer|isn'?t|aren'?t|don'?t|doesn'?t)")
-_NEG_BEFORE = re.compile(r"(?:^|\s)(?:بدون|بی|نه|not|no|never|don'?t|dont|doesn'?t|isn'?t|aren'?t|without|no longer)\s*$")
-
-
-def _negated(t: str, m) -> bool:
-    start, end = m.span()
-    if t[start:start + 2] == "می" and (start == 1 or (start >= 2 and t[start - 2] == " ")) and t[start - 1] == "ن":
-        return True                                                       # "نمی‌ترسم" contains "می‌ترسم"
-    tail = _CLAUSE.split(t[end:end + 28], 1)[0].strip()
-    if _NEG_AFTER.match(tail):
-        return True
-    head = _CLAUSE.split(t[max(0, start - 18):start])[-1]
-    return bool(_NEG_BEFORE.search(head))
 
 
 def detect_user_states(text) -> list[str]:
@@ -548,9 +530,6 @@ def on_user_message(text, now=None) -> list[str]:
     if feedback:
         _apply_authoritative_feedback(timestamp, feedback)
     return found
-
-
-MODEL_STATE_WEIGHT = 0.6        # a state inferred by the model is less certain than a local keyword match
 
 
 MODEL_STATE_WEIGHT = 0.6

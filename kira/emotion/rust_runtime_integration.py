@@ -55,6 +55,12 @@ class RustMoodShadowIntegration:
                 with mood.character_scope(character_id):
                     pass
                 facade = self._feedback_shadows.get(character_id)
+            if facade is None and self is integration():
+                from .. import mood
+
+                with mood.character_scope(character_id):
+                    pass
+                facade = self._feedback_shadows.get(character_id)
             if facade is None:
                 raise RustAuthorityError(
                     f"Rust emotion aggregate is not initialized for {character_id}"
@@ -69,6 +75,12 @@ class RustMoodShadowIntegration:
     def classify_feedback(self, character_id: str, text: str) -> str | None:
         with self._lock_for(character_id):
             facade = self._feedback_shadows.get(character_id)
+            if facade is None and self is integration():
+                from .. import mood
+
+                with mood.character_scope(character_id):
+                    pass
+                facade = self._feedback_shadows.get(character_id)
             if facade is None and self is integration():
                 from .. import mood
 
