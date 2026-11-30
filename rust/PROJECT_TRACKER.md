@@ -138,9 +138,9 @@
 - Removed duplicated Python trait-learning deltas, offsets, thresholds and cooldown constants from `kira/character/traits.py`; only stable profile baseline defaults remain.
 - Audited `kira/emotion/lifecycle.py`: it only gates event submission by role and completed-stream status, so it remains a transport/session lifecycle adapter; Rust validates and owns the resulting state transitions.
 - Removed Python runtime-default constants from `rust_policy.py`; Python now serializes only explicit library overrides and Rust supplies defaults and validates runtime configuration.
-- Moved reply-emotion normalization, model-signal allowlisting/deduplication/capping, user-interaction memory candidate selection/impact, reply-memory eligibility, and runtime event-effect allowlist/filtering into Rust. `mood.py` now forwards inputs and persists Rust-selected memory DTOs; `parser.py` only extracts model-tag syntax; `rust_policy.py` serializes raw event/config data.
+- Moved reply-emotion normalization, model-signal allowlisting/deduplication/capping, user-interaction memory candidate selection/impact, reply-memory eligibility/impact, create-versus-reinforce decisions and memory record construction, and runtime event-effect allowlist/filtering into Rust. `mood.py` now forwards inputs and persists Rust-selected memory DTOs; `parser.py` only extracts model-tag syntax; `rust_policy.py` serializes raw event/config data.
 - Emotion library JSON loading, alias resolution, reaction/animation selection, stable profile defaults, prompt wording and completed-stream lifecycle gating remain Python presentation/config/transport adapters.
-- Seventeen Rust regression tests across behavior, classifier, events, memory, model-signal deduplication and per-character decay are authored but not executed under the owner verification waiver. Native compilation and PyO3/Windows acceptance remain unverified.
+- Eighteen Rust regression tests across behavior, classifier, events, memory, model-signal deduplication, native memory event construction and per-character decay are authored but not executed under the owner verification waiver. Native compilation and PyO3/Windows acceptance remain unverified.
 
 
 ## TASK-020 Implementation Notes
