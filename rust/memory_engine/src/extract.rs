@@ -62,7 +62,7 @@ fn build_patterns() -> Result<Patterns, regex::Error> {
         event: Regex::new(r"(?i)امتحان|مصاحبه|قرار|تولد|سفر|عروسی|جلسه|کنکور|دکتر|پروژه|تحویل|نتیجه|\bexam\b|\binterview\b|\bbirthday\b|\btrip\b|\bwedding\b|\bmeeting\b|\bdoctor\b|\bdeadline\b|\bproject\b")?,
         promise: Regex::new(r"(?i)قول\s*(?:می\s*دم|میدم|دادم)|بهت\s*(?:خبر\s*)?می\s*دم|بعداً?\s*بهت\s*می\s*گم|\bi\s+promise\b")?,
         laugh: Regex::new(r"(?i)😂|🤣|هاها|ههه|هه\s*هه|\blol\b|\blmao\b")?,
-        sentence: Regex::new(r"([^\n.!؟?\uff1f]+)([.!؟?\uff1f]*)")?,
+        sentence: Regex::new(r"([^\n.!؟?？]+)([.!؟?？]*)")?,
         explicit_meaning: Regex::new(r"(?P<term>[^\s،,؛.!؟?\n]+(?:\s+[^\s،,؛.!؟?\n]+)?)\s+یعنی\s+(?P<meaning>[^،,؛.!؟?\n]{2,60})")?,
         meaning_question: Regex::new(r"(?i)^(?:چی|چیه|چیست|چه|چطور|چگونه|what|why|how)\b")?,
         tag: Regex::new(r"^\s*\[[^\]\n]{1,30}\]\s*")?,
