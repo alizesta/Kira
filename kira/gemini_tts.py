@@ -111,7 +111,7 @@ class GeminiTTSBackend:
                     continue
                 # Gemini Developer API returns mono 16-bit PCM at 24 kHz by
                 # default; Speaker's playback queue deliberately accepts WAV.
-                rate_match = re.search(r"(?:rate|sample-rate)=(\\d+)", mime_type)
+                rate_match = re.search(r"(?:rate|sample-rate)=(\d+)", mime_type)
                 sample_rate = int(rate_match.group(1)) if rate_match else 24000
                 if len(payload) % 2:
                     continue
