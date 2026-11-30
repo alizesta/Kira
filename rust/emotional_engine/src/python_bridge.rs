@@ -5,10 +5,12 @@ use crate::identity::{CharacterId, CharacterProfile};
 use crate::introspection::{ReflectionHint, SelfModel};
 use crate::memory::{EmotionalMemory, MemoryCreateOutcome};
 use crate::runtime::CharacterState;
+use crate::self_awareness::SelfAwarenessRuntime;
 use crate::EmotionalEngine;
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use std::collections::BTreeMap;
+use std::path::Path;
 
 #[pyclass(name = "CharacterState")]
 pub struct PyCharacterState {
@@ -231,6 +233,78 @@ use crate::events::FeedbackCategory;
 use crate::self_awareness::{ReplyObservation, SelfAwarenessRuntime, UserTurn};
 
 #[pyclass(name = "SelfAwarenessRuntime")]
+
+fn restore_stored_envelope(
+    runtime: &mut SelfAwarenessRuntime,
+    id: &CharacterId,
+    candidate: &crate::persistence::StoredEnvelope,
+    now: f64,
+    runtime_config_json: Option<&str>,
+) -> Result<(), String> {
+    let aggregate = match candidate.schema_version {
+        1 => {
+            let mut snapshot = candidate
+                .value
+                .get("snapshot")
+                .cloned()
+                .ok_or_else(|| "legacy sidecar snapshot is missing".to_owned())?;
+            if let Some(config) = runtime_config_json {
+                serde_json::from_str::<serde_json::Value>(config)
+                    .map_err(|error| format!("runtime config JSON is invalid: {error}"))?;
+                let object = snapshot
+                    .as_object_mut()
+                    .ok_or_else(|| "legacy sidecar snapshot is not an object".to_owned())?;
+                object.insert(
+                    "runtime_config_json".to_owned(),
+                    serde_json::Value::String(config.to_owned()),
+                );
+            }
+            let learning = candidate
+                .value
+                .get("learning")
+                .ok_or_else(|| "legacy sidecar learning payload is missing".to_owned())?;
+            let learning_json = serde_json::to_string(learning)
+                .map_err(|error| format!("legacy learning serialization failed: {error}"))?;
+            serde_json::json!({
+                "schema_version": crate::AGGREGATE_SNAPSHOT_SCHEMA,
+                "character_id": id.as_str(),
+                "captured_at": candidate.captured_at,
+                "snapshot": snapshot,
+                "learning_json": learning_json,
+            })
+        }
+        crate::persistence::SIDECAR_SCHEMA_VERSION => {
+            let mut aggregate = candidate
+                .value
+                .get("aggregate")
+                .cloned()
+                .ok_or_else(|| "aggregate sidecar body is missing".to_owned())?;
+            if let Some(config) = runtime_config_json {
+                serde_json::from_str::<serde_json::Value>(config)
+                    .map_err(|error| format!("runtime config JSON is invalid: {error}"))?;
+                let object = aggregate
+                    .as_object_mut()
+                    .ok_or_else(|| "aggregate sidecar body is not an object".to_owned())?;
+                let snapshot = object
+                    .get_mut("snapshot")
+                    .and_then(serde_json::Value::as_object_mut)
+                    .ok_or_else(|| "aggregate snapshot body is invalid".to_owned())?;
+                snapshot.insert(
+                    "runtime_config_json".to_owned(),
+                    serde_json::Value::String(config.to_owned()),
+                );
+            }
+            aggregate
+        }
+        _ => return Err("unsupported persisted sidecar schema".to_owned()),
+    };
+    let encoded = serde_json::to_string(&aggregate)
+        .map_err(|error| format!("aggregate restore serialization failed: {error}"))?;
+    runtime
+        .restore_aggregate_json(id, &encoded, now)
+        .map_err(|error| error.to_string())
+}
+
 pub struct PySelfAwarenessRuntime {
     runtime: SelfAwarenessRuntime,
 }
@@ -708,6 +782,223 @@ impl PySelfAwarenessRuntime {
         self.runtime
             .restore_aggregate_json(&id, payload, now)
             .map_err(|e| PyValueError::new_err(e.to_string()))
+    }
+
+
+    /// Persist the complete native aggregate and rotate its validated recovery generation.
+    pub fn save_persisted_snapshot(
+        &mut self,
+        id: &str,
+        directory: &str,
+        now: f64,
+    ) -> PyResult<String> {
+        let id = CharacterId::new(id.to_owned())
+            .map_err(|error| PyValueError::new_err(error.to_string()))?;
+        let aggregate = self.runtime.aggregate_snapshot_json(&id, now)
+            .map_err(|error| PyValueError::new_err(error.to_string()))?;
+        let path = crate::persistence::save_sidecar(Path::new(directory), &id, now, &aggregate)
+            .map_err(PyValueError::new_err)?;
+        Ok(path.to_string_lossy().into_owned())
+    }
+
+    /// Restore the newest valid per-character sidecar; a rejected candidate leaves Rust state unchanged.
+    #[pyo3(signature = (id, directory, now, runtime_config_json=None, minimum_captured_at=0.0))]
+    pub fn restore_persisted_snapshot(
+        &mut self,
+        id: &str,
+        directory: &str,
+        now: f64,
+        runtime_config_json: Option<&str>,
+        minimum_captured_at: f64,
+    ) -> PyResult<f64> {
+        let id = CharacterId::new(id.to_owned())
+            .map_err(|error| PyValueError::new_err(error.to_string()))?;
+        let candidates = crate::persistence::load_sidecar_candidates(
+            Path::new(directory),
+            &id,
+            minimum_captured_at,
+            now,
+        )
+        .map_err(PyValueError::new_err)?;
+        if candidates.is_empty() {
+            return Err(PyValueError::new_err(
+                "no valid character-scoped primary or recovery sidecar is available",
+            ));
+        }
+        let mut failures = Vec::new();
+        for candidate in candidates {
+            match restore_stored_envelope(
+                &mut self.runtime,
+                &id,
+                &candidate,
+                now,
+                runtime_config_json,
+            ) {
+                Ok(()) => return Ok(candidate.captured_at),
+                Err(error) => failures.push(format!(
+                    "schema {} at {}: {}",
+                    candidate.schema_version, candidate.captured_at, error
+                )),
+            }
+        }
+        Err(PyValueError::new_err(format!(
+            "no persisted sidecar could be restored ({})",
+            failures.join("; ")
+        )))
+    }
+
+    /// Recover after an interrupted authority transition using the marker and newest acknowledged generation.
+    #[pyo3(signature = (id, directory, now, runtime_config_json=None))]
+    pub fn recover_interrupted_authority(
+        &mut self,
+        id: &str,
+        directory: &str,
+        now: f64,
+        runtime_config_json: Option<&str>,
+    ) -> PyResult<Option<(f64, bool)>> {
+        let id = CharacterId::new(id.to_owned())
+            .map_err(|error| PyValueError::new_err(error.to_string()))?;
+        let marker = crate::persistence::read_active_marker(Path::new(directory), &id)
+            .map_err(PyValueError::new_err)?;
+        let Some((_, marker_time, owner_approved)) = marker else {
+            return Ok(None);
+        };
+        let candidates = crate::persistence::load_sidecar_candidates(
+            Path::new(directory),
+            &id,
+            marker_time,
+            now,
+        )
+        .map_err(PyValueError::new_err)?;
+        let mut failures = Vec::new();
+        for candidate in candidates {
+            if candidate.schema_version != crate::persistence::SIDECAR_SCHEMA_VERSION {
+                continue;
+            }
+            match restore_stored_envelope(
+                &mut self.runtime,
+                &id,
+                &candidate,
+                now,
+                runtime_config_json,
+            ) {
+                Ok(()) => return Ok(Some((candidate.captured_at, owner_approved))),
+                Err(error) => failures.push(format!(
+                    "generation {}: {}",
+                    candidate.captured_at, error
+                )),
+            }
+        }
+        Err(PyValueError::new_err(format!(
+            "interrupted authority has no restorable Rust generation ({})",
+            failures.join("; ")
+        )))
+    }
+
+    /// Capture a durable pre-transition rollback point from the native aggregate.
+    pub fn capture_rollback_point(
+        &mut self,
+        id: &str,
+        directory: &str,
+        now: f64,
+    ) -> PyResult<String> {
+        let id = CharacterId::new(id.to_owned())
+            .map_err(|error| PyValueError::new_err(error.to_string()))?;
+        let aggregate = self.runtime.aggregate_snapshot_json(&id, now)
+            .map_err(|error| PyValueError::new_err(error.to_string()))?;
+        let path = crate::persistence::save_rollback_point(
+            Path::new(directory), &id, now, &aggregate,
+        )
+        .map_err(PyValueError::new_err)?;
+        Ok(path.to_string_lossy().into_owned())
+    }
+
+    /// Restore the durable Rust rollback checkpoint without invoking the retired Python engine.
+    pub fn restore_rollback_point(
+        &mut self,
+        id: &str,
+        directory: &str,
+        now: f64,
+    ) -> PyResult<f64> {
+        let id = CharacterId::new(id.to_owned())
+            .map_err(|error| PyValueError::new_err(error.to_string()))?;
+        let (captured_at, aggregate) = crate::persistence::load_rollback_point(
+            Path::new(directory), &id, now,
+        )
+        .map_err(PyValueError::new_err)?;
+        self.runtime.restore_aggregate_json(&id, &aggregate, now)
+            .map_err(|error| PyValueError::new_err(error.to_string()))?;
+        Ok(captured_at)
+    }
+
+    pub fn seal_recovery_generation(&self, id: &str, directory: &str) -> PyResult<String> {
+        let id = CharacterId::new(id.to_owned())
+            .map_err(|error| PyValueError::new_err(error.to_string()))?;
+        let path = crate::persistence::seal_recovery_generation(Path::new(directory), &id)
+            .map_err(PyValueError::new_err)?;
+        Ok(path.to_string_lossy().into_owned())
+    }
+
+    pub fn has_authority_active_marker(&self, id: &str, directory: &str) -> PyResult<bool> {
+        let id = CharacterId::new(id.to_owned())
+            .map_err(|error| PyValueError::new_err(error.to_string()))?;
+        crate::persistence::read_active_marker(Path::new(directory), &id)
+            .map(|marker| marker.is_some())
+            .map_err(PyValueError::new_err)
+    }
+
+    pub fn write_authority_active_marker(
+        &self,
+        id: &str,
+        directory: &str,
+        captured_at: f64,
+        owner_approved_unverified: bool,
+    ) -> PyResult<()> {
+        let id = CharacterId::new(id.to_owned())
+            .map_err(|error| PyValueError::new_err(error.to_string()))?;
+        crate::persistence::write_active_marker(
+            Path::new(directory), &id, captured_at, owner_approved_unverified,
+        )
+        .map_err(PyValueError::new_err)
+    }
+
+    pub fn clear_authority_active_marker(&self, id: &str, directory: &str) -> PyResult<()> {
+        let id = CharacterId::new(id.to_owned())
+            .map_err(|error| PyValueError::new_err(error.to_string()))?;
+        crate::persistence::clear_active_marker(Path::new(directory), &id)
+            .map_err(PyValueError::new_err)
+    }
+
+    pub fn is_authority_rollback_disabled(&self, id: &str, directory: &str) -> PyResult<bool> {
+        let id = CharacterId::new(id.to_owned())
+            .map_err(|error| PyValueError::new_err(error.to_string()))?;
+        crate::persistence::is_rollback_disabled(Path::new(directory), &id)
+            .map_err(PyValueError::new_err)
+    }
+
+    pub fn write_authority_rollback_disabled_marker(
+        &self,
+        id: &str,
+        directory: &str,
+        disabled_at: f64,
+    ) -> PyResult<()> {
+        let id = CharacterId::new(id.to_owned())
+            .map_err(|error| PyValueError::new_err(error.to_string()))?;
+        crate::persistence::write_rollback_disabled_marker(
+            Path::new(directory), &id, disabled_at,
+        )
+        .map_err(PyValueError::new_err)
+    }
+
+    pub fn clear_authority_rollback_disabled_marker(
+        &self,
+        id: &str,
+        directory: &str,
+    ) -> PyResult<()> {
+        let id = CharacterId::new(id.to_owned())
+            .map_err(|error| PyValueError::new_err(error.to_string()))?;
+        crate::persistence::clear_rollback_disabled_marker(Path::new(directory), &id)
+            .map_err(PyValueError::new_err)
     }
 
     pub fn learning_json(&self, id: &str) -> PyResult<String> {
