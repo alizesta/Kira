@@ -1,31 +1,44 @@
-"""Regression contract for restoration of character identity after session callbacks."""
+"""Static regression contracts for per-character session identity isolation."""
 import ast
 import unittest
 from pathlib import Path
 
 
+SOURCE = Path(__file__).resolve().parents[1] / "kira" / "ui" / "main_window_session.py"
+
+
+def method_node(name):
+    tree = ast.parse(SOURCE.read_text(encoding="utf-8"))
+    return next(
+        node for node in ast.walk(tree)
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.name == name
+    )
+
+
 class SessionContextRestoreContract(unittest.TestCase):
     def test_as_restores_settings_from_surviving_session_not_stale_previous_id(self):
-        source = Path(__file__).resolve().parents[1] / "kira" / "ui" / "main_window_session.py"
-        tree = ast.parse(source.read_text(encoding="utf-8"))
-        method = next(
-            node for node in ast.walk(tree)
-            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.name == "_as"
-        )
-        assignments = [
-            node for node in ast.walk(method)
-            if isinstance(node, ast.Assign)
-            and any(isinstance(target, ast.Subscript) for target in node.targets)
-        ]
-        identity_restore = [
-            node for node in assignments
-            if isinstance(node.value, ast.Attribute)
-            and node.value.attr == "cid"
-            and isinstance(node.value.value, ast.Name)
-            and node.value.value.id == "restored"
-        ]
-        self.assertTrue(identity_restore, "settings active_character_id must restore from surviving session.cid")
-        self.assertNotIn("prev_cid", ast.unparse(method), "stale previous identity must not be restored")
+        method = method_node("_as")
+        source = ast.unparse(method)
+        self.assertIn("restored.cid", source)
+        self.assertNotIn("prev_cid", source)
+        self.assertIn("self.context.state.sessions.get(prev.cid) is prev", source)
+        self.assertIn("self.context.state.front", source)
+
+    def test_switch_updates_front_and_settings_identity_together(self):
+        method = method_node("switch_session")
+        source = ast.unparse(method)
+        self.assertIn("self.context.state.front = self.context.state.cur = sess", source)
+        self.assertIn('self.context.services.settings["active_character_id"] = cid', source)
+        self.assertIn("self.context.services.mood_service.set_active_character", source)
+
+    def test_switch_cleans_shared_front_audio_and_attachment_ui_without_global_queue_clear(self):
+        method = method_node("switch_session")
+        source = ast.unparse(method)
+        self.assertIn("safe_stop_speaker", source)
+        self.assertIn("stream_reset", source)
+        self.assertIn("clear_upload_tiles", source)
+        self.assertNotIn("chat_application_service.clear", source)
+        self.assertNotIn("coordinator.clear", source)
 
 
 if __name__ == "__main__":
