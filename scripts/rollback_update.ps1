@@ -13,10 +13,21 @@ try {
   if ($files.Count -ne $expected) { throw "Backup integrity failed: expected $expected files, found $($files.Count)." }
   $previousHead=(Get-Content -LiteralPath (Join-Path $snapshot 'PREVIOUS_COMMIT.txt') -Raw).Trim()
   $previousBranch=(Get-Content -LiteralPath (Join-Path $snapshot 'PREVIOUS_BRANCH.txt') -Raw).Trim()
+  $updatedCommitFile=Join-Path $snapshot 'UPDATED_COMMIT.txt'
+  $expectedCurrentHead=if (Test-Path -LiteralPath $updatedCommitFile) { (Get-Content -LiteralPath $updatedCommitFile -Raw).Trim() } else { '' }
+  $stashFile=Join-Path $snapshot 'PRE_UPDATE_STASH.txt'
+  $preservedStash=if (Test-Path -LiteralPath $stashFile) { (Get-Content -LiteralPath $stashFile -Raw).Trim() } else { '' }
   if ($previousHead) {
     $currentBranch=(& git -C $RepoRoot branch --show-current 2>$null | Select-Object -First 1)
     if ($LASTEXITCODE -ne 0) { throw 'Git unavailable; source revision cannot be restored safely.' }
     if ($currentBranch -ne $previousBranch) { throw "Current branch '$currentBranch' differs from backed-up '$previousBranch'." }
+    $currentHead=(& git -C $RepoRoot rev-parse HEAD 2>$null | Select-Object -First 1)
+    if ($LASTEXITCODE -ne 0) { throw 'Could not read current Git revision.' }
+    if ($expectedCurrentHead) {
+      if ($currentHead -ne $expectedCurrentHead) { throw "Current HEAD '$currentHead' is not the update revision '$expectedCurrentHead'; refusing to discard later commits." }
+    } elseif ($currentHead -ne $previousHead) {
+      throw 'The update revision was not recorded and HEAD has moved; refusing an unsafe rollback.'
+    }
     & git -C $RepoRoot diff --quiet
     if ($LASTEXITCODE -ne 0) { throw 'Working tree has uncommitted changes; rollback stopped.' }
     & git -C $RepoRoot diff --cached --quiet
@@ -30,5 +41,10 @@ try {
     if (-not (Test-Path -LiteralPath $parent)) { New-Item -ItemType Directory -Path $parent -Force | Out-Null }
     Copy-Item -LiteralPath $file.FullName -Destination $target -Force
   }
-  Write-Host "[ROLLBACK] Restored revision and $expected files from $stamp."; exit 0
+  Write-Host "[ROLLBACK] Restored revision and $expected files from $stamp."
+  if ($preservedStash) {
+    Write-Host "[STASH] Your pre-update changes remain safely stashed at $preservedStash."
+    Write-Host "[STASH] Review them before restoring with: git stash apply $preservedStash"
+  }
+  exit 0
 } catch { Write-Error $_; exit 1 }
