@@ -46,7 +46,7 @@ These stages supersede the old per-task open-implementation list. Complete them 
 
 **Stage 1 status:** all five implementation gaps have source-level implementations. No runtime/build/parity/Windows/PyO3 gate has been executed; Rust production authority remains disabled.
 
-### Stage 2 — Behavioral and data correctness
+### Stage 2 — Behavioral and data correctness — [IN_PROGRESS] Agent: Hana
 - [ ] Compare Python and Rust behavior for signals, model proposals, replies, feedback, decay, relationship, absence and memory.
 - [ ] Verify snapshot round-trips, legacy migration, restart recovery and corruption handling.
 - [ ] Verify confidence, hysteresis, momentum, initiative and timestamp edge cases.
