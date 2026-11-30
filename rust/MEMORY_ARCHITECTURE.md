@@ -81,8 +81,8 @@ extract → validate evidence → supersede/replace → update facts, habits, jo
 
 1. Normalize the query; apply the small-talk gate.
 2. Expand with synonyms; build features (words + trigrams) exactly as the Python implementation did (parity fixtures).
-3. Read postings only for the query features (a configurable per-term document-frequency cap bounds very common trigrams; the cap is documented and fixture-tested).
-4. BM25 over the candidate set using stored `doc_stats`/`term_stats` (no full-corpus scan, no per-query statistics rebuild).
+3. Read postings only for the query features (default per-term document-frequency cap: 2,000; features above the cap are skipped to bound very-common trigram expansion).
+4. BM25 over the candidate set using stored `doc_stats`/`term_stats` and O(1) corpus counters (no full-corpus scan, no per-query statistics rebuild).
 5. Apply the relative-score threshold, the `valid_to` filter, the superseded/uncertain rules, and the uncertain weight.
 6. If a query vector is supplied and an index with a matching contract exists: cosine over the candidate set plus a bounded recent set, and a flat scan over a quantized in-process index when the character has at most the configured cap of vectors. Fuse with reciprocal-rank fusion.
 7. Add the pinned identity set (name, nickname, answer-length preference) and the compact likes/dislikes line.
