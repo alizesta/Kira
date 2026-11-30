@@ -136,8 +136,10 @@
 - Moved the optional reply-keyword emotion fallback from `kira/emotion/parser.py` into the Rust `classifier` module, exposed through PyO3 and the character-scoped production integration. Python now only parses/strips model-emitted tag syntax and projects emotion-library keyword data.
 - Removed duplicated Python trait-learning deltas, offsets, thresholds and cooldown constants from `kira/character/traits.py`; only stable profile baseline defaults remain.
 - Audited `kira/emotion/lifecycle.py`: it only gates event submission by role and completed-stream status, so it remains a transport/session lifecycle adapter; Rust validates and owns the resulting state transitions.
-- Removed Python runtime-default constants from `rust_policy.py`; Python now serializes only explicit library overrides and Rust supplies defaults and validates runtime configuration. Emotion library JSON loading, alias resolution, reaction/animation selection and prompt wording remain presentation/config adapters.
-- Ten Rust regression tests across behavior and reply-keyword classification are authored but not executed under the owner verification waiver. Native compilation and PyO3/Windows acceptance remain unverified.
+- Removed Python runtime-default constants from `rust_policy.py`; Python now serializes only explicit library overrides and Rust supplies defaults and validates runtime configuration.
+- Moved reply-emotion normalization, model-signal allowlisting/deduplication/capping, user-interaction memory candidate selection/impact, and reply-memory eligibility into Rust. `mood.py` now forwards inputs and persists Rust-selected memory DTOs; `parser.py` only extracts model-tag syntax.
+- Emotion library JSON loading, alias resolution, reaction/animation selection, stable profile defaults, prompt wording and completed-stream lifecycle gating remain Python presentation/config/transport adapters.
+- Fourteen Rust regression tests across behavior, classifier, events, memory and model-signal deduplication are authored but not executed under the owner verification waiver. Native compilation and PyO3/Windows acceptance remain unverified.
 
 
 ## TASK-020 Implementation Notes
