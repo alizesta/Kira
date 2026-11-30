@@ -223,8 +223,10 @@ pub fn convert_files(
 
     fn read_optional(path: &str, label: &str) -> Result<Value, String> {
         let path = Path::new(path);
-        if !path.exists() {
-            return Ok(json!({}));
+        match path.try_exists() {
+            Ok(true) => {}
+            Ok(false) => return Ok(json!({})),
+            Err(error) => return Err(format!("cannot inspect {label} path: {error}")),
         }
         let contents = std::fs::read_to_string(path)
             .map_err(|error| format!("cannot read {label}: {error}"))?;
