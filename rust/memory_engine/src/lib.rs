@@ -1,6 +1,8 @@
 //! Kira's character-isolated long-term memory storage engine.
 mod error;
 mod ids;
+pub mod extract;
+pub mod ingest;
 pub mod store;
 pub mod text;
 
