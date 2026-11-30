@@ -15,7 +15,8 @@
 4. **Strict `character_id` Isolation:** Every memory, emotion, TTS voice profile, and backup operation MUST explicitly scope by `character_id` (`kira`, `ren`, `mika`). Cross-character leakage is a critical regression.
 5. **Atomic & Testable Tasks:** Execute tasks sequentially by priority phase. Every completed task MUST include unit tests (Rust `cargo test` and/or Python `pytest`) and pass existing regression checks.
 6. **No Unrequested UI/3D Scope:** Do NOT modify VRM models, 3D assets, or frontend visual layouts unless explicitly specified in a task. Focus strictly on core runtime, memory, routing, audio bridge, and update resilience.
-7. **Handoff Hygiene:** When finishing a task, log changed files, test commands run, and any bridge/schema updates in `TASK_HANDOFF.md`.
+7. **Brief Progress-First Reporting:** Report progress concisely rather than writing line-by-line or multi-page walkthroughs; clearly state what percentage/count of work is done vs. remaining, summarize key changes briefly, and list any blockers or test status.
+8. **Handoff Hygiene:** When finishing a task, log changed files, test commands run, and any bridge/schema updates in `TASK_HANDOFF.md`.
 
 ---
 
