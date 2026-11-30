@@ -1,0 +1,34 @@
+param([Parameter(Mandatory=$true)][string]$RepoRoot,[Parameter(Mandatory=$true)][string]$BackupRoot)
+$ErrorActionPreference='Stop'
+try {
+  $RepoRoot=[IO.Path]::GetFullPath($RepoRoot); $BackupRoot=[IO.Path]::GetFullPath($BackupRoot)
+  $latestFile=Join-Path $BackupRoot 'LATEST.txt'
+  if (-not (Test-Path -LiteralPath $latestFile)) { throw 'No rollback snapshot found.' }
+  $stamp=(Get-Content -LiteralPath $latestFile -Raw).Trim()
+  if ($stamp -notmatch '^\d{8}_\d{6}_\d{3}$') { throw 'Latest backup pointer is invalid.' }
+  $snapshot=Join-Path $BackupRoot $stamp; $countFile=Join-Path $snapshot 'BACKUP_FILE_COUNT.txt'
+  if (-not (Test-Path -LiteralPath $countFile)) { throw 'Latest backup is incomplete.' }
+  $expected=[int](Get-Content -LiteralPath $countFile -Raw)
+  $files=@(Get-ChildItem -LiteralPath $snapshot -File -Recurse | Where-Object { $_.Name -notin @('PREVIOUS_COMMIT.txt','PREVIOUS_BRANCH.txt','BACKUP_FILE_COUNT.txt') })
+  if ($files.Count -ne $expected) { throw "Backup integrity failed: expected $expected files, found $($files.Count)." }
+  $previousHead=(Get-Content -LiteralPath (Join-Path $snapshot 'PREVIOUS_COMMIT.txt') -Raw).Trim()
+  $previousBranch=(Get-Content -LiteralPath (Join-Path $snapshot 'PREVIOUS_BRANCH.txt') -Raw).Trim()
+  if ($previousHead) {
+    $currentBranch=(& git -C $RepoRoot branch --show-current 2>$null | Select-Object -First 1)
+    if ($LASTEXITCODE -ne 0) { throw 'Git unavailable; source revision cannot be restored safely.' }
+    if ($currentBranch -ne $previousBranch) { throw "Current branch '$currentBranch' differs from backed-up '$previousBranch'." }
+    & git -C $RepoRoot diff --quiet
+    if ($LASTEXITCODE -ne 0) { throw 'Working tree has uncommitted changes; rollback stopped.' }
+    & git -C $RepoRoot diff --cached --quiet
+    if ($LASTEXITCODE -ne 0) { throw 'Index has staged changes; rollback stopped.' }
+    & git -C $RepoRoot reset --hard $previousHead
+    if ($LASTEXITCODE -ne 0) { throw 'Could not restore previous Git revision.' }
+  }
+  foreach($file in $files) {
+    $relative=$file.FullName.Substring($snapshot.Length).TrimStart([char[]]@('\','/'))
+    $target=Join-Path $RepoRoot $relative; $parent=Split-Path -Parent $target
+    if (-not (Test-Path -LiteralPath $parent)) { New-Item -ItemType Directory -Path $parent -Force | Out-Null }
+    Copy-Item -LiteralPath $file.FullName -Destination $target -Force
+  }
+  Write-Host "[ROLLBACK] Restored revision and $expected files from $stamp."; exit 0
+} catch { Write-Error $_; exit 1 }
