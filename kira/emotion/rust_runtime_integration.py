@@ -13,7 +13,7 @@ import threading
 import time
 import weakref
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any
 
 from ..config import DATA_DIR
 from .rust_authority import RustAuthorityError, RustAuthorityGate
@@ -340,14 +340,6 @@ class RustMoodShadowIntegration:
                 runtime.memory_recall_observer = None
             self._authority_mutations[character_id] = 0
 
-    def rollback_authoritative_character(
-        self, character_id: str, runtime: Any | None = None, now: float | None = None,
-    ) -> dict[str, Any]:
-        """Reject rollback to the retired Python emotion authority."""
-        raise RustAuthorityError(
-            f"Python emotion rollback is disabled for {character_id}; Rust remains the sole authority"
-        )
-
     def _persistence_facade(self, character_id: str) -> RustSelfAwarenessShadow:
         """Resolve a Rust-backed file adapter; marker operations do not require a registered character."""
         cid = RustAuthorityGate._validate_id(character_id)
@@ -498,11 +490,6 @@ class RustMoodShadowIntegration:
                 if hasattr(runtime, "memory_recall_observer"):
                     runtime.memory_recall_observer = None
 
-    def set_enabled(self, character_id: str, enabled: bool) -> None:
-        """The legacy diagnostic rollout no longer controls production emotion state."""
-        if enabled:
-            raise RustAuthorityError("diagnostic emotion shadows have been retired")
-
     def _ensure_memory_facade(
         self, runtime: Any, now: float, character_id: str,
     ) -> RustSelfAwarenessShadow:
@@ -582,30 +569,10 @@ class RustMoodShadowIntegration:
                 raise RustAuthorityError("authoritative memory aggregate is unavailable")
             return aggregate.reply_memory_impact(emotions, intensity, text)
 
-    def verify_feedback_event(
-        self, character_id: str, runtime: Any, emotion_shadow: Any,
-        event: dict[str, Any], now: float, python_operation: Callable[[], Any],
+    def apply_event(
+        self, character_id: str, event: dict[str, Any], now: float,
     ) -> Any:
-        """Apply feedback exactly once to the Rust aggregate; Python callbacks are never invoked."""
-        del runtime, emotion_shadow, python_operation
-        with self._lock_for(character_id):
-            if not self._authority.is_enabled(character_id):
-                raise RustAuthorityError("Rust authority is not active for feedback")
-            aggregate = self._feedback_shadows.get(character_id)
-            if aggregate is None:
-                raise RustAuthorityError("Rust learning aggregate is unavailable")
-            if not aggregate.apply_event(event):
-                return None
-            self._authority_mutations[character_id] = self._authority_mutations.get(character_id, 0) + 1
-            aggregate.save(character_id, now)
-            return aggregate.production_snapshot(character_id, now)
-
-    def verify_event(
-        self, character_id: str, shadow: Any, event: dict[str, Any],
-        now: float, python_operation: Callable[[], Any], *, compare_events: bool = True,
-    ) -> Any:
-        """Apply one canonical event to Rust only; never call or fall back to Python."""
-        del shadow, python_operation, compare_events
+        """Apply one canonical event to the native character aggregate and persist it."""
         with self._lock_for(character_id):
             if not self._authority.is_enabled(character_id):
                 raise RustAuthorityError("Rust authority is not active for canonical events")
@@ -617,6 +584,7 @@ class RustMoodShadowIntegration:
             self._authority_mutations[character_id] = self._authority_mutations.get(character_id, 0) + 1
             aggregate.save(character_id, now)
             return aggregate.production_snapshot(character_id, now)
+
 
 
 _INTEGRATION: RustMoodShadowIntegration | None = None
@@ -631,6 +599,3 @@ def integration() -> RustMoodShadowIntegration:
         return _INTEGRATION
 
 
-def set_rust_rollout_enabled(character_id: str, enabled: bool) -> None:
-    """Reject attempts to re-enable the retired diagnostic shadow; Rust is authoritative."""
-    integration().set_enabled(character_id, enabled)
