@@ -14,6 +14,7 @@ class FakeRouter:
         self.messages = None
         self.prompt = None
         self.heavy = False
+        self.heavy_scope = False
 
     def vision_route_id(self, *, heavy=False):
         self.heavy = bool(heavy)
@@ -21,7 +22,8 @@ class FakeRouter:
         return self.route
 
     @contextlib.contextmanager
-    def vision_scope(self, route_id):
+    def vision_scope(self, route_id, *, heavy=False):
+        self.heavy_scope = bool(heavy)
         self.events.append(("scope-enter", route_id))
         try:
             yield self
@@ -56,6 +58,7 @@ class VisionProviderExecutorTests(unittest.TestCase):
             {"b64": "frame"}, context="لطفاً متن ریز منو را بخوان"
         )
         self.assertTrue(router.heavy)
+        self.assertTrue(router.heavy_scope)
 
     def test_missing_vision_route_fails_before_provider_request(self):
         router = FakeRouter(route="")
