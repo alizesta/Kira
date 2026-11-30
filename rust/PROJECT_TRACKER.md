@@ -127,7 +127,8 @@
 
 
 ## Native behavior decision migration (2026-11-30)
-- [~] Migrating the remaining Python delivery decision engine. Native Rust policy is implemented in `rust/emotional_engine/src/behavior.rs`, exposed through the character-scoped PyO3 facade and production integration.
-- `kira/character/decision.py` is now a prompt formatter/DTO adapter only; `kira/mood.py` propagates Rust failures and has no Python behavior fallback.
-- Four Rust regression tests are authored but intentionally unexecuted under the owner verification waiver. PyO3/Windows acceptance remains unverified.
-- Next: audit remaining Python emotion/behavior policy modules (especially trait baseline/config, parser/library/lifecycle and mood orchestration) and remove any remaining duplicate domain rules without changing presentation or shared user evidence memory.
+- [~] Native behavior decision path is implemented: scoring, sensitive-context overrides, secondary tendencies, initiative normalization and tie-breaking live in `rust/emotional_engine/src/behavior.rs`; PyO3 and production integration are character-scoped.
+- `kira/character/decision.py` is a prompt formatter/DTO adapter only. `kira/mood.py` propagates Rust failures and has no Python behavior fallback.
+- Fixed malformed escaped line breaks in the Rust policy source. Six Rust behavior regression tests are authored (serious-context boundaries/override, signed emotion momentum, stable tie-break, task mode and initiative normalization); they remain unexecuted under the owner verification waiver.
+- Native compilation, PyO3 import and Windows runtime acceptance remain unverified.
+- Remaining audit: reply keyword-emotion fallback in `kira/emotion/parser.py`, duplicated trait-learning constants in `kira/character/traits.py`, and deterministic message-observation gating in `kira/emotion/lifecycle.py`. Keep library parsing, aliases, reaction/animation lookup and prompt wording in Python as presentation/config adapters.
