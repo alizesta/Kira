@@ -55,6 +55,7 @@ class CharacterProfileService:
         }
         settings.setdefault("characters", []).append(profile)
         settings.setdefault("character_voice", {}).setdefault(character_id, {})
+        settings.setdefault("character_tts_profiles", {}).setdefault(character_id, {})
         settings.setdefault("character_notes", {}).setdefault(character_id, "")
         settings.setdefault("character_resources", {}).setdefault(character_id, {})
         settings["active_character_id"] = character_id
@@ -114,7 +115,7 @@ class CharacterProfileService:
             ]
         settings["active_character_id"] = "kira"
         for key in (
-            "character_voice", "character_notes", "character_resources", "character_traits",
+            "character_voice", "character_tts_profiles", "character_notes", "character_resources", "character_traits",
             "character_initiative", "character_initiative_history",
         ):
             bucket = settings.get(key)
