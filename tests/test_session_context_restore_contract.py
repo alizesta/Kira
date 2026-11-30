@@ -33,13 +33,16 @@ class SessionContextRestoreContract(unittest.TestCase):
         self.assertIn("self.context.services.mood_service.set_active_character", source)
 
     def test_background_streaming_does_not_control_shared_front_voice_or_bubble(self):
+        active = ast.unparse(method_node("body_active", RUNTIME_SOURCE))
         begin = ast.unparse(method_node("_stream_begin", RUNTIME_SOURCE))
         speak = ast.unparse(method_node("_speak_stream", RUNTIME_SOURCE))
         flush = ast.unparse(method_node("_stream_flush", RUNTIME_SOURCE))
+        self.assertIn("self.context.state.cur is self.context.state.front", active)
         self.assertIn("self.context.state.cur is self.context.state.front", begin)
         self.assertIn("self.context.state.cur is not self.context.state.front", speak)
         self.assertIn("self.context.state.cur is self.context.state.front", flush)
         self.assertIn("bubble.set_live", flush)
+        self.assertIn("self.context.state.cur is self.context.state.front", flush)
 
     def test_switch_cleans_shared_front_audio_and_attachment_ui_without_global_queue_clear(self):
         method = method_node("switch_session")
