@@ -155,6 +155,9 @@ impl MemoryStore {
     ) -> Result<FactRecord, MemoryError> {
         self.ensure_scope(character_id)?;
         validate_fact_draft(draft)?;
+        if now < 0 {
+            return Err(MemoryError::InvalidInput("fact timestamp must be non-negative"));
+        }
         let mut connection = self.lock_writer()?;
         let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
         if let Some(origin_key) = draft.origin_key.as_deref() {
@@ -215,6 +218,9 @@ impl MemoryStore {
     ) -> Result<FactRecord, MemoryError> {
         self.ensure_scope(character_id)?;
         validate_fact_draft(draft)?;
+        if now < 0 {
+            return Err(MemoryError::InvalidInput("fact timestamp must be non-negative"));
+        }
         let mut connection = self.lock_writer()?;
         let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
         let changed = transaction.execute(
@@ -268,7 +274,7 @@ impl MemoryStore {
         created_at: i64,
     ) -> Result<bool, MemoryError> {
         self.ensure_scope(character_id)?;
-        if message_id.trim().is_empty() || speaker.trim().is_empty() || quote.trim().is_empty() {
+        if message_id.trim().is_empty() || speaker.trim().is_empty() || quote.trim().is_empty() || created_at < 0 {
             return Err(MemoryError::InvalidInput("evidence fields must be non-empty"));
         }
         let mut connection = self.lock_writer()?;
@@ -314,7 +320,7 @@ impl MemoryStore {
         summary: &SummaryRecord,
     ) -> Result<(), MemoryError> {
         self.ensure_scope(character_id)?;
-        if summary.id.trim().is_empty() || summary.text.trim().is_empty() || summary.count < 0 {
+        if summary.id.trim().is_empty() || summary.text.trim().is_empty() || summary.count < 0 || summary.ts < 0 {
             return Err(MemoryError::InvalidInput("summary fields are invalid"));
         }
         let source_ids: serde_json::Value = serde_json::from_str(&summary.source_ids)?;
@@ -380,7 +386,7 @@ impl MemoryStore {
         sample: &VoiceSampleRecord,
     ) -> Result<(), MemoryError> {
         self.ensure_scope(character_id)?;
-        if sample.id.trim().is_empty() || sample.text.trim().is_empty() {
+        if sample.id.trim().is_empty() || sample.text.trim().is_empty() || sample.ts < 0 {
             return Err(MemoryError::InvalidInput("voice sample fields are required"));
         }
         let mut connection = self.lock_writer()?;
@@ -440,6 +446,7 @@ impl MemoryStore {
             || habits.messages > i64::MAX as u64
             || habits.chars > i64::MAX as u64
             || habits.distinct_days > i64::MAX as u64
+            || habits.first_seen.is_some_and(|timestamp| timestamp < 0)
         {
             return Err(MemoryError::InvalidInput("habit counters are outside the supported range"));
         }
@@ -493,7 +500,7 @@ impl MemoryStore {
         created_at: i64,
     ) -> Result<i64, MemoryError> {
         self.ensure_scope(character_id)?;
-        if reason.trim().is_empty() || payload.is_empty() {
+        if reason.trim().is_empty() || payload.is_empty() || created_at < 0 {
             return Err(MemoryError::InvalidInput("quarantine reason and payload are required"));
         }
         let mut connection = self.lock_writer()?;
@@ -928,7 +935,7 @@ fn validate_fact_draft(draft: &FactDraft) -> Result<(), MemoryError> {
     if !matches!(draft.tier.as_str(), "active" | "archive") {
         return Err(MemoryError::InvalidInput("unsupported fact tier"));
     }
-    if draft.valid_to.is_some_and(|end| end < draft.valid_from) {
+    if draft.valid_from < 0 || draft.valid_to.is_some_and(|end| end < draft.valid_from || end < 0) {
         return Err(MemoryError::InvalidInput("fact validity interval is inverted"));
     }
     if draft.origin_key.as_ref().is_some_and(|key| key.trim().is_empty()) {
