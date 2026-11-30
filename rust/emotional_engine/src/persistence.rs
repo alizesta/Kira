@@ -1,0 +1,551 @@
+//! Durable, character-scoped persistence for Rust-owned emotional aggregates.
+use crate::identity::CharacterId;
+use serde_json::{json, Value};
+use std::fs::{self, File, OpenOptions};
+use std::io::{self, Read, Write};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
+
+const SIDECAR_SCHEMA: u32 = 2;
+const AGGREGATE_SCHEMA: u64 = 4;
+const MAX_PERSISTED_BYTES: u64 = 32 * 1024 * 1024;
+const TIMESTAMP_TOLERANCE: f64 = 1e-6;
+static TEMP_SEQUENCE: AtomicU64 = AtomicU64::new(0);
+
+#[derive(Clone, Debug)]
+pub struct StoredEnvelope {
+    pub schema_version: u32,
+    pub captured_at: f64,
+    pub value: Value,
+}
+
+fn io_error(context: &str, error: io::Error) -> String {
+    format!("{context}: {error}")
+}
+
+fn finite_timestamp(value: Option<f64>) -> Option<f64> {
+    value.filter(|number| number.is_finite() && *number >= 0.0)
+}
+
+fn exact_keys(value: &Value, keys: &[&str]) -> bool {
+    value.as_object().is_some_and(|object| {
+        object.len() == keys.len() && keys.iter().all(|key| object.contains_key(*key))
+    })
+}
+
+fn number(value: &Value, key: &str) -> Option<f64> {
+    value.get(key).and_then(Value::as_f64)
+}
+
+fn aggregate_matches(value: &Value, id: &CharacterId, captured_at: f64) -> bool {
+    value.get("schema_version").and_then(Value::as_u64) == Some(AGGREGATE_SCHEMA)
+        && value.get("character_id").and_then(Value::as_str) == Some(id.as_str())
+        && number(value, "captured_at").is_some_and(|stored| {
+            (stored - captured_at).abs() <= TIMESTAMP_TOLERANCE
+        })
+}
+
+fn validate_envelope(
+    value: &Value,
+    id: &CharacterId,
+    now: f64,
+) -> Result<StoredEnvelope, String> {
+    let schema = value
+        .get("schema_version")
+        .and_then(Value::as_u64)
+        .and_then(|version| u32::try_from(version).ok())
+        .ok_or_else(|| "sidecar schema version is invalid".to_owned())?;
+    if value.get("character_id").and_then(Value::as_str) != Some(id.as_str()) {
+        return Err("sidecar character scope mismatch".to_owned());
+    }
+    let captured_at = finite_timestamp(number(value, "captured_at"))
+        .ok_or_else(|| "sidecar capture timestamp is invalid".to_owned())?;
+    if captured_at > now {
+        return Err("sidecar snapshot is from the future".to_owned());
+    }
+
+    match schema {
+        1 => {
+            if !exact_keys(
+                value,
+                &["schema_version", "character_id", "captured_at", "snapshot", "learning"],
+            ) {
+                return Err("legacy sidecar envelope has unexpected fields".to_owned());
+            }
+            let snapshot = value
+                .get("snapshot")
+                .ok_or_else(|| "legacy sidecar snapshot is missing".to_owned())?;
+            let learning = value
+                .get("learning")
+                .ok_or_else(|| "legacy sidecar learning payload is missing".to_owned())?;
+            if !snapshot.is_object()
+                || snapshot.get("character_id").and_then(Value::as_str) != Some(id.as_str())
+                || number(snapshot, "captured_at").is_none_or(|stored| {
+                    (stored - captured_at).abs() > TIMESTAMP_TOLERANCE
+                })
+                || !learning.is_object()
+                || learning.get("character_id").and_then(Value::as_str) != Some(id.as_str())
+            {
+                return Err("legacy sidecar payload failed character or timestamp validation".to_owned());
+            }
+        }
+        SIDECAR_SCHEMA => {
+            if !exact_keys(
+                value,
+                &["schema_version", "character_id", "captured_at", "aggregate"],
+            ) {
+                return Err("aggregate sidecar envelope has unexpected fields".to_owned());
+            }
+            let aggregate = value
+                .get("aggregate")
+                .ok_or_else(|| "aggregate sidecar body is missing".to_owned())?;
+            if !aggregate_matches(aggregate, id, captured_at) {
+                return Err("aggregate sidecar body failed scope or timestamp validation".to_owned());
+            }
+        }
+        _ => return Err(format!("unsupported sidecar schema version: {schema}")),
+    }
+
+    Ok(StoredEnvelope {
+        schema_version: schema,
+        captured_at,
+        value: value.clone(),
+    })
+}
+
+fn read_json(path: &Path) -> Result<Option<Value>, String> {
+    let mut file = match File::open(path) {
+        Ok(file) => file,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
+        Err(error) => return Err(io_error("cannot open persistence file", error)),
+    };
+    let metadata = file
+        .metadata()
+        .map_err(|error| io_error("cannot inspect persistence file", error))?;
+    if metadata.len() > MAX_PERSISTED_BYTES {
+        return Err("persistence file exceeds the 32 MiB safety limit".to_owned());
+    }
+    let mut encoded = String::with_capacity(metadata.len() as usize);
+    file.read_to_string(&mut encoded)
+        .map_err(|error| io_error("cannot read persistence file", error))?;
+    let value = serde_json::from_str(&encoded)
+        .map_err(|error| format!("persistence JSON is invalid: {error}"))?;
+    Ok(Some(value))
+}
+
+fn read_envelope(
+    path: &Path,
+    id: &CharacterId,
+    now: f64,
+) -> Option<StoredEnvelope> {
+    let value = read_json(path).ok()??;
+    validate_envelope(&value, id, now).ok()
+}
+
+fn sidecar_path(directory: &Path, id: &CharacterId) -> PathBuf {
+    directory.join(format!("{}.self_awareness.shadow.json", id.as_str()))
+}
+
+fn backup_path(directory: &Path, id: &CharacterId) -> PathBuf {
+    directory.join(format!("{}.self_awareness.shadow.json.bak", id.as_str()))
+}
+
+fn rollback_path(directory: &Path, id: &CharacterId) -> PathBuf {
+    directory.join(format!("{}.authority.rollback.json", id.as_str()))
+}
+
+fn active_marker_path(directory: &Path, id: &CharacterId) -> PathBuf {
+    directory.join(format!("{}.authority.active.json", id.as_str()))
+}
+
+fn disabled_marker_path(directory: &Path, id: &CharacterId) -> PathBuf {
+    directory.join(format!("{}.authority.disabled.json", id.as_str()))
+}
+
+#[cfg(windows)]
+fn replace_file(source: &Path, destination: &Path) -> io::Result<()> {
+    use std::os::windows::ffi::OsStrExt;
+
+    #[link(name = "Kernel32")]
+    extern "system" {
+        fn MoveFileExW(existing_name: *const u16, new_name: *const u16, flags: u32) -> i32;
+    }
+
+    let source_wide: Vec<u16> = source.as_os_str().encode_wide().chain(Some(0)).collect();
+    let destination_wide: Vec<u16> = destination
+        .as_os_str()
+        .encode_wide()
+        .chain(Some(0))
+        .collect();
+    const MOVEFILE_REPLACE_EXISTING: u32 = 0x1;
+    const MOVEFILE_WRITE_THROUGH: u32 = 0x8;
+
+    let result = unsafe {
+        MoveFileExW(
+            source_wide.as_ptr(),
+            destination_wide.as_ptr(),
+            MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH,
+        )
+    };
+    if result == 0 {
+        Err(io::Error::last_os_error())
+    } else {
+        Ok(())
+    }
+}
+
+#[cfg(not(windows))]
+fn replace_file(source: &Path, destination: &Path) -> io::Result<()> {
+    fs::rename(source, destination)
+}
+
+#[cfg(unix)]
+fn sync_directory(directory: &Path) -> io::Result<()> {
+    File::open(directory)?.sync_all()
+}
+
+#[cfg(not(unix))]
+fn sync_directory(_directory: &Path) -> io::Result<()> {
+    Ok(())
+}
+
+fn atomic_write(path: &Path, encoded: &str) -> Result<(), String> {
+    let parent = path
+        .parent()
+        .ok_or_else(|| "persistence path has no parent directory".to_owned())?;
+    fs::create_dir_all(parent)
+        .map_err(|error| io_error("cannot create persistence directory", error))?;
+
+    let file_name = path
+        .file_name()
+        .and_then(|name| name.to_str())
+        .ok_or_else(|| "persistence filename is invalid".to_owned())?;
+    let mut temporary_path = None;
+    let mut last_error = None;
+
+    for _ in 0..32 {
+        let sequence = TEMP_SEQUENCE.fetch_add(1, Ordering::Relaxed);
+        let candidate = parent.join(format!(
+            ".{file_name}.{}.{}.tmp",
+            std::process::id(),
+            sequence
+        ));
+        match OpenOptions::new().write(true).create_new(true).open(&candidate) {
+            Ok(mut file) => {
+                if let Err(error) = file.write_all(encoded.as_bytes()).and_then(|_| file.sync_all()) {
+                    let _ = fs::remove_file(&candidate);
+                    return Err(io_error("cannot flush temporary persistence file", error));
+                }
+                drop(file);
+                temporary_path = Some(candidate);
+                break;
+            }
+            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {
+                last_error = Some(error);
+            }
+            Err(error) => {
+                return Err(io_error("cannot create temporary persistence file", error));
+            }
+        }
+    }
+
+    let temporary = temporary_path.ok_or_else(|| {
+        last_error
+            .map(|error| io_error("cannot allocate unique persistence file", error))
+            .unwrap_or_else(|| "cannot allocate unique persistence file".to_owned())
+    })?;
+
+    if let Err(error) = replace_file(&temporary, path) {
+        let _ = fs::remove_file(&temporary);
+        return Err(io_error("atomic persistence replacement failed", error));
+    }
+    sync_directory(parent).map_err(|error| io_error("cannot sync persistence directory", error))
+}
+
+fn durable_remove(path: &Path) -> Result<(), String> {
+    match fs::remove_file(path) {
+        Ok(()) => {}
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(()),
+        Err(error) => return Err(io_error("cannot remove persistence marker", error)),
+    }
+    if let Some(parent) = path.parent() {
+        sync_directory(parent)
+            .map_err(|error| io_error("cannot sync persistence directory after removal", error))?;
+    }
+    Ok(())
+}
+
+fn encode(value: &Value) -> Result<String, String> {
+    serde_json::to_string(value).map_err(|error| format!("persistence serialization failed: {error}"))
+}
+
+pub fn load_sidecar_candidates(
+    directory: &Path,
+    id: &CharacterId,
+    minimum_captured_at: f64,
+    now: f64,
+) -> Result<Vec<StoredEnvelope>, String> {
+    if !minimum_captured_at.is_finite()
+        || minimum_captured_at < 0.0
+        || !now.is_finite()
+        || now < minimum_captured_at
+    {
+        return Err("recovery timestamp range is invalid".to_owned());
+    }
+
+    let mut candidates = Vec::new();
+    for path in [sidecar_path(directory, id), backup_path(directory, id)] {
+        if let Some(candidate) = read_envelope(&path, id, now) {
+            if candidate.captured_at >= minimum_captured_at {
+                candidates.push(candidate);
+            }
+        }
+    }
+    candidates.sort_by(|left, right| {
+        right
+            .captured_at
+            .partial_cmp(&left.captured_at)
+            .unwrap_or(std::cmp::Ordering::Equal)
+    });
+    Ok(candidates)
+}
+
+pub fn save_sidecar(
+    directory: &Path,
+    id: &CharacterId,
+    now: f64,
+    aggregate_payload: &str,
+) -> Result<PathBuf, String> {
+    if !now.is_finite() || now < 0.0 {
+        return Err("snapshot timestamp must be finite and non-negative".to_owned());
+    }
+    let aggregate: Value = serde_json::from_str(aggregate_payload)
+        .map_err(|error| format!("native aggregate JSON is invalid: {error}"))?;
+    if !aggregate_matches(&aggregate, id, now) {
+        return Err("native aggregate failed persistence scope or timestamp validation".to_owned());
+    }
+
+    let envelope = json!({
+        "schema_version": SIDECAR_SCHEMA,
+        "character_id": id.as_str(),
+        "captured_at": now,
+        "aggregate": aggregate,
+    });
+    let encoded = encode(&envelope)?;
+    let primary = sidecar_path(directory, id);
+    let backup = backup_path(directory, id);
+    let candidates = load_sidecar_candidates(directory, id, 0.0, f64::MAX)?;
+    if (primary.exists() || backup.exists()) && candidates.is_empty() {
+        return Err("existing sidecar and recovery copy are invalid; refusing overwrite".to_owned());
+    }
+    if candidates.iter().any(|candidate| candidate.captured_at > now) {
+        return Err("refusing to overwrite a newer persisted character generation".to_owned());
+    }
+    if let Some(previous) = candidates.first() {
+        atomic_write(&backup, &encode(&previous.value)?)?;
+    }
+    atomic_write(&primary, &encoded)?;
+
+    let written = read_json(&primary)?
+        .ok_or_else(|| "persisted aggregate disappeared after atomic write".to_owned())?;
+    let validated = validate_envelope(&written, id, now)?;
+    if validated.schema_version != SIDECAR_SCHEMA || written != envelope {
+        return Err("persisted aggregate read-back did not match the saved generation".to_owned());
+    }
+    Ok(primary)
+}
+
+pub fn save_rollback_point(
+    directory: &Path,
+    id: &CharacterId,
+    captured_at: f64,
+    aggregate_payload: &str,
+) -> Result<PathBuf, String> {
+    if !captured_at.is_finite() || captured_at < 0.0 {
+        return Err("rollback checkpoint timestamp is invalid".to_owned());
+    }
+    let aggregate: Value = serde_json::from_str(aggregate_payload)
+        .map_err(|error| format!("rollback aggregate JSON is invalid: {error}"))?;
+    if !aggregate_matches(&aggregate, id, captured_at) {
+        return Err("rollback checkpoint has an invalid character scope or timestamp".to_owned());
+    }
+    let checkpoint = json!({
+        "schema_version": 2,
+        "character_id": id.as_str(),
+        "captured_at": captured_at,
+        "aggregate": aggregate,
+    });
+    let path = rollback_path(directory, id);
+    atomic_write(&path, &encode(&checkpoint)?)?;
+    let read_back = read_json(&path)?
+        .ok_or_else(|| "rollback checkpoint disappeared after write".to_owned())?;
+    if read_back != checkpoint {
+        return Err("rollback checkpoint read-back did not match captured state".to_owned());
+    }
+    Ok(path)
+}
+
+pub fn seal_recovery_generation(directory: &Path, id: &CharacterId) -> Result<PathBuf, String> {
+    let primary = sidecar_path(directory, id);
+    let candidate = read_envelope(&primary, id, f64::MAX)
+        .ok_or_else(|| "cannot seal an invalid or missing primary aggregate sidecar".to_owned())?;
+    if candidate.schema_version != SIDECAR_SCHEMA {
+        return Err("cannot seal a legacy sidecar generation".to_owned());
+    }
+    let backup = backup_path(directory, id);
+    atomic_write(&backup, &encode(&candidate.value)?)?;
+    Ok(backup)
+}
+
+pub fn read_active_marker(
+    directory: &Path,
+    id: &CharacterId,
+) -> Result<Option<(u32, f64, bool)>, String> {
+    let path = active_marker_path(directory, id);
+    let Some(value) = read_json(&path)? else {
+        return Ok(None);
+    };
+    let schema = value
+        .get("schema_version")
+        .and_then(Value::as_u64)
+        .and_then(|version| u32::try_from(version).ok())
+        .ok_or_else(|| "authority marker schema is invalid".to_owned())?;
+    let expected_keys: &[&str] = if schema == 1 {
+        &["schema_version", "character_id", "captured_at", "rollback_journal"]
+    } else if schema == 2 {
+        &[
+            "schema_version",
+            "character_id",
+            "captured_at",
+            "rollback_journal",
+            "owner_approved_unverified",
+        ]
+    } else {
+        return Err("authority marker schema is unsupported".to_owned());
+    };
+    if !exact_keys(&value, expected_keys)
+        || value.get("character_id").and_then(Value::as_str) != Some(id.as_str())
+        || value.get("rollback_journal").and_then(Value::as_str)
+            != Some(format!("{}.authority.rollback.json", id.as_str()).as_str())
+    {
+        return Err("authority marker failed character or field validation".to_owned());
+    }
+    let captured_at = finite_timestamp(number(&value, "captured_at"))
+        .ok_or_else(|| "authority marker timestamp is invalid".to_owned())?;
+    let owner_approved = if schema == 2 {
+        value
+            .get("owner_approved_unverified")
+            .and_then(Value::as_bool)
+            .ok_or_else(|| "authority marker approval flag is invalid".to_owned())?
+    } else {
+        false
+    };
+    Ok(Some((schema, captured_at, owner_approved)))
+}
+
+pub fn write_active_marker(
+    directory: &Path,
+    id: &CharacterId,
+    captured_at: f64,
+    owner_approved_unverified: bool,
+) -> Result<(), String> {
+    if !captured_at.is_finite() || captured_at < 0.0 {
+        return Err("authority marker timestamp is invalid".to_owned());
+    }
+    let marker = json!({
+        "schema_version": 2,
+        "character_id": id.as_str(),
+        "captured_at": captured_at,
+        "rollback_journal": format!("{}.authority.rollback.json", id.as_str()),
+        "owner_approved_unverified": owner_approved_unverified,
+    });
+    let path = active_marker_path(directory, id);
+    atomic_write(&path, &encode(&marker)?)?;
+    if read_active_marker(directory, id)?.is_none() {
+        return Err("authority marker could not be read back".to_owned());
+    }
+    let saved = read_json(&path)?.ok_or_else(|| "authority marker disappeared after write".to_owned())?;
+    if saved != marker {
+        return Err("authority marker read-back did not match the written marker".to_owned());
+    }
+    Ok(())
+}
+
+pub fn clear_active_marker(directory: &Path, id: &CharacterId) -> Result<(), String> {
+    durable_remove(&active_marker_path(directory, id))
+}
+
+pub fn is_rollback_disabled(directory: &Path, id: &CharacterId) -> Result<bool, String> {
+    let path = disabled_marker_path(directory, id);
+    let Some(value) = read_json(&path)? else {
+        return Ok(false);
+    };
+    if !exact_keys(&value, &["schema_version", "character_id", "disabled_at"])
+        || value.get("schema_version").and_then(Value::as_u64) != Some(1)
+        || value.get("character_id").and_then(Value::as_str) != Some(id.as_str())
+        || finite_timestamp(number(&value, "disabled_at")).is_none()
+    {
+        return Err("authority rollback marker failed validation".to_owned());
+    }
+    Ok(true)
+}
+
+pub fn write_rollback_disabled_marker(
+    directory: &Path,
+    id: &CharacterId,
+    disabled_at: f64,
+) -> Result<(), String> {
+    if !disabled_at.is_finite() || disabled_at < 0.0 {
+        return Err("authority rollback marker timestamp is invalid".to_owned());
+    }
+    let marker = json!({
+        "schema_version": 1,
+        "character_id": id.as_str(),
+        "disabled_at": disabled_at,
+    });
+    let path = disabled_marker_path(directory, id);
+    atomic_write(&path, &encode(&marker)?)?;
+    if !is_rollback_disabled(directory, id)? {
+        return Err("authority rollback marker could not be read back".to_owned());
+    }
+    let saved = read_json(&path)?.ok_or_else(|| "authority rollback marker disappeared after write".to_owned())?;
+    if saved != marker {
+        return Err("authority rollback marker read-back did not match the written marker".to_owned());
+    }
+    Ok(())
+}
+
+pub fn clear_rollback_disabled_marker(directory: &Path, id: &CharacterId) -> Result<(), String> {
+    durable_remove(&disabled_marker_path(directory, id))
+}
+
+pub fn load_rollback_point(
+    directory: &Path,
+    id: &CharacterId,
+    now: f64,
+) -> Result<(f64, String), String> {
+    if !now.is_finite() || now < 0.0 {
+        return Err("rollback restore timestamp is invalid".to_owned());
+    }
+    let path = rollback_path(directory, id);
+    let value = read_json(&path)?
+        .ok_or_else(|| "Rust rollback checkpoint is missing".to_owned())?;
+    if !exact_keys(&value, &["schema_version", "character_id", "captured_at", "aggregate"])
+        || value.get("schema_version").and_then(Value::as_u64) != Some(2)
+        || value.get("character_id").and_then(Value::as_str) != Some(id.as_str())
+    {
+        return Err("Rust rollback checkpoint failed schema or character validation".to_owned());
+    }
+    let captured_at = finite_timestamp(number(&value, "captured_at"))
+        .ok_or_else(|| "Rust rollback checkpoint timestamp is invalid".to_owned())?;
+    if captured_at > now {
+        return Err("Rust rollback checkpoint is from the future".to_owned());
+    }
+    let aggregate = value
+        .get("aggregate")
+        .ok_or_else(|| "Rust rollback aggregate is missing".to_owned())?;
+    if !aggregate_matches(aggregate, id, captured_at) {
+        return Err("Rust rollback aggregate failed scope or timestamp validation".to_owned());
+    }
+    Ok((captured_at, encode(aggregate)?))
+}
