@@ -69,6 +69,10 @@ class ReleasePackageTests(unittest.TestCase):
                 self.assertTrue(build_release.should_skip(Path(name)))
         self.assertFalse(build_release.should_skip(Path(".env.example")))
 
+    def test_allowlist_tracks_dependency_health_and_excludes_retired_relationship_module(self):
+        self.assertIn("kira/dependency_health.py", release_manifest.ALLOWED_FILES)
+        self.assertNotIn("kira/character/relationship.py", release_manifest.ALLOWED_FILES)
+
     def test_allowlist_accepts_reviewed_files_and_rejects_unknown_paths(self):
         self.assertTrue(release_manifest.is_release_path_allowed("kira/vision_pipeline.py"))
         self.assertTrue(release_manifest.is_release_path_allowed("kira/news_feed.py"))
