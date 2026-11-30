@@ -498,3 +498,12 @@ Added a regression for the fresh Python-loaded epoch shape (zero timestamp, empt
 - Added `tests/test_emotion_decay_profiles.py` covering distinct half-lives, fallback, neutral profile defaults, and invalid rates.
 - Prompt path audit completed: `kira/mood.py::_build_block` -> `_rust_authoritative_snapshot` -> `RustMoodShadowIntegration.authoritative_snapshot` -> `RustSelfAwarenessShadow.production_snapshot` -> native `view_json(character_id, now)` advances and returns the owner-scoped decayed state used by prompt guidance. No separate prompt-side decay calculation is needed.
 - Remaining: add/verify end-to-end regression for the three character profiles through registration, persisted snapshot restore, and prompt projection. Unit tests are written but not run.
+
+
+## TASK-020 — reactions.json integration follow-up (2026-11-30)
+
+- Corrected profile ownership to match tracker scope: per-character `decay_rate` now lives in top-level `character_decay_profiles` in `emotion_library/reactions.json`, not in shared `rules.json`.
+- `kira/emotion/library.py` loads profile metadata from the reactions document into `Library.character_decay_profiles`; `kira/emotion/rust_policy.py` consumes it by exact character ID and validates rates before producing Rust half-life settings.
+- Shared decay policy remains in `rules.json`. Rust aggregate snapshots serialize and restore `runtime_config_json`, preserving the character's configured decay profile across restart.
+- Loader-backed tests now exercise actual library loading and character-specific half-life projection. Not executed yet.
+- Prompt builder audit: the prompt mood block requests the current Rust-authoritative snapshot, which advances the selected character aggregate before formatting prompt guidance.
