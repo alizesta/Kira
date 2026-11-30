@@ -59,3 +59,46 @@ def test_library_exposes_character_profiles_loaded_from_reactions_json():
         "ren": {"decay_rate": 1.0},
         "mika": {"decay_rate": 1.4},
     }
+
+
+def test_registration_passes_character_specific_config_to_native_bridge(monkeypatch, tmp_path):
+    import json
+    import sys
+    from types import SimpleNamespace
+
+    from kira.emotion.rust_self_awareness_shadow import RustSelfAwarenessShadow
+
+    captured = {}
+
+    class FakeEngine:
+        @classmethod
+        def with_config(cls, **kwargs):
+            captured[kwargs["now"]] = kwargs
+            return cls(kwargs)
+
+        def __init__(self, kwargs):
+            self.kwargs = kwargs
+
+        def runtime_config_json(self):
+            return json.dumps(self.kwargs)
+
+    class FakeRuntime:
+        def register_json(self, profile_json, now, runtime_config_json, state_json):
+            captured[f"registered-{json.loads(profile_json)['id']}"] = json.loads(runtime_config_json)
+
+    monkeypatch.setitem(
+        sys.modules,
+        "kira_emotional_engine",
+        SimpleNamespace(EmotionalEngine=FakeEngine),
+    )
+    library = _loaded_library()
+    runtime = FakeRuntime()
+    shadow = RustSelfAwarenessShadow(runtime, tmp_path)
+
+    for character_id in ("kira", "mika"):
+        shadow.register(character_id, character_id.title(), {}, 100.0, library)
+
+    kira = captured["registered-kira"]
+    mika = captured["registered-mika"]
+    assert kira["emotion_half_life_s"] > mika["emotion_half_life_s"]
+    assert kira["behavior_half_life_s"] > mika["behavior_half_life_s"]
