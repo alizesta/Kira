@@ -1246,6 +1246,33 @@ mod tests {
     }
 
     #[test]
+    fn supersession_tracks_multiple_ids_and_optional_evidence_message_ids() {
+        let nonce = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
+        let root = std::env::temp_dir().join(format!("kira-memory-supersession-{nonce}"));
+        let character = CharacterId::new("ren").unwrap();
+        let store = MemoryStore::open(&root, &character).unwrap();
+
+        let first = store.create_fact(&character, &fact_draft("old"), 10).unwrap();
+        let mut replacement = fact_draft("new");
+        replacement.supersedes.push(first.id.clone());
+        let second = store.create_fact(&character, &replacement, 11).unwrap();
+        assert_eq!(second.supersedes, vec![first.id.to_string()]);
+
+        assert!(store.add_evidence(
+            &character, &second.id, None, "user", "I said the new value", 11
+        ).unwrap());
+        let evidence = store.evidence_for_fact(&character, &second.id).unwrap();
+        assert_eq!(evidence[0].message_id, None);
+
+        assert!(store.delete_fact(&character, &first.id).unwrap());
+        let updated = store.get_fact(&character, &second.id).unwrap().unwrap();
+        assert!(updated.supersedes.is_empty());
+
+        drop(store);
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
     fn opening_a_copied_database_for_another_character_is_refused_without_mutation() {
         let nonce = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
         let root = std::env::temp_dir().join(format!("kira-memory-isolation-{nonce}"));
