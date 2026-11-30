@@ -517,3 +517,12 @@ Added a regression for the fresh Python-loaded epoch shape (zero timestamp, empt
 - Updated 15 direct Rust test constructor invocations to include the neutral default for the new argument. Added the new native regression.
 - Prompt path remains Rust-authoritative: prompt build -> owner-scoped snapshot -> native view/advance -> prompt formatting.
 - Verification attempt: Git clone failed because github.com DNS is unavailable in this execution environment. No cargo or pytest tests were executed; GitHub Actions were not used. TASK-019 and TASK-020 remain in progress pending real test execution.
+
+
+## TASK-020 — durable profile reapplication on restore (2026-11-30)
+
+- Found and fixed a persistence bug: restoring an existing aggregate previously restored its stored old `runtime_config_json`, silently discarding the newly configured `reactions.json` profile.
+- `RustSelfAwarenessShadow.restore` / `restore_snapshot_json` now optionally accept the current emotion library and inject the current character's validated runtime config into the aggregate snapshot before Rust performs the authoritative restore.
+- Normal sidecar restore receives `runtime.library`; interrupted-authority recovery loads the canonical `Library` and applies the selected profile before read-back. Snapshot emotional state, learning, memories and identity continue through the native validator.
+- Added a Python regression test for reapplying Mika's 1.4 profile over a persisted 1.0 config.
+- No tests executed: GitHub DNS is unavailable in the local execution environment, and GitHub Actions remain unused.
