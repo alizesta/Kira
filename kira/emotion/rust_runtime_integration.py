@@ -260,7 +260,7 @@ class RustMoodShadowIntegration:
             self._authority_mutations.pop(cid, None)
             try:
                 marker = json.loads(marker_path.read_text(encoding="utf-8"))
-            except (OSError, ValueError, TypeError) as error:
+            except (OSError, ValueError, TypeError, RecursionError) as error:
                 raise RustAuthorityError(
                     f"interrupted-authority marker is unreadable for {cid}; refusing runtime startup"
                 ) from error
@@ -282,7 +282,7 @@ class RustMoodShadowIntegration:
             journal_path = marker_path.with_name(marker["rollback_journal"])
             try:
                 journal = json.loads(journal_path.read_text(encoding="utf-8"))
-            except (OSError, ValueError, TypeError) as error:
+            except (OSError, ValueError, TypeError, RecursionError) as error:
                 raise RustAuthorityError(
                     f"pre-cutover rollback journal is unavailable for {cid}; refusing Python fallback"
                 ) from error
