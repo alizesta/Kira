@@ -517,10 +517,13 @@ class RustMoodShadowIntegration:
                     recovery_time,
                     identity_version=profile.get("identity_version", 1),
                 )
+                from .library import Library
+
                 recovery_shadow.restore_snapshot_json(
                     cid,
                     json.dumps(aggregate, allow_nan=False, ensure_ascii=False),
                     recovery_time,
+                    library=Library.load(),
                 )
                 restored = json.loads(recovery_shadow.snapshot_json(cid, recovery_time))
                 if (
@@ -609,7 +612,7 @@ class RustMoodShadowIntegration:
                 legacy_file_paths=legacy_file_paths,
             )
             if has_durable_state:
-                shadow.restore(character_id, now)
+                shadow.restore(character_id, now, getattr(runtime, "library", None))
             shadow.save(character_id, now)
             self._feedback_shadows[character_id] = shadow
             return shadow
