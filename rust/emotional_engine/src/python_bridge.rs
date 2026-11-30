@@ -250,6 +250,16 @@ impl PySelfAwarenessRuntime {
         crate::DEFAULT_MODEL_SIGNAL_WEIGHT
     }
 
+    /// Read one character's immutable baseline traits without mutating runtime time.
+    pub fn baseline_traits_json(&self, id: &str) -> PyResult<String> {
+        let id = CharacterId::new(id.to_owned())
+            .map_err(|error| PyValueError::new_err(error.to_string()))?;
+        let traits = self.runtime.baseline_traits(&id)
+            .map_err(|error| PyValueError::new_err(error.to_string()))?;
+        serde_json::to_string(&traits)
+            .map_err(|error| PyValueError::new_err(error.to_string()))
+    }
+
     /// Classify raw user text into typed emotion inputs in Rust.
     pub fn classify_user_message_json(&self, text: &str) -> PyResult<String> {
         let signals: Vec<&str> = crate::classifier::classify_user_message(text)

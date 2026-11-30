@@ -169,6 +169,15 @@ impl SelfAwarenessRuntime {
         self.registry.get(id).is_some()
     }
 
+    /// Read immutable baseline traits without advancing or snapshotting emotional state.
+    pub fn baseline_traits(
+        &self,
+        id: &CharacterId,
+    ) -> Result<std::collections::BTreeMap<String, f64>, SelfAwarenessError> {
+        let state = self.state(id)?;
+        Ok(state.profile().baseline_traits.clone())
+    }
+
     /// Remove model-proposed signals already represented by the accepted user-turn signals.
     pub fn unseen_model_signals(
         &self,
@@ -574,6 +583,18 @@ mod model_signal_tests {
         assert!(runtime.prepare_memory_event(
             &id, "interaction", "   ", 16.0, 2.0, Some("down"),
         ).unwrap().is_none());
+    }
+
+    #[test]
+    fn baseline_trait_reads_do_not_advance_emotional_runtime_time() {
+        let id = CharacterId::new("kira").unwrap();
+        let mut runtime = SelfAwarenessRuntime::new();
+        runtime.register(profile("kira"), 100.0).unwrap();
+
+        assert!(runtime.baseline_traits(&id).unwrap().is_empty());
+
+        // A baseline read must not move the engine beyond this exact timestamp.
+        runtime.advance(&id, 100.0).unwrap();
     }
 
     #[test]

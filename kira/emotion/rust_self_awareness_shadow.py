@@ -435,6 +435,27 @@ class RustSelfAwarenessShadow:
         payload = json.dumps(dict(model), allow_nan=False, ensure_ascii=False)
         self._runtime.replace_self_model_json(cid, payload, float(now))
 
+    def baseline_traits(self, character_id: str) -> dict[str, float]:
+        """Read immutable Rust profile traits without advancing emotional runtime time."""
+        cid = self._id(character_id)
+        try:
+            payload = json.loads(self._runtime.baseline_traits_json(cid))
+        except Exception as error:
+            raise RustSelfAwarenessUnavailable("Rust baseline trait read failed") from error
+        if (
+            not isinstance(payload, dict)
+            or any(
+                not isinstance(name, str)
+                or isinstance(value, bool)
+                or not isinstance(value, (int, float))
+                or not math.isfinite(float(value))
+                or not 0.0 <= float(value) <= 1.0
+                for name, value in payload.items()
+            )
+        ):
+            raise RustSelfAwarenessUnavailable("Rust baseline traits returned an invalid payload")
+        return {name: float(value) for name, value in payload.items()}
+
     def snapshot_json(self, character_id: str, now: float) -> str:
         """Return the validated complete aggregate snapshot through the scoped facade."""
         cid = self._id(character_id)
