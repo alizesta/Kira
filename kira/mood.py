@@ -173,7 +173,7 @@ def _normalise_character_traits(values):
     return normalized
 
 
-def _runtime_for(character_id=None) -> LegacyEmotionImportSource | None:
+def _runtime_for(character_id=None) -> LegacyEmotionFileAdapter | None:
     owner = _safe_character_id(character_id) if character_id is not None else _current_character_id()
     with _RUNTIME_CACHE_LOCK:
         if owner not in _RUNTIME_RECOVERY_CHECKED:
