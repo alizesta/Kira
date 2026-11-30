@@ -1,3 +1,12 @@
+## Mika/Ren character voice regression — handoff (2026-11-30)
+- Branch: `new-main`.
+- Root cause: Rust delivery scoring selected `focused` by default for cautious/high-patience profiles (especially Ren); task mode then heavily suppressed playful/teasing delivery. The Python `focused` prompt explicitly asked the model to keep personality subtle, flattening the character voice.
+- Changed: `rust/emotional_engine/src/behavior.rs` lowers the default focused bias, softens task-mode style penalties, and adds a Ren baseline regression test; `kira/character/decision.py` now says focused delivery must preserve the character's normal warmth, wit and conversational voice.
+- Tracker updated: `rust/PROJECT_TRACKER.md`.
+- Tests/build: not run, per user's instruction. Rust source change requires rebuilding the native extension on Windows before local verification.
+
+---
+
 ## Self-fix staging (`kira_fix`) — handoff (2026-11-29 00:10 Iran)
 - Branch: `claude/self-fix-staging`, based on `new-main` 324a6fc (includes `kira_files`). Not merged, no PR, no Actions.
 - Verified here (Linux): `tests/test_selffix_staging.py` + `test_selfdiag_readonly.py` pass; related existing suites unchanged. Not verified: Windows, a real model producing good patches, how the release package treats a `kira_fixes/` folder (it is not in `scripts/release-allowlist.json`, so it should not ship).
