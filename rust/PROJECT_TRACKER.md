@@ -152,12 +152,12 @@ When the owner lifts the waiver, run these gates and report exact results. Until
 - **Blockers:** Owner verification waiver; Stage 2 runtime parity and Stage 3 runtime isolation gates; supported Windows/MSVC host required.
 - **Next:** After owner lifts waiver and accepts Stages 2–3, execute the exact Windows acceptance runbook and record real evidence. No PASS is claimed.
 
-### 2026-11-30 — Stage 5 — Agent: Hana [SOURCE PREPARATION — VERIFICATION DEFERRED]
-- **Result:** Persists the pre-cutover aggregate before the active marker and persists every acknowledged authority event, memory/self-model write and semantic read. Startup recovery validates marker, rollback journal and latest sidecar; rehydrates schema-v4 through the native validator; projects emotion, relationship, memory, learning/evidence and traits to Python; retains Rust self-model/history; verifies disk read-back; durably disables rollout intent; then clears the marker. Missing/stale/corrupt evidence blocks startup.
-- **Files:** `kira/mood.py`, `kira/emotion/runtime.py`, `kira/emotion/rust_runtime_integration.py`, `kira/emotion/rust_self_awareness_shadow.py`, `tests/test_rust_authority_restart_recovery.py`, `tests/test_rust_authority.py`, `tests/test_rust_self_awareness_shadow.py`, `rust/docs/TASKS_SPEC.md`, `rust/docs/STAGE5_ACCEPTANCE.md`, `rust/PROJECT_TRACKER.md`.
-- **Coverage authored:** Runtime-factory recovery ordering, latest aggregate projection (emotion, relationship, memories, traits, feedback evidence and initiative), sidecar retention, stale rollout disable, missing-journal/sidecar fail-closed behavior, stale-generation rejection, cross-character marker rejection, marker retention on read-back failure, explicit owner-override gate behavior, Python runtime fail-fast behavior and legacy learned-profile migration. None executed under the owner waiver.
-- **Checks:** GitHub fetch-back and static source inspection only. No Python tests, builds, imports, parity, formatting, Clippy, Windows/PyO3 or GitHub Actions run.
-- **Status:** Source continuity-recovery implementation added; runtime crash/restart, native aggregate restoration, full rollback and Stage 2–4 acceptance remain unverified. Authority hard block remains active.
+### 2026-11-30 — Stage 5 — Agent: Hana [SOURCE CUTOVER IMPLEMENTED — RUNTIME UNVERIFIED]
+- **Result:** First-access per-character cutover imports legacy emotion, relationship, memories, learned traits and feedback evidence; Rust owns production mutations/semantic reads; Python runtime fails fast; latest aggregate resumes after restart; explicit rollback persists a no-auto-reactivation marker.
+- **Files:** `kira/mood.py`, `kira/emotion/runtime.py`, `kira/emotion/rust_authority.py`, `kira/emotion/rust_runtime_integration.py`, `kira/emotion/rust_policy.py`, `kira/emotion/rust_self_awareness_shadow.py`, authority/restart/learning migration tests, `rust/ARCHITECTURE.md`, `rust/docs/TASKS_SPEC.md`, `rust/docs/STAGE5_ACCEPTANCE.md`.
+- **Coverage:** Restart recovery, owner override without fake gates, Python fail-fast, learned-profile migration and durable rollback opt-out are authored; none executed.
+- **Checks:** GitHub fetch-back/static source inspection only. No tests, builds, imports, parity, fmt, Clippy, Windows/PyO3 or Actions run.
+- **Status:** Owner-approved source cutover is configured for Kira/Ren/Mika; actual native runtime activation and all acceptance gates remain unverified. Verified six-gate path stays blocked; explicit owner override is active.
 
 ## 7. Reference map
 
