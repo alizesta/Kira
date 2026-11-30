@@ -167,10 +167,8 @@ def set_rust_authority_enabled(
         try:
             if rust_authority_enabled(owner):
                 return
-            runtime = _runtime_for(owner) if enabled else None
-            if enabled:
-                _ensure_runtime_migration(strict=True)
-                runtime = _runtime_for(owner)
+            _ensure_runtime_migration(strict=True)
+            runtime = _runtime_for(owner)
             integration().set_authority_enabled(
                 owner,
                 enabled,
