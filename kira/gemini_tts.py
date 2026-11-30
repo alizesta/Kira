@@ -6,6 +6,7 @@ it never stores or copies API credentials into character profiles.
 from __future__ import annotations
 
 import base64
+import uuid
 from typing import Any, Callable
 
 
@@ -167,7 +168,7 @@ class GeminiTTSBackend:
         def synthesize_sentence(sentence: str, session):
             audio = self._synthesize(sentence, voice_id=selected_voice)
             return self.speaker.prepare_generated_audio(
-                audio, f"gemini_cloud_{session.gen}"
+                audio, f"gemini_cloud_{session.gen}_{uuid.uuid4().hex[:12]}"
             )
 
         return self.speaker.speak_with_synthesizer(
