@@ -648,3 +648,18 @@ Added a regression for the fresh Python-loaded epoch shape (zero timestamp, empt
 - Added a manual-only core safety workflow. It is not automatically triggered, to preserve the repository owner's Actions quota.
 - Added regression tests for the database recovery rollback, lock ordering and idle lock cleanup.
 - Verification status: source and test changes are committed; local tests, native build and GitHub Actions have not been run.
+
+## Update report remediation — 2026-11-30
+
+- Working branch: `new-main`; no branch created.
+- Item 1: removed the stale `RelationshipEngine` import/export from `kira/character/__init__.py`. The Python relationship module had already been retired; Rust remains authoritative. Updated the release allowlist to remove the deleted module.
+- Item 2: removed `activate.bat` dependence from `install.bat`. After venv creation, every install/setup command now invokes `.venv\\Scripts\\python.exe` explicitly and checks for Python 3.11/3.12 before proceeding. Added installer regression coverage.
+- Item 3: changed the Transformers constraint from yanked `4.57.0` to `4.57.6`, matching the exact requirement of `qwen-asr 0.0.6`. Added a narrowly scoped pip-check exception for only the known intentionally omitted PyTorch/vocoder dependencies declared by `kittenml 0.9.8`; all other dependency errors still fail installation. Integrated the check in both the transactional installer and local voice resolver. Added `kira/dependency_health.py` to the release allowlist.
+- Item 4: rollback now restores the active `Scripts` directory without deleting the currently running `sys.executable`; newly created scripts are removed and saved scripts restored. Added regression coverage.
+- Item 5: `scripts/build_rust_extension.bat` now locates Visual Studio Build Tools via `vswhere`, initializes `VsDevCmd.bat`, validates Rust 1.85+ and Python 3.11/3.12, and installs maturin into the selected Kira environment when missing. `update_kira.bat` now reports the actual MSVC/Windows SDK prerequisite.
+- Items 6–8: OCR engine/language installation remains consent-gated and was not forced. The Ollama setup import failure shares the fixed stale character-package import; interactive Ollama setup still needs to be rerun on the user's Windows machine. The Persian TTS smoke test was already successful in the supplied report.
+- Changed files: `kira/character/__init__.py`, `install.bat`, `tests/test_installer_scripts.py`, `constraints.txt`, `kira/dependency_health.py`, `install_deps.py`, `kira/local_voice.py`, `tests/test_dependency_installation.py`, `scripts/build_rust_extension.bat`, `tests/test_release_package.py`, `scripts/release-allowlist.json`, `update_kira.bat`.
+- Added regression tests for interpreter selection, dependency constraints, intentional KittenML omissions, rollback of the active interpreter, Rust build prerequisites, and release allowlist inventory.
+- Verification: six focused assertions passed in an isolated Python simulation of the dependency matcher and rollback behavior. The repository's Python test modules and Windows batch script were not executed in this remote-only environment. Rust/MSVC build and native OCR/Ollama setup remain pending on Windows.
+- GitHub Actions runs automatically triggered by pushes failed in unrelated existing areas: missing PySide6 in session tests, missing `kira.emotion.runtime` / `libEGL.so.1` and a Persian pronunciation expectation mismatch in voice tests, plus a news-feed test expecting one item but receiving twenty. These failures do not exercise the installer/dependency/rollback changes; they remain separate follow-up work.
+
