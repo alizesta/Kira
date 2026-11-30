@@ -110,3 +110,51 @@ def test_registration_passes_character_specific_config_to_native_bridge(monkeypa
     mika = captured["registered-mika"]
     assert kira["decay_rate"] == 0.8
     assert mika["decay_rate"] == 1.4
+
+
+def test_snapshot_restore_reapplies_current_character_decay_profile(monkeypatch):
+    import json
+    import sys
+    from types import SimpleNamespace
+
+    from kira.emotion.rust_self_awareness_shadow import RustSelfAwarenessShadow
+
+    captured = {}
+
+    class FakeEngine:
+        @classmethod
+        def with_config(cls, **kwargs):
+            return cls(kwargs)
+
+        def __init__(self, kwargs):
+            self.kwargs = kwargs
+
+        def runtime_config_json(self):
+            return json.dumps(self.kwargs)
+
+    class FakeRuntime:
+        def restore_snapshot_json(self, character_id, payload, now):
+            aggregate = json.loads(payload)
+            captured[character_id] = aggregate["snapshot"]["runtime_config_json"]
+
+    monkeypatch.setitem(
+        sys.modules,
+        "kira_emotional_engine",
+        SimpleNamespace(EmotionalEngine=FakeEngine),
+    )
+    aggregate = {
+        "schema_version": 4,
+        "character_id": "mika",
+        "captured_at": 90.0,
+        "snapshot": {
+            "schema_version": 3,
+            "character_id": "mika",
+            "runtime_config_json": '{"decay_rate":1.0}',
+        },
+        "learning_json": "{}",
+    }
+    shadow = RustSelfAwarenessShadow(FakeRuntime(), ".")
+    shadow.restore_snapshot_json("mika", json.dumps(aggregate), 100.0, _loaded_library())
+
+    restored_config = json.loads(captured["mika"])
+    assert restored_config["decay_rate"] == 1.4
