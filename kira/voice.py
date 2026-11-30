@@ -188,8 +188,12 @@ def _silent_remove(path):
 class _Session:
     """One spoken reply: its sentences in order, what is already synthesized, and how far playback is."""
 
-    def __init__(self, gen, rate=0, pitch=0, cache=False, keep=False, prosody=None):
+    def __init__(self, gen, rate=0, pitch=0, cache=False, keep=False, prosody=None,
+                 character_id="kira", voice_id=None, emotion=None):
         self.gen, self.rate, self.pitch, self.cache, self.keep = gen, rate, pitch, cache, keep
+        self.character_id = str(character_id or "kira").strip().lower()
+        self.voice_id = str(voice_id or "").strip()
+        self.emotion = emotion
         self.prosody = dict(prosody or resolve_prosody())
         self.splitter = StreamSplitter()
         self.consumed = ""              # cleaned reply text already handed to the splitter (streaming mode)
@@ -316,16 +320,20 @@ class Speaker(QObject):
         self.stop()
 
     # ---- public ----
-    def speak(self, text, rate=None, pitch=None, cache=False):
-        """Speak a complete text (split into sentences). rate / pitch are added to the user's settings (per-area click voices)."""
+    def speak(self, text, rate=None, pitch=None, cache=False, *, character_id="kira", emotion=None, voice_id=None):
+        """Speak a complete text using the requested character's configured engine and voice."""
         try:
             pieces = [c for c in (clean_for_speech(x) for x in split_sentences(text)) if c]
             if not pieces:
                 return
-            prosody = dict(self._prosody)
+            prosody = dict(resolve_prosody(emotion)) if emotion is not None else dict(self._prosody)
             self.stop()
             self._prosody = prosody
-            sess = self._new_session(rate, pitch, cache)
+            sess = self._new_session(
+                rate, pitch, cache, character_id=character_id,
+                voice_id=voice_id, emotion=emotion,
+            )
+            sess.prosody = dict(prosody)
             sess.sentences = pieces
             sess.input_done = True
             self._start_worker(sess)
@@ -451,9 +459,13 @@ class Speaker(QObject):
             pass
 
     # ---- sessions ----
-    def _new_session(self, rate, pitch, cache, keep=False):
+    def _new_session(self, rate, pitch, cache, keep=False, *, character_id="kira", voice_id=None, emotion=None):
         self._gen += 1
-        s = _Session(self._gen, int(rate or 0), int(pitch or 0), bool(cache), keep, self._prosody)
+        prosody = resolve_prosody(emotion) if emotion is not None else self._prosody
+        s = _Session(
+            self._gen, int(rate or 0), int(pitch or 0), bool(cache), keep, prosody,
+            character_id=character_id, voice_id=voice_id, emotion=emotion,
+        )
         self._session = s
         return s
 
@@ -543,9 +555,14 @@ class Speaker(QObject):
         from . import local_voice
         from .voice_prosody import expand_persian_numbers
 
-        if self._use_kitten(text):
-            return self._synth_kitten(s, idx, text)
-        model_path = str(self.settings.get("local_voice_tts_model") or "").strip()
+        profile_map = self.settings.get("character_tts_profiles") or {}
+        profile = profile_map.get(s.character_id, {}) if isinstance(profile_map, dict) else {}
+        profile = profile if isinstance(profile, dict) else {}
+        engine = str(profile.get("engine") or self.settings.get("tts_engine") or "piper").strip().lower()
+        selected_voice = str(s.voice_id or profile.get("voice_id") or "").strip()
+        if engine == "kitten" and not self._ARABIC_SCRIPT.search(str(text)):
+            return self._synth_kitten(s, idx, text, selected_voice or None)
+        model_path = selected_voice if selected_voice not in ("", "mana") else str(self.settings.get("local_voice_tts_model") or "").strip()
         if not bool(self.settings.get("local_voice_tts", True)):
             raise RuntimeError("استفاده از TTS محلی غیرفعال است؛ از بخش مدل‌های Local آن را فعال کن.")
         # The delayed startup warm-up may still be running when the first reply
@@ -632,10 +649,13 @@ class Speaker(QObject):
         return (str(self.settings.get("tts_engine") or "piper").lower() == "kitten"
                 and not self._ARABIC_SCRIPT.search(str(text)))
 
-    def _synth_kitten(self, s, idx, text):
+    def _synth_kitten(self, s, idx, text, selected_model=None):
         """One English sentence with KittenTTS 2 (CPU ONNX); same file/envelope contract as the Piper path."""
         from . import kitten_tts
-        model = str(self.settings.get("kitten_model") or "mini").lower()
+        profile_map = self.settings.get("character_tts_profiles") or {}
+        profile = profile_map.get(s.character_id, {}) if isinstance(profile_map, dict) else {}
+        profile = profile if isinstance(profile, dict) else {}
+        model = str(selected_model or profile.get("model") or self.settings.get("kitten_model") or "mini").lower()
         if not kitten_tts.runtime_installed():
             raise RuntimeError("KittenTTS نصب نیست؛ از تنظیمات صدا دکمه «نصب و تست KittenTTS» را بزن.")
         spoken = clean_for_speech(text)
