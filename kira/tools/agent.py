@@ -759,10 +759,13 @@ class ToolAgent(AutonomyMixin):
             )
             has_full_local_catalog = full_local_catalog.issubset(self._schema_categories(plan))
             requested_inventory = any(item.get("tool") == "windows_control_info" for item in tool_results)
-            other_tool_results = [item for item in tool_results if item.get("tool") != "windows_control_info"]
-            inventory_needs_catalog = requested_inventory and not any(
-                item.get("status") != "unknown_tool" for item in other_tool_results
+            # Expanding the catalog is a retry, so it must not replay even a
+            # successful inventory call. Retry only when every reported tool
+            # result is unknown and no tool has actually executed.
+            no_tool_executed = not any(
+                item.get("status") != "unknown_tool" for item in tool_results
             )
+            inventory_needs_catalog = requested_inventory and no_tool_executed
             if inventory_needs_catalog and not has_full_local_catalog:
                 model_escalated = True
             unsupported_denial = (
