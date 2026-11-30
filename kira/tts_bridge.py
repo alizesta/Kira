@@ -16,7 +16,7 @@ class TTSBackend(Protocol):
 
     def speak(
         self, text: str, *, character_id: str, emotion: Any = None,
-        voice_id: str | None = None,
+        voice_id: str | None = None, **options: Any,
     ) -> Any: ...
 
 
@@ -39,9 +39,9 @@ class CallableTTSBackend:
             raise TypeError("TTS get_speakers() must return a list")
         return [dict(item) for item in speakers if isinstance(item, dict)]
 
-    def speak(self, text: str, *, character_id: str, emotion=None, voice_id=None):
+    def speak(self, text: str, *, character_id: str, emotion=None, voice_id=None, **options):
         return self._speak(
-            text, character_id=character_id, emotion=emotion, voice_id=voice_id
+            text, character_id=character_id, emotion=emotion, voice_id=voice_id, **options
         )
 
 
@@ -73,7 +73,7 @@ class LocalSpeakerBackend:
             setter = getattr(self.speaker, "set_emotion", None)
             if callable(setter):
                 setter(emotion)
-        return self.speaker.speak(text)
+        return self.speaker.speak(text, character_id=character_id, emotion=emotion, voice_id=voice_id, **options)
 
 
 class TTSBridge:
@@ -132,7 +132,7 @@ class TTSBridge:
                 result.append(item)
         return result
 
-    def speak(self, text: str, character_id: str, emotion=None):
+    def speak(self, text: str, character_id: str, emotion=None, **options):
         cid = self._normalise_character_id(character_id)
         value = str(text or "")
         if not value.strip():
@@ -144,7 +144,7 @@ class TTSBridge:
             raise ValueError(f"TTS backend '{engine_id}' is not registered for character '{cid}'")
         voice_id = str(profile.get("voice_id") or "").strip() or None
         return backend.speak(
-            value, character_id=cid, emotion=emotion, voice_id=voice_id
+            value, character_id=cid, emotion=emotion, voice_id=voice_id, **options
         )
 
     def set_character_profile(self, character_id: str, profile: dict[str, Any]) -> None:
