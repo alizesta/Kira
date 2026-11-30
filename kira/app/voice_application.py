@@ -289,6 +289,8 @@ class VoiceApplicationService(VoiceService):
     def speak(self, text, rate=None, pitch=None, cache=False, *, character_id=None, emotion=None):
         settings = self.settings or {}
         cid = character_id or settings.get("active_character_id") or "kira"
+        self._stream_cloud_text = ""
+        self._stream_cloud_mode = False
         return self.tts_bridge.speak(
             text, cid, emotion=emotion, rate=rate, pitch=pitch, cache=cache
         )
