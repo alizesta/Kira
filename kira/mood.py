@@ -461,11 +461,11 @@ def on_model_user_states(states, now=None) -> list[str]:
     seen = set(current_state.get("user_states") or [])
     new = [signal for signal in wanted if signal not in seen]
     if new:
+        from .emotion.rust_runtime_integration import integration
+        weight = integration().default_model_signal_weight(_current_character_id())
         _apply_authoritative_event(
             timestamp, "model_inference",
-            {"kind": "model_signals", "signals": new,
-             "weight": __import__("kira.emotion.rust_runtime_integration", fromlist=["integration"])
-             .integration().default_model_signal_weight(_current_character_id())},
+            {"kind": "model_signals", "signals": new, "weight": weight},
         )
     return new
 
@@ -474,8 +474,11 @@ def on_model_user_states(states, now=None) -> list[str]:
 def on_reply(emotions, intensity=None, now=None, text=""):
     """Submit model-selected reply emotions to Rust exactly once."""
     timestamp = time.time() if now is None else float(now)
-    valid = list(emotions or [])
-    level = float(intensity) if intensity is not None else 35.0
+    from .emotion.rust_runtime_integration import integration
+    valid, level = integration().normalize_reply_emotions(
+        _current_character_id(), list(emotions or []),
+        float(intensity) if intensity is not None else 35.0,
+    )
     try:
         repetition.record(_current_character_id(), text)
     except Exception:
