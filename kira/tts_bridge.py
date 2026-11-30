@@ -51,8 +51,8 @@ class LocalSpeakerBackend:
     ENGINE_ID = "piper"
 
     def __init__(self, speaker: Any, engine_id: str = "piper") -> None:
-        if speaker is None or not callable(getattr(speaker, "speak", None)):
-            raise TypeError("a compatible local Speaker is required")
+        if speaker is None:
+            raise TypeError("a local Speaker instance is required")
         engine = str(engine_id or "piper").strip().lower()
         if engine not in ("piper", "kitten"):
             raise ValueError("Local TTS engine must be 'piper' or 'kitten'")
@@ -61,6 +61,8 @@ class LocalSpeakerBackend:
 
     def get_speakers(self) -> list[dict[str, Any]]:
         settings = getattr(self.speaker, "settings", {}) or {}
+        if not isinstance(settings, dict):
+            settings = {}
         if self.engine_id == "kitten":
             model = str(settings.get("kitten_model") or "mini").strip().lower()
             return [{"id": model, "name": f"KittenTTS {model}", "engine": self.engine_id}]
@@ -72,11 +74,14 @@ class LocalSpeakerBackend:
         }]
 
     def speak(self, text: str, *, character_id: str, emotion=None, voice_id=None, **options):
+        speak = getattr(self.speaker, "speak", None)
+        if not callable(speak):
+            raise TypeError("The configured local speaker does not support synthesis")
         if emotion is not None:
             setter = getattr(self.speaker, "set_emotion", None)
             if callable(setter):
                 setter(emotion)
-        return self.speaker.speak(text, character_id=character_id, emotion=emotion, voice_id=voice_id, **options)
+        return speak(text, character_id=character_id, emotion=emotion, voice_id=voice_id, **options)
 
 
 class TTSBridge:
