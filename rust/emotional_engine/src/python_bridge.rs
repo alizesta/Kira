@@ -228,6 +228,11 @@ pub struct PySelfAwarenessRuntime {
 #[pymethods]
 impl PySelfAwarenessRuntime {
 
+    /// Return the canonical model-signal evidence weight owned by Rust.
+    pub fn default_model_signal_weight(&self) -> f64 {
+        crate::DEFAULT_MODEL_SIGNAL_WEIGHT
+    }
+
     /// Classify raw user text into typed emotion inputs in Rust.
     pub fn classify_user_message_json(&self, text: &str) -> PyResult<String> {
         let signals: Vec<&str> = crate::classifier::classify_user_message(text)
