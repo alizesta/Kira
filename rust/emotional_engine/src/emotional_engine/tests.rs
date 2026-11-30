@@ -1166,3 +1166,41 @@ fn explicit_time_restore_rejects_future_interaction_and_event_timestamps() {
     assert!(engine.with_state_json(&future_event, 1_000.0).is_err());
     assert!(EmotionalEngine::from_snapshot_parts(&future_event, &config, 1_000.0,).is_err());
 }
+
+fn configured_engine_with_decay_rate(rate: f64) -> EmotionalEngine {
+    EmotionalEngine::with_config(
+        1_000.0, 1_320.0, 3_300.0, 0.0032, 0.7, 0.35, 2.0,
+        2_700.0, 21_600.0, 86_400.0, 80, rate, "{}",
+    )
+    .unwrap()
+}
+
+#[test]
+fn character_decay_rates_produce_distinct_recovery_and_survive_snapshot_restore() {
+    let mut slow = configured_engine_with_decay_rate(0.8);
+    let mut fast = configured_engine_with_decay_rate(1.4);
+    slow.state.emotions.insert("excited".into(), 80.0);
+    fast.state.emotions.insert("excited".into(), 80.0);
+
+    slow.advance(2_320.0).unwrap();
+    fast.advance(2_320.0).unwrap();
+
+    let slow_value = slow.state.emotions["excited"];
+    let fast_value = fast.state.emotions["excited"];
+    assert!(slow_value > fast_value);
+    assert!((slow_value - 80.0 * 0.5_f64.powf(0.8)).abs() < 0.001);
+    assert!((fast_value - 80.0 * 0.5_f64.powf(1.4)).abs() < 0.001);
+
+    let state_json = slow.to_state_json().unwrap();
+    let config_json = slow.to_runtime_config_json().unwrap();
+    let config: serde_json::Value = serde_json::from_str(&config_json).unwrap();
+    assert_eq!(config["decay_rate"], 0.8);
+
+    let mut restored =
+        EmotionalEngine::from_snapshot_parts(&state_json, &config_json, 2_320.0).unwrap();
+    restored.advance(3_640.0).unwrap();
+    assert!(
+        (restored.state.emotions["excited"] - slow_value * 0.5_f64.powf(0.8)).abs() < 0.001
+    );
+}
+
