@@ -216,6 +216,16 @@ impl PyCharacterState {
     }
 }
 
+
+/// Parse model-authored emotion tags using the native, validated emotion vocabulary.
+#[pyfunction]
+pub fn parse_reply_tags_json(text: &str, library_json: &str) -> PyResult<String> {
+    let library: serde_json::Value = serde_json::from_str(library_json)
+        .map_err(|error| PyValueError::new_err(error.to_string()))?;
+    crate::emotion_parser::parse_reply_tags(text, &library)
+        .map_err(PyValueError::new_err)
+}
+
 // PyO3 facade bridge for the explicit KR-08 shadow adapter.
 use crate::events::FeedbackCategory;
 use crate::self_awareness::{ReplyObservation, SelfAwarenessRuntime, UserTurn};
