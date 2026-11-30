@@ -185,7 +185,13 @@ class HybridRouter:
         existing route) is tried FIRST. If that route is unusable the normal order follows, so a role never stops the conversation.
         The scope is stored in a ContextVar, so concurrent requests on the same router cannot overwrite each other."""
         role_token = _ROLE.set(str(role or ""))
-        route_token = _PREFER.set(str(route_id or ""))
+        # A nested brain/tool role must not erase the route already pinned by
+        # an active image/Vision scope. Outside Vision, an empty route_id keeps
+        # the existing automatic-routing behavior.
+        preferred = str(route_id or "")
+        if not preferred and _VISION_ONLY.get():
+            preferred = _PREFER.get()
+        route_token = _PREFER.set(preferred)
         try:
             yield self
         finally:
