@@ -57,7 +57,33 @@ fn negated(text: &str, start: usize, end: usize) -> bool {
     {
         return true;
     }
-    text[..start].chars().next_back() == Some('ن')
+    // Persian negation prefix is the "نمی" verb construction; do not
+    // interpret every word preceded by the letter "ن" as negated.
+    text[..start].ends_with("نمی")
+}
+
+fn is_ascii_word_char(ch: Option<char>) -> bool {
+    ch.is_some_and(|c| c.is_ascii_alphanumeric() || c == '_')
+}
+
+fn phrase_has_word_boundaries(text: &str, phrase: &str, start: usize, end: usize) -> bool {
+    // Apply word-boundary checks to English/ASCII word tokens only. Persian
+    // phrases rely on whitespace matching and their existing negation logic.
+    if phrase.chars().any(|c| c.is_ascii_alphanumeric() || c == '_') {
+        let first = phrase.chars().next();
+        let last = phrase.chars().next_back();
+        if first.is_some_and(|c| c.is_ascii_alphanumeric() || c == '_')
+            && is_ascii_word_char(text[..start].chars().next_back())
+        {
+            return false;
+        }
+        if last.is_some_and(|c| c.is_ascii_alphanumeric() || c == '_')
+            && is_ascii_word_char(text[end..].chars().next())
+        {
+            return false;
+        }
+    }
+    true
 }
 
 fn contains_phrase(text: &str, phrase: &str) -> bool {
@@ -71,7 +97,7 @@ fn contains_phrase(text: &str, phrase: &str) -> bool {
         };
         let start = offset + relative;
         let end = start + phrase.len();
-        if !negated(text, start, end) {
+        if phrase_has_word_boundaries(text, phrase, start, end) && !negated(text, start, end) {
             return true;
         }
         offset = end;
