@@ -123,3 +123,10 @@
 | Phase 3: Smart Routing & Auto-Retry | 2 | 0 | 0 | 2 |
 | Phase 4: TTS Bridge & Safe Updater | 2 | 0 | 0 | 2 |
 | **Total** | **9** | **0** | **2** | **7** |
+
+
+## Native behavior decision migration (2026-11-30)
+- [~] Migrating the remaining Python delivery decision engine. Native Rust policy is implemented in `rust/emotional_engine/src/behavior.rs`, exposed through the character-scoped PyO3 facade and production integration.
+- `kira/character/decision.py` is now a prompt formatter/DTO adapter only; `kira/mood.py` propagates Rust failures and has no Python behavior fallback.
+- Four Rust regression tests are authored but intentionally unexecuted under the owner verification waiver. PyO3/Windows acceptance remains unverified.
+- Next: audit remaining Python emotion/behavior policy modules (especially trait baseline/config, parser/library/lifecycle and mood orchestration) and remove any remaining duplicate domain rules without changing presentation or shared user evidence memory.
