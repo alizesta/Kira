@@ -65,12 +65,12 @@ fn has_bounded_phrase(text: &str, phrase: &str) -> bool {
 fn serious_context(text: &str, mood: &Value) -> bool {
     const TERMS: &[&str] = &[
         "suicide", "suicidal", "kill myself", "self harm", "self-harm", "abuse",
-        "abused", "abusive", "emergency", "hospital", "cancer", "tumor", "tumour",
+        "abused", "abuses", "abusive", "abusing", "emergency", "hospital", "cancer", "tumor", "tumour",
         "surgery", "surgeries", "chemotherapy", "domestic violence", "sexual assault",
         "rape", "divorce", "divorced", "bereavement", "grief", "bankruptcy",
         "bankrupt", "eviction", "homeless", "financial crisis", "serious debt",
         "laid off", "trauma", "ptsd",
-        "خودکشی", "خودزنی", "آسیب به خود", "آسیب زدن به خود", "آسیب به خودم",
+        "خودکشی", "خودزنی", "آسیب به خود", "آسیب زدن به خود", "آسیب زدن به خودم", "آسیب زدن به خودش", "آسیب به خودم",
         "آسیب به خودش", "آسیب به خودمان", "دیگه نمی خوام زنده باشم",
         "دلم می خواد بمیرم", "کاش نبودم", "از زندگی خسته شدم", "اورژانس",
         "بیمارستان", "سوگ", "فوت", "درگذشت", "مرگ", "سرطان", "تومور",
@@ -162,7 +162,7 @@ fn base_score(name: &str, t: &BTreeMap<String,f64>) -> f64 {
 }
 fn components(mood: &Value) -> Vec<(String,f64)> {
     let mut out=Vec::new();
-    if let Some(items)=mood.get("emotional_components").and_then(Value::as_array) {
+    if let Some(items)=mood.get("emotional_components").and_then(Value::as_array).filter(|items| !items.is_empty()) {
         for item in items.iter().take(3) {
             if let Some(pair)=item.as_array() {
                 let name=pair.first().and_then(Value::as_str).unwrap_or("neutral").to_owned();
