@@ -1,0 +1,21 @@
+[package]
+name = "kira-memory-engine"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.85"
+description = "Character-isolated Rust long-term memory store for Kira"
+license = "LicenseRef-Proprietary"
+
+[lib]
+name = "kira_memory_engine"
+crate-type = ["cdylib", "rlib"]
+
+[features]
+default = []
+python-extension = ["pyo3/extension-module"]
+
+[dependencies]
+rusqlite = { version = "0.32", features = ["bundled", "backup"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+pyo3 = { version = "0.30.1" }
