@@ -9,6 +9,8 @@ pub const MIN_BM25_RATIO: f64 = 0.35;
 pub const UNCERTAIN_WEIGHT: f64 = 0.7;
 pub const RRF_K: f64 = 60.0;
 pub const EARLIER_VALUE_WINDOW_SECONDS: i64 = 14 * 86_400;
+/// Maximum postings expanded for one query feature. More common features are skipped
+/// to bound query work; this may omit matches driven only by extremely common trigrams.
 pub const DEFAULT_TERM_DF_CAP: usize = 2_000;
 
 #[derive(Clone, Debug, PartialEq)]
@@ -76,6 +78,7 @@ pub fn retrieve_lexical(
     )?.parse().map_err(|_| MemoryError::CorruptDatabase("invalid document length metadata".to_owned()))?;
     let average_len = (total_len as f64 / doc_count as f64).max(1.0);
 
+    let effective_df_cap = if term_df_cap == 0 { DEFAULT_TERM_DF_CAP } else { term_df_cap };
     let mut term_data = Vec::new();
     let mut candidate_tf: HashMap<String, HashMap<String, i64>> = HashMap::new();
     for term in features.iter().collect::<HashSet<_>>() {
@@ -84,14 +87,14 @@ pub fn retrieve_lexical(
             params![character_id.as_str(), term],
             |row| row.get(0),
         ).optional()?.unwrap_or(0);
-        if df <= 0 || df as usize > term_df_cap.max(1) {
+        if df <= 0 || df as usize > effective_df_cap.max(1) {
             continue;
         }
         let mut statement = connection.prepare(
             "SELECT fact_id,tf FROM postings WHERE character_id=?1 AND term=?2 ORDER BY tf DESC,fact_id LIMIT ?3",
         )?;
         let rows = statement.query_map(
-            params![character_id.as_str(), term, term_df_cap.max(1) as i64],
+            params![character_id.as_str(), term, effective_df_cap.max(1) as i64],
             |row| Ok((row.get::<_, String>(0)?, row.get::<_, i64>(1)?)),
         )?;
         for row in rows {
@@ -145,6 +148,7 @@ pub fn retrieve_lexical(
     scored.truncate(limit.max(1).saturating_mul(2));
 
     let mut output = pinned_only(connection, character_id, limit, now)?;
+    let output_limit = limit.max(1).saturating_add(output.len());
     let mut seen: HashSet<String> = output.iter().map(|item| item.id.clone()).collect();
     for (candidate, mut score) in scored {
         if candidate.status == "uncertain" && is_single_valued(&candidate.predicate) {
@@ -168,7 +172,7 @@ pub fn retrieve_lexical(
             status: candidate.status, created_at: candidate.created_at,
             updated_at: candidate.updated_at, pinned: false, earlier_value: earlier, score,
         });
-        if output.len() >= limit.max(1).saturating_add(PINNED_MAX) { break; }
+        if output.len() >= output_limit { break; }
     }
     Ok(output)
 }
@@ -334,6 +338,7 @@ pub fn retrieve_hybrid(
         .map(|item|(item.id.clone(),item))
         .collect();
     let mut pinned: Vec<RetrievedFact> = lexical.into_iter().filter(|item|item.pinned).collect();
+    let output_limit = limit.max(1).saturating_add(pinned.len());
     let mut output = Vec::new();
     for (id,mut score) in ranked {
         let item = if let Some(existing)=lexical_by_id.get(&id) {
@@ -375,7 +380,7 @@ pub fn retrieve_hybrid(
         let mut item=item;
         item.score=score;
         output.push(item);
-        if output.len()>=limit.max(1).saturating_add(PINNED_MAX) {break;}
+        if output.len()>=output_limit {break;}
     }
     pinned.extend(output);
     Ok(pinned)
