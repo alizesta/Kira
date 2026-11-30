@@ -228,6 +228,24 @@ pub struct PySelfAwarenessRuntime {
 #[pymethods]
 impl PySelfAwarenessRuntime {
 
+    /// Return only model-proposed signals not already accepted for this character.
+    pub fn unseen_model_signals_json(&self, id: &str, signals_json: &str) -> PyResult<String> {
+        let id = CharacterId::new(id.to_owned())
+            .map_err(|error| PyValueError::new_err(error.to_string()))?;
+        let names: Vec<String> = serde_json::from_str(signals_json)
+            .map_err(|error| PyValueError::new_err(error.to_string()))?;
+        let signals: Vec<UserSignal> = names
+            .iter()
+            .map(|name| UserSignal::parse(name)
+                .ok_or_else(|| PyValueError::new_err(format!("unknown signal: {name}"))))
+            .collect::<PyResult<Vec<_>>>()?;
+        let unseen = self.runtime.unseen_model_signals(&id, &signals)
+            .map_err(|error| PyValueError::new_err(error.to_string()))?;
+        let names: Vec<&str> = unseen.iter().map(|signal| signal.as_str()).collect();
+        serde_json::to_string(&names)
+            .map_err(|error| PyValueError::new_err(error.to_string()))
+    }
+
     /// Return the canonical model-signal evidence weight owned by Rust.
     pub fn default_model_signal_weight(&self) -> f64 {
         crate::DEFAULT_MODEL_SIGNAL_WEIGHT
