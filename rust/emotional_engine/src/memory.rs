@@ -40,6 +40,14 @@ pub fn should_store_reply_memory(emotions: &[String], intensity: f64) -> bool {
         })
 }
 
+/// Return the Rust-owned impact for a qualifying reply memory, if the text is retainable.
+pub fn reply_memory_impact(emotions: &[String], intensity: f64, text: &str) -> Option<f64> {
+    if text.trim().is_empty() || !should_store_reply_memory(emotions, intensity) {
+        return None;
+    }
+    Some(intensity * 0.25)
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum MemoryKind {
@@ -228,6 +236,9 @@ mod tests {
         assert!(should_store_reply_memory(&emotions, 50.0));
         assert!(!should_store_reply_memory(&["happy".to_owned()], 90.0));
         assert!(!should_store_reply_memory(&emotions, f64::NAN));
+        assert_eq!(reply_memory_impact(&emotions, 50.0, "a meaningful reply"), Some(12.5));
+        assert_eq!(reply_memory_impact(&emotions, 50.0, "  "), None);
+        assert_eq!(reply_memory_impact(&emotions, 49.9, "a meaningful reply"), None);
     }
 
     fn id(value: &str) -> CharacterId {
