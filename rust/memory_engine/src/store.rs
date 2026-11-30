@@ -634,7 +634,7 @@ impl MemoryStore {
         let journal_mode: String =
             destination.query_row("PRAGMA journal_mode", [], |row| row.get(0))?;
         if !journal_mode.eq_ignore_ascii_case("wal") {
-            return Err(MemoryError::WalUnavailable(journal_mode));
+            return Err(MemoryError::JournalMode { expected: "wal".to_owned(), actual: journal_mode });
         }
         Ok(())
     }
@@ -696,7 +696,7 @@ fn open_writer(path: &Path, character_id: &CharacterId) -> Result<Connection, Me
     let journal_mode: String =
         connection.query_row("PRAGMA journal_mode", [], |row| row.get(0))?;
     if !journal_mode.eq_ignore_ascii_case("wal") {
-        return Err(MemoryError::WalUnavailable(journal_mode));
+        return Err(MemoryError::JournalMode { expected: "delete".to_owned(), actual: journal_mode });
     }
     let foreign_keys: i64 =
         connection.query_row("PRAGMA foreign_keys", [], |row| row.get(0))?;
@@ -1117,7 +1117,7 @@ fn create_verified_backup(
         let journal_mode: String =
             destination.query_row("PRAGMA journal_mode", [], |row| row.get(0))?;
         if !journal_mode.eq_ignore_ascii_case("delete") {
-            return Err(MemoryError::WalUnavailable(journal_mode));
+            return Err(MemoryError::JournalMode { expected: "wal".to_owned(), actual: journal_mode });
         }
         verify_integrity(&destination)?;
         verify_identity(&destination, character_id)?;
