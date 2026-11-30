@@ -467,3 +467,11 @@ Character specialization and generated portraits. The implementation is complete
 - New event vision_unclear fired when the detail retry fails.
 - Fix: model-read signals no longer double-count familiarity.
 - Tests: tests/test_emotion_expansion.py. Known pre-existing failures: test_emotion_director streamed tag, test_emotional_runtime topic query, test_vision_pipeline OCR.
+
+## TASK-019 — time-based emotional decay (2026-11-30)
+- Working branch: `new-main` (per mandatory tracker rule; no task branch created).
+- Audited existing implementation: `EmotionalState.updated_at` provides elapsed-time tracking and exponential half-life decay already applies to emotion values and behavior baselines. TASK-019 retains shared decay settings; per-character profiles remain TASK-020.
+- Fixed energy recovery overflow in `rust/emotional_engine/src/emotional_engine/transitions.rs`: saturate at 100 before multiplying elapsed time by recovery rate.
+- Added regression tests in `rust/emotional_engine/src/emotional_engine/tests.rs` for monotonic decay, behavior baseline recovery, zero elapsed stability, and extreme finite elapsed time.
+- Verification pending: `cargo test`, `cargo fmt --check`, Clippy, PyO3 build/import and Windows runtime have not been run in this remote GitHub-only environment.
+- Status: in progress; do not mark done until native acceptance checks pass.
