@@ -170,6 +170,15 @@ fn components(mood: &Value) -> Vec<(String,f64)> {
                 out.push((name,clamp(strength,0.0,100.0)/100.0));
             } else if let Some(name)=item.as_str() { out.push((name.to_owned(),1.0)); }
         }
+    } else if let Some(momentum)=mood.get("emotional_components").and_then(Value::as_object).filter(|map| !map.is_empty()) {
+        let mut ranked:Vec<(&String,&Value)>=momentum.iter().collect();
+        ranked.sort_by(|(name_a,value_a),(name_b,value_b)| {
+            number(Some(value_b),0.0).abs().total_cmp(&number(Some(value_a),0.0).abs())
+                .then_with(|| name_a.cmp(name_b))
+        });
+        for (name,value) in ranked.into_iter().take(3) {
+            out.push((name.clone(),clamp(number(Some(value),0.0),-100.0,100.0)/100.0));
+        }
     } else {
         let name=mood.get("emotion").and_then(Value::as_str).unwrap_or("neutral").to_owned();
         out.push((name,1.0));
@@ -234,14 +243,17 @@ fn adjust(scores: &mut BTreeMap<String, f64>, name: &str, delta: f64) {\n    if 
         if (name=="gentle"||name=="assertive") && tension>=40.0 { score += 12.0_f64.min((tension-40.0)*0.22); }
         if let Some(memories)=mood.get("emotional_memories").and_then(Value::as_array) {
             for memory in memories.iter().take(8) {
-                let signal=memory.get("signal").and_then(Value::as_str).unwrap_or("");
+                let signal=memory.get("signal").and_then(Value::as_str)
+                    .or_else(|| memory.get("provenance").and_then(|p| p.get("user_interaction"))
+                        .and_then(|p| p.get("signal")).and_then(Value::as_str))
+                    .unwrap_or("");
                 let impact=clamp(number(memory.get("impact"),0.0),0.0,100.0);
                 score += memory_bias(signal,name)*impact/100.0;
             }
         }
         scores.insert((*name).to_owned(),score);
     }
-    let energy=number(mood.get("energy"),76.0) as i64;
+    let energy=if mood.get("energy").is_some() { number(mood.get("energy"),0.0) as i64 } else { 76 };
     let tension=number(mood.get("relationship").and_then(|v|v.get("tension")),0.0);
     let mut reasons=Vec::new();
     if serious {
@@ -295,7 +307,7 @@ fn adjust(scores: &mut BTreeMap<String, f64>, name: &str, delta: f64) {\n    if 
         _=>initiative
     };
     if !matches!(initiative.as_str(),"wait"|"offer"|"ask"|"act") { initiative="wait".to_owned(); }
-    let intensity=clamp((primary*1.35).round(),20.0,100.0) as u8;
+    let intensity=clamp((primary*1.35).round_ties_even(),20.0,100.0) as u8;
     CharacterDecision { behaviour:chosen.to_owned(), intensity, traits, serious_context:serious, initiative, reasons, secondary_behaviours:secondary }
 }
 
