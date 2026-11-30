@@ -561,8 +561,11 @@ class Speaker(QObject):
         profile = profile if isinstance(profile, dict) else {}
         engine = str(profile.get("engine") or self.settings.get("tts_engine") or "piper").strip().lower()
         selected_voice = str(getattr(s, "voice_id", "") or profile.get("voice_id") or "").strip()
-        if engine == "kitten" and not Speaker._ARABIC_SCRIPT.search(str(text)):
-            return self._synth_kitten(s, idx, text, selected_voice or None)
+        if engine == "kitten":
+            if not Speaker._ARABIC_SCRIPT.search(str(text)):
+                return self._synth_kitten(s, idx, text, selected_voice or None)
+            # KittenTTS is English-only; Persian/Arabic text uses the configured Piper voice.
+            selected_voice = ""
         if selected_voice == "mana":
             model_path = ""
         elif selected_voice:
