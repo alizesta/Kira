@@ -36,6 +36,20 @@ fn configured_engine_with_relationship_deltas() -> EmotionalEngine {
 }
 
 #[test]
+fn fresh_python_loaded_epoch_state_does_not_accrue_time_before_first_anchor() {
+    let mut state = EmotionalState::default();
+    state.behaviors.clear();
+
+    transitions::advance(&mut state, &RuntimeConfig::default(), 86_400.0).unwrap();
+
+    assert_eq!(state.energy, 76.0);
+    assert_eq!(state.relationship, Default::default());
+    assert_eq!(state.updated_at, 86_400.0);
+    assert_eq!(state.behaviors.get("playful"), Some(&15.0));
+    assert_eq!(state.behaviors.get("affectionate"), Some(&14.0));
+}
+
+#[test]
 fn epoch_timestamp_still_applies_elapsed_decay_for_initialized_engine() {
     let mut engine = EmotionalEngine::new(0.0).unwrap();
     engine.state.emotions.insert("excited".into(), 80.0);
