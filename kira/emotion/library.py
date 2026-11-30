@@ -19,23 +19,22 @@ class Emotion:
 
     def __init__(self, d):
         self._raw = d
-        self.id = str(d["id"]).strip().lower()
-        self.name = str(d.get("name") or self.id)
-        self.category = str(d.get("category") or "other")
-        self.aliases = [str(a).strip().lower() for a in d.get("aliases", [])]
-        self.meaning = str(d.get("meaning") or "")
-        self.default_intensity = max(0, min(100, int(d.get("default_intensity", 50))))
-        self.priority = int(d.get("priority", 20))
-        dur = d.get("duration")
-        self.duration = None if dur is None else max(0.2, float(dur))
-        self.reaction = str(d.get("reaction") or "neutral")
-        self.animation = dict(d.get("animation") or {})
-        tr = d.get("transition") or {}
-        self.t_in = max(0.03, float(tr.get("in", 0.35)))
-        self.t_out = max(0.05, float(tr.get("out", 0.8)))
-        self.fallback = str(d.get("fallback") or "neutral").lower()
-        kw = d.get("keywords") or {}
-        self.keywords = [str(k).lower() for lang in kw.values() for k in lang if str(k).strip()]
+        self.id = str(d["id"])
+        self.name = str(d["name"])
+        self.category = str(d["category"])
+        self.aliases = list(d["aliases"])
+        self.meaning = str(d["meaning"])
+        self.default_intensity = int(d["default_intensity"])
+        self.priority = int(d["priority"])
+        self.duration = None if d["duration"] is None else float(d["duration"])
+        self.reaction = str(d["reaction"])
+        self.animation = dict(d["animation"])
+        transition = d["transition"]
+        self.t_in = float(transition["in"])
+        self.t_out = float(transition["out"])
+        self.fallback = str(d["fallback"])
+        self.keywords = list(d.get("keywords_flat") or [])
+
 
 
 class Library:
@@ -183,28 +182,12 @@ class Library:
             self.emotions[emo.id] = emo
 
     def _add_reactions(self, data, source, allow_override=False):
-        profiles = (data or {}).get("character_decay_profiles", {})
-        if profiles:
-            if not isinstance(profiles, dict):
-                self.warnings.append(f"{source}: character_decay_profiles must be an object.")
-            else:
-                self.character_decay_profiles.update(profiles)
-        for rid, r in ((data or {}).get("reactions") or {}).items():
-            if not isinstance(r, dict) or not isinstance(r.get("face", {}), dict):
-                self.warnings.append(f"{source}: واکنش «{rid}» نامعتبر است.")
-                continue
-            if rid in self.reactions and not (allow_override and r.get("override")):
-                self.warnings.append(f"{source}: واکنش تکراری «{rid}» نادیده گرفته شد.")
-                continue
-            face = dict(NEUTRAL_FACE)
-            for k in FACE_KEYS:
-                if k in r.get("face", {}):
-                    try:
-                        face[k] = float(r["face"][k])
-                    except (TypeError, ValueError):
-                        pass
-            self.reactions[rid] = {**r, "face": face, "gesture": r.get("gesture", "idle"),
-                                   "base_mood": r.get("base_mood") if r.get("base_mood") in BASE_MOODS else "neutral"}
+        profiles = data.get("character_decay_profiles") or {}
+        if isinstance(profiles, dict):
+            self.character_decay_profiles.update(profiles)
+        for rid, reaction in (data.get("reactions") or {}).items():
+            if isinstance(reaction, dict):
+                self.reactions[rid] = dict(reaction)
 
     def _add_combinations(self, data):
         for pair in (data or {}).get("conflicts", []):
