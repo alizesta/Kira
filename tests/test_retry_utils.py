@@ -55,3 +55,17 @@ class RetryUtilsTests(unittest.TestCase):
                 run_with_retry(operation)
         self.assertEqual(len(attempts), 1)
         sleeper.assert_not_called()
+
+    def test_google_quota_sensitive_failure_can_failover_but_not_retry_same_target(self):
+        class GoogleTransientError(Exception):
+            retryable = True
+            same_target_retryable = False
+        attempts = []
+        def operation():
+            attempts.append(1)
+            raise GoogleTransientError("possibly billed")
+        with mock.patch("kira.retry_utils.time.sleep") as sleeper:
+            with self.assertRaises(GoogleTransientError):
+                run_with_retry(operation)
+        self.assertEqual(len(attempts), 1)
+        sleeper.assert_not_called()
