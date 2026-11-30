@@ -67,18 +67,18 @@ class DecisionEngine:
             character_id, str(user_text or ""), payload, str(mode_name or "chat"), str(initiative or "wait")
         )
         return CharacterDecision(
-            behaviour=str(native["behaviour"]),
-            intensity=int(native["intensity"]),
-            traits=dict(native.get("traits") or {}),
-            serious_context=bool(native.get("serious_context", False)),
-            initiative=str(native.get("initiative") or "wait"),
-            reasons=tuple(str(item) for item in native.get("reasons", ())),
-            secondary_behaviours=tuple(str(item) for item in native.get("secondary_behaviours", ())),
+            behaviour=native["behaviour"],
+            intensity=native["intensity"],
+            traits=native["traits"],
+            serious_context=native["serious_context"],
+            initiative=native["initiative"],
+            reasons=tuple(native["reasons"]),
+            secondary_behaviours=tuple(native["secondary_behaviours"]),
         )
 
     @staticmethod
     def build_prompt(decision):
-        guide = BEHAVIOUR_GUIDES.get(decision.behaviour, BEHAVIOUR_GUIDES["balanced"])
+        guide = BEHAVIOUR_GUIDES[decision.behaviour]
         traits = ", ".join(f"{key}={value:.2f}" for key, value in decision.traits.items())
         safety = (
             "This is a serious or sensitive context: be genuinely caring, calm and practical; do not tease or flirt."
@@ -87,13 +87,13 @@ class DecisionEngine:
         )
         secondary = [
             f"{name}: {BEHAVIOUR_GUIDES[name]}"
-            for name in decision.secondary_behaviours if name in BEHAVIOUR_GUIDES
+            for name in decision.secondary_behaviours
         ]
         secondary_text = (
             "Compatible secondary tendencies: " + " | ".join(secondary) + "\n"
             if secondary else ""
         )
-        initiative_text = INITIATIVE_GUIDANCE.get(decision.initiative, INITIATIVE_GUIDANCE["wait"])
+        initiative_text = INITIATIVE_GUIDANCE[decision.initiative]
         return (
             "[CHARACTER DECISION]\n"
             f"Selected behaviour: {decision.behaviour} (intensity {decision.intensity}/100).\n"
