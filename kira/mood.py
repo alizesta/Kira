@@ -2,7 +2,7 @@
 
 Rust owns deterministic emotion, behavior, relationship, memory and learning state.
 Rust performs typed input classification and owns all emotion transitions. Python only formats prompts and renders the avatar.
-The legacy Python runtime is retained only for one-time state import and restart compatibility projection. It is never a production authority or fallback.
+Legacy files are passed to a native Rust importer; Python contains no emotion engine or fallback.
 """
 from __future__ import annotations
 
@@ -24,11 +24,11 @@ from .character import repetition
 
 _log = logging.getLogger(__name__)
 
-_emotional_runtime: EmotionalRuntime | None = None
 _runtime_migrated = False
 _ACTIVE_CHARACTER_ID = "kira"
 _ACTIVE_CHARACTER_CONTEXT: ContextVar[str | None] = ContextVar("mood_active_character", default=None)
-_RUNTIME_CACHE: dict[str, EmotionalRuntime] = {}
+_RUNTIME_CACHE: dict[str, "LegacyEmotionImportSource"] = {}
+_CHARACTER_BASELINES: dict[str, dict[str, float]] = {"kira": dict(BASE_TRAITS)}
 _RUNTIME_MIGRATED_IDS: set[str] = set()
 _RUNTIME_CACHE_LOCK = threading.RLock()
 _RUNTIME_RECOVERY_CHECKED: set[str] = set()
