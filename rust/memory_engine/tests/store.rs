@@ -122,3 +122,24 @@ fn database_identity_mismatch_is_refused_even_when_a_valid_backup_exists() {
     assert!(matches!(reopened, Err(MemoryError::CharacterMismatch { .. })));
     fs::remove_dir_all(root).unwrap();
 }
+
+
+#[test]
+fn explicit_restore_reverts_to_latest_verified_snapshot() {
+    let root = test_directory("explicit-restore");
+    let character = CharacterId::new("ren").unwrap();
+    let store = MemoryStore::open(&root, &character).unwrap();
+    let original = store.create_fact(&character, &draft("Original snapshot."), 300).unwrap();
+    store.checkpoint_and_backup(&character).unwrap();
+
+    let mut changed = draft("Uncheckpointed replacement.");
+    changed.origin_key = None;
+    store.update_fact(&character, &original.id, &changed, 301).unwrap();
+    store.restore_latest_backup(&character).unwrap();
+
+    let restored = store.get_fact(&character, &original.id).unwrap().unwrap();
+    assert_eq!(restored.text, "Original snapshot.");
+
+    drop(store);
+    fs::remove_dir_all(root).unwrap();
+}
