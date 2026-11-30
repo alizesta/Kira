@@ -42,7 +42,7 @@ def build_runtime_kwargs(
     profiles = getattr(library, "character_decay_profiles", None) if library is not None else None
     if profiles is None:
         # Compatibility for callers still using the transitional rules.json location.
-        profiles = getattr(library, "character_decay_profiles", {}) if library is not None else {}
+        profiles = rules.get("character_decay_profiles", {})
     if not isinstance(profiles, Mapping):
         raise ValueError("character_decay_profiles must be a mapping")
     profile = profiles.get(str(character_id)) if character_id is not None else None
