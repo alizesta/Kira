@@ -1,7 +1,8 @@
 """Per-character Rust authority integration for the production mood lifecycle.
 
-Python remains a migration/rollback projection. Once a character is cut over, Rust
-owns emotional mutations, semantic reads, memories, relationships and learning.
+The native Rust aggregate owns emotional mutations, semantic reads, memories,
+relationships, learning and restart recovery. Python supplies raw legacy files once
+and persists validated aggregate envelopes; no Python emotion runtime remains.
 """
 from __future__ import annotations
 
