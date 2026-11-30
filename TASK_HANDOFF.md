@@ -507,3 +507,13 @@ Added a regression for the fresh Python-loaded epoch shape (zero timestamp, empt
 - Shared decay policy remains in `rules.json`. Rust aggregate snapshots serialize and restore `runtime_config_json`, preserving the character's configured decay profile across restart.
 - Loader-backed tests now exercise actual library loading and character-specific half-life projection. Not executed yet.
 - Prompt builder audit: the prompt mood block requests the current Rust-authoritative snapshot, which advances the selected character aggregate before formatting prompt guidance.
+
+
+## TASK-019/020 — native decay-rate wiring and regression (2026-11-30)
+
+- Current native config uses `RuntimeConfig.decay_rate` (validated 0.1–4.0, default 1.0); transitions divide emotion/behavior half-lives by this rate. Older serialized configs default the missing field to 1.0.
+- `reactions.json` top-level `character_decay_profiles` is loaded into `Library.character_decay_profiles`; `build_runtime_kwargs` passes the selected character's `decay_rate` into PyO3 `EmotionalEngine.with_config`. Unknown IDs omit the override and retain native default.
+- Python regression covers real emotion-library loading and the registration bridge for Kira/Mika. Rust regression covers different decay curves and config preservation through state/config snapshot restore.
+- Updated 15 direct Rust test constructor invocations to include the neutral default for the new argument. Added the new native regression.
+- Prompt path remains Rust-authoritative: prompt build -> owner-scoped snapshot -> native view/advance -> prompt formatting.
+- Verification attempt: Git clone failed because github.com DNS is unavailable in this execution environment. No cargo or pytest tests were executed; GitHub Actions were not used. TASK-019 and TASK-020 remain in progress pending real test execution.
