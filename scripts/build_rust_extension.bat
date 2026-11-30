@@ -12,6 +12,16 @@ if errorlevel 1 (
     echo ERROR: Rust rustc is not installed or is not on PATH.
     exit /b 1
 )
+where cl.exe >nul 2>nul
+if errorlevel 1 (
+    echo ERROR: MSVC C++ compiler cl.exe is missing. Run from an initialized Visual Studio Build Tools environment.
+    exit /b 1
+)
+where link.exe >nul 2>nul
+if errorlevel 1 (
+    echo ERROR: MSVC linker link.exe is missing. Install the MSVC C++ Build Tools and Windows SDK.
+    exit /b 1
+)
 
 if not defined KIRA_PYTHON (
     if exist ".venv\Scripts\python.exe" (
@@ -58,7 +68,7 @@ if errorlevel 1 (
 )
 popd
 
-"%KIRA_PYTHON%" -c "import kira_emotional_engine as m; required=('EmotionalEngine','CharacterState','SelfAwarenessRuntime'); missing=[name for name in required if not hasattr(m,name)]; assert not missing, 'Missing extension exports: '+', '.join(missing); print('PyO3 extension import OK:', ', '.join(required))"
+"%KIRA_PYTHON%" -c "import kira_emotional_engine as m; required=('EmotionalEngine','CharacterState','SelfAwarenessRuntime'); missing=[name for name in required if not hasattr(m,name)]; assert not missing, 'Missing extension exports: '+', '.join(missing); print('PyO3 extension import OK:', ', '.join(required), 'from', m.__file__)"
 if errorlevel 1 (
     echo ERROR: Built extension could not be imported or is missing required exports.
     exit /b 1
