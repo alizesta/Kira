@@ -197,7 +197,27 @@
       "ههه": true,
       "lol": true,
       "خندیدم": false
-    }
+    },
+    "joke_link": [
+      {
+        "user_message": "😂😂😂",
+        "last_assistant_reply": "این پاسخ با لحن خوب و طبیعی برای نمونه مناسب است.",
+        "last_reply_style_ok": true,
+        "expected": true
+      },
+      {
+        "user_message": "😂😂😂",
+        "last_assistant_reply": "این پاسخ با لحن خوب و طبیعی برای نمونه مناسب است.",
+        "last_reply_style_ok": false,
+        "expected": false
+      },
+      {
+        "user_message": "این خنده‌دار بود",
+        "last_assistant_reply": "این پاسخ با لحن خوب و طبیعی برای نمونه مناسب است.",
+        "last_reply_style_ok": true,
+        "expected": false
+      }
+    ]
   },
   "habits": {
     "observation_final": {
@@ -254,7 +274,51 @@
         "They have been talking since 2024-01-01; he has chatted on 2 different days.",
         "Observed (he never said it): he mostly talks to her at night (00-06)."
       ]
-    }
+    },
+    "observation_steps": [
+      {
+        "content": "سلام",
+        "timestamp": 1704110400,
+        "local_hour": 12,
+        "local_date": "2024-01-01",
+        "expected": {
+          "messages": 1,
+          "chars": 4,
+          "first_seen": 1704110400,
+          "days": [
+            "2024-01-01"
+          ]
+        }
+      },
+      {
+        "content": "این یک پیام کمی بلندتر برای ثبت عادت است",
+        "timestamp": 1704114000,
+        "local_hour": 13,
+        "local_date": "2024-01-01",
+        "expected": {
+          "messages": 2,
+          "chars": 44,
+          "first_seen": 1704110400,
+          "days": [
+            "2024-01-01"
+          ]
+        }
+      },
+      {
+        "content": "پیام سوم",
+        "timestamp": 1704117600,
+        "local_hour": 14,
+        "local_date": "2024-01-01",
+        "expected": {
+          "messages": 3,
+          "chars": 52,
+          "first_seen": 1704110400,
+          "days": [
+            "2024-01-01"
+          ]
+        }
+      }
+    ]
   },
   "ingestion": {
     "transitions": [
