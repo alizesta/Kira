@@ -151,6 +151,34 @@ class FakeFacade:
 
 
 class ShadowAdapterContracts(unittest.TestCase):
+    def test_legacy_learning_profile_is_seeded_into_rust_registration(self):
+        from kira.character.traits import BASE_TRAITS
+
+        facade = FakeFacade()
+        adapter = RustSelfAwarenessShadow(facade, ".")
+        traits = dict(BASE_TRAITS)
+        traits["warmth"] = min(1.0, traits["warmth"] + 0.04)
+        python_state = {
+            "updated": 95.0,
+            "personality_traits": traits,
+            "feedback_evidence": {
+                "liked_support": {"count": 2, "applied": 1, "last_at": 90.0},
+            },
+        }
+
+        adapter.register(
+            "kira", "Kira", BASE_TRAITS, 100.0, python_state=python_state,
+        )
+
+        learning = facade.learning["kira"]
+        self.assertEqual(learning["schema_version"], 1)
+        self.assertEqual(learning["character_id"], "kira")
+        self.assertAlmostEqual(learning["profile"]["traits"]["warmth"], traits["warmth"])
+        self.assertEqual(learning["profile"]["evidence"]["liked_support"], {
+            "count": 2, "applied": 1, "last_at": 90.0,
+        })
+        self.assertEqual(learning["revision"]["version"], 0)
+
     def test_character_scope_and_adapter_calls(self):
         facade = FakeFacade()
         adapter = RustSelfAwarenessShadow(facade, ".")
