@@ -533,3 +533,10 @@ Added a regression for the fresh Python-loaded epoch shape (zero timestamp, empt
 - Added Python tests for the current profile overriding stale persisted runtime config through both direct aggregate restore and durable sidecar restore, not only initial registration.
 - Updated emotion-library documentation to describe profile reapplication on restore.
 - Static test inventory: 9 Python decay-profile tests; 44 Rust emotional-engine tests plus two helpers. Neither suite has been executed in this environment.
+
+
+## TASK-019 numerical edge follow-up
+
+- Replaced effective-half-life division with direct exponent scaling `(elapsed / half_life) * decay_rate` for emotion, behavior and momentum decay. This avoids an effective half-life underflowing to zero for valid subnormal positive half-lives at rate 4.0.
+- Added a Rust regression for zero-elapsed stability at the smallest positive f64 half-life and maximum decay rate.
+- Static count: 45 Rust tests plus two helpers in the emotional-engine test module. No test execution has occurred.
