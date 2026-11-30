@@ -581,3 +581,5 @@ Added a regression for the fresh Python-loaded epoch shape (zero timestamp, empt
 - TASK-023 follow-up: Piper and Kitten are separate backend IDs; Kitten discovery lists pico/nano/mini without loading models. The composition factory accepts cloud/plugin backend injection, and service registration uses the shared interface.
 - Preserved the global settings reference while applying per-character voice-rate/volume snapshots; voice-profile updates are mirrored into the active Speaker settings snapshot. Direct and streamed UI speech calls carry explicit character IDs.
 - Static review fixed Kitten-to-Piper Persian fallback, scalar emotion normalization, malformed profile handling/rollback and stream cancellation reset. No tests executed.
+
+- Cloud streaming follow-up: backends without streaming support buffer the accumulated response and call their unified `speak` method once at completion; cancellation/direct speech clears pending buffered text, and backend exceptions are contained and reported. Added a regression test for single final cloud synthesis; not executed.
