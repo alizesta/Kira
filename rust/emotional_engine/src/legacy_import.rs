@@ -348,3 +348,73 @@ pub fn convert(
     let learning_json = import_learning(character_id, &profile.baseline_traits, state, now)?;
     Ok(LegacyRuntimeImport { emotional_state_json, memories_json, learning_json })
 }
+
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::identity::CharacterId;
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    fn profile() -> CharacterProfile {
+        CharacterProfile {
+            id: CharacterId::new("kira").expect("valid test character"),
+            display_name: "Kira".to_owned(),
+            identity_version: 1,
+            baseline_traits: BTreeMap::new(),
+        }
+    }
+
+    fn test_paths() -> (std::path::PathBuf, std::path::PathBuf) {
+        let nonce = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .expect("system clock after epoch")
+            .as_nanos();
+        let root = std::env::temp_dir().join(format!("kira-legacy-import-{}-{nonce}", std::process::id()));
+        std::fs::create_dir_all(&root).expect("create temporary test directory");
+        (root.join("runtime.json"), root.join("mood.json"))
+    }
+
+    #[test]
+    fn native_file_import_reads_and_migrates_both_legacy_files() {
+        let (runtime_path, mood_path) = test_paths();
+        std::fs::write(&runtime_path, r#"{"energy":66}"#).expect("write runtime fixture");
+        std::fs::write(&mood_path, r#"{"scores":{"happy":55},"energy":72}"#)
+            .expect("write mood fixture");
+
+        let imported = convert_files(
+            &profile(),
+            runtime_path.to_str().expect("UTF-8 test path"),
+            mood_path.to_str().expect("UTF-8 test path"),
+            100.0,
+        ).expect("native migration succeeds");
+        let state: Value = serde_json::from_str(&imported.emotional_state_json)
+            .expect("valid migrated state");
+
+        assert_eq!(state.get("energy").and_then(Value::as_f64), Some(66.0));
+        assert_eq!(
+            state.get("emotions").and_then(|value| value.get("happy")).and_then(Value::as_f64),
+            Some(55.0),
+        );
+
+        let root = runtime_path.parent().expect("test directory");
+        std::fs::remove_dir_all(root).expect("remove temporary test directory");
+    }
+
+    #[test]
+    fn native_file_import_fails_closed_on_invalid_legacy_json() {
+        let (runtime_path, mood_path) = test_paths();
+        std::fs::write(&runtime_path, "{not-json").expect("write malformed fixture");
+
+        let result = convert_files(
+            &profile(),
+            runtime_path.to_str().expect("UTF-8 test path"),
+            mood_path.to_str().expect("UTF-8 test path"),
+            100.0,
+        );
+        assert!(result.is_err());
+
+        let root = runtime_path.parent().expect("test directory");
+        std::fs::remove_dir_all(root).expect("remove temporary test directory");
+    }
+}
