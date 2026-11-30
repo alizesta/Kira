@@ -1,3 +1,4 @@
 # Development-only tooling; never installed by the end-user installer.
 ruff>=0.6,<1
 pytest>=8,<10
+maturin>=1.7,<2
