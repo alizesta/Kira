@@ -249,6 +249,31 @@ impl PySelfAwarenessRuntime {
             .map(|category| category.as_str().to_owned())
     }
 
+    /// Select high-signal interaction memories using the native memory policy.
+    pub fn interaction_memory_candidates_json(&self, signals_json: &str) -> PyResult<String> {
+        let names: Vec<String> = serde_json::from_str(signals_json)
+            .map_err(|error| PyValueError::new_err(error.to_string()))?;
+        let signals: Vec<UserSignal> = names
+            .iter()
+            .map(|name| UserSignal::parse(name)
+                .ok_or_else(|| PyValueError::new_err(format!("unknown signal: {name}"))))
+            .collect::<PyResult<Vec<_>>>()?;
+        let candidates = crate::memory::interaction_memory_candidates(&signals);
+        serde_json::to_string(&candidates)
+            .map_err(|error| PyValueError::new_err(error.to_string()))
+    }
+
+    /// Decide whether a reply qualifies for emotional-memory retention.
+    pub fn should_store_reply_memory_json(
+        &self,
+        emotions_json: &str,
+        intensity: f64,
+    ) -> PyResult<bool> {
+        let emotions: Vec<String> = serde_json::from_str(emotions_json)
+            .map_err(|error| PyValueError::new_err(error.to_string()))?;
+        Ok(crate::memory::should_store_reply_memory(&emotions, intensity))
+    }
+
     /// Normalize model reply metadata using the Rust-owned reply vocabulary and bounds.
     pub fn normalize_reply_emotions_json(
         &self,
