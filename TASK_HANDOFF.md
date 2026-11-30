@@ -475,3 +475,12 @@ Character specialization and generated portraits. The implementation is complete
 - Added regression tests in `rust/emotional_engine/src/emotional_engine/tests.rs` for monotonic decay, behavior baseline recovery, zero elapsed stability, and extreme finite elapsed time. Follow-up static review increased the long-horizon decay loop from 24 to 40 intervals because 24 intervals did not decay `gentle` below the 0.8 visibility threshold; the extreme-time case now also asserts relationship tension remains finite and saturates at zero.
 - Verification pending: `cargo test`, `cargo fmt --check`, Clippy, PyO3 build/import and Windows runtime have not been run in this remote GitHub-only environment.
 - Status: in progress; do not mark done until native acceptance checks pass.
+
+
+## Native Rust behavior decision migration (2026-11-30)
+- Added `rust/emotional_engine/src/behavior.rs` for native delivery scoring, sensitive-context detection, safety overrides, mode/energy/relationship adjustments, stable tie-breaking, secondary tendencies and initiative normalization.
+- Exposed character-scoped decisions through PyO3, `RustSelfAwarenessShadow` and `RustMoodShadowIntegration`; behavior calls require an active Rust-authoritative character and reject cross-character input.
+- Reduced `kira/character/decision.py` to prompt wording and DTO formatting. Removed the Python neutral-decision fallback from `kira/mood.py`; Rust decision failures now propagate.
+- Updated `rust/ARCHITECTURE.md` and `rust/PYTHON_BRIDGE.md` to document the behavior boundary and current owner-approved source cutover.
+- Four Rust regression tests are authored. No tests, cargo check, formatting, Clippy, PyO3 build/import, Windows runtime or GitHub Actions were executed under the active verification waiver.
+- Remaining: source audit of other Python emotion/behavior policy modules and eventual runtime acceptance after the owner reopens verification.
