@@ -5,7 +5,7 @@
 //! explicit time and returns typed projections. Characters share implementation, never state.
 use crate::aggregate_snapshot::AggregateSnapshotError;
 use crate::events::{
-    EmotionEvent, EmotionEventPayload, EventApplyOutcome, EventProvenance, FeedbackCategory, RuntimeEventEffects, UserSignal,
+    EmotionEvent, EmotionEventPayload, EventApplyOutcome, FeedbackCategory, RuntimeEventEffects, UserSignal,
 };
 use crate::identity::{CharacterId, CharacterProfile};
 use crate::introspection::{EvidenceStatus, ReflectionHint, SelfModel, SelfModelError};
@@ -524,6 +524,7 @@ impl SelfAwarenessRuntime {
 #[cfg(test)]
 mod model_signal_tests {
     use super::*;
+    use crate::events::EventProvenance;
 
     fn profile(id: &str) -> CharacterProfile {
         CharacterProfile {
