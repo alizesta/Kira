@@ -161,7 +161,7 @@ Order: Memory Task 1 → 2 → 3 → 4 → 5 → 6 → 7. Tasks 2 and 3 may proc
 - No Python wiring in this task.
 
 ### Memory Task 2 — Text Processing, Extraction & Evidence Ingestion
-**Status:** [~] - @Tina
+**Status:** [x] - Implementation complete; owner-run tests pending
 
 **Scope**
 - Port Persian-aware normalization, tokenization (words + trigram features), stop words, synonyms, small-talk gate, `quote_in` and `needs_recall` from `evidence_memory_index.py` to Rust. New dependency: `regex`.
