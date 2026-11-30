@@ -1004,9 +1004,8 @@ fn latest_valid_backup(
     for path in backup_candidates(directory)? {
         match open_verified_backup(&path, character_id) {
             Ok(_) => return Ok(Some(path)),
-            Err(MemoryError::CharacterMismatch { expected, actual }) => {
-                return Err(MemoryError::CharacterMismatch { expected, actual });
-            }
+            Err(error @ MemoryError::CharacterMismatch { .. }) => return Err(error),
+            Err(error @ MemoryError::SchemaVersion { .. }) => return Err(error),
             Err(_) => continue,
         }
     }
