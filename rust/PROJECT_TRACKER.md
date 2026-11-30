@@ -22,7 +22,7 @@
 ## Remaining Emotion Migration Tasks
 
 ### Task 1 — Rust Persistence, Recovery & Rollback
-**Status:** [ ] TODO
+**Status:** [~] - @Hana
 
 **Scope**
 - Move emotion-state persistence I/O and persistence orchestration into Rust.
@@ -37,7 +37,7 @@
 - Restore and rollback cannot overwrite or expose another character's data.
 - Existing supported snapshots migrate or restore safely; invalid data fails explicitly without corrupting the last valid state.
 
-### Task 2 — Rust Emotion Parser, Prompt Builder & Library/Config
+### Task 2 — Rust Emotion Parser, Prompt Builder, Library/Config & Self-Model Evidence
 **Status:** [ ] TODO
 
 **Scope**
@@ -45,40 +45,39 @@
 - Move construction of the emotional section of the prompt into Rust; do not move the general system prompt, persona prose, or LLM orchestration.
 - Move emotion-library/config loading, schema validation, defaults, aliases, and deterministic resolution needed by the runtime into Rust.
 - Remove duplicated Python emotion rules and calculations while preserving the existing character-specific behavior and output contract.
-- Keep Python responsible for model/provider transport and presentation assets such as avatar animation/rendering.
-
-**Acceptance criteria**
-- Rust owns deterministic emotion parsing, emotional prompt-state composition, and runtime library/config validation and resolution.
-- Kira, Ren, and Mika retain their intended distinct emotional profiles and behavior.
-- Malformed tags/configuration are handled safely and consistently by Rust.
-- Python contains no duplicate authoritative implementation or fallback for the migrated responsibilities.
-
-### Task 3 — Rust Self-Model Evidence Adapter
-**Status:** [ ] TODO
-
-**Scope**
 - Move deterministic structuring, normalization, validation, and policy-relevant shaping of Self-Model evidence into Rust.
 - Keep raw tool results and application-specific tool collection in Python; pass them through a narrow typed boundary.
 - Ensure evidence ownership, provenance, confidence, deduplication, and character association are validated and enforced in Rust.
 - Preserve existing reflection and learning limits.
+- Keep Python responsible for model/provider transport and presentation assets such as avatar animation/rendering.
 
 **Acceptance criteria**
-- Python only gathers and forwards raw evidence inputs; Rust owns canonical evidence DTO construction/validation and acceptance policy.
+- Rust owns deterministic emotion parsing, emotional prompt-state composition, runtime library/config validation and resolution, and canonical Self-Model evidence acceptance.
+- Kira, Ren, and Mika retain their intended distinct emotional profiles and behavior.
+- Malformed tags/configuration are handled safely and consistently by Rust.
 - Evidence cannot be attributed to the wrong character or gain unsupported provenance.
 - Duplicate, malformed, low-confidence, or disallowed evidence is handled according to Rust policy.
+- Python contains no duplicate authoritative implementation or fallback for the migrated responsibilities.
 
-### Task 4 — Python Boundary Cleanup & Migration Integration
+### Task 3 — Python Boundary Cleanup
+**Status:** [ ] TODO
+
+**Scope**
+- Remove retired Python emotion logic, duplicate state ownership, obsolete adapters, and unintended fallback paths exposed by Tasks 1–2.
+- Keep only necessary Python application glue: UI/avatar rendering, LLM/TTS/STT/provider invocation, and platform lifecycle integration.
+
+**Acceptance criteria**
+- Python contains no duplicate authoritative implementation or silent fallback for responsibilities owned by Rust.
+- Only necessary application/platform and presentation adapters remain.
+
+### Task 4 — Integration & Acceptance
 **Status:** [ ] TODO
 
 **Scope**
 - Integrate Tasks 1–3 into the production Rust emotion path.
-- Remove retired Python emotion logic, duplicate state ownership, obsolete adapters, and unintended fallback paths.
-- Keep only necessary Python application glue: UI/avatar rendering, LLM/TTS/STT/provider invocation, and platform lifecycle integration.
 - Update architecture and bridge documentation to reflect the final ownership boundary.
 - Review compatibility, error propagation, character isolation, and startup/shutdown integration.
 
 **Acceptance criteria**
 - Rust is the single source of truth for deterministic emotional decisions, emotional state, persistence/recovery, parsing, emotional prompt-state composition, library/config policy, and Self-Model evidence policy.
-- Python is limited to application/platform orchestration and presentation boundaries described above.
-- No duplicate Python emotion engine or silent fallback remains in the active production path.
 - Implementation review is complete and the owner can perform final local build, tests, and Windows runtime acceptance.
