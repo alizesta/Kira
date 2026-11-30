@@ -244,22 +244,24 @@ class VoiceApplicationService(VoiceService):
             self.tts_bridge.set_default_engine(key)
 
     def set_default_tts_backend(self, engine_id: str) -> None:
-        self.tts_bridge.set_default_engine(engine_id)
         settings = self.settings
         if not isinstance(settings, dict):
             raise TypeError("Voice settings must be a mutable mapping")
         selected = str(engine_id).strip().lower()
+        self.tts_bridge.set_default_engine(selected)
         settings["default_tts_backend"] = selected
         speaker_settings = getattr(self.speaker, "settings", None)
         if isinstance(speaker_settings, dict) and speaker_settings is not settings:
             speaker_settings["default_tts_backend"] = selected
 
     def set_character_tts_profile(self, character_id: str, profile: dict[str, Any]) -> None:
+        if not isinstance(profile, dict):
+            raise TypeError("TTS character profile must be a mapping")
         settings = self.settings
         if not isinstance(settings, dict):
             raise TypeError("Voice settings must be a mutable mapping")
         previous_profiles = settings.get("character_tts_profiles")
-        profiles = dict(previous_profiles or {})
+        profiles = dict(previous_profiles) if isinstance(previous_profiles, dict) else {}
         profiles[str(character_id).strip().lower()] = dict(profile)
         settings["character_tts_profiles"] = profiles
         speaker_settings = getattr(self.speaker, "settings", None)
