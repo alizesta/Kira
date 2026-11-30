@@ -70,7 +70,7 @@ class InstallerScriptTests(unittest.TestCase):
         self.assertNotIn("activate.bat", self.installer)
         self.assertIn('set "VENV_PY=.venv\\Scripts\\python.exe"', self.installer)
         setup = self.installer.split('set "VENV_PY=.venv\\Scripts\\python.exe"', 1)[1]
-        self.assertNotRegex(setup, r"(?m)^\\s*python(?:\\s|$)")
+        self.assertNotRegex(setup, r"(?m)^\s*python(?:\s|$)")
         self.assertIn('"%VENV_PY%" -m kira.setup_manager --interactive', setup)
 
     def test_optional_audio_group_uses_the_shared_dependency_resolver(self):
