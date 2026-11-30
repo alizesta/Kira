@@ -387,6 +387,24 @@ pub struct PySelfAwarenessRuntime {
 
 #[pymethods]
 impl PySelfAwarenessRuntime {
+    /// Record explicit user-confirmed capability evidence through native self-model policy.
+    pub fn record_user_confirmed_capability_json(
+        &mut self,
+        character_id: &str,
+        capability: &str,
+        evidence_id: &str,
+        now: f64,
+        confidence: f64,
+        limit: Option<&str>,
+        correction: bool,
+    ) -> PyResult<String> {
+        let id = CharacterId::new(character_id.to_owned())
+            .map_err(|error| PyValueError::new_err(error.to_string()))?;
+        self.runtime.record_user_confirmed_capability(
+            &id, capability, evidence_id, now, confidence, limit, correction,
+        ).map_err(|error| PyValueError::new_err(error.to_string()))
+    }
+
     /// Apply tool evidence and a bounded reflection hint through native self-model policy.
     pub fn observe_tool_evidence_json(
         &mut self,
