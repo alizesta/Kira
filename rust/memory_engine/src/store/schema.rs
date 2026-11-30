@@ -1,5 +1,5 @@
 //! Versioned SQLite schema for one character's memory database.
-use rusqlite::{Connection, TransactionBehavior};
+use rusqlite::{Connection, OptionalExtension, TransactionBehavior};
 
 use crate::{CharacterId, MemoryError};
 
