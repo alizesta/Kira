@@ -326,7 +326,7 @@ class EmotionalRuntime:
         tmp = self.path.with_suffix(self.path.suffix + ".durable.tmp")
         try:
             with tmp.open("w", encoding="utf-8") as stream:
-                stream.write(json.dumps(self._state, ensure_ascii=False, indent=2))
+                stream.write(json.dumps(self._state, ensure_ascii=False, indent=2, allow_nan=False))
                 stream.flush()
                 os.fsync(stream.fileno())
             os.replace(tmp, self.path)
@@ -336,7 +336,7 @@ class EmotionalRuntime:
                     os.fsync(directory_fd)
                 finally:
                     os.close(directory_fd)
-        except OSError:
+        except Exception:
             try:
                 tmp.unlink(missing_ok=True)
             except OSError:
