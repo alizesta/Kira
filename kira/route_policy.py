@@ -162,7 +162,11 @@ class RoutePolicyEngine:
                 )
             )
 
-        if role_is_restricted:
+        # Vision requests have their own modality-specific provider gate below.
+        # Do not apply the text-generation role allowlist to them: e.g. a surface
+        # turn may be local-only for text while its explicitly permitted Vision
+        # path uses Gemini. Network privacy is still enforced above.
+        if role_is_restricted and not vision_only:
             routes = filter_routes(
                 routes,
                 provider_allowed,
