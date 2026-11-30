@@ -57,6 +57,7 @@ class Library:
         self.combinations = {}          # frozenset(member ids) -> combination dict
         self.conflicts = set()          # frozenset({a, b})
         self.events = {}
+        self.character_decay_profiles = {}
         self.rules = dict(DEFAULT_RULES)
         self.profile = {"technology": "png_softbody", "capabilities": {}}
         self._names = {}
@@ -178,6 +179,12 @@ class Library:
             self.emotions[emo.id] = emo
 
     def _add_reactions(self, data, source, allow_override=False):
+        profiles = (data or {}).get("character_decay_profiles", {})
+        if profiles:
+            if not isinstance(profiles, dict):
+                self.warnings.append(f"{source}: character_decay_profiles must be an object.")
+            else:
+                self.character_decay_profiles.update(profiles)
         for rid, r in ((data or {}).get("reactions") or {}).items():
             if not isinstance(r, dict) or not isinstance(r.get("face", {}), dict):
                 self.warnings.append(f"{source}: واکنش «{rid}» نامعتبر است.")
