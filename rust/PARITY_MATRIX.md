@@ -42,3 +42,24 @@
 | Application acceptance | Kira launches, chats, produces expected emotional prompt/avatar projections and relaunches successfully | OWNER TEST PENDING |
 
 Do not change an owner-test status based on authored code, static inspection or the existence of test cases. The owner records the actual command/result after running it.
+
+
+## Memory Engine — Python Parity and Intentional Deviations
+
+Frozen reference cases live in `rust/memory_engine/fixtures/memory_task2_parity.json`. They were generated from the existing Python normalization, extraction, habit, and evidence-ingestion behavior before any Python implementation was removed. Task 2 does not remove Python code; the fixtures are the reference contract for the Rust port.
+
+| Area | Python behavior | Rust behavior |
+|---|---|---|
+| Persian normalization and lexical features | Arabic/Persian letter and digit normalization, diacritic removal, stop words, character trigrams, synonym expansion, BM25 | Preserved; local date/hour are passed by Python so host timezone and DST remain authoritative |
+| Deterministic facts/preferences | Ordered regex extraction, question filtering, uncertainty and correction flags | Ported in `extract.rs`; source quote remains attached to every extracted fact |
+| Moments and language rules | Event/promise detection, explicit “X means Y” rules, TTLs | Ported; event 45 days, promise 30 days, joke 120 days |
+| Joke observation | User laughter is associated with the previous assistant line if that line passes voice-sample admission | Ported with per-character `last_reply` metadata; character activation calls `reset_last_reply` |
+| Voice sample admission | 12–240 characters, bad-content exclusions, plus `style_probe.classify` | Content checks are Rust-owned; style classification remains Python and is passed as a boolean |
+| Fact identity | SHA-1-derived content ID | Stable character-scoped `FactId`; deterministic content identity is retained in `origin_key` |
+| Assistant-origin claims about the user | Python currently stores these as `unverified` | **Intentional safety correction:** reject and quarantine them; assistant words cannot become user facts |
+| Model fact expiry date | Python uses host-local `time.mktime` | **Intentional determinism correction:** parse ISO dates as UTC midnight, avoiding host/DST-dependent expiry |
+| History retention | Python repository prunes old superseded/retracted rows above 5,000 and persona lists cap facts/moments | **Intentional data-retention correction:** no automatic fact/moment pruning or 40/30-item storage caps; preserve history. Voice samples remain capped at 30 and habit day keys at 400 |
+| Evidence quotes | Normalize whitespace and require a literal normalized substring of the cited source | Preserved; a one-character laughter signal is accepted only when the quote equals the entire source message |
+
+The model writer prompt and LLM call remain Python-owned. Rust accepts the resulting JSON batch, validates every citation against the supplied source events, applies supersession/uncertainty/correction policy, and commits facts, evidence, quarantine records, and the batch idempotency marker atomically.
+
