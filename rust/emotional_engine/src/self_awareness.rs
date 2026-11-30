@@ -9,7 +9,7 @@ use crate::events::{
     UserSignal,
 };
 use crate::identity::{CharacterId, CharacterProfile};
-use crate::introspection::{EvidenceStatus, ReflectionHint, SelfModel, SelfModelError};
+use crate::introspection::{CapabilityEvidence, CapabilityEstimate, CapabilityLimit, EvidenceSource, EvidenceStatus, ReflectionHint, SelfModel, SelfModelError, MAX_REFLECTION_EVIDENCE_REFERENCES};
 use crate::learning::LearningError;
 use crate::memory::{EmotionalMemory, MemoryError, MemoryKind, MemoryProvenance};
 use crate::runtime::{CharacterRegistry, CharacterState};
@@ -303,6 +303,185 @@ impl SelfAwarenessRuntime {
             signal_value,
         )?;
         Ok(Some(EmotionEventPayload::MemoryCreated { memory }))
+    }
+
+    /// Canonicalize tool observations and reflection hints inside Rust for one character.
+    /// The complete self-model update is staged and committed only after all evidence validates.
+    pub fn observe_tool_evidence_json(
+        &mut self,
+        id: &CharacterId,
+        tools_json: &str,
+        hint_json: Option<&str>,
+        now: f64,
+    ) -> Result<String, SelfAwarenessError> {
+        check_time(now)?;
+        let tools_value: serde_json::Value = serde_json::from_str(tools_json)
+            .map_err(|_| SelfAwarenessError::SelfModel(SelfModelError::InvalidModel))?;
+        let tools = tools_value.as_array()
+            .ok_or(SelfAwarenessError::SelfModel(SelfModelError::InvalidModel))?;
+        let hint_value = match hint_json {
+            Some(payload) => Some(serde_json::from_str::<serde_json::Value>(payload)
+                .map_err(|_| SelfAwarenessError::SelfModel(SelfModelError::InvalidModel))?),
+            None => None,
+        };
+        let hint_text: String = hint_value.as_ref()
+            .and_then(|value| value.get("text"))
+            .and_then(serde_json::Value::as_str)
+            .unwrap_or("")
+            .split_whitespace().collect::<Vec<_>>().join(" ")
+            .chars().take(220).collect();
+        let tools: Vec<&serde_json::Value> = tools.iter()
+            .filter(|item| item.is_object()).take(8).collect();
+        if tools.is_empty() && hint_text.is_empty() {
+            return Ok(serde_json::json!({
+                "evidence": 0, "capabilities": 0, "limits": 0, "errors": 0, "hint": null
+            }).to_string());
+        }
+        let whole = now.floor() as i64;
+        let mut model = self.state(id)?.self_model(id)?.clone();
+        let mut taken: std::collections::HashSet<String> =
+            model.evidence.iter().map(|item| item.id.clone()).collect();
+        let mut added: Vec<CapabilityEvidence> = Vec::new();
+        let mut failed_ids: Vec<String> = Vec::new();
+        let mut reflection_ids: Vec<String> = Vec::new();
+        let mut capability_updates: Vec<CapabilityEstimate> = Vec::new();
+        let mut limit_updates: Vec<CapabilityLimit> = Vec::new();
+
+        let make_id = |kind: &str, index: usize, label: &str, taken: &mut std::collections::HashSet<String>| {
+            let clean: String = label.chars()
+                .map(|ch| if ch.is_ascii_alphanumeric() || matches!(ch, '_' | '.' | ':' | '-') { ch } else { '-' })
+                .take(40).collect::<String>().trim_matches('-').to_owned();
+            let clean = if clean.is_empty() { "x".to_owned() } else { clean };
+            let base = format!("{kind}:{whole}:{index}:{clean}");
+            let mut candidate = base.clone();
+            let mut counter = 1usize;
+            while taken.contains(&candidate) {
+                counter += 1;
+                candidate = format!("{base}#{counter}");
+            }
+            taken.insert(candidate.clone());
+            candidate
+        };
+        let read_confidence = |value: Option<&serde_json::Value>, default: f64| -> f64 {
+            let parsed = value.and_then(|item| {
+                item.as_f64().or_else(|| item.as_str().and_then(|text| text.parse::<f64>().ok()))
+            }).unwrap_or(default);
+            if parsed.is_finite() && parsed > 0.0 && parsed <= 1.0 { parsed } else { 0.0 }
+        };
+
+        for (index, tool) in tools.iter().enumerate() {
+            let status = tool.get("status").and_then(serde_json::Value::as_str).unwrap_or("").to_lowercase();
+            let failed = matches!(status.as_str(), "error" | "denied" | "bad_args" | "unknown_tool");
+            let label = tool.get("tool").and_then(serde_json::Value::as_str).unwrap_or("x");
+            let evidence_id = make_id("tool", index, label, &mut taken);
+            let evidence = CapabilityEvidence {
+                id: evidence_id.clone(),
+                source: EvidenceSource::ToolResult,
+                observed_at: whole,
+            };
+            added.push(evidence);
+            if failed { failed_ids.push(evidence_id.clone()); }
+            else if reflection_ids.len() < MAX_REFLECTION_EVIDENCE_REFERENCES {
+                reflection_ids.push(evidence_id.clone());
+            }
+
+            let capability: String = tool.get("capability").and_then(serde_json::Value::as_str)
+                .unwrap_or("").split_whitespace().collect::<Vec<_>>().join(" ")
+                .chars().take(64).collect();
+            if !capability.is_empty() && !failed {
+                let confidence = read_confidence(tool.get("confidence"), 0.5);
+                if confidence > 0.0 {
+                    let previous = model.capabilities.iter()
+                        .find(|item| item.capability.eq_ignore_ascii_case(&capability));
+                    if !previous.is_some_and(|item| item.evidence_status == EvidenceStatus::Verified) {
+                        let mut ids = previous.map(|item| item.evidence_ids.clone()).unwrap_or_default();
+                        if !ids.contains(&evidence_id) { ids.push(evidence_id.clone()); }
+                        if ids.len() > 16 { ids.drain(0..ids.len() - 16); }
+                        capability_updates.push(CapabilityEstimate {
+                            capability: capability.clone(), confidence, evidence_count: ids.len() as u32,
+                            evidence_status: EvidenceStatus::Inferred, evidence_ids: ids, last_verified_at: 0,
+                        });
+                    }
+                }
+            }
+
+            let limit_description: String = tool.get("limit").and_then(serde_json::Value::as_str)
+                .unwrap_or("").split_whitespace().collect::<Vec<_>>().join(" ")
+                .chars().take(180).collect();
+            if !capability.is_empty() && !limit_description.is_empty() {
+                let confidence = read_confidence(tool.get("limit_confidence"), 0.5);
+                if confidence > 0.0 {
+                    let previous = model.limits.iter().find(|item|
+                        item.capability.eq_ignore_ascii_case(&capability)
+                        && item.description.eq_ignore_ascii_case(&limit_description)
+                    );
+                    if !previous.is_some_and(|item| item.evidence_status == EvidenceStatus::Verified) {
+                        let mut ids = previous.map(|item| item.evidence_ids.clone()).unwrap_or_default();
+                        if !ids.contains(&evidence_id) { ids.push(evidence_id.clone()); }
+                        if ids.len() > 16 { ids.drain(0..ids.len() - 16); }
+                        limit_updates.push(CapabilityLimit {
+                            capability: capability.clone(), description: limit_description,
+                            confidence, evidence_status: EvidenceStatus::Inferred,
+                            evidence_ids: ids, last_verified_at: 0,
+                        });
+                    }
+                }
+            }
+        }
+
+        if !hint_text.is_empty() && reflection_ids.is_empty() {
+            let signature = hint_value.as_ref().and_then(|value| value.get("signature"))
+                .and_then(serde_json::Value::as_str).unwrap_or("reply");
+            let evidence_id = make_id("reply", now as usize, signature, &mut taken);
+            added.push(CapabilityEvidence {
+                id: evidence_id.clone(), source: EvidenceSource::DirectObservation, observed_at: whole,
+            });
+            reflection_ids.push(evidence_id);
+        }
+
+        let overflow = model.evidence.len().saturating_add(added.len()).saturating_sub(128);
+        if overflow > 0 {
+            let mut referenced = std::collections::HashSet::<String>::new();
+            for item in &model.capabilities { referenced.extend(item.evidence_ids.iter().cloned()); }
+            for item in &model.limits { referenced.extend(item.evidence_ids.iter().cloned()); }
+            if let Some(hint) = &model.active_hint { referenced.extend(hint.evidence_ids.iter().cloned()); }
+            referenced.extend(model.last_reflection_evidence_ids.iter().cloned());
+            for group in &model.reflection_evidence_history { referenced.extend(group.iter().cloned()); }
+            let mut remaining = overflow;
+            model.evidence.retain(|item| {
+                if remaining > 0 && !referenced.contains(&item.id) { remaining -= 1; false } else { true }
+            });
+            if remaining > 0 {
+                return Err(SelfAwarenessError::SelfModel(SelfModelError::CapacityExceeded));
+            }
+        }
+        for evidence in added.iter().cloned() { model.record_evidence(evidence, whole)?; }
+        for estimate in capability_updates.iter().cloned() { model.set_capability(estimate, now)?; }
+        for limit in limit_updates.iter().cloned() { model.set_limit(limit, now)?; }
+        if !failed_ids.is_empty() {
+            model.record_error(id, &failed_ids.iter().take(16).cloned().collect::<Vec<_>>(), whole)?;
+        }
+        let mut hint_outcome = serde_json::Value::Null;
+        if !hint_text.is_empty() {
+            let hint = ReflectionHint {
+                text: hint_text,
+                evidence_ids: reflection_ids,
+                created_at: whole,
+                expires_at: whole.saturating_add(3600),
+            };
+            match model.publish_reflection(id, hint, whole) {
+                Ok(()) => hint_outcome = serde_json::Value::String("published".to_owned()),
+                Err(error) => hint_outcome = serde_json::Value::String(format!("rejected: {error}")),
+            }
+        }
+        self.state_mut(id)?.replace_self_model(id, model, now)?;
+        Ok(serde_json::json!({
+            "evidence": added.len(),
+            "capabilities": capability_updates.len(),
+            "limits": limit_updates.len(),
+            "errors": if failed_ids.is_empty() { 0 } else { 1 },
+            "hint": hint_outcome
+        }).to_string())
     }
 
     /// Apply a user turn atomically; a rejected turn leaves the emotional state unchanged.
