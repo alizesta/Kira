@@ -141,7 +141,7 @@ class TTSBridge:
 
     @staticmethod
     def _normalise_character_id(character_id: str | None) -> str:
-        value = str(character_id or "kira").strip().lower()
+        value = str(character_id or "").strip().lower()
         if not value or len(value) > 80:
             raise ValueError("character_id must be a non-empty identifier")
         return value
