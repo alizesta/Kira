@@ -84,14 +84,14 @@ def test_interrupted_authority_fails_closed_when_rollback_journal_is_missing(tmp
 def test_interrupted_authority_marker_cannot_restore_another_character(tmp_path, monkeypatch):
     manager = _manager(tmp_path, monkeypatch)
     runtime = _Runtime(tmp_path / "characters" / "mika.json")
-    journal = _journal("kira", 10.0)
-    journal_path = tmp_path / "rust_feedback_shadow" / "kira.authority.rollback.json"
-    journal_path.parent.mkdir(parents=True, exist_ok=True)
-    journal_path.write_text(json.dumps(journal), encoding="utf-8")
-    manager._mark_authority_active("kira", 10.0)
+    manager._mark_authority_active("mika", 10.0)
+    marker_path = manager._authority_marker_path("mika")
+    marker = json.loads(marker_path.read_text(encoding="utf-8"))
+    marker["character_id"] = "kira"
+    marker_path.write_text(json.dumps(marker), encoding="utf-8")
 
     with pytest.raises(RustAuthorityError, match="scope/schema validation"):
         manager.recover_interrupted_authority("mika", runtime)
 
     assert runtime._state == {"updated": 1.0, "value": "live"}
-    assert manager._authority_marker_path("kira").exists()
+    assert marker_path.exists()
