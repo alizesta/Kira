@@ -166,7 +166,7 @@ impl MemoryStore {
                 return Ok(existing);
             }
         }
-        let id = FactId::generate();
+        let id = FactId::generate(character_id);
         insert_fact(&transaction, character_id, &id, draft, now)?;
         let record = query_fact(&transaction, character_id, &id)?
             .ok_or_else(|| MemoryError::CorruptDatabase("inserted fact could not be read back".to_owned()))?;
