@@ -88,6 +88,7 @@ class RustAuthorityGateTests(unittest.TestCase):
         from kira.emotion.rust_runtime_integration import integration
 
         manager = integration()
+        manager._authority.set_enabled("kira", False)
         runtime = EmotionalRuntime()
         runtime.character_id = "kira"
         manager._authority.set_enabled("kira", True, owner_approved_unverified=True)
