@@ -115,6 +115,13 @@ class _Speaker:
     def is_speaking(self):
         return self._began
 
+    def speak_with_synthesizer(self, text, synthesizer, **kwargs):
+        self.cloud_speech = (text, synthesizer, kwargs)
+        return "cloud queued"
+
+    def prepare_generated_audio(self, audio, tag):
+        return (f"{tag}.wav", [])
+
 
 class VoiceApplicationServiceTests(unittest.TestCase):
     def setUp(self):
@@ -136,6 +143,15 @@ class VoiceApplicationServiceTests(unittest.TestCase):
             ),
             on_waiting=lambda: self.waiting.append("waiting"),
         )
+
+    def test_gemini_cloud_tts_is_registered_and_exposes_character_voice_routing(self):
+        self.assertIn("gemini_cloud", self.service.tts_bridge.backends)
+        self.service.set_character_tts_profile(
+            "ren", {"engine": "gemini_cloud", "voice_id": "Charon"}
+        )
+        speakers = self.service.get_speakers("ren")
+        self.assertIn("Charon", [item["id"] for item in speakers])
+        self.assertTrue(all(item["engine"] == "gemini_cloud" for item in speakers))
 
     def test_character_voice_overrides_are_isolated_and_allowlisted(self):
         shared = {"voice_rate": 100, "voice_volume": 0.5, "api_key": "never-copy"}
