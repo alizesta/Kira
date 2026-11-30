@@ -79,24 +79,70 @@ class SqliteRecoveryManager:
         salvaged_conversations = self._read_conversations(database)
         quarantine = database.with_name(f"kira_memory.corrupt-{stamp}.sqlite3")
         suffix = 1
-        while quarantine.exists():
+        side_suffixes = ("-journal", "-wal", "-shm")
+        while quarantine.exists() or any(
+            Path(str(quarantine) + side_suffix).exists()
+            for side_suffix in side_suffixes
+        ):
             suffix += 1
-            quarantine = database.with_name(f"kira_memory.corrupt-{stamp}-{suffix}.sqlite3")
+            quarantine = database.with_name(
+                f"kira_memory.corrupt-{stamp}-{suffix}.sqlite3"
+            )
+
+        moved_files: list[tuple[Path, Path]] = []
+        replacement_started = False
+
+        def restore_original_files() -> list[str]:
+            errors: list[str] = []
+            if replacement_started:
+                # The failed rewrite may have left an empty/partial new database.
+                for side_suffix in ("", *side_suffixes):
+                    replacement = Path(str(database) + side_suffix)
+                    if replacement.exists():
+                        try:
+                            replacement.unlink()
+                        except OSError as error:
+                            errors.append(f"{replacement.name}: {error}")
+            for archived, original in reversed(moved_files):
+                if not archived.exists():
+                    continue
+                try:
+                    if original.exists():
+                        raise FileExistsError(
+                            f"refusing to overwrite unexpected recovery file {original}"
+                        )
+                    archived.replace(original)
+                except OSError as error:
+                    errors.append(f"{original.name}: {error}")
+            return errors
+
         try:
             database.replace(quarantine)
-            for side_suffix in ("-journal", "-wal", "-shm"):
+            moved_files.append((quarantine, database))
+            for side_suffix in side_suffixes:
                 side = Path(str(database) + side_suffix)
                 if side.exists():
-                    side.replace(Path(str(quarantine) + side_suffix))
-        except OSError as exc:
-            raise self._persistence_error(f"فایل دیتابیس خراب جابه‌جا نشد: {exc}") from exc
+                    archived_side = Path(str(quarantine) + side_suffix)
+                    side.replace(archived_side)
+                    moved_files.append((archived_side, side))
 
-        backup_rows, backup = self.latest_backup_rows()
-        backup_conversations = self._read_conversations(backup) if backup else []
-        merged = self._merge_rows(backup_rows, salvaged)
-        # Messages and conversation metadata share one Unit of Work. A failed
-        # metadata validation therefore rolls back the entire recovery rewrite.
-        self._write_recovery_state(merged, [*backup_conversations, *salvaged_conversations])
+            backup_rows, backup = self.latest_backup_rows()
+            backup_conversations = self._read_conversations(backup) if backup else []
+            merged = self._merge_rows(backup_rows, salvaged)
+            replacement_started = True
+            self._write_recovery_state(
+                merged, [*backup_conversations, *salvaged_conversations]
+            )
+        except BaseException as error:
+            restore_errors = restore_original_files()
+            if restore_errors:
+                detail = "; ".join(restore_errors)
+                raise self._persistence_error(
+                    f"بازیابی دیتابیس ناموفق بود ({error}) و بازگرداندن فایل اصلی کامل نشد: "
+                    f"{detail}. نسخه قرنطینه‌شده حفظ شده است."
+                ) from error
+            raise
+
         source = f" و از پشتیبان «{backup.parent.name}» کامل شد" if backup and backup_rows else ""
         return (
             f"دیتابیس گفتگو خراب بود ({reason}). فایل خراب پاک نشد و با نام «{quarantine.name}» "
