@@ -1,0 +1,11 @@
+{
+  "reference": "Frozen lexical ranking contract from kira/evidence_memory_index.py (BM25_K1=1.4, BM25_B=0.75, MIN_BM25_RATIO=0.35)",
+  "query": "آزمون",
+  "documents": [
+    "من فردا آزمون دارم",
+    "فردا سفر دارم",
+    "امروز پزشک و آزمون",
+    "گرافیک gpu بازی"
+  ],
+  "expected_order": [0, 2]
+}
