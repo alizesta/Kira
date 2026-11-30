@@ -306,6 +306,29 @@ class VoiceApplicationServiceTests(unittest.TestCase):
             "emotions": ["sad"], "intensity": 82,
         })
 
+    def test_get_speakers_defaults_to_active_character_and_settings_replace_profiles(self):
+        from kira.tts_bridge import CallableTTSBackend
+
+        cloud = CallableTTSBackend(
+            lambda: [{"id": "ren-voice", "name": "Ren"}],
+            lambda *_args, **_kwargs: None,
+        )
+        self.service.register_tts_backend("cloud", cloud)
+        self.service.settings = {
+            "active_character_id": "ren",
+            "character_tts_profiles": {
+                "ren": {"engine": "cloud", "voice_id": "ren-voice"}
+            },
+        }
+        self.assertEqual(self.service.get_speakers()[0]["id"], "ren-voice")
+
+        self.service.settings = {"active_character_id": "ren"}
+        self.assertEqual(
+            self.service.get_speakers(),
+            [{"id": "mana", "name": "Mana (Persian)", "engine": "piper"}],
+        )
+        self.assertNotIn("ren", self.service.tts_bridge.profiles)
+
     def test_get_speakers_uses_character_backend_mapping(self):
         from kira.tts_bridge import CallableTTSBackend
 
