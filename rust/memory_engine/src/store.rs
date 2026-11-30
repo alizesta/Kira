@@ -138,10 +138,6 @@ impl MemoryStore {
         })
     }
 
-    pub fn character_id(&self) -> &CharacterId {
-        &self.character_id
-    }
-
     pub fn database_path(&self, character_id: &CharacterId) -> Result<&Path, MemoryError> {
         self.ensure_scope(character_id)?;
         Ok(&self.database_path)
