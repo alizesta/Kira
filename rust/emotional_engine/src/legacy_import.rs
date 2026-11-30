@@ -391,7 +391,7 @@ mod tests {
         let state: Value = serde_json::from_str(&imported.emotional_state_json)
             .expect("valid migrated state");
 
-        assert_eq!(state.get("energy").and_then(Value::as_f64), Some(66.0));
+        assert_eq!(state.get("energy").and_then(Value::as_f64), Some(72.0));
         assert_eq!(
             state.get("emotions").and_then(|value| value.get("happy")).and_then(Value::as_f64),
             Some(55.0),
@@ -417,4 +417,34 @@ mod tests {
         let root = runtime_path.parent().expect("test directory");
         std::fs::remove_dir_all(root).expect("remove temporary test directory");
     }
+    #[test]
+    fn native_runtime_history_takes_precedence_over_legacy_mood() {
+        let (runtime_path, mood_path) = test_paths();
+        std::fs::write(
+            &runtime_path,
+            r#"{"updated":50,"energy":66,"emotions":{"sad":35}}"#,
+        ).expect("write runtime fixture");
+        std::fs::write(&mood_path, r#"{"scores":{"happy":55},"energy":72}"#)
+            .expect("write mood fixture");
+
+        let imported = convert_files(
+            &profile(),
+            runtime_path.to_str().expect("UTF-8 test path"),
+            mood_path.to_str().expect("UTF-8 test path"),
+            100.0,
+        ).expect("native migration succeeds");
+        let state: Value = serde_json::from_str(&imported.emotional_state_json)
+            .expect("valid migrated state");
+
+        assert_eq!(state.get("energy").and_then(Value::as_f64), Some(66.0));
+        assert_eq!(
+            state.get("emotions").and_then(|value| value.get("sad")).and_then(Value::as_f64),
+            Some(35.0),
+        );
+        assert!(state.get("emotions").and_then(|value| value.get("happy")).is_none());
+
+        let root = runtime_path.parent().expect("test directory");
+        std::fs::remove_dir_all(root).expect("remove temporary test directory");
+    }
+
 }
