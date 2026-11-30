@@ -1,7 +1,7 @@
 # Project KIRA — Core Upgrade & Rust Integration Tracker
 
 > **Active Branch:** `new-main`
-> **Last Updated:** 2026-11-29
+> **Last Updated:** 2026-11-30
 > **Status:** Active Development (Post-Parity Core Enhancements)
 > **Reference Specs:** `rust/ARCHITECTURE.md` | `rust/PYTHON_BRIDGE.md` | `rust/docs/TASKS_SPEC.md`
 
@@ -33,7 +33,7 @@
   - **Scope:** Enable identical vector/semantic similarity search for `ren` and `mika` as used by `kira`, strictly enforcing `character_id` filtering at the query/index level.
   - **Acceptance Criteria:** Sub-characters recall topic-relevant memories during conversation without retrieving records belonging to other `character_id`s.
 
-- [ ] **TASK-018: Atomic Backup Restore with Auto-Save Lock**
+- [x] **TASK-018: Atomic Backup Restore with Auto-Save Lock**
   - **Target Layer:** Python Persistence / Backup Manager + Rust State Loader
   - **Scope:** Pause background auto-save workers during restore, replace per-`character_id` profile/memory stores atomically, and force-reload Rust/Python in-memory caches from disk after restore.
   - **Acceptance Criteria:** Restored state persists across subsequent conversation turns and does not revert to pre-restore cached state.
@@ -89,8 +89,8 @@
 
 | Phase | Total Tasks | Done | In Progress | Pending |
 | :--- | :---: | :---: | :---: | :---: |
-| Phase 1: Memory & Persona Isolation | 3 | 0 | 0 | 3 |
+| Phase 1: Memory & Persona Isolation | 3 | 1 | 0 | 2 |
 | Phase 2: Dynamic Emotional Decay | 2 | 0 | 0 | 2 |
 | Phase 3: Smart Routing & Auto-Retry | 2 | 0 | 0 | 2 |
 | Phase 4: TTS Bridge & Safe Updater | 2 | 0 | 0 | 2 |
-| **Total** | **9** | **0** | **0** | **9** |
+| **Total** | **9** | **1** | **0** | **8** |

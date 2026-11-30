@@ -1,3 +1,8 @@
+## Backup restore and auto-save lock — release 1.2.7 (2026-11-30)
+- `kira/backup_manager.py` restores per-`character_id` stores (persona memory, voice, emotional state, Rust sidecars, that character's chat rows) from `<data>/backups/<stamp>/` atomically; Kira's evidence index only with `kira`. Settings and keys are never restored by it.
+- Every persistence writer (persona memory, emotional-state files, Rust snapshot/sidecar writers) runs inside `kira.autosave_gate.autosave_write()`; a restore pauses them, swaps files, reloads caches under the store locks, then resumes. New writers must use the same gate.
+- Backups (format 2) carry `MANIFEST.json`; the pre-restore state is kept in `<data>/restore_points/` (newest 3). Runtime verification on Windows/Rust is pending.
+
 ## Companion and Tray lifecycle — release 1.2.6 (2026-11-24)
 - The companion bubble is a transient preview of the newest chat item. It hides after 10 seconds; the pencil control beside the avatar opens the full composer.
 - Escape closes the composer and returns to the timed preview. The composer must not remain permanently open after being invoked.

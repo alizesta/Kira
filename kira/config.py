@@ -30,7 +30,7 @@ DB_PATH = DATA_DIR / "kira_memory.sqlite3"
 APP_NAME = "Project Kira"  # change this to rebrand the desktop application
 PROJECT_URL = "https://github.com/alizesta/Kira"
 RELEASES_URL = PROJECT_URL + "/releases/latest"
-VERSION = "1.2.6"
+VERSION = "1.2.7"
 CLOUD_PROVIDERS = ("groq", "cloudflare", "mistral", "openrouter")
 # Models Groq has retired -> current replacement (only applied to the exact retired IDs).
 RETIRED_GROQ_MODELS = {

@@ -15,6 +15,7 @@ from contextlib import contextmanager
 from collections.abc import Mapping
 from pathlib import Path
 
+from ..autosave_gate import autosave_write
 from .rust_shadow import RustEmotionUnavailable
 from .rust_policy import build_runtime_kwargs
 
@@ -582,8 +583,10 @@ class RustCharacterStatePersistence:
 
     def save(self, character_state: object, now: float) -> Path:
         # Serialize preflight, Rust clock advancement and replacement across threads/processes.
-        with _sidecar_lock(self.path):
-            return self._save_locked(character_state, now)
+        # The auto-save gate is outermost: a backup restore pauses this writer before it touches the sidecar.
+        with autosave_write():
+            with _sidecar_lock(self.path):
+                return self._save_locked(character_state, now)
 
     def _save_locked(self, character_state: object, now: float) -> Path:
         timestamp = _snapshot_timestamp(now)

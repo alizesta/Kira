@@ -16,6 +16,7 @@ import uuid
 from pathlib import Path
 from typing import Any, Callable, Mapping, Sequence
 
+from ..autosave_gate import autosave_write
 from .rust_policy import (
     build_runtime_kwargs,
     build_rust_learning_json,
@@ -757,22 +758,23 @@ class RustSelfAwarenessShadow:
         path.parent.mkdir(parents=True, exist_ok=True)
         temp_path: Path | None = None
         try:
-            with tempfile.NamedTemporaryFile(
-                mode="w", encoding="utf-8", dir=path.parent,
-                prefix=f".{path.name}.", suffix=".tmp", delete=False,
-            ) as stream:
-                temp_path = Path(stream.name)
-                stream.write(encoded)
-                stream.flush()
-                os.fsync(stream.fileno())
-            os.replace(temp_path, path)
-            temp_path = None
-            if os.name != "nt":
-                directory_fd = os.open(path.parent, os.O_RDONLY)
-                try:
-                    os.fsync(directory_fd)
-                finally:
-                    os.close(directory_fd)
+            with autosave_write():                      # a backup restore pauses every sidecar writer
+                with tempfile.NamedTemporaryFile(
+                    mode="w", encoding="utf-8", dir=path.parent,
+                    prefix=f".{path.name}.", suffix=".tmp", delete=False,
+                ) as stream:
+                    temp_path = Path(stream.name)
+                    stream.write(encoded)
+                    stream.flush()
+                    os.fsync(stream.fileno())
+                os.replace(temp_path, path)
+                temp_path = None
+                if os.name != "nt":
+                    directory_fd = os.open(path.parent, os.O_RDONLY)
+                    try:
+                        os.fsync(directory_fd)
+                    finally:
+                        os.close(directory_fd)
         except (OSError, TypeError, ValueError) as exc:
             raise RustSelfAwarenessUnavailable("atomic facade sidecar write failed") from exc
         finally:

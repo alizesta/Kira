@@ -20,6 +20,8 @@ from ..character.traits import (
 )
 from ..character.relationship import RelationshipEngine
 
+from ..autosave_gate import autosave_write
+
 STATE_FILE = "kira_emotional_state.json"
 LOCK = threading.RLock()
 _RUNTIME_LOCKS_GUARD = threading.Lock()
@@ -338,17 +340,18 @@ class EmotionalRuntime:
         self.path.parent.mkdir(parents=True, exist_ok=True)
         tmp = self.path.with_suffix(self.path.suffix + ".durable.tmp")
         try:
-            with tmp.open("w", encoding="utf-8") as stream:
-                stream.write(json.dumps(self._state, ensure_ascii=False, indent=2, allow_nan=False))
-                stream.flush()
-                os.fsync(stream.fileno())
-            os.replace(tmp, self.path)
-            if os.name != "nt":
-                directory_fd = os.open(self.path.parent, os.O_RDONLY)
-                try:
-                    os.fsync(directory_fd)
-                finally:
-                    os.close(directory_fd)
+            with autosave_write():
+                with tmp.open("w", encoding="utf-8") as stream:
+                    stream.write(json.dumps(self._state, ensure_ascii=False, indent=2, allow_nan=False))
+                    stream.flush()
+                    os.fsync(stream.fileno())
+                os.replace(tmp, self.path)
+                if os.name != "nt":
+                    directory_fd = os.open(self.path.parent, os.O_RDONLY)
+                    try:
+                        os.fsync(directory_fd)
+                    finally:
+                        os.close(directory_fd)
         except Exception:
             try:
                 tmp.unlink(missing_ok=True)
@@ -360,8 +363,9 @@ class EmotionalRuntime:
         self.path.parent.mkdir(parents=True, exist_ok=True)
         tmp = self.path.with_suffix(".tmp")
         try:
-            tmp.write_text(json.dumps(self._state, ensure_ascii=False, indent=2), encoding="utf-8")
-            os.replace(tmp, self.path)
+            with autosave_write():
+                tmp.write_text(json.dumps(self._state, ensure_ascii=False, indent=2), encoding="utf-8")
+                os.replace(tmp, self.path)
         except OSError:
             # Emotional continuity must never make chat unavailable.
             _log.warning("Unable to persist emotional state", exc_info=True)

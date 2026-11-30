@@ -27,6 +27,10 @@ This file is the short repository-level entry point. It intentionally contains n
 - Auto-mode tool schemas are request-topic-scoped, with execution-time enforcement against hidden tools; explicit Always mode retains the full catalog.
 - Chat history delegation and SQLite schema creation/backfill have dedicated owners (`ChatHistoryFacade` and `SqliteSchemaManager`); `ChatApplicationService` retains request dispatch and streaming ownership.
 
+## Backup restore
+
+`kira/backup_manager.py` (Qt-free) owns atomic restore of per-character stores; `kira/autosave_gate.py` is the shared gate every persistence writer enters. Participants (persona memory, mood/Rust shadows, chat repository) expose `locks()` and `reload()`; the restore holds those locks and the gate while it swaps files and reloads caches. See [TASK_HANDOFF.md](TASK_HANDOFF.md) for limits.
+
 ## Desktop pet and dance library
 
 `CompanionWindow.pet` (`kira/pet.py`) handles dragging (hang), falling and perching (`kira/perch.py`), and receives beat state from `kira/music_dance.MusicWatcher`. While music plays it calls `view.refresh_dances()` (`kira/dance_library.scan()` of `assets/vrm/animations/`) and `view.music(state)`; `assets/vrm/viewer.html` then plays a VRMA/Mixamo clip through an AnimationMixer evaluated after the procedural body, or a built-in dance style.

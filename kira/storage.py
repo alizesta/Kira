@@ -6,7 +6,9 @@ chat history or model caches. Old data is only ever COPIED, never moved or delet
 """
 from __future__ import annotations
 
+import json
 import os
+import re
 import shutil
 import sqlite3
 import tempfile
@@ -19,6 +21,10 @@ EVIDENCE_DB_NAME = "kira_evidence.sqlite3"            # facts with provenance (k
 PERSONA_MEMORY_NAME = "kira_persona_memory.json"      # local voice/fact/moment/digest memory
 CLOUD_VOICE_NAME = "cloud_voice.json"                     # Cloud Voice keys + settings (kept outside the program folder, like settings.json)
 MARKER = "migrated_from.txt"
+MANIFEST_NAME = "MANIFEST.json"                       # written into every rolling backup (format 2+); lists the files it holds
+BACKUP_FORMAT = 2
+RUST_SHADOW_DIR = "rust_feedback_shadow"              # per-character Rust authority/snapshot sidecars (<character_id>.*)
+CHARACTER_ID_RX = re.compile(r"[A-Za-z0-9_-]{1,80}")
 # Capture the caller's original choice before default_data_dir writes the resolved path
 # back for child libraries. This lets startup distinguish a deliberate custom path
 # from the standard A: location selected by the launch scripts.
@@ -122,6 +128,67 @@ def persona_memory_files(folder: Path):
         return []
 
 
+def character_store_relpaths(character_id: str) -> tuple[str, ...]:
+    """Fixed per-character profile/memory file names (relative to the data folder, '/' separators).
+
+    Kira keeps the original top-level file names; every other character lives next to them or under characters/<id>/.
+    Kira's voice samples are part of her persona-memory JSON, so she has no separate voice file.
+    """
+    cid = str(character_id).strip().lower()
+    if not CHARACTER_ID_RX.fullmatch(cid):
+        raise ValueError(f"invalid character id: {character_id!r}")
+    if cid == "kira":
+        return (PERSONA_MEMORY_NAME, "kira_emotional_state.json", "kira_mood.json")
+    return (f"kira_persona_memory_{cid}.json", f"characters/{cid}/voice_memory.json",
+            f"characters/{cid}/emotional_state.json", f"characters/{cid}/legacy_mood.json")
+
+
+def _rust_shadow_relpaths(folder: Path, character_id: str) -> list[str]:
+    root = Path(folder) / RUST_SHADOW_DIR
+    prefix = str(character_id).strip().lower() + "."
+    try:
+        return sorted(f"{RUST_SHADOW_DIR}/{p.name}" for p in root.iterdir()
+                      if p.is_file() and p.name.lower().startswith(prefix) and not p.name.endswith(".tmp"))
+    except OSError:
+        return []
+
+
+def character_store_files(folder: Path, character_id: str) -> list[str]:
+    """Relative paths of the files that currently exist for one character (persona, voice, emotion, Rust sidecars)."""
+    folder = Path(folder)
+    found = [rel for rel in character_store_relpaths(character_id) if (folder / rel).is_file()]
+    return found + _rust_shadow_relpaths(folder, character_id)
+
+
+def discover_character_ids(folder: Path) -> list[str]:
+    """Character ids that own at least one per-character store file in a data folder or a backup folder."""
+    folder = Path(folder)
+    ids: set[str] = set()
+    prefix = "kira_persona_memory_"
+    for path in persona_memory_files(folder):
+        if path.stem == "kira_persona_memory":
+            ids.add("kira")
+        elif path.stem.startswith(prefix) and CHARACTER_ID_RX.fullmatch(path.stem[len(prefix):]):
+            ids.add(path.stem[len(prefix):].lower())
+    if (folder / "kira_emotional_state.json").is_file() or (folder / "kira_mood.json").is_file():
+        ids.add("kira")
+    try:
+        for entry in (folder / "characters").iterdir():
+            if entry.is_dir() and CHARACTER_ID_RX.fullmatch(entry.name) and any(
+                    (entry / name).is_file() for name in ("voice_memory.json", "emotional_state.json", "legacy_mood.json")):
+                ids.add(entry.name.lower())
+    except OSError:
+        pass
+    try:
+        for entry in (folder / RUST_SHADOW_DIR).iterdir():
+            head = entry.name.split(".", 1)[0]
+            if entry.is_file() and "." in entry.name and CHARACTER_ID_RX.fullmatch(head):
+                ids.add(head.lower())
+    except OSError:
+        pass
+    return sorted(ids)
+
+
 def has_user_data(folder: Path) -> bool:
     return (any((folder / n).is_file() for n in (SETTINGS_NAME, DB_NAME, EVIDENCE_DB_NAME, CLOUD_VOICE_NAME))
             or bool(persona_memory_files(folder))
@@ -220,6 +287,19 @@ def backup_user_data(data_dir: Path, keep: int = 7, min_age_hours: float = 12.0)
                     dst.close()
             finally:
                 src.close()
+    for character_id in discover_character_ids(data_dir):          # emotional state, voice samples and Rust sidecars per character
+        for rel in character_store_files(data_dir, character_id):
+            if (target / rel).exists():
+                continue
+            try:
+                (target / rel).parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(data_dir / rel, target / rel)
+            except FileNotFoundError:
+                pass                                            # replaced/removed while copying; the next backup picks it up
+    files = sorted(p.relative_to(target).as_posix() for p in target.rglob("*") if p.is_file())
+    manifest = {"format": BACKUP_FORMAT, "created": time.time(), "files": files,
+                "characters": discover_character_ids(target)}
+    (target / MANIFEST_NAME).write_text(json.dumps(manifest, ensure_ascii=False, indent=1), encoding="utf-8")
     for old in sorted(p for p in root.iterdir() if p.is_dir())[:-keep]:
         shutil.rmtree(old, ignore_errors=True)
     return target

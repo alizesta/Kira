@@ -30,6 +30,7 @@ import time
 
 from . import evidence_memory as _evidence      # facts with provenance + relevance-based recall (this module stays the owner of the editable list)
 from .evidence_memory_index import _CORRECTION_RX, _UNCERTAIN_RX, norm as _evidence_norm
+from .autosave_gate import autosave_write
 from .config import DATA_DIR
 
 FILE_NAME = "kira_persona_memory.json"
@@ -172,15 +173,16 @@ def _save(data: dict):
     path = _path()
     voice_path = _voice_path()
     try:
-        if voice_path is not None:
-            voice_path.parent.mkdir(parents=True, exist_ok=True)
-            voice_path.write_text(json.dumps(
-                {"schema": 1, "character_id": _current_character.get(),
-                 "voice": list(data.get("voice") or [])[-MAX_VOICE:]},
-                ensure_ascii=False, indent=1), encoding="utf-8")
-        tmp = path.with_suffix(".tmp")
-        tmp.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
-        os.replace(tmp, path)
+        with autosave_write():                                   # a backup restore pauses every writer (kira/backup_manager.py)
+            if voice_path is not None:
+                voice_path.parent.mkdir(parents=True, exist_ok=True)
+                voice_path.write_text(json.dumps(
+                    {"schema": 1, "character_id": _current_character.get(),
+                     "voice": list(data.get("voice") or [])[-MAX_VOICE:]},
+                    ensure_ascii=False, indent=1), encoding="utf-8")
+            tmp = path.with_suffix(".tmp")
+            tmp.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
+            os.replace(tmp, path)
     except OSError:
         _log.warning("Unable to persist persona memory for character %s", _current_character.get(), exc_info=True)
 
