@@ -57,3 +57,7 @@ Tests:
 ```text
 python -m unittest discover -s tests -p "test_mood.py"
 ```
+
+## Current source of truth (2026-11-30)
+
+The Python state/runtime descriptions above are historical. Production emotion state is owned by the native Rust per-character aggregate, not by `kira_mood.json` or a Python runtime. Historical JSON files are migration inputs; Python performs filesystem and prompt/avatar adaptation only. Rust owns emotion values, mixed-emotion transitions, intensity, decay, energy, relationship, memories, feedback learning and behavior decisions. See [Rust Emotion Migration Audit](RUST_EMOTION_MIGRATION_AUDIT.md). Source cutover is implemented but full Windows/runtime acceptance is still pending.
