@@ -46,19 +46,17 @@ def observe_finished_turn(
     hint: Mapping[str, Any] | None,
     now: float | None = None,
 ) -> dict[str, Any] | None:
-    """Mirror one finished turn through the character's active Rust facade."""
-    try:
-        from .rust_runtime_integration import integration
-        import time
+    """Submit one finished turn to Rust; failures remain visible to the caller."""
+    import time
+    from .rust_runtime_integration import integration
 
+    try:
         report = integration().observe_self_model_turn(
             character_id, tools, hint, time.time() if now is None else now
         )
-        if report is None:
-            return None
-        if report.get("hint") and str(report["hint"]).startswith("rejected"):
-            _log.info("Rust self-model reflection for %s: %s", character_id, report["hint"])
-        return report
-    except Exception as exc:  # noqa: BLE001 - diagnostic only; application output is unaffected
-        _log.warning("Rust self-model observation skipped for %s: %s", character_id, exc)
-        return None
+    except Exception:
+        _log.exception("Rust self-model observation failed for %s", character_id)
+        raise
+    if report is not None and report.get("hint") and str(report["hint"]).startswith("rejected"):
+        _log.info("Rust self-model reflection for %s: %s", character_id, report["hint"])
+    return report
