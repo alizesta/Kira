@@ -1,0 +1,166 @@
+"""Provider-neutral, per-character TTS routing.
+
+Concrete engines are injected at composition time. The bridge owns character-to-engine
+selection and keeps callers independent from Piper, Kitten, or cloud SDKs.
+"""
+from __future__ import annotations
+
+from copy import deepcopy
+from typing import Any, Callable, Protocol
+
+
+class TTSBackend(Protocol):
+    """Minimal contract implemented by local and cloud synthesis backends."""
+
+    def get_speakers(self) -> list[dict[str, Any]]: ...
+
+    def speak(
+        self, text: str, *, character_id: str, emotion: Any = None,
+        voice_id: str | None = None,
+    ) -> Any: ...
+
+
+class CallableTTSBackend:
+    """Adapt an external/cloud TTS integration without importing its SDK here."""
+
+    def __init__(
+        self,
+        get_speakers: Callable[[], list[dict[str, Any]]],
+        speak: Callable[..., Any],
+    ) -> None:
+        if not callable(get_speakers) or not callable(speak):
+            raise TypeError("get_speakers and speak callbacks are required")
+        self._get_speakers = get_speakers
+        self._speak = speak
+
+    def get_speakers(self) -> list[dict[str, Any]]:
+        speakers = self._get_speakers()
+        if not isinstance(speakers, (list, tuple)):
+            raise TypeError("TTS get_speakers() must return a list")
+        return [dict(item) for item in speakers if isinstance(item, dict)]
+
+    def speak(self, text: str, *, character_id: str, emotion=None, voice_id=None):
+        return self._speak(
+            text, character_id=character_id, emotion=emotion, voice_id=voice_id
+        )
+
+
+class LocalSpeakerBackend:
+    """Adapter for Kira's existing Qt Speaker and its local Piper/Kitten engines."""
+
+    ENGINE_ID = "local"
+
+    def __init__(self, speaker: Any) -> None:
+        if speaker is None or not callable(getattr(speaker, "speak", None)):
+            raise TypeError("a compatible local Speaker is required")
+        self.speaker = speaker
+
+    def get_speakers(self) -> list[dict[str, Any]]:
+        settings = getattr(self.speaker, "settings", {}) or {}
+        engine = str(settings.get("tts_engine") or "piper").strip().lower()
+        if engine == "kitten":
+            model = str(settings.get("kitten_model") or "mini").strip().lower()
+            return [{"id": model, "name": f"KittenTTS {model}", "engine": engine}]
+        model_path = str(settings.get("local_voice_tts_model") or "").strip()
+        return [{
+            "id": model_path or "mana",
+            "name": "Custom Piper voice" if model_path else "Mana (Persian)",
+            "engine": "piper",
+        }]
+
+    def speak(self, text: str, *, character_id: str, emotion=None, voice_id=None):
+        if emotion is not None:
+            setter = getattr(self.speaker, "set_emotion", None)
+            if callable(setter):
+                setter(emotion)
+        return self.speaker.speak(text)
+
+
+class TTSBridge:
+    """Route speech through one registered engine using explicit character profiles.
+
+    Profile shape:
+      {"kira": {"engine": "local", "voice_id": "mana"},
+       "ren": {"engine": "cloud", "voice_id": "voice-123"}}
+    """
+
+    def __init__(
+        self,
+        backends: dict[str, TTSBackend],
+        profiles: dict[str, dict[str, Any]] | None = None,
+        *,
+        default_character_id: str = "kira",
+        default_engine: str = "local",
+    ) -> None:
+        self.backends = {
+            str(key).strip().lower(): value
+            for key, value in (backends or {}).items()
+            if str(key).strip() and value is not None
+        }
+        self.profiles = deepcopy(profiles) if isinstance(profiles, dict) else {}
+        self.default_character_id = self._normalise_character_id(default_character_id)
+        self.default_engine = str(default_engine or "local").strip().lower()
+        if not self.backends:
+            raise ValueError("At least one TTS backend must be registered")
+        if self.default_engine not in self.backends:
+            raise ValueError(f"Default TTS backend is not registered: {self.default_engine}")
+
+    @staticmethod
+    def _normalise_character_id(character_id: str | None) -> str:
+        value = str(character_id or "kira").strip().lower()
+        if not value or len(value) > 80:
+            raise ValueError("character_id must be a non-empty identifier")
+        return value
+
+    def get_speakers(self, character_id: str | None = None) -> list[dict[str, Any]]:
+        cid = self._normalise_character_id(character_id or self.default_character_id)
+        profile = self.profiles.get(cid, {})
+        selected_engine = str(profile.get("engine") or self.default_engine).strip().lower()
+        engines = [selected_engine] if selected_engine in self.backends else list(self.backends)
+        result = []
+        for engine_id in engines:
+            backend = self.backends[engine_id]
+            getter = getattr(backend, "get_speakers", None)
+            if not callable(getter):
+                continue
+            for speaker in getter():
+                if not isinstance(speaker, dict) or not speaker.get("id"):
+                    continue
+                item = dict(speaker)
+                item.setdefault("engine", engine_id)
+                item["engine"] = engine_id
+                result.append(item)
+        return result
+
+    def speak(self, text: str, character_id: str, emotion=None):
+        cid = self._normalise_character_id(character_id)
+        value = str(text or "")
+        if not value.strip():
+            return None
+        profile = self.profiles.get(cid, {})
+        engine_id = str(profile.get("engine") or self.default_engine).strip().lower()
+        backend = self.backends.get(engine_id)
+        if backend is None:
+            raise ValueError(f"TTS backend '{engine_id}' is not registered for character '{cid}'")
+        voice_id = str(profile.get("voice_id") or "").strip() or None
+        return backend.speak(
+            value, character_id=cid, emotion=emotion, voice_id=voice_id
+        )
+
+    def set_character_profile(self, character_id: str, profile: dict[str, Any]) -> None:
+        cid = self._normalise_character_id(character_id)
+        if not isinstance(profile, dict):
+            raise TypeError("TTS character profile must be a mapping")
+        engine = str(profile.get("engine") or self.default_engine).strip().lower()
+        if engine not in self.backends:
+            raise ValueError(f"TTS backend '{engine}' is not registered")
+        voice_id = str(profile.get("voice_id") or "").strip()
+        if voice_id:
+            available = {
+                str(item["id"])
+                for item in self.backends[engine].get_speakers()
+                if isinstance(item, dict) and item.get("id")
+            }
+            if available and voice_id not in available:
+                raise ValueError(f"Voice '{voice_id}' is not available from backend '{engine}'")
+        self.profiles[cid] = {"engine": engine, "voice_id": voice_id}
