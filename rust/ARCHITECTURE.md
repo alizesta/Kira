@@ -103,6 +103,7 @@ Python avatar/UI layer:
 - `kira/emotion/runtime.py` (retired): its canonical state and deterministic transitions have been migrated to the Rust aggregate; no Python runtime fallback remains.
 - `kira/mood.py`: active-character selection/context, Rust event orchestration, prompt wording/avatar hints, legacy file-path migration adapter and per-character context. It does not classify user signals or select delivery behavior.
 - `kira/character/traits.py`: stable profile baseline constants only. Bounded learning rules, feedback categories, thresholds and cooldown are owned by Rust.
+- `kira/emotion/parser.py`: parses model-emitted metadata syntax and strips it from visible text; keyword-based reply emotion fallback delegates to the Rust classifier.
 - Relationship drift policy is owned by `relationship` and `emotional_engine` Rust modules; no active Python relationship engine remains.
 - `kira/brain.py`: per-character bounded reflection hints, rule-based checks, optional model reflection, rate limits, and memory-writer scheduling.
 - `kira/personality.py` and `kira/characters/*.py`: shared capability policy plus distinct character identity and expression profiles.
@@ -114,7 +115,7 @@ Python avatar/UI layer:
 |---|---|---|
 | `identity` | stable character IDs, immutable profile identity, baseline trait validation | prompt construction, user facts |
 | `events` | canonical event envelopes, typed payloads, provenance, bounded confidence/intensity, allowlisted runtime effects and per-character event identity | language-model interpretation or adapter-owned state mutation |
-| `emotion` | deterministic emotional state transitions and decay | response wording |
+| `emotion` | deterministic emotional state transitions and decay | response wording |\n| `classifier` | user-state, explicit-feedback and data-driven reply-keyword classification | UI parsing, avatar metadata and prompt wording |
 | `behavior` | deterministic delivery scoring, sensitive-context overrides, secondary tendencies, initiative normalization and stable priority resolution | factual answer content and prompt wording |
 | `relationship` | per-character relationship state and bounded drift | shared user memory |
 | `memory` | character-owned emotional/interaction memories, retention and reinforcement | evidence facts about the user |
@@ -132,7 +133,7 @@ Python avatar/UI layer:
 6. The existing emotion and behavior half-lives remain 22 and 55 minutes; energy recovery remains 0.0032 points/second until parity evidence authorizes a change.
 7. Emotional memories retain their current kinds and TTL policy (interaction 45 days, character-emotion 90 days), bounded by the current 120-memory cap.
 8. Reflection output is a short, expiring, evidence-linked hint for a later turn. It is not a claim about private thought, consciousness, or a guaranteed correction.
-9. Rust never invents user intent. Raw user text and explicit style feedback are classified by the native Rust classifier; typed signals are validated again at the event boundary.
+9. Rust never invents user intent. Raw user text, explicit style feedback and weak reply-keyword emotion hints are classified by the native Rust classifier; model-emitted emotion tags are only parsed as structured adapter input, and typed signals are validated again at the event boundary.
 10. Every state-changing API takes an explicit timestamp or injected clock. Tests must not depend on wall-clock sleeps.
 11. No legacy Python state is deleted or rewritten during shadow mode.
 
