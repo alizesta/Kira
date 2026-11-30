@@ -63,7 +63,7 @@ These stages supersede the old per-task open-implementation list. Complete them 
 
 ### Stage 4 — Native platform acceptance
 
-**Preflight — Agent: Hana [PRE-FLIGHT COMPLETE; ACCEPTANCE BLOCKED]:** Confirmed the existing Windows build path (`scripts/build_rust_extension.bat`), Maturin/PyO3 package configuration, three required module exports and runtime smoke test. Added the reproducible command/environment/evidence runbook at `docs/STAGE4_ACCEPTANCE.md` and declared pytest in `requirements-dev.txt`. A static audit found the build script invokes `python -m maturin` while the development requirements did not install Maturin; added the compatible `maturin>=1.7,<2` requirement so the documented setup is self-contained. **No Stage 4 build, test, fmt, Clippy, import or parity command was executed.** Stages 2 and 3 source implementations and regression coverage are complete, but their runtime parity/isolation gates remain unverified. The owner verification waiver still prohibits local execution; the available execution host is Linux x86_64 with Python 3.13.5 and no Rust toolchain, not the supported Windows/MSVC host. Stage 4 remains blocked and all acceptance checkboxes stay open.
+**Preflight — Agent: Hana [PREFLIGHT HARDENED; ACCEPTANCE BLOCKED]:** Confirmed the Windows Maturin/PyO3 package configuration, three module exports and smoke-test API. Added `maturin>=1.7,<2` to the development requirements because the batch script invokes `python -m maturin`. Hardened the Windows script to fail early unless both MSVC `cl.exe` and `link.exe` are available. Hardened the smoke test to reject a same-named Python source module and require an actual native extension suffix before exercising transitions, event dispatch and snapshot round-trip. Updated `docs/STAGE4_ACCEPTANCE.md` to record these preconditions and evidence. **No Stage 4 build, test, fmt, Clippy, import or parity command was executed.** Stages 2 and 3 runtime parity/isolation remain unverified under the owner waiver; the available host is Linux x86_64 without Rust, not Windows/MSVC. Stage 4 remains blocked and all acceptance checkboxes stay open.
 
 - [ ] Build and import the supported Windows/Python PyO3 package.
 - [ ] Run Rust formatting, compilation, unit/integration tests and Clippy.
@@ -139,9 +139,9 @@ When the owner lifts the waiver, run these gates and report exact results. Until
 - **Status:** SOURCE COMPLETE; runtime isolation gate remains unverified. **Next:** Reopen Stage 2–5 runtime acceptance when the owner lifts the verification waiver.
 
 ### 2026-11-30 — Stage 4 — Agent: Hana [PREFLIGHT HARDENED — ACCEPTANCE BLOCKED]
-- **Result:** Static-audited the Windows wheel build flow and found Maturin was required by the batch script but absent from the documented development dependency install. Added `maturin>=1.7,<2` to `requirements-dev.txt`; existing runbook already pins the same compatible range.
-- **Files:** `requirements-dev.txt`, `rust/PROJECT_TRACKER.md`.
-- **Checks:** GitHub fetch-back and static review only. No build, import, test, fmt, Clippy, parity or GitHub Actions run.
+- **Result:** Added the missing Maturin dev dependency; Windows build script now preflights both MSVC compiler/linker; smoke test requires a true native extension suffix and exercises transitions, event dispatch and snapshot round-trip. Runbook records the exact toolchain prerequisites and native-module evidence.
+- **Files:** `requirements-dev.txt`, `scripts/build_rust_extension.bat`, `scripts/smoke_test_rust_extension.py`, `rust/docs/STAGE4_ACCEPTANCE.md`, `rust/PROJECT_TRACKER.md`.
+- **Checks:** GitHub fetch-back and static source review only. No build, import, test, fmt, Clippy, parity or GitHub Actions run.
 - **Blockers:** Owner verification waiver; Stage 2 runtime parity and Stage 3 runtime isolation gates; supported Windows/MSVC host required.
 - **Next:** After owner lifts waiver and accepts Stages 2–3, execute the exact Windows acceptance runbook and record real evidence. No PASS is claimed.
 
