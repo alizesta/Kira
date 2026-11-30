@@ -693,7 +693,11 @@ class RustMoodShadowIntegration:
             directory = DATA_DIR / "rust_feedback_shadow"
             shadow = RustSelfAwarenessShadow.create(directory)
             if python_state is None:
-                python_state = copy.deepcopy(getattr(runtime, "_state", None) or {})
+                with runtime_lock if runtime_lock is not None else self._lock_for(character_id):
+                    python_state = {
+                        "runtime_state": copy.deepcopy(getattr(runtime, "_state", None) or {}),
+                        "legacy_mood": copy.deepcopy(getattr(runtime, "legacy_mood", {}) or {}),
+                    }
             sidecar = directory / f"{character_id}.self_awareness.shadow.json"
             identity_version = 1
             display_name = character_id
