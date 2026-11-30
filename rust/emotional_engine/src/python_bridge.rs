@@ -251,6 +251,30 @@ impl PySelfAwarenessRuntime {
         }
     }
 
+    /// Build a deterministic character-scoped ID for a new emotional memory.
+    pub fn legacy_memory_id(
+        &self,
+        character_id: &str,
+        kind: &str,
+        signal: Option<&str>,
+        text: &str,
+    ) -> PyResult<String> {
+        crate::identity::CharacterId::new(character_id.to_owned())
+            .map_err(|error| PyValueError::new_err(error.to_string()))?;
+        if kind != "interaction" && kind != "kira_emotion" {
+            return Err(PyValueError::new_err("unsupported emotional memory kind"));
+        }
+        if kind == "kira_emotion" && signal.is_some() {
+            return Err(PyValueError::new_err("character emotion memory cannot carry a user signal"));
+        }
+        if let Some(value) = signal {
+            if crate::events::UserSignal::parse(value).is_none() {
+                return Err(PyValueError::new_err("unsupported emotional memory signal"));
+            }
+        }
+        Ok(crate::legacy_import::memory_id(character_id, kind, signal, text))
+    }
+
     /// Import the last Python EmotionalRuntime persistence payload natively and atomically.
     #[pyo3(signature = (profile_json, runtime_state_json, now, runtime_config_json=None))]
     pub fn import_legacy_runtime_json(
