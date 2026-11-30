@@ -635,3 +635,5 @@ Added a regression for the fresh Python-loaded epoch shape (zero timestamp, empt
 - Not run: focused pytest suite, live Google API call, and Windows playback acceptance. TASK-023 remains in progress until those runtime checks pass.
 
 - Audio-format/error audit: Gemini Developer API's default TTS payload is raw mono 16-bit PCM (24 kHz), not a WAV container. The adapter now wraps PCM in a WAV header before Speaker validation/playback. TTS retries are restricted to transient 5xx/408/425 and transport timeout/connection failures; permanent API and malformed-payload errors are not retried.
+
+- Tool execution replay guard: the ToolAgent's full-catalog retry now runs only when all returned tool statuses are `unknown_tool`. A successful `windows_control_info` call no longer triggers a second `_run_once`; regression added in tests/test_tool_agent_denial_buffer.py.
