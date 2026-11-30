@@ -18,11 +18,11 @@ fn run(size: usize, root: &PathBuf) -> Result<(), Box<dyn std::error::Error>> {
     {
         let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
         for index in 0..size {
-            let topic = match index % 5 {
+            let topic = match index % 100 {
                 0 => "سفر و اضطراب",
-                1 => "گرافیک و بازی",
-                2 => "پزشک و آزمون",
-                3 => "خاطره و خانواده",
+                1..=24 => "گرافیک و بازی",
+                25..=49 => "پزشک و آزمون",
+                50..=74 => "خاطره و خانواده",
                 _ => "موسیقی و فیلم",
             };
             let text = format!("کاربر درباره {topic} صحبت کرد و تجربه شماره {index} را ثبت کرد");
