@@ -19,7 +19,7 @@ def extract_user_states(raw):
     states = []
     for m in _USER_TAG.finditer(text):
         for part in re.split(r"\s*[+&/,]\s*", m.group(1).strip().lower()):
-            if part and part not in states:
+            if part:
                 states.append(part)
     text = _USER_TAG.sub("", text)
     tail = _USER_OPEN.search(text)
