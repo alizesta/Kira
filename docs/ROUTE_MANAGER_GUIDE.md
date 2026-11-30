@@ -19,7 +19,7 @@ Open it from the ☰ menu → **Route**.
 | Choose the default model | Select the Route and choose **Default**; it moves to rank 1 |
 | Use a specific model now | Select **Manual use** on the Route, or click the indicator beside the message field. Return to **Automatic** to restore auto selection |
 | Check model health | **Test Connection** (may consume some API quota) |
-| Compare model speed | **Benchmark this Route** or **Benchmark all enabled** |
+| Compare model speed | **Benchmark this Route** or **Benchmark all enabled**; compare `first_token_ms` with the same prompt/token limit |
 | Discover installed Ollama models | **Discover Ollama Models**; new routes are disabled until enabled manually |
 | Disable failover | Untick **Failover**; only the manually selected Route is attempted |
 
