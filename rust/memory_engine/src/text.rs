@@ -75,7 +75,7 @@ fn base_words(text: &str) -> Vec<String> {
         .into_iter()
         .filter(|word| {
             !is_stop_word(word)
-                && (word.chars().count() >= 2 || word.chars().all(|character| character.is_ascii_digit()))
+                && (word.chars().count() >= 2 || word.chars().all(|character| character.is_numeric()))
         })
         .collect()
 }
