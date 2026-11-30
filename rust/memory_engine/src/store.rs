@@ -883,10 +883,14 @@ fn verify_identity(connection: &Connection, character_id: &CharacterId) -> Resul
 
 fn map_fact(row: &rusqlite::Row<'_>) -> rusqlite::Result<FactRecord> {
     let id: String = row.get(0)?;
+    let character_id: String = row.get(1)?;
+    let scoped_character = CharacterId::new(character_id.clone())
+        .map_err(|_| rusqlite::Error::InvalidQuery)?;
     let legacy: i64 = row.get(13)?;
     Ok(FactRecord {
-        id: FactId::parse(id).map_err(|_| rusqlite::Error::InvalidQuery)?,
-        character_id: row.get(1)?,
+        id: FactId::parse(&scoped_character, id)
+            .map_err(|_| rusqlite::Error::InvalidQuery)?,
+        character_id,
         subject: row.get(2)?,
         predicate: row.get(3)?,
         value: row.get(4)?,
