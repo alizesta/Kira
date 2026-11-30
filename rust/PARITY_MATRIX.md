@@ -22,7 +22,7 @@
 - Production reads and canonical mutations are routed through the native Rust aggregate after first-access migration.
 - Rust errors propagate after authority activation; the retired Python emotion engine is not a production fallback.
 - The Python adapter supplies character identity, timestamps, legacy file paths and transport/application inputs. It does not own deterministic emotional decisions or interpret persisted emotional snapshots.
-- Canonical state-changing events and emotional-memory writes are persisted at their mutation boundary; semantic snapshots persist time-driven progression before returning.
+- Canonical state-changing events, emotional-memory writes and Self-Model evidence mutations are persisted at their mutation boundary; semantic snapshots persist time-driven progression before returning.
 - Startup checks interrupted-authority markers and restores the newest valid acknowledged Rust generation before exposing the character.
 - Shutdown is not the sole durability boundary because state changes are persisted as they occur. Normal application shutdown still needs its usual resource cleanup.
 - The old shadow/diagnostic descriptions in earlier bridge documentation were historical and have been replaced by the current production ownership contract.
