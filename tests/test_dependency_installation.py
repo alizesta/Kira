@@ -7,6 +7,7 @@ from pathlib import Path
 from unittest import mock
 
 import install_deps
+from kira.dependency_health import only_intentionally_omitted_dependencies
 
 
 class DependencyInstallationTests(unittest.TestCase):
@@ -236,6 +237,32 @@ class DependencyInstallationTests(unittest.TestCase):
         self.assertEqual(result, 1)
         self.assertEqual(calls, [])
         self.assertTrue(any("Constraint file does not exist" in line for line in output))
+
+    def test_pip_check_allows_only_the_known_kittenml_onnx_omissions(self):
+        expected = "\\n".join((
+            "kittenml 0.9.8 requires diffusers, which is not installed.",
+            "kittenml 0.9.8 requires torchaudio>=2.6, which is not installed.",
+            "kittenml 0.9.8 requires kitten-text-processing>=0.1.0, which is not installed.",
+        ))
+        self.assertTrue(only_intentionally_omitted_dependencies(expected))
+        self.assertFalse(only_intentionally_omitted_dependencies(
+            expected + "\\nqwen-asr 0.0.6 has requirement transformers==4.57.6, but you have transformers 4.57.0."
+        ))
+        self.assertFalse(only_intentionally_omitted_dependencies(
+            "kittenml 0.9.8 requires unknown-extra, which is not installed."
+        ))
+
+    def test_installer_does_not_rollback_for_only_known_kittenml_onnx_omissions(self):
+        expected = "kittenml 0.9.8 requires torchaudio>=2.6, which is not installed."
+        calls, runner = self.make_runner([(0, "resolved"), (0, "installed"), (1, expected)])
+        output = []
+        with self.patched_environment():
+            result = install_deps.install(
+                self.requirements, runner=runner, out=output.append,
+                constraints=[self.constraints],
+            )
+        self.assertEqual(result, 0)
+        self.assertTrue(any("ONNX runtime separately" in line for line in output))
 
     def test_post_install_pip_check_failure_is_not_reported_as_success(self):
         calls, runner = self.make_runner([
