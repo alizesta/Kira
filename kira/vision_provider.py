@@ -1,7 +1,7 @@
 """Qt-independent execution adapter for Vision-capable AI providers."""
 from __future__ import annotations
 
-from .vision_pipeline import wants_detail_capture
+from .vision_pipeline import needs_heavy_vision
 
 
 class VisionProviderExecutor:
@@ -20,7 +20,7 @@ class VisionProviderExecutor:
             raise RuntimeError("Vision request cancelled")
         question = str(context or "").strip()[:1200]
         extracted_text = str(ocr_text or "").strip()
-        heavy_ocr = wants_detail_capture(question) or len(extracted_text) >= 120
+        heavy_ocr = needs_heavy_vision(question, extracted_text)
         route_id = self.router.vision_route_id(heavy=heavy_ocr)
         if cancelled():
             raise RuntimeError("Vision request cancelled")
