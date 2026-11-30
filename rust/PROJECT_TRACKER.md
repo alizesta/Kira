@@ -111,7 +111,7 @@
 - Audited the current Rust implementation on `new-main`: `EmotionalState.updated_at` is the per-character time anchor; every engine transition computes elapsed seconds and applies exponential half-life decay to emotions (zero baseline) and behaviors (configured baseline values).
 - Kept this shared/default decay policy within TASK-019. Per-character decay-rate profiles and `reactions.json` integration remain TASK-020.
 - Fixed an overflow defect in energy recovery: finite elapsed time multiplied by a finite recovery rate could overflow to infinity, then the generic clamp interpreted the non-finite result as zero energy. Recovery now saturates at 100 before multiplication can overflow.
-- Added Rust regression tests for monotonic decay across high-intensity emotion values, behavior return to baseline, zero elapsed stability, and an extreme finite elapsed interval.
+- Added Rust regression tests for monotonic decay across high-intensity emotion values, behavior baseline recovery, zero elapsed stability, and an extreme finite elapsed interval. Static review corrected the long-horizon behavior-decay test to run 40 half-life-scaled intervals (the prior 24 were insufficient for `gentle` to fall below the visibility threshold) and extended the extreme-time case to assert relationship tension remains finite and saturates at zero.
 - Tests are authored but not executed in this GitHub-only environment. Do not mark TASK-019 complete until native `cargo test`, formatting, Clippy and bridge/runtime checks are run.
 
 ## Progress Summary
