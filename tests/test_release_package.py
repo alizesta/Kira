@@ -69,6 +69,21 @@ class ReleasePackageTests(unittest.TestCase):
                 self.assertTrue(build_release.should_skip(Path(name)))
         self.assertFalse(build_release.should_skip(Path(".env.example")))
 
+    def test_install_setup_modules_are_required_and_packaged(self):
+        required = {
+            "kira/dependency_health.py",
+            "kira/local_voice.py",
+            "kira/kitten_tts.py",
+            "kira/ollama_client.py",
+            "kira/ollama_setup_state.py",
+            "kira/setup_manager.py",
+            "kira/vision_ocr.py",
+            "kira/vision_ocr_runtime.py",
+            "kira/vision_ocr_tesseract.py",
+        }
+        self.assertTrue(required.issubset(release_manifest.REQUIRED_RELEASE_FILES))
+        self.assertTrue(required.issubset(release_manifest.ALLOWED_FILES))
+
     def test_allowlist_tracks_dependency_health_and_excludes_retired_relationship_module(self):
         self.assertIn("kira/dependency_health.py", release_manifest.ALLOWED_FILES)
         self.assertNotIn("kira/character/relationship.py", release_manifest.ALLOWED_FILES)
