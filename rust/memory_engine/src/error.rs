@@ -5,6 +5,7 @@ use std::{fmt, io};
 pub enum MemoryError {
     InvalidCharacterId(String),
     InvalidFactId,
+    FactNotFound(String),
     InvalidInput(&'static str),
     CharacterMismatch { expected: String, actual: String },
     SchemaVersion { found: i64, supported: i64 },
@@ -21,6 +22,7 @@ impl fmt::Display for MemoryError {
         match self {
             Self::InvalidCharacterId(value) => write!(f, "invalid character id: {value}"),
             Self::InvalidFactId => f.write_str("invalid fact id"),
+            Self::FactNotFound(id) => write!(f, "memory fact not found: {id}"),
             Self::InvalidInput(message) => write!(f, "invalid memory input: {message}"),
             Self::CharacterMismatch { expected, actual } =>
                 write!(f, "memory database character mismatch: expected {expected}, found {actual}"),
