@@ -5,14 +5,6 @@ use std::collections::{HashMap, HashSet};
 
 pub const BM25_K1: f64 = 1.4;
 pub const BM25_B: f64 = 0.75;
-pub const DEFAULT_TERM_DF_CAP: usize = 2_000;
-
-#[derive(Clone, Debug, PartialEq)]
-pub struct LexicalHit {
-    pub fact_id: String,
-    pub score: f64,
-}
-
 pub(crate) fn refresh_fact(
     connection: &Connection,
     character_id: &CharacterId,
@@ -60,7 +52,7 @@ pub(crate) fn refresh_fact(
     if let Some((display, value, status, tier)) = fact {
         if tier == "active" && matches!(status.as_str(), "active" | "uncertain") {
             let quote: Option<String> = connection.query_row(
-                "SELECT quote FROM evidence WHERE character_id=?1 AND fact_id=?2 ORDER BY id LIMIT 1",
+                "SELECT MIN(quote) FROM evidence WHERE character_id=?1 AND fact_id=?2",
                 params![character_id.as_str(), fact_id],
                 |row| row.get(0),
             ).optional()?;
@@ -334,9 +326,15 @@ mod tests {
         let created = kira_store.create_fact(
             &kira, &draft("کاربر درباره سفر و اضطراب صحبت کرد","سفر و اضطراب"), 1
         ).unwrap();
-        let first = kira_store.retrieve(&kira,"سفر اضطراب",6,2,DEFAULT_TERM_DF_CAP).unwrap();
+        let first = kira_store.retrieve(&kira,"سفر اضطراب",6,2,crate::retrieve::crate::retrieve::DEFAULT_TERM_DF_CAP).unwrap();
         assert!(first.iter().any(|item| item.id == created.id.as_str()));
-        assert!(ren_store.retrieve(&ren,"سفر اضطراب",6,2,DEFAULT_TERM_DF_CAP).unwrap().is_empty());
+        kira_store.save_vector(&kira,&created.id,"test-embedding",1,&[1.0,0.0,0.0],2).unwrap();
+        assert_eq!(kira_store.rebuild_index(&kira).unwrap(),1);
+        let semantic = kira_store.semantic_search(
+            &kira,"test-embedding",1,&[1.0,0.0,0.0],&[created.id.to_string()],10,3
+        ).unwrap();
+        assert_eq!(semantic.len(),1);
+        assert!(ren_store.retrieve(&ren,"سفر اضطراب",6,2,crate::retrieve::crate::retrieve::DEFAULT_TERM_DF_CAP).unwrap().is_empty());
 
         let changed = draft("کاربر درباره گرافیک و بازی صحبت کرد","گرافیک و بازی");
         kira_store.update_fact(&kira,&created.id,&changed,3).unwrap();
