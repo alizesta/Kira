@@ -40,6 +40,11 @@ pub(crate) fn refresh_fact(
         "DELETE FROM doc_stats WHERE character_id=?1 AND fact_id=?2",
         params![character_id.as_str(), fact_id],
     )?;
+    // Text, value or evidence may have changed; the previous embedding is stale.
+    connection.execute(
+        "DELETE FROM vectors WHERE character_id=?1 AND fact_id=?2",
+        params![character_id.as_str(), fact_id],
+    )?;
 
     let fact: Option<(String, String, String, String)> = connection.query_row(
         "SELECT text, value, status, tier FROM facts WHERE character_id=?1 AND id=?2",
