@@ -1,6 +1,7 @@
 use std::{fs, path::PathBuf, time::{SystemTime, UNIX_EPOCH}};
 
-use kira_memory_engine::{CharacterId, FactDraft, FactId, MemoryStore};
+use kira_memory_engine::{CharacterId, FactDraft, FactId, MemoryError, MemoryStore};
+use rusqlite::Connection;
 
 fn test_directory(label: &str) -> PathBuf {
     let nonce = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
@@ -89,5 +90,24 @@ fn corrupt_database_is_preserved_and_restored_from_verified_backup() {
     }));
 
     drop(recovered);
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn database_identity_mismatch_is_refused_even_when_a_valid_backup_exists() {
+    let root = test_directory("identity-mismatch");
+    let store = MemoryStore::open(&root, CharacterId::new("kira").unwrap()).unwrap();
+    let database = store.database_path().to_path_buf();
+    drop(store);
+
+    let connection = Connection::open(&database).unwrap();
+    connection.execute(
+        "UPDATE meta SET value='ren' WHERE key='character_id'",
+        [],
+    ).unwrap();
+    drop(connection);
+
+    let reopened = MemoryStore::open(&root, CharacterId::new("kira").unwrap());
+    assert!(matches!(reopened, Err(MemoryError::CharacterMismatch { .. })));
     fs::remove_dir_all(root).unwrap();
 }
