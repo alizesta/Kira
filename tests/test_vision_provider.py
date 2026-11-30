@@ -13,8 +13,10 @@ class FakeRouter:
         self.events = []
         self.messages = None
         self.prompt = None
+        self.heavy = False
 
-    def vision_route_id(self):
+    def vision_route_id(self, *, heavy=False):
+        self.heavy = bool(heavy)
         self.events.append("select")
         return self.route
 
@@ -48,6 +50,13 @@ class VisionProviderExecutorTests(unittest.TestCase):
         self.assertIn("کدام مسیر؟", router.prompt)
         self.assertIn("دروازه باز است", router.prompt)
 
+    def test_detail_question_selects_heavy_vision_route(self):
+        router = FakeRouter()
+        VisionProviderExecutor(router).execute(
+            {"b64": "frame"}, context="لطفاً متن ریز منو را بخوان"
+        )
+        self.assertTrue(router.heavy)
+
     def test_missing_vision_route_fails_before_provider_request(self):
         router = FakeRouter(route="")
         with self.assertRaisesRegex(RuntimeError, "هیچ مدل Vision فعالی"):
@@ -67,7 +76,7 @@ class VisionProviderExecutorTests(unittest.TestCase):
     def test_cancellation_during_route_discovery_prevents_request(self):
         router = FakeRouter()
         cancelled = threading.Event()
-        def select_and_cancel():
+        def select_and_cancel(*, heavy=False):
             cancelled.set()
             return "vision-primary"
         router.vision_route_id = select_and_cancel
