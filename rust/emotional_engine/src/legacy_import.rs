@@ -315,8 +315,8 @@ pub fn convert(
         || behaviors.as_object().is_some_and(|values| !values.is_empty());
     if !has_runtime_history {
         if let Some(legacy) = legacy_mood {
-            emotions = legacy.get("scores").cloned().unwrap_or_else(|| json!({}));
-            behaviors = legacy.get("behavior_scores").cloned().unwrap_or_else(|| json!({}));
+            emotions = normalize_scores(legacy.get("scores"), ALLOWED_EMOTIONS, "legacy emotion score")?;
+            behaviors = normalize_scores(legacy.get("behavior_scores"), ALLOWED_BEHAVIORS, "legacy behavior score")?;
             energy = number(legacy.get("energy"), energy, "legacy mood energy")?.clamp(0.0, 100.0);
             updated_at = bounded_time(legacy.get("updated"), 0.0, now, "legacy mood updated")?;
             last_interaction = bounded_time(legacy.get("last_chat"), 0.0, now, "legacy mood last_chat")?;
@@ -337,7 +337,7 @@ pub fn convert(
     let last_signal = signals.last().cloned().unwrap_or_default();
 
     let mut recent_events = state.get("recent_events").and_then(Value::as_array).cloned().unwrap_or_default();
-    if !has_runtime_history && legacy_mood.is_some() {
+    if !has_runtime_history && legacy_mood.is_some_and(|legacy| !legacy.is_empty()) {
         recent_events.push(json!({"name": "legacy_mood_migrated", "at": now, "detail": ""}));
     }
     let last_initiative = bounded_time(state.get("last_initiative"), 0.0, now, "last_initiative")?;
