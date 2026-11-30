@@ -139,15 +139,15 @@
 - Removed Python runtime-default constants from `rust_policy.py`; Python now serializes only explicit library overrides and Rust supplies defaults and validates runtime configuration.
 - Moved reply-emotion normalization, model-signal allowlisting/deduplication/capping, user-interaction memory candidate selection/impact, and reply-memory eligibility into Rust. `mood.py` now forwards inputs and persists Rust-selected memory DTOs; `parser.py` only extracts model-tag syntax.
 - Emotion library JSON loading, alias resolution, reaction/animation selection, stable profile defaults, prompt wording and completed-stream lifecycle gating remain Python presentation/config/transport adapters.
-- Fourteen Rust regression tests across behavior, classifier, events, memory and model-signal deduplication are authored but not executed under the owner verification waiver. Native compilation and PyO3/Windows acceptance remain unverified.
+- Seventeen Rust regression tests across behavior, classifier, events, memory, model-signal deduplication and per-character decay are authored but not executed under the owner verification waiver. Native compilation and PyO3/Windows acceptance remain unverified.
 
 
 ## TASK-020 Implementation Notes
 
 - Added character-scoped `decay_rate` profiles to `emotion_library/rules.json`: Kira 0.8 (slower recovery), Ren 1.0 (shared baseline), Mika 1.4 (faster recovery).
-- Updated `kira/emotion/rust_policy.py` to validate a selected character's rate (finite, non-boolean, 0.1–4.0) and project it into Rust-owned emotion and behavior half-life settings. Unknown characters retain shared defaults.
-- Updated `RustSelfAwarenessShadow.register` to pass the explicit character ID when building the Rust runtime config. This keeps policy selection character-scoped; the Rust aggregate continues to own decay execution.
-- Added `tests/test_emotion_decay_profiles.py` for distinct rates, unknown-character fallback, missing-rate neutral behavior, and invalid values.
+- `kira/emotion/rust_policy.py` now selects the character profile from `Library.character_decay_profiles` and passes only the explicit finite rate to Rust. Python no longer calculates adjusted half-lives or validates the rate range.
+- `RustSelfAwarenessShadow.register` passes the explicit character ID. Rust `RuntimeConfig` owns the default rate, validates the [0.1, 4.0] range, persists it compatibly in snapshots, and computes effective emotion/behavior half-lives inside native transitions.
+- Updated `tests/test_emotion_decay_profiles.py` to assert distinct rates are passed unchanged, unknown/missing profiles omit the override, and finite out-of-range values are left for Rust validation. Rust config/transition tests cover range validation and actual decay scaling.
 - Audited prompt integration: `mood._build_block()` calls `_rust_authoritative_snapshot()`, which calls `RustMoodShadowIntegration.authoritative_snapshot()`; that obtains `production_snapshot()`, whose `view_json(character_id, now)` advances the Rust aggregate before projecting emotion/behavior into the prompt. Thus the next prompt reads the time-decayed state with explicit character scope.
 - Tests have not been executed in this remote-only environment. TASK-020 remains in progress.
 
