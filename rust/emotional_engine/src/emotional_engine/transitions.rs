@@ -638,6 +638,20 @@ mod tests {
     }
 
     #[test]
+    fn character_decay_rate_scales_emotion_and_behavior_half_lives_in_rust() {
+        let mut state = EmotionalState {
+            updated_at: 0.0,
+            emotions: BTreeMap::from([("happy".to_owned(), 100.0)]),
+            behaviors: BTreeMap::from([("playful".to_owned(), 100.0)]),
+            ..EmotionalState::default()
+        };
+        let config = RuntimeConfig { decay_rate: 2.0, ..RuntimeConfig::default() };
+        advance(&mut state, &config, 1_320.0).unwrap();
+        assert_eq!(state.emotions.get("happy"), Some(&25.0));
+        assert_eq!(state.behaviors.get("playful"), Some(&25.0));
+    }
+
+    #[test]
     fn first_advance_seeds_behavior_baseline_before_user_signal_impulses() {
         let config = RuntimeConfig::default();
         let now = 50_000.25;
