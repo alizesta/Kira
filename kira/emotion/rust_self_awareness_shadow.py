@@ -328,6 +328,14 @@ class RustSelfAwarenessShadow:
             raise RustSelfAwarenessUnavailable(
                 "Rust production snapshot returned an invalid payload"
             )
+        # Preserve the pre-migration Python tuple contract for these DTO collections.
+        for key in ("secondary_emotions", "behaviors", "runtime_behaviors"):
+            values = result.get(key)
+            if isinstance(values, list):
+                result[key] = [
+                    tuple(item) if isinstance(item, list) and len(item) == 2 else item
+                    for item in values
+                ]
         return result
 
     def capture_rollback_point(self, character_id: str, now: float) -> Path:
