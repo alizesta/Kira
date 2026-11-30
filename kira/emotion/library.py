@@ -155,26 +155,42 @@ class Library:
             self.emotions[emotion.id] = emotion
 
     def _add_reactions(self, data):
-        profiles = data.get("character_decay_profiles") or {}
-        if isinstance(profiles, dict):
-            self.character_decay_profiles.update(profiles)
-        for rid, reaction in (data.get("reactions") or {}).items():
-            if isinstance(reaction, dict):
-                self.reactions[rid] = dict(reaction)
+        profiles = data.get("character_decay_profiles")
+        reactions = data.get("reactions")
+        if not isinstance(profiles, dict) or not isinstance(reactions, dict):
+            raise ValueError("Rust returned invalid reaction/profile DTOs")
+        self.character_decay_profiles.update(profiles)
+        for reaction_id, reaction in reactions.items():
+            if not isinstance(reaction, dict):
+                raise ValueError(f"Rust returned invalid reaction DTO {reaction_id!r}")
+            self.reactions[reaction_id] = dict(reaction)
 
     def _add_combinations(self, data):
-        for pair in (data or {}).get("conflicts", []):
-            if isinstance(pair, list) and len(pair) == 2:
-                self.conflicts.add(frozenset(str(p).lower() for p in pair))
-        for combo in (data or {}).get("combinations", []):
-            members = [str(m).lower() for m in combo.get("members", [])]
-            if len(members) == 2:
-                self.combinations[frozenset(members)] = {**combo, "members": members}
+        conflicts = data.get("conflicts")
+        combinations = data.get("combinations")
+        if not isinstance(conflicts, list) or not isinstance(combinations, list):
+            raise ValueError("Rust returned invalid emotion combination DTOs")
+        for pair in conflicts:
+            if not isinstance(pair, list) or len(pair) != 2 or any(not isinstance(item, str) for item in pair):
+                raise ValueError("Rust returned an invalid emotion conflict pair")
+            self.conflicts.add(frozenset(item.lower() for item in pair))
+        for combo in combinations:
+            if not isinstance(combo, dict):
+                raise ValueError("Rust returned an invalid emotion combination")
+            members = combo.get("members")
+            if not isinstance(members, list) or len(members) != 2 or any(not isinstance(item, str) for item in members):
+                raise ValueError("Rust returned an invalid emotion combination member list")
+            normalized = [member.lower() for member in members]
+            self.combinations[frozenset(normalized)] = {**combo, "members": normalized}
 
     def _add_events(self, data):
-        for name, ev in ((data or {}).get("events") or {}).items():
-            if isinstance(ev, dict):
-                self.events[name] = ev
+        events = data.get("events")
+        if not isinstance(events, dict):
+            raise ValueError("Rust returned an invalid event DTO")
+        for name, event in events.items():
+            if not isinstance(event, dict):
+                raise ValueError(f"Rust returned invalid event rule {name!r}")
+            self.events[name] = event
 
     def _finish(self):
         for emo in self.emotions.values():
