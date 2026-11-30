@@ -546,5 +546,5 @@ Added a regression for the fresh Python-loaded epoch shape (zero timestamp, empt
 - Working branch: `new-main` (no branch created).
 - Added `kira/retry_utils.py` with maximum two retries (250ms, 500ms), transient classification and cancellation-aware waits.
 - Wired sentence-level TTS synthesis worker to retry transient failures before surfacing failure.
-- Added `tests/test_retry_utils.py` coverage for retry count, delays, classification and permanent failures. LLM request-path integration remains pending.
+- Added `tests/test_retry_utils.py` coverage for retry count, delays, classification and permanent failures. LLM retry is wired for non-streaming chat and native tool-call execution; streaming responses are not replayed.
 - Tests authored but not run; remote environment cannot execute Python application/tests.
