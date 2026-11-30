@@ -16,12 +16,7 @@ import uuid
 from pathlib import Path
 from typing import Any, Callable, Mapping, Sequence
 
-from .rust_policy import (
-    build_runtime_kwargs,
-    build_rust_learning_json,
-    build_rust_state_json,
-)
-from .rust_memory_migration import memory_id, migrate_legacy_memories
+from .rust_policy import build_runtime_kwargs
 
 
 class RustSelfAwarenessUnavailable(RuntimeError):
@@ -165,7 +160,7 @@ class RustSelfAwarenessShadow:
         created = int(timestamp)
         record = {
             "character_id": cid,
-            "id": memory_id(cid, kind_value, signal_value, text_value),
+            "id": self._runtime.legacy_memory_id(cid, kind_value, signal_value, text_value),
             "kind": kind_value,
             "provenance": ({"user_interaction": {"signal": signal_value}}
                            if kind_value == "interaction" else "character_reply"),
@@ -291,74 +286,6 @@ class RustSelfAwarenessShadow:
             "runtime_emotion": top[0], "runtime_intensity": int(round(top[1])),
             "runtime_behaviors": active_behaviors,
         }
-
-    def restore_memories(self, character_id: str, memories: Sequence[Mapping[str, Any]], now: float):
-        cid = self._id(character_id)
-        timestamp = float(now)
-        payload, report = migrate_legacy_memories(cid, memories, timestamp)
-        self._runtime.restore_memories_json(cid, payload, int(timestamp))
-        return report
-
-    def sync_memories(self, character_id: str, memories: Sequence[Mapping[str, Any]], now: float):
-        """Loss-aware sync of Python's legacy records into this character's aggregate store."""
-        report = self.restore_memories(character_id, memories, now)
-        self.save(character_id, now)
-        return report
-
-    def memories(self, character_id: str, now: float) -> list[dict[str, Any]]:
-        result = json.loads(self._runtime.memories_json(self._id(character_id), int(now)))
-        if not isinstance(result, list):
-            raise RustSelfAwarenessUnavailable("facade memory projection is not a list")
-        return result
-
-    def recall_memories(self, character_id: str, query: str | None, now: float, limit: int = 4) -> list[dict[str, Any]]:
-        result = json.loads(self._runtime.recall_memories_json(
-            self._id(character_id), query, int(now), int(limit),
-        ))
-        if not isinstance(result, list):
-            raise RustSelfAwarenessUnavailable("facade recall projection is not a list")
-        return result
-
-    def prune_expired_memories(
-        self, character_id: str, now: float,
-        mirror: Callable[[Mapping[str, Any]], bool] | None = None,
-    ) -> int:
-        cid = self._id(character_id)
-        timestamp = float(now)
-        if not math.isfinite(timestamp) or timestamp < 0 or timestamp >= (2**63 - 1):
-            raise ValueError("memory timestamp must be finite, non-negative and within the supported clock range")
-        before = len(self.memories(cid, timestamp))
-        event = {
-            "event_id": f"memory-prune:{uuid.uuid4().hex}",
-            "character_id": cid, "occurred_at": timestamp, "confidence": 1.0,
-            "provenance": "system", "payload": {"kind": "memories_pruned"},
-        }
-        applied = self.apply_event(event)
-        if mirror is not None:
-            mirrored = bool(mirror(event))
-            if mirrored != applied:
-                raise RustSelfAwarenessUnavailable("memory prune deduplication differs across Rust mirrors")
-        if applied:
-            self.save(cid, timestamp)
-        return max(0, before - len(self.memories(cid, timestamp)))
-
-    def compare_memories(self, character_id: str, memories: Sequence[Mapping[str, Any]], now: float) -> dict[str, Any]:
-        expected_payload, report = migrate_legacy_memories(self._id(character_id), memories, now)
-        expected = json.loads(expected_payload)
-        actual = self.memories(character_id, now)
-        differences: list[tuple[str, Any]] = []
-        if report.dropped or report.adjusted:
-            differences.append(("legacy_migration_loss", {"dropped": report.dropped, "adjusted": report.adjusted}))
-        if len(expected) != len(actual):
-            differences.append(("count", (len(expected), len(actual))))
-        for index, (want, got) in enumerate(zip(expected, actual)):
-            for key in ("character_id", "id", "kind", "provenance", "text", "created_at",
-                        "reinforced_at", "last_recalled_at", "recall_count", "reinforcements", "speaker"):
-                if want.get(key) != got.get(key):
-                    differences.append((f"{index}.{key}", (want.get(key), got.get(key))))
-            if abs(float(want["impact"]) - float(got["impact"])) > 1e-6:
-                differences.append((f"{index}.impact", (want["impact"], got["impact"])))
-        return {"equal": not differences, "differences": differences}
 
     def capture_rollback_point(self, character_id: str, runtime: Any | None = None, now: float | None = None) -> Path:
         """Persist a Rust-only pre-cutover checkpoint; never serialize Python emotion state."""
