@@ -231,6 +231,7 @@ fn ingest_fact_tx(
                 draft.source_kind, draft.valid_from, draft.valid_to, supersedes, draft.origin_key, now
             ],
         )?;
+        crate::index::refresh_fact(transaction, character_id, existing.id.as_str())?;
         add_evidence_tx(transaction, character_id, &existing.id, message_id, speaker, quote, now)?;
         return Ok(true);
     }
