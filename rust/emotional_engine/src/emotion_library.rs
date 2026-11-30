@@ -220,18 +220,27 @@ fn normalize_emotion(item: &mut Value) {
     let aliases = object.get("aliases").and_then(Value::as_array).cloned().unwrap_or_default();
     object.insert("aliases".to_owned(), Value::Array(aliases.iter().filter_map(Value::as_str)
         .map(|value| Value::String(value.trim().to_lowercase())).collect()));
-    let intensity = object.get("default_intensity").and_then(Value::as_i64).unwrap_or(50).clamp(0, 100);
+    let intensity = object.get("default_intensity").and_then(Value::as_i64)
+        .or_else(|| object.get("default_intensity").and_then(Value::as_str).and_then(|value| value.parse::<i64>().ok()))
+        .unwrap_or(50).clamp(0, 100);
     object.insert("default_intensity".to_owned(), Value::from(intensity));
-    let priority = object.get("priority").and_then(Value::as_i64).unwrap_or(20);
+    let priority = object.get("priority").and_then(Value::as_i64)
+        .or_else(|| object.get("priority").and_then(Value::as_str).and_then(|value| value.parse::<i64>().ok()))
+        .unwrap_or(20);
     object.insert("priority".to_owned(), Value::from(priority));
-    if let Some(duration) = object.get("duration").and_then(Value::as_f64) {
-        object.insert("duration".to_owned(), Value::from(duration.max(0.2)));
+    if let Some(duration) = object.get("duration").and_then(Value::as_f64)
+        .or_else(|| object.get("duration").and_then(Value::as_str).and_then(|value| value.parse::<f64>().ok())) {
+        object.insert("duration".to_owned(), Value::from(if duration.is_finite() { duration.max(0.2) } else { 6.0 }));
     } else {
         object.entry("duration").or_insert(Value::Null);
     }
     let mut transition = object.get("transition").and_then(Value::as_object).cloned().unwrap_or_default();
-    let in_value = transition.get("in").and_then(Value::as_f64).unwrap_or(0.35).max(0.03);
-    let out_value = transition.get("out").and_then(Value::as_f64).unwrap_or(0.8).max(0.05);
+    let in_value = transition.get("in").and_then(Value::as_f64)
+        .or_else(|| transition.get("in").and_then(Value::as_str).and_then(|value| value.parse::<f64>().ok()))
+        .filter(|value| value.is_finite()).unwrap_or(0.35).max(0.03);
+    let out_value = transition.get("out").and_then(Value::as_f64)
+        .or_else(|| transition.get("out").and_then(Value::as_str).and_then(|value| value.parse::<f64>().ok()))
+        .filter(|value| value.is_finite()).unwrap_or(0.8).max(0.05);
     transition.insert("in".to_owned(), Value::from(in_value));
     transition.insert("out".to_owned(), Value::from(out_value));
     object.insert("transition".to_owned(), Value::Object(transition));
