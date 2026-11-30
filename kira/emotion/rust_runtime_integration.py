@@ -529,8 +529,7 @@ class RustMoodShadowIntegration:
             aggregate = self._feedback_shadows.get(character_id)
             if aggregate is None:
                 raise RustAuthorityError("authoritative memory aggregate is unavailable")
-            applied = aggregate.observe_memory(character_id, kind, text, impact, now, signal)
-            if applied:
+            aggregate.observe_memory(character_id, kind, text, impact, now, signal)
 
     def observe_authoritative_memories(
         self, character_id: str, text: str, signals: list[str], now: float,
@@ -544,8 +543,7 @@ class RustMoodShadowIntegration:
                 raise RustAuthorityError("authoritative memory aggregate is unavailable")
             candidates = aggregate.interaction_memory_candidates(signals)
             for signal, impact in candidates:
-                applied = aggregate.observe_memory(character_id, "interaction", text, impact, now, signal)
-                if applied:
+                aggregate.observe_memory(character_id, "interaction", text, impact, now, signal)
 
     def reply_memory_impact(
         self, character_id: str, emotions: list[str], intensity: float, text: str,
