@@ -140,6 +140,10 @@ class RustMoodShadowIntegration:
         owner_approved_unverified: bool = False,
         clear_rollback_disable: bool = False,
     ) -> None:
+        if not isinstance(enabled, bool):
+            raise TypeError("enabled must be a boolean")
+        if not isinstance(owner_approved_unverified, bool):
+            raise TypeError("owner_approved_unverified must be a boolean")
         if not isinstance(clear_rollback_disable, bool):
             raise TypeError("clear_rollback_disable must be a boolean")
         if (
@@ -177,18 +181,26 @@ class RustMoodShadowIntegration:
                 # The owner explicitly authorized deployment before runtime acceptance.
                 # Seed both Rust views from the migrated Python state, but do not
                 # manufacture six-gate acceptance booleans or run diagnostic dispatch.
-                if not rollout.is_enabled(character_id):
-                    rollout.set_enabled(character_id, True)
-                emotion_shadow = self._shadows.get(character_id)
-                if emotion_shadow is None:
-                    emotion_shadow = self._create_shadow(runtime, now, character_id)
-                    self._shadows[character_id] = emotion_shadow
-                aggregate = self._feedback_shadows.get(character_id)
-                if aggregate is None:
-                    aggregate = self._ensure_memory_facade(
-                        runtime, now, character_id, emotion_shadow,
-                    )
-                    self._feedback_shadows[character_id] = aggregate
+                try:
+                    if not rollout.is_enabled(character_id):
+                        rollout.set_enabled(character_id, True)
+                    emotion_shadow = self._shadows.get(character_id)
+                    if emotion_shadow is None:
+                        emotion_shadow = self._create_shadow(runtime, now, character_id)
+                        self._shadows[character_id] = emotion_shadow
+                    aggregate = self._feedback_shadows.get(character_id)
+                    if aggregate is None:
+                        aggregate = self._ensure_memory_facade(
+                            runtime, now, character_id, emotion_shadow,
+                        )
+                        self._feedback_shadows[character_id] = aggregate
+                except Exception:
+                    try:
+                        rollout.disable(character_id)
+                    except Exception:
+                        _log.exception("Unable to disable incomplete Rust cutover setup for %s", character_id)
+                    self._discard_character_shadows(character_id, runtime)
+                    raise
             else:
                 if not rollout.is_enabled(character_id):
                     raise RustAuthorityError(
