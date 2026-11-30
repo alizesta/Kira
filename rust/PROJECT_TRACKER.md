@@ -309,3 +309,9 @@
 - Gemini Developer API audio payloads are raw mono 16-bit PCM by default; the adapter wraps them as 24 kHz WAV before Speaker playback. TTS retries are limited to transient server/transport failures; permanent API errors and malformed audio are not retried.
 
 - ToolAgent catalog-expansion retry now checks whether any tool actually executed. A successful `windows_control_info` result is never replayed merely because the full catalog was not attached; regression added.
+
+## Authority marker clarity follow-up (2026-11-30)
+
+- Added `RustMoodShadowIntegration.has_active_authority_marker(character_id)` to expose a lock-protected check for the durable active-authority marker without duplicating its path logic.
+- Clarified the missing-native-extension exception in `RustSelfAwarenessShadow.create()` to state that production emotion cutover cannot proceed without the Rust extension.
+- No tests were run; runtime verification remains with the repository owner.
