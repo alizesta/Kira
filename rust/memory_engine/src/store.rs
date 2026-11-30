@@ -219,6 +219,10 @@ impl MemoryStore {
         self.ensure_scope(character_id)?;
         let mut connection = self.lock_writer()?;
         let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        transaction.execute(
+            "UPDATE facts SET supersedes=NULL WHERE character_id=?1 AND supersedes=?2",
+            params![character_id.as_str(), fact_id.as_str()],
+        )?;
         let changed = transaction.execute(
             "DELETE FROM facts WHERE character_id=?1 AND id=?2",
             params![character_id.as_str(), fact_id.as_str()],
@@ -408,7 +412,7 @@ impl MemoryStore {
         self.ensure_scope(character_id)?;
         let backup_path = latest_valid_backup(&self.directory, character_id)?
             .ok_or_else(|| MemoryError::RecoveryUnavailable("no verified backup exists".to_owned()))?;
-        let source = open_read_only_file(&backup_path)?;
+        let source = open_verified_backup(&backup_path, character_id)?;
         let mut destination = self.lock_writer()?;
         {
             let backup = Backup::new(&source, &mut destination)?;
