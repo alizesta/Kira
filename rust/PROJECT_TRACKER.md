@@ -233,3 +233,13 @@
 - Updated runtime and session speech call sites to pass the explicit character ID; extended voice service/port contracts accordingly.
 - Added `tests/test_tts_bridge.py` and regression coverage in `tests/test_voice_application.py` and `tests/test_voice_tts.py` for local/cloud routing, speaker discovery, profile validation/rollback, default backend switching, character isolation, Piper/Kitten selection and emotion propagation.
 - Static review only. Python tests and Windows audio runtime have not been executed in this GitHub-only environment. A concrete cloud provider SDK adapter is not bundled; the bridge exposes the callable integration contract for provider/plugin registration. Keep TASK-023 in progress pending concrete cloud integration and runtime verification.
+
+
+## TASK-023 Integration Follow-up (2026-11-30)
+
+- Split local engine discovery into Piper and Kitten backend IDs. Kitten exposes its supported `pico`, `nano` and `mini` model inventory without loading model weights.
+- Added optional cloud-backend injection to the voice composition factory; plugin/provider implementations can register through `register_tts_backend` and use the same `get_speakers` / `speak` contract.
+- Preserved the shared application settings reference while applying isolated per-character rate/volume snapshots to the local Speaker. Character TTS profiles are mirrored into the active Speaker snapshot so synthesis workers see the current mapping without mutating global settings accidentally.
+- Made missing character IDs an explicit routing error at the bridge boundary; UI/runtime call sites now pass character IDs for direct and streamed local speech.
+- Static inspection found and corrected the Persian-on-Kitten fallback, scalar emotion normalization, profile rollback, and stream-generation reset edge cases.
+- No tests were run. Cloud provider SDK wiring and Windows audio acceptance remain pending; TASK-023 remains in progress.
