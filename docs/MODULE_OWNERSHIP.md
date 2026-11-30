@@ -426,3 +426,14 @@ DesktopContext is lifecycle-managed through \`feature_modules.py\` and injected 
 | Live transport | `GeminiLiveWorker` — same Live WebSocket, serialized audio/video sends, one-slot latest JPEG queue, 1 FPS validation | Google GenAI Live session, local sounddevice streams, immutable JPEG bytes | Qt widgets, monitor discovery, privacy allowlists or durable image storage |
 
 Frames are sent only while a connected Gemini Live session and a manually enabled Game Mode/Live Desktop Vision source coexist. Full-monitor capture is bound to the current foreground HWND/PID and blocked if that identity or privacy decision changes before transfer. The worker's bounded queue and capture controller's change detector avoid accumulating stale frames. This is 1 FPS sampling, not a high-frame-rate video recorder.
+
+
+## Rust emotional runtime ownership — 2026-12-01
+
+- **Rust owner:** deterministic emotion state and policy, classification, behavior decisions, relationship/energy/decay, emotional memory, learning/self-model policy, prompt-state composition, snapshot persistence, recovery and rollback.
+- **Python owner:** application composition/lifecycle, LLM/provider/audio calls, raw tool-result collection, transport metadata cleanup, Qt/UI, prompt prose outside the emotional block, and avatar rendering.
+- **Boundary:** Python supplies validated character scope, timestamps and application inputs. Rust validates and mutates the character aggregate and persists it. Kira, Ren and Mika have independent aggregate and persistence namespaces.
+- **Failure rule:** after source cutover, native errors propagate; there is no silent Python emotion fallback.
+- **Verification:** source implementation is not runtime acceptance. The repository owner runs Windows build/import, parity, persistence/restart, concurrent isolation and rollback checks.
+
+See [Rust Emotion Migration Audit](RUST_EMOTION_MIGRATION_AUDIT.md) and the [bridge contract](../rust/PYTHON_BRIDGE.md).
