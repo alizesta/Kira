@@ -69,6 +69,8 @@ class GeminiTTSBackendTests(unittest.TestCase):
     def test_exposes_supported_google_voices(self):
         voices = self.backend.get_speakers()
         self.assertIn("Kore", [item["id"] for item in voices])
+        self.assertEqual(len(voices), 30)
+        self.assertIn("Zubenelgenubi", [item["id"] for item in voices])
         self.assertTrue(all(item["engine"] == "gemini_cloud" for item in voices))
 
     def test_speak_queues_async_synthesis_and_uses_character_voice(self):
