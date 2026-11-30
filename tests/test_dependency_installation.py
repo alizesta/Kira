@@ -239,14 +239,14 @@ class DependencyInstallationTests(unittest.TestCase):
         self.assertTrue(any("Constraint file does not exist" in line for line in output))
 
     def test_pip_check_allows_only_the_known_kittenml_onnx_omissions(self):
-        expected = "\\n".join((
+        expected = "\n".join((
             "kittenml 0.9.8 requires diffusers, which is not installed.",
             "kittenml 0.9.8 requires torchaudio>=2.6, which is not installed.",
             "kittenml 0.9.8 requires kitten-text-processing>=0.1.0, which is not installed.",
         ))
         self.assertTrue(only_intentionally_omitted_dependencies(expected))
         self.assertFalse(only_intentionally_omitted_dependencies(
-            expected + "\\nqwen-asr 0.0.6 has requirement transformers==4.57.6, but you have transformers 4.57.0."
+            expected + "\nqwen-asr 0.0.6 has requirement transformers==4.57.6, but you have transformers 4.57.0."
         ))
         self.assertFalse(only_intentionally_omitted_dependencies(
             "kittenml 0.9.8 requires unknown-extra, which is not installed."
