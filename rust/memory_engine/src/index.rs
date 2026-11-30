@@ -326,7 +326,7 @@ mod tests {
         let created = kira_store.create_fact(
             &kira, &draft("کاربر درباره سفر و اضطراب صحبت کرد","سفر و اضطراب"), 1
         ).unwrap();
-        let first = kira_store.retrieve(&kira,"سفر اضطراب",6,2,crate::retrieve::crate::retrieve::DEFAULT_TERM_DF_CAP).unwrap();
+        let first = kira_store.retrieve(&kira,"سفر اضطراب",6,2,crate::retrieve::DEFAULT_TERM_DF_CAP).unwrap();
         assert!(first.iter().any(|item| item.id == created.id.as_str()));
         kira_store.save_vector(&kira,&created.id,"test-embedding",1,&[1.0,0.0,0.0],2).unwrap();
         assert_eq!(kira_store.rebuild_index(&kira).unwrap(),1);
@@ -334,16 +334,16 @@ mod tests {
             &kira,"test-embedding",1,&[1.0,0.0,0.0],&[created.id.to_string()],10,3
         ).unwrap();
         assert_eq!(semantic.len(),1);
-        assert!(ren_store.retrieve(&ren,"سفر اضطراب",6,2,crate::retrieve::crate::retrieve::DEFAULT_TERM_DF_CAP).unwrap().is_empty());
+        assert!(ren_store.retrieve(&ren,"سفر اضطراب",6,2,crate::retrieve::DEFAULT_TERM_DF_CAP).unwrap().is_empty());
 
         let changed = draft("کاربر درباره گرافیک و بازی صحبت کرد","گرافیک و بازی");
         kira_store.update_fact(&kira,&created.id,&changed,3).unwrap();
-        assert!(kira_store.retrieve(&kira,"سفر اضطراب",6,4,DEFAULT_TERM_DF_CAP).unwrap().is_empty());
-        assert!(kira_store.retrieve(&kira,"گرافیک بازی",6,4,DEFAULT_TERM_DF_CAP).unwrap()
+        assert!(kira_store.retrieve(&kira,"سفر اضطراب",6,4,crate::retrieve::DEFAULT_TERM_DF_CAP).unwrap().is_empty());
+        assert!(kira_store.retrieve(&kira,"گرافیک بازی",6,4,crate::retrieve::DEFAULT_TERM_DF_CAP).unwrap()
             .iter().any(|item| item.id == created.id.as_str()));
 
         assert!(kira_store.delete_fact(&kira,&created.id).unwrap());
-        assert!(kira_store.retrieve(&kira,"گرافیک بازی",6,5,DEFAULT_TERM_DF_CAP).unwrap().is_empty());
+        assert!(kira_store.retrieve(&kira,"گرافیک بازی",6,5,crate::retrieve::DEFAULT_TERM_DF_CAP).unwrap().is_empty());
 
         drop(kira_store);
         drop(ren_store);
