@@ -98,3 +98,8 @@ VRM expression presets and Live2D parameters map naturally onto the face channel
 * Eye/mouth layers: separate transparent PNGs (open/closed eyes, mouth shapes A-I-U-E-O) with anchor coordinates.
 * GIF / sprite sequences: frame strips + fps per reaction.
 * Live2D / VRM: the model files and a mapper from face channels to its parameters/expressions.
+
+
+## Character-scoped emotional decay
+
+`reactions.json` may define a top-level `character_decay_profiles` object keyed by the exact Rust `character_id`. Each profile accepts a finite `decay_rate` from 0.1 through 4.0; 1.0 uses the shared half-lives, values below 1.0 slow recovery, and values above 1.0 accelerate it. The profile is loaded with the reaction library and projected into the character's Rust runtime configuration at registration. The Rust aggregate snapshot persists that runtime configuration across restart/restore. Unknown character IDs use shared defaults.
