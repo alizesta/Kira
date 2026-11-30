@@ -351,6 +351,19 @@ class RustSelfAwarenessShadow:
             or aggregate.get("captured_at") != timestamp
         ):
             raise RustSelfAwarenessUnavailable("cannot capture a complete scoped Rust rollback aggregate")
+        aggregate_snapshot = aggregate.get("snapshot")
+        aggregate_profile = (
+            aggregate_snapshot.get("profile", {})
+            if isinstance(aggregate_snapshot, dict) else {}
+        )
+        if (
+            not isinstance(aggregate_profile, dict)
+            or aggregate_profile.get("id") != cid
+            or aggregate_profile.get("baseline_traits") != dict(base_traits)
+        ):
+            raise RustSelfAwarenessUnavailable(
+                "Rust aggregate identity/baseline does not match the live Python character profile"
+            )
         journal = {
             "schema_version": 1,
             "character_id": cid,
