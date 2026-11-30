@@ -81,8 +81,6 @@ SHOW = {
     "nostalgic": "softly remembering the past", "confident": "self-assured without being dismissive",
     "confused": "puzzled and seeking clarity", "relieved": "letting tension go", "content": "quietly satisfied",
 }
-EMOTIONS = tuple(SHOW.keys())
-
 # Behavioral disposition is separate from emotion: it changes HOW the active character responds, not WHAT they feel.
 BEHAVIORS = ("playful", "teasing", "tsundere", "sarcastic", "quiet", "affectionate", "clingy", "stubborn",
              "sulking", "cheerful", "reserved", "protective", "focused", "flirty")
@@ -160,17 +158,9 @@ class LegacyEmotionFileAdapter:
 
 
 def _normalise_character_traits(values):
+    """Fill absent profile dimensions; Rust validates every supplied baseline value."""
     supplied = values if isinstance(values, dict) else {}
-    normalized = {}
-    for key, baseline in BASE_TRAITS.items():
-        try:
-            number = float(supplied.get(key, baseline))
-        except (TypeError, ValueError, OverflowError):
-            number = float(baseline)
-        if not math.isfinite(number):
-            number = float(baseline)
-        normalized[key] = max(0.0, min(1.0, number))
-    return normalized
+    return {key: supplied.get(key, baseline) for key, baseline in BASE_TRAITS.items()}
 
 
 def _runtime_for(character_id=None) -> LegacyEmotionFileAdapter | None:
@@ -460,14 +450,11 @@ def on_user_message(text, now=None) -> list[str]:
     return found
 
 
-MODEL_STATE_WEIGHT = 0.6
-
-
 @_serialize_character_transition
 def on_model_user_states(states, now=None) -> list[str]:
     """Apply model-provided user-state evidence through Rust without double-counting."""
     timestamp = time.time() if now is None else float(now)
-    wanted = [signal for signal in dict.fromkeys(states or ()) if signal in USER_STATES]
+    wanted = list(dict.fromkeys(states or ()))
     if not wanted:
         return []
     current_state = _rust_authoritative_snapshot(timestamp)
@@ -476,7 +463,9 @@ def on_model_user_states(states, now=None) -> list[str]:
     if new:
         _apply_authoritative_event(
             timestamp, "model_inference",
-            {"kind": "model_signals", "signals": new, "weight": MODEL_STATE_WEIGHT},
+            {"kind": "model_signals", "signals": new,
+             "weight": __import__("kira.emotion.rust_runtime_integration", fromlist=["integration"])
+             .integration().default_model_signal_weight(_current_character_id())},
         )
     return new
 
@@ -485,8 +474,8 @@ def on_model_user_states(states, now=None) -> list[str]:
 def on_reply(emotions, intensity=None, now=None, text=""):
     """Submit model-selected reply emotions to Rust exactly once."""
     timestamp = time.time() if now is None else float(now)
-    valid = [emotion for emotion in (emotions or []) if emotion in EMOTIONS and emotion != "neutral"][:3]
-    level = max(0.0, min(100.0, float(intensity))) if intensity is not None else 35.0
+    valid = list(emotions or [])
+    level = float(intensity) if intensity is not None else 35.0
     try:
         repetition.record(_current_character_id(), text)
     except Exception:
