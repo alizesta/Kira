@@ -5,6 +5,7 @@ use rusqlite::{
     params, Connection, OpenFlags, OptionalExtension, Transaction, TransactionBehavior,
 };
 use std::{
+    collections::HashSet,
     fs::{self, File},
     path::{Path, PathBuf},
     sync::{
@@ -165,6 +166,7 @@ impl MemoryStore {
             }
         }
         let id = FactId::generate(character_id);
+        validate_supersedes(&transaction, character_id, &draft.supersedes, None)?;
         insert_fact(&transaction, character_id, &id, draft, now)?;
         let record = query_fact(&transaction, character_id, &id)?
             .ok_or_else(|| MemoryError::CorruptDatabase("inserted fact could not be read back".to_owned()))?;
@@ -221,6 +223,7 @@ impl MemoryStore {
         }
         let mut connection = self.lock_writer()?;
         let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        validate_supersedes(&transaction, character_id, &draft.supersedes, Some(fact_id))?;
         let supersedes = serde_json::to_string(&draft.supersedes)?;
         let changed = transaction.execute(
             "UPDATE facts SET subject=?3, predicate=?4, value=?5, text=?6, category=?7, status=?8, tier=?9, source_kind=?10, valid_from=?11, valid_to=?12, supersedes=?13, legacy=?14, origin_key=?15, updated_at=?16 WHERE character_id=?1 AND id=?2",
@@ -996,6 +999,31 @@ fn insert_fact(
             if draft.legacy { 1_i64 } else { 0_i64 }, draft.origin_key, now
         ],
     )?;
+    Ok(())
+}
+
+fn validate_supersedes(
+    connection: &Connection,
+    character_id: &CharacterId,
+    supersedes: &[FactId],
+    current_fact: Option<&FactId>,
+) -> Result<(), MemoryError> {
+    let mut seen = HashSet::new();
+    for superseded in supersedes {
+        if current_fact.is_some_and(|current| current == superseded)
+            || !seen.insert(superseded.as_str())
+        {
+            return Err(MemoryError::InvalidInput("supersession references must be unique and non-self"));
+        }
+        let exists: bool = connection.query_row(
+            "SELECT EXISTS(SELECT 1 FROM facts WHERE character_id=?1 AND id=?2)",
+            params![character_id.as_str(), superseded.as_str()],
+            |row| row.get(0),
+        )?;
+        if !exists {
+            return Err(MemoryError::FactNotFound(superseded.to_string()));
+        }
+    }
     Ok(())
 }
 
