@@ -284,14 +284,21 @@ class RustMoodShadowIntegration:
                 or marker.get("schema_version") != 1
                 or marker.get("character_id") != cid
                 or marker.get("rollback_journal") != f"{cid}.authority.rollback.json"
-                or isinstance(marker.get("captured_at"), bool)
-                or not isinstance(marker.get("captured_at"), (int, float))
-                or not math.isfinite(float(marker["captured_at"]))
-                or float(marker["captured_at"]) < 0
             ):
                 raise RustAuthorityError(
                     f"interrupted-authority marker failed scope/schema validation for {cid}"
                 )
+            raw_marker_time = marker.get("captured_at")
+            if isinstance(raw_marker_time, bool) or not isinstance(raw_marker_time, (int, float)):
+                raise RustAuthorityError(f"interrupted-authority marker timestamp is invalid for {cid}")
+            try:
+                captured_at = float(raw_marker_time)
+            except (TypeError, ValueError, OverflowError) as error:
+                raise RustAuthorityError(
+                    f"interrupted-authority marker timestamp is invalid for {cid}"
+                ) from error
+            if not math.isfinite(captured_at) or captured_at < 0:
+                raise RustAuthorityError(f"interrupted-authority marker timestamp is invalid for {cid}")
 
             journal_path = marker_path.with_name(marker["rollback_journal"])
             try:
@@ -300,7 +307,6 @@ class RustMoodShadowIntegration:
                 raise RustAuthorityError(
                     f"pre-cutover rollback journal is unavailable for {cid}; refusing Python fallback"
                 ) from error
-            captured_at = float(marker["captured_at"])
             if (
                 not isinstance(journal, dict)
                 or set(journal) != {
@@ -309,23 +315,36 @@ class RustMoodShadowIntegration:
                 }
                 or journal.get("schema_version") != 1
                 or journal.get("character_id") != cid
-                or isinstance(journal.get("captured_at"), bool)
-                or not isinstance(journal.get("captured_at"), (int, float))
-                or not math.isfinite(float(journal["captured_at"]))
-                or float(journal["captured_at"]) != captured_at
                 or not isinstance(journal.get("aggregate"), dict)
                 or journal["aggregate"].get("schema_version") != 4
                 or journal["aggregate"].get("character_id") != cid
-                or journal["aggregate"].get("captured_at") != captured_at
                 or not isinstance(journal["aggregate"].get("snapshot"), dict)
                 or journal["aggregate"]["snapshot"].get("schema_version") != 3
                 or journal["aggregate"]["snapshot"].get("character_id") != cid
-                or journal["aggregate"]["snapshot"].get("captured_at") != captured_at
+                or journal["aggregate"]["snapshot"].get("captured_at") != journal.get("captured_at")
                 or not isinstance(journal.get("python_state"), dict)
                 or not isinstance(journal.get("base_traits"), dict)
             ):
                 raise RustAuthorityError(
                     f"pre-cutover rollback journal failed validation for {cid}; refusing Python fallback"
+                )
+            raw_journal_time = journal.get("captured_at")
+            if isinstance(raw_journal_time, bool) or not isinstance(raw_journal_time, (int, float)):
+                raise RustAuthorityError(f"pre-cutover rollback journal timestamp is invalid for {cid}")
+            try:
+                journal_time = float(raw_journal_time)
+            except (TypeError, ValueError, OverflowError) as error:
+                raise RustAuthorityError(
+                    f"pre-cutover rollback journal timestamp is invalid for {cid}"
+                ) from error
+            if (
+                not math.isfinite(journal_time)
+                or journal_time != captured_at
+                or journal["aggregate"].get("captured_at") != journal_time
+                or journal["aggregate"]["snapshot"].get("captured_at") != journal_time
+            ):
+                raise RustAuthorityError(
+                    f"pre-cutover rollback journal timestamp does not match its marker for {cid}"
                 )
 
             runtime_lock = getattr(runtime, "_lock", None)
