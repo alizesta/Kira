@@ -136,7 +136,7 @@ When the owner lifts the waiver, run these gates and report exact results. Until
 - **API:** Per-instance `EmotionalRuntime._lock`; validated `RustMoodShadowIntegration._lock_for`; synchronized `RustAuthorityGate`; scoped `_discard_character_shadows`.
 - **Coverage:** Added concurrent shared-registry Kira/Ren/Mika checks for identity, emotion/relationship, memory, verified self-model evidence and learning; Python runtime isolation; reset preservation; disabled observer and per-character failure/recovery cases.
 - **Checks:** GitHub fetch-back and static source review only. **Not run:** Python/Rust tests, concurrency execution, build, fmt, Clippy, PyO3, Windows or GitHub Actions under owner waiver.
-- **Status:** SOURCE COMPLETE; runtime isolation gate remains unverified. **Next:** Stage 2 correctness, then reopen Stage 3–5 runtime acceptance when the owner lifts the waiver.
+- **Status:** SOURCE COMPLETE; runtime isolation gate remains unverified. **Next:** Reopen Stage 2–5 runtime acceptance when the owner lifts the verification waiver.
 
 ## 7. Reference map
 
