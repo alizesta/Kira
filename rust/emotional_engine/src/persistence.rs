@@ -423,10 +423,10 @@ pub fn read_active_marker(
     } else {
         return Err("authority marker schema is unsupported".to_owned());
     };
+    let expected_journal = format!("{}.authority.rollback.json", id.as_str());
     if !exact_keys(&value, expected_keys)
         || value.get("character_id").and_then(Value::as_str) != Some(id.as_str())
-        || value.get("rollback_journal").and_then(Value::as_str)
-            != Some(format!("{}.authority.rollback.json", id.as_str()).as_str())
+        || value.get("rollback_journal").and_then(Value::as_str) != Some(expected_journal.as_str())
     {
         return Err("authority marker failed character or field validation".to_owned());
     }
