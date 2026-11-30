@@ -358,6 +358,12 @@ class RustMoodShadowIntegration:
     def _authority_marker_path(self, character_id: str) -> Path:
         return DATA_DIR / "rust_feedback_shadow" / f"{character_id}.authority.active.json"
 
+    def has_active_authority_marker(self, character_id: str) -> bool:
+        """Return whether this character has a durable interrupted-authority marker."""
+        cid = RustAuthorityGate._validate_id(character_id)
+        with self._lock_for(cid):
+            return self._authority_marker_path(cid).is_file()
+
     def _authority_disabled_path(self, character_id: str) -> Path:
         return DATA_DIR / "rust_feedback_shadow" / f"{character_id}.authority.disabled.json"
 
