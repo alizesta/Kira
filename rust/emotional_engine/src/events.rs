@@ -590,11 +590,14 @@ mod tests {
         .unwrap();
         assert_eq!(effects.runtime_emotions["happy"], 12.0);
         assert!(effects.runtime_behaviors.is_empty());
+        let ignored = RuntimeEventEffects::from_json(
+            r#"{"runtime_emotions":{"unknown_emotion":"ignored"},"runtime_behaviors":{"unknown_behavior":99}}"#,
+        ).unwrap();
+        assert!(ignored.runtime_emotions.is_empty());
+        assert!(ignored.runtime_behaviors.is_empty());
         for invalid in [
             r#"{"runtime_emotions":{"happy":1e999}}"#,
             r#"{"runtime_emotions":{"happy":100.1}}"#,
-            r#"{"runtime_emotions":{"unknown_emotion":10.0}}"#,
-            r#"{"runtime_behaviors":{"unknown_behavior":10.0}}"#,
         ] {
             assert!(
                 RuntimeEventEffects::from_json(invalid).is_err(),
