@@ -482,14 +482,14 @@ def on_reply(emotions, intensity=None, now=None, text=""):
         timestamp, "character_runtime",
         {"kind": "reply", "emotions": valid, "intensity": level},
     )
-    if text:
-        from .emotion.rust_runtime_integration import integration
-        manager = integration()
-        if manager.should_store_reply_memory(_current_character_id(), valid, level):
-            manager.observe_authoritative_memory(
-                _current_character_id(), "kira_emotion", str(text), level * 0.25,
-                timestamp, None,
-            )
+    from .emotion.rust_runtime_integration import integration
+    manager = integration()
+    impact = manager.reply_memory_impact(_current_character_id(), valid, level, str(text or ""))
+    if impact is not None:
+        manager.observe_authoritative_memory(
+            _current_character_id(), "kira_emotion", str(text), impact,
+            timestamp, None,
+        )
     return result
 
 
