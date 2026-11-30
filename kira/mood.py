@@ -1017,36 +1017,8 @@ def reset():
 
 # ---------------- reading the state ----------------
 def current(now=None, query=None) -> dict:
-    """Snapshot of current emotion, energy, behavioral disposition and the user's detected state."""
-    now = time.time() if now is None else now
-    authoritative = _rust_authoritative_snapshot(now, query)
-    if authoritative is None:
-        raise RuntimeError("Rust is the only supported emotion authority")
-    return authoritative
-    with _lock:
-        state = _load()
-    elapsed = now - state["updated"] if state["updated"] else 0
-    scores = _faded(state["scores"], elapsed)
-    behaviors = _faded_behaviors(state["behavior_scores"], elapsed)
-    ranked = _ranked_scores(scores, _PRIORITY)
-    top = ranked[0] if ranked else ("playful", 16.0)
-    secondary = [(e, int(round(v))) for e, v in ranked[1:] if v >= 20][:2]
-    behavior_ranked = _ranked_scores(behaviors, BEHAVIOR_PRIORITY)
-    active_behaviors = [(key, int(round(value))) for key, value in behavior_ranked if value >= 16][:3]
-    dominant_behavior = active_behaviors[0][0] if active_behaviors else "balanced"
-    energy = int(round(_energy_at(state, now)))
-    return {
-        "emotion": top[0], "intensity": int(round(top[1])),
-        "secondary": secondary[0][0] if secondary else "",
-        "secondary_emotions": secondary,
-        "user_states": state["user_states"], "away_hours": state["away_hours"],
-        "age": (now - state["last_chat"]) if state["last_chat"] else 1e9,
-        "energy": energy, "energy_label": _energy_label(energy),
-        "behavior": dominant_behavior, "dominant_behavior": dominant_behavior,
-        "behaviors": active_behaviors,
-        "behavior_scores": {k: int(round(v)) for k, v in behaviors.items()},
-        **_runtime_snapshot(now, query=query),
-    }
+    """Read the authoritative Rust character snapshot; Python has no emotion-state fallback."""
+    return _rust_authoritative_snapshot(now, query)
 
 
 def _profile_trait_fallback(character_id=None):
@@ -1064,55 +1036,13 @@ def _profile_trait_fallback(character_id=None):
 
 
 def _runtime_snapshot(now=None, query=None):
-    """Read Rust's production projection; use Python only after an explicit rollback marker."""
-    authoritative = _rust_authoritative_snapshot(now, query)
-    if authoritative is None:
-        raise RuntimeError("Rust is the only supported emotion authority")
-    return authoritative
-    owner = _current_character_id()
-    try:
-        runtime = _runtime_for(owner)
-        profile_traits = dict(getattr(runtime, "base_traits", {}) or _profile_trait_fallback(owner))
-    except Exception:
-        profile_traits = _profile_trait_fallback(owner)
-        _log.exception("Could not resolve the emotional runtime for character %s", owner)
-        return {"personality_traits": profile_traits}
-
-    try:
-        state = runtime.snapshot(now, query=query)
-        return {"emotion": state["emotion"], "intensity": state["intensity"],
-                "secondary": state["secondary_emotions"][0][0] if state["secondary_emotions"] else "",
-                "secondary_emotions": state["secondary_emotions"], "behavior": state["behavior"],
-                "dominant_behavior": state["behavior"], "behaviors": state["behaviors"],
-                "energy": state["energy"], "energy_label": state["energy_label"],
-                "behavior_scores": state["behavior_scores"], "relationship": state["relationship"],
-                "emotional_memories": state.get("recalled_memories", state["memories"]),
-                "emotional_memory_count": state.get("memory_count", len(state["memories"])),
-                "personality_traits": state.get("personality_traits") or profile_traits,
-                "emotional_components": state.get("emotional_components", []),
-                "last_initiative": state.get("last_initiative", 0.0),
-                "last_initiative_memory_id": state.get("last_initiative_memory_id", ""),
-                "recent_events": state["recent_events"], "runtime_emotion": state["emotion"],
-                "runtime_intensity": state["intensity"], "runtime_behaviors": state["behaviors"]}
-    except Exception:
-        _log.exception("Active character runtime snapshot failed; keeping profile-specific traits")
-        return {"personality_traits": profile_traits}
+    """Compatibility name for callers; the returned state is always Rust-owned."""
+    return _rust_authoritative_snapshot(now, query)
 
 
 def avatar_hint(now=None):
-    """Return the runtime's current emotional expression for the avatar, if recent and meaningful."""
-    authoritative = _rust_authoritative_snapshot(now)
-    if authoritative is not None:
-        state = authoritative
-    else:
-        _ensure_runtime_migration()
-        try:
-            state = _runtime_for().snapshot(now)
-        except Exception:
-            state = None
-    if state is None:
-        raise RuntimeError("Rust authoritative emotional snapshot unavailable")
-    # Rust selects the semantic emotion; Python only applies the avatar freshness threshold.
+    """Return the Rust-selected avatar expression when its evidence is recent and meaningful."""
+    state = _rust_authoritative_snapshot(now)
     if state["age"] > 120:
         return None
     if state["intensity"] >= 12 and state["emotion"] != "neutral":
