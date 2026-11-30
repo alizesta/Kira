@@ -19,7 +19,7 @@ from . import routes as route_model
 from .app.detected_capabilities import DetectedCapabilities
 from .request_trace import trace as request_trace, set_request_id as set_trace_request_id, reset_request_id as reset_trace_request_id
 from .leak_guard import LeakGuard, clean_final
-from .route_policy import RoutePolicyEngine, normalize_network_policy
+from .route_policy import RoutePolicyEngine, normalize_network_policy, prioritize_heavy_vision
 from .ollama_client import OllamaClient, OllamaError
 from .core.interfaces.chat_provider import ChatProvider
 from .provider_execution import CancellationToken
@@ -253,7 +253,7 @@ class HybridRouter:
         try:
             candidates = self._candidates()
             if heavy:
-                candidates = route_policy.prioritize_heavy_vision(
+                candidates = prioritize_heavy_vision(
                     candidates, self._provider_cfg, route_model.is_google
                 )
             usage_blocked = self._usage_blocked_providers(candidates)
