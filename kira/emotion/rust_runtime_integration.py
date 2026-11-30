@@ -477,247 +477,123 @@ class RustMoodShadowIntegration:
                 f"could not clear interrupted-authority marker for {character_id}"
             ) from error
 
-    def recover_interrupted_authority(self, character_id: str, runtime: Any) -> bool:
-        """Restore the latest acknowledged Rust generation before exposing a character runtime."""
+    def recover_interrupted_authority(self, character_id: str, runtime: Any | None = None) -> bool:
+        """Restore the latest acknowledged Rust generation without Python projection."""
+        del runtime  # Compatibility parameter; Rust recovery must not construct Python emotion state.
         cid = RustAuthorityGate._validate_id(character_id)
         marker_path = self._authority_marker_path(cid)
         with self._lock_for(cid):
             if not marker_path.exists():
                 return False
-            # Recovery always starts from the fail-closed state, even if invoked
-            # manually in a process that had already enabled a character.
             self._authority.set_enabled(cid, False)
             self._authority_mutations.pop(cid, None)
             try:
                 marker = json.loads(marker_path.read_text(encoding="utf-8"))
             except (OSError, ValueError, TypeError, RecursionError) as error:
                 raise RustAuthorityError(
-                    f"interrupted-authority marker is unreadable for {cid}; refusing runtime startup"
+                    f"interrupted-authority marker is unreadable for {cid}; refusing startup"
                 ) from error
-            legacy_marker = {
-                "schema_version", "character_id", "captured_at", "rollback_journal",
-            }
+
+            legacy_marker = {"schema_version", "character_id", "captured_at", "rollback_journal"}
             owner_marker = legacy_marker | {"owner_approved_unverified"}
-            marker_schema = marker.get("schema_version") if isinstance(marker, dict) else None
-            marker_keys_valid = (
+            schema = marker.get("schema_version") if isinstance(marker, dict) else None
+            valid_marker = (
                 isinstance(marker, dict)
                 and (
-                    (marker_schema == 1 and set(marker) == legacy_marker)
-                    or (marker_schema == 2 and set(marker) == owner_marker
-                        and isinstance(marker.get("owner_approved_unverified"), bool))
+                    (schema == 1 and set(marker) == legacy_marker)
+                    or (
+                        schema == 2 and set(marker) == owner_marker
+                        and isinstance(marker.get("owner_approved_unverified"), bool)
+                    )
                 )
+                and marker.get("character_id") == cid
+                and marker.get("rollback_journal") == f"{cid}.authority.rollback.json"
             )
-            if (
-                not marker_keys_valid
-                or marker.get("character_id") != cid
-                or marker.get("rollback_journal") != f"{cid}.authority.rollback.json"
-            ):
-                raise RustAuthorityError(
-                    f"interrupted-authority marker failed scope/schema validation for {cid}"
-                )
-            owner_approved_unverified = (
-                marker_schema == 2 and marker.get("owner_approved_unverified") is True
-            )
-            raw_marker_time = marker.get("captured_at")
-            if isinstance(raw_marker_time, bool) or not isinstance(raw_marker_time, (int, float)):
-                raise RustAuthorityError(f"interrupted-authority marker timestamp is invalid for {cid}")
-            try:
-                captured_at = float(raw_marker_time)
-            except (TypeError, ValueError, OverflowError) as error:
-                raise RustAuthorityError(
-                    f"interrupted-authority marker timestamp is invalid for {cid}"
-                ) from error
-            if not math.isfinite(captured_at) or captured_at < 0:
-                raise RustAuthorityError(f"interrupted-authority marker timestamp is invalid for {cid}")
-
-            journal_path = marker_path.with_name(marker["rollback_journal"])
-            try:
-                journal = json.loads(journal_path.read_text(encoding="utf-8"))
-            except (OSError, ValueError, TypeError, RecursionError) as error:
-                raise RustAuthorityError(
-                    f"pre-cutover rollback journal is unavailable for {cid}; refusing Python fallback"
-                ) from error
-            if (
-                not isinstance(journal, dict)
-                or set(journal) != {
-                    "schema_version", "character_id", "captured_at",
-                    "aggregate", "python_state", "base_traits",
-                }
-                or journal.get("schema_version") != 1
-                or journal.get("character_id") != cid
-                or not isinstance(journal.get("aggregate"), dict)
-                or journal["aggregate"].get("schema_version") != 4
-                or journal["aggregate"].get("character_id") != cid
-                or not isinstance(journal["aggregate"].get("snapshot"), dict)
-                or journal["aggregate"]["snapshot"].get("schema_version") != 3
-                or journal["aggregate"]["snapshot"].get("character_id") != cid
-                or journal["aggregate"]["snapshot"].get("captured_at") != journal.get("captured_at")
-                or not isinstance(journal.get("python_state"), dict)
-                or not isinstance(journal.get("base_traits"), dict)
-            ):
-                raise RustAuthorityError(
-                    f"pre-cutover rollback journal failed validation for {cid}; refusing Python fallback"
-                )
-            raw_journal_time = journal.get("captured_at")
-            if isinstance(raw_journal_time, bool) or not isinstance(raw_journal_time, (int, float)):
-                raise RustAuthorityError(f"pre-cutover rollback journal timestamp is invalid for {cid}")
-            try:
-                journal_time = float(raw_journal_time)
-            except (TypeError, ValueError, OverflowError) as error:
-                raise RustAuthorityError(
-                    f"pre-cutover rollback journal timestamp is invalid for {cid}"
-                ) from error
-            if (
-                not math.isfinite(journal_time)
-                or journal_time != captured_at
-                or journal["aggregate"].get("captured_at") != journal_time
-                or journal["aggregate"]["snapshot"].get("captured_at") != journal_time
-            ):
-                raise RustAuthorityError(
-                    f"pre-cutover rollback journal timestamp does not match its marker for {cid}"
-                )
-
-            runtime_lock = getattr(runtime, "_lock", None)
-            runtime_path = getattr(runtime, "path", None)
-            if (
-                runtime_lock is None
-                or runtime_path is None
-                or not callable(getattr(runtime, "_save_durable", None))
-                or not callable(getattr(runtime, "_advance", None))
-                or not callable(getattr(runtime, "_normalise_traits", None))
-            ):
-                raise RustAuthorityError(
-                    f"Python runtime cannot durably recover interrupted authority for {cid}"
-                )
-
+            raw_time = marker.get("captured_at") if isinstance(marker, dict) else None
+            if not valid_marker or isinstance(raw_time, bool) or not isinstance(raw_time, (int, float)):
+                raise RustAuthorityError(f"interrupted-authority marker failed validation for {cid}")
+            captured_at = float(raw_time)
             recovery_time = time.time()
-            sidecar_path = DATA_DIR / "rust_feedback_shadow" / f"{cid}.self_awareness.shadow.json"
-            envelope = RustSelfAwarenessShadow._read_valid_envelope(sidecar_path, cid)
+            if not math.isfinite(captured_at) or captured_at < 0 or captured_at > recovery_time:
+                raise RustAuthorityError(f"interrupted-authority marker timestamp is invalid for {cid}")
+
+            sidecar = DATA_DIR / "rust_feedback_shadow" / f"{cid}.self_awareness.shadow.json"
+            envelope = RustSelfAwarenessShadow._read_valid_envelope(sidecar, cid)
+            if envelope is None:
+                envelope = RustSelfAwarenessShadow._read_valid_envelope(
+                    sidecar.with_name(sidecar.name + ".bak"), cid,
+                )
             if (
                 not isinstance(envelope, dict)
-                or set(envelope) != {"schema_version", "character_id", "captured_at", "aggregate"}
                 or envelope.get("schema_version") != RustSelfAwarenessShadow.ENVELOPE_SCHEMA
-                or envelope.get("character_id") != cid
                 or not isinstance(envelope.get("aggregate"), dict)
-                or envelope["aggregate"].get("schema_version") != 4
-                or envelope["aggregate"].get("character_id") != cid
-                or envelope["aggregate"].get("captured_at") != envelope.get("captured_at")
-                or float(envelope["captured_at"]) < captured_at
-                or float(envelope["captured_at"]) > recovery_time
+                or float(envelope.get("captured_at", -1)) < captured_at
+                or float(envelope.get("captured_at", recovery_time + 1)) > recovery_time
             ):
                 raise RustAuthorityError(
                     f"latest durable Rust aggregate is missing, stale or invalid for {cid}; refusing Python fallback"
                 )
 
-            aggregate_payload = envelope["aggregate"]
-            aggregate_snapshot = aggregate_payload.get("snapshot")
-            aggregate_profile = (
-                aggregate_snapshot.get("profile", {})
-                if isinstance(aggregate_snapshot, dict) else {}
-            )
-            baseline_traits = (
-                aggregate_profile.get("baseline_traits", {})
-                if isinstance(aggregate_profile, dict) else {}
-            )
-            display_name = (
-                aggregate_profile.get("display_name", cid)
-                if isinstance(aggregate_profile, dict) else cid
-            )
-            identity_version = (
-                aggregate_profile.get("identity_version", 1)
-                if isinstance(aggregate_profile, dict) else 1
-            )
-            journal_profile = journal["aggregate"]["snapshot"].get("profile")
+            aggregate = envelope["aggregate"]
+            snapshot = aggregate.get("snapshot")
+            profile = snapshot.get("profile") if isinstance(snapshot, dict) else None
             if (
-                not isinstance(baseline_traits, dict)
-                or not isinstance(display_name, str)
-                or isinstance(identity_version, bool)
-                or not isinstance(identity_version, int)
-                or not 1 <= identity_version <= 0xFFFFFFFF
-                or not isinstance(journal_profile, dict)
-                or journal_profile != aggregate_profile
-                or journal["base_traits"] != baseline_traits
+                aggregate.get("schema_version") != 4
+                or aggregate.get("character_id") != cid
+                or not isinstance(snapshot, dict)
+                or snapshot.get("schema_version") != 3
+                or snapshot.get("character_id") != cid
+                or not isinstance(profile, dict)
+                or profile.get("id") != cid
+                or not isinstance(profile.get("baseline_traits"), dict)
+                or not isinstance(profile.get("display_name"), str)
             ):
-                raise RustAuthorityError(
-                    f"latest durable Rust aggregate profile is invalid for {cid}"
-                )
+                raise RustAuthorityError(f"durable Rust aggregate profile is invalid for {cid}")
 
-            # Rehydrate the native aggregate first. This validates the complete schema-v4
-            # payload, including self-model and learning history that have no Python fields.
             try:
-                recovery_shadow = RustSelfAwarenessShadow.create(sidecar_path.parent)
+                recovery_shadow = RustSelfAwarenessShadow.create(sidecar.parent)
                 recovery_shadow.register(
-                    cid, display_name, baseline_traits, recovery_time,
-                    getattr(runtime, "library", None),
-                    identity_version=identity_version,
+                    cid,
+                    profile["display_name"],
+                    profile["baseline_traits"],
+                    recovery_time,
+                    identity_version=profile.get("identity_version", 1),
                 )
                 recovery_shadow.restore_snapshot_json(
                     cid,
-                    json.dumps(aggregate_payload, allow_nan=False, ensure_ascii=False),
+                    json.dumps(aggregate, allow_nan=False, ensure_ascii=False),
                     recovery_time,
                 )
-                restored_aggregate = json.loads(
-                    recovery_shadow.snapshot_json(cid, recovery_time)
-                )
-                projection = RustSelfAwarenessShadow.python_runtime_projection(
-                    restored_aggregate, cid, recovery_time,
-                )
+                restored = json.loads(recovery_shadow.snapshot_json(cid, recovery_time))
+                if (
+                    not isinstance(restored, dict)
+                    or restored.get("schema_version") != 4
+                    or restored.get("character_id") != cid
+                ):
+                    raise RustAuthorityError("native aggregate read-back failed")
             except Exception as error:
                 raise RustAuthorityError(
                     f"latest durable Rust aggregate could not be restored for {cid}; refusing Python fallback"
                 ) from error
 
-            with runtime_lock:
-                runtime.base_traits = runtime._normalise_traits(projection["base_traits"])
-                runtime._state = copy.deepcopy(projection["state"])
-                runtime._advance(recovery_time)
-                runtime._save_durable()
-                try:
-                    persisted = json.loads(Path(runtime_path).read_text(encoding="utf-8"))
-                except (OSError, ValueError, TypeError, RecursionError) as error:
-                    raise RustAuthorityError(
-                        f"Python recovery projection read-back failed for {cid}"
-                    ) from error
-                if persisted != runtime._state:
-                    raise RustAuthorityError(
-                        f"Python recovery projection did not reconcile for {cid}"
-                    )
-
-            # Clear persisted diagnostic intent too; a restarted process must not
-            # reactivate a shadow from stale settings after authority recovery.
             if self._rollout is None:
-                raise RustAuthorityError(
-                    f"Rust rollout settings are unavailable for {cid}; refusing to clear the recovery marker"
-                )
+                raise RustAuthorityError(f"Rust rollout settings are unavailable for {cid}")
             try:
                 self._rollout.disable(cid)
             except Exception as error:
-                raise RustAuthorityError(
-                    f"could not disable persisted Rust rollout for {cid}"
-                ) from error
+                raise RustAuthorityError(f"could not disable persisted Rust rollout for {cid}") from error
 
-            # Keep the marker until both the latest aggregate and its Python projection
-            # have been restored, persisted and read back successfully.
-            self._discard_character_shadows(cid, runtime)
-            if owner_approved_unverified and not self.is_authority_rollback_disabled(cid):
-                # The durable active marker is also the restart-resume intent.
-                # Keep it until an explicit character-local rollback completes.
-                with self._lock:
-                    self._feedback_shadows[cid] = recovery_shadow
-                self._authority.set_enabled(
-                    cid, True, owner_approved_unverified=True,
-                )
+            self._discard_character_shadows(cid)
+            owner_approved = schema == 2 and marker.get("owner_approved_unverified") is True
+            if owner_approved and not self.is_authority_rollback_disabled(cid):
+                self._feedback_shadows[cid] = recovery_shadow
+                self._authority.set_enabled(cid, True, owner_approved_unverified=True)
                 self._authority_mutations[cid] = 0
-                _log.warning(
-                    "Resumed owner-approved Rust authority for %s from its latest durable aggregate",
-                    cid,
-                )
+                _log.warning("Resumed Rust authority for %s directly from its durable aggregate", cid)
                 return True
+
             self._clear_authority_active_marker(cid)
-            _log.warning(
-                "Recovered interrupted Rust authority for %s to its latest durable aggregate generation; authority remains disabled",
-                cid,
-            )
+            _log.warning("Recovered Rust aggregate for %s; authority remains disabled", cid)
             return True
 
     @staticmethod
