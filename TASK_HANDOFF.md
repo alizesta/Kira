@@ -606,3 +606,11 @@ Added a regression for the fresh Python-loaded epoch shape (zero timestamp, empt
 
 - TASK-023 stream lifecycle hardening tests added: canceling buffered cloud speech discards it without synthesis; switching a stream from a cloud-mapped character to local Kira discards the cloud buffer and finalizes the local stream. Corrected the test expectation against the Speaker fake's stream contract. Tests are not run.
 - Cloud provider boundary: this repository contains no concrete third-party cloud TTS SDK implementation. The bridge exposes `CallableTTSBackend` plus registration/injection so plugins can provide an SDK adapter without core coupling; do not claim a real cloud vendor integration exists.
+
+
+## TASK-024 — completion handoff (2026-11-30)
+- Updated `scripts/backup_update.ps1` to snapshot tracked `.bat`/`.ps1` files and initialize `UPDATED_COMMIT.txt` / `PRE_UPDATE_STASH.txt` metadata.
+- Updated `update_kira.bat` to record the stash object created for local tracked edits and the exact post-update HEAD after fast-forward/checkout.
+- Updated `scripts/rollback_update.ps1` to validate snapshot payload count excluding metadata, require the expected post-update HEAD before reset, refuse to discard any later commit, and report the preserved stash SHA without applying it automatically.
+- Updated `rust/PROJECT_TRACKER.md`: TASK-024 implementation marked complete. No dependency or bridge/schema changes.
+- Not run: Windows CMD/PowerShell acceptance tests, low-disk simulation, end-to-end update/rollback. Owner will perform these checks.
