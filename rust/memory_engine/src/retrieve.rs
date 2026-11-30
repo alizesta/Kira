@@ -227,3 +227,156 @@ pub fn reciprocal_rank_fusion(rankings: &[Vec<String>], k: f64) -> HashMap<Strin
     }
     fused
 }
+
+/// Combine candidate-only BM25 and vector rankings with reciprocal-rank fusion.
+/// Vector generation remains outside Rust; this function only consumes a supplied vector.
+pub fn retrieve_hybrid(
+    connection: &Connection,
+    character_id: &CharacterId,
+    query: &str,
+    query_vector: Option<&[f32]>,
+    model_tag: Option<&str>,
+    index_version: u32,
+    limit: usize,
+    now: i64,
+    term_df_cap: usize,
+    flat_index_cap: usize,
+) -> Result<Vec<RetrievedFact>, MemoryError> {
+    let lexical = retrieve_lexical(connection, character_id, query, limit, now, term_df_cap)?;
+    let Some(vector) = query_vector else { return Ok(lexical); };
+    let Some(model) = model_tag.filter(|value| !value.trim().is_empty()) else { return Ok(lexical); };
+    if vector.is_empty() || vector.iter().any(|value| !value.is_finite()) { return Ok(lexical); }
+
+    let contract: Option<(String,i64,i64)> = connection.query_row(
+        "SELECT model_tag,dim,version FROM embedding_indexes WHERE character_id=?1",
+        params![character_id.as_str()],
+        |row| Ok((row.get(0)?,row.get(1)?,row.get(2)?)),
+    ).optional()?;
+    let Some((stored_model,dimensions,version)) = contract else { return Ok(lexical); };
+    if stored_model != model || dimensions != vector.len() as i64 || version != i64::from(index_version) {
+        return Ok(lexical);
+    }
+
+    let mut candidates: HashSet<String> = lexical.iter()
+        .filter(|item| !item.pinned)
+        .map(|item| item.id.clone())
+        .collect();
+    {
+        let mut statement = connection.prepare(
+            "SELECT id FROM facts WHERE character_id=?1 AND tier='active'
+             AND status IN ('active','uncertain') AND (valid_to IS NULL OR valid_to>?2)
+             ORDER BY updated_at DESC,id LIMIT 100",
+        )?;
+        let rows = statement.query_map(params![character_id.as_str(),now], |row| row.get::<_,String>(0))?;
+        for row in rows { candidates.insert(row?); }
+    }
+    if candidates.is_empty() { return Ok(lexical); }
+
+    let vector_count: i64 = connection.query_row(
+        "SELECT value FROM meta WHERE key='vector_count'", [],
+        |row| row.get::<_,String>(0),
+    )?.parse().map_err(|_| MemoryError::CorruptDatabase("invalid vector count metadata".to_owned()))?;
+    let mut index = crate::vectors::FlatVectorIndex::new(
+        crate::vectors::VectorContract {
+            model_tag: stored_model,
+            dimensions: dimensions as usize,
+            index_version,
+        },
+        flat_index_cap.max(1),
+    );
+    if vector_count.max(0) as usize <= flat_index_cap.max(1) {
+        let mut statement = connection.prepare(
+            "SELECT fact_id,quantized,scale FROM vectors
+             WHERE character_id=?1 AND model_tag=?2 AND dim=?3",
+        )?;
+        let rows = statement.query_map(params![character_id.as_str(),model,dimensions], |row| {
+            Ok((row.get::<_,String>(0)?,row.get::<_,Vec<u8>>(1)?,row.get::<_,f32>(2)?))
+        })?;
+        for row in rows {
+            let (id,bytes,scale)=row?;
+            if let Some(encoded)=crate::vectors::QuantizedVector::from_bytes(&bytes,scale) {
+                let _ = index.insert(id,encoded);
+            }
+        }
+    } else {
+        for id in &candidates {
+            let row: Option<(Vec<u8>,f32)> = connection.query_row(
+                "SELECT quantized,scale FROM vectors
+                 WHERE character_id=?1 AND fact_id=?2 AND model_tag=?3 AND dim=?4",
+                params![character_id.as_str(),id,model,dimensions],
+                |row| Ok((row.get(0)?,row.get(1)?)),
+            ).optional()?;
+            if let Some((bytes,scale))=row {
+                if let Some(encoded)=crate::vectors::QuantizedVector::from_bytes(&bytes,scale) {
+                    let _ = index.insert(id.clone(),encoded);
+                }
+            }
+        }
+    }
+    let semantic = index.search(vector,Some(&candidates),limit.max(1).saturating_mul(2));
+    let best = semantic.first().map(|item| item.1).unwrap_or(0.0);
+    let semantic_rank: Vec<String> = semantic.into_iter()
+        .filter(|item| item.1 >= 0.45_f32.max(best - 0.15))
+        .map(|item| item.0)
+        .collect();
+
+    let lexical_rank: Vec<String> = lexical.iter()
+        .filter(|item| !item.pinned)
+        .map(|item| item.id.clone())
+        .collect();
+    let fused = reciprocal_rank_fusion(&[lexical_rank,semantic_rank],RRF_K);
+    let mut ranked: Vec<(String,f64)> = fused.into_iter().collect();
+    ranked.sort_by(|left,right| right.1.total_cmp(&left.1).then_with(||left.0.cmp(&right.0)));
+
+    let lexical_by_id: HashMap<String,RetrievedFact> = lexical.iter()
+        .filter(|item| !item.pinned)
+        .cloned()
+        .map(|item|(item.id.clone(),item))
+        .collect();
+    let mut pinned: Vec<RetrievedFact> = lexical.into_iter().filter(|item|item.pinned).collect();
+    let mut output = Vec::new();
+    for (id,mut score) in ranked {
+        let item = if let Some(existing)=lexical_by_id.get(&id) {
+            existing.clone()
+        } else {
+            let row: Option<Candidate> = connection.query_row(
+                "SELECT id,subject,predicate,value,text,category,status,created_at,updated_at,
+                 (SELECT len FROM doc_stats WHERE character_id=facts.character_id AND fact_id=facts.id)
+                 FROM facts WHERE character_id=?1 AND id=?2 AND tier='active'
+                 AND status IN ('active','uncertain') AND (valid_to IS NULL OR valid_to>?3)",
+                params![character_id.as_str(),id,now],
+                |row| Ok(Candidate {
+                    id:row.get(0)?,subject:row.get(1)?,predicate:row.get(2)?,value:row.get(3)?,
+                    text:row.get(4)?,category:row.get(5)?,status:row.get(6)?,created_at:row.get(7)?,
+                    updated_at:row.get(8)?,len:row.get::<_,Option<i64>>(9)?.unwrap_or(0).max(0) as usize,
+                }),
+            ).optional()?;
+            let Some(candidate)=row else { continue; };
+            let earlier=if is_single_valued(&candidate.predicate)
+                && now.saturating_sub(candidate.created_at)<EARLIER_VALUE_WINDOW_SECONDS {
+                earlier_value(connection,character_id,&candidate,now)?
+            } else {None};
+            RetrievedFact {
+                id:candidate.id,subject:candidate.subject,predicate:candidate.predicate,
+                value:candidate.value,text:candidate.text,category:candidate.category,
+                status:candidate.status,created_at:candidate.created_at,updated_at:candidate.updated_at,
+                pinned:false,earlier_value:earlier,score,
+            }
+        };
+        if item.status=="uncertain" && is_single_valued(&item.predicate) {
+            let certain:bool=connection.query_row(
+                "SELECT EXISTS(SELECT 1 FROM facts WHERE character_id=?1 AND subject=?2 AND predicate=?3
+                 AND status='active' AND tier='active' AND (valid_to IS NULL OR valid_to>?4))",
+                params![character_id.as_str(),item.subject,item.predicate,now],|row|row.get(0)
+            )?;
+            if certain {continue;}
+            score*=UNCERTAIN_WEIGHT;
+        }
+        let mut item=item;
+        item.score=score;
+        output.push(item);
+        if output.len()>=limit.max(1).saturating_add(PINNED_MAX) {break;}
+    }
+    pinned.extend(output);
+    Ok(pinned)
+}
