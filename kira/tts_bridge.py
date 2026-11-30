@@ -167,6 +167,12 @@ class TTSBridge:
             value, character_id=cid, emotion=emotion, voice_id=voice_id, **options
         )
 
+    def set_default_engine(self, engine_id: str) -> None:
+        engine = str(engine_id or "").strip().lower()
+        if engine not in self.backends:
+            raise ValueError(f"TTS backend '{engine}' is not registered")
+        self.default_engine = engine
+
     def set_character_profile(self, character_id: str, profile: dict[str, Any]) -> None:
         cid = self._normalise_character_id(character_id)
         if not isinstance(profile, dict):
