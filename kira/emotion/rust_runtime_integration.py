@@ -358,7 +358,17 @@ class RustMoodShadowIntegration:
                 aggregate_profile.get("display_name", cid)
                 if isinstance(aggregate_profile, dict) else cid
             )
-            if not isinstance(baseline_traits, dict) or not isinstance(display_name, str):
+            identity_version = (
+                aggregate_profile.get("identity_version", 1)
+                if isinstance(aggregate_profile, dict) else 1
+            )
+            if (
+                not isinstance(baseline_traits, dict)
+                or not isinstance(display_name, str)
+                or isinstance(identity_version, bool)
+                or not isinstance(identity_version, int)
+                or not 1 <= identity_version <= 0xFFFFFFFF
+            ):
                 raise RustAuthorityError(
                     f"latest durable Rust aggregate profile is invalid for {cid}"
                 )
@@ -372,6 +382,7 @@ class RustMoodShadowIntegration:
                 recovery_shadow.register(
                     cid, display_name, baseline_traits, recovery_time,
                     getattr(runtime, "library", None), python_state=python_seed,
+                    identity_version=identity_version,
                 )
                 recovery_shadow.restore_snapshot_json(
                     cid,
@@ -415,8 +426,8 @@ class RustMoodShadowIntegration:
                         f"could not disable persisted Rust rollout for {cid}"
                     ) from error
 
-            # A crash may have interrupted rollback itself. Replaying this checkpoint
-            # is safe; remove the marker only after durable Python read-back succeeds.
+            # Keep the marker until both the latest aggregate and its Python projection
+            # have been restored, persisted and read back successfully.
             self._clear_authority_active_marker(cid)
             self._discard_character_shadows(cid, runtime)
             _log.warning(
