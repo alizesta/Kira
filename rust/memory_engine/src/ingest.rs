@@ -65,6 +65,10 @@ fn truncate_chars(value: &str, limit: usize) -> String {
     value.chars().take(limit).collect()
 }
 
+fn collapse_spaces(value: &str) -> String {
+    value.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
 fn quarantine_tx(
     transaction: &Transaction<'_>,
     character_id: &CharacterId,
@@ -93,6 +97,10 @@ fn add_evidence_tx(
     quote: &str,
     now: i64,
 ) -> Result<(), MemoryError> {
+    let quote = collapse_spaces(quote);
+    if quote.is_empty() || speaker.trim().is_empty() {
+        return Err(MemoryError::InvalidInput("evidence speaker and quote must be non-empty"));
+    }
     transaction.execute(
         "INSERT OR IGNORE INTO evidence(character_id, fact_id, message_id, speaker, quote, created_at) VALUES(?1, ?2, ?3, ?4, ?5, ?6)",
         params![character_id.as_str(), fact_id.as_str(), message_id, speaker, quote, now],
@@ -246,8 +254,8 @@ fn fact_draft(
     FactDraft {
         subject: subject.to_owned(),
         predicate: predicate.to_owned(),
-        value: value.to_owned(),
-        text: display_text.to_owned(),
+        value: collapse_spaces(value),
+        text: collapse_spaces(display_text),
         category: category.to_owned(),
         status: status.to_owned(),
         tier: "active".to_owned(),
@@ -651,11 +659,11 @@ fn validate_model_fact(
         object.get("predicate").and_then(json_scalar_string).as_deref().unwrap_or("note"),
     );
     let value = object.get("value").and_then(json_scalar_string)
-        .map(|value| value.trim().to_owned())
+        .map(|value| collapse_spaces(value.trim()))
         .filter(|value| !value.is_empty())
         .ok_or_else(|| "fact value is empty or missing".to_owned())?;
     let display = object.get("text").and_then(json_scalar_string)
-        .map(|value| value.trim().to_owned())
+        .map(|value| collapse_spaces(value.trim()))
         .filter(|value| !value.is_empty())
         .ok_or_else(|| "fact text is empty or missing".to_owned())?;
     let category = match object.get("category").and_then(Value::as_str) {
