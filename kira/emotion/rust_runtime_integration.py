@@ -254,6 +254,10 @@ class RustMoodShadowIntegration:
         with self._lock_for(cid):
             if not marker_path.exists():
                 return False
+            # Recovery always starts from the fail-closed state, even if invoked
+            # manually in a process that had already enabled a character.
+            self._authority.set_enabled(cid, False)
+            self._authority_mutations.pop(cid, None)
             try:
                 marker = json.loads(marker_path.read_text(encoding="utf-8"))
             except (OSError, ValueError, TypeError) as error:
@@ -334,6 +338,16 @@ class RustMoodShadowIntegration:
                     raise RustAuthorityError(
                         f"Python recovery projection did not reconcile for {cid}"
                     )
+
+            # Clear persisted diagnostic intent too; a restarted process must not
+            # reactivate a shadow from stale settings after authority recovery.
+            if self._rollout is not None:
+                try:
+                    self._rollout.disable(cid)
+                except Exception as error:
+                    raise RustAuthorityError(
+                        f"could not disable persisted Rust rollout for {cid}"
+                    ) from error
 
             # A crash may have interrupted rollback itself. Replaying this checkpoint
             # is safe; remove the marker only after durable Python read-back succeeds.
