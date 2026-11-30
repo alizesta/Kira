@@ -449,15 +449,10 @@ class RuntimeController(RuntimeVoiceMixin, WindowFeatureController):
                         self.apply_mood_to_avatar()
                 elif role == "assistant":
                     meta = self.context.adapters.director.parse_reply(content)
-                    if meta is not None:
-                        self.context.services.mood_service.on_reply(
-                            meta.emotions, meta.intensity, text=meta.text,
-                            character_id=self.context.state.cur.cid,
+                    if meta is not None and meta.user_states:   # the model's user-state evidence is a separate Rust event
+                        self.context.services.mood_service.on_model_user_states(
+                            meta.user_states, character_id=self.context.state.cur.cid
                         )
-                        if meta.user_states:                          # the model read the user's state (the [user:...] tag)
-                            self.context.services.mood_service.on_model_user_states(
-                                meta.user_states, character_id=self.context.state.cur.cid
-                            )
             except Exception:                                     # noqa: BLE001 - mood is a bonus, never block the chat
                 _log.warning("Unable to update conversation memory/emotion state", exc_info=True)
         if persist and ok:
