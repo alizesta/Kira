@@ -75,12 +75,14 @@ class RuntimeController(RuntimeVoiceMixin, WindowFeatureController):
         self.context.session._t_req = time.monotonic()
         self.context.session._t_first = None
         self.context.session._speech_live = False                                   # speech of THIS reply has started while it is still being written
-        self.context.services.voice_application_service.stream_reset()
+        if self.context.state.cur is self.context.state.front:
+            self.context.services.voice_application_service.stream_reset()
         self.context.session.timer.start()
 
     def _speak_stream(self, text):
         """Speech starts from the first finished sentence while the model is still writing (setting: stream_speech)."""
-        if not (self.context.views.voice_btn.isChecked() and self.context.services.settings.get("stream_speech", True)):
+        if (self.context.state.cur is not self.context.state.front
+                or not (self.context.views.voice_btn.isChecked() and self.context.services.settings.get("stream_speech", True))):
             return
         try:
             self.context.services.voice_application_service.stream_text(text)
@@ -111,7 +113,8 @@ class RuntimeController(RuntimeVoiceMixin, WindowFeatureController):
         apply_emotion = meta.source == "tag" or (final and meta.source == "keywords")
         if apply_emotion and not self.context.session._emotion_applied:
             self.context.session._emotion_applied = True
-            self.context.services.voice_application_service.set_emotion(meta.emotions, meta.intensity)
+            if self.context.state.cur is self.context.state.front:
+                self.context.services.voice_application_service.set_emotion(meta.emotions, meta.intensity)
             self.context.adapters.director.on_reply(meta)
         if not text.strip():
             return
@@ -123,7 +126,7 @@ class RuntimeController(RuntimeVoiceMixin, WindowFeatureController):
         ui_dir = "rtl" if self.context.services.settings.get("ui_lang", "fa") == "fa" else "ltr"
         footer = self.feature_controller("session").chat_actions_html("assistant", text) if final else ""     # copy / edit / speak once the reply is complete
         html = message_html("assistant", name, text, ui_dir, footer_html=footer, accent=self.feature_controller("session").accent())
-        if self.context.session._stream_pos is None:
+        if self.context.session._stream_pos is None and self.context.state.cur is self.context.state.front:
             self.context.views.kode_activity.suspend()      # the answer is appearing: drop the progress lines first
         doc = self.context.session.view.document()
         cur = QTextCursor(doc)
@@ -136,7 +139,7 @@ class RuntimeController(RuntimeVoiceMixin, WindowFeatureController):
             cur.insertBlock()
         cur.insertHtml(html)
         bubble = getattr(self.context.adapters, "bubble", None)
-        if bubble is not None and (final or bubble.isVisible()):
+        if bubble is not None and self.context.state.cur is self.context.state.front and (final or bubble.isVisible()):
             bubble.set_live(name, text, ui_dir)
         bar = self.context.session.view.verticalScrollBar()
         bar.setValue(bar.maximum())
