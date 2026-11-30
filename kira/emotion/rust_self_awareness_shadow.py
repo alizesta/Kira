@@ -49,7 +49,8 @@ class RustSelfAwarenessShadow:
 
     def register(
         self, character_id: str, display_name: str, baseline_traits: Mapping[str, float],
-        now: float, library: object | None = None, python_state: Mapping[str, Any] | None = None,
+        now: float, library: object | None = None,
+        legacy_file_paths: tuple[str, str] | None = None,
         identity_version: int = 1,
     ) -> None:
         cid = self._id(character_id)
@@ -68,22 +69,24 @@ class RustSelfAwarenessShadow:
                 raise RustSelfAwarenessUnavailable("extension lacks configured EmotionalEngine")
             config_json = engine_type.with_config(**build_runtime_kwargs(library, timestamp)).runtime_config_json()
         profile_json = json.dumps(payload, allow_nan=False, ensure_ascii=False)
-        if python_state is not None:
-            if not isinstance(python_state, Mapping):
-                raise TypeError("legacy runtime state must be a mapping")
-            imported = self._runtime.import_legacy_runtime_json(
+        if legacy_file_paths is not None:
+            if (
+                not isinstance(legacy_file_paths, tuple)
+                or len(legacy_file_paths) != 2
+                or any(not isinstance(path, str) or not path for path in legacy_file_paths)
+            ):
+                raise ValueError("legacy_file_paths must contain runtime-state and legacy-mood paths")
+            imported = self._runtime.import_legacy_runtime_files(
                 profile_json,
-                json.dumps(dict(python_state), allow_nan=False, ensure_ascii=False),
+                legacy_file_paths[0],
+                legacy_file_paths[1],
                 timestamp,
                 config_json,
             )
             if not isinstance(imported, str) or not imported:
-                raise RustSelfAwarenessUnavailable("native legacy importer returned no aggregate")
+                raise RustSelfAwarenessUnavailable("native legacy file importer returned no aggregate")
         else:
-            self._runtime.register_json(
-                profile_json,
-                timestamp, config_json, None,
-            )
+            self._runtime.register_json(profile_json, timestamp, config_json, None)
 
     def classify_user_message(self, text: str) -> list[str]:
         try:
