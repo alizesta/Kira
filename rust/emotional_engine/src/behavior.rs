@@ -155,7 +155,7 @@ fn base_score(name: &str, t: &BTreeMap<String,f64>) -> f64 {
     let pa=trait_value(t,"patience"); let ca=trait_value(t,"carefulness");
     match name {
         "playful"=>p*20.0,"teasing"=>te*20.0,"gentle"=>e*18.0,
-        "protective"=>e*8.0+w*4.0,"focused"=>pa*12.0+ca*8.0,
+        "protective"=>e*8.0+w*4.0,"focused"=>pa*5.0+ca*3.0,
         "assertive"=>a*18.0,"affectionate"=>w*20.0,"curious"=>c*20.0,
         "quiet"=>4.0,"tsundere"=>i*12.0+te*8.0,"confident"=>cf*20.0,
         "sarcastic"=>te*9.0+a*5.0,"clingy"=>w*9.0+i*2.0,
@@ -275,11 +275,11 @@ pub fn decide(user_text: &str, mood: &Value, mode_name: &str, initiative: &str) 
         reasons.push("serious-topic override".to_owned());
     }
     if mode_name=="task"||mode_name=="strict" {
-        adjust(&mut scores, "focused", 48.0);
-        adjust(&mut scores, "teasing", -18.0);
-        adjust(&mut scores, "playful", -12.0);
-        adjust(&mut scores, "flirty", -24.0);
-        adjust(&mut scores, "sarcastic", -12.0);
+        adjust(&mut scores, "focused", 24.0);
+        adjust(&mut scores, "teasing", -8.0);
+        adjust(&mut scores, "playful", -6.0);
+        adjust(&mut scores, "flirty", -10.0);
+        adjust(&mut scores, "sarcastic", -6.0);
         reasons.push("task-mode".to_owned());
     }
     if energy<=25 {
@@ -361,6 +361,19 @@ mod tests {
         assert_eq!(upbeat.behaviour,"playful");
         assert_ne!(upbeat.behaviour,restrained.behaviour);
     }
+    #[test]
+    fn ren_baseline_is_curious_instead_of_permanently_focused() {
+        let mood = serde_json::json!({
+            "personality_traits": {
+                "playfulness": 0.28, "warmth": 0.48, "curiosity": 0.92,
+                "confidence": 0.72, "assertiveness": 0.82, "teasing": 0.18,
+                "empathy": 0.58, "independence": 0.88, "patience": 0.88,
+                "carefulness": 0.96
+            }
+        });
+        assert_eq!(decide("", &mood, "chat", "wait").behaviour, "curious");
+    }
+
     #[test]
     fn deterministic_tie_break_uses_declared_order() {
         let result = decide("", &Value::Null, "chat", "wait");
