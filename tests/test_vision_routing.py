@@ -540,6 +540,19 @@ class VisionRoutingTests(unittest.TestCase):
             ["role-enter", "vision-select", "vision-enter", "request", "vision-exit", "role-exit"],
         )
 
+    def test_detail_image_request_selects_heavy_vision_route(self):
+        router = FakeRouter()
+        worker = ProbeWorker(
+            router,
+            [{"role": "user", "content": "لطفاً متن ریز منو را بخوان", "images": [{"b64": "AA=="}]}],
+            "prompt",
+            0.2,
+            role="answer",
+            route_id="text-route",
+        )
+        worker.run()
+        self.assertTrue(router.heavy_vision)
+
     def test_image_request_fails_closed_when_no_vision_route_exists(self):
         router = FakeRouter(vision_route=None)
         worker = StreamWorker(
