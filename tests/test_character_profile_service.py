@@ -17,6 +17,7 @@ class CharacterProfileServiceTests(unittest.TestCase):
         self.assertEqual(self.settings["active_character_id"], cid)
         self.assertIn(cid, self.service.all_profiles(self.settings))
         self.assertEqual(self.settings["character_voice"][cid], {})
+        self.assertEqual(self.settings["character_tts_profiles"][cid], {})
         self.assertEqual(self.settings["character_notes"][cid], "")
         self.assertEqual(self.settings["character_resources"][cid], {})
 
@@ -53,13 +54,14 @@ class CharacterProfileServiceTests(unittest.TestCase):
         profile = self.service.create_profile(self.settings, "Custom")
         cid = profile["id"]
         self.settings["character_traits"] = {cid: {"focus": 0.8}}
+        self.settings["character_tts_profiles"] = {cid: {"engine": "cloud", "voice_id": "ren"}}
         self.settings["character_initiative"] = {cid: True}
         self.settings["character_initiative_history"] = {cid: [{"at": 1, "memory_id": "m"}]}
         self.assertTrue(self.service.delete_profile(self.settings, cid))
         self.assertNotIn(cid, self.service.all_profiles(self.settings))
         self.assertEqual(self.settings["active_character_id"], "kira")
         for key in (
-            "character_voice", "character_notes", "character_resources", "character_traits",
+            "character_voice", "character_tts_profiles", "character_notes", "character_resources", "character_traits",
             "character_initiative", "character_initiative_history",
         ):
             self.assertNotIn(cid, self.settings.get(key, {}))
