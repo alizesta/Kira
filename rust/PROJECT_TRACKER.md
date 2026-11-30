@@ -94,7 +94,9 @@
 - Added `tests/test_session_context_restore_contract.py` to guard the restoration contract.
 - Audited `switch_session`: it saves the old session draft, stops front-session speech, resets shared streaming voice, clears only front attachment tiles, sets front/cur/settings identity together, and rebinds the mood runtime for the selected character. Session-scoped pending chat/vision work is preserved rather than discarded on ordinary tab switch.
 - Audited session close/release paths: queued chat and vision work are canceled/released per session when closing, not globally on switch.
-- Remaining: review other transient mood/context producers and run tests in a local runtime. Tests have not been run in this remote-only review.
+- Verified prompt/context composition carries explicit `character_id` and character-profile data into `ContextRequest`; `ContextBuilder` snapshots message objects and builds prompt from the request's character-scoped context.
+- Reviewed repetition guard: its recent-reply cache is keyed per character ID, so entries are not shared across profiles; no reset-on-switch should be applied to this shared module because it already isolates by owner.
+- Remaining: investigate transient state outside these audited paths and run tests in a local runtime. Tests have not been run in this remote-only review.
 
 ## Progress Summary
 
