@@ -1193,3 +1193,28 @@ fn character_decay_rates_produce_distinct_recovery_and_survive_snapshot_restore(
         (restored.state.emotions["excited"] - slow_value * 0.5_f64.powf(0.8)).abs() < 0.001
     );
 }
+
+#[test]
+fn minimum_positive_half_life_and_max_decay_rate_keep_zero_elapsed_stable() {
+    let mut engine = EmotionalEngine::with_config(
+        1_000.0,
+        f64::from_bits(1),
+        f64::from_bits(1),
+        0.0032,
+        0.7,
+        0.35,
+        2.0,
+        2_700.0,
+        21_600.0,
+        86_400.0,
+        80,
+        4.0,
+        "{}",
+    )
+    .unwrap();
+    engine.state.emotions.insert("excited".into(), 80.0);
+    engine.advance(1_000.0).unwrap();
+    assert_eq!(engine.state.emotions["excited"], 80.0);
+    assert!(engine.state.emotions.values().all(|value| value.is_finite()));
+    assert!(engine.state.emotion_momentum.values().all(|value| value.is_finite()));
+}
