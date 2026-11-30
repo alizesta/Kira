@@ -9,7 +9,7 @@ try {
   $snapshot=Join-Path $BackupRoot $stamp; $countFile=Join-Path $snapshot 'BACKUP_FILE_COUNT.txt'
   if (-not (Test-Path -LiteralPath $countFile)) { throw 'Latest backup is incomplete.' }
   $expected=[int](Get-Content -LiteralPath $countFile -Raw)
-  $files=@(Get-ChildItem -LiteralPath $snapshot -File -Recurse | Where-Object { $_.Name -notin @('PREVIOUS_COMMIT.txt','PREVIOUS_BRANCH.txt','BACKUP_FILE_COUNT.txt') })
+  $files=@(Get-ChildItem -LiteralPath $snapshot -File -Recurse | Where-Object { $_.Name -notin @('PREVIOUS_COMMIT.txt','PREVIOUS_BRANCH.txt','BACKUP_FILE_COUNT.txt','UPDATED_COMMIT.txt','PRE_UPDATE_STASH.txt') })
   if ($files.Count -ne $expected) { throw "Backup integrity failed: expected $expected files, found $($files.Count)." }
   $previousHead=(Get-Content -LiteralPath (Join-Path $snapshot 'PREVIOUS_COMMIT.txt') -Raw).Trim()
   $previousBranch=(Get-Content -LiteralPath (Join-Path $snapshot 'PREVIOUS_BRANCH.txt') -Raw).Trim()
