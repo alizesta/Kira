@@ -137,7 +137,7 @@ class SessionController(WindowFeatureController):
     def _as(self, session):
         """Run code as `session` (its history, router, stream state and character). Used by every worker / timer callback,
         so a reply for a background tab is handled exactly like one for the visible tab - just without voice / face / status."""
-        prev, prev_cid = self.context.state.cur, self.context.services.settings.get("active_character_id", "kira")
+        prev = self.context.state.cur
         self.context.state.cur = session
         self.context.services.settings["active_character_id"] = session.cid
         try:
@@ -147,8 +147,10 @@ class SessionController(WindowFeatureController):
             ):
                 yield session
         finally:
-            self.context.state.cur = prev if self.context.state.sessions.get(prev.cid) is prev else self.context.state.front
-            self.context.services.settings["active_character_id"] = prev_cid
+            restored = prev if self.context.state.sessions.get(prev.cid) is prev else self.context.state.front
+            self.context.state.cur = restored
+            # Keep settings identity aligned with the actual restored session; prev may have closed.
+            self.context.services.settings["active_character_id"] = restored.cid
 
     def theme_for_character(self, character_id, profile=None):
         """Resolve a character palette with the saved user-selected accent colour."""
