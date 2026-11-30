@@ -218,6 +218,28 @@ impl PyCharacterState {
     }
 }
 
+/// Resolve an emotion's reaction through native capability gates and fallback chains.
+#[pyfunction]
+pub fn resolve_emotion_reaction_json(
+    emotion_id: &str,
+    emotions_json: &str,
+    reactions_json: &str,
+    profile_json: &str,
+) -> PyResult<String> {
+    let emotions: serde_json::Value = serde_json::from_str(emotions_json)
+        .map_err(|error| PyValueError::new_err(error.to_string()))?;
+    let reactions: serde_json::Value = serde_json::from_str(reactions_json)
+        .map_err(|error| PyValueError::new_err(error.to_string()))?;
+    let profile: serde_json::Value = serde_json::from_str(profile_json)
+        .map_err(|error| PyValueError::new_err(error.to_string()))?;
+    if !emotions.is_array() || !reactions.is_object() || !profile.is_object() {
+        return Err(PyValueError::new_err("emotion reaction payload has an invalid shape"));
+    }
+    serde_json::to_string(&crate::emotion_library::resolve_reaction(
+        emotion_id, &emotions, &reactions, &profile,
+    )).map_err(|error| PyValueError::new_err(error.to_string()))
+}
+
 /// Load and merge all versioned emotion-library assets in native Rust.
 #[pyfunction]
 pub fn load_emotion_library_json(directory: &str) -> PyResult<String> {
