@@ -347,3 +347,12 @@
 - Fixed on `new-main`: reduced the baseline focused score so carefulness does not imply a permanently restrained voice; reduced task-mode suppression while retaining focused task organization; rewrote the focused delivery guide to preserve each character's normal warmth, wit and conversational voice.
 - Added Rust regression coverage asserting Ren's baseline selects curiosity rather than permanently defaulting to focused.
 - Test/build status: NOT RUN by request; user will run local tests and rebuild the Rust extension on Windows. The Rust source change requires rebuilding the native extension before it affects the running app.
+
+
+## Ren/Mika conversational voice follow-up (2026-11-30)
+
+- Verified the character prompt pipeline: `main_window_chat.py` creates `character_context`; `ContextRequest` carries it; `ContextBuilder` appends it to the final system prompt. The persona layer was not missing from this path.
+- Follow-up hardening: added explicit everyday-voice guidance in `kira/personas.py` so Ren remains calm and analytical without sounding like a formal news bulletin, and Mika remains warm, lively and expressive without defaulting to a clinical/medical-professional register in casual chat.
+- Added regression assertions in `tests/test_characters.py` to ensure each voice guide is present only for its intended character.
+- The earlier Rust delivery scoring and focused-prompt changes remain in place. The attempted extra mood-trait projection was reverted; existing per-character `character_scope` already receives profile traits, and the Rust baseline remains the source of truth.
+- Tests/build: NOT RUN by request. User-owned Windows verification remains pending; rebuild the Rust extension to include the earlier Rust delivery change.
