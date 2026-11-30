@@ -681,3 +681,12 @@ Added a regression for the fresh Python-loaded epoch shape (zero timestamp, empt
 - `sqlite_repository.py` now passes a dynamic transaction-boundary callback to `SqlitePendingMessageQueue`, rather than the bound `_db` method captured during initialization. This ensures replacing/instrumenting `_db` affects both message writes and queue flushes consistently.
 - Commit: `1710d92` (`fix(chat): keep pending queue transaction boundary dynamic`).
 - The prior CI failure (507 expected pending rows, only 1 observed) is explained by the queue flushing via a captured original `_db` during each subsequent message add; this fix addresses that injection seam. Await CI confirmation; not yet verified.
+
+
+## Legacy learning import compatibility fix — 2026-11-30
+- Working branch: `new-main`; no branch created.
+- Changed: `rust/emotional_engine/src/legacy_import.rs`.
+- Legacy learned trait values that exceed the current native learning band are now clamped to the nearest permitted value using `LearningPolicy::default().max_offset`; the importer no longer rejects the entire migration for this compatibility difference.
+- Added regression coverage for upper/lower band overflow and successful `LearningState::restore_json` validation of the migrated payload.
+- Updated: `rust/PROJECT_TRACKER.md`.
+- Not run: `cargo fmt`, focused Rust tests, `cargo test`, Clippy, PyO3 build/import, and Windows runtime acceptance. No GitHub Actions workflow was triggered.

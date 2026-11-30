@@ -177,10 +177,13 @@ fn import_learning(
             }
             let parsed = number(Some(value), 0.0, "personality trait")?.clamp(0.0, 1.0);
             let base = baseline[name];
-            if parsed < (base - 0.12).max(0.0) - 1e-9 || parsed > (base + 0.12).min(1.0) + 1e-9 {
-                return Err(format!("legacy learned trait {name} is outside its Rust learning band"));
-            }
-            traits.insert(name.clone(), parsed);
+            // Older Python learning profiles could drift farther than the current native
+            // policy allows. Preserve the closest valid learned value instead of aborting
+            // the entire character migration.
+            let max_offset = crate::learning::LearningPolicy::default().max_offset;
+            let low = (base - max_offset).max(0.0);
+            let high = (base + max_offset).min(1.0);
+            traits.insert(name.clone(), parsed.clamp(low, high));
         }
     }
 
@@ -486,6 +489,44 @@ mod tests {
 
         let root = runtime_path.parent().expect("test directory");
         std::fs::remove_dir_all(root).expect("remove temporary test directory");
+    }
+
+    #[test]
+    fn legacy_learning_import_clamps_traits_to_the_current_native_band() {
+        let mut character = profile();
+        character.baseline_traits = crate::learning::DEFAULT_BASELINE
+            .iter()
+            .map(|(name, value)| ((*name).to_owned(), *value))
+            .collect();
+
+        let payload = json!({
+            "runtime_state": {
+                "personality_traits": {
+                    "assertiveness": 0.95,
+                    "warmth": 0.50
+                },
+                "feedback_evidence": {
+                    "liked_support": {
+                        "count": 2,
+                        "applied": 1,
+                        "last_at": 75.0
+                    }
+                }
+            },
+            "legacy_mood": {}
+        });
+        let imported = convert(&character, &payload.to_string(), 100.0)
+            .expect("older learned traits should migrate within current native bounds");
+
+        let mut learning = crate::learning::LearningState::with_defaults(
+            character.id.clone(),
+            &character.baseline_traits,
+        );
+        learning.restore_json(&character.id, &imported.learning_json, 100.0)
+            .expect("migrated learning payload must satisfy native validation");
+
+        assert!((learning.trait_value("assertiveness").unwrap() - 0.74).abs() < 1e-9);
+        assert!((learning.trait_value("warmth").unwrap() - 0.64).abs() < 1e-9);
     }
 
 }

@@ -325,3 +325,10 @@
 - [~] **Test/CI coverage:** added a manual-only core safety workflow for Rust formatting/tests/Clippy and focused Python persistence/integration regressions. It is intentionally not triggered automatically, preserving the repository owner's GitHub Actions quota.
 - [~] **Tracker/source consistency:** restored the complete RustMoodShadowIntegration implementation that the eef2d6b commit had replaced with the retired 191-line runtime adapter. The restored implementation retains has_active_authority_marker; production kira/mood.py call sites require this facade. Current lock regressions live in tests/test_rust_integration_lock_safety.py. The older tests/test_rust_runtime_integration.py targets a retired API and is intentionally excluded from the manual workflow pending migration.
 - **Verification:** regression tests are authored but not executed. No GitHub Actions run was triggered. Keep these items in progress until the owner authorizes local/native verification.
+
+
+## Legacy learning import compatibility fix (2026-11-30)
+- Fixed the native legacy importer so learned personality traits from older Python profiles are clamped to the current Rust learning band (using the active native default policy) rather than aborting the entire character import.
+- The migration retains the nearest allowed learned value for each trait; invalid/non-numeric values and invalid evidence continue to fail closed.
+- Added a Rust regression covering both upper and lower band overflow for `assertiveness` and `warmth`, then restores the generated learning payload through the native validator.
+- Verification: regression authored; Rust tests/build were not executed in this GitHub-only environment. Owner-run tests remain pending.
