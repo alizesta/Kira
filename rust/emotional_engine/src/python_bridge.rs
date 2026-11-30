@@ -218,6 +218,13 @@ impl PyCharacterState {
     }
 }
 
+/// Load and merge all versioned emotion-library assets in native Rust.
+#[pyfunction]
+pub fn load_emotion_library_json(directory: &str) -> PyResult<String> {
+    crate::emotion_library::load_directory_json(directory)
+        .map_err(PyValueError::new_err)
+}
+
 /// Parse model-authored emotion tags using the native, validated emotion vocabulary.
 #[pyfunction]
 pub fn parse_reply_tags_json(text: &str, library_json: &str) -> PyResult<String> {
