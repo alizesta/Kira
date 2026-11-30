@@ -175,6 +175,11 @@ class VisionTaskTierTests(unittest.TestCase):
         VisionProviderExecutor(router).execute(b"frame", ocr_text="x" * 120)
         self.assertTrue(router.heavy)
 
+    def test_short_ocr_payload_keeps_normal_vision_route(self):
+        router = _VisionRouter()
+        VisionProviderExecutor(router).execute(b"frame", ocr_text="x" * 119)
+        self.assertFalse(router.heavy)
+
     def test_ordinary_frame_keeps_normal_vision_route(self):
         router = _VisionRouter()
         VisionProviderExecutor(router).execute(b"frame", context="وضعیت کلی بازی را بگو")
