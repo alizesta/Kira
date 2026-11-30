@@ -110,7 +110,7 @@ class Library:
         lib._add_reactions({
             "reactions": loaded.get("reactions") or {},
             "character_decay_profiles": loaded.get("character_decay_profiles") or {},
-        }, "Rust emotion library")
+        })
         lib._add_combinations({
             "combinations": loaded.get("combinations") or [],
             "conflicts": loaded.get("conflicts") or [],
@@ -135,7 +135,7 @@ class Library:
                 raise ValueError(f"{source}: Rust returned duplicate emotion ID {emotion.id!r}")
             self.emotions[emotion.id] = emotion
 
-    def _add_reactions(self, data, source):
+    def _add_reactions(self, data):
         profiles = data.get("character_decay_profiles") or {}
         if isinstance(profiles, dict):
             self.character_decay_profiles.update(profiles)
