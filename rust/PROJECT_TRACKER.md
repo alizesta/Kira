@@ -75,7 +75,7 @@
 ### Phase 4 — Unified TTS Bridge & Safe Modular Updater (Priority 4)
 *Goal: Decouple TTS engines behind a clean per-character bridge and protect updates with disk checks and one-click rollback.*
 
-- [ ] **TASK-023: Unified Per-Character TTS Bridge (`getSpeakers` & `speak`)**
+- [~] **TASK-023: Unified Per-Character TTS Bridge (`getSpeakers` & `speak`)**
   - **Target Layer:** Python Audio/TTS Manager (`kira/` voice pipeline)
   - **Scope:** Standardize local and cloud TTS engines behind a unified interface exposing `get_speakers()` and `speak(text, character_id, emotion)` so plugins and core modules trigger character-specific voices without engine-specific coupling.
   - **Acceptance Criteria:** Switching TTS backends or calling `speak` for `kira`, `ren`, or `mika` resolves the mapped voice cleanly via a single adapter interface.
@@ -124,8 +124,8 @@
 | Phase 1: Memory & Persona Isolation | 3 | 0 | 1 | 2 |
 | Phase 2: Dynamic Emotional Decay | 2 | 0 | 2 | 0 |
 | Phase 3: Smart Routing & Auto-Retry | 2 | 0 | 2 | 0 |
-| Phase 4: TTS Bridge & Safe Updater | 2 | 0 | 0 | 2 |
-| **Total** | **9** | **0** | **5** | **4** |
+| Phase 4: TTS Bridge & Safe Updater | 2 | 0 | 1 | 1 |
+| **Total** | **9** | **0** | **6** | **3** |
 
 
 ## Native behavior decision migration (2026-11-30)
@@ -222,3 +222,14 @@
 - Additional integration audit: provider-level regression coverage now verifies Google failures remain failover-eligible while same-target retries are disabled. Local TTS retry classification now includes `subprocess.TimeoutExpired`, covering Piper process timeouts without retrying permanent model/configuration errors. Corresponding tests added; execution remains pending.
 
 - Retry cancellation hardening: `_cancelled` now accepts `threading.Event`-style objects, predicates, and boolean flags; added regressions for `True` (abort before operation) and `False` (allow operation). Static review only; runtime test execution remains pending.
+
+
+## TASK-023 Initial Implementation Notes (2026-11-30)
+
+- Started TASK-023 on the existing `new-main` branch; no branch was created.
+- Added `kira/tts_bridge.py`: provider-neutral `TTSBridge`, `get_speakers()`, per-character backend/voice routing, validated profile selection, a local Speaker adapter, and a callback adapter for cloud/plugin SDK integrations.
+- Exposed backend registration, default-backend selection, character voice profiles and speaker discovery through `VoiceApplicationService`. Local Piper and Kitten are registered as distinct backends; cloud integrations can be injected without importing provider SDKs into the core.
+- Extended the local Speaker session with explicit `character_id`, `voice_id` and emotion metadata. Piper/Kitten synthesis now resolves character-specific voice settings; Persian text from Kitten profiles falls back to Piper. Streamed local speech now retains the active character identity.
+- Updated runtime and session speech call sites to pass the explicit character ID; extended voice service/port contracts accordingly.
+- Added `tests/test_tts_bridge.py` and regression coverage in `tests/test_voice_application.py` and `tests/test_voice_tts.py` for local/cloud routing, speaker discovery, profile validation/rollback, default backend switching, character isolation, Piper/Kitten selection and emotion propagation.
+- Static review only. Python tests and Windows audio runtime have not been executed in this GitHub-only environment. A concrete cloud provider SDK adapter is not bundled; the bridge exposes the callable integration contract for provider/plugin registration. Keep TASK-023 in progress pending concrete cloud integration and runtime verification.
