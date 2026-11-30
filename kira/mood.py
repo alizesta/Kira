@@ -65,58 +65,8 @@ def _serialize_character_transition(function):
 FILE_NAME = "kira_mood.json"
 ENERGY_START = 78.0
 STATE_FILE = "kira_emotional_state.json"
-SHOW = {
-    "happy": "light, bright, quick to laugh", "sad": "quieter, softer, shorter, a little vulnerable", "angry": "sharp, clipped, openly irritated",
-    "fearful": "cautious, worried, seeking reassurance", "disgusted": "visibly put off, recoils from the subject",
-    "surprised": "caught off guard, reacts with surprise", "curious": "asks, leans in, interested", "proud": "gloats a little, pleased with herself or him",
-    "arrogant": "haughty, superior, dismissive in a playful way", "smug": "self-satisfied, teasing from a position of confidence",
-    "playful": "mischievous, teasing, jokes", "teasing": "needling him affectionately", "tsundere": "pretends not to care while clearly caring",
-    "bored": "flat, restless, wants something to happen", "frustrated": "impatient, complaining", "affectionate": "warm, close, tender",
-    "flirty": "suggestive, teasing, intimate", "shy": "flustered, hesitant, deflecting", "embarrassed": "stammering, deflecting, a bit red",
-    "jealous": "sulky, possessive, demands his attention", "laughing": "laughing, can barely stay serious", "annoyed": "irritated, short with him",
-    "protective": "caring and fierce on his behalf", "excited": "fast, energetic, exclamatory", "thinking": "thoughtful, measured", "neutral": "even and calm",
-    "calm": "settled and unhurried", "hopeful": "quietly optimistic", "disappointed": "let down but composed",
-    "lonely": "missing company and connection", "guilty": "regretful and accountable", "grateful": "warmly thankful",
-    "nostalgic": "softly remembering the past", "confident": "self-assured without being dismissive",
-    "confused": "puzzled and seeking clarity", "relieved": "letting tension go", "content": "quietly satisfied",
-}
-# Behavioral disposition is separate from emotion: it changes HOW the active character responds, not WHAT they feel.
 BEHAVIORS = ("playful", "teasing", "tsundere", "sarcastic", "quiet", "affectionate", "clingy", "stubborn",
              "sulking", "cheerful", "reserved", "protective", "focused", "flirty")
-BEHAVIOR_SHOW = {
-    "playful": "mischievous and ready to joke", "teasing": "lightly needles him with affection",
-    "tsundere": "acts dismissive while quietly caring", "sarcastic": "uses dry wit when the moment is safe",
-    "quiet": "speaks less and gives more space", "affectionate": "warm and close",
-    "clingy": "wants attention and closeness", "stubborn": "holds her ground and does not yield immediately",
-    "sulking": "goes quiet or mildly pouty after being hurt", "cheerful": "bright and upbeat",
-    "reserved": "careful and less expressive", "protective": "supportive and watchful",
-    "focused": "direct, practical and attentive", "flirty": "playfully affectionate and coy",
-}
-# Behavioral response dynamics are owned by the Rust engine.
-
-USER_STATES = {
-    "down": (None, "He sounds down, tired or lonely. Be warm and steady; acknowledge how he feels before offering help."),
-    "stressed": (None, "He sounds stressed or worried. Be calm, supportive and concrete; avoid teasing."),
-    "hostile": (None, "He is being harsh with her. She may be hurt or firm, but never cruel or threatening."),
-    "frustrated": (None, "He is frustrated about something. Take his side and keep the response practical."),
-    "praise": (None, "He is praising her. Let her be proud or flustered without overdoing it."),
-    "flirt": (None, "He is affectionate or flirty. Answer warmly and playfully, without becoming explicit."),
-    "thanks": (None, "He thanked her. Keep the response short and warm."),
-    "excited": (None, "He is excited or celebrating. Share the energy genuinely."),
-    "joke": (None, "He is joking or laughing. A light response is appropriate."),
-    "apology": (None, "He apologised. Soften naturally; do not hold a long grudge."),
-    "goodbye": (None, "He is leaving. Give a short, warm goodbye."),
-    "jealous": (None, "He mentioned someone or something that could make her jealous. Keep it playful, never nasty."),
-    "bored": (None, "He is bored. Suggest something engaging and keep the tone lively."),
-    "achievement": (None, "He achieved something. Celebrate it genuinely and ask how it went."),
-    "hurt": (None, "He is hurt by her. Take it seriously, avoid defensiveness and apologise when appropriate."),
-    "gaming": (None, "He is about to play. Be energetic and ready to join in.")
-}
-
-# which user states change how she must DELIVER (kept even in short task-mode blocks)
-SERIOUS = ("down", "stressed", "hostile", "hurt")
-
-
 
 
 def _safe_character_id(character_id) -> str:
