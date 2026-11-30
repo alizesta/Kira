@@ -160,10 +160,27 @@ pub(crate) fn initialize(
         }
         _ => {}
     }
-    transaction.execute(
-        "INSERT OR IGNORE INTO meta(key,value) VALUES('schema_version',?1)",
-        [SCHEMA_VERSION.to_string()],
-    )?;
+    let stored_schema: Option<String> = transaction
+        .query_row("SELECT value FROM meta WHERE key='schema_version'", [], |row| row.get(0))
+        .optional()?;
+    if let Some(value) = stored_schema {
+        let version = value.parse::<i64>()
+            .map_err(|_| MemoryError::InvalidInput("stored memory schema version is invalid"))?;
+        if version > SCHEMA_VERSION {
+            return Err(MemoryError::SchemaVersion { found: version, supported: SCHEMA_VERSION });
+        }
+        if version < SCHEMA_VERSION {
+            transaction.execute(
+                "UPDATE meta SET value=?1 WHERE key='schema_version'",
+                [SCHEMA_VERSION.to_string()],
+            )?;
+        }
+    } else {
+        transaction.execute(
+            "INSERT INTO meta(key,value) VALUES('schema_version',?1)",
+            [SCHEMA_VERSION.to_string()],
+        )?;
+    }
     transaction.pragma_update(None, "user_version", SCHEMA_VERSION)?;
     transaction.commit()?;
     Ok(())
