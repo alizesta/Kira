@@ -165,15 +165,31 @@ fn ingest_fact_tx(
         .ok_or(MemoryError::InvalidInput("ingested facts require a stable origin key"))?;
     if let Some(existing) = query_fact_by_origin(transaction, character_id, key)? {
         if matches!(existing.status.as_str(), "active" | "uncertain") {
-            let status = if existing.status == "uncertain" && draft.status == "active" {
-                "active"
+            let promote = existing.status == "uncertain" && draft.status == "active";
+            if promote {
+                draft.supersedes = supersession_candidates(
+                    transaction, character_id, &draft, Some(&existing.id),
+                )?;
+                validate_supersedes(transaction, character_id, &draft.supersedes, Some(&existing.id))?;
+                for old_id in &draft.supersedes {
+                    transaction.execute(
+                        "UPDATE facts SET status='superseded', updated_at=?3 WHERE character_id=?1 AND id=?2",
+                        params![character_id.as_str(), old_id.as_str(), now],
+                    )?;
+                }
+                transaction.execute(
+                    "UPDATE facts SET status='active', supersedes=?3, updated_at=?4 WHERE character_id=?1 AND id=?2",
+                    params![
+                        character_id.as_str(), existing.id.as_str(),
+                        serde_json::to_string(&draft.supersedes)?, now
+                    ],
+                )?;
             } else {
-                existing.status.as_str()
-            };
-            transaction.execute(
-                "UPDATE facts SET status=?3, updated_at=?4 WHERE character_id=?1 AND id=?2",
-                params![character_id.as_str(), existing.id.as_str(), status, now],
-            )?;
+                transaction.execute(
+                    "UPDATE facts SET updated_at=?3 WHERE character_id=?1 AND id=?2",
+                    params![character_id.as_str(), existing.id.as_str(), now],
+                )?;
+            }
             add_evidence_tx(transaction, character_id, &existing.id, message_id, speaker, quote, now)?;
             return Ok(false);
         }
@@ -271,7 +287,9 @@ fn record_moment(
     local_date: &str,
     now: i64,
 ) -> Result<bool, MemoryError> {
-    let valid_to = now.checked_add(extract::moment_ttl_seconds(&moment.kind).unwrap_or(0))
+    let ttl = extract::moment_ttl_seconds(&moment.kind)
+        .ok_or(MemoryError::InvalidInput("unsupported moment kind"))?;
+    let valid_to = now.checked_add(ttl)
         .ok_or(MemoryError::InvalidInput("moment expiration timestamp overflow"))?;
     let display = extract::label_moment(&moment.kind, &moment.sentence, local_date);
     let draft = fact_draft(
@@ -449,7 +467,9 @@ pub fn observe_message(
                     title_character(character_id),
                     truncate_chars(&last_reply, 140)
                 );
-                let valid_to = now.checked_add(extract::moment_ttl_seconds("joke").unwrap_or(0))
+                let ttl = extract::moment_ttl_seconds("joke")
+                    .ok_or(MemoryError::InvalidInput("joke expiration policy is missing"))?;
+                let valid_to = now.checked_add(ttl)
                     .ok_or(MemoryError::InvalidInput("joke expiration timestamp overflow"))?;
                 let draft = fact_draft(
                     "user", "joke", &display, &display, "event", "active", "user_laughter",
