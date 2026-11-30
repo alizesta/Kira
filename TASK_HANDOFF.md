@@ -540,3 +540,11 @@ Added a regression for the fresh Python-loaded epoch shape (zero timestamp, empt
 - Replaced effective-half-life division with direct exponent scaling `(elapsed / half_life) * decay_rate` for emotion, behavior and momentum decay. This avoids an effective half-life underflowing to zero for valid subnormal positive half-lives at rate 4.0.
 - Added a Rust regression for zero-elapsed stability at the smallest positive f64 half-life and maximum decay rate.
 - Static count: 45 Rust tests plus two helpers in the emotional-engine test module. No test execution has occurred.
+
+
+## TASK-022 — silent retry implementation (2026-11-30)
+- Working branch: `new-main` (no branch created).
+- Added `kira/retry_utils.py` with maximum two retries (250ms, 500ms), transient classification and cancellation-aware waits.
+- Wired sentence-level TTS synthesis worker to retry transient failures before surfacing failure.
+- Added `tests/test_retry_utils.py` coverage for retry count, delays, classification and permanent failures. LLM request-path integration remains pending.
+- Tests authored but not run; remote environment cannot execute Python application/tests.
