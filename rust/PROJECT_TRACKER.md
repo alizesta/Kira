@@ -146,5 +146,5 @@
 - Updated `kira/emotion/rust_policy.py` to validate a selected character's rate (finite, non-boolean, 0.1–4.0) and project it into Rust-owned emotion and behavior half-life settings. Unknown characters retain shared defaults.
 - Updated `RustSelfAwarenessShadow.register` to pass the explicit character ID when building the Rust runtime config. This keeps policy selection character-scoped; the Rust aggregate continues to own decay execution.
 - Added `tests/test_emotion_decay_profiles.py` for distinct rates, unknown-character fallback, missing-rate neutral behavior, and invalid values.
-- Prompt integration remains under audit: the existing production snapshot is the source for prompt mood projection; verify the active prompt assembly path consumes the fresh decayed snapshot before marking TASK-020 implementation complete.
+- Audited prompt integration: `mood._build_block()` calls `_rust_authoritative_snapshot()`, which calls `RustMoodShadowIntegration.authoritative_snapshot()`; that obtains `production_snapshot()`, whose `view_json(character_id, now)` advances the Rust aggregate before projecting emotion/behavior into the prompt. Thus the next prompt reads the time-decayed state with explicit character scope.
 - Tests have not been executed in this remote-only environment. TASK-020 remains in progress.
