@@ -90,19 +90,19 @@ class DecisionEngine:
             for name in decision.secondary_behaviours if name in BEHAVIOUR_GUIDES
         ]
         secondary_text = (
-            "Compatible secondary tendencies: " + " | ".join(secondary) + "\\n"
+            "Compatible secondary tendencies: " + " | ".join(secondary) + "\n"
             if secondary else ""
         )
         initiative_text = INITIATIVE_GUIDANCE.get(decision.initiative, INITIATIVE_GUIDANCE["wait"])
         return (
-            "[CHARACTER DECISION]\\n"
-            f"Selected behaviour: {decision.behaviour} (intensity {decision.intensity}/100).\\n"
-            f"Behaviour instruction: {guide}\\n"
+            "[CHARACTER DECISION]\n"
+            f"Selected behaviour: {decision.behaviour} (intensity {decision.intensity}/100).\n"
+            f"Behaviour instruction: {guide}\n"
             f"{secondary_text}"
-            f"Initiative policy ({decision.initiative}): {initiative_text}\\n"
-            f"Stable character traits (0-1): {traits}.\\n"
-            f"Decision factors: {', '.join(decision.reasons) if decision.reasons else 'baseline character'}\\n"
-            f"{safety}\\n"
+            f"Initiative policy ({decision.initiative}): {initiative_text}\n"
+            f"Stable character traits (0-1): {traits}.\n"
+            f"Decision factors: {', '.join(decision.reasons) if decision.reasons else 'baseline character'}\n"
+            f"{safety}\n"
             "Do not announce these internal labels. Express the decision naturally in the user's language. "
             "Do not claim human consciousness, private experiences or memories that are not present in supplied context. "
             "The user's actual request remains the priority."
