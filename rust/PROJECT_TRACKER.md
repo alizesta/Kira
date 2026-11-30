@@ -152,7 +152,7 @@ When the owner lifts the waiver, run these gates and report exact results. Until
 ### 2026-11-30 — Stage 5 — Agent: Hana [SOURCE PREPARATION — VERIFICATION DEFERRED]
 - **Result:** Added a per-character durable authority-active marker before cutover and startup recovery before `_runtime_for` returns a character runtime. Recovery validates marker/journal scope, disables stale authority/diagnostic rollout intent, restores the pre-cutover Python state and traits, verifies the persisted projection, then clears the marker. Missing/corrupt evidence blocks startup. This is fail-safe rollback, not yet lossless restart continuity.
 - **Files:** `kira/mood.py`, `kira/emotion/rust_runtime_integration.py`, `tests/test_rust_authority_restart_recovery.py`, `rust/docs/STAGE5_ACCEPTANCE.md`, `rust/PROJECT_TRACKER.md`.
-- **Coverage authored:** Runtime-factory recovery ordering, successful checkpoint restore, stale rollout disable, missing-journal fail-closed behavior and cross-character marker rejection.
+- **Coverage authored:** Runtime-factory recovery ordering, successful checkpoint restore, stale rollout disable, missing-journal fail-closed behavior, cross-character marker rejection and marker retention when Python read-back fails.
 - **Checks:** GitHub fetch-back and static source inspection only. No Python tests, builds, imports, parity, formatting, Clippy, Windows/PyO3 or GitHub Actions run.
 - **Status:** Source rollback-recovery implementation added; runtime recovery, native sidecar reconciliation, lossless restart continuity, full rollback and Stage 2–4 acceptance remain unverified. Authority hard block remains active.
 
