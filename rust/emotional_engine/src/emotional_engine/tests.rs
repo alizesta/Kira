@@ -30,9 +30,9 @@ fn configured_engine_with_relationship_deltas() -> EmotionalEngine {
         21_600.0,
         86_400.0,
         80,
-        CUSTOM_RELATIONSHIP_DELTAS_JSON,
-    ,
-        1.0)
+        1.0,
+        CUSTOM_RELATIONSHIP_DELTAS_JSON
+    )
     .unwrap()
 }
 
@@ -478,9 +478,9 @@ fn partial_relationship_delta_json_keeps_python_defaults_and_ignores_unknown_key
         21_600.0,
         86_400.0,
         80,
-        r#"{"thanks_closeness":0.5,"unknown_policy_key":99}"#,
-    ,
-        1.0)
+        1.0,
+        r#"{"thanks_closeness":0.5,"unknown_policy_key":99}"#
+    )
     .unwrap();
     engine
         .observe_user_message(vec!["thanks".into()], 1_000.0)
@@ -494,9 +494,20 @@ fn partial_relationship_delta_json_keeps_python_defaults_and_ignores_unknown_key
 #[test]
 fn invalid_relationship_delta_json_is_rejected_by_both_constructors() {
     assert!(EmotionalEngine::with_config(
-        1_000.0, 1_320.0, 3_300.0, 0.0032, 0.7, 0.35, 2.0, 2_700.0, 21_600.0, 86_400.0, 80, "{",
-    ,
-        1.0)
+        1_000.0,
+        1_320.0,
+        3_300.0,
+        0.0032,
+        0.7,
+        0.35,
+        2.0,
+        2_700.0,
+        21_600.0,
+        86_400.0,
+        80,
+        1.0,
+        "{"
+    )
     .is_err());
     assert!(EmotionalEngine::with_config(
         1_000.0,
@@ -510,23 +521,33 @@ fn invalid_relationship_delta_json_is_rejected_by_both_constructors() {
         21_600.0,
         86_400.0,
         80,
-        r#"{"thanks_closeness":1e999}"#,
-    ,
-        1.0)
+        1.0,
+        r#"{"thanks_closeness":1e999}"#
+    )
     .is_err());
 
     let engine = configured_engine_with_relationship_deltas();
     let payload = engine.to_json().unwrap();
     assert!(EmotionalEngine::from_json_with_config(
-        &payload, 1_320.0, 3_300.0, 0.0032, 0.7, 0.35, 2.0, 2_700.0, 21_600.0, 86_400.0, 80, "{",
-    ,
-        1.0)
+        &payload,
+        1_320.0,
+        3_300.0,
+        0.0032,
+        0.7,
+        0.35,
+        2.0,
+        2_700.0,
+        21_600.0,
+        86_400.0,
+        80,
+        1.0,
+        "{"
+    )
     .is_err());
 }
 
 #[test]
-fn restore_keeps_full_runtime_and_relationship_delta_policy() {
-    let mut engine = EmotionalEngine::with_config(
+fn restore_keeps_full_runti
         1_000.0,
         60.0,
         120.0,
@@ -536,6 +557,11 @@ fn restore_keeps_full_runtime_and_relationship_delta_policy() {
         4.0,
         100.0,
         200.0,
+        300.0,
+        2,
+        1.0,
+        CUSTOM_RELATIONSHIP_DELTAS_JSON
+    0,
         300.0,
         2,
         CUSTOM_RELATIONSHIP_DELTAS_JSON,
@@ -559,9 +585,9 @@ fn restore_keeps_full_runtime_and_relationship_delta_policy() {
         200.0,
         300.0,
         2,
-        CUSTOM_RELATIONSHIP_DELTAS_JSON,
-    ,
-        1.0)
+        1.0,
+        CUSTOM_RELATIONSHIP_DELTAS_JSON
+    )
     .unwrap();
     restored
         .observe_relationship_signals(vec!["thanks".into()], false)
@@ -584,9 +610,21 @@ fn restore_keeps_full_runtime_and_relationship_delta_policy() {
 }
 
 #[test]
-fn configured_policy_and_batched_message_match_python_runtime_rules() {
-    let mut engine = EmotionalEngine::with_config(
-        1_000.0, 60.0, 120.0, 0.01, 2.5, 1.25, 4.0, 2_700.0, 21_600.0, 86_400.0, 80, "{}",
+fn configured_policy_and_batched_mes
+        1_000.0,
+        60.0,
+        120.0,
+        0.01,
+        2.5,
+        1.25,
+        4.0,
+        2_700.0,
+        21_600.0,
+        86_400.0,
+        80,
+        1.0,
+        "{}"
+     120.0, 0.01, 2.5, 1.25, 4.0, 2_700.0, 21_600.0, 86_400.0, 80, "{}",
     ,
         1.0)
     .unwrap();
@@ -655,13 +693,21 @@ fn unknown_batched_signals_are_ignored_like_python_without_dropping_the_message(
 }
 
 #[test]
-fn runtime_config_rejects_invalid_values_and_can_be_restored() {
-    assert!(EmotionalEngine::with_config(
-        1_000.0, 0.0, 3_300.0, 0.0032, 0.7, 0.35, 2.0, 2_700.0, 21_600.0, 86_400.0, 80, "{}"
-    ,
-        1.0)
-    .is_err());
-    assert!(EmotionalEngine::with_config(
+fn runtime_config_re
+        1_000.0,
+        0.0,
+        3_300.0,
+        0.0032,
+        0.7,
+        0.35,
+        2.0,
+        2_700.0,
+        21_600.0,
+        86_400.0,
+        80,
+        1.0,
+        "{}"
+    300.0, 0.0032, 0.7, 0.35, 2.0, 2_700.0, 21_600.0, 86_400.0,
         1_000.0,
         1_320.0,
         3_300.0,
@@ -673,22 +719,48 @@ fn runtime_config_rejects_invalid_values_and_can_be_restored() {
         21_600.0,
         86_400.0,
         80,
+        1.0,
         "{}"
-    ,
-        1.0)
-    .is_err());
+    _700.0,
+        21_600.0,
+        86_400.0,
+        80,
+        "{}"
 
-    let mut engine = EmotionalEngine::with_config(
-        1_000.0, 60.0, 120.0, 0.01, 2.5, 1.25, 4.0, 2_700.0, 21_600.0, 86_400.0, 80, "{}",
+        1_000.0,
+        60.0,
+        120.0,
+        0.01,
+        2.5,
+        1.25,
+        4.0,
+        2_700.0,
+        21_600.0,
+        86_400.0,
+        80,
+        1.0,
+        "{}"
+     120.0, 0.01, 2.5, 1.25, 4.0, 2_700.0, 21_600.0, 86_400.0, 80, "{}",
     ,
         1.0)
     .unwrap();
     engine.observe_signal("excited", 1_000.0).unwrap();
     let payload = engine.to_json().unwrap();
     let mut restored = EmotionalEngine::from_json_with_config(
-        &payload, 60.0, 120.0, 0.01, 2.5, 1.25, 4.0, 2_700.0, 21_600.0, 86_400.0, 80, "{}",
-    ,
-        1.0)
+        &payload,
+        60.0,
+        120.0,
+        0.01,
+        2.5,
+        1.25,
+        4.0,
+        2_700.0,
+        21_600.0,
+        86_400.0,
+        80,
+        1.0,
+        "{}"
+    )
     .unwrap();
     restored.advance(1_060.0).unwrap();
     assert!((restored.state.emotions["excited"] - 11.0).abs() < 0.001);
@@ -901,11 +973,21 @@ fn twenty_four_hour_absence_adds_nostalgia() {
     assert_eq!(engine.state.emotions["affectionate"], 12.0);
     assert_eq!(engine.state.emotions["lonely"], 5.0);
     assert_eq!(engine.state.emotions["nostalgic"], 10.0);
-    assert_eq!(engine.state.behaviors["clingy"], 5.0);
-}
-
-#[test]
-fn recent_events_obey_configured_capacity_and_restore_defaults() {
+    assert
+        1_000.0,
+        1_320.0,
+        3_300.0,
+        0.0032,
+        0.7,
+        0.35,
+        2.0,
+        2_700.0,
+        21_600.0,
+        86_400.0,
+        2,
+        1.0,
+        "{}"
+    lts() {
     let mut engine = EmotionalEngine::with_config(
         1_000.0, 1_320.0, 3_300.0, 0.0032, 0.7, 0.35, 2.0, 2_700.0, 21_600.0, 86_400.0, 2, "{}",
     ,
@@ -921,21 +1003,37 @@ fn recent_events_obey_configured_capacity_and_restore_defaults() {
     let old_payload = r#"{"schema":1,"updated_at":1000.0,"emotions":{},"behaviors":{},"energy":76.0,"relationship":{"trust":50.0,"closeness":28.0,"familiarity":12.0,"comfort":45.0,"tension":0.0},"last_signal":""}"#;
     let restored = EmotionalEngine::from_json(old_payload).unwrap();
     assert_eq!(restored.state.last_interaction, 0.0);
-    assert!(restored.state.last_user_signals.is_empty());
-    assert!(restored.state.recent_events.is_empty());
-}
-
-#[test]
-fn away_policy_requires_ordered_finite_thresholds() {
-    assert!(EmotionalEngine::with_config(
-        1_000.0, 1_320.0, 3_300.0, 0.0032, 0.7, 0.35, 2.0, 21_600.0, 2_700.0, 86_400.0, 80, "{}"
-    ,
-        1.0)
-    .is_err());
-    assert!(EmotionalEngine::with_config(
+    assert!(restored.state.last_user_signals.
         1_000.0,
         1_320.0,
         3_300.0,
+        0.0032,
+        0.7,
+        0.35,
+        2.0,
+        21_600.0,
+        2_700.0,
+        86_400.0,
+        80,
+        1.0,
+        "{}"
+    e_thresholds() {
+    assert!(EmotionalEngine::with_config(
+
+        1_000.0,
+        1_320.0,
+        3_300.0,
+        0.0032,
+        0.7,
+        0.35,
+        2.0,
+        2_700.0,
+        f64::INFINITY,
+        86_400.0,
+        80,
+        1.0,
+        "{}"
+            3_300.0,
         0.0032,
         0.7,
         0.35,
