@@ -232,16 +232,20 @@ class VoiceApplicationService(VoiceService):
         self.tts_bridge.backends[key] = backend
 
     def set_character_tts_profile(self, character_id: str, profile: dict[str, Any]) -> None:
-        previous = self.settings
-        settings = dict(previous or {})
-        profiles = dict(settings.get("character_tts_profiles") or {})
+        settings = self.settings
+        if not isinstance(settings, dict):
+            raise TypeError("Voice settings must be a mutable mapping")
+        previous_profiles = settings.get("character_tts_profiles")
+        profiles = dict(previous_profiles or {})
         profiles[str(character_id).strip().lower()] = dict(profile)
         settings["character_tts_profiles"] = profiles
-        self.settings = settings
         try:
             self.tts_bridge.set_character_profile(character_id, profile)
         except Exception:
-            self.settings = previous
+            if previous_profiles is None:
+                settings.pop("character_tts_profiles", None)
+            else:
+                settings["character_tts_profiles"] = previous_profiles
             raise
 
     def speak(self, text, rate=None, pitch=None, cache=False, *, character_id=None, emotion=None):
