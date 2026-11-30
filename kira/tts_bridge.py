@@ -117,7 +117,22 @@ class TTSBridge:
             for key, value in (backends or {}).items()
             if str(key).strip() and value is not None
         }
-        self.profiles = deepcopy(profiles) if isinstance(profiles, dict) else {}
+        for engine_id, backend in self.backends.items():
+            if not callable(getattr(backend, "get_speakers", None)) or not callable(getattr(backend, "speak", None)):
+                raise TypeError(f"TTS backend '{engine_id}' must implement get_speakers() and speak()")
+        self.profiles = {}
+        if isinstance(profiles, dict):
+            for character_id, profile in profiles.items():
+                if not isinstance(profile, dict):
+                    continue
+                try:
+                    cid = self._normalise_character_id(character_id)
+                except ValueError:
+                    continue
+                self.profiles[cid] = {
+                    "engine": str(profile.get("engine") or "").strip().lower(),
+                    "voice_id": str(profile.get("voice_id") or "").strip(),
+                }
         self.default_character_id = self._normalise_character_id(default_character_id)
         self.default_engine = str(default_engine or "local").strip().lower()
         if not self.backends:
@@ -136,7 +151,9 @@ class TTSBridge:
         cid = self._normalise_character_id(character_id or self.default_character_id)
         profile = self.profiles.get(cid, {})
         selected_engine = str(profile.get("engine") or self.default_engine).strip().lower()
-        engines = [selected_engine] if selected_engine in self.backends else list(self.backends)
+        if selected_engine not in self.backends:
+            raise ValueError(f"TTS backend '{selected_engine}' is not registered for character '{cid}'")
+        engines = [selected_engine]
         result = []
         for engine_id in engines:
             backend = self.backends[engine_id]
