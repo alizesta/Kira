@@ -9,6 +9,40 @@ LOCAL_ONLY = "local_only"
 CLOUD_PERMITTED = "cloud_permitted"
 _PROTECTED_ROLES = frozenset({"surface", "deep", "reflection", "memory"})
 
+_FAST_LOCAL_MODEL = "qwen2.5:3b"
+_FAST_CLOUD_MODEL = "gemini-flash-lite-latest"
+_HEAVY_MODEL_PRIORITY = ("gemini-4-hydrogen", "gemini-3.8-flash")
+
+
+def _model_id(route):
+    return str(route.get("model") or "").strip().casefold()
+
+
+def _surface_model_rank(route, provider_cfg, provider_kind, is_google):
+    model = _model_id(route)
+    provider = route.get("provider")
+    cfg = provider_cfg(route)
+    if model == _FAST_LOCAL_MODEL and provider_kind(provider, cfg) == "local":
+        return 0
+    if model == _FAST_CLOUD_MODEL and is_google(provider, cfg):
+        return 1
+    if provider_kind(provider, cfg) == "local":
+        return 2
+    return 3
+
+
+def _heavy_model_rank(route, provider_cfg, is_google):
+    model = _model_id(route)
+    provider = route.get("provider")
+    cfg = provider_cfg(route)
+    if is_google(provider, cfg):
+        try:
+            return _HEAVY_MODEL_PRIORITY.index(model)
+        except ValueError:
+            return len(_HEAVY_MODEL_PRIORITY)
+    return len(_HEAVY_MODEL_PRIORITY) + 1
+
+
 
 def normalize_network_policy(value):
     """Normalize network permission using a fail-closed default.
@@ -179,6 +213,21 @@ class RoutePolicyEngine:
                 ) == "cloud"
             ]
             routes = local_routes + cloud_routes
+
+        # Task-aware model tiers apply only to automatic ordering. Explicit manual
+        # and per-request preferred routes are still pinned below.
+        if not vision_only and role == "surface":
+            routes = sorted(
+                routes,
+                key=lambda route: _surface_model_rank(
+                    route, provider_cfg, provider_kind, is_google
+                ),
+            )
+        elif not vision_only and role == "deep":
+            routes = sorted(
+                routes,
+                key=lambda route: _heavy_model_rank(route, provider_cfg, is_google),
+            )
 
         manual_id = str(settings.get("manual_route_id") or "")
         manual = next(
