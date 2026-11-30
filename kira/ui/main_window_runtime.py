@@ -257,7 +257,8 @@ class RuntimeController(RuntimeVoiceMixin, WindowFeatureController):
         phase = e.get("phase")
         if phase == "tool_start":
             label = str(e.get("label") or e.get("tool") or "ابزار")
-            self.context.views.status.setText(f"🔧 {label}…")
+            if self.context.state.cur is self.context.state.front:
+                self.context.views.status.setText(f"🔧 {label}…")
             if self.context.state.cur is self.context.state.front:
                 self.context.views.kode_activity.begin(f"در حال {label}…", key=str(e.get("tool") or label))
         elif phase == "tool_done":
@@ -274,7 +275,9 @@ class RuntimeController(RuntimeVoiceMixin, WindowFeatureController):
                     activity.finish(key, f"{label}: {status}", state="failed")
         elif phase == "plan_step":
             label = f"مرحله {e.get('i', '?')} از {e.get('n', '?')}: {e.get('title', '')}"
-            self.context.views.status.setText("🧭 " + label)
+            if self.context.state.cur is self.context.state.front:
+                if self.context.state.cur is self.context.state.front:
+                self.context.views.status.setText("🧭 " + label)
             if self.context.state.cur is self.context.state.front:
                 self.context.views.kode_activity.begin(label, key=f"plan:{e.get('i', '?')}")
         elif phase == "plan_ready":
