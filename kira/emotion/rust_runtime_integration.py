@@ -271,13 +271,7 @@ class RustMoodShadowIntegration:
             if aggregate is None:
                 raise RustAuthorityError(f"Rust aggregate is unavailable for character {cid}")
             try:
-                payload = json.loads(aggregate.snapshot_json(cid, time.time()))
-                snapshot = payload.get("snapshot", {})
-                profile = snapshot.get("profile", {}) if isinstance(snapshot, dict) else {}
-                traits = profile.get("baseline_traits") if isinstance(profile, dict) else None
-                if not isinstance(traits, dict):
-                    raise ValueError("baseline trait map is missing")
-                return {str(name): float(value) for name, value in traits.items()}
+                return aggregate.baseline_traits(cid)
             except (TypeError, ValueError, KeyError) as error:
                 raise RustAuthorityError(
                     f"Rust baseline traits are invalid for character {cid}"
