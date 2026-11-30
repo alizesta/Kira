@@ -98,12 +98,12 @@ Python avatar/UI layer:
 - KR-12: migrate emotional memory and relationship lifecycle plus legacy data migration.
 - KR-13: switch all mutations, persistence and semantic reads to Rust; remove duplicate Python domain rules. UI animation remains Python presentation.
 
-## Legacy Python source owners on the migration baseline
+## Legacy Python source inventory and current ownership
 
-- `kira/emotion/runtime.py`: canonical emotional state, emotion/behavior decay, energy recovery, relationship values, emotional memories, recent events, user signals, reply carry-over, personality traits, feedback evidence, and initiative timestamps.
-- `kira/mood.py`: active-character selection/context, user-state detection and delivery guidance, prompt block/avatar hint, legacy mood compatibility, and per-character runtime cache/migration.
-- `kira/character/traits.py` and `kira/character/learning.py`: trait baselines, bounded learning rules, direct feedback detection, threshold and cooldown.
-- `kira/character/relationship.py`: relationship drift policy.
+- `kira/emotion/runtime.py` (retired): its canonical state and deterministic transitions have been migrated to the Rust aggregate; no Python runtime fallback remains.
+- `kira/mood.py`: active-character selection/context, Rust event orchestration, prompt wording/avatar hints, legacy file-path migration adapter and per-character context. It does not classify user signals or select delivery behavior.
+- `kira/character/traits.py`: stable profile baseline constants only. Bounded learning rules, feedback categories, thresholds and cooldown are owned by Rust.
+- Relationship drift policy is owned by `relationship` and `emotional_engine` Rust modules; no active Python relationship engine remains.
 - `kira/brain.py`: per-character bounded reflection hints, rule-based checks, optional model reflection, rate limits, and memory-writer scheduling.
 - `kira/personality.py` and `kira/characters/*.py`: shared capability policy plus distinct character identity and expression profiles.
 - `kira/evidence_memory*.py`: shared evidence-oriented user memory. This is not the same data domain as a character's emotional memories and must not be merged into it.
@@ -210,7 +210,7 @@ The facade coordinates modules; it does not implement their policies. No module 
 | `learning::codec` (`learning/codec.rs`) | Versioned serialization/deserialization and validation of learning payloads | Implemented; private submodule of `learning` |
 | `learning::profile` (`learning/profile.rs`) | Character learning state, bounded profile updates, revision history and rollback | Implemented; private submodule of `learning` |
 | `python_bridge` | Thin PyO3 wrapper for per-character snapshot, learning restore and persistence contracts | Implemented; production aggregate API is wired, native verification pending |
-| `behavior` | Delivery disposition, suppression and priority resolution | Planned; currently represented inside emotion transitions |
+| `behavior` | Delivery scoring, sensitive-context overrides, compatible secondary tendencies, initiative normalization and deterministic tie-breaking | Implemented in pure Rust and exposed through the character-scoped PyO3 facade; authored regression tests remain unexecuted |
 | `self_awareness` | Public facade coordinating identity, state, emotion, memory, introspection and learning | Rust facade + scoped learning APIs + aggregate snapshot integration authored; native/PyO3 verification pending |
 | Python adapter | Per-character Rust aggregate sidecar, timestamps, projections, owner-approved cutover, restart resume and explicit rollback | Source implemented; native/runtime acceptance pending |
 
