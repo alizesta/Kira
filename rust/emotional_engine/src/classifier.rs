@@ -273,3 +273,47 @@ pub fn classify_feedback(value: &str) -> Option<FeedbackCategory> {
     }
     None
 }
+
+#[cfg(test)]
+mod reply_tests {
+    use super::*;
+
+    #[test]
+    fn reply_keyword_fallback_uses_hit_count_and_priority() {
+        let emotions = serde_json::json!([
+            {"id":"happy","priority":10,"keywords":["great","nice"]},
+            {"id":"excited","priority":20,"keywords":["great","awesome"]}
+        ]);
+        let config = serde_json::json!({"min_hits":1,"base":30,"per_hit":8,"max":55});
+        assert_eq!(
+            classify_reply_emotion("great awesome", &emotions, &config),
+            Some(("excited".to_owned(), 38))
+        );
+    }
+
+    #[test]
+    fn reply_keyword_fallback_preserves_first_entry_on_full_tie() {
+        let emotions = serde_json::json!([
+            {"id":"first","priority":20,"keywords":["hello"]},
+            {"id":"second","priority":20,"keywords":["hello"]}
+        ]);
+        assert_eq!(
+            classify_reply_emotion("hello", &emotions, &serde_json::Value::Null),
+            Some(("first".to_owned(), 30))
+        );
+    }
+
+    #[test]
+    fn reply_keyword_fallback_respects_minimum_hits_and_skips_neutral() {
+        let emotions = serde_json::json!([
+            {"id":"neutral","priority":100,"keywords":["hello"]},
+            {"id":"happy","priority":10,"keywords":["hello","great"]}
+        ]);
+        let config = serde_json::json!({"min_hits":2});
+        assert_eq!(classify_reply_emotion("hello", &emotions, &config), None);
+        assert_eq!(
+            classify_reply_emotion("hello great", &emotions, &config),
+            Some(("happy".to_owned(), 38))
+        );
+    }
+}
