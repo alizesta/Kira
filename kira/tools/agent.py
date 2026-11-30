@@ -20,7 +20,7 @@ import re
 import threading
 import time
 from collections import deque
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from contextvars import ContextVar
 from dataclasses import dataclass, field, replace
 
@@ -842,7 +842,13 @@ class ToolAgent(AutonomyMixin):
                     return self._run_fast(plan.fast_call, on_chunk or (lambda s: None), on_tool)
                 if getattr(plan, "complex", False) and self.planning_enabled():
                     return self.run_planned(router, messages, system_prompt, temperature, plan, retry_index, on_chunk, on_event, on_tool)
-                return self._run_simple(router, messages, system_prompt, self.temperature(temperature), plan, retry_index, on_chunk or (lambda s: None), on_event, on_tool)
+                # Every model round that reasons about or invokes tools belongs to
+                # the heavy tier. The direct local fast-command path above makes no
+                # model request and intentionally bypasses this scope.
+                role_scope = getattr(router, "role_scope", None)
+                scope = role_scope("deep") if callable(role_scope) else nullcontext()
+                with scope:
+                    return self._run_simple(router, messages, system_prompt, self.temperature(temperature), plan, retry_index, on_chunk or (lambda s: None), on_event, on_tool)
             finally:
                 self._active_schema_scope.reset(schema_scope_token)
                 with self._runtime_lock:
