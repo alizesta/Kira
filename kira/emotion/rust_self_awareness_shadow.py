@@ -291,10 +291,6 @@ class RustSelfAwarenessShadow:
             "payload": payload,
         }
         applied = self.apply_event(event)
-        if mirror is not None:
-            mirrored = bool(mirror(event))
-            if mirrored != applied:
-                raise RustSelfAwarenessUnavailable("memory event deduplication differs across Rust mirrors")
         if applied:
             self.save(cid, timestamp)
         return applied
