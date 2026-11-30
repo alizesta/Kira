@@ -161,3 +161,45 @@ pub fn term_document_frequency(
     ).optional()?.unwrap_or(0);
     Ok(count.max(0) as usize)
 }
+
+pub(crate) fn remove_fact(
+    connection: &Connection,
+    character_id: &CharacterId,
+    fact_id: &str,
+) -> Result<(), MemoryError> {
+    let old_terms = {
+        let mut statement = connection.prepare(
+            "SELECT term FROM postings WHERE character_id=?1 AND fact_id=?2",
+        )?;
+        let rows = statement.query_map(params![character_id.as_str(), fact_id], |row| row.get::<_, String>(0))?;
+        let mut terms = Vec::new();
+        for row in rows { terms.push(row?); }
+        terms
+    };
+    connection.execute("DELETE FROM postings WHERE character_id=?1 AND fact_id=?2", params![character_id.as_str(),fact_id])?;
+    connection.execute("DELETE FROM doc_stats WHERE character_id=?1 AND fact_id=?2", params![character_id.as_str(),fact_id])?;
+    connection.execute("DELETE FROM pending_vectors WHERE character_id=?1 AND fact_id=?2", params![character_id.as_str(),fact_id])?;
+    connection.execute("DELETE FROM vectors WHERE character_id=?1 AND fact_id=?2", params![character_id.as_str(),fact_id])?;
+    for term in old_terms {
+        let df: i64 = connection.query_row(
+            "SELECT COUNT(*) FROM postings WHERE character_id=?1 AND term=?2",
+            params![character_id.as_str(),term],
+            |row| row.get(0),
+        )?;
+        if df == 0 {
+            connection.execute("DELETE FROM term_stats WHERE character_id=?1 AND term=?2",params![character_id.as_str(),term])?;
+        } else {
+            connection.execute(
+                "UPDATE term_stats SET df=?3 WHERE character_id=?1 AND term=?2",
+                params![character_id.as_str(),term,df],
+            )?;
+        }
+    }
+    let (doc_count,total_len):(i64,i64)=connection.query_row(
+        "SELECT COUNT(*),COALESCE(SUM(len),0) FROM doc_stats WHERE character_id=?1",
+        params![character_id.as_str()],|row|Ok((row.get(0)?,row.get(1)?))
+    )?;
+    connection.execute("UPDATE meta SET value=?1 WHERE key='doc_count'",params![doc_count.to_string()])?;
+    connection.execute("UPDATE meta SET value=?1 WHERE key='total_doc_len'",params![total_len.to_string()])?;
+    Ok(())
+}
