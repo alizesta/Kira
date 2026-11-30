@@ -46,57 +46,39 @@ class RustMoodShadowIntegration:
             self._rollout = None
             _log.exception("Rust rollout settings invalid; all characters remain on Python")
 
-    def classify_user_message(self, character_id: str, text: str) -> list[str]:
+    def _classification_facade(self, character_id: str):
+        # Establish mood/runtime scope before taking the integration character lock.
+        # This preserves the lock order used by mood.character_scope().
+        if self is integration():
+            from .. import mood
+
+            with mood.character_scope(character_id):
+                pass
         with self._lock_for(character_id):
             facade = self._feedback_shadows.get(character_id)
-            if facade is None and self is integration():
-                from .. import mood
+        if facade is None:
+            raise RustAuthorityError(
+                f"Rust emotion aggregate is not initialized for {character_id}"
+            )
+        return facade
 
-                with mood.character_scope(character_id):
-                    pass
-                facade = self._feedback_shadows.get(character_id)
-            if facade is None and self is integration():
-                from .. import mood
-
-                with mood.character_scope(character_id):
-                    pass
-                facade = self._feedback_shadows.get(character_id)
-            if facade is None:
-                raise RustAuthorityError(
-                    f"Rust emotion aggregate is not initialized for {character_id}"
-                )
-            try:
-                return facade.classify_user_message(text)
-            except Exception as error:
-                raise RustAuthorityError(
-                    f"Rust user-state classification failed for {character_id}"
-                ) from error
+    def classify_user_message(self, character_id: str, text: str) -> list[str]:
+        facade = self._classification_facade(character_id)
+        try:
+            return facade.classify_user_message(text)
+        except Exception as error:
+            raise RustAuthorityError(
+                f"Rust user-state classification failed for {character_id}"
+            ) from error
 
     def classify_feedback(self, character_id: str, text: str) -> str | None:
-        with self._lock_for(character_id):
-            facade = self._feedback_shadows.get(character_id)
-            if facade is None and self is integration():
-                from .. import mood
-
-                with mood.character_scope(character_id):
-                    pass
-                facade = self._feedback_shadows.get(character_id)
-            if facade is None and self is integration():
-                from .. import mood
-
-                with mood.character_scope(character_id):
-                    pass
-                facade = self._feedback_shadows.get(character_id)
-            if facade is None:
-                raise RustAuthorityError(
-                    f"Rust emotion aggregate is not initialized for {character_id}"
-                )
-            try:
-                return facade.classify_feedback(text)
-            except Exception as error:
-                raise RustAuthorityError(
-                    f"Rust feedback classification failed for {character_id}"
-                ) from error
+        facade = self._classification_facade(character_id)
+        try:
+            return facade.classify_feedback(text)
+        except Exception as error:
+            raise RustAuthorityError(
+                f"Rust feedback classification failed for {character_id}"
+            ) from error
 
     def is_authoritative(self, character_id: str) -> bool:
         with self._lock_for(character_id):
