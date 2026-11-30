@@ -1,7 +1,7 @@
 # Project KIRA — Core Upgrade & Rust Integration Tracker
 
 > **Active Branch:** `new-main`
-> **Last Updated:** 2026-11-29
+> **Last Updated:** 2026-11-30
 > **Status:** Active Development (Post-Parity Core Enhancements)
 > **Reference Specs:** `rust/ARCHITECTURE.md` | `rust/PYTHON_BRIDGE.md` | `rust/docs/TASKS_SPEC.md`
 
@@ -103,7 +103,7 @@
 - Additional completion audit found background callbacks mutating shared front UI/runtime (status line, route badge, stop/send/input controls, attachment tiles, companion bubble commit, avatar-neutral reaction, fallback voice/emotion, director lifecycle reactions, and cancellation audio). Guarded completion/error/status paths so background sessions only update their own transcript, session busy/unread state, and per-session queues; front-session controls/audio/avatar remain front-only.
 - Guarded stream-phase route badges and director response lifecycle events; background cancellation no longer stops shared front speech.
 - Expanded static regression contract checks for background stream completion/error/status and tool-progress isolation.
-- Latest GitHub PR metadata reports mergeable=true against new-main; no CI status checks are currently reported. Local/runtime tests remain pending.
+- TASK-016 was merged to new-main in PR #326 (commit `75a1cf05dfcd196d36b77ce044e4b503c2480fd4`); its local/runtime acceptance tests remain pending.
 - Implementation/code-review portion is complete for TASK-016. Remaining acceptance verification is local/runtime testing, which is intentionally deferred; this remote-only environment cannot execute the app.
 
 ## TASK-019 Investigation & Implementation Notes
