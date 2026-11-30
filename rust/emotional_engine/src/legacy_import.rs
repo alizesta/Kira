@@ -7,6 +7,34 @@ use crate::identity::CharacterProfile;
 use serde_json::{json, Map, Value};
 use std::collections::{BTreeMap, HashSet};
 
+const ALLOWED_EMOTIONS: &[&str] = &[
+    "neutral", "happy", "sad", "angry", "fearful", "disgusted", "surprised",
+    "curious", "proud", "arrogant", "smug", "playful", "teasing", "tsundere",
+    "bored", "frustrated", "affectionate", "flirty", "shy", "embarrassed",
+    "jealous", "laughing", "annoyed", "protective", "excited", "thinking",
+    "calm", "hopeful", "disappointed", "lonely", "guilty", "grateful",
+    "nostalgic", "confident", "confused", "relieved", "content",
+];
+const ALLOWED_BEHAVIORS: &[&str] = &[
+    "playful", "teasing", "tsundere", "sarcastic", "quiet", "affectionate",
+    "clingy", "stubborn", "sulking", "cheerful", "reserved", "protective",
+    "focused", "flirty", "curious", "gentle", "formal", "energetic",
+];
+
+fn normalize_scores(raw: Option<&Value>, allowed: &[&str], label: &str) -> Result<Value, String> {
+    let mut normalized = Map::new();
+    if let Some(values) = raw.and_then(Value::as_object) {
+        for (name, value) in values {
+            if !allowed.contains(&name.as_str()) {
+                continue;
+            }
+            let score = number(Some(value), 0.0, label)?.clamp(0.0, 100.0);
+            normalized.insert(name.clone(), json!(score));
+        }
+    }
+    Ok(Value::Object(normalized))
+}
+
 pub struct LegacyRuntimeImport {
     pub emotional_state_json: String,
     pub memories_json: String,
@@ -266,11 +294,16 @@ pub fn convert(
     let mut updated_at = bounded_time(state.get("updated"), 0.0, now, "updated")?;
     let mut last_interaction = bounded_time(state.get("last_interaction"), 0.0, now, "last_interaction")?;
     let mut energy = number(state.get("energy"), 76.0, "energy")?.clamp(0.0, 100.0);
-    let mut emotions = state.get("emotions").cloned().unwrap_or_else(|| json!({}));
-    let mut behaviors = state.get("behaviors").cloned().unwrap_or_else(|| json!({}));
-    let relationship = state.get("relationship").cloned().unwrap_or_else(|| json!({
-        "trust": 50.0, "closeness": 28.0, "familiarity": 12.0, "comfort": 45.0, "tension": 0.0
-    }));
+    let mut emotions = normalize_scores(state.get("emotions"), ALLOWED_EMOTIONS, "emotion score")?;
+    let mut behaviors = normalize_scores(state.get("behaviors"), ALLOWED_BEHAVIORS, "behavior score")?;
+    let raw_relationship = state.get("relationship").and_then(Value::as_object);
+    let relationship = json!({
+        "trust": number(raw_relationship.and_then(|value| value.get("trust")), 50.0, "relationship trust")?.clamp(0.0, 100.0),
+        "closeness": number(raw_relationship.and_then(|value| value.get("closeness")), 28.0, "relationship closeness")?.clamp(0.0, 100.0),
+        "familiarity": number(raw_relationship.and_then(|value| value.get("familiarity")), 12.0, "relationship familiarity")?.clamp(0.0, 100.0),
+        "comfort": number(raw_relationship.and_then(|value| value.get("comfort")), 45.0, "relationship comfort")?.clamp(0.0, 100.0),
+        "tension": number(raw_relationship.and_then(|value| value.get("tension")), 0.0, "relationship tension")?.clamp(0.0, 100.0),
+    });
     let has_runtime_history = updated_at > 0.0
         || emotions.as_object().is_some_and(|values| !values.is_empty())
         || behaviors.as_object().is_some_and(|values| !values.is_empty());
