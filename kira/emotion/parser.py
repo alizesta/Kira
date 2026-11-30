@@ -9,25 +9,23 @@ import re
 from .. import body as _body
 
 # [user:down] - the model's reading of the USER's state (optional second line); removed from the visible text everywhere.
-USER_STATE_TAGS = ("down", "stressed", "hostile", "frustrated", "praise", "flirt", "thanks", "excited", "joke", "apology",
-                   "goodbye", "jealous", "bored", "achievement", "hurt", "gaming")
 _USER_TAG = re.compile(r"\[\s*user\s*[:=]\s*([A-Za-z_+&/, ]{1,60}?)\s*\]", re.I)
 _USER_OPEN = re.compile(r"\[\s*u(?:s(?:e(?:r)?)?)?\s*(?:[:=][^\[\]\n]{0,60})?$", re.I)        # "[us" / "[user:do" still being typed
 
 
 def extract_user_states(raw):
-    """(text without user tags, [valid states in order, no repeats]). Pure: safe on every streamed chunk."""
+    """Extract candidate names from model metadata; Rust validates vocabulary and applies limits."""
     text = str(raw or "")
     states = []
     for m in _USER_TAG.finditer(text):
         for part in re.split(r"\s*[+&/,]\s*", m.group(1).strip().lower()):
-            if part in USER_STATE_TAGS and part not in states:
+            if part and part not in states:
                 states.append(part)
     text = _USER_TAG.sub("", text)
     tail = _USER_OPEN.search(text)
     if tail:
         text = text[:tail.start()]
-    return text, states[:2]
+    return text, states
 
 
 _TOKEN = re.compile(r"\[([^\[\]\n]{1,60})\]")
