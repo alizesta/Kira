@@ -70,7 +70,7 @@ class GeminiTTSBackendTests(unittest.TestCase):
         self.assertTrue(all(item["engine"] == "gemini_cloud" for item in voices))
 
     def test_speak_queues_async_synthesis_and_uses_character_voice(self):
-        result = self.backend.speak("Hello there.", character_id="ren")
+        result = self.backend.speak("Hello there.", character_id="ren", emotion=["happy"])
         self.assertEqual(result, "queued")
         text, synthesize, options = self.speaker.calls[0]
         self.assertEqual(text, "Hello there.")
@@ -85,12 +85,20 @@ class GeminiTTSBackendTests(unittest.TestCase):
         self.assertEqual(self.client_keys, ["test-google-key"])
         request = self.client.calls[0]
         self.assertEqual(request["model"], "gemini-2.5-flash-preview-tts")
-        self.assertEqual(request["contents"], "Hello there.")
+        self.assertIn("cheerful", request["contents"])
+        self.assertIn("Hello there.", request["contents"])
         self.assertEqual(
             request["config"]["speech_config"]["voice_config"]["prebuilt_voice_config"]["voice_name"],
             "Charon",
         )
         self.assertEqual(self.speaker.audio[0][0], b"RIFFfake-wav")
+
+    def test_emotion_metadata_maps_to_cloud_speech_style(self):
+        self.assertEqual(
+            self.backend._style_for_emotion({"emotions": ["thinking"], "intensity": 60}),
+            "thoughtful and measured",
+        )
+        self.assertEqual(self.backend._style_for_emotion("neutral"), "")
 
     def test_profile_voice_overrides_character_default(self):
         self.backend.speak("Hi", character_id="kira", voice_id="Zephyr")
