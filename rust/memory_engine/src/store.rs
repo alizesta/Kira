@@ -482,6 +482,7 @@ fn initialize_or_verify_schema(
         let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
         transaction.execute_batch(
             "CREATE TABLE meta(key TEXT PRIMARY KEY NOT NULL, value TEXT NOT NULL);
+             CREATE TABLE characters(character_id TEXT PRIMARY KEY NOT NULL);
              CREATE TABLE facts(
                 id TEXT PRIMARY KEY NOT NULL,
                 character_id TEXT NOT NULL CHECK(length(character_id)>0),
