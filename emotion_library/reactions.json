@@ -5,10 +5,10 @@
   "reactions": {
     "neutral": {
       "face": {
-        "lid": 0.0,
-        "raise": 0.0,
-        "open": 0.0,
-        "blush": 0.0,
+        "lid": 0,
+        "raise": 0,
+        "open": 0,
+        "blush": 0,
         "smile": 0.35
       },
       "gesture": "idle",
@@ -20,7 +20,7 @@
         "raise": 0.22,
         "open": 0,
         "blush": 0.8,
-        "smile": 1.0
+        "smile": 1
       },
       "gesture": "bounce_soft",
       "base_mood": "happy"
@@ -53,7 +53,7 @@
         "raise": 0,
         "open": 0.62,
         "blush": 0,
-        "smile": 0.0
+        "smile": 0
       },
       "gesture": "recoil",
       "base_mood": "surprised"
@@ -184,7 +184,7 @@
         "lid": 0.12,
         "raise": 0.1,
         "open": 0.05,
-        "blush": 1.0,
+        "blush": 1,
         "smile": 0.5
       },
       "gesture": "shrink",
@@ -195,7 +195,7 @@
         "lid": 0.18,
         "raise": 0.1,
         "open": 0.12,
-        "blush": 1.0,
+        "blush": 1,
         "smile": 0.25
       },
       "gesture": "fidget",
@@ -218,7 +218,7 @@
         "raise": 0.3,
         "open": 0.55,
         "blush": 0.4,
-        "smile": 1.0
+        "smile": 1
       },
       "gesture": "laugh_shake",
       "base_mood": "excited"
@@ -240,7 +240,7 @@
         "raise": 0,
         "open": 0,
         "blush": 0,
-        "smile": 0.0
+        "smile": 0
       },
       "gesture": "stand_firm",
       "base_mood": "neutral"
@@ -251,7 +251,7 @@
         "raise": 0.25,
         "open": 0.4,
         "blush": 0.6,
-        "smile": 1.0
+        "smile": 1
       },
       "gesture": "bounce_high",
       "base_mood": "excited"
@@ -281,6 +281,17 @@
         "expression_images"
       ],
       "fallback": "smirk"
+    }
+  },
+  "character_decay_profiles": {
+    "kira": {
+      "decay_rate": 0.8
+    },
+    "ren": {
+      "decay_rate": 1
+    },
+    "mika": {
+      "decay_rate": 1.4
     }
   }
 }
