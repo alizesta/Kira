@@ -13,11 +13,11 @@ Tests, builds, formatting, Clippy, PyO3 checks and GitHub Actions remain prohibi
 - The verified RustAuthorityGate path still requires the exact six-gate acceptance map. A separate owner_approved_unverified override exists solely for the owner's explicit deployment instruction; it does not fabricate or satisfy those gates.
 - On first access, mood.py migrates the character's legacy emotion/relationship state, emotional memories, learned traits and feedback evidence into the scoped Rust aggregate, captures a durable pre-cutover checkpoint and activates Rust authority.
 - All normal production mood mutations and semantic reads route through the Rust aggregate. Rust read/mutation errors propagate; there is no silent Python semantic fallback after cutover.
-- EmotionalRuntime mutation and snapshot methods fail fast for a character whose Rust authority is active. Python remains the application shell, typed-input classifier, prompt wording/presentation adapter and explicit rollback projection.
-- Avatar semantic expression is taken from Rust's dominant emotion. Python applies only the freshness threshold and renders the selected expression.
+- EmotionalRuntime is no longer a production emotion engine. Rust owns raw-text user-state classification, explicit-feedback classification, all transitions and semantic snapshots. Python remains the application shell, one-time legacy-state importer/recovery projection, prompt wording and avatar rendering adapter. Production reads/writes fail closed without Rust.
+- Avatar semantic expression is taken from the Rust aggregate. The active RustEmotionDirector reads that snapshot and projects it to configured face/pose assets; Python only renders the result. The legacy Python EmotionDirector and EmotionEngine have been removed.
 - A per-character authority.active marker is written after the rollback journal and matching schema-v4 aggregate sidecar are durably captured. Every acknowledged canonical Rust event, memory mutation, self-model observation/user confirmation and authoritative semantic read persists the latest aggregate.
-- On restart, _runtime_for validates the marker, journal and latest primary sidecar; restores the newest aggregate through the native schema-v4 validator (including self-model and learning history); projects Python-compatible state with durable file write/read-back; disables stale diagnostic rollout intent; and resumes owner-approved Rust authority while retaining the active marker.
-- Explicit full-character rollback restores the pre-cutover aggregate and Python projection, writes a durable authority.disabled marker, disables authority/diagnostic rollout, discards process-local shadows and clears the active marker last. The disabled marker prevents automatic reactivation after restart. Manual re-enable must explicitly clear it.
+- On restart, the recovery path validates the marker, journal and latest primary sidecar; restores the newest aggregate through the native schema-v4 validator (including self-model and learning history); may create a compatibility projection for legacy import/recovery, but never uses it as an emotion authority; disables stale diagnostic rollout intent; and resumes owner-approved Rust authority while retaining the active marker.
+- Application-level rollback to Python emotion authority is disabled. A Rust failure after cutover is fail-closed; the retained journal is recovery evidence, not permission to resume Python emotion logic.
 - Missing, stale or corrupt native recovery evidence fails closed rather than silently continuing on Python.
 - _authority_activation_supported = False remains in place for the verified six-gate path. The owner-approved override is separate and explicit.
 
@@ -34,11 +34,11 @@ The source cutover is implemented, but actual native activation and all runtime 
 
 ## Release sequence
 
-1. Keep the candidate on کیرا-rust; do not release from main or New Main.
+1. The current integration target is New Main. Do not redirect these changes to main.
 2. On first mood access, each character independently migrates and activates Rust using the owner-approved unverified path. The app must not invent six-gate acceptance booleans.
 3. Confirm the target environment has the actual native extension. If it is missing or invalid, Rust activation fails visibly; do not silently use Python as production authority.
 4. During authorized live operation, collect actual native build/import, parity, restart, isolation, rollback and end-to-end evidence for each character.
-5. If a character must be reverted, use its full rollback path. The durable disabled marker keeps that character on the explicit Python rollback path across restart; do not remove it except during a deliberate manual re-enable.
+5. If Rust fails, keep the character fail-closed and repair the native Rust path. Do not switch emotional authority back to Python.
 6. Record real results independently for Kira, Ren and Mika. A source-level cutover is not a verified release.
 
 ## Acceptance record
@@ -51,6 +51,6 @@ The source cutover is implemented, but actual native activation and all runtime 
 
 ## Completion criteria
 
-**Source migration:** implemented — first-access per-character cutover, Rust-owned mutations/semantic reads, legacy data migration, durable restart resume, Python fail-fast guards and explicit rollback opt-out.
+**Source migration:** in progress — Rust owns active state, transitions, input classification and avatar semantics; the one-time legacy importer/recovery projection still needs final removal. No Python production emotion authority remains.
 
 **Runtime/release acceptance:** pending. Do not mark the six verification gates as passed until real evidence is collected under a later owner authorization.

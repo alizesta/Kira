@@ -152,12 +152,12 @@ When the owner lifts the waiver, run these gates and report exact results. Until
 - **Blockers:** Owner verification waiver; Stage 2 runtime parity and Stage 3 runtime isolation gates; supported Windows/MSVC host required.
 - **Next:** After owner lifts waiver and accepts Stages 2–3, execute the exact Windows acceptance runbook and record real evidence. No PASS is claimed.
 
-### 2026-11-30 — Stage 5 — Agent: Hana [SOURCE PREPARATION — VERIFICATION DEFERRED]
-- **Result:** Persists the pre-cutover aggregate before the active marker and persists every acknowledged authority event, memory/self-model write and semantic read. Startup recovery validates marker, rollback journal and latest sidecar; rehydrates schema-v4 through the native validator; projects emotion, relationship, memory, learning/evidence and traits to Python; retains Rust self-model/history; verifies disk read-back; durably disables rollout intent; then clears the marker. Missing/stale/corrupt evidence blocks startup.
-- **Files:** `kira/mood.py`, `kira/emotion/runtime.py`, `kira/emotion/rust_runtime_integration.py`, `kira/emotion/rust_self_awareness_shadow.py`, `tests/test_rust_authority_restart_recovery.py`, `tests/test_rust_self_awareness_shadow.py`, `rust/docs/STAGE5_ACCEPTANCE.md`, `rust/PROJECT_TRACKER.md`.
-- **Coverage authored:** Runtime-factory recovery ordering, latest aggregate projection (emotion, relationship, memories, traits, feedback evidence and initiative), sidecar retention, stale rollout disable, missing-journal/sidecar fail-closed behavior, stale-generation rejection, cross-character marker rejection, marker retention on read-back failure, explicit owner-override gate behavior and legacy learned-profile migration. None executed under the owner waiver.
-- **Checks:** GitHub fetch-back and static source inspection only. No Python tests, builds, imports, parity, formatting, Clippy, Windows/PyO3 or GitHub Actions run.
-- **Status:** Source continuity-recovery implementation added; runtime crash/restart, native aggregate restoration, full rollback and Stage 2–4 acceptance remain unverified. Authority hard block remains active.
+### 2026-11-30 — Stage 5 — Agent: Hana [RUST AUTHORITY CUTOVER — SOURCE REVIEW ONLY]
+- **Result:** Removed the Python EmotionEngine/EmotionDirector from the active GUI path; added RustEmotionDirector to read the Rust aggregate and project avatar face/pose output. Removed Python keyword emotion fallback. Moved user-state and explicit-feedback classification into the Rust crate/PyO3 bridge. Rewrote mood mutations and semantic reads to use Rust only; Python fallback and application rollback to Python are disabled.
+- **Files:** `kira/emotion/rust_director.py`, `kira/emotion/parser.py`, `kira/emotion/rust_runtime_integration.py`, `kira/emotion/rust_self_awareness_shadow.py`, `kira/mood.py`, `kira/ui/main_window_composition.py`, `kira/ui/main_window_runtime.py`, `rust/emotional_engine/src/classifier.rs`, `rust/emotional_engine/src/python_bridge.rs`.
+- **Remaining boundary:** `kira/emotion/runtime.py` and migration/recovery projection code remain solely to import legacy character state and support durable restart compatibility. They are not permitted to own production emotion state. Final removal of this legacy bridge is still pending.
+- **Checks:** GitHub fetch-back and static inspection only. No Python/Rust tests, build, import, parity, formatting, Clippy, Windows/PyO3 or GitHub Actions run under the owner waiver.
+- **Status:** Source changes are on `new-main`; native compile/runtime behavior is NOT VERIFIED.
 
 ## 7. Reference map
 
