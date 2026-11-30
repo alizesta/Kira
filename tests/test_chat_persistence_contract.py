@@ -683,7 +683,7 @@ class SqliteChatRepositoryTests(unittest.TestCase):
         version = con.execute("PRAGMA user_version").fetchone()[0]
         con.close()
         self.assertTrue({"conversation_id", "metadata", "status", "character_id"} <= columns)
-        self.assertEqual(version, 1)
+        self.assertEqual(version, 2)
 
 
 if __name__ == "__main__":
