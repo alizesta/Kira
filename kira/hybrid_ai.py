@@ -649,24 +649,65 @@ class HybridRouter:
                             connect_at = time.monotonic()
                             request_trace("response_headers_received", route_id=rid, provider=route.get("provider"), model=route.get("model"), elapsed_ms=int((time.monotonic()-attempt_started)*1000))
                             emit({"phase": "waiting", "failovers": metrics["failovers"], **info})
-                        gen = provider.stream(messages, system_prompt, temperature, on_connect=on_connect)
+                        def open_stream_at_first_chunk():
+                            # Retry only while no provider token has been received. The
+                            # retry helper also honors provider-specific same-target safety
+                            # (Google requests, for example, may consume quota on failure).
+                            gen = provider.stream(messages, system_prompt, temperature, on_connect=on_connect)
+                            iterator = iter(gen)
+                            try:
+                                while True:
+                                    try:
+                                        first_chunk = next(iterator)
+                                    except StopIteration:
+                                        return gen, iterator, None
+                                    if first_chunk:
+                                        return gen, iterator, first_chunk
+                            except Exception:
+                                close = getattr(gen, "close", None)
+                                if callable(close):
+                                    close()
+                                raise
+
+                        def record_stream_retry(retry_number, error, delay):
+                            metrics["retries"] += 1
+                            request_trace(
+                                "stream_start_retry", route_id=rid, provider=route.get("provider"),
+                                model=route.get("model"), retry=retry_number, delay_seconds=delay,
+                                error_kind=getattr(error, "kind", type(error).__name__),
+                            )
+
+                        gen, stream_iterator, first_chunk = run_with_retry(
+                            open_stream_at_first_chunk,
+                            cancel_event=cancel_token,
+                            on_retry=record_stream_retry,
+                        )
                         if cancel_token.is_set():
-                            gen.close()
+                            close = getattr(gen, "close", None)
+                            if callable(close):
+                                close()
                             return self._finish(route, info, parts, metrics, started, attempt_started, connect_at, first_at, provider,
                                                 stopped=True, failures=failures)
+
+                        def consume_stream_chunk(chunk):
+                            nonlocal first_at
+                            if not chunk:
+                                return
+                            if first_at is None:
+                                first_at = time.monotonic()
+                                request_trace("first_content_chunk", route_id=rid, provider=route.get("provider"), model=route.get("model"), elapsed_ms=int((first_at-attempt_started)*1000))
+                                emit({"phase": "streaming", "failovers": metrics["failovers"], **info})
+                            chunk = guard.feed(chunk)
+                            if chunk:
+                                parts.append(chunk)
+                                if on_chunk:
+                                    on_chunk(chunk)
+
                         try:
-                            for chunk in gen:
-                                if not chunk:
-                                    continue
-                                if first_at is None:
-                                    first_at = time.monotonic()
-                                    request_trace("first_content_chunk", route_id=rid, provider=route.get("provider"), model=route.get("model"), elapsed_ms=int((first_at-attempt_started)*1000))
-                                    emit({"phase": "streaming", "failovers": metrics["failovers"], **info})
-                                chunk = guard.feed(chunk)
-                                if chunk:
-                                    parts.append(chunk)
-                                    if on_chunk:
-                                        on_chunk(chunk)
+                            if first_chunk:
+                                consume_stream_chunk(first_chunk)
+                            for chunk in stream_iterator:
+                                consume_stream_chunk(chunk)
                                 if cancel_token.is_set():
                                     break
                             if not cancel_token.is_set():
@@ -676,13 +717,15 @@ class HybridRouter:
                                     if on_chunk:
                                         on_chunk(tail)
                         finally:
-                            gen.close()                                   # closes the HTTP stream even after Stop
+                            close = getattr(gen, "close", None)
+                            if callable(close):
+                                close()                                   # closes the HTTP stream even after Stop
                         if not parts and not cancel_token.is_set():
                             raise ProviderError(route["provider"], ("مدل فقط متن تحلیل داخلی برگرداند و چیزی برای نمایش نبود؛ Route بعدی امتحان می‌شود."
                                                                     if guard.leaked else "مدل پاسخ خالی برگرداند."), True, kind="empty")
                 except Exception as exc:                                  # noqa: BLE001 - every provider failure is contained here
                     decision = self.retry_policy.decide(
-                        exc, request_repeatable=False, partial_output=bool(parts),
+                        exc, request_repeatable=False, partial_output=first_at is not None,
                         cancelled=cancel_token.is_set(),
                     )
                     request_trace("retry_decision", route_id=rid, retryable=decision.retryable,
