@@ -121,10 +121,10 @@ Python avatar/UI layer:
 | `classifier` | user-state, explicit-feedback and data-driven reply-keyword classification | UI parsing, avatar metadata and prompt wording |
 | `behavior` | deterministic delivery scoring, sensitive-context overrides, secondary tendencies, initiative normalization and stable priority resolution | factual answer content and prompt wording |
 | `relationship` | per-character relationship state and bounded drift | shared user memory |
-| `memory` | character-owned emotional/interaction memories, retention, reinforcement, candidate selection and reply-memory eligibility | evidence facts about the user |
+| `memory` | character-owned emotional/interaction memories, retention, reinforcement, candidate selection, create/reinforce decisions, impact calculation and reply-memory eligibility | evidence facts about the user |
 | `introspection` | bounded self-state assessment, uncertainty and evidence-linked reflection | claims of sentience or hidden chain-of-thought |
 | `runtime` | per-character aggregate and registry; isolation boundary | UI, provider, filesystem policy |
-| Python adapter | raw legacy file paths, timestamp conversion, explicit config-override and raw event-effect serialization, durable Rust-aggregate sidecar I/O, model-tag syntax parsing, typed DTOs, prompt wording and avatar rendering | emotion decisions/classification/normalization, model-signal deduplication, memory eligibility, legacy JSON parsing, Python-owned rollback state or silent production fallback |
+| Python adapter | raw legacy file paths, timestamp conversion, explicit config-override and raw event-effect serialization, durable Rust-aggregate sidecar I/O, model-tag syntax parsing, typed DTOs, prompt wording and avatar rendering | emotion decisions/classification/normalization, model-signal deduplication, memory eligibility/create-reinforce decisions, legacy JSON parsing, Python-owned rollback state or silent production fallback |
 
 ## Ownership and isolation invariants
 
