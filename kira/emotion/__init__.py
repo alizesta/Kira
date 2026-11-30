@@ -1,7 +1,8 @@
-"""Character emotion package.
+"""Character emotion integration package.
 
-Production emotion state, transitions, relationship dynamics, memory and learning
-are owned by the native Rust emotional engine. Python modules in this package are
-limited to transport parsing, static avatar assets/configuration, Rust adapters,
-and the visual renderer.
+The native Rust aggregate owns classification, emotion/behavior transitions,
+relationship dynamics, emotional memory and learning. Python is limited to
+transport parsing, one-time legacy-state import/recovery compatibility, prompt
+wording, static avatar configuration and rendering. No Python emotion engine is
+used as a production authority or fallback.
 """
