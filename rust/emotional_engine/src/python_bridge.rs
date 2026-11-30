@@ -408,14 +408,13 @@ impl PySelfAwarenessRuntime {
         let mut imported_runtime = SelfAwarenessRuntime::new();
         imported_runtime.register_with_engine(profile.clone(), engine)
             .map_err(|error| PyValueError::new_err(error.to_string()))?;
-        let character_id = profile.id.as_str();
         imported_runtime.restore_memories(
             &profile.id,
             &imported.memories_json,
             now.floor() as i64,
         ).map_err(|error| PyValueError::new_err(error.to_string()))?;
         imported_runtime.restore_learning_json(
-            character_id,
+            &profile.id,
             &imported.learning_json,
             now,
         ).map_err(|error| PyValueError::new_err(error.to_string()))?;
