@@ -97,31 +97,50 @@ class Library:
         base = Path(directory or DEFAULT_LIBRARY_DIR)
         extension = importlib.import_module("kira_emotional_engine")
         loaded = json.loads(extension.load_emotion_library_json(str(base)))
+        required = {
+            "version": str,
+            "warnings": list,
+            "emotions": list,
+            "reactions": dict,
+            "character_decay_profiles": dict,
+            "combinations": list,
+            "conflicts": list,
+            "events": dict,
+            "rules": dict,
+            "gestures": dict,
+            "pulses": dict,
+            "profile": dict,
+        }
         if not isinstance(loaded, dict):
             raise ValueError("Rust emotion-library loader returned an invalid payload")
+        invalid = [
+            key for key, expected in required.items()
+            if key not in loaded or not isinstance(loaded[key], expected)
+        ]
+        if invalid:
+            raise ValueError(
+                "Rust emotion-library loader returned invalid fields: " + ", ".join(invalid)
+            )
 
         lib = cls()
-        lib.version = str(loaded.get("version") or "builtin")
-        lib.warnings = [
-            str(item) for item in loaded.get("warnings", [])
-            if isinstance(item, str)
-        ]
-        lib._add_emotions({"emotions": loaded.get("emotions") or []}, "Rust emotion library")
+        lib.version = loaded["version"]
+        if any(not isinstance(item, str) for item in loaded["warnings"]):
+            raise ValueError("Rust emotion-library warnings must be strings")
+        lib.warnings = list(loaded["warnings"])
+        lib._add_emotions({"emotions": loaded["emotions"]}, "Rust emotion library")
         lib._add_reactions({
-            "reactions": loaded.get("reactions") or {},
-            "character_decay_profiles": loaded.get("character_decay_profiles") or {},
+            "reactions": loaded["reactions"],
+            "character_decay_profiles": loaded["character_decay_profiles"],
         })
         lib._add_combinations({
-            "combinations": loaded.get("combinations") or [],
-            "conflicts": loaded.get("conflicts") or [],
+            "combinations": loaded["combinations"],
+            "conflicts": loaded["conflicts"],
         })
-        lib._add_events({"events": loaded.get("events") or {}})
-        lib.rules = loaded.get("rules") if isinstance(loaded.get("rules"), dict) else {}
-        lib.gestures = loaded.get("gestures") if isinstance(loaded.get("gestures"), dict) else {}
-        lib.pulses = loaded.get("pulses") if isinstance(loaded.get("pulses"), dict) else {}
-        lib.profile = loaded.get("profile") if isinstance(loaded.get("profile"), dict) else {
-            "technology": "png_softbody", "capabilities": {}
-        }
+        lib._add_events({"events": loaded["events"]})
+        lib.rules = loaded["rules"]
+        lib.gestures = loaded["gestures"]
+        lib.pulses = loaded["pulses"]
+        lib.profile = loaded["profile"]
         lib._finish()
         return lib
 
