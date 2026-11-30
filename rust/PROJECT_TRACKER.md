@@ -187,8 +187,8 @@
 
 - Current implementation reapplies the selected `reactions.json` profile both when restoring the normal durable sidecar and during interrupted-authority recovery; the restored Rust aggregate is then saved with the updated config.
 - Added Python regression tests for direct aggregate restore and durable sidecar restore, in addition to registration bridge coverage.
-- Current Rust emotional-engine test module contains 44 `#[test]` functions and two non-test helpers; no duplicate `#[test]` annotations were found in the latest static count. It includes the new distinct-rate + snapshot-restore regression.
-- Correction to earlier note: the previous count of 45 Rust test functions was inaccurate; the current count is 44 tests, 46 total function declarations.
+- Current Rust emotional-engine test module contains 45 `#[test]` functions and two non-test helpers; no duplicate `#[test]` annotations were found in the latest static count. It includes the new distinct-rate + snapshot-restore regression.
+- Correction to earlier note: the intermediate count of 44 tests preceded the subnormal-half-life regression; the current count is 45 tests and 47 total function declarations.
 
 
 ## TASK-019 Numerical Edge Audit (2026-11-30)
