@@ -239,8 +239,11 @@ class HybridRouter:
         ]
         return ordered
 
-    def vision_route_id(self):
+    def vision_route_id(self, *, heavy=False):
         """Return an eligible vision route, independent of the active text-role allowlist.
+
+        Heavy OCR/detail requests prefer Gemini 4 Hydrogen, then Gemini 3.8 Flash;
+        when neither is configured and eligible, the normal vision route remains available.
 
         Unknown models are deliberately excluded: a text-only route must never receive a screen frame.
         Custom providers can opt in with providers[provider].vision_enabled = true.
@@ -248,6 +251,18 @@ class HybridRouter:
         token = _VISION_ONLY.set(True)
         try:
             candidates = self._candidates()
+            if heavy:
+                heavy_priority = {"gemini-4-hydrogen": 0, "gemini-3.8-flash": 1}
+                candidates = sorted(
+                    candidates,
+                    key=lambda route: (
+                        0 if route_model.is_google(route.get("provider"), self._provider_cfg(route))
+                        and str(route.get("model") or "").strip().casefold() in heavy_priority
+                        else 1 if route_model.is_google(route.get("provider"), self._provider_cfg(route))
+                        else 2,
+                        heavy_priority.get(str(route.get("model") or "").strip().casefold(), 99),
+                    ),
+                )
             usage_blocked = self._usage_blocked_providers(candidates)
             for route in candidates:
                 ok, _ = self.eligibility(route)
