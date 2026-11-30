@@ -31,6 +31,7 @@ _EXPORTS = {
     "PermissionDecision": "commands",
     "validate_parameters": "commands",
     "ChatPersistence": "persistence",
+    "SessionState": "session_manager",
     "ChatRepository": "persistence",
     "SqliteChatRepository": "persistence",
     "PersistenceError": "persistence",
