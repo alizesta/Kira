@@ -466,38 +466,40 @@ def character_scope(character_id, base_traits=None):
     owner = _safe_character_id(character_id)
     token = _ACTIVE_CHARACTER_CONTEXT.set(owner)
     try:
-        set_character_traits(owner, base_traits)
-        _ensure_runtime_migration(strict=True)
-        _ensure_rust_authority(owner)
-        yield _runtime_for(owner)
+        with _runtime_transition_lock(owner):
+            set_character_traits(owner, base_traits)
+            _ensure_runtime_migration(strict=True)
+            _ensure_rust_authority(owner)
+            runtime = _runtime_for(owner)
+        yield runtime
     finally:
         _ACTIVE_CHARACTER_CONTEXT.reset(token)
 
 
 def set_active_character(character_id, base_traits=None):
-    """Select the visible/default profile while reusing its cached emotional runtime."""
+    """Select the visible/default profile and complete its Rust cutover before use."""
     global _ACTIVE_CHARACTER_ID, _emotional_runtime, _runtime_migrated
     safe_id = _safe_character_id(character_id)
-    legacy_path = _path(safe_id)
-    runtime_path = _runtime_path(safe_id)
-    legacy_path.parent.mkdir(parents=True, exist_ok=True)
-    runtime_path.parent.mkdir(parents=True, exist_ok=True)
-    runtime = _runtime_for(safe_id)
-    if base_traits is not None:
-        normalized = runtime._normalise_traits(base_traits)
-        if rust_authority_enabled(safe_id) and runtime.base_traits != normalized:
-            raise RuntimeError("profile trait changes are blocked while Rust authority is active")
-        if runtime.base_traits != normalized:
-            runtime.set_base_traits(base_traits)
-            _reseed_rust_shadow(runtime, runtime.clock(), character_id=safe_id)
-    with _RUNTIME_CACHE_LOCK:
-        _ACTIVE_CHARACTER_ID = safe_id
-        _emotional_runtime = runtime
-        _runtime_migrated = safe_id in _RUNTIME_MIGRATED_IDS
-    _ensure_runtime_migration(strict=True)
-    _ensure_rust_authority(safe_id)
-    return _ACTIVE_CHARACTER_ID
-
+    with _runtime_transition_lock(safe_id):
+        legacy_path = _path(safe_id)
+        runtime_path = _runtime_path(safe_id)
+        legacy_path.parent.mkdir(parents=True, exist_ok=True)
+        runtime_path.parent.mkdir(parents=True, exist_ok=True)
+        runtime = _runtime_for(safe_id)
+        if base_traits is not None:
+            normalized = runtime._normalise_traits(base_traits)
+            if rust_authority_enabled(safe_id) and runtime.base_traits != normalized:
+                raise RuntimeError("profile trait changes are blocked while Rust authority is active")
+            if runtime.base_traits != normalized:
+                runtime.set_base_traits(base_traits)
+                _reseed_rust_shadow(runtime, runtime.clock(), character_id=safe_id)
+        with _RUNTIME_CACHE_LOCK:
+            _ACTIVE_CHARACTER_ID = safe_id
+            _emotional_runtime = runtime
+            _runtime_migrated = safe_id in _RUNTIME_MIGRATED_IDS
+        _ensure_runtime_migration(strict=True)
+        _ensure_rust_authority(safe_id)
+        return _ACTIVE_CHARACTER_ID
 
 def _norm(text) -> str:
     return normalize_detection_text(text)
