@@ -571,7 +571,11 @@ class RustMoodShadowIntegration:
             if not aggregate.apply_event(event):
                 return None
             aggregate.save(character_id, now)
-            return aggregate.production_snapshot(character_id, now)
+            result = aggregate.production_snapshot(character_id, now)
+            # The projection advances time and may expire transient state; persist
+            # that post-projection generation as well as the canonical event.
+            aggregate.save(character_id, now)
+            return result
 
 
 
