@@ -323,10 +323,13 @@ impl MemoryStore {
         }
         let mut connection = self.lock_writer()?;
         let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
-        transaction.execute(
+        let changed = transaction.execute(
             "INSERT INTO summaries(id, character_id, text, ts, count, source_ids) VALUES(?1, ?2, ?3, ?4, ?5, ?6) ON CONFLICT(id) DO UPDATE SET text=excluded.text, ts=excluded.ts, count=excluded.count, source_ids=excluded.source_ids WHERE summaries.character_id=excluded.character_id",
             params![summary.id, character_id.as_str(), summary.text, summary.ts, summary.count, summary.source_ids],
         )?;
+        if changed == 0 {
+            return Err(MemoryError::InvalidInput("summary ID belongs to another character"));
+        }
         transaction.commit()?;
         Ok(())
     }
@@ -382,10 +385,13 @@ impl MemoryStore {
         }
         let mut connection = self.lock_writer()?;
         let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
-        transaction.execute(
+        let changed = transaction.execute(
             "INSERT INTO voice_samples(id, character_id, text, ts) VALUES(?1, ?2, ?3, ?4) ON CONFLICT(id) DO UPDATE SET text=excluded.text, ts=excluded.ts WHERE voice_samples.character_id=excluded.character_id",
             params![sample.id, character_id.as_str(), sample.text, sample.ts],
         )?;
+        if changed == 0 {
+            return Err(MemoryError::InvalidInput("voice sample ID belongs to another character"));
+        }
         transaction.commit()?;
         Ok(())
     }
@@ -430,8 +436,12 @@ impl MemoryStore {
         habits: &HabitRecord,
     ) -> Result<(), MemoryError> {
         self.ensure_scope(character_id)?;
-        if habits.hour_counts.len() != 24 {
-            return Err(MemoryError::InvalidInput("habit hour_counts must contain 24 buckets"));
+        if habits.hour_counts.len() != 24
+            || habits.messages > i64::MAX as u64
+            || habits.chars > i64::MAX as u64
+            || habits.distinct_days > i64::MAX as u64
+        {
+            return Err(MemoryError::InvalidInput("habit counters are outside the supported range"));
         }
         let encoded = serde_json::to_string(&habits.hour_counts)?;
         let mut connection = self.lock_writer()?;
