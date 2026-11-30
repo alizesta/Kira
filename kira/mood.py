@@ -555,27 +555,6 @@ def avatar_hint(now=None):
     return None
 
 
-def _project_profile_traits(current_traits, rust_baseline, profile_traits):
-    """Apply profile identity traits while preserving learned offsets from Rust's baseline."""
-    current_traits = current_traits if isinstance(current_traits, dict) else {}
-    rust_baseline = rust_baseline if isinstance(rust_baseline, dict) else {}
-    profile_traits = profile_traits if isinstance(profile_traits, dict) else {}
-    projected = {}
-    for key, fallback in BASE_TRAITS.items():
-        def value(source, default):
-            try:
-                number = float(source.get(key, default))
-            except (TypeError, ValueError):
-                return float(default)
-            return number if number == number and abs(number) != float("inf") else float(default)
-
-        rust_value = value(rust_baseline, fallback)
-        current_value = value(current_traits, rust_value)
-        profile_value = value(profile_traits, rust_value)
-        projected[key] = max(0.0, min(1.0, profile_value + current_value - rust_value))
-    return projected
-
-
 def build_block(mode_name="chat", now=None, query=None) -> str:
     base = _build_block(mode_name, now, query)
     if mode_name != "chat":
@@ -650,19 +629,6 @@ def _build_block(mode_name="chat", now=None, query=None) -> str:
         lines.append("Relationship continuity (Rust): " + relation)
 
     from .character.decision import DecisionEngine
-    owner = _current_character_id()
-    current_traits = cur.get("personality_traits") or {}
-    decision_traits = current_traits or BASE_TRAITS
-    # The persona prompt already uses per-character profiles. Feed the same stable
-    # identity traits into Rust delivery scoring, while retaining learned Rust offsets.
-    from .personas import CHARACTERS
-    profile = CHARACTERS.get(owner)
-    profile_traits = profile.get("traits") if isinstance(profile, dict) else None
-    if isinstance(profile_traits, dict):
-        from .emotion.rust_runtime_integration import integration
-        rust_baseline = integration().baseline_traits(owner)
-        decision_traits = _project_profile_traits(current_traits, rust_baseline, profile_traits)
-    decision_engine = DecisionEngine(decision_traits)
+    decision_engine = DecisionEngine(cur.get("personality_traits") or BASE_TRAITS)
     decision = decision_engine.decide(query or "", cur, mode_name)
-    decision_block = decision_engine.build_prompt(decision)
     return "\n".join(part for part in ("\n".join(lines), decision_block) if part)
