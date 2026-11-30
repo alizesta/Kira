@@ -413,7 +413,7 @@ class RustSelfAwarenessShadow:
 
         runtime_lock = getattr(runtime, "_lock", None)
         runtime_path = getattr(runtime, "path", None)
-        if runtime_lock is None or runtime_path is None or not callable(getattr(runtime, "_save", None)):
+        if runtime_lock is None or runtime_path is None or not callable(getattr(runtime, "_save_durable", None)):
             raise RustSelfAwarenessUnavailable("Python runtime lacks a durable reconciliation interface")
         with runtime_lock:
             current_python_state = copy.deepcopy(runtime._state)
@@ -475,7 +475,7 @@ class RustSelfAwarenessShadow:
                 runtime.base_traits = runtime._normalise_traits(journal["base_traits"])
                 runtime._state = copy.deepcopy(journal["python_state"])
                 runtime._advance(timestamp)
-                runtime._save()
+                runtime._save_durable()
                 persisted = json.loads(Path(runtime_path).read_text(encoding="utf-8"))
                 if persisted != runtime._state:
                     raise RustSelfAwarenessUnavailable("Python rollback projection was not durably reconciled")
@@ -491,7 +491,7 @@ class RustSelfAwarenessShadow:
                 with runtime_lock:
                     runtime.base_traits = current_base_traits
                     runtime._state = current_python_state
-                    runtime._save()
+                    runtime._save_durable()
             except Exception as recovery_error:
                 raise RustSelfAwarenessUnavailable(
                     "rollback failed and the pre-rollback state could not be fully recovered"
