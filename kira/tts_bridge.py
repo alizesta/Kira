@@ -67,20 +67,31 @@ class LocalSpeakerBackend:
             model = str(settings.get("kitten_model") or "mini").strip().lower()
             return [{"id": model, "name": f"KittenTTS {model}", "engine": self.engine_id}]
         model_path = str(settings.get("local_voice_tts_model") or "").strip()
-        return [{
+        speakers = [{
             "id": model_path or "mana",
             "name": "Custom Piper voice" if model_path else "Mana (Persian)",
             "engine": self.engine_id,
         }]
+        profiles = settings.get("character_tts_profiles") or {}
+        if isinstance(profiles, dict):
+            known = {item["id"] for item in speakers}
+            for profile in profiles.values():
+                if not isinstance(profile, dict) or str(profile.get("engine") or "").lower() != "piper":
+                    continue
+                voice_id = str(profile.get("voice_id") or "").strip()
+                if voice_id and voice_id not in known:
+                    speakers.append({
+                        "id": voice_id,
+                        "name": "Character Piper voice",
+                        "engine": self.engine_id,
+                    })
+                    known.add(voice_id)
+        return speakers
 
     def speak(self, text: str, *, character_id: str, emotion=None, voice_id=None, **options):
         speak = getattr(self.speaker, "speak", None)
         if not callable(speak):
             raise TypeError("The configured local speaker does not support synthesis")
-        if emotion is not None:
-            setter = getattr(self.speaker, "set_emotion", None)
-            if callable(setter):
-                setter(emotion)
         return speak(text, character_id=character_id, emotion=emotion, voice_id=voice_id, **options)
 
 
