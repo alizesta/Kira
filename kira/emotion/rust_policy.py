@@ -116,7 +116,7 @@ def build_trigger_effects_json(library: object | None, event: str) -> str:
         "runtime_emotions": rule.get("runtime_emotions") or {},
         "runtime_behaviors": rule.get("runtime_behaviors") or {},
     }
-    from .runtime import BEHAVIORS, EMOTIONS
+    from .schema import BEHAVIORS, EMOTIONS
 
     allowed = {"runtime_emotions": EMOTIONS, "runtime_behaviors": BEHAVIORS}
     effects: dict[str, dict[str, float]] = {}
