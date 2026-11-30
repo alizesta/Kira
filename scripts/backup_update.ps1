@@ -20,6 +20,15 @@ try {
       ForEach-Object { $_.FullName.Substring($RepoRoot.Length).TrimStart([char[]]@('\','/')) })
   }
   $extensions=@('.exe','.dll','.pyd','.json','.toml','.yaml','.yml','.ini','.cfg','.conf')
+  $candidates=@($tracked | ForEach-Object {
+    $source=Join-Path $RepoRoot $_
+    if ((Test-Path -LiteralPath $source -PathType Leaf) -and ($extensions -contains [IO.Path]::GetExtension($source).ToLowerInvariant())) { Get-Item -LiteralPath $source }
+  })
+  $backupBytes=($candidates | Measure-Object -Property Length -Sum).Sum
+  if ($null -eq $backupBytes) { $backupBytes=0 }
+  $rootDrive=[IO.Path]::GetPathRoot($BackupRoot).Substring(0,1)
+  $free=(Get-PSDrive -Name $rootDrive -ErrorAction Stop).Free
+  if ($free -lt ($backupBytes + 512MB)) { throw "Insufficient space for snapshot: backup needs about $([math]::Ceiling($backupBytes/1MB)) MB plus 512 MB safety margin." }
   $saved=0
   foreach($relative in $tracked) {
     $source=Join-Path $RepoRoot $relative
