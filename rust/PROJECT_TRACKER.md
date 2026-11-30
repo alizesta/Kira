@@ -307,3 +307,5 @@
 - Static fetch-back review confirms all five fixes are present on `new-main`. Tests are intentionally left to the repository owner; no claim of runtime verification is made.
 
 - Gemini Developer API audio payloads are raw mono 16-bit PCM by default; the adapter wraps them as 24 kHz WAV before Speaker playback. TTS retries are limited to transient server/transport failures; permanent API errors and malformed audio are not retried.
+
+- ToolAgent catalog-expansion retry now checks whether any tool actually executed. A successful `windows_control_info` result is never replayed merely because the full catalog was not attached; regression added.
