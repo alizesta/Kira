@@ -253,16 +253,8 @@ class HybridRouter:
         try:
             candidates = self._candidates()
             if heavy:
-                heavy_priority = {"gemini-4-hydrogen": 0, "gemini-3.8-flash": 1}
-                candidates = sorted(
-                    candidates,
-                    key=lambda route: (
-                        0 if route_model.is_google(route.get("provider"), self._provider_cfg(route))
-                        and str(route.get("model") or "").strip().casefold() in heavy_priority
-                        else 1 if route_model.is_google(route.get("provider"), self._provider_cfg(route))
-                        else 2,
-                        heavy_priority.get(str(route.get("model") or "").strip().casefold(), 99),
-                    ),
+                candidates = route_policy.prioritize_heavy_vision(
+                    candidates, self._provider_cfg, route_model.is_google
                 )
             usage_blocked = self._usage_blocked_providers(candidates)
             for route in candidates:
