@@ -484,6 +484,66 @@ class RustEmotionShadowIntegrationTests(unittest.TestCase):
                 self.assertIn(signal, restored.emotional_state_json())
 
 
+    def test_python_and_rust_emotional_memory_create_reinforce_recall_and_expiry_match(self) -> None:
+        base = 50_000.0
+        library = FixtureEmotionLibrary()
+        with tempfile.TemporaryDirectory(prefix="kira-rust-memory-parity-") as directory:
+            python = EmotionalRuntime(
+                library=library,
+                path=Path(directory) / "python-state.json",
+                clock=lambda: base,
+            )
+            facade = RustSelfAwarenessShadow.create(directory)
+            facade.register(
+                "kira", "Kira", python.base_traits, base,
+                library=library, python_state=python._state,
+            )
+
+            def create_pair(kind: str, text: str, impact: float, at: float, signal: str | None) -> None:
+                with python._lock:
+                    python._memory(kind, text, impact, at, signal=signal)
+                facade.observe_memory("kira", kind, text, impact, at, signal)
+
+            create_pair(
+                "interaction", "The user felt stressed before an exam",
+                16.0, base, "stressed",
+            )
+            create_pair(
+                "interaction", "An exam result made the user excited",
+                9.0, base + 1.0, "excited",
+            )
+            create_pair(
+                "kira_emotion", "Kira replied gently about the exam",
+                20.0, base + 2.0, None,
+            )
+            # Repeated identical experiences reinforce the same record on both sides.
+            create_pair(
+                "interaction", "The user felt stressed before an exam",
+                5.0, base + 3.0, "stressed",
+            )
+
+            comparison = facade.compare_memories(
+                "kira", python._state["memories"], base + 3.0
+            )
+            self.assertTrue(
+                comparison["equal"],
+                json.dumps(comparison["differences"], ensure_ascii=False),
+            )
+
+            python_recall = python.recall_memories("exam", now=base + 3.0, limit=8)
+            rust_recall = facade.recall_memories("kira", "exam", base + 3.0, limit=8)
+            self.assertEqual(
+                [item["text"] for item in rust_recall],
+                [item["text"] for item in python_recall],
+            )
+
+            expired_at = base + 45.0 * 86_400.0 + 4.0
+            python_expired = python.recall_memories("exam", now=expired_at, limit=8)
+            rust_expired = facade.recall_memories("kira", "exam", expired_at, limit=8)
+            self.assertEqual(python_expired, [])
+            self.assertEqual(rust_expired, [])
+
+
     def test_corrupt_character_snapshot_is_rejected_without_restore_or_overwrite(self) -> None:
         with tempfile.TemporaryDirectory(prefix="kira-rust-corrupt-snapshot-") as directory:
             state = create_rust_character_state(
