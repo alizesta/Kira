@@ -80,7 +80,7 @@
   - **Scope:** Standardize local and cloud TTS engines behind a unified interface exposing `get_speakers()` and `speak(text, character_id, emotion)` so plugins and core modules trigger character-specific voices without engine-specific coupling.
   - **Acceptance Criteria:** Switching TTS backends or calling `speak` for `kira`, `ren`, or `mika` resolves the mapped voice cleanly via a single adapter interface.
 
-- [ ] **TASK-024: Disk-Space Pre-Check & One-Click Rollback in `update_kira.bat`**
+- [~] **TASK-024: Disk-Space Pre-Check & One-Click Rollback in `update_kira.bat`**
   - **Target Layer:** Windows Update & Recovery Scripts (`update_kira.bat`, `rollback.bat`)
   - **Scope:** Before applying updates on `new-main`, verify sufficient free disk space on the target drive, snapshot current executables/configs into `backup_prev/`, and provide `rollback.bat` to restore the previous working version if an update fails or gets blocked.
   - **Acceptance Criteria:** Update aborts cleanly with a clear message if disk space is low; running `rollback.bat` restores the prior working state.
@@ -125,7 +125,7 @@
 | Phase 2: Dynamic Emotional Decay | 2 | 0 | 2 | 0 |
 | Phase 3: Smart Routing & Auto-Retry | 2 | 0 | 2 | 0 |
 | Phase 4: TTS Bridge & Safe Updater | 2 | 0 | 1 | 1 |
-| **Total** | **9** | **0** | **6** | **3** |
+| **Total** | **9** | **0** | **7** | **2** |
 
 
 ## Native behavior decision migration (2026-11-30)
@@ -250,3 +250,13 @@
 - Character lifecycle integration: new character profiles initialize an empty `character_tts_profiles` entry, and character deletion removes it. Existing preference saves preserve the backend/voice mapping; lifecycle regression tests were added.
 
 - Added additional regressions for explicit character identity in local streaming sessions and for one-shot cloud stream buffering. These remain authored only; local pytest execution is still blocked.
+
+
+## TASK-024 Implementation Notes (2026-11-30)
+
+- Added an early target-drive free-space gate to update_kira.bat: updates abort before Git fetch/stash/checkout when less than 1 GiB is free.
+- Before applying fetched changes, the updater extracts the backup helper from the fetched new-main commit and snapshots tracked executable/configuration files into timestamped backup_prev storage. Snapshot creation checks the estimated backup size plus a 512 MiB safety margin and publishes LATEST.txt only after the snapshot is complete.
+- Added rollback.bat and scripts/rollback_update.ps1. Rollback validates the latest snapshot and file count, refuses to overwrite staged/unstaged post-update work or a different current branch, resets to the recorded pre-update commit, and restores the executable/configuration snapshot.
+- Backup snapshots exclude ignored user data, virtual environments, model caches and credentials; only tracked executable/configuration files are included.
+- Added backup_prev/ to .gitignore.
+- Remote source inspection only. Windows batch/PowerShell behavior, low-disk abort, snapshot integrity and an end-to-end update/rollback cycle have not been executed. Keep TASK-024 in progress pending Windows acceptance testing.
