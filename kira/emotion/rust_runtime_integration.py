@@ -99,12 +99,13 @@ class RustMoodShadowIntegration:
             if facade is None:
                 raise RustAuthorityError("character-scoped Rust self-model facade is unavailable")
             try:
-                if self._authority.is_enabled(character_id):
-                    self._authority_mutations[character_id] = self._authority_mutations.get(character_id, 0) + 1
-                return facade.record_user_confirmed_capability(
+                result = facade.record_user_confirmed_capability(
                     character_id, capability, evidence_id, now,
                     confidence=confidence, limit=limit, correction=correction,
                 )
+                if self._authority.is_enabled(character_id):
+                    self._authority_mutations[character_id] = self._authority_mutations.get(character_id, 0) + 1
+                return result
             except Exception as error:
                 raise RustAuthorityError(
                     f"verified self-model evidence was rejected for {character_id}"
