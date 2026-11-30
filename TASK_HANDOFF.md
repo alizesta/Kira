@@ -599,3 +599,5 @@ Added a regression for the fresh Python-loaded epoch shape (zero timestamp, empt
 - Not executed: no Windows CMD/PowerShell runtime is available in this GitHub-only environment; no low-disk simulation or end-to-end rollback was run. TASK-024 remains in progress until Windows acceptance checks are completed.
 
 - Final TASK-023 review fixes: live settings replacement now refreshes the bridge's complete character profile map (including removed profiles), parameterless `get_speakers()` resolves the active character, and late cloud-backend registration activates a matching configured `tts_engine`. Added regression tests for these cases.
+
+- Fixed local engine selection precedence: `Speaker` now honors `default_tts_backend` before legacy `tts_engine`, preventing the bridge from selecting Kitten while local synthesis silently runs Piper. Added a regression test for conflicting settings; not executed.
