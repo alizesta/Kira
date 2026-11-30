@@ -205,6 +205,7 @@ class NewsFeedStoreTests(unittest.TestCase):
 
             with (
                 patch.object(webintel_engine, "search", side_effect=fake_search),
+                patch("kira.news_sources.collect_character_feeds", return_value=([], [])),
                 patch("kira.news_feed._commons_thumbnail", return_value="https://upload.wikimedia.org/wikipedia/commons/rate.png") as commons,
             ):
                 service._queries = lambda *_args: [("economy_markets", "central bank rates")]
