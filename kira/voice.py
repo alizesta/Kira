@@ -15,6 +15,7 @@ import wave
 
 from .config import DATA_DIR
 from .speech_split import StreamSplitter, split_sentences, strip_think
+from .retry_utils import run_with_retry
 from .leak_guard import strip_blocks, scrub_lines
 from .voice_prosody import apply_audio_effects, resolve_prosody, split_comma_clauses, join_wavs_with_pauses, prepend_wav_silence
 from PySide6.QtCore import QObject, Signal, Slot, QTimer, QElapsedTimer, QBuffer, QByteArray, QIODevice
@@ -519,7 +520,7 @@ class Speaker(QObject):
                         s.cond.wait(0.25)
                     text = s.sentences[idx]
                 try:
-                    result = (s.paths[idx], []) if idx in s.paths else self._synth(s, idx, text)
+                    result = (s.paths[idx], []) if idx in s.paths else run_with_retry(lambda: self._synth(s, idx, text))
                 except Exception as exc:
                     result = None
                     if s.gen == self._gen:
