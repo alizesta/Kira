@@ -341,6 +341,20 @@ pub struct PySelfAwarenessRuntime {
 #[pymethods]
 impl PySelfAwarenessRuntime {
 
+    /// Apply tool evidence and a bounded reflection hint through native self-model policy.
+    pub fn observe_tool_evidence_json(
+        &mut self,
+        character_id: &str,
+        tools_json: &str,
+        hint_json: Option<&str>,
+        now: f64,
+    ) -> PyResult<String> {
+        let id = CharacterId::new(character_id.to_owned())
+            .map_err(|error| PyValueError::new_err(error.to_string()))?;
+        self.runtime.observe_tool_evidence_json(&id, tools_json, hint_json, now)
+            .map_err(|error| PyValueError::new_err(error.to_string()))
+    }
+
     /// Return only model-proposed signals not already accepted for this character.
     pub fn unseen_model_signals_json(&self, id: &str, signals_json: &str) -> PyResult<String> {
         let id = CharacterId::new(id.to_owned())
