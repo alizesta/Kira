@@ -122,10 +122,10 @@
 | Phase | Total Tasks | Done | In Progress | Pending |
 | :--- | :---: | :---: | :---: | :---: |
 | Phase 1: Memory & Persona Isolation | 3 | 0 | 1 | 2 |
-| Phase 2: Dynamic Emotional Decay | 2 | 0 | 1 | 1 |
-| Phase 3: Smart Routing & Auto-Retry | 2 | 0 | 0 | 2 |
+| Phase 2: Dynamic Emotional Decay | 2 | 0 | 2 | 0 |
+| Phase 3: Smart Routing & Auto-Retry | 2 | 0 | 2 | 0 |
 | Phase 4: TTS Bridge & Safe Updater | 2 | 0 | 0 | 2 |
-| **Total** | **9** | **0** | **2** | **7** |
+| **Total** | **9** | **0** | **5** | **4** |
 
 
 ## Native behavior decision migration (2026-11-30)
