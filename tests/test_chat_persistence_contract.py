@@ -596,14 +596,14 @@ class SqliteChatRepositoryTests(unittest.TestCase):
         con.commit()
         con.close()
 
-        original_create = self.repository._create_schema
+        original_create = self.repository._schema_manager.create_schema
 
         def fail_after_schema_writes(connection):
             original_create(connection)
             raise sqlite3.OperationalError("simulated migration interruption")
 
         from unittest import mock
-        with mock.patch.object(self.repository, "_create_schema", side_effect=fail_after_schema_writes):
+        with mock.patch.object(self.repository._schema_manager, "create_schema", side_effect=fail_after_schema_writes):
             notes = self.persistence.init_db()
         self.assertTrue(notes)
         self.assertTrue(self.repository.list_snapshots("pre-migration"))
