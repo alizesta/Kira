@@ -455,10 +455,13 @@ class ShadowAdapterContracts(unittest.TestCase):
             def _save(self):
                 self.path.write_text(json.dumps(self._state), encoding="utf-8")
 
+            def _save_durable(self):
+                self._save()
+
         facade = FakeFacade()
         with tempfile.TemporaryDirectory() as directory:
             adapter = RustSelfAwarenessShadow(facade, directory)
-            adapter.register("kira", "Kira", {}, 2.0)
+            adapter.register("kira", "Kira", {"warmth": 0.7}, 2.0)
             runtime = PythonRuntime(Path(directory) / "python-state.json")
             adapter.capture_rollback_point("kira", runtime, 2.0)
 
