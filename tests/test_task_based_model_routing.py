@@ -75,6 +75,18 @@ class TaskBasedRouteTierTests(unittest.TestCase):
         ordered, _ = self._select(self._routes(), "surface", settings=settings)
         self.assertEqual(ordered[0], "local-large")
 
+    def test_heavy_vision_order_prefers_hydrogen_then_38_then_other_gemini(self):
+        items = self._routes()
+        ordered = route_policy.prioritize_heavy_vision(
+            items,
+            lambda route: self.providers.get(route.get("provider"), {}),
+            routes.is_google,
+        )
+        self.assertEqual(
+            [item["id"] for item in ordered[:3]],
+            ["gemini-heavy", "gemini-38", "gemini-lite"],
+        )
+
 
 class _VisionRouter:
     def __init__(self):
