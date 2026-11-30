@@ -248,9 +248,9 @@ pub fn decide(user_text: &str, mood: &Value, mode_name: &str, initiative: &str) 
         let closeness=number(rel.get("closeness"),0.0);
         let trust=number(rel.get("trust"),50.0);
         let tension=number(rel.get("tension"),0.0);
-        if name=="affectionate" { score += (closeness-35.0).max(0.0)*0.12; }
-        if (name=="gentle"||name=="balanced") && trust<30.0 { score += (30.0-trust)*0.18; }
-        if (name=="gentle"||name=="assertive") && tension>=40.0 { score += 12.0_f64.min((tension-40.0)*0.22); }
+        if *name=="affectionate" { score += (closeness-35.0).max(0.0)*0.12; }
+        if (*name=="gentle"||*name=="balanced") && trust<30.0 { score += (30.0-trust)*0.18; }
+        if (*name=="gentle"||*name=="assertive") && tension>=40.0 { score += 12.0_f64.min((tension-40.0)*0.22); }
         if let Some(memories)=mood.get("emotional_memories").and_then(Value::as_array) {
             for memory in memories.iter().take(8) {
                 let signal=memory.get("signal").and_then(Value::as_str)
