@@ -416,7 +416,11 @@ class BaseProvider(ChatProvider):
         return bool(self.config.get("enabled", False)) and (bool(self.secret) or not self.needs_key)
 
     def _fail(self, message, retryable, status=None, kind="error", retry_after=None):
-        return ProviderError(self.name, redact(message, self.secret), retryable, status, kind, retry_after)
+        error = ProviderError(self.name, redact(message, self.secret), retryable, status, kind, retry_after)
+        # Google requests may consume daily quota even when transport/body decoding fails.
+        # Keep the error eligible for router failover, but never replay the same target.
+        error.same_target_retryable = not self._is_google_endpoint()
+        return error
 
     def _note_usage(self, obj):
         try:
