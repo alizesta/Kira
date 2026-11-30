@@ -520,7 +520,7 @@ class Speaker(QObject):
                         s.cond.wait(0.25)
                     text = s.sentences[idx]
                 try:
-                    result = (s.paths[idx], []) if idx in s.paths else run_with_retry(lambda: self._synth(s, idx, text))
+                    result = (s.paths[idx], []) if idx in s.paths else run_with_retry(lambda: self._synth(s, idx, text), cancel_event=lambda: s.gen != self._gen)
                 except Exception as exc:
                     result = None
                     if s.gen == self._gen:
