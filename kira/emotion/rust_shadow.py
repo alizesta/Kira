@@ -50,7 +50,7 @@ class RustEmotionShadow:
             extension = importlib.import_module("kira_emotional_engine")
         except ImportError as exc:
             raise RustEmotionUnavailable(
-                "Rust emotional extension is unavailable; Python remains authoritative"
+                "Rust emotional extension is unavailable; production cutover cannot proceed"
             ) from exc
         engine_type = getattr(extension, "EmotionalEngine", None)
         if engine_type is None:
