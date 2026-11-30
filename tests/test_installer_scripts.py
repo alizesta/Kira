@@ -120,6 +120,11 @@ class InstallerScriptTests(unittest.TestCase):
         self.assertNotIn("torch", runtime.casefold())
         self.assertIn("requirements-voice-kitten.txt", source)
 
+    def test_transformers_constraint_uses_qwen_asr_compatible_non_yanked_release(self):
+        constraints = (ROOT / "constraints.txt").read_text(encoding="utf-8")
+        self.assertIn("transformers==4.57.6", constraints)
+        self.assertNotIn("transformers==4.57.0", constraints)
+
     def test_updater_reinstalls_when_constraint_files_change(self):
         self.assertIn(r'^constraints.*\.txt$', self.updater)
 
