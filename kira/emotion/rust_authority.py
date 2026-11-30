@@ -1,8 +1,8 @@
 """Explicit, reversible Rust authority gate.
 
-Authority is process-local and defaults off after every restart. Enabling it requires
-an explicit acceptance record for every required native/runtime gate; shadow rollout
-flags alone can never activate production authority.
+Verified activation requires an exact acceptance record for every native/runtime
+gate. A separate owner_approved_unverified override exists only for the explicitly
+authorized deployment path and never fabricates or satisfies verification evidence.
 """
 from __future__ import annotations
 
