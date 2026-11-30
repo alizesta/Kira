@@ -129,9 +129,10 @@ class RoutePolicyEngine:
                 "blocked_by_local_only",
             )
 
-        # Known roles are security boundaries. A missing or malformed allowlist
-        # for one of them grants no providers. Unknown/general roles retain their
-        # existing unrestricted-by-role behavior unless explicitly configured.
+        # Known text-generation roles are security boundaries. A missing or
+        # malformed allowlist for one of them grants no text providers. The
+        # surface/deep Vision path has its own Google-only gate below. Unknown
+        # general roles retain their existing behavior unless explicitly configured.
         role_allowlists = settings.get("role_provider_allowlist")
         has_role_allowlist = (
             isinstance(role_allowlists, dict) and role in role_allowlists
@@ -173,8 +174,8 @@ class RoutePolicyEngine:
                 "blocked_by_role_provider_allowlist",
             )
 
-        # Vision's Google-only role rule is an additional restriction, never an
-        # override of the role allowlist or the network privacy boundary.
+        # Surface/deep Vision is restricted to Google independently of the text
+        # provider allowlist; the network privacy boundary above still applies.
         if vision_only and role in ("surface", "deep"):
             routes = filter_routes(
                 routes,
