@@ -1,5 +1,7 @@
 # Kira Rust — Architecture and Migration Contract
 
+**Current source audit:** [Rust Emotion Migration Audit](../docs/RUST_EMOTION_MIGRATION_AUDIT.md) — 2026-11-30 ownership split and runtime verification boundary.
+
 ## Goal
 
 Move deterministic character-state logic from Python to Rust without changing the user-visible behavior of Kira, Ren, or Mika. Python remains the application/composition layer; the owner has authorized an unverified per-character production cutover, with runtime acceptance deferred. The Rust domain core must not depend on Qt, providers, network clients, UI, or application globals.
