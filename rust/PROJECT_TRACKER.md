@@ -280,3 +280,20 @@
 - The updater records the commit created by `git stash`; rollback never auto-applies local changes, but reports the exact stash object and safe `git stash apply <sha>` command.
 - Snapshot integrity accounting excludes all metadata files, while the snapshot now also includes tracked `.bat` and `.ps1` launch/maintenance scripts.
 - Implementation is complete on `new-main`. Windows CMD/PowerShell acceptance tests are intentionally assigned to the repository owner and have not been run by this agent.
+
+
+## TASK-022 / TASK-023 implementation follow-up (2026-11-30)
+
+### TASK-022 — safe streaming startup retry
+- Added bounded same-route retry while opening a stream and waiting for its first non-empty provider chunk. It uses the existing maximum of two retries with 250 ms / 500 ms exponential backoff and records retry telemetry.
+- Retry is allowed only before any provider content chunk is received. After the first raw chunk, the stream is never replayed or failed over, even if LeakGuard has not released visible text yet; this prevents duplicate answer fragments.
+- Same-target safety remains provider-specific. Google LLM requests that may consume quota on failure are not replayed; the router may still fail over to a different eligible route.
+- Native function-call retries remain inside HybridRouter.chat_with_tools; the ToolAgent only receives the final structured result and executes its calls after that method returns. A partial streamed tool block is rejected on interruption and is never executed.
+- Added regressions for transient pre-token recovery, retry telemetry and zero retries after partial output. Tests are authored but not executed.
+
+### TASK-023 — concrete Gemini Cloud TTS
+- Added GeminiTTSBackend (gemini_cloud) using the existing google-genai dependency and the Google connection selected by gemini_live_provider; credentials are read at call time and are not copied into character profiles.
+- Added the gemini_tts_model setting (default gemini-2.5-flash-preview-tts), supported voice discovery, and distinct default voices for Kira (Kore), Ren (Charon) and Mika (Aoede). Per-character profile voice IDs override those defaults.
+- Registered the backend in VoiceApplicationService, exposed it in the voice settings default-backend selector, and added an asynchronous Speaker sentence-synthesis path. Returned WAV payloads are validated, staged in Speaker's managed temporary directory and played through the existing Qt audio queue; network synthesis runs off the Qt thread.
+- Emotion labels are translated to Gemini TTS delivery-style instructions. Cloud streamed replies remain buffered and are synthesized once at final completion; cancellation discards the buffer.
+- Added adapter, service-routing, UI-selector and Speaker-worker regression tests. Tests and live Google API / Windows playback acceptance are not executed in this remote-only environment; both tasks remain in progress pending runtime verification.
