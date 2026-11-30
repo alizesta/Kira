@@ -104,6 +104,8 @@ Python avatar/UI layer:
 - `kira/mood.py`: active-character selection/context, Rust event orchestration, prompt wording/avatar hints, legacy file-path migration adapter and per-character context. It does not classify user signals or select delivery behavior.
 - `kira/character/traits.py`: stable profile baseline constants only. Bounded learning rules, feedback categories, thresholds and cooldown are owned by Rust.
 - `kira/emotion/parser.py`: parses model-emitted metadata syntax and strips it from visible text; keyword-based reply emotion fallback delegates to the Rust classifier.
+- `kira/emotion/lifecycle.py`: gates observations on message role and completed-stream status. This is transport/session lifecycle orchestration; Rust still validates and owns every resulting state transition.
+- `kira/emotion/rust_policy.py`: serializes explicit library overrides only. Runtime defaults, allowlists and semantic validation are owned by Rust.
 - Relationship drift policy is owned by `relationship` and `emotional_engine` Rust modules; no active Python relationship engine remains.
 - `kira/brain.py`: per-character bounded reflection hints, rule-based checks, optional model reflection, rate limits, and memory-writer scheduling.
 - `kira/personality.py` and `kira/characters/*.py`: shared capability policy plus distinct character identity and expression profiles.
