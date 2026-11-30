@@ -623,7 +623,7 @@ impl MemoryStore {
         create_verified_backup(&destination, &self.directory, character_id)?;
         let source = open_verified_backup(&backup_path, character_id)?;
         {
-            let backup = Backup::new(&source, &mut destination)?;
+            let mut backup = Backup::new(&source, &mut destination)?;
             backup.run_to_completion(16, Duration::from_millis(10), None)?;
         }
         verify_integrity(&destination)?;
@@ -716,7 +716,7 @@ fn initialize_or_verify_schema(
                 UNIQUE(character_id, id),
                 UNIQUE(character_id, origin_key),
                 FOREIGN KEY(character_id) REFERENCES characters(character_id),
-                FOREIGN KEY(character_id, supersedes) REFERENCES facts(character_id, id) ON DELETE SET NULL
+                FOREIGN KEY(character_id, supersedes) REFERENCES facts(character_id, id) ON DELETE RESTRICT
              );
              CREATE INDEX facts_character_tier_updated ON facts(character_id, tier, updated_at DESC);
              CREATE INDEX facts_character_status ON facts(character_id, status);
@@ -923,7 +923,7 @@ fn insert_fact(
             draft.value, draft.text, draft.category, draft.status, draft.tier,
             draft.source_kind, draft.valid_from, draft.valid_to,
             draft.supersedes.as_ref().map(FactId::as_str),
-            i64::from(draft.legacy), draft.origin_key, now
+            if draft.legacy { 1_i64 } else { 0_i64 }, draft.origin_key, now
         ],
     )?;
     Ok(())
@@ -1069,7 +1069,7 @@ fn create_verified_backup(
         let mut destination = Connection::open(&temporary)?;
         destination.busy_timeout(BUSY_TIMEOUT)?;
         {
-            let backup = Backup::new(source, &mut destination)?;
+            let mut backup = Backup::new(source, &mut destination)?;
             backup.run_to_completion(16, Duration::from_millis(10), None)?;
         }
         destination.execute_batch("PRAGMA journal_mode=DELETE;")?;
