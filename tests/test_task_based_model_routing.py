@@ -4,6 +4,7 @@ import unittest
 
 from kira import route_policy, routes
 from kira.vision_provider import VisionProviderExecutor
+from kira.vision_pipeline import needs_heavy_vision
 
 
 class TaskBasedRouteTierTests(unittest.TestCase):
@@ -105,6 +106,11 @@ class _VisionRouter:
 
 
 class VisionTaskTierTests(unittest.TestCase):
+    def test_shared_heavy_vision_classifier_covers_detail_and_ocr(self):
+        self.assertTrue(needs_heavy_vision("لطفاً عددهای کوچک را بخوان"))
+        self.assertTrue(needs_heavy_vision("خلاصه کن", "x" * 120))
+        self.assertFalse(needs_heavy_vision("وضعیت کلی بازی را بگو", "x" * 119))
+
     def test_detail_question_requests_heavy_vision_route(self):
         router = _VisionRouter()
         VisionProviderExecutor(router).execute(b"frame", context="لطفاً متن ریز منو را بخوان")
