@@ -189,6 +189,20 @@ class LocalTtsPlaybackTests(unittest.TestCase):
         self.assertEqual(session.character_id, "ren")
         self.assertIn("sad", session.prosody["emotion_ids"])
 
+    def test_default_backend_selection_overrides_legacy_tts_engine(self):
+        speaker = Speaker.__new__(Speaker)
+        speaker.settings = {
+            "local_voice_tts": True,
+            "tts_engine": "piper",
+            "default_tts_backend": "kitten",
+            "kitten_model": "nano",
+        }
+        speaker._synth_kitten = mock.Mock(return_value=("default-kitten.wav", []))
+        session = SimpleNamespace(character_id="kira", voice_id="", rate=0, pitch=0)
+        result = Speaker._synth(speaker, session, 0, "Hello there")
+        self.assertEqual(result, ("default-kitten.wav", []))
+        speaker._synth_kitten.assert_called_once_with(session, 0, "Hello there", "nano")
+
     def test_character_kitten_profile_selects_its_model_for_english(self):
         speaker = Speaker.__new__(Speaker)
         speaker.settings = {
