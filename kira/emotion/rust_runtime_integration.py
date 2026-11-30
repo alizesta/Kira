@@ -6,7 +6,6 @@ and persists validated aggregate envelopes; no Python emotion runtime remains.
 """
 from __future__ import annotations
 
-import copy
 import json
 import logging
 import math
@@ -493,20 +492,21 @@ class RustMoodShadowIntegration:
             sidecar = directory / f"{character_id}.self_awareness.shadow.json"
             backup = sidecar.with_name(sidecar.name + ".bak")
             has_durable_state = sidecar.exists() or backup.exists()
-            python_state = None
+            legacy_file_paths = None
             if not has_durable_state:
+                runtime_path = getattr(runtime, "path", None)
+                legacy_path = getattr(runtime, "legacy_path", None)
+                if runtime_path is None or legacy_path is None:
+                    raise RustAuthorityError("legacy file adapter is missing migration paths")
                 with runtime_lock:
-                    python_state = {
-                        "runtime_state": copy.deepcopy(getattr(runtime, "_state", None) or {}),
-                        "legacy_mood": copy.deepcopy(getattr(runtime, "legacy_mood", {}) or {}),
-                    }
+                    legacy_file_paths = (str(runtime_path), str(legacy_path))
             shadow.register(
                 character_id,
                 character_id,
                 getattr(runtime, "base_traits", {}),
                 now,
                 getattr(runtime, "library", None),
-                python_state=python_state,
+                legacy_file_paths=legacy_file_paths,
             )
             if has_durable_state:
                 shadow.restore(character_id, now)
