@@ -181,3 +181,11 @@
 - `RustMoodShadowIntegration._ensure_memory_facade` supplies the active runtime library during sidecar restore; interrupted-authority recovery loads the canonical library and reapplies the same profile before native read-back.
 - Added Python regression coverage for replacing a persisted neutral config with the current Mika profile during restore. Existing native regression covers rate-specific decay and retention of the config in snapshot serialization/restoration.
 - TASK-020 remains in progress until tests run; TASK-019 also remains in progress pending native acceptance execution.
+
+
+## TASK-020 Restore Regression Coverage Correction (2026-11-30)
+
+- Current implementation reapplies the selected `reactions.json` profile both when restoring the normal durable sidecar and during interrupted-authority recovery; the restored Rust aggregate is then saved with the updated config.
+- Added Python regression tests for direct aggregate restore and durable sidecar restore, in addition to registration bridge coverage.
+- Current Rust emotional-engine test module contains 44 `#[test]` functions and two non-test helpers; no duplicate `#[test]` annotations were found in the latest static count. It includes the new distinct-rate + snapshot-restore regression.
+- Correction to earlier note: the previous count of 45 Rust test functions was inaccurate; the current count is 44 tests, 46 total function declarations.
