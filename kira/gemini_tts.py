@@ -6,7 +6,10 @@ it never stores or copies API credentials into character profiles.
 from __future__ import annotations
 
 import base64
+import io
+import re
 import uuid
+import wave
 from typing import Any, Callable
 
 
@@ -93,14 +96,33 @@ class GeminiTTSBackend:
             for part in (getattr(content, "parts", None) or []):
                 inline_data = getattr(part, "inline_data", None)
                 data = getattr(inline_data, "data", None) if inline_data is not None else None
+                mime_type = str(getattr(inline_data, "mime_type", "") or "").lower()
                 if isinstance(data, str):
                     try:
                         data = base64.b64decode(data, validate=True)
                     except (ValueError, TypeError):
                         continue
-                if isinstance(data, (bytes, bytearray)) and bytes(data).startswith(b"RIFF"):
-                    return bytes(data)
-        raise RuntimeError("Gemini TTS پاسخ صوتی WAV معتبر برنگرداند.")
+                if not isinstance(data, (bytes, bytearray)) or not data:
+                    continue
+                payload = bytes(data)
+                if payload.startswith(b"RIFF"):
+                    return payload
+                if mime_type and not any(token in mime_type for token in ("audio/l16", "audio/pcm", "audio/raw")):
+                    continue
+                # Gemini Developer API returns mono 16-bit PCM at 24 kHz by
+                # default; Speaker's playback queue deliberately accepts WAV.
+                rate_match = re.search(r"(?:rate|sample-rate)=(\\d+)", mime_type)
+                sample_rate = int(rate_match.group(1)) if rate_match else 24000
+                if len(payload) % 2:
+                    continue
+                output = io.BytesIO()
+                with wave.open(output, "wb") as wav:
+                    wav.setnchannels(1)
+                    wav.setsampwidth(2)
+                    wav.setframerate(sample_rate)
+                    wav.writeframes(payload)
+                return output.getvalue()
+        raise RuntimeError("Gemini TTS پاسخ صوتی WAV/PCM معتبر برنگرداند.")
 
     @staticmethod
     def _map_api_error(exc: Exception) -> RuntimeError:
