@@ -166,7 +166,7 @@ class RoutePolicyEngine:
         # Do not apply the text-generation role allowlist to them: e.g. a surface
         # turn may be local-only for text while its explicitly permitted Vision
         # path uses Gemini. Network privacy is still enforced above.
-        if role_is_restricted and not vision_only:
+        if role_is_restricted and not (vision_only and role in ("surface", "deep")):
             routes = filter_routes(
                 routes,
                 provider_allowed,
