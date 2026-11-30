@@ -63,5 +63,12 @@ Frozen reference cases live in `rust/memory_engine/fixtures/memory_task2_parity.
 
 Rust unit coverage now reads the frozen fixture's actual `text` and `extraction` schema and exercises transactional observation replay, habit counters and habit-line rendering, uncertainty/correction and like/dislike supersession, assistant-origin isolation, and model-fact quote validation. These are authored tests only; owner execution remains pending. The additional rejection of assistant-origin claims is an intentional safety deviation and is asserted separately from the Python fixture's invalid-quote rejection.
 
+
+| Retrieval / ranking | Python BM25 rebuilds statistics and scans live facts per query | Rust reads only matching inverted-index postings, uses persisted document/term statistics, applies the 0.35 relative threshold and a documented 2,000-posting per-feature cap |
+| Vector storage / fusion | Python stores provider vectors and scans candidates for cosine similarity | Rust stores quantized vectors under a model/dimension/index-version contract, searches an in-memory flat index up to its cap or lexical/recent candidates above it, then applies RRF (k=60) |
+| Expiry / pinned / prior value | Python excludes expired rows, suppresses uncertain single-valued facts when a certain value exists, pins identity and annotates recent earlier values | Rust applies the same default recall rules; archived and expired facts are not returned |
+| Arbitrary text ranking | Python `rank_texts` uses BM25 over caller-supplied texts | Rust `index::rank_texts` uses the parity-preserving Persian lexical primitives |
+| Synthetic performance harness | No built-in 1k/10k/100k harness | Owner-runnable `memory_retrieval_bench` reports p50/p95; no benchmark result is claimed here |
+
 The model writer prompt and LLM call remain Python-owned. Rust accepts the resulting JSON batch, validates every citation against the supplied source events, applies supersession/uncertainty/correction policy, and commits facts, evidence, quarantine records, and the batch idempotency marker atomically.
 
