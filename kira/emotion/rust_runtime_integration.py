@@ -182,6 +182,9 @@ class RustMoodShadowIntegration:
             ):
                 raise RustAuthorityError("Rust learning profile is not in parity with the Python character profile")
             aggregate.capture_rollback_point(character_id, runtime, now)
+            # Persist the exact pre-cutover aggregate generation before writing the active marker.
+            # Every acknowledged authority mutation must then advance this same sidecar.
+            aggregate.save(character_id, now)
             self._mark_authority_active(character_id, now)
             try:
                 self._authority.set_enabled(character_id, True, acceptance)
@@ -323,9 +326,72 @@ class RustMoodShadowIntegration:
                 )
 
             recovery_time = time.time()
+            sidecar_path = DATA_DIR / "rust_feedback_shadow" / f"{cid}.self_awareness.shadow.json"
+            envelope = RustSelfAwarenessShadow._read_valid_envelope(sidecar_path, cid)
+            if (
+                not isinstance(envelope, dict)
+                or set(envelope) != {"schema_version", "character_id", "captured_at", "aggregate"}
+                or envelope.get("schema_version") != RustSelfAwarenessShadow.ENVELOPE_SCHEMA
+                or envelope.get("character_id") != cid
+                or not isinstance(envelope.get("aggregate"), dict)
+                or envelope["aggregate"].get("schema_version") != 4
+                or envelope["aggregate"].get("character_id") != cid
+                or envelope["aggregate"].get("captured_at") != envelope.get("captured_at")
+                or float(envelope["captured_at"]) < captured_at
+                or float(envelope["captured_at"]) > recovery_time
+            ):
+                raise RustAuthorityError(
+                    f"latest durable Rust aggregate is missing, stale or invalid for {cid}; refusing Python fallback"
+                )
+
+            aggregate_payload = envelope["aggregate"]
+            aggregate_snapshot = aggregate_payload.get("snapshot")
+            aggregate_profile = (
+                aggregate_snapshot.get("profile", {})
+                if isinstance(aggregate_snapshot, dict) else {}
+            )
+            baseline_traits = (
+                aggregate_profile.get("baseline_traits", {})
+                if isinstance(aggregate_profile, dict) else {}
+            )
+            display_name = (
+                aggregate_profile.get("display_name", cid)
+                if isinstance(aggregate_profile, dict) else cid
+            )
+            if not isinstance(baseline_traits, dict) or not isinstance(display_name, str):
+                raise RustAuthorityError(
+                    f"latest durable Rust aggregate profile is invalid for {cid}"
+                )
+
+            # Rehydrate the native aggregate first. This validates the complete schema-v4
+            # payload, including self-model and learning history that have no Python fields.
             with runtime_lock:
-                runtime.base_traits = runtime._normalise_traits(journal["base_traits"])
-                runtime._state = copy.deepcopy(journal["python_state"])
+                python_seed = copy.deepcopy(getattr(runtime, "_state", None) or {})
+            recovery_shadow = RustSelfAwarenessShadow.create(sidecar_path.parent)
+            recovery_shadow.register(
+                cid, display_name, baseline_traits, recovery_time,
+                getattr(runtime, "library", None), python_state=python_seed,
+            )
+            try:
+                recovery_shadow.restore_snapshot_json(
+                    cid,
+                    json.dumps(aggregate_payload, allow_nan=False, ensure_ascii=False),
+                    recovery_time,
+                )
+                restored_aggregate = json.loads(
+                    recovery_shadow.snapshot_json(cid, recovery_time)
+                )
+                projection = RustSelfAwarenessShadow.python_runtime_projection(
+                    restored_aggregate, cid, recovery_time,
+                )
+            except Exception as error:
+                raise RustAuthorityError(
+                    f"latest durable Rust aggregate could not be restored for {cid}; refusing Python fallback"
+                ) from error
+
+            with runtime_lock:
+                runtime.base_traits = runtime._normalise_traits(projection["base_traits"])
+                runtime._state = copy.deepcopy(projection["state"])
                 runtime._advance(recovery_time)
                 runtime._save()
                 try:
