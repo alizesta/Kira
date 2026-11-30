@@ -9,9 +9,7 @@ from __future__ import annotations
 import importlib
 import json
 import math
-import os
 import re
-import tempfile
 import uuid
 from pathlib import Path
 from typing import Any, Mapping, Sequence
@@ -387,35 +385,15 @@ class RustSelfAwarenessShadow:
         }
 
     def capture_rollback_point(self, character_id: str, now: float) -> Path:
-        """Persist a Rust-only pre-cutover checkpoint; never serialize Python emotion state."""
+        """Ask the native Rust aggregate to persist its scoped rollback checkpoint."""
         cid = self._id(character_id)
         timestamp = float(now)
         if not math.isfinite(timestamp) or timestamp < 0:
             raise ValueError("checkpoint timestamp must be finite and non-negative")
-        aggregate = json.loads(self._runtime.snapshot_json(cid, timestamp))
-        if (
-            not isinstance(aggregate, dict)
-            or aggregate.get("schema_version") != 4
-            or aggregate.get("character_id") != cid
-            or aggregate.get("captured_at") != timestamp
-        ):
-            raise RustSelfAwarenessUnavailable("cannot capture a complete scoped Rust checkpoint")
-        journal = {
-            "schema_version": 2,
-            "character_id": cid,
-            "captured_at": timestamp,
-            "aggregate": aggregate,
-        }
-        encoded = json.dumps(journal, allow_nan=False, ensure_ascii=False, separators=(",", ":"))
-        path = self.directory / f"{cid}.authority.rollback.json"
-        self._atomic_write(path, encoded)
-        try:
-            saved = json.loads(path.read_text(encoding="utf-8"))
-        except (OSError, ValueError, TypeError) as error:
-            raise RustSelfAwarenessUnavailable("Rust checkpoint read-back failed") from error
-        if saved != journal:
-            raise RustSelfAwarenessUnavailable("Rust checkpoint read-back did not match captured state")
-        return path
+        path = self._runtime.capture_rollback_point(cid, str(self.directory), timestamp)
+        if not isinstance(path, str) or not path:
+            raise RustSelfAwarenessUnavailable("native rollback checkpoint returned no path")
+        return Path(path)
 
     def rollback_learning(self, character_id: str, version: int, now: float) -> int:
         cid = self._id(character_id)
@@ -747,195 +725,122 @@ class RustSelfAwarenessShadow:
             raise TypeError("facade view is not a JSON object")
         return result
 
-    @staticmethod
-    def _durable_unlink(path: Path) -> None:
-        try:
-            if not path.parent.exists():
-                return
-            path.unlink(missing_ok=True)
-            if os.name != "nt":
-                directory_fd = os.open(path.parent, os.O_RDONLY)
-                try:
-                    os.fsync(directory_fd)
-                finally:
-                    os.close(directory_fd)
-        except OSError as exc:
-            raise RustSelfAwarenessUnavailable("durable facade marker removal failed") from exc
-
-    @staticmethod
-    def _atomic_write(path: Path, encoded: str) -> None:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        temp_path: Path | None = None
-        try:
-            with tempfile.NamedTemporaryFile(
-                mode="w", encoding="utf-8", dir=path.parent,
-                prefix=f".{path.name}.", suffix=".tmp", delete=False,
-            ) as stream:
-                temp_path = Path(stream.name)
-                stream.write(encoded)
-                stream.flush()
-                os.fsync(stream.fileno())
-            os.replace(temp_path, path)
-            temp_path = None
-            if os.name != "nt":
-                directory_fd = os.open(path.parent, os.O_RDONLY)
-                try:
-                    os.fsync(directory_fd)
-                finally:
-                    os.close(directory_fd)
-        except (OSError, TypeError, ValueError) as exc:
-            raise RustSelfAwarenessUnavailable("atomic facade sidecar write failed") from exc
-        finally:
-            if temp_path is not None:
-                try:
-                    temp_path.unlink(missing_ok=True)
-                except OSError:
-                    pass
-
-    @classmethod
-    def _read_valid_envelope(cls, path: Path, character_id: str) -> dict[str, Any] | None:
-        try:
-            envelope = json.loads(path.read_text(encoding="utf-8"))
-        except (OSError, ValueError, TypeError, RecursionError):
-            return None
-        if not isinstance(envelope, dict):
-            return None
-        version = envelope.get("schema_version")
-        captured_at = envelope.get("captured_at")
-        if (
-            version not in (1, cls.ENVELOPE_SCHEMA)
-            or envelope.get("character_id") != character_id
-            or isinstance(captured_at, bool)
-            or not isinstance(captured_at, (int, float))
-        ):
-            return None
-        try:
-            captured_number = float(captured_at)
-        except (TypeError, ValueError, OverflowError):
-            return None
-        if not math.isfinite(captured_number) or captured_number < 0:
-            return None
-        return envelope
-
     def save(self, character_id: str, now: float) -> Path:
+        """Persist the complete aggregate through the native Rust persistence store."""
         cid = self._id(character_id)
         timestamp = float(now)
         if not math.isfinite(timestamp) or timestamp < 0:
             raise ValueError("timestamp must be finite and non-negative")
-        aggregate = json.loads(self._runtime.snapshot_json(cid, timestamp))
-        if (
-            not isinstance(aggregate, dict)
-            or aggregate.get("schema_version") != 4
-            or aggregate.get("character_id") != cid
-            or aggregate.get("captured_at") != timestamp
-        ):
-            raise RustSelfAwarenessUnavailable("facade did not return a valid schema-v4 aggregate")
-        envelope = {
-            "schema_version": self.ENVELOPE_SCHEMA,
-            "character_id": cid,
-            "captured_at": timestamp,
-            "aggregate": aggregate,
-        }
-        encoded = json.dumps(envelope, allow_nan=False, ensure_ascii=False, separators=(",", ":"))
-        path = self.directory / f"{cid}.self_awareness.shadow.json"
-        backup_path = path.with_suffix(path.suffix + ".bak")
-        previous = self._read_valid_envelope(path, cid)
-        backup = self._read_valid_envelope(backup_path, cid)
-        if path.exists() and previous is None and backup is None:
-            raise RustSelfAwarenessUnavailable(
-                "existing shadow sidecar and recovery copy are unreadable; refusing overwrite"
-            )
-        newest_candidates = [item for item in (previous, backup) if item is not None]
-        newest = max(newest_candidates, key=lambda item: float(item["captured_at"])) if newest_candidates else None
-        if newest is not None and float(newest["captured_at"]) > timestamp:
-            raise RustSelfAwarenessUnavailable("refusing to overwrite newer shadow sidecar")
-        if previous is not None:
-            previous_encoded = json.dumps(
-                previous, allow_nan=False, ensure_ascii=False, separators=(",", ":")
-            )
-            self._atomic_write(backup_path, previous_encoded)
-        self._atomic_write(path, encoded)
-        return path
+        path = self._runtime.save_persisted_snapshot(
+            cid, str(self.directory), timestamp
+        )
+        if not isinstance(path, str) or not path:
+            raise RustSelfAwarenessUnavailable("native persistence returned no sidecar path")
+        return Path(path)
 
     def seal_recovery_generation(self, character_id: str) -> Path:
-        """Make both sidecar slots reference the same already-restored generation."""
+        """Seal the restored generation into the native recovery slot."""
         cid = self._id(character_id)
-        path = self.directory / f"{cid}.self_awareness.shadow.json"
-        backup_path = path.with_suffix(path.suffix + ".bak")
-        envelope = self._read_valid_envelope(path, cid)
-        if envelope is None:
-            raise RustSelfAwarenessUnavailable("cannot seal an unreadable primary aggregate sidecar")
-        encoded = json.dumps(envelope, allow_nan=False, ensure_ascii=False, separators=(",", ":"))
-        self._atomic_write(backup_path, encoded)
-        return backup_path
+        path = self._runtime.seal_recovery_generation(cid, str(self.directory))
+        if not isinstance(path, str) or not path:
+            raise RustSelfAwarenessUnavailable("native recovery sealing returned no path")
+        return Path(path)
 
     def restore(self, character_id: str, now: float, library: object | None = None) -> float:
+        """Restore the newest valid character-scoped generation through Rust."""
         cid = self._id(character_id)
         timestamp = float(now)
         if not math.isfinite(timestamp) or timestamp < 0:
             raise ValueError("timestamp must be finite and non-negative")
-        path = self.directory / f"{cid}.self_awareness.shadow.json"
-        backup_path = path.with_suffix(path.suffix + ".bak")
         runtime_config_json = self._runtime_config_json(library, timestamp, cid)
-        failures: list[str] = []
-        for candidate in (path, backup_path):
-            envelope = self._read_valid_envelope(candidate, cid)
-            if envelope is None:
-                failures.append(f"{candidate.name}: invalid envelope")
-                continue
-            captured_at = float(envelope["captured_at"])
-            if captured_at > timestamp:
-                failures.append(f"{candidate.name}: snapshot is from the future")
-                continue
-            version = envelope.get("schema_version")
-            try:
-                if version == 1 and set(envelope) == {
-                    "schema_version", "character_id", "captured_at", "snapshot", "learning"
-                }:
-                    snapshot = envelope.get("snapshot")
-                    learning = envelope.get("learning")
-                    if (
-                        not isinstance(snapshot, dict)
-                        or snapshot.get("character_id") != cid
-                        or snapshot.get("captured_at") != captured_at
-                        or not isinstance(learning, dict)
-                        or learning.get("character_id") != cid
-                    ):
-                        raise RustSelfAwarenessUnavailable("legacy facade shadow sidecar is invalid")
-                    if runtime_config_json is not None:
-                        snapshot = dict(snapshot)
-                        snapshot["runtime_config_json"] = runtime_config_json
-                    self._runtime.restore_shadow_json(
-                        cid, json.dumps(snapshot, allow_nan=False),
-                        json.dumps(learning, allow_nan=False), timestamp,
-                    )
-                elif version == self.ENVELOPE_SCHEMA and set(envelope) == {
-                    "schema_version", "character_id", "captured_at", "aggregate"
-                }:
-                    aggregate = envelope.get("aggregate")
-                    if (
-                        not isinstance(aggregate, dict)
-                        or aggregate.get("schema_version") != 4
-                        or aggregate.get("character_id") != cid
-                        or aggregate.get("captured_at") != captured_at
-                    ):
-                        raise RustSelfAwarenessUnavailable("aggregate shadow sidecar is invalid")
-                    if runtime_config_json is not None:
-                        aggregate = dict(aggregate)
-                        aggregate_snapshot = aggregate.get("snapshot")
-                        if not isinstance(aggregate_snapshot, dict):
-                            raise RustSelfAwarenessUnavailable("aggregate snapshot body is invalid")
-                        aggregate_snapshot = dict(aggregate_snapshot)
-                        aggregate_snapshot["runtime_config_json"] = runtime_config_json
-                        aggregate["snapshot"] = aggregate_snapshot
-                    self._runtime.restore_snapshot_json(
-                        cid, json.dumps(aggregate, allow_nan=False), timestamp
-                    )
-                else:
-                    raise RustSelfAwarenessUnavailable("unsupported facade shadow sidecar schema")
-                return captured_at
-            except Exception as exc:
-                failures.append(f"{candidate.name}: {type(exc).__name__}")
-        raise RustSelfAwarenessUnavailable(
-            "no valid primary or recovery sidecar could be restored (" + "; ".join(failures) + ")"
+        restored_at = self._runtime.restore_persisted_snapshot(
+            cid, str(self.directory), timestamp, runtime_config_json
         )
+        if (
+            isinstance(restored_at, bool)
+            or not isinstance(restored_at, (int, float))
+            or not math.isfinite(float(restored_at))
+            or float(restored_at) < 0
+            or float(restored_at) > timestamp
+        ):
+            raise RustSelfAwarenessUnavailable("native restore returned an invalid capture timestamp")
+        return float(restored_at)
+
+    def recover_interrupted_authority(
+        self, character_id: str, now: float, library: object | None = None,
+    ) -> tuple[float, bool] | None:
+        """Recover the latest acknowledged generation using native marker and sidecar I/O."""
+        cid = self._id(character_id)
+        timestamp = float(now)
+        if not math.isfinite(timestamp) or timestamp < 0:
+            raise ValueError("recovery timestamp must be finite and non-negative")
+        runtime_config_json = self._runtime_config_json(library, timestamp, cid)
+        result = self._runtime.recover_interrupted_authority(
+            cid, str(self.directory), timestamp, runtime_config_json
+        )
+        if result is None:
+            return None
+        if (
+            not isinstance(result, tuple)
+            or len(result) != 2
+            or isinstance(result[0], bool)
+            or not isinstance(result[0], (int, float))
+            or not math.isfinite(float(result[0]))
+            or not 0 <= float(result[0]) <= timestamp
+            or not isinstance(result[1], bool)
+        ):
+            raise RustSelfAwarenessUnavailable("native interrupted recovery returned invalid metadata")
+        return float(result[0]), result[1]
+
+    def restore_rollback_point(self, character_id: str, now: float) -> float:
+        """Restore the native Rust rollback checkpoint without Python state conversion."""
+        cid = self._id(character_id)
+        timestamp = float(now)
+        if not math.isfinite(timestamp) or timestamp < 0:
+            raise ValueError("rollback timestamp must be finite and non-negative")
+        restored_at = self._runtime.restore_rollback_point(
+            cid, str(self.directory), timestamp
+        )
+        if (
+            isinstance(restored_at, bool)
+            or not isinstance(restored_at, (int, float))
+            or not math.isfinite(float(restored_at))
+            or float(restored_at) < 0
+            or float(restored_at) > timestamp
+        ):
+            raise RustSelfAwarenessUnavailable("native rollback returned an invalid capture timestamp")
+        return float(restored_at)
+
+    def has_authority_active_marker(self, character_id: str) -> bool:
+        cid = self._id(character_id)
+        return bool(self._runtime.has_authority_active_marker(cid, str(self.directory)))
+
+    def write_authority_active_marker(
+        self, character_id: str, captured_at: float, owner_approved_unverified: bool,
+    ) -> None:
+        cid = self._id(character_id)
+        if not isinstance(owner_approved_unverified, bool):
+            raise TypeError("owner_approved_unverified must be a boolean")
+        self._runtime.write_authority_active_marker(
+            cid, str(self.directory), float(captured_at), owner_approved_unverified
+        )
+
+    def clear_authority_active_marker(self, character_id: str) -> None:
+        cid = self._id(character_id)
+        self._runtime.clear_authority_active_marker(cid, str(self.directory))
+
+    def is_authority_rollback_disabled(self, character_id: str) -> bool:
+        cid = self._id(character_id)
+        return bool(self._runtime.is_authority_rollback_disabled(cid, str(self.directory)))
+
+    def write_authority_rollback_disabled_marker(
+        self, character_id: str, disabled_at: float,
+    ) -> None:
+        cid = self._id(character_id)
+        self._runtime.write_authority_rollback_disabled_marker(
+            cid, str(self.directory), float(disabled_at)
+        )
+
+    def clear_authority_rollback_disabled_marker(self, character_id: str) -> None:
+        cid = self._id(character_id)
+        self._runtime.clear_authority_rollback_disabled_marker(cid, str(self.directory))
