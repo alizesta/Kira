@@ -958,7 +958,7 @@ fn map_fact(row: &rusqlite::Row<'_>) -> rusqlite::Result<FactRecord> {
 
 const FACT_SELECT: &str = "SELECT id, character_id, subject, predicate, value, text, category, status, tier, source_kind, valid_from, valid_to, supersedes, legacy, origin_key, created_at, updated_at FROM facts";
 
-fn query_fact(
+pub(crate) fn query_fact(
     connection: &Connection,
     character_id: &CharacterId,
     fact_id: &FactId,
@@ -970,7 +970,7 @@ fn query_fact(
     ).optional()?)
 }
 
-fn query_fact_by_origin(
+pub(crate) fn query_fact_by_origin(
     connection: &Connection,
     character_id: &CharacterId,
     origin_key: &str,
@@ -982,7 +982,7 @@ fn query_fact_by_origin(
     ).optional()?)
 }
 
-fn insert_fact(
+pub(crate) fn insert_fact(
     transaction: &Transaction<'_>,
     character_id: &CharacterId,
     id: &FactId,
@@ -1003,7 +1003,7 @@ fn insert_fact(
     Ok(())
 }
 
-fn validate_supersedes(
+pub(crate) fn validate_supersedes(
     connection: &Connection,
     character_id: &CharacterId,
     supersedes: &[FactId],
