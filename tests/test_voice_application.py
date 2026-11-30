@@ -332,6 +332,64 @@ class VoiceApplicationServiceTests(unittest.TestCase):
             "emotions": ["sad"], "intensity": 82,
         })
 
+    def test_stopping_cloud_stream_discards_buffer_without_synthesis(self):
+        from kira.tts_bridge import CallableTTSBackend
+
+        calls = []
+        cloud = CallableTTSBackend(
+            lambda: [{"id": "ren-voice", "name": "Ren"}],
+            lambda text, **kwargs: calls.append((text, kwargs)),
+        )
+        service = VoiceApplicationService(
+            speaker=self.speaker,
+            listener_factory=lambda: _Listener(),
+            on_heard=lambda _text: None,
+            on_interrupted=lambda: None,
+            on_state=lambda _state: None,
+            on_error=lambda message: self.events.append(("error", message)),
+            on_note=lambda _message: None,
+            on_finished=lambda *_args: None,
+            on_waiting=lambda: None,
+            tts_backends={"cloud": cloud},
+        )
+        service.set_character_tts_profile("ren", {"engine": "cloud", "voice_id": "ren-voice"})
+        service.stream_reset(character_id="ren")
+        service.stream_text("private partial text", character_id="ren")
+        service.stop_speaking()
+        service.stream_end()
+        self.assertEqual(calls, [])
+        self.assertEqual(service._stream_cloud_text, "")
+
+    def test_switching_from_cloud_stream_to_local_discards_cloud_buffer(self):
+        from kira.tts_bridge import CallableTTSBackend
+
+        calls = []
+        cloud = CallableTTSBackend(
+            lambda: [{"id": "ren-voice", "name": "Ren"}],
+            lambda text, **kwargs: calls.append((text, kwargs)),
+        )
+        service = VoiceApplicationService(
+            speaker=self.speaker,
+            listener_factory=lambda: _Listener(),
+            on_heard=lambda _text: None,
+            on_interrupted=lambda: None,
+            on_state=lambda _state: None,
+            on_error=lambda _message: None,
+            on_note=lambda _message: None,
+            on_finished=lambda *_args: None,
+            on_waiting=lambda: None,
+            tts_backends={"cloud": cloud},
+        )
+        service.set_character_tts_profile("ren", {"engine": "cloud", "voice_id": "ren-voice"})
+        service.stream_reset(character_id="ren")
+        service.stream_text("old cloud reply", character_id="ren")
+        service.stream_reset(character_id="kira")
+        service.stream_text("new local reply", character_id="kira")
+        service.stream_end()
+        self.assertEqual(calls, [])
+        self.assertEqual(self.speaker.streamed[-1], ("new local reply", True))
+        self.assertEqual(service._stream_cloud_text, "")
+
     def test_get_speakers_defaults_to_active_character_and_settings_replace_profiles(self):
         from kira.tts_bridge import CallableTTSBackend
 
