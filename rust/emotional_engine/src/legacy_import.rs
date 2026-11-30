@@ -254,6 +254,7 @@ pub fn convert(
     for (index, item) in recent_events.iter_mut().enumerate() {
         let object = item.as_object_mut().ok_or_else(|| format!("legacy recent event {index} must be an object"))?;
         let name = object.get("name").and_then(Value::as_str).filter(|value| !value.trim().is_empty())
+            .map(str::to_owned)
             .ok_or_else(|| format!("legacy recent event {index} has no name"))?;
         if name.chars().count() > 80 { return Err(format!("legacy recent event {index} name is too long")); }
         let at = bounded_time(object.get("at"), now, now, "recent event at")?;
