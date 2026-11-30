@@ -348,67 +348,53 @@ class RustMoodShadowIntegration:
             f"Python emotion rollback is disabled for {character_id}; Rust remains the sole authority"
         )
 
-    def _authority_marker_path(self, character_id: str) -> Path:
-        return DATA_DIR / "rust_feedback_shadow" / f"{character_id}.authority.active.json"
-
-    def has_active_authority_marker(self, character_id: str) -> bool:
-        """Return whether this character has a durable interrupted-authority marker."""
+    def _persistence_facade(self, character_id: str) -> RustSelfAwarenessShadow:
+        """Resolve a Rust-backed file adapter; marker operations do not require a registered character."""
         cid = RustAuthorityGate._validate_id(character_id)
         with self._lock_for(cid):
-            return self._authority_marker_path(cid).is_file()
+            facade = self._feedback_shadows.get(cid)
+        if facade is not None:
+            return facade
+        return RustSelfAwarenessShadow.create(DATA_DIR / "rust_feedback_shadow")
 
-    def _authority_disabled_path(self, character_id: str) -> Path:
-        return DATA_DIR / "rust_feedback_shadow" / f"{character_id}.authority.disabled.json"
+    def has_active_authority_marker(self, character_id: str) -> bool:
+        cid = RustAuthorityGate._validate_id(character_id)
+        try:
+            return self._persistence_facade(cid).has_authority_active_marker(cid)
+        except Exception as error:
+            raise RustAuthorityError(
+                f"Rust authority marker could not be inspected for {cid}"
+            ) from error
 
     def is_authority_rollback_disabled(self, character_id: str) -> bool:
         cid = RustAuthorityGate._validate_id(character_id)
-        path = self._authority_disabled_path(cid)
-        if not path.exists():
-            return False
         try:
-            payload = json.loads(path.read_text(encoding="utf-8"))
-        except (OSError, ValueError, TypeError, RecursionError) as error:
-            raise RustAuthorityError(
-                f"Rust authority rollback marker is unreadable for {cid}; refusing automatic reactivation"
-            ) from error
-        if (
-            not isinstance(payload, dict)
-            or set(payload) != {"schema_version", "character_id", "disabled_at"}
-            or payload.get("schema_version") != 1
-            or payload.get("character_id") != cid
-            or isinstance(payload.get("disabled_at"), bool)
-            or not isinstance(payload.get("disabled_at"), (int, float))
-            or not math.isfinite(float(payload["disabled_at"]))
-            or float(payload["disabled_at"]) < 0
-        ):
+            return self._persistence_facade(cid).is_authority_rollback_disabled(cid)
+        except Exception as error:
             raise RustAuthorityError(
                 f"Rust authority rollback marker failed validation for {cid}"
-            )
-        return True
+            ) from error
 
-    def _write_authority_rollback_disabled_marker(self, character_id: str, disabled_at: float) -> None:
+    def _write_authority_rollback_disabled_marker(
+        self, character_id: str, disabled_at: float,
+    ) -> None:
         cid = RustAuthorityGate._validate_id(character_id)
-        marker = {"schema_version": 1, "character_id": cid, "disabled_at": float(disabled_at)}
-        path = self._authority_disabled_path(cid)
-        RustSelfAwarenessShadow._atomic_write(
-            path,
-            json.dumps(marker, allow_nan=False, ensure_ascii=False, separators=(",", ":")),
-        )
         try:
-            saved = json.loads(path.read_text(encoding="utf-8"))
-        except (OSError, ValueError, TypeError, RecursionError) as error:
-            raise RustAuthorityError("Rust authority rollback marker read-back failed") from error
-        if saved != marker:
-            raise RustAuthorityError("Rust authority rollback marker did not match its write")
-
-    def _clear_authority_rollback_disabled_marker(self, character_id: str) -> None:
-        try:
-            RustSelfAwarenessShadow._durable_unlink(
-                self._authority_disabled_path(character_id)
+            self._persistence_facade(cid).write_authority_rollback_disabled_marker(
+                cid, float(disabled_at)
             )
         except Exception as error:
             raise RustAuthorityError(
-                f"could not durably clear explicit rollback marker for {character_id}"
+                f"could not persist explicit rollback marker for {cid}"
+            ) from error
+
+    def _clear_authority_rollback_disabled_marker(self, character_id: str) -> None:
+        cid = RustAuthorityGate._validate_id(character_id)
+        try:
+            self._persistence_facade(cid).clear_authority_rollback_disabled_marker(cid)
+        except Exception as error:
+            raise RustAuthorityError(
+                f"could not durably clear explicit rollback marker for {cid}"
             ) from error
 
     def _mark_authority_active(
@@ -418,127 +404,53 @@ class RustMoodShadowIntegration:
         *,
         owner_approved_unverified: bool = False,
     ) -> None:
-        marker = {
-            "schema_version": 2,
-            "character_id": character_id,
-            "captured_at": float(captured_at),
-            "rollback_journal": f"{character_id}.authority.rollback.json",
-            "owner_approved_unverified": bool(owner_approved_unverified),
-        }
-        path = self._authority_marker_path(character_id)
-        encoded = json.dumps(marker, allow_nan=False, ensure_ascii=False, separators=(",", ":"))
-        RustSelfAwarenessShadow._atomic_write(path, encoded)
+        cid = RustAuthorityGate._validate_id(character_id)
         try:
-            saved = json.loads(path.read_text(encoding="utf-8"))
-        except (OSError, ValueError, TypeError) as error:
-            raise RustAuthorityError("durable Rust authority marker read-back failed") from error
-        if saved != marker:
-            raise RustAuthorityError("durable Rust authority marker did not match its write")
-
-    def _clear_authority_active_marker(self, character_id: str) -> None:
-        path = self._authority_marker_path(character_id)
-        try:
-            RustSelfAwarenessShadow._durable_unlink(path)
+            self._persistence_facade(cid).write_authority_active_marker(
+                cid, float(captured_at), owner_approved_unverified
+            )
         except Exception as error:
             raise RustAuthorityError(
-                f"could not durably clear interrupted-authority marker for {character_id}"
+                f"durable Rust authority marker could not be written for {cid}"
             ) from error
 
-    def recover_interrupted_authority(self, character_id: str, runtime: Any | None = None) -> bool:
-        """Restore the latest acknowledged Rust generation without Python projection."""
-        del runtime  # Compatibility parameter; Rust recovery must not construct Python emotion state.
+    def _clear_authority_active_marker(self, character_id: str) -> None:
         cid = RustAuthorityGate._validate_id(character_id)
-        marker_path = self._authority_marker_path(cid)
+        try:
+            self._persistence_facade(cid).clear_authority_active_marker(cid)
+        except Exception as error:
+            raise RustAuthorityError(
+                f"could not durably clear interrupted-authority marker for {cid}"
+            ) from error
+
+    def recover_interrupted_authority(
+        self, character_id: str, runtime: Any | None = None,
+    ) -> bool:
+        """Restore the latest acknowledged Rust generation without Python file I/O."""
+        del runtime  # Compatibility parameter; Rust recovery never reconstructs Python emotion state.
+        cid = RustAuthorityGate._validate_id(character_id)
         with self._lock_for(cid):
-            if not marker_path.exists():
+            if not self.has_active_authority_marker(cid):
                 return False
             self._authority.set_enabled(cid, False)
             self._authority_mutations.pop(cid, None)
-            try:
-                marker = json.loads(marker_path.read_text(encoding="utf-8"))
-            except (OSError, ValueError, TypeError, RecursionError) as error:
-                raise RustAuthorityError(
-                    f"interrupted-authority marker is unreadable for {cid}; refusing startup"
-                ) from error
 
-            legacy_marker = {"schema_version", "character_id", "captured_at", "rollback_journal"}
-            owner_marker = legacy_marker | {"owner_approved_unverified"}
-            schema = marker.get("schema_version") if isinstance(marker, dict) else None
-            valid_marker = (
-                isinstance(marker, dict)
-                and (
-                    (schema == 1 and set(marker) == legacy_marker)
-                    or (
-                        schema == 2 and set(marker) == owner_marker
-                        and isinstance(marker.get("owner_approved_unverified"), bool)
-                    )
-                )
-                and marker.get("character_id") == cid
-                and marker.get("rollback_journal") == f"{cid}.authority.rollback.json"
-            )
-            raw_time = marker.get("captured_at") if isinstance(marker, dict) else None
-            if not valid_marker or isinstance(raw_time, bool) or not isinstance(raw_time, (int, float)):
-                raise RustAuthorityError(f"interrupted-authority marker failed validation for {cid}")
-            captured_at = float(raw_time)
             recovery_time = time.time()
-            if not math.isfinite(captured_at) or captured_at < 0 or captured_at > recovery_time:
-                raise RustAuthorityError(f"interrupted-authority marker timestamp is invalid for {cid}")
-
-            sidecar = DATA_DIR / "rust_feedback_shadow" / f"{cid}.self_awareness.shadow.json"
-            candidates = (
-                RustSelfAwarenessShadow._read_valid_envelope(sidecar, cid),
-                RustSelfAwarenessShadow._read_valid_envelope(
-                    sidecar.with_name(sidecar.name + ".bak"), cid,
-                ),
+            recovery_shadow = RustSelfAwarenessShadow.create(
+                DATA_DIR / "rust_feedback_shadow"
             )
-            valid_candidates = [
-                item for item in candidates
-                if isinstance(item, dict)
-                and set(item) == {"schema_version", "character_id", "captured_at", "aggregate"}
-                and item.get("schema_version") == RustSelfAwarenessShadow.ENVELOPE_SCHEMA
-                and isinstance(item.get("aggregate"), dict)
-                and captured_at <= float(item["captured_at"]) <= recovery_time
-            ]
-            envelope = max(valid_candidates, key=lambda item: float(item["captured_at"])) if valid_candidates else None
-            if envelope is None:
-                raise RustAuthorityError(
-                    f"latest durable Rust aggregate is missing, stale or invalid for {cid}; refusing Python fallback"
-                )
-
-            aggregate = envelope["aggregate"]
-            snapshot = aggregate.get("snapshot")
-            profile = snapshot.get("profile") if isinstance(snapshot, dict) else None
-            if (
-                aggregate.get("schema_version") != 4
-                or aggregate.get("character_id") != cid
-                or not isinstance(snapshot, dict)
-                or snapshot.get("schema_version") != 3
-                or snapshot.get("character_id") != cid
-                or not isinstance(profile, dict)
-                or profile.get("id") != cid
-                or not isinstance(profile.get("baseline_traits"), dict)
-                or not isinstance(profile.get("display_name"), str)
-            ):
-                raise RustAuthorityError(f"durable Rust aggregate profile is invalid for {cid}")
-
             try:
-                recovery_shadow = RustSelfAwarenessShadow.create(sidecar.parent)
-                recovery_shadow.register(
-                    cid,
-                    profile["display_name"],
-                    profile["baseline_traits"],
-                    recovery_time,
-                    identity_version=profile.get("identity_version", 1),
-                )
                 from .library import Library
 
-                recovery_shadow.restore_snapshot_json(
-                    cid,
-                    json.dumps(aggregate, allow_nan=False, ensure_ascii=False),
-                    recovery_time,
-                    library=Library.load(),
+                recovered = recovery_shadow.recover_interrupted_authority(
+                    cid, recovery_time, library=Library.load()
                 )
-                restored = json.loads(recovery_shadow.snapshot_json(cid, recovery_time))
+                if recovered is None:
+                    raise RustAuthorityError("active authority marker disappeared during recovery")
+                _, owner_approved = recovered
+                restored = json.loads(
+                    recovery_shadow.snapshot_json(cid, recovery_time)
+                )
                 if (
                     not isinstance(restored, dict)
                     or restored.get("schema_version") != 4
@@ -551,7 +463,6 @@ class RustMoodShadowIntegration:
                 ) from error
 
             self._discard_character_shadows(cid)
-            owner_approved = schema == 2 and marker.get("owner_approved_unverified") is True
             if owner_approved and not self.is_authority_rollback_disabled(cid):
                 self._feedback_shadows[cid] = recovery_shadow
                 self._authority.set_enabled(cid, True, owner_approved_unverified=True)
