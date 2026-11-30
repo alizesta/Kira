@@ -125,7 +125,7 @@ When the owner lifts the waiver, run these gates and report exact results. Until
 
 ### 2026-11-30 — Stage 2 — Agent: Hana [SOURCE COMPLETE — VERIFICATION DEFERRED]
 - **Result:** Audited Python/Rust behavior and closed the stale memory/learning parity rows; added real PyO3 memory create/reinforce/ordered-recall/expiry comparison; added native confidence, hysteresis, momentum, initiative and timestamp edge cases; added full aggregate restart and corrupt nested snapshot atomicity coverage plus sidecar corruption/no-overwrite coverage.
-- **Files:** `rust/emotional_engine/tests/behavioral_edge_cases.rs`, `rust/emotional_engine/tests/memory_contracts.rs`, `rust/emotional_engine/tests/aggregate_snapshot.rs`, `tests/test_rust_emotion_shadow_integration.py`, `rust/PARITY_MATRIX.md`, `rust/PROJECT_TRACKER.md`.
+- **Files:** `rust/emotional_engine/tests/behavioral_edge_cases.rs`, `rust/emotional_engine/tests/memory_contracts.rs`, `rust/emotional_engine/tests/aggregate_snapshot.rs`, `tests/test_rust_emotion_shadow_integration.py`, `rust/ARCHITECTURE.md`, `rust/PARITY_MATRIX.md`, `rust/PROJECT_TRACKER.md`.
 - **Coverage:** Native parity and memory contracts; real Python/PyO3 memory comparison; schema-v4 aggregate restart of emotion/memory/self-model/learning; v3 compatibility; corrupt nested payload rejection without partial restore.
 - **Checks:** GitHub fetch-back and static source review only. **Not run:** Cargo/Python tests, PyO3 integration, parity, build, fmt, Clippy, Windows or GitHub Actions under owner waiver.
 - **Status:** SOURCE COMPLETE; runtime parity and persistence acceptance remain unverified. **Next:** Lift the owner waiver for Stage 2 runtime acceptance before Stage 4 release gates.
