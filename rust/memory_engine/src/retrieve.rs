@@ -93,9 +93,9 @@ pub fn retrieve_lexical(
         )?;
         for row in rows {
             let (fact_id, tf) = row?;
-            candidate_tf.entry(fact_id).or_default().insert(term.clone(), tf);
+            candidate_tf.entry(fact_id).or_default().insert(term.as_str().to_owned(), tf);
         }
-        term_data.push((term.clone(), df as f64));
+        term_data.push((term.as_str().to_owned(), df as f64));
     }
     if candidate_tf.is_empty() {
         return pinned_only(connection, character_id, limit, now);
