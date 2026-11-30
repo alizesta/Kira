@@ -512,6 +512,25 @@ pub enum EventApplyOutcome {
 mod tests {
     use super::*;
     #[test]
+    fn reply_metadata_normalization_filters_and_bounds_in_rust() {
+        let (emotions, intensity) = normalize_reply_emotions(
+            vec![
+                "neutral".into(),
+                "unsupported".into(),
+                "happy".into(),
+                "sad".into(),
+                "angry".into(),
+                "excited".into(),
+            ],
+            120.0,
+        )
+        .unwrap();
+        assert_eq!(emotions, vec!["happy", "sad", "angry"]);
+        assert_eq!(intensity, 100.0);
+        assert!(normalize_reply_emotions(vec!["happy".into()], f64::NAN).is_err());
+    }
+
+    #[test]
     fn all_legacy_signals_round_trip() {
         let names = [
             "down",
