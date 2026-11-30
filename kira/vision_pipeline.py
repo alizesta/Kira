@@ -116,6 +116,11 @@ def wants_detail_capture(question: str | None) -> bool:
     return any(hint in low for hint in DETAIL_HINTS)
 
 
+def needs_heavy_vision(question: str | None, ocr_text: str | None = "") -> bool:
+    """Whether a vision request needs the higher-capability OCR/detail model tier."""
+    return wants_detail_capture(question) or len(str(ocr_text or "").strip()) >= 120
+
+
 def reply_was_unreadable(reply: str | None) -> bool:
     low = str(reply or "").casefold()
     return any(hint in low for hint in UNREADABLE_HINTS)
