@@ -252,7 +252,9 @@ class VoiceApplicationService(VoiceService):
             raise TypeError("TTS backend must implement get_speakers() and speak()")
         self.tts_bridge.backends[key] = backend
         settings = self.settings or {}
-        configured_default = str(settings.get("default_tts_backend") or "").strip().lower()
+        configured_default = str(
+            settings.get("default_tts_backend") or settings.get("tts_engine") or ""
+        ).strip().lower()
         if configured_default == key:
             self.tts_bridge.set_default_engine(key)
 
