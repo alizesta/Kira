@@ -152,7 +152,8 @@ class _VisionRouter:
         return "vision-route"
 
     @contextmanager
-    def vision_scope(self, route_id=""):
+    def vision_scope(self, route_id="", *, heavy=False):
+        self.heavy_scope = bool(heavy)
         yield self
 
     def chat_stream(self, *args, **kwargs):
