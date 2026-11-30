@@ -115,6 +115,27 @@ class RustSelfAwarenessShadow:
             raise RustSelfAwarenessUnavailable("Rust feedback classifier returned an invalid payload")
         return result
 
+    def normalize_reply_emotions(
+        self, emotions: Sequence[str], intensity: float,
+    ) -> tuple[list[str], float]:
+        try:
+            encoded = self._runtime.normalize_reply_emotions_json(
+                json.dumps(list(emotions), ensure_ascii=False, separators=(",", ":")),
+                float(intensity),
+            )
+            result = json.loads(encoded)
+        except Exception as error:
+            raise RustSelfAwarenessUnavailable("Rust reply metadata normalization failed") from error
+        if (
+            not isinstance(result, list) or len(result) != 2
+            or not isinstance(result[0], list)
+            or any(not isinstance(item, str) for item in result[0])
+            or isinstance(result[1], bool) or not isinstance(result[1], (int, float))
+            or not math.isfinite(float(result[1]))
+        ):
+            raise RustSelfAwarenessUnavailable("Rust reply metadata normalizer returned an invalid payload")
+        return result[0], float(result[1])
+
     def classify_reply_emotion(
         self, text: str, library: object, config: Mapping[str, Any],
     ) -> tuple[str, int] | None:
