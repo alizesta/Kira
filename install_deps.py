@@ -160,15 +160,60 @@ def _snapshot_environment(paths: list[Path], backup_root: Path) -> list[tuple[Pa
     return snapshots
 
 
+def _restore_script_directory(original: Path, backup: Path | None, active_interpreter: Path) -> None:
+    """Restore console scripts without deleting the Python executable running this rollback."""
+    original.mkdir(parents=True, exist_ok=True)
+    active = os.path.normcase(str(active_interpreter.resolve()))
+    saved_names = {item.name for item in backup.iterdir()} if backup is not None else set()
+
+    for current in original.iterdir():
+        if os.path.normcase(str(current.resolve())) == active:
+            continue
+        if current.name not in saved_names:
+            _remove_path(current)
+            continue
+        saved = backup / current.name
+        if saved.is_dir() != current.is_dir() or saved.is_symlink() != current.is_symlink():
+            _remove_path(current)
+
+    if backup is None:
+        return
+
+    for saved in backup.iterdir():
+        target = original / saved.name
+        if target.exists() and os.path.normcase(str(target.resolve())) == active:
+            continue
+        if target.exists() or target.is_symlink():
+            _remove_path(target)
+        if saved.is_symlink():
+            os.symlink(os.readlink(saved), target, target_is_directory=saved.is_dir())
+        elif saved.is_dir():
+            shutil.copytree(saved, target, symlinks=True)
+        else:
+            shutil.copy2(saved, target)
+
+
 def _restore_environment(snapshots: list[tuple[Path, Path | None]]) -> None:
     """Restore the exact pre-install directory contents."""
     errors = []
+    active_interpreter = Path(sys.executable)
+    try:
+        active_scripts_dir = os.path.normcase(str(active_interpreter.resolve().parent))
+    except OSError:
+        active_scripts_dir = ""
     for original, backup in reversed(snapshots):
         try:
-            _remove_path(original)
-            if backup is not None:
-                original.parent.mkdir(parents=True, exist_ok=True)
-                shutil.copytree(backup, original, symlinks=True)
+            original_is_active_scripts = (
+                active_scripts_dir
+                and os.path.normcase(str(original.resolve())) == active_scripts_dir
+            )
+            if original_is_active_scripts:
+                _restore_script_directory(original, backup, active_interpreter)
+            else:
+                _remove_path(original)
+                if backup is not None:
+                    original.parent.mkdir(parents=True, exist_ok=True)
+                    shutil.copytree(backup, original, symlinks=True)
         except OSError as exc:
             errors.append(f"{original}: {exc}")
     if errors:
