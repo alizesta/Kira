@@ -36,18 +36,18 @@ pub(super) fn advance(
     } else {
         now - state.updated_at
     };
-    let emotion_half_life_s = config.emotion_half_life_s / config.decay_rate;
-    let behavior_half_life_s = config.behavior_half_life_s / config.decay_rate;
     decay(
         &mut state.emotions,
         elapsed,
-        emotion_half_life_s,
+        config.emotion_half_life_s,
+        config.decay_rate,
         &[],
     );
     decay(
         &mut state.behaviors,
         elapsed,
-        behavior_half_life_s,
+        config.behavior_half_life_s,
+        config.decay_rate,
         &[
             ("playful", 15.0),
             ("affectionate", 14.0),
@@ -67,8 +67,11 @@ pub(super) fn advance(
     state
         .relationship
         .advance_with_recovery(elapsed, config.relationship_tension_recovery_per_day);
+    let momentum_decay_factor = 0.5_f64.powf(
+        (elapsed / config.emotion_half_life_s) * config.decay_rate,
+    );
     for momentum in state.emotion_momentum.values_mut() {
-        *momentum = round_three(*momentum * 0.5_f64.powf(elapsed / emotion_half_life_s));
+        *momentum = round_three(*momentum * momentum_decay_factor);
     }
     state
         .emotion_momentum
