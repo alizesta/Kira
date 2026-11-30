@@ -249,8 +249,13 @@ def build_rust_learning_json(
     timestamp = float(now)
     if not math.isfinite(timestamp) or timestamp < 0:
         raise ValueError("now must be a finite non-negative timestamp")
-    if not isinstance(character_id, str) or not character_id or len(character_id) > 80:
-        raise ValueError("character_id must be a non-empty canonical identifier")
+    if (
+        not isinstance(character_id, str)
+        or not 1 <= len(character_id) <= 80
+        or not character_id.isascii()
+        or not all(char.isalnum() or char in "_-" for char in character_id)
+    ):
+        raise ValueError("character_id must be a canonical ASCII identifier")
     if not isinstance(python_state, Mapping) or not isinstance(baseline_traits, Mapping):
         raise ValueError("Python learning state and baseline traits must be mappings")
 
