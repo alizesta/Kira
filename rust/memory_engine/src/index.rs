@@ -1,0 +1,149 @@
+//! Transactional inverted-index maintenance and rebuild support.
+use crate::{text, CharacterId, MemoryError};
+use rusqlite::{params, Connection, OptionalExtension, Transaction};
+use std::collections::{HashMap, HashSet};
+
+pub const BM25_K1: f64 = 1.4;
+pub const BM25_B: f64 = 0.75;
+pub const DEFAULT_TERM_DF_CAP: usize = 2_000;
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct LexicalHit {
+    pub fact_id: String,
+    pub score: f64,
+}
+
+pub(crate) fn refresh_fact(
+    connection: &Connection,
+    character_id: &CharacterId,
+    fact_id: &str,
+) -> Result<(), MemoryError> {
+    let old_terms = {
+        let mut statement = connection.prepare(
+            "SELECT term FROM postings WHERE character_id=?1 AND fact_id=?2",
+        )?;
+        let rows = statement.query_map(params![character_id.as_str(), fact_id], |row| row.get::<_, String>(0))?;
+        let mut terms = Vec::new();
+        for row in rows { terms.push(row?); }
+        terms
+    };
+    connection.execute(
+        "DELETE FROM postings WHERE character_id=?1 AND fact_id=?2",
+        params![character_id.as_str(), fact_id],
+    )?;
+    connection.execute(
+        "DELETE FROM doc_stats WHERE character_id=?1 AND fact_id=?2",
+        params![character_id.as_str(), fact_id],
+    )?;
+
+    let fact: Option<(String, String, String, String)> = connection.query_row(
+        "SELECT text, value, status, tier FROM facts WHERE character_id=?1 AND id=?2",
+        params![character_id.as_str(), fact_id],
+        |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
+    ).optional()?;
+    if let Some((display, value, status, tier)) = fact {
+        if tier == "active" && matches!(status.as_str(), "active" | "uncertain") {
+            let quote: Option<String> = connection.query_row(
+                "SELECT quote FROM evidence WHERE character_id=?1 AND fact_id=?2 ORDER BY id LIMIT 1",
+                params![character_id.as_str(), fact_id],
+                |row| row.get(0),
+            ).optional()?;
+            let features = text::tokens(&format!("{display} {value} {}", quote.unwrap_or_default()));
+            let mut frequencies: HashMap<String, i64> = HashMap::new();
+            for feature in features {
+                *frequencies.entry(feature).or_default() += 1;
+            }
+            let length: i64 = frequencies.values().sum();
+            if length > 0 {
+                connection.execute(
+                    "INSERT INTO doc_stats(character_id,fact_id,len) VALUES(?1,?2,?3)",
+                    params![character_id.as_str(), fact_id, length],
+                )?;
+                for (term, tf) in frequencies {
+                    connection.execute(
+                        "INSERT INTO postings(character_id,term,fact_id,tf) VALUES(?1,?2,?3,?4)",
+                        params![character_id.as_str(), term, fact_id, tf],
+                    )?;
+                }
+            }
+        }
+    }
+
+    let mut affected: HashSet<String> = old_terms.into_iter().collect();
+    {
+        let mut statement = connection.prepare(
+            "SELECT term FROM postings WHERE character_id=?1 AND fact_id=?2",
+        )?;
+        let rows = statement.query_map(params![character_id.as_str(), fact_id], |row| row.get::<_, String>(0))?;
+        for row in rows { affected.insert(row?); }
+    }
+    for term in affected {
+        let df: i64 = connection.query_row(
+            "SELECT COUNT(*) FROM postings WHERE character_id=?1 AND term=?2",
+            params![character_id.as_str(), term],
+            |row| row.get(0),
+        )?;
+        if df == 0 {
+            connection.execute(
+                "DELETE FROM term_stats WHERE character_id=?1 AND term=?2",
+                params![character_id.as_str(), term],
+            )?;
+        } else {
+            connection.execute(
+                "INSERT INTO term_stats(character_id,term,df) VALUES(?1,?2,?3) ON CONFLICT(character_id,term) DO UPDATE SET df=excluded.df",
+                params![character_id.as_str(), term, df],
+            )?;
+        }
+    }
+    let (doc_count, total_len): (i64, i64) = connection.query_row(
+        "SELECT COUNT(*), COALESCE(SUM(len),0) FROM doc_stats WHERE character_id=?1",
+        params![character_id.as_str()],
+        |row| Ok((row.get(0)?, row.get(1)?)),
+    )?;
+    connection.execute(
+        "INSERT INTO meta(key,value) VALUES('doc_count',?1) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+        params![doc_count.to_string()],
+    )?;
+    connection.execute(
+        "INSERT INTO meta(key,value) VALUES('total_doc_len',?1) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+        params![total_len.to_string()],
+    )?;
+    Ok(())
+}
+
+pub(crate) fn rebuild_index_tx(
+    transaction: &Transaction<'_>,
+    character_id: &CharacterId,
+) -> Result<usize, MemoryError> {
+    transaction.execute("DELETE FROM postings WHERE character_id=?1", params![character_id.as_str()])?;
+    transaction.execute("DELETE FROM doc_stats WHERE character_id=?1", params![character_id.as_str()])?;
+    transaction.execute("DELETE FROM term_stats WHERE character_id=?1", params![character_id.as_str()])?;
+    let ids = {
+        let mut statement = transaction.prepare(
+            "SELECT id FROM facts WHERE character_id=?1 AND tier='active' AND status IN ('active','uncertain') ORDER BY id",
+        )?;
+        let rows = statement.query_map(params![character_id.as_str()], |row| row.get::<_, String>(0))?;
+        let mut values = Vec::new();
+        for row in rows { values.push(row?); }
+        values
+    };
+    for id in &ids { refresh_fact(transaction, character_id, id)?; }
+    Ok(ids.len())
+}
+
+pub fn rank_texts(texts: &[String], query: &str) -> Vec<usize> {
+    text::rank_texts(texts, query)
+}
+
+pub fn term_document_frequency(
+    connection: &Connection,
+    character_id: &CharacterId,
+    term: &str,
+) -> Result<usize, MemoryError> {
+    let count: i64 = connection.query_row(
+        "SELECT df FROM term_stats WHERE character_id=?1 AND term=?2",
+        params![character_id.as_str(), term],
+        |row| row.get(0),
+    ).optional()?.unwrap_or(0);
+    Ok(count.max(0) as usize)
+}
