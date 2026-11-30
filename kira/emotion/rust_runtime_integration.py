@@ -1,7 +1,7 @@
-"""Per-character, Python-authoritative shadow integration for the mood lifecycle.
+"""Per-character Rust authority integration for the production mood lifecycle.
 
-Rust is diagnostic only: Python state, prompts, avatar output and persistence remain
-authoritative. A Rust mirror is disposable and is rebuilt from the loaded Python state.
+Python remains a migration/rollback projection. Once a character is cut over, Rust
+owns emotional mutations, semantic reads, memories, relationships and learning.
 """
 from __future__ import annotations
 
@@ -27,7 +27,7 @@ _log = logging.getLogger(__name__)
 
 
 class RustMoodShadowIntegration:
-    """Owns one disposable Rust mirror per character and validates each mirrored step."""
+    """Owns each character's Rust aggregate, migration checkpoint and authority lifecycle."""
 
     def __init__(self, settings_path: str | Path | None = None) -> None:
         self._lock = threading.RLock()
@@ -35,7 +35,7 @@ class RustMoodShadowIntegration:
         self._shadows: dict[str, RustEmotionShadow] = {}
         self._feedback_shadows: dict[str, RustSelfAwarenessShadow] = {}
         self._authority = RustAuthorityGate()
-        self._authority_activation_supported = False  # KR-13 remains locked pending runtime-verified restart recovery + full rollback.
+        self._authority_activation_supported = False  # Verified gate-based activation remains separate from explicit owner override.
         self._authority_mutations: dict[str, int] = {}
         try:
             self._rollout: RustRollout | None = RustRollout(
@@ -84,12 +84,14 @@ class RustMoodShadowIntegration:
         hint: Any,
         now: float,
     ) -> dict[str, Any] | None:
-        """Mirror one finished turn through the public, character-scoped facade boundary."""
+        """Record one finished turn through the character's Rust self-model facade."""
         from .rust_self_model_observer import observe_turn
 
         with self._lock_for(character_id):
             facade = self._feedback_shadows.get(character_id)
             if facade is None:
+                if self._authority.is_enabled(character_id):
+                    raise RustAuthorityError("authoritative Rust self-model facade is unavailable")
                 return None
             if self._authority.is_enabled(character_id):
                 self._authority_mutations[character_id] = self._authority_mutations.get(character_id, 0) + 1
@@ -117,12 +119,17 @@ class RustMoodShadowIntegration:
                 ) from error
 
     def set_authority_enabled(
-        self, character_id: str, enabled: bool, acceptance: dict[str, bool] | None = None,
+        self,
+        character_id: str,
+        enabled: bool,
+        acceptance: dict[str, bool] | None = None,
         runtime: Any | None = None,
+        *,
+        owner_approved_unverified: bool = False,
     ) -> None:
-        if enabled and not self._authority_activation_supported:
+        if enabled and not self._authority_activation_supported and not owner_approved_unverified:
             raise RustAuthorityError(
-                "production authority activation is blocked until all per-character native, parity, persistence, isolation and rollback acceptance gates are verified"
+                "verified production activation remains blocked; an explicit owner-approved cutover is required"
             )
         if not enabled:
             with self._lock_for(character_id):
@@ -133,69 +140,110 @@ class RustMoodShadowIntegration:
                 self._authority.set_enabled(character_id, False)
                 self._authority_mutations.pop(character_id, None)
             return
+
         rollout = self._rollout
-        if rollout is None or not rollout.is_enabled(character_id):
-            raise RustAuthorityError("diagnostic shadow must be enabled and active before authority acceptance")
+        if rollout is None:
+            raise RustAuthorityError("Rust rollout settings are unavailable")
         with self._lock_for(character_id):
-            emotion_shadow = self._shadows.get(character_id)
-            aggregate = self._feedback_shadows.get(character_id)
-            if emotion_shadow is None or aggregate is None:
-                raise RustAuthorityError("both Rust transition mirrors must be initialized before authority acceptance")
-            now = time.time()
             if runtime is None:
                 raise RustAuthorityError(
-                    "authority activation requires the live Python runtime to capture a durable rollback point"
+                    "authority activation requires the live character runtime for migration and rollback capture"
                 )
-            python_snapshot = runtime.snapshot(now)
-            rust_snapshot = emotion_shadow.snapshot(now)
-            transition_comparison = RustEmotionShadow.compare_snapshots(
-                python_snapshot, rust_snapshot, now=now,
-            )
-            if not transition_comparison["equal"]:
-                raise RustAuthorityError(
-                    "Python and Rust transition projections are not in parity: "
-                    + repr(transition_comparison["differences"])
+            now = time.time()
+            if owner_approved_unverified:
+                # The owner explicitly authorized deployment before runtime acceptance.
+                # Seed both Rust views from the migrated Python state, but do not
+                # manufacture six-gate acceptance booleans or run diagnostic dispatch.
+                if not rollout.is_enabled(character_id):
+                    rollout.set_enabled(character_id, True)
+                emotion_shadow = self._shadows.get(character_id)
+                if emotion_shadow is None:
+                    emotion_shadow = self._create_shadow(runtime, now, character_id)
+                    self._shadows[character_id] = emotion_shadow
+                aggregate = self._feedback_shadows.get(character_id)
+                if aggregate is None:
+                    aggregate = self._ensure_memory_facade(
+                        runtime, now, character_id, emotion_shadow,
+                    )
+                    self._feedback_shadows[character_id] = aggregate
+            else:
+                if not rollout.is_enabled(character_id):
+                    raise RustAuthorityError(
+                        "diagnostic shadow must be enabled and active before verified authority acceptance"
+                    )
+                emotion_shadow = self._shadows.get(character_id)
+                aggregate = self._feedback_shadows.get(character_id)
+                if emotion_shadow is None or aggregate is None:
+                    raise RustAuthorityError(
+                        "both Rust transition mirrors must be initialized before authority acceptance"
+                    )
+
+            if not owner_approved_unverified:
+                python_snapshot = runtime.snapshot(now)
+                rust_snapshot = emotion_shadow.snapshot(now)
+                transition_comparison = RustEmotionShadow.compare_snapshots(
+                    python_snapshot, rust_snapshot, now=now,
                 )
-            aggregate_view = aggregate.view(character_id, now)
-            facade_state = self._emotion_state_projection(
-                aggregate_view["emotional_state_json"]
-            )
-            emotion_state = self._emotion_state_projection(
-                emotion_shadow.export_state()["emotional_state_json"]
-            )
-            if facade_state != emotion_state:
-                raise RustAuthorityError("Rust aggregate and emotion mirror are not in semantic parity")
-            memory_source = getattr(emotion_shadow, "memory_source", None)
-            if not callable(memory_source):
-                raise RustAuthorityError("character-scoped memory source is unavailable")
-            memory_comparison = aggregate.compare_memories(character_id, memory_source(), now)
-            if not memory_comparison["equal"]:
-                raise RustAuthorityError("Rust aggregate memory projection is not in parity")
-            learning = aggregate_view.get("learning", {})
-            profile = learning.get("profile", {}) if isinstance(learning, dict) else {}
-            rust_traits = profile.get("traits", {}) if isinstance(profile, dict) else {}
-            runtime_lock = getattr(runtime, "_lock", None)
-            if runtime_lock is None:
-                raise RustAuthorityError("Python runtime lock is unavailable for cutover preflight")
-            with runtime_lock:
-                python_traits = dict(getattr(runtime, "_state", {}).get("personality_traits", {}))
-            if set(rust_traits) != set(python_traits) or any(
-                abs(float(rust_traits[name]) - float(python_traits[name])) > 0.001
-                for name in rust_traits
-            ):
-                raise RustAuthorityError("Rust learning profile is not in parity with the Python character profile")
-            aggregate.capture_rollback_point(character_id, runtime, now)
-            # Persist the exact pre-cutover aggregate generation before writing the active marker.
-            # Every acknowledged authority mutation must then advance this same sidecar.
-            aggregate.save(character_id, now)
-            self._mark_authority_active(character_id, now)
+                if not transition_comparison["equal"]:
+                    raise RustAuthorityError(
+                        "Python and Rust transition projections are not in parity: "
+                        + repr(transition_comparison["differences"])
+                    )
+                aggregate_view = aggregate.view(character_id, now)
+                facade_state = self._emotion_state_projection(
+                    aggregate_view["emotional_state_json"]
+                )
+                emotion_state = self._emotion_state_projection(
+                    emotion_shadow.export_state()["emotional_state_json"]
+                )
+                if facade_state != emotion_state:
+                    raise RustAuthorityError("Rust aggregate and emotion mirror are not in semantic parity")
+                memory_source = getattr(emotion_shadow, "memory_source", None)
+                if not callable(memory_source):
+                    raise RustAuthorityError("character-scoped memory source is unavailable")
+                memory_comparison = aggregate.compare_memories(character_id, memory_source(), now)
+                if not memory_comparison["equal"]:
+                    raise RustAuthorityError("Rust aggregate memory projection is not in parity")
+                learning = aggregate_view.get("learning", {})
+                profile = learning.get("profile", {}) if isinstance(learning, dict) else {}
+                rust_traits = profile.get("traits", {}) if isinstance(profile, dict) else {}
+                runtime_lock = getattr(runtime, "_lock", None)
+                if runtime_lock is None:
+                    raise RustAuthorityError("Python runtime lock is unavailable for cutover preflight")
+                with runtime_lock:
+                    python_traits = dict(getattr(runtime, "_state", {}).get("personality_traits", {}))
+                if set(rust_traits) != set(python_traits) or any(
+                    abs(float(rust_traits[name]) - float(python_traits[name])) > 0.001
+                    for name in rust_traits
+                ):
+                    raise RustAuthorityError(
+                        "Rust learning profile is not in parity with the Python character profile"
+                    )
+
             try:
-                self._authority.set_enabled(character_id, True, acceptance)
+                aggregate.capture_rollback_point(character_id, runtime, now)
+                aggregate.save(character_id, now)
+                self._mark_authority_active(
+                    character_id, now,
+                    owner_approved_unverified=owner_approved_unverified,
+                )
+                self._authority.set_enabled(
+                    character_id, True, acceptance,
+                    owner_approved_unverified=owner_approved_unverified,
+                )
             except Exception:
-                self._clear_authority_active_marker(character_id)
+                try:
+                    self._clear_authority_active_marker(character_id)
+                except Exception:
+                    _log.exception("Unable to clear failed Rust authority marker for %s", character_id)
+                if owner_approved_unverified:
+                    try:
+                        rollout.disable(character_id)
+                    except Exception:
+                        _log.exception("Unable to disable failed Rust cutover rollout for %s", character_id)
+                    self._discard_character_shadows(character_id, runtime)
                 raise
             self._authority_mutations[character_id] = 0
-
 
     def rollback_authoritative_character(
         self, character_id: str, runtime: Any, now: float | None = None,
@@ -235,12 +283,19 @@ class RustMoodShadowIntegration:
     def _authority_marker_path(self, character_id: str) -> Path:
         return DATA_DIR / "rust_feedback_shadow" / f"{character_id}.authority.active.json"
 
-    def _mark_authority_active(self, character_id: str, captured_at: float) -> None:
+    def _mark_authority_active(
+        self,
+        character_id: str,
+        captured_at: float,
+        *,
+        owner_approved_unverified: bool = False,
+    ) -> None:
         marker = {
-            "schema_version": 1,
+            "schema_version": 2,
             "character_id": character_id,
             "captured_at": float(captured_at),
             "rollback_journal": f"{character_id}.authority.rollback.json",
+            "owner_approved_unverified": bool(owner_approved_unverified),
         }
         path = self._authority_marker_path(character_id)
         encoded = json.dumps(marker, allow_nan=False, ensure_ascii=False, separators=(",", ":"))
@@ -278,16 +333,30 @@ class RustMoodShadowIntegration:
                 raise RustAuthorityError(
                     f"interrupted-authority marker is unreadable for {cid}; refusing runtime startup"
                 ) from error
+            legacy_marker = {
+                "schema_version", "character_id", "captured_at", "rollback_journal",
+            }
+            owner_marker = legacy_marker | {"owner_approved_unverified"}
+            marker_schema = marker.get("schema_version") if isinstance(marker, dict) else None
+            marker_keys_valid = (
+                isinstance(marker, dict)
+                and (
+                    (marker_schema == 1 and set(marker) == legacy_marker)
+                    or (marker_schema == 2 and set(marker) == owner_marker
+                        and isinstance(marker.get("owner_approved_unverified"), bool))
+                )
+            )
             if (
-                not isinstance(marker, dict)
-                or set(marker) != {"schema_version", "character_id", "captured_at", "rollback_journal"}
-                or marker.get("schema_version") != 1
+                not marker_keys_valid
                 or marker.get("character_id") != cid
                 or marker.get("rollback_journal") != f"{cid}.authority.rollback.json"
             ):
                 raise RustAuthorityError(
                     f"interrupted-authority marker failed scope/schema validation for {cid}"
                 )
+            owner_approved_unverified = (
+                marker_schema == 2 and marker.get("owner_approved_unverified") is True
+            )
             raw_marker_time = marker.get("captured_at")
             if isinstance(raw_marker_time, bool) or not isinstance(raw_marker_time, (int, float)):
                 raise RustAuthorityError(f"interrupted-authority marker timestamp is invalid for {cid}")
@@ -471,9 +540,23 @@ class RustMoodShadowIntegration:
             # Keep the marker until both the latest aggregate and its Python projection
             # have been restored, persisted and read back successfully.
             self._discard_character_shadows(cid, runtime)
+            if owner_approved_unverified:
+                # The durable active marker is also the restart-resume intent.
+                # Keep it until an explicit character-local rollback completes.
+                with self._lock:
+                    self._feedback_shadows[cid] = recovery_shadow
+                self._authority.set_enabled(
+                    cid, True, owner_approved_unverified=True,
+                )
+                self._authority_mutations[cid] = 0
+                _log.warning(
+                    "Resumed owner-approved Rust authority for %s from its latest durable aggregate",
+                    cid,
+                )
+                return True
             self._clear_authority_active_marker(cid)
             _log.warning(
-                "Recovered interrupted Rust authority for %s to its latest durable aggregate generation",
+                "Recovered interrupted Rust authority for %s to its latest durable aggregate generation; authority remains disabled",
                 cid,
             )
             return True
