@@ -453,15 +453,11 @@ def on_user_message(text, now=None) -> list[str]:
 def on_model_user_states(states, now=None) -> list[str]:
     """Apply model-provided user-state evidence through Rust without double-counting."""
     timestamp = time.time() if now is None else float(now)
-    wanted = list(dict.fromkeys(states or ()))
-    if not wanted:
-        return []
-    current_state = _rust_authoritative_snapshot(timestamp)
-    seen = set(current_state.get("user_states") or [])
-    new = [signal for signal in wanted if signal not in seen]
+    from .emotion.rust_runtime_integration import integration
+    manager = integration()
+    new = manager.unseen_model_signals(_current_character_id(), list(states or ()))
     if new:
-        from .emotion.rust_runtime_integration import integration
-        weight = integration().default_model_signal_weight(_current_character_id())
+        weight = manager.default_model_signal_weight(_current_character_id())
         _apply_authoritative_event(
             timestamp, "model_inference",
             {"kind": "model_signals", "signals": new, "weight": weight},
