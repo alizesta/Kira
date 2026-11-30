@@ -153,17 +153,23 @@ class RustSelfAwarenessShadow:
             raise RustSelfAwarenessUnavailable("Rust interaction-memory policy returned an invalid payload")
         return [(item[0], float(item[1])) for item in result]
 
-    def should_store_reply_memory(self, emotions: Sequence[str], intensity: float) -> bool:
+    def reply_memory_impact(
+        self, emotions: Sequence[str], intensity: float, text: str,
+    ) -> float | None:
         try:
-            result = self._runtime.should_store_reply_memory_json(
+            encoded = self._runtime.reply_memory_impact_json(
                 json.dumps(list(emotions), ensure_ascii=False, separators=(",", ":")),
                 float(intensity),
+                str(text or ""),
             )
+            result = json.loads(encoded)
         except Exception as error:
             raise RustSelfAwarenessUnavailable("Rust reply-memory policy failed") from error
-        if not isinstance(result, bool):
-            raise RustSelfAwarenessUnavailable("Rust reply-memory policy returned an invalid result")
-        return result
+        if result is None:
+            return None
+        if isinstance(result, bool) or not isinstance(result, (int, float)) or not math.isfinite(float(result)):
+            raise RustSelfAwarenessUnavailable("Rust reply-memory policy returned an invalid impact")
+        return float(result)
 
     def normalize_reply_emotions(
         self, emotions: Sequence[str], intensity: float,
