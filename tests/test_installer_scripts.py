@@ -125,6 +125,15 @@ class InstallerScriptTests(unittest.TestCase):
         self.assertIn("transformers==4.57.6", constraints)
         self.assertNotIn("transformers==4.57.0", constraints)
 
+    def test_rust_build_script_initializes_msvc_and_checks_toolchain(self):
+        script = (ROOT / "scripts" / "build_rust_extension.bat").read_text(encoding="utf-8")
+        self.assertIn("vswhere.exe", script)
+        self.assertIn("VsDevCmd.bat", script)
+        self.assertIn("Microsoft.VisualStudio.Component.VC.Tools.x86.x64", script)
+        self.assertIn("(1,85,0)", script)
+        self.assertIn('maturin>=1.7,<2', script)
+        self.assertIn("Desktop development with C++", script)
+
     def test_updater_reinstalls_when_constraint_files_change(self):
         self.assertIn(r'^constraints.*\.txt$', self.updater)
 
