@@ -339,3 +339,11 @@
 - The importer now refuses to invent feedback provenance: unverified trait drift falls back to the character's canonical baseline while existing feedback evidence records are retained. Verified learned traits with applied evidence continue through the existing bounded/clamped migration path.
 - Added a Rust regression covering drift with only observed (not applied) feedback evidence and asserting both baseline restoration and evidence preservation.
 - Tests/build/PyO3 import were not run; owner verification remains required on Windows.
+
+
+## Character voice regression — focused delivery (2026-11-30)
+
+- Root cause: Rust's default delivery scoring made high patience/carefulness dominate the `focused` behaviour even in ordinary chat (notably Ren). In task mode, the previous +48 focused bonus and strong penalties against playful/teasing/flirty/sarcastic delivery further flattened every character. The Python prompt then explicitly told the model to keep personality subtle.
+- Fixed on `new-main`: reduced the baseline focused score so carefulness does not imply a permanently restrained voice; reduced task-mode suppression while retaining focused task organization; rewrote the focused delivery guide to preserve each character's normal warmth, wit and conversational voice.
+- Added Rust regression coverage asserting Ren's baseline selects curiosity rather than permanently defaulting to focused.
+- Test/build status: NOT RUN by request; user will run local tests and rebuild the Rust extension on Windows. The Rust source change requires rebuilding the native extension before it affects the running app.
