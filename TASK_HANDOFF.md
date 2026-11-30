@@ -664,3 +664,6 @@ Added a regression for the fresh Python-loaded epoch shape (zero timestamp, empt
 - Verification: six focused assertions passed in an isolated Python simulation of the dependency matcher and rollback behavior. The repository's Python test modules and Windows batch script were not executed in this remote-only environment. Rust/MSVC build and native OCR/Ollama setup remain pending on Windows.
 - GitHub Actions runs automatically triggered by pushes failed in unrelated existing areas: missing PySide6 in session tests, missing `kira.emotion.runtime` / `libEGL.so.1` and a Persian pronunciation expectation mismatch in voice tests, plus a news-feed test expecting one item but receiving twenty. These failures do not exercise the installer/dependency/rollback changes; they remain separate follow-up work.
 
+
+
+- Test-suite scope note: the pre-existing tests/test_rust_runtime_integration.py targets a retired integration API and is excluded from the new manual workflow. Current lock-order and weak-lock behavior is covered by tests/test_rust_integration_lock_safety.py; migration of the legacy module remains separate.
