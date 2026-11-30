@@ -326,12 +326,13 @@ class Speaker(QObject):
             pieces = [c for c in (clean_for_speech(x) for x in split_sentences(text)) if c]
             if not pieces:
                 return
-            prosody = dict(resolve_prosody(emotion)) if emotion is not None else dict(self._prosody)
+            emotion_ids = [emotion] if isinstance(emotion, str) else emotion
+            prosody = dict(resolve_prosody(emotion_ids)) if emotion_ids is not None else dict(self._prosody)
             self.stop()
             self._prosody = prosody
             sess = self._new_session(
                 rate, pitch, cache, character_id=character_id,
-                voice_id=voice_id, emotion=emotion,
+                voice_id=voice_id, emotion=emotion_ids,
             )
             sess.prosody = dict(prosody)
             sess.sentences = pieces
@@ -461,7 +462,8 @@ class Speaker(QObject):
     # ---- sessions ----
     def _new_session(self, rate, pitch, cache, keep=False, *, character_id="kira", voice_id=None, emotion=None):
         self._gen += 1
-        prosody = resolve_prosody(emotion) if emotion is not None else self._prosody
+        emotion_ids = [emotion] if isinstance(emotion, str) else emotion
+        prosody = resolve_prosody(emotion_ids) if emotion_ids is not None else self._prosody
         s = _Session(
             self._gen, int(rate or 0), int(pitch or 0), bool(cache), keep, prosody,
             character_id=character_id, voice_id=voice_id, emotion=emotion,
