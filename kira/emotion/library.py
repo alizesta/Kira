@@ -8,14 +8,6 @@ NEUTRAL_FACE = {"lid": 0.0, "raise": 0.0, "open": 0.0, "blush": 0.0, "smile": 0.
 BASE_MOODS = ("neutral", "happy", "excited", "sad", "bored", "angry", "shy", "surprised", "thinking")
 DEFAULT_LIBRARY_DIR = Path(__file__).resolve().parent.parent.parent / "emotion_library"
 
-DEFAULT_RULES = {
-    "min_hold_s": 1.6, "preempt_priority_margin": 20,
-    "switch_budget": {"window_s": 10.0, "max_switches": 4}, "pending_ttl_s": 4.0,
-    "max_blend": 2, "same_emotion_refresh_mix": 0.6, "default_duration_s": 6.0,
-    "min_visible_intensity": 6, "hold_while_speaking": True,
-    "keyword_intensity": {"base": 30, "per_hit": 8, "max": 55, "min_hits": 1},
-    "speaking_fade_in_s": 0.15,
-}
 # Legacy mood names used elsewhere in the application (face.EXPRESSIONS / reactions.json).
 LEGACY_ALIASES = {"excited": "excited", "bored": "bored", "thinking": "thinking", "shy": "shy",
                   "surprised": "surprised", "neutral": "neutral", "happy": "happy", "sad": "sad", "angry": "angry"}
@@ -58,7 +50,7 @@ class Library:
         self.conflicts = set()          # frozenset({a, b})
         self.events = {}
         self.character_decay_profiles = {}
-        self.rules = dict(DEFAULT_RULES)
+        self.rules = {}
         self.profile = {"technology": "png_softbody", "capabilities": {}}
         self._names = {}
 
@@ -262,9 +254,3 @@ class Library:
                 if g and g != "idle" and g not in self.gestures:
                     self.warnings.append(f"احساس «{emo.id}»: انیمیشن «{g}» در پک انیمیشن نیست؛ فقط حالت چهره اعمال می‌شود.")
 
-
-def _merge(base, extra):
-    out = dict(base)
-    for k, v in extra.items():
-        out[k] = _merge(out[k], v) if isinstance(v, dict) and isinstance(out.get(k), dict) else v
-    return out
