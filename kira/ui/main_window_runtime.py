@@ -297,8 +297,6 @@ class RuntimeController(RuntimeVoiceMixin, WindowFeatureController):
         if not text.strip() and not res.get("stopped") and not res.get("interrupted") and not getattr(self.context.session, "_plain_retry", False):
             self.context.session._plain_retry = True            # model answered with a tag only: ask again without tags (counted as a retry)
             if self.context.state.cur is self.context.state.front:
-                if self.context.state.cur is self.context.state.front:
-                if self.context.state.cur is self.context.state.front:
                 self.context.adapters.director.event("response_failed")
             self.feature_controller("chat").start_worker(plain=True)
             return
