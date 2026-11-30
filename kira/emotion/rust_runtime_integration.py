@@ -134,6 +134,23 @@ class RustMoodShadowIntegration:
                 self._authority_mutations[character_id] = self._authority_mutations.get(character_id, 0) + 1
             return observe_turn(facade, character_id, tools, hint, now)
 
+    def default_model_signal_weight(self, character_id: str) -> float:
+        """Read the model-signal evidence weight from the active Rust authority."""
+        with self._lock_for(character_id):
+            if not self._authority.is_enabled(character_id):
+                raise RustAuthorityError(
+                    f"Rust emotion authority is not active for character {character_id}"
+                )
+            aggregate = self._feedback_shadows.get(character_id)
+            if aggregate is None:
+                raise RustAuthorityError(
+                    f"Rust emotion aggregate is unavailable for character {character_id}"
+                )
+            try:
+                return aggregate.default_model_signal_weight()
+            except Exception as error:
+                raise RustAuthorityError("Rust model-signal policy is unavailable") from error
+
     def classify_reply_emotion(
         self, character_id: str, text: str, library: Any, config: dict[str, Any],
     ) -> tuple[str, int] | None:
