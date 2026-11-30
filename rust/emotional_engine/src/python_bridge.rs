@@ -307,8 +307,8 @@ impl PySelfAwarenessRuntime {
         imported_runtime.register_with_engine(profile.clone(), engine)
             .map_err(|error| PyValueError::new_err(error.to_string()))?;
         let character_id = profile.id.as_str();
-        imported_runtime.restore_memories_json(
-            character_id,
+        imported_runtime.restore_memories(
+            &profile.id,
             &imported.memories_json,
             now.floor() as i64,
         ).map_err(|error| PyValueError::new_err(error.to_string()))?;
