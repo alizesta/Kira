@@ -31,7 +31,7 @@ pub struct FactDraft {
     pub source_kind: String,
     pub valid_from: i64,
     pub valid_to: Option<i64>,
-    pub supersedes: Option<FactId>,
+    pub supersedes: Vec<FactId>,
     pub legacy: bool,
     pub origin_key: Option<String>,
 }
@@ -50,7 +50,7 @@ pub struct FactRecord {
     pub source_kind: String,
     pub valid_from: i64,
     pub valid_to: Option<i64>,
-    pub supersedes: Option<String>,
+    pub supersedes: Vec<String>,
     pub legacy: bool,
     pub origin_key: Option<String>,
     pub created_at: i64,
@@ -86,7 +86,7 @@ pub struct HabitRecord {
 pub struct EvidenceRecord {
     pub id: i64,
     pub fact_id: String,
-    pub message_id: String,
+    pub message_id: Option<String>,
     pub speaker: String,
     pub quote: String,
     pub created_at: i64,
@@ -221,13 +221,14 @@ impl MemoryStore {
         }
         let mut connection = self.lock_writer()?;
         let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let supersedes = serde_json::to_string(&draft.supersedes)?;
         let changed = transaction.execute(
             "UPDATE facts SET subject=?3, predicate=?4, value=?5, text=?6, category=?7, status=?8, tier=?9, source_kind=?10, valid_from=?11, valid_to=?12, supersedes=?13, legacy=?14, origin_key=?15, updated_at=?16 WHERE character_id=?1 AND id=?2",
             params![
                 character_id.as_str(), fact_id.as_str(), draft.subject, draft.predicate,
                 draft.value, draft.text, draft.category, draft.status, draft.tier,
                 draft.source_kind, draft.valid_from, draft.valid_to,
-                draft.supersedes.as_ref().map(FactId::as_str),
+                serde_json::to_string(&draft.supersedes)?,
                 if draft.legacy { 1_i64 } else { 0_i64 }, draft.origin_key, now
             ],
         )?;
@@ -248,10 +249,30 @@ impl MemoryStore {
         self.ensure_scope(character_id)?;
         let mut connection = self.lock_writer()?;
         let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
-        transaction.execute(
-            "UPDATE facts SET supersedes=NULL WHERE character_id=?1 AND supersedes=?2",
-            params![character_id.as_str(), fact_id.as_str()],
+        let mut statement = transaction.prepare(
+            "SELECT id, supersedes FROM facts WHERE character_id=?1 AND id<>?2",
         )?;
+        let rows = statement.query_map(
+            params![character_id.as_str(), fact_id.as_str()],
+            |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)),
+        )?;
+        let mut replacements = Vec::new();
+        for row in rows {
+            let (id, encoded) = row?;
+            let mut ids: Vec<String> = serde_json::from_str(&encoded)?;
+            let previous_len = ids.len();
+            ids.retain(|saved| saved != fact_id.as_str());
+            if ids.len() != previous_len {
+                replacements.push((id, serde_json::to_string(&ids)?));
+            }
+        }
+        drop(statement);
+        for (id, encoded) in replacements {
+            transaction.execute(
+                "UPDATE facts SET supersedes=?3 WHERE character_id=?1 AND id=?2",
+                params![character_id.as_str(), id, encoded],
+            )?;
+        }
         let changed = transaction.execute(
             "DELETE FROM facts WHERE character_id=?1 AND id=?2",
             params![character_id.as_str(), fact_id.as_str()],
@@ -266,13 +287,17 @@ impl MemoryStore {
         &self,
         character_id: &CharacterId,
         fact_id: &FactId,
-        message_id: &str,
+        message_id: Option<&str>,
         speaker: &str,
         quote: &str,
         created_at: i64,
     ) -> Result<bool, MemoryError> {
         self.ensure_scope(character_id)?;
-        if message_id.trim().is_empty() || speaker.trim().is_empty() || quote.trim().is_empty() || created_at < 0 {
+        if message_id.is_some_and(|value| value.trim().is_empty())
+            || speaker.trim().is_empty()
+            || quote.trim().is_empty()
+            || created_at < 0
+        {
             return Err(MemoryError::InvalidInput("evidence fields and timestamp must be valid"));
         }
         let mut connection = self.lock_writer()?;
@@ -741,7 +766,7 @@ fn initialize_or_verify_schema(
                 source_kind TEXT NOT NULL,
                 valid_from INTEGER NOT NULL,
                 valid_to INTEGER,
-                supersedes TEXT,
+                supersedes TEXT NOT NULL DEFAULT '[]',
                 legacy INTEGER NOT NULL DEFAULT 0 CHECK(legacy IN (0,1)),
                 origin_key TEXT,
                 created_at INTEGER NOT NULL,
@@ -749,7 +774,6 @@ fn initialize_or_verify_schema(
                 UNIQUE(character_id, id),
                 UNIQUE(character_id, origin_key),
                 FOREIGN KEY(character_id) REFERENCES characters(character_id),
-                FOREIGN KEY(character_id, supersedes) REFERENCES facts(character_id, id) ON DELETE RESTRICT
              );
              CREATE INDEX facts_character_tier_updated ON facts(character_id, tier, updated_at DESC);
              CREATE INDEX facts_character_status ON facts(character_id, status);
@@ -757,7 +781,7 @@ fn initialize_or_verify_schema(
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 character_id TEXT NOT NULL,
                 fact_id TEXT NOT NULL,
-                message_id TEXT NOT NULL,
+                message_id TEXT,
                 speaker TEXT NOT NULL,
                 quote TEXT NOT NULL,
                 created_at INTEGER NOT NULL,
@@ -898,6 +922,14 @@ fn map_fact(row: &rusqlite::Row<'_>) -> rusqlite::Result<FactRecord> {
     let scoped_character = CharacterId::new(character_id.clone())
         .map_err(|_| rusqlite::Error::InvalidQuery)?;
     let legacy: i64 = row.get(13)?;
+    let encoded_supersedes: String = row.get(12)?;
+    let superseded_ids: Vec<String> = serde_json::from_str(&encoded_supersedes)
+        .map_err(|_| rusqlite::Error::InvalidQuery)?;
+    let supersedes = superseded_ids.into_iter()
+        .map(|value| FactId::parse(&scoped_character, value)
+            .map(|fact_id| fact_id.to_string())
+            .map_err(|_| rusqlite::Error::InvalidQuery))
+        .collect::<rusqlite::Result<Vec<_>>>()?;
     Ok(FactRecord {
         id: FactId::parse(&scoped_character, id)
             .map_err(|_| rusqlite::Error::InvalidQuery)?,
@@ -912,7 +944,7 @@ fn map_fact(row: &rusqlite::Row<'_>) -> rusqlite::Result<FactRecord> {
         source_kind: row.get(9)?,
         valid_from: row.get(10)?,
         valid_to: row.get(11)?,
-        supersedes: row.get(12)?,
+        supersedes,
         legacy: legacy != 0,
         origin_key: row.get(14)?,
         created_at: row.get(15)?,
@@ -953,13 +985,14 @@ fn insert_fact(
     draft: &FactDraft,
     now: i64,
 ) -> Result<(), MemoryError> {
+    let supersedes = serde_json::to_string(&draft.supersedes)?;
     transaction.execute(
         "INSERT INTO facts(id, character_id, subject, predicate, value, text, category, status, tier, source_kind, valid_from, valid_to, supersedes, legacy, origin_key, created_at, updated_at) VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?16)",
         params![
             id.as_str(), character_id.as_str(), draft.subject, draft.predicate,
             draft.value, draft.text, draft.category, draft.status, draft.tier,
             draft.source_kind, draft.valid_from, draft.valid_to,
-            draft.supersedes.as_ref().map(FactId::as_str),
+            supersedes,
             if draft.legacy { 1_i64 } else { 0_i64 }, draft.origin_key, now
         ],
     )?;
@@ -1160,7 +1193,7 @@ mod tests {
             source_kind: "user_message".to_owned(),
             valid_from: 1,
             valid_to: None,
-            supersedes: None,
+            supersedes: Vec::new(),
             legacy: false,
             origin_key: None,
         }
