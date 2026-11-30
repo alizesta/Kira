@@ -6,7 +6,7 @@ use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
-pub const SIDECAR_SCHEMA_VERSION_VERSION: u32 = 2;
+pub const SIDECAR_SCHEMA_VERSION: u32 = 2;
 const AGGREGATE_SCHEMA: u64 = 4;
 const MAX_PERSISTED_BYTES: u64 = 32 * 1024 * 1024;
 const TIMESTAMP_TOLERANCE: f64 = 1e-6;
