@@ -60,6 +60,7 @@ def test_interrupted_authority_restores_python_checkpoint_before_runtime_use(tmp
     journal_path.parent.mkdir(parents=True, exist_ok=True)
     journal_path.write_text(json.dumps(journal), encoding="utf-8")
     manager._mark_authority_active("kira", 10.0)
+    manager._rollout.set_enabled("kira", True)
 
     assert manager.recover_interrupted_authority("kira", runtime) is True
     assert runtime._state["value"] == "pre-cutover"
@@ -67,6 +68,8 @@ def test_interrupted_authority_restores_python_checkpoint_before_runtime_use(tmp
     assert json.loads(runtime.path.read_text(encoding="utf-8")) == runtime._state
     assert not manager._authority_marker_path("kira").exists()
     assert manager.is_authoritative("kira") is False
+    assert manager._rollout.is_enabled("kira") is False
+    assert manager._rollout.is_configured("kira") is False
 
 
 def test_interrupted_authority_fails_closed_when_rollback_journal_is_missing(tmp_path, monkeypatch):
