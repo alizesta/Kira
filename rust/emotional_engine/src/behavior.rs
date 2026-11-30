@@ -216,7 +216,13 @@ fn compatible(primary: &str, secondary: &str) -> bool {
     }
 }
 
-fn adjust(scores: &mut BTreeMap<String, f64>, name: &str, delta: f64) {\n    if let Some(value) = scores.get_mut(name) { *value += delta; }\n}\n\npub fn decide(user_text: &str, mood: &Value, mode_name: &str, initiative: &str) -> CharacterDecision {
+fn adjust(scores: &mut BTreeMap<String, f64>, name: &str, delta: f64) {
+    if let Some(value) = scores.get_mut(name) {
+        *value += delta;
+    }
+}
+
+pub fn decide(user_text: &str, mood: &Value, mode_name: &str, initiative: &str) -> CharacterDecision {
     let text=normalized(user_text);
     let serious=serious_context(&text,mood);
     let mut traits=BTreeMap::new();
