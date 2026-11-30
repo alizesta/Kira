@@ -99,7 +99,7 @@ class TTSBridge:
     """Route speech through one registered engine using explicit character profiles.
 
     Profile shape:
-      {"kira": {"engine": "local", "voice_id": "mana"},
+      {"kira": {"engine": "piper", "voice_id": "mana"},
        "ren": {"engine": "cloud", "voice_id": "voice-123"}}
     """
 
@@ -109,7 +109,7 @@ class TTSBridge:
         profiles: dict[str, dict[str, Any]] | None = None,
         *,
         default_character_id: str = "kira",
-        default_engine: str = "local",
+        default_engine: str = "piper",
     ) -> None:
         self.backends = {
             str(key).strip().lower(): value
