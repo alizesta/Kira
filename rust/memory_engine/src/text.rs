@@ -303,4 +303,33 @@ mod tests {
         assert!(quote_in("اسمم علی است", "اسمم علی است و در تهران زندگی می‌کنم"));
         assert!(!quote_in("اسمم رضا است", "اسمم علی است"));
     }
+
+    #[test]
+    fn frozen_python_index_fixture_matches() {
+        let fixture: serde_json::Value =
+            serde_json::from_str(include_str!("../fixtures/memory_task2_parity.json")).unwrap();
+        let text_fixture = &fixture["text"];
+        let normalization = &text_fixture["normalization"];
+        assert_eq!(
+            normalize(normalization["input"].as_str().unwrap()),
+            normalization["expected"].as_str().unwrap()
+        );
+        let tokenization = &text_fixture["tokenization"];
+        let expected_tokens: Vec<String> = serde_json::from_value(tokenization["expected"].clone()).unwrap();
+        assert_eq!(tokens(tokenization["input"].as_str().unwrap()), expected_tokens);
+        let query = &text_fixture["query_expansion"];
+        let expected_terms: Vec<String> = serde_json::from_value(query["terms"].clone()).unwrap();
+        let expected_query_tokens: Vec<String> = serde_json::from_value(query["tokens"].clone()).unwrap();
+        assert_eq!(query_terms(query["input"].as_str().unwrap()), expected_terms);
+        assert_eq!(query_tokens(query["input"].as_str().unwrap()), expected_query_tokens);
+        for case in text_fixture["smalltalk"].as_array().unwrap() {
+            assert_eq!(needs_recall(case["input"].as_str().unwrap()), case["expected"].as_bool().unwrap());
+        }
+        for case in text_fixture["quote_validation"].as_array().unwrap() {
+            assert_eq!(
+                quote_in(case["quote"].as_str().unwrap(), case["source"].as_str().unwrap()),
+                case["expected"].as_bool().unwrap()
+            );
+        }
+    }
 }
