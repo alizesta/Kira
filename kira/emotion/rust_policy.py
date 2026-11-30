@@ -110,26 +110,10 @@ def build_trigger_effects_json(library: object | None, event: str) -> str:
         "runtime_emotions": rule.get("runtime_emotions") or {},
         "runtime_behaviors": rule.get("runtime_behaviors") or {},
     }
-    from .schema import BEHAVIORS, EMOTIONS
-
-    allowed = {"runtime_emotions": EMOTIONS, "runtime_behaviors": BEHAVIORS}
-    effects: dict[str, dict[str, float]] = {}
     for key, value in raw_effects.items():
         if not isinstance(value, Mapping):
             raise ValueError(f"{key} must be a mapping")
-        normalized: dict[str, float] = {}
-        for name, amount in value.items():
-            # Python's _bump ignores unknown keys; omit them before Rust's stricter validation.
-            if not isinstance(name, str) or name not in allowed[key]:
-                continue
-            try:
-                number = float(amount)
-            except (TypeError, ValueError, OverflowError) as exc:
-                raise ValueError(f"{key}.{name} must be numeric") from exc
-            if not math.isfinite(number):
-                raise ValueError(f"{key}.{name} must be finite")
-            normalized[name] = number
-        effects[key] = normalized
-    return json.dumps(effects, ensure_ascii=False, allow_nan=False, separators=(",", ":"))
+    # Rust owns allowlists, numeric bounds and unknown-key compatibility behavior.
+    return json.dumps(raw_effects, ensure_ascii=False, allow_nan=False, separators=(",", ":"))
 
 
