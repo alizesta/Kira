@@ -1,44 +1,56 @@
 # Stage 5 — Production Authority Cutover and Release
 
-## Scope and safety contract
+## Scope and owner authorization
 
-Stage 5 is a per-character rollout, not a global switch. Kira, Ren and Mika must be accepted independently. A character that is not explicitly accepted remains on the Python runtime. No character may inherit another character's acceptance record, rollback journal, persistence state or rollout flag.
+Stage 5 is a per-character rollout for Kira, Ren and Mika. Each character has an independent Rust aggregate, active marker, rollback journal and explicit rollback-disable marker.
 
-The owner has provisionally asked that the outstanding tests be treated as acceptable for the purpose of proceeding with Stage 5 planning. This is **not** evidence that tests, Windows/MSVC build, PyO3 import, parity, persistence/restart, concurrency or rollback were executed or passed. Record actual evidence separately; do not convert this provisional instruction into fabricated PASS results.
+On 2026-11-30 the owner explicitly authorized an **unverified production cutover** and directed that remaining failures be handled during live execution. The application therefore performs the source cutover automatically on the first mood access for each character. This authorization overrides the normal pre-cutover verification requirement for initial deployment only. It does not mean that tests, Windows/MSVC build, PyO3 import, parity, persistence/restart, concurrency or rollback have been executed or passed.
+
+Tests, builds, formatting, Clippy, PyO3 checks and GitHub Actions remain prohibited until separately authorized. Never invent or record acceptance evidence.
 
 ## Current implementation boundary
 
-- `RustAuthorityGate` requires an exact six-gate acceptance map and is process-local/default-off.
-- `RustMoodShadowIntegration.set_authority_enabled` performs live transition, aggregate, memory and learning parity checks and captures a durable pre-cutover rollback point.
-- `authoritative_snapshot` fails closed when Rust authority is enabled but the Rust aggregate cannot serve a read; it must not silently fall back to Python.
-- `rollback_authoritative_character` restores the full character checkpoint before disabling Rust authority.
-- A per-character durable `*.authority.active.json` marker is written after the rollback journal and a matching schema-v4 aggregate sidecar have both been durably captured, before authority activation. Every acknowledged canonical Rust event, typed memory mutation, self-model observation/user confirmation and authoritative semantic read persists the latest aggregate sidecar. `_runtime_for` invokes startup recovery before exposing the character runtime: marker, journal and latest primary sidecar are scope/time validated; the latest aggregate is rehydrated through the native schema-v4 validator (including self-model and learning history); its current emotion, relationship, memory, learned-trait and feedback-evidence projections are written with a file fsync and a directory fsync where the platform supports it, then read back; persisted diagnostic rollout intent is disabled; only then is the marker cleared. Missing, stale or corrupt recovery evidence blocks startup rather than silently continuing.
-- Startup recovery deliberately leaves Rust authority disabled (the gate is process-local/default-off), disables persisted diagnostic rollout intent and discards in-memory mirrors. The latest Rust aggregate sidecar is retained so Rust-owned self-model and bounded learning history are not discarded; any later diagnostic shadow must re-establish parity against the recovered Python projection before use.
-- **Verification boundary:** the source path now recovers the latest acknowledged Rust aggregate rather than reverting to the pre-cutover checkpoint. This implementation is not yet runtime-verified; keep production authority locked until crash/restart, native aggregate restore, projection parity and full rollback are executed and accepted.
-- The integration currently sets `_authority_activation_supported = False`. This deliberate hard block must remain until crash/restart recovery and full rollback are runtime-verified and real Stage 2–4 acceptance evidence is available. Do not bypass it by editing the flag or supplying fabricated acceptance booleans.
+- The verified RustAuthorityGate path still requires the exact six-gate acceptance map. A separate owner_approved_unverified override exists solely for the owner's explicit deployment instruction; it does not fabricate or satisfy those gates.
+- On first access, mood.py migrates the character's legacy emotion/relationship state, emotional memories, learned traits and feedback evidence into the scoped Rust aggregate, captures a durable pre-cutover checkpoint and activates Rust authority.
+- All normal production mood mutations and semantic reads route through the Rust aggregate. Rust read/mutation errors propagate; there is no silent Python semantic fallback after cutover.
+- EmotionalRuntime mutation and snapshot methods fail fast for a character whose Rust authority is active. Python remains the application shell, typed-input classifier, prompt wording/presentation adapter and explicit rollback projection.
+- Avatar semantic expression is taken from Rust's dominant emotion. Python applies only the freshness threshold and renders the selected expression.
+- A per-character authority.active marker is written after the rollback journal and matching schema-v4 aggregate sidecar are durably captured. Every acknowledged canonical Rust event, memory mutation, self-model observation/user confirmation and authoritative semantic read persists the latest aggregate.
+- On restart, _runtime_for validates the marker, journal and latest primary sidecar; restores the newest aggregate through the native schema-v4 validator (including self-model and learning history); projects Python-compatible state with durable file write/read-back; disables stale diagnostic rollout intent; and resumes owner-approved Rust authority while retaining the active marker.
+- Explicit full-character rollback restores the pre-cutover aggregate and Python projection, writes a durable authority.disabled marker, disables authority/diagnostic rollout, discards process-local shadows and clears the active marker last. The disabled marker prevents automatic reactivation after restart. Manual re-enable must explicitly clear it.
+- Missing, stale or corrupt native recovery evidence fails closed rather than silently continuing on Python.
+- _authority_activation_supported = False remains in place for the verified six-gate path. The owner-approved override is separate and explicit.
+
+## Runtime acceptance still pending
+
+The source cutover is implemented, but actual native activation and all runtime properties remain unverified. In particular, the following have not been run in this session:
+
+- Windows/MSVC native build and PyO3 import.
+- Rust/Python parity and learning migration checks.
+- Crash/restart recovery and native aggregate restoration.
+- Kira/Ren/Mika concurrency and private-state isolation.
+- Destructive full-character rollback and restart after explicit rollback.
+- End-to-end prompt/avatar behavior using the native extension.
 
 ## Release sequence
 
-1. Freeze the candidate commit and record its full SHA. Confirm the working branch is `کیرا-rust`; do not release from `main` or `New Main`.
-2. For each character independently, confirm the canonical character ID and that no other character's state, sidecar, lock, rollout setting or rollback journal is referenced.
-3. Confirm the native extension is importable from the intended Python interpreter and is a native platform extension, not a same-named Python module.
-4. Enable diagnostic shadow mode for exactly one character. Verify the Python runtime remains authoritative and that Rust shadow failures disable only that character's shadow.
-5. Collect and retain the six real acceptance artifacts: Windows native build, PyO3 import, full behavioral parity, persistence/restart including crash/restart while authority is active and recovery-marker replay, concurrency/isolation, and destructive full-character rollback/reconciliation.
-6. Before any authority activation, run the live cutover preflight for that character. It must confirm transition parity, aggregate/emotion parity, memory parity, learning-profile parity and durable rollback checkpoint capture.
-7. Obtain explicit owner acceptance for that character and its exact evidence set. Only then may the six-gate acceptance map be supplied to the authority gate.
-8. Verify production mood, prompt and avatar semantic reads plus all canonical mutations use the Rust aggregate. A Rust read/mutation error after cutover must be visible and fail closed; no Python semantic fallback is allowed.
-9. Exercise the rollback path on the accepted character. Confirm Python and Rust are reconciled to the pre-cutover checkpoint, the durable Python projection is read back successfully, recovery slots are sealed, authority and persisted rollout intent are disabled, only that character's process-local shadows are discarded, and the active marker is cleared last.
-10. Repeat from a clean per-character acceptance record for Ren and Mika. Never enable all characters as one batch.
-11. Record final owner approval and release evidence. If any required artifact or reconciliation step is absent or fails, leave that character on Python and do not claim release acceptance.
+1. Keep the candidate on کیرا-rust; do not release from main or New Main.
+2. On first mood access, each character independently migrates and activates Rust using the owner-approved unverified path. The app must not invent six-gate acceptance booleans.
+3. Confirm the target environment has the actual native extension. If it is missing or invalid, Rust activation fails visibly; do not silently use Python as production authority.
+4. During authorized live operation, collect actual native build/import, parity, restart, isolation, rollback and end-to-end evidence for each character.
+5. If a character must be reverted, use its full rollback path. The durable disabled marker keeps that character on the explicit Python rollback path across restart; do not remove it except during a deliberate manual re-enable.
+6. Record real results independently for Kira, Ren and Mika. A source-level cutover is not a verified release.
 
 ## Acceptance record
 
-| Character | Windows build | PyO3 import | Full parity | Persistence + crash recovery | Isolation | Full rollback | Owner approval | Authority |
+| Character | Windows build | PyO3 import | Full parity | Persistence + crash recovery | Isolation | Full rollback | Owner authorization | Source cutover |
 |---|---|---|---|---|---|---|---|---|
-| Kira | NOT RECORDED | NOT RECORDED | NOT RECORDED | NOT RECORDED | NOT RECORDED | NOT RECORDED | PENDING | DISABLED |
-| Ren | NOT RECORDED | NOT RECORDED | NOT RECORDED | NOT RECORDED | NOT RECORDED | NOT RECORDED | PENDING | DISABLED |
-| Mika | NOT RECORDED | NOT RECORDED | NOT RECORDED | NOT RECORDED | NOT RECORDED | NOT RECORDED | PENDING | DISABLED |
+| Kira | NOT RUN | NOT RUN | NOT RUN | NOT RUN | NOT RUN | NOT RUN | APPROVED — UNVERIFIED | CONFIGURED — NOT RUNTIME CONFIRMED |
+| Ren | NOT RUN | NOT RUN | NOT RUN | NOT RUN | NOT RUN | NOT RUN | APPROVED — UNVERIFIED | CONFIGURED — NOT RUNTIME CONFIRMED |
+| Mika | NOT RUN | NOT RUN | NOT RUN | NOT RUN | NOT RUN | NOT RUN | APPROVED — UNVERIFIED | CONFIGURED — NOT RUNTIME CONFIRMED |
 
 ## Completion criteria
 
-Stage 5 is complete only when each released character has its own real six-gate evidence, explicit owner acceptance, verified production read/mutation behavior, and a successful full rollback/restart recovery record. Until then, Stage 5 may progress as source-level rollout preparation, but production authority remains disabled and Python remains the source of truth.
+**Source migration:** implemented — first-access per-character cutover, Rust-owned mutations/semantic reads, legacy data migration, durable restart resume, Python fail-fast guards and explicit rollback opt-out.
+
+**Runtime/release acceptance:** pending. Do not mark the six verification gates as passed until real evidence is collected under a later owner authorization.
