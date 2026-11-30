@@ -541,7 +541,7 @@ mod model_signal_tests {
         runtime.register(profile("kira"), 0.0).unwrap();
 
         let first = runtime.prepare_memory_event(
-            &id, "interaction", "A meaningful user interaction", 16.0, 1.0, Some("down"),
+            &id, "interaction", "A meaningful user interaction", 0.0, 1.0, Some("down"),
         ).unwrap().unwrap();
         assert!(matches!(&first, EmotionEventPayload::MemoryCreated { .. }));
         runtime.apply_event(&EmotionEvent {
@@ -554,7 +554,7 @@ mod model_signal_tests {
         }).unwrap();
 
         let second = runtime.prepare_memory_event(
-            &id, "interaction", "A meaningful user interaction", 16.0, 2.0, Some("down"),
+            &id, "interaction", "A meaningful user interaction", 0.0, 2_592_000.0, Some("down"),
         ).unwrap().unwrap();
         match second {
             EmotionEventPayload::MemoryReinforced { impact_delta, .. } => {
