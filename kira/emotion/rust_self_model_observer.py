@@ -45,7 +45,7 @@ def observe_finished_turn(
     tools: Sequence[Mapping[str, Any]] | None,
     hint: Mapping[str, Any] | None,
     now: float | None = None,
-) -> dict[str, Any] | None:
+) -> dict[str, Any]:
     """Submit one finished turn to Rust; failures remain visible to the caller."""
     import time
     from .rust_runtime_integration import integration
