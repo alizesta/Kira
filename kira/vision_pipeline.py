@@ -35,8 +35,9 @@ POLICIES = {
 
 # Words that mean the user needs to read small text / fine UI: such a question escalates the capture to 1280x720.
 DETAIL_HINTS = (
-    "متن", "ریز", "کوچک", "بخوان", "منو", "منوی", "زیرنویس", "دیالوگ", "استت", "آمار", "عدد", "اعداد", "جزئیات",
-    "small text", "tiny", "read", "text", "menu", "dialogue", "dialog", "subtitle", "stats", "number", "detail", "ocr",
+    "متن", "نوشته", "چی نوشته", "چه نوشته", "ریز", "کوچک", "بخوان", "منو", "منوی", "زیرنویس", "دیالوگ", "استت", "آمار", "عدد", "اعداد", "جزئیات",
+    "small text", "tiny", "read", "text", "what does it say", "what's written", "read this", "transcribe", "transcription",
+    "menu", "dialogue", "dialog", "subtitle", "stats", "number", "detail", "ocr",
 )
 # Phrases in a model reply that mean it could not read the frame: one automatic retry at the detail size.
 UNREADABLE_HINTS = (
