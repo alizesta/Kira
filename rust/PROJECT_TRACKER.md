@@ -44,7 +44,7 @@ These stages supersede the old per-task open-implementation list. Complete them 
 - [x] Added a durable pre-cutover checkpoint, loss report, full Rust aggregate restore and Python runtime reconciliation; authority can be disabled only after reconciliation succeeds. — SOURCE COMPLETE; verification deferred.
 - [x] Audited all emotional mutations, semantic reads and persistence owners in the Stage 1 ownership matrix in `ARCHITECTURE.md`. — SOURCE COMPLETE; verification deferred.
 
-**Stage 1 status:** all five implementation gaps have source-level implementations. The full-character rollback path is present in `RustSelfAwarenessShadow` (durable pre-cutover journal, aggregate restore, Python reconciliation/read-back and recovery on failure); it is not runtime-verified. Automatic crash-restart recovery remains a separate persistence/authority acceptance requirement. No runtime/build/parity/Windows/PyO3 gate has been executed; Rust production authority remains disabled.
+**Stage 1 status:** all five implementation gaps have source-level implementations. The full-character rollback path is present in `RustSelfAwarenessShadow` (durable pre-cutover journal, aggregate restore, Python reconciliation/read-back and recovery on failure); it is not runtime-verified. Added a per-character durable active marker and startup recovery before `_runtime_for` exposes a character runtime: it validates the marker/journal, restores and reads back the pre-cutover Python checkpoint, then clears the marker. This source path is not runtime-verified; native aggregate restart/sidecar parity remains an acceptance requirement. No runtime/build/parity/Windows/PyO3 gate has been executed; Rust production authority remains disabled.
 
 ### Stage 2 — Behavioral and data correctness — [SOURCE COMPLETE; VERIFICATION DEFERRED] Agent: Hana
 - [x] Completed the Python/Rust source parity audit for signals, model proposals, replies, feedback, decay, relationship, absence, memory and adaptive trait learning; added live PyO3 memory parity coverage.
@@ -71,7 +71,7 @@ These stages supersede the old per-task open-implementation list. Complete them 
 - [ ] Record exact commands, environments and results; do not infer PASS from source review.
 
 ### Stage 5 — Production authority cutover and release
-**Status — IN PROGRESS (source-level rollout preparation only).** Owner has provisionally asked to treat outstanding tests as acceptable for proceeding with Stage 5 planning. This is not runtime evidence and does not record any test/build/parity/Windows/PyO3/restart/isolation/rollback gate as PASS.
+**Status — IN PROGRESS (source-level rollout preparation; runtime acceptance deferred).** Owner has provisionally asked to treat outstanding tests as acceptable for proceeding with Stage 5 planning. Added a durable per-character authority-active marker and startup recovery before a character runtime is returned; this restores the pre-cutover Python checkpoint and fails closed on missing/corrupt evidence. This is not runtime evidence and does not record any test/build/parity/Windows/PyO3/restart/isolation/rollback gate as PASS.
 
 - [ ] Satisfy all six KR-13 gates with real evidence: Windows native build, PyO3 import, full parity, persistence restart (including crash/restart recovery), concurrency isolation and character rollback (including destructive rollback/reconciliation).
 - [ ] Enable Rust authority independently per character only after explicit acceptance and real evidence.
@@ -79,7 +79,7 @@ These stages supersede the old per-task open-implementation list. Complete them 
 - [ ] Verify rollback, restart and end-to-end behavior independently for Kira, Ren and Mika.
 - [ ] Record final owner acceptance; keep authority disabled if any gate fails.
 
-**Stage 5 runbook:** `docs/STAGE5_ACCEPTANCE.md` defines the per-character rollout, evidence requirements, fail-closed behavior and release record. The activation hard block `_authority_activation_supported = False` must remain until automatic crash/restart recovery and real Stage 2–4 acceptance evidence are available; do not bypass it or fabricate six-gate acceptance booleans.
+**Stage 5 runbook:** `docs/STAGE5_ACCEPTANCE.md` defines the per-character rollout, evidence requirements, fail-closed behavior and release record. The activation hard block `_authority_activation_supported = False` must remain until crash/restart recovery and full rollback are runtime-verified and real Stage 2–4 acceptance evidence is available; do not bypass it or fabricate six-gate acceptance booleans.
 
 **Current truth:** Stages 1–3 are source-complete; runtime acceptance remains unverified. Stage 4 preflight is hardened but native acceptance remains blocked. Stage 5 has begun as source-level rollout preparation only. Python remains authoritative; Rust production authority is **DISABLED / NOT ACCEPTED**.
 
@@ -90,7 +90,7 @@ Do not run local tests, builds, formatting, Clippy, PyO3 checks, shadow comparis
 Deferred release gates (not current implementation blockers under the waiver):
 - Rust formatting, compilation, unit/integration tests and Clippy.
 - Python/Rust parity across signals, replies, feedback, decay, relationship, absence and memory.
-- Legacy persistence migration, round-trip, restart recovery and corruption handling.
+- Legacy persistence migration, round-trip, startup recovery-marker replay, native aggregate restart and corruption handling.
 - Kira/Ren/Mika concurrency and strict private-state isolation.
 - Supported Windows/Python PyO3 build and import.
 - Final authority cutover, prompt/avatar projections, feature rollback and end-to-end acceptance.
