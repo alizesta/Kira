@@ -182,6 +182,26 @@ class RustMoodShadowIntegration:
                     f"Rust authoritative read failed for {character_id}; refusing Python fallback"
                 ) from error
 
+    def baseline_traits(self, character_id: str) -> dict[str, float]:
+        """Return the immutable baseline traits from this character's Rust aggregate."""
+        cid = RustAuthorityGate._validate_id(character_id)
+        with self._lock_for(cid):
+            aggregate = self._feedback_shadows.get(cid)
+            if aggregate is None:
+                raise RustAuthorityError(f"Rust aggregate is unavailable for character {cid}")
+            try:
+                payload = json.loads(aggregate.snapshot_json(cid, time.time()))
+                snapshot = payload.get("snapshot", {})
+                profile = snapshot.get("profile", {}) if isinstance(snapshot, dict) else {}
+                traits = profile.get("baseline_traits") if isinstance(profile, dict) else None
+                if not isinstance(traits, dict):
+                    raise ValueError("baseline trait map is missing")
+                return {str(name): float(value) for name, value in traits.items()}
+            except (TypeError, ValueError, KeyError) as error:
+                raise RustAuthorityError(
+                    f"Rust baseline traits are invalid for character {cid}"
+                ) from error
+
     def set_authority_enabled(
         self,
         character_id: str,
