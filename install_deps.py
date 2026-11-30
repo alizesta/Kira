@@ -163,11 +163,11 @@ def _snapshot_environment(paths: list[Path], backup_root: Path) -> list[tuple[Pa
 def _restore_script_directory(original: Path, backup: Path | None, active_interpreter: Path) -> None:
     """Restore console scripts without deleting the Python executable running this rollback."""
     original.mkdir(parents=True, exist_ok=True)
-    active = os.path.normcase(str(active_interpreter.resolve()))
+    active = os.path.normcase(os.path.abspath(str(active_interpreter)))
     saved_names = {item.name for item in backup.iterdir()} if backup is not None else set()
 
     for current in original.iterdir():
-        if os.path.normcase(str(current.resolve())) == active:
+        if os.path.normcase(os.path.abspath(str(current))) == active:
             continue
         if current.name not in saved_names:
             _remove_path(current)
@@ -198,14 +198,14 @@ def _restore_environment(snapshots: list[tuple[Path, Path | None]]) -> None:
     errors = []
     active_interpreter = Path(sys.executable)
     try:
-        active_scripts_dir = os.path.normcase(str(active_interpreter.resolve().parent))
+        active_scripts_dir = os.path.normcase(os.path.abspath(str(active_interpreter.parent)))
     except OSError:
         active_scripts_dir = ""
     for original, backup in reversed(snapshots):
         try:
             original_is_active_scripts = (
                 active_scripts_dir
-                and os.path.normcase(str(original.resolve())) == active_scripts_dir
+                and os.path.normcase(os.path.abspath(str(original))) == active_scripts_dir
             )
             if original_is_active_scripts:
                 _restore_script_directory(original, backup, active_interpreter)
