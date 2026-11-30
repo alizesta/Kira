@@ -11,10 +11,11 @@
 
 1. **Single Source of Truth:** Every agent (Claude, ChatGPT, Gemini, Codex) MUST read this tracker before picking up a task and update the task status (`[ ]` → `[~]` In Progress → `[x]` Done) upon completion.
 2. **Branch Discipline & No Unrequested Cloning:** Do NOT clone/fork the repository into a new repo or create extra copies/branches; work directly on the existing `new-main` branch in place. Do NOT commit to legacy `کیرا-rust` or `main`.
-3. **Strict `character_id` Isolation:** Every memory, emotion, TTS voice profile, and backup operation MUST explicitly scope by `character_id` (`kira`, `ren`, `mika`). Cross-character leakage is a critical regression.
-4. **Atomic & Testable Tasks:** Execute tasks sequentially by priority phase. Every completed task MUST include unit tests (Rust `cargo test` and/or Python `pytest`) and pass existing regression checks.
-5. **No Unrequested UI/3D Scope:** Do NOT modify VRM models, 3D assets, or frontend visual layouts unless explicitly specified in a task. Focus strictly on core runtime, memory, routing, audio bridge, and update resilience.
-6. **Handoff Hygiene:** When finishing a task, log changed files, test commands run, and any bridge/schema updates in `TASK_HANDOFF.md`.
+3. **Token Budget & Targeted File Reading:** Read ONLY files directly relevant to the assigned task; do NOT scan unrelated directories or dump full files when targeted reads/searches suffice. Keep agent responses, logs, and diffs concise and high-signal to preserve token budget.
+4. **Strict `character_id` Isolation:** Every memory, emotion, TTS voice profile, and backup operation MUST explicitly scope by `character_id` (`kira`, `ren`, `mika`). Cross-character leakage is a critical regression.
+5. **Atomic & Testable Tasks:** Execute tasks sequentially by priority phase. Every completed task MUST include unit tests (Rust `cargo test` and/or Python `pytest`) and pass existing regression checks.
+6. **No Unrequested UI/3D Scope:** Do NOT modify VRM models, 3D assets, or frontend visual layouts unless explicitly specified in a task. Focus strictly on core runtime, memory, routing, audio bridge, and update resilience.
+7. **Handoff Hygiene:** When finishing a task, log changed files, test commands run, and any bridge/schema updates in `TASK_HANDOFF.md`.
 
 ---
 
