@@ -4,17 +4,11 @@ from pathlib import Path
 
 DEFAULT_LIBRARY_DIR = Path(__file__).resolve().parent.parent.parent / "emotion_library"
 
-# Legacy mood names used elsewhere in the application (face.EXPRESSIONS / reactions.json).
-LEGACY_ALIASES = {"excited": "excited", "bored": "bored", "thinking": "thinking", "shy": "shy",
-                  "surprised": "surprised", "neutral": "neutral", "happy": "happy", "sad": "sad", "angry": "angry"}
-
-
 class Emotion:
     __slots__ = ("id", "name", "category", "aliases", "meaning", "default_intensity", "priority", "duration",
-                 "reaction", "animation", "t_in", "t_out", "fallback", "keywords", "_raw")
+                 "reaction", "animation", "t_in", "t_out", "fallback", "keywords")
 
     def __init__(self, d):
-        self._raw = d
         self.id = str(d["id"])
         self.name = str(d["name"])
         self.category = str(d["category"])
@@ -131,19 +125,17 @@ class Library:
         lib._finish()
         return lib
 
-    def _add_emotions(self, data, source, allow_override=False):
+    def _add_emotions(self, data, source):
         for raw in (data or {}).get("emotions", []):
             try:
-                emo = Emotion(raw)
-            except Exception as exc:
-                self.warnings.append(f"{source}: یک احساس نامعتبر نادیده گرفته شد ({exc}).")
-                continue
-            if emo.id in self.emotions and not (allow_override and raw.get("override")):
-                self.warnings.append(f"{source}: شناسه‌ی تکراری «{emo.id}» نادیده گرفته شد.")
-                continue
-            self.emotions[emo.id] = emo
+                emotion = Emotion(raw)
+            except (KeyError, TypeError, ValueError) as error:
+                raise ValueError(f"{source}: Rust returned an invalid normalized emotion DTO") from error
+            if emotion.id in self.emotions:
+                raise ValueError(f"{source}: Rust returned duplicate emotion ID {emotion.id!r}")
+            self.emotions[emotion.id] = emotion
 
-    def _add_reactions(self, data, source, allow_override=False):
+    def _add_reactions(self, data, source):
         profiles = data.get("character_decay_profiles") or {}
         if isinstance(profiles, dict):
             self.character_decay_profiles.update(profiles)
