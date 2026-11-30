@@ -203,7 +203,7 @@ fn compatible(primary: &str, secondary: &str) -> bool {
     }
 }
 
-pub fn decide(user_text: &str, mood: &Value, mode_name: &str, initiative: &str) -> CharacterDecision {
+fn adjust(scores: &mut BTreeMap<String, f64>, name: &str, delta: f64) {\n    if let Some(value) = scores.get_mut(name) { *value += delta; }\n}\n\npub fn decide(user_text: &str, mood: &Value, mode_name: &str, initiative: &str) -> CharacterDecision {
     let text=normalized(user_text);
     let serious=serious_context(&text,mood);
     let mut traits=BTreeMap::new();
@@ -245,34 +245,34 @@ pub fn decide(user_text: &str, mood: &Value, mode_name: &str, initiative: &str) 
     let tension=number(mood.get("relationship").and_then(|v|v.get("tension")),0.0);
     let mut reasons=Vec::new();
     if serious {
-        *scores.get_mut("gentle").unwrap_or(&mut 0.0) += 100.0;
-        *scores.get_mut("protective").unwrap_or(&mut 0.0) += 75.0;
-        *scores.get_mut("quiet").unwrap_or(&mut 0.0) += 35.0;
+        adjust(&mut scores, "gentle", 100.0);
+        adjust(&mut scores, "protective", 75.0);
+        adjust(&mut scores, "quiet", 35.0);
         for name in ["playful","teasing","flirty","sarcastic"] { if let Some(v)=scores.get_mut(name){*v=-100.0;} }
         for name in ["clingy","sulking"] { if let Some(v)=scores.get_mut(name){*v=-20.0;} }
         reasons.push("serious-topic override".to_owned());
     }
     if mode_name=="task"||mode_name=="strict" {
-        *scores.get_mut("focused").unwrap_or(&mut 0.0)+=48.0;
-        *scores.get_mut("teasing").unwrap_or(&mut 0.0)-=18.0;
-        *scores.get_mut("playful").unwrap_or(&mut 0.0)-=12.0;
-        *scores.get_mut("flirty").unwrap_or(&mut 0.0)-=24.0;
-        *scores.get_mut("sarcastic").unwrap_or(&mut 0.0)-=12.0;
+        adjust(&mut scores, "focused", 48.0);
+        adjust(&mut scores, "teasing", -18.0);
+        adjust(&mut scores, "playful", -12.0);
+        adjust(&mut scores, "flirty", -24.0);
+        adjust(&mut scores, "sarcastic", -12.0);
         reasons.push("task-mode".to_owned());
     }
     if energy<=25 {
-        *scores.get_mut("quiet").unwrap_or(&mut 0.0)+=28.0;
-        *scores.get_mut("focused").unwrap_or(&mut 0.0)+=8.0;
-        *scores.get_mut("playful").unwrap_or(&mut 0.0)-=12.0;
-        *scores.get_mut("energetic").unwrap_or(&mut 0.0)-=18.0;
-        *scores.get_mut("flirty").unwrap_or(&mut 0.0)-=8.0;
+        adjust(&mut scores, "quiet", 28.0);
+        adjust(&mut scores, "focused", 8.0);
+        adjust(&mut scores, "playful", -12.0);
+        adjust(&mut scores, "energetic", -18.0);
+        adjust(&mut scores, "flirty", -8.0);
         reasons.push("low-energy".to_owned());
     }
     if tension>=55.0 {
-        *scores.get_mut("gentle").unwrap_or(&mut 0.0)+=12.0;
-        *scores.get_mut("assertive").unwrap_or(&mut 0.0)+=8.0;
-        *scores.get_mut("teasing").unwrap_or(&mut 0.0)-=12.0;
-        *scores.get_mut("clingy").unwrap_or(&mut 0.0)-=8.0;
+        adjust(&mut scores, "gentle", 12.0);
+        adjust(&mut scores, "assertive", 8.0);
+        adjust(&mut scores, "teasing", -12.0);
+        adjust(&mut scores, "clingy", -8.0);
         reasons.push("relationship-tension".to_owned());
     }
     let mut chosen=BEHAVIOURS[0];
