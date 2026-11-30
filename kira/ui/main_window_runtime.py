@@ -239,7 +239,8 @@ class RuntimeController(RuntimeVoiceMixin, WindowFeatureController):
             if self.context.state.cur is self.context.state.front:
                 self.context.views.status.setText(f"در حال ارسال ضمیمه‌ها به مدل… {e.get('percent', 0)}%")
             return
-        self.set_badge(phase, e)
+        if self.context.state.cur is self.context.state.front:
+            self.set_badge(phase, e)
         if phase == "streaming" and self.context.session._t_first is None:
             self.context.session._t_first = time.monotonic() - (self.context.session._t_req or time.monotonic())
             mode = getattr(self.context.session, "_turn_mode", None)
@@ -295,7 +296,10 @@ class RuntimeController(RuntimeVoiceMixin, WindowFeatureController):
         text = meta.text
         if not text.strip() and not res.get("stopped") and not res.get("interrupted") and not getattr(self.context.session, "_plain_retry", False):
             self.context.session._plain_retry = True            # model answered with a tag only: ask again without tags (counted as a retry)
-            self.context.adapters.director.event("response_failed")
+            if self.context.state.cur is self.context.state.front:
+                if self.context.state.cur is self.context.state.front:
+                if self.context.state.cur is self.context.state.front:
+                self.context.adapters.director.event("response_failed")
             self.feature_controller("chat").start_worker(plain=True)
             return
         if not res.get("stopped") and not res.get("interrupted"):
@@ -313,11 +317,12 @@ class RuntimeController(RuntimeVoiceMixin, WindowFeatureController):
         speech_live = bool(self.context.session._speech_live)
         self.finish_request(res)
         if res.get("stopped"):
-            self.context.adapters.director.event("response_cancelled")
+            if self.context.state.cur is self.context.state.front:
+                self.context.adapters.director.event("response_cancelled")
             if text.strip():
                 self.save_message("assistant", raw, status="cancelled", metadata={"stream": "stopped"}, persist=False, observe=False)
             self.feature_controller("session").add_chat("system", "تولید پاسخ متوقف شد." + (" متن دریافت‌شده نگه داشته شد." if text.strip() else ""))
-            if speech_live:
+            if speech_live and self.context.state.cur is self.context.state.front:
                 self.safe_stop_speaker()                           # the Stop button also silences the rest of the spoken reply
             if self.context.state.cur is self.context.state.front:
                 self.context.adapters.animator.set_expression("neutral", hold=2)
@@ -331,7 +336,8 @@ class RuntimeController(RuntimeVoiceMixin, WindowFeatureController):
             self.feature_controller("session").add_chat("error", self.feature_controller("session").t("empty"))
             self.context.adapters.director.event("response_failed")
         else:
-            self.context.adapters.director.event("response_finished")
+            if self.context.state.cur is self.context.state.front:
+                self.context.adapters.director.event("response_finished")
             self.save_message("assistant", raw, persist=False)
             try:                                                   # quiet second look (rules; optional background model call)
                 self.context.services.reflection_application_service.after_turn(
@@ -372,7 +378,8 @@ class RuntimeController(RuntimeVoiceMixin, WindowFeatureController):
         if getattr(self.context.session, "_speech_live", False) and front_session:
             self.context.services.voice_application_service.stream_end()
         self.feature_controller("session").add_chat("error", self.feature_controller("session").t("reply_err", e=error))
-        self.context.adapters.director.event("response_failed")
+        if front_session:
+            self.context.adapters.director.event("response_failed")
         self.finish_request(None)
         if front_session:
             self.set_badge("error")
