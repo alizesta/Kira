@@ -549,3 +549,121 @@ pub fn load_rollback_point(
     }
     Ok((captured_at, encode(aggregate)?))
 }
+
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::atomic::{AtomicU64, Ordering};
+
+    static TEST_DIR_SEQUENCE: AtomicU64 = AtomicU64::new(0);
+
+    fn directory() -> PathBuf {
+        let sequence = TEST_DIR_SEQUENCE.fetch_add(1, Ordering::Relaxed);
+        let path = std::env::temp_dir().join(format!(
+            "kira-rust-persistence-{}-{sequence}",
+            std::process::id()
+        ));
+        fs::create_dir_all(&path).unwrap();
+        path
+    }
+
+    fn character(value: &str) -> CharacterId {
+        CharacterId::new(value.to_owned()).unwrap()
+    }
+
+    fn aggregate(id: &CharacterId, captured_at: f64) -> String {
+        encode(&json!({
+            "schema_version": AGGREGATE_SCHEMA,
+            "character_id": id.as_str(),
+            "captured_at": captured_at,
+        }))
+        .unwrap()
+    }
+
+    #[test]
+    fn sidecar_save_rotates_last_good_generation_and_enforces_scope() {
+        let directory = directory();
+        let kira = character("kira");
+        let ren = character("ren");
+
+        save_sidecar(&directory, &kira, 10.0, &aggregate(&kira, 10.0)).unwrap();
+        save_sidecar(&directory, &kira, 11.0, &aggregate(&kira, 11.0)).unwrap();
+
+        let candidates = load_sidecar_candidates(&directory, &kira, 0.0, 20.0).unwrap();
+        assert_eq!(candidates.len(), 2);
+        assert_eq!(candidates[0].captured_at, 11.0);
+        assert_eq!(candidates[1].captured_at, 10.0);
+        assert!(load_sidecar_candidates(&directory, &ren, 0.0, 20.0)
+            .unwrap()
+            .is_empty());
+        assert!(save_sidecar(&directory, &kira, 9.0, &aggregate(&kira, 9.0)).is_err());
+
+        fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
+    fn corrupt_primary_recovers_from_last_known_good_backup() {
+        let directory = directory();
+        let kira = character("kira");
+
+        save_sidecar(&directory, &kira, 10.0, &aggregate(&kira, 10.0)).unwrap();
+        save_sidecar(&directory, &kira, 11.0, &aggregate(&kira, 11.0)).unwrap();
+        fs::write(sidecar_path(&directory, &kira), b"{corrupt").unwrap();
+
+        let candidates = load_sidecar_candidates(&directory, &kira, 0.0, 20.0).unwrap();
+        assert_eq!(candidates.len(), 1);
+        assert_eq!(candidates[0].captured_at, 10.0);
+        assert_eq!(candidates[0].schema_version, SIDECAR_SCHEMA_VERSION);
+
+        fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
+    fn corrupt_primary_and_backup_are_never_silently_overwritten() {
+        let directory = directory();
+        let kira = character("kira");
+        let primary = sidecar_path(&directory, &kira);
+        let backup = backup_path(&directory, &kira);
+        fs::create_dir_all(&directory).unwrap();
+        fs::write(&primary, b"{bad primary").unwrap();
+        fs::write(&backup, b"{bad backup").unwrap();
+
+        assert!(save_sidecar(&directory, &kira, 12.0, &aggregate(&kira, 12.0)).is_err());
+        assert_eq!(fs::read(&primary).unwrap(), b"{bad primary");
+        assert_eq!(fs::read(&backup).unwrap(), b"{bad backup");
+
+        fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
+    fn rollback_checkpoint_and_authority_markers_are_character_scoped() {
+        let directory = directory();
+        let kira = character("kira");
+        let ren = character("ren");
+
+        save_rollback_point(&directory, &kira, 10.0, &aggregate(&kira, 10.0)).unwrap();
+        let (captured_at, restored) = load_rollback_point(&directory, &kira, 20.0).unwrap();
+        assert_eq!(captured_at, 10.0);
+        let restored: Value = serde_json::from_str(&restored).unwrap();
+        assert!(aggregate_matches(&restored, &kira, 10.0));
+        assert!(load_rollback_point(&directory, &ren, 20.0).is_err());
+
+        write_active_marker(&directory, &kira, 10.0, true).unwrap();
+        assert_eq!(
+            read_active_marker(&directory, &kira).unwrap(),
+            Some((2, 10.0, true))
+        );
+        assert_eq!(read_active_marker(&directory, &ren).unwrap(), None);
+        write_rollback_disabled_marker(&directory, &kira, 12.0).unwrap();
+        assert!(is_rollback_disabled(&directory, &kira).unwrap());
+        assert!(!is_rollback_disabled(&directory, &ren).unwrap());
+
+        clear_active_marker(&directory, &kira).unwrap();
+        clear_rollback_disabled_marker(&directory, &kira).unwrap();
+        assert_eq!(read_active_marker(&directory, &kira).unwrap(), None);
+        assert!(!is_rollback_disabled(&directory, &kira).unwrap());
+
+        fs::remove_dir_all(directory).unwrap();
+    }
+}
