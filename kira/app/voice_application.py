@@ -54,14 +54,23 @@ class VoiceApplicationService(VoiceService):
         if speaker is None or not callable(listener_factory):
             raise TypeError("speaker and listener_factory are required")
         self.speaker = speaker
+        settings = getattr(speaker, "settings", None)
+        self._settings = settings if isinstance(settings, dict) else {}
+        settings = self._settings
         backends = {
             "piper": LocalSpeakerBackend(speaker, "piper"),
             "kitten": LocalSpeakerBackend(speaker, "kitten"),
         }
-        backends.update(tts_backends or {})
-        settings = getattr(speaker, "settings", None)
-        self._settings = settings if isinstance(settings, dict) else {}
-        settings = self._settings
+        supplied_backends = dict(tts_backends or {})
+        if "gemini_cloud" not in supplied_backends and (
+            callable(getattr(speaker, "speak_with_synthesizer", None))
+            and callable(getattr(speaker, "prepare_generated_audio", None))
+        ):
+            from ..gemini_tts import GeminiTTSBackend
+            backends["gemini_cloud"] = GeminiTTSBackend(
+                speaker, lambda: self._settings
+            )
+        backends.update(supplied_backends)
         profiles = settings.get("character_tts_profiles", {})
         default_engine = str(
             settings.get("default_tts_backend") or settings.get("tts_engine") or "piper"
@@ -253,6 +262,7 @@ class VoiceApplicationService(VoiceService):
             for key in (
                 "character_tts_profiles", "default_tts_backend", "tts_engine",
                 "kitten_model", "local_voice_tts_model", "local_voice_tts",
+                "gemini_tts_model", "gemini_live_provider",
             ):
                 if key in settings:
                     speaker_settings[key] = settings[key]
