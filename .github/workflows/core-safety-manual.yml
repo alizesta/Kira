@@ -1,0 +1,63 @@
+name: Core Safety Validation (manual)
+
+on:
+  workflow_dispatch:
+    inputs:
+      run_python_regressions:
+        description: Run focused Python persistence and Rust integration regressions
+        required: false
+        default: true
+        type: boolean
+
+permissions:
+  contents: read
+
+concurrency:
+  group: core-safety-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  core-safety:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Set up Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      - name: Install maturin
+        run: python -m pip install --upgrade maturin
+
+      - name: Check Rust formatting
+        run: cargo fmt --manifest-path rust/Cargo.toml --all -- --check
+
+      - name: Run Rust core tests
+        run: cargo test --manifest-path rust/Cargo.toml --workspace
+
+      - name: Run Rust Clippy
+        run: cargo clippy --manifest-path rust/Cargo.toml --workspace --all-targets -- -D warnings
+
+      - name: Build and install the PyO3 extension
+        run: |
+          maturin build --manifest-path rust/emotional_engine/Cargo.toml --features python-extension --out dist
+          python -m pip install dist/*.whl
+
+      - name: Run persistence and character-isolation regressions
+        if: inputs.run_python_regressions
+        run: |
+          python -m unittest \
+            tests.test_sqlite_architecture \
+            tests.test_sqlite_connection \
+            tests.test_chat_persistence \
+            tests.test_rust_runtime_integration \
+            tests.test_rust_emotion_shadow_integration \
+            -v
