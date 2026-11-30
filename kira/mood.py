@@ -9,7 +9,6 @@ import re
 import threading
 import time
 import uuid
-from pathlib import Path
 from contextlib import contextmanager
 from contextvars import ContextVar
 
@@ -22,7 +21,7 @@ _log = logging.getLogger(__name__)
 _runtime_migrated = False
 _ACTIVE_CHARACTER_ID = "kira"
 _ACTIVE_CHARACTER_CONTEXT: ContextVar[str | None] = ContextVar("mood_active_character", default=None)
-_RUNTIME_CACHE: dict[str, "LegacyEmotionImportSource"] = {}
+_RUNTIME_CACHE: dict[str, "LegacyEmotionFileAdapter"] = {}
 _CHARACTER_BASELINES: dict[str, dict[str, float]] = {"kira": dict(BASE_TRAITS)}
 _RUNTIME_MIGRATED_IDS: set[str] = set()
 _RUNTIME_CACHE_LOCK = threading.RLock()
@@ -147,32 +146,17 @@ def _runtime_path(character_id=None):
     return DATA_DIR / "characters" / owner / "emotional_state.json"
 
 
-class LegacyEmotionImportSource:
-    """Read-only file adapter; it contains no emotion engine or transition logic."""
+class LegacyEmotionFileAdapter:
+    """Expose legacy file locations to Rust; Python never parses or interprets emotion state."""
     def __init__(self, character_id: str, base_traits: dict[str, float]):
         self.character_id = character_id
         self.path = _runtime_path(character_id)
+        self.legacy_path = _path(character_id)
         self._lock = threading.RLock()
         self.base_traits = dict(base_traits)
-        self.memory_observer = None
-        self.memory_recall_observer = None
         from .emotion.library import Library
 
         self.library = Library.load()
-        self._state = _read_json_mapping(self.path)
-        self.legacy_mood = _read_json_mapping(_path(character_id))
-
-
-def _read_json_mapping(path: Path) -> dict:
-    if not path.exists():
-        return {}
-    try:
-        value = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError, TypeError, RecursionError) as error:
-        raise RuntimeError(f"legacy emotion state is unreadable: {path.name}") from error
-    if not isinstance(value, dict):
-        raise RuntimeError(f"legacy emotion state must be an object: {path.name}")
-    return value
 
 
 def _normalise_character_traits(values):
@@ -201,7 +185,7 @@ def _runtime_for(character_id=None) -> LegacyEmotionImportSource | None:
             return None
         source = _RUNTIME_CACHE.get(owner)
         if source is None:
-            source = LegacyEmotionImportSource(
+            source = LegacyEmotionFileAdapter(
                 owner, _CHARACTER_BASELINES.get(owner, dict(BASE_TRAITS)),
             )
             _RUNTIME_CACHE[owner] = source
