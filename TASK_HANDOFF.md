@@ -1,3 +1,13 @@
+## Ren/Mika conversational voice follow-up — handoff (2026-11-30)
+- Branch: `new-main`.
+- Verified persona prompt transport end-to-end: `character_context` is carried by `ContextRequest` and appended by `ContextBuilder`; it was not being dropped.
+- Added explicit per-character everyday voice guidance in `kira/personas.py`: Ren stays calm/analytical but conversational and quietly witty; Mika stays warm/lively/expressive and avoids clinical tone in casual chat while retaining careful health guidance when relevant.
+- Added prompt-isolation regression assertions in `tests/test_characters.py`.
+- Previous Rust changes remain: reduce focused dominance and soften task-mode suppression; Rust rebuild still required on Windows.
+- Tests/build: not run, per user's instruction.
+
+---
+
 ## Mika/Ren character voice regression — handoff (2026-11-30)
 - Branch: `new-main`.
 - Root cause: Rust delivery scoring selected `focused` by default for cautious/high-patience profiles (especially Ren); task mode then heavily suppressed playful/teasing delivery. The Python `focused` prompt explicitly asked the model to keep personality subtle, flattening the character voice.
