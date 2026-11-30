@@ -1,6 +1,8 @@
 """Qt-independent execution adapter for Vision-capable AI providers."""
 from __future__ import annotations
 
+from .vision_pipeline import wants_detail_capture
+
 
 class VisionProviderExecutor:
     """Execute one routed Vision request without owning capture, UI or frame lifecycle."""
@@ -16,14 +18,16 @@ class VisionProviderExecutor:
 
         if cancelled():
             raise RuntimeError("Vision request cancelled")
-        route_id = self.router.vision_route_id()
+        question = str(context or "").strip()[:1200]
+        extracted_text = str(ocr_text or "").strip()
+        heavy_ocr = wants_detail_capture(question) or len(extracted_text) >= 120
+        route_id = self.router.vision_route_id(heavy=heavy_ocr)
         if cancelled():
             raise RuntimeError("Vision request cancelled")
         if not route_id:
             raise RuntimeError(
                 "هیچ مدل Vision فعالی پیدا نشد. یک Route بینایی انتخاب کن یا برای Provider سفارشی vision_enabled را فعال کن."
             )
-        question = str(context or "").strip()[:1200]
         prompt = (
             "این تصویر، فریم بازی کاربر است. فقط شواهد قابل مشاهده را گزارش کن و حدس نزن. "
             "اگر متن OCR در اختیار داری، آن را به‌عنوان سرنخ کمکی در نظر بگیر، نه حقیقت قطعی. "
