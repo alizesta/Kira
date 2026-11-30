@@ -633,3 +633,5 @@ Added a regression for the fresh Python-loaded epoch shape (zero timestamp, empt
 - Cloud synthesis runs on Speaker's background sentence worker, validates WAV output and sends it through the existing Qt playback/lip-sync queue. Generated temporary audio is owned and cleaned up by Speaker. Cloud stream replies are synthesized once after final text; cancellation clears pending text.
 - Emotion labels map to cloud delivery-style instructions. Added adapter, voice routing, selector and Speaker worker regression coverage.
 - Not run: focused pytest suite, live Google API call, and Windows playback acceptance. TASK-023 remains in progress until those runtime checks pass.
+
+- Audio-format/error audit: Gemini Developer API's default TTS payload is raw mono 16-bit PCM (24 kHz), not a WAV container. The adapter now wraps PCM in a WAV header before Speaker validation/playback. TTS retries are restricted to transient 5xx/408/425 and transport timeout/connection failures; permanent API and malformed-payload errors are not retried.
