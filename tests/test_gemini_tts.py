@@ -96,7 +96,7 @@ class GeminiTTSBackendTests(unittest.TestCase):
         self.assertEqual(self.speaker.audio[0][0], b"RIFFfake-wav")
 
     def test_raw_gemini_pcm_is_wrapped_as_valid_24khz_wav(self):
-        pcm = b"\\x01\\x00" * 32
+        pcm = b"\x01\x00" * 32
         wav_payload = GeminiTTSBackend._extract_audio(audio_response(pcm))
         with wave.open(io.BytesIO(wav_payload), "rb") as audio:
             self.assertEqual(audio.getnchannels(), 1)
