@@ -120,14 +120,44 @@ class GeminiTTSBackend:
         error.same_target_retryable = True
         return error
 
-    def _synthesize(self, text: str, *, voice_id: str) -> bytes:
+    @staticmethod
+    def _style_for_emotion(emotion) -> str:
+        if isinstance(emotion, dict):
+            emotions = emotion.get("emotions") or ()
+        elif isinstance(emotion, str):
+            emotions = (emotion,)
+        else:
+            emotions = emotion or ()
+        styles = {
+            "happy": "warm and cheerful",
+            "excited": "bright and energetic",
+            "sad": "gentle and subdued",
+            "angry": "firm and intense",
+            "shy": "soft and hesitant",
+            "surprised": "surprised and expressive",
+            "thinking": "thoughtful and measured",
+            "bored": "calm and low-energy",
+            "calm": "relaxed and soothing",
+        }
+        for emotion_id in emotions:
+            style = styles.get(str(emotion_id or "").strip().lower())
+            if style:
+                return style
+        return ""
+
+    def _synthesize(self, text: str, *, voice_id: str, emotion=None) -> bytes:
         api_key, model = self._connection()
+        style = self._style_for_emotion(emotion)
+        contents = (
+            f"Say the following text in a {style} tone. Do not read this instruction: {text}"
+            if style else text
+        )
         client = None
         try:
             client = self._client(api_key)
             response = client.models.generate_content(
                 model=model,
-                contents=text,
+                contents=contents,
                 config={
                     "response_modalities": ["AUDIO"],
                     "speech_config": {
@@ -166,7 +196,7 @@ class GeminiTTSBackend:
             raise ValueError(f"Gemini TTS voice is not available: {selected_voice}")
 
         def synthesize_sentence(sentence: str, session):
-            audio = self._synthesize(sentence, voice_id=selected_voice)
+            audio = self._synthesize(sentence, voice_id=selected_voice, emotion=emotion)
             return self.speaker.prepare_generated_audio(
                 audio, f"gemini_cloud_{session.gen}_{uuid.uuid4().hex[:12]}"
             )
