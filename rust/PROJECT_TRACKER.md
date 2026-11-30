@@ -71,13 +71,17 @@ These stages supersede the old per-task open-implementation list. Complete them 
 - [ ] Record exact commands, environments and results; do not infer PASS from source review.
 
 ### Stage 5 — Production authority cutover and release
-- [ ] Satisfy all six KR-13 gates: Windows native build, PyO3 import, full parity, persistence restart (including crash/restart recovery), concurrency isolation and character rollback (including destructive rollback/reconciliation).
-- [ ] Enable Rust authority independently per character only after explicit acceptance.
+**Status — IN PROGRESS (source-level rollout preparation only).** Owner has provisionally asked to treat outstanding tests as acceptable for proceeding with Stage 5 planning. This is not runtime evidence and does not record any test/build/parity/Windows/PyO3/restart/isolation/rollback gate as PASS.
+
+- [ ] Satisfy all six KR-13 gates with real evidence: Windows native build, PyO3 import, full parity, persistence restart (including crash/restart recovery), concurrency isolation and character rollback (including destructive rollback/reconciliation).
+- [ ] Enable Rust authority independently per character only after explicit acceptance and real evidence.
 - [ ] Verify production mood/avatar/prompt reads and mutations use Rust without unsafe Python fallback.
-- [ ] Verify rollback, restart and end-to-end behavior for Kira, Ren and Mika.
+- [ ] Verify rollback, restart and end-to-end behavior independently for Kira, Ren and Mika.
 - [ ] Record final owner acceptance; keep authority disabled if any gate fails.
 
-**Current truth:** The ten source-delivery milestones, all five Stage 1 source gaps, and Stage 2–3 source implementations/regression coverage are complete. Stage 2 runtime parity and Stage 3 concurrency/isolation remain unverified under the owner waiver. Stage 4 native acceptance remains blocked; Stage 5 cutover/release is not accepted. Python remains authoritative; Rust production authority is **NOT ACCEPTED**.
+**Stage 5 runbook:** `docs/STAGE5_ACCEPTANCE.md` defines the per-character rollout, evidence requirements, fail-closed behavior and release record. The activation hard block `_authority_activation_supported = False` must remain until automatic crash/restart recovery and real Stage 2–4 acceptance evidence are available; do not bypass it or fabricate six-gate acceptance booleans.
+
+**Current truth:** Stages 1–3 are source-complete; runtime acceptance remains unverified. Stage 4 preflight is hardened but native acceptance remains blocked. Stage 5 has begun as source-level rollout preparation only. Python remains authoritative; Rust production authority is **DISABLED / NOT ACCEPTED**.
 
 ## 4. Verification policy — owner waiver active
 
