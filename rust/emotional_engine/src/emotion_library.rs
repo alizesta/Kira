@@ -197,6 +197,62 @@ fn merge_named_map(target: &mut Value, incoming: Option<&Value>) {
     }
 }
 
+fn normalize_emotion(item: &mut Value) {
+    let Some(object) = item.as_object_mut() else { return; };
+    let id = object.get("id").and_then(Value::as_str).unwrap_or("").trim().to_lowercase();
+    object.insert("id".to_owned(), Value::String(id.clone()));
+    object.entry("name").or_insert_with(|| Value::String(id.clone()));
+    object.entry("category").or_insert_with(|| Value::String("other".to_owned()));
+    object.entry("meaning").or_insert_with(|| Value::String(String::new()));
+    object.entry("reaction").or_insert_with(|| Value::String("neutral".to_owned()));
+    object.entry("fallback").or_insert_with(|| Value::String("neutral".to_owned()));
+    object.entry("animation").or_insert_with(|| serde_json::json!({}));
+    object.entry("keywords").or_insert_with(|| serde_json::json!({}));
+    let aliases = object.get("aliases").and_then(Value::as_array).cloned().unwrap_or_default();
+    object.insert("aliases".to_owned(), Value::Array(aliases.iter().filter_map(Value::as_str)
+        .map(|value| Value::String(value.trim().to_lowercase())).collect()));
+    let intensity = object.get("default_intensity").and_then(Value::as_i64).unwrap_or(50).clamp(0, 100);
+    object.insert("default_intensity".to_owned(), Value::from(intensity));
+    let priority = object.get("priority").and_then(Value::as_i64).unwrap_or(20);
+    object.insert("priority".to_owned(), Value::from(priority));
+    if let Some(duration) = object.get("duration").and_then(Value::as_f64) {
+        object.insert("duration".to_owned(), Value::from(duration.max(0.2)));
+    } else {
+        object.entry("duration").or_insert(Value::Null);
+    }
+    let mut transition = object.get("transition").and_then(Value::as_object).cloned().unwrap_or_default();
+    let in_value = transition.get("in").and_then(Value::as_f64).unwrap_or(0.35).max(0.03);
+    let out_value = transition.get("out").and_then(Value::as_f64).unwrap_or(0.8).max(0.05);
+    transition.insert("in".to_owned(), Value::from(in_value));
+    transition.insert("out".to_owned(), Value::from(out_value));
+    object.insert("transition".to_owned(), Value::Object(transition));
+    let keywords = object.get("keywords").and_then(Value::as_object).cloned().unwrap_or_default();
+    let flattened: Vec<Value> = keywords.values().filter_map(Value::as_array).flat_map(|items| items.iter())
+        .filter_map(Value::as_str).filter(|value| !value.trim().is_empty())
+        .map(|value| Value::String(value.to_lowercase())).collect();
+    object.insert("keywords_flat".to_owned(), Value::Array(flattened));
+}
+
+fn normalize_reactions(reactions: &mut Value) {
+    let Some(entries) = reactions.as_object_mut() else { return; };
+    let valid_moods = ["neutral", "happy", "excited", "sad", "bored", "angry", "shy", "surprised", "thinking"];
+    for reaction in entries.values_mut() {
+        let Some(object) = reaction.as_object_mut() else { continue; };
+        let mut face = object.get("face").and_then(Value::as_object).cloned().unwrap_or_default();
+        for (key, default) in [("lid", 0.0), ("raise", 0.0), ("open", 0.0), ("blush", 0.0), ("smile", 0.35)] {
+            let value = face.get(key).and_then(Value::as_f64)
+                .or_else(|| face.get(key).and_then(Value::as_str).and_then(|text| text.parse::<f64>().ok()))
+                .filter(|value| value.is_finite()).unwrap_or(default);
+            face.insert(key.to_owned(), Value::from(value));
+        }
+        object.insert("face".to_owned(), Value::Object(face));
+        object.entry("gesture").or_insert_with(|| Value::String("idle".to_owned()));
+        let mood = object.get("base_mood").and_then(Value::as_str).unwrap_or("neutral");
+        let mood = if valid_moods.contains(&mood) { mood } else { "neutral" };
+        object.insert("base_mood".to_owned(), Value::String(mood.to_owned()));
+    }
+}
+
 pub fn load_directory_json(directory: &str) -> Result<String, String> {
     let base = std::path::Path::new(directory);
     if !base.is_dir() {
@@ -306,12 +362,14 @@ pub fn load_directory_json(directory: &str) -> Result<String, String> {
             "default_intensity":0,"priority":0,"reaction":"neutral","fallback":"neutral"
         }));
     }
+    for emotion in &mut emotions { normalize_emotion(emotion); }
     if reactions.get("neutral").is_none() {
         reactions["neutral"] = serde_json::json!({
             "face":{"lid":0.0,"raise":0.0,"open":0.0,"blush":0.0,"smile":0.35},
             "gesture":"idle","base_mood":"neutral"
         });
     }
+    normalize_reactions(&mut reactions);
     let result = serde_json::json!({
         "version": version, "emotions": emotions, "reactions": reactions,
         "combinations": combinations, "conflicts": conflicts, "events": events,
