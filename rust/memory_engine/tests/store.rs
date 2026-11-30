@@ -1,6 +1,8 @@
 use std::{fs, path::PathBuf, time::{SystemTime, UNIX_EPOCH}};
 
-use kira_memory_engine::{CharacterId, FactDraft, FactId, MemoryError, MemoryStore};
+use kira_memory_engine::{
+    CharacterId, FactDraft, FactId, MemoryError, MemoryStore,
+};
 use rusqlite::Connection;
 
 fn test_directory(label: &str) -> PathBuf {
@@ -18,7 +20,7 @@ fn draft(text: &str) -> FactDraft {
         status: "active".to_owned(),
         tier: "active".to_owned(),
         source_kind: "conversation".to_owned(),
-        valid_from: None,
+        valid_from: 0,
         valid_to: None,
         supersedes: None,
         legacy: false,
@@ -40,18 +42,22 @@ fn character_ids_are_closed_and_fact_ids_are_opaque() {
 }
 
 #[test]
-fn fact_identity_survives_text_edits_and_message_claims_are_idempotent() {
+fn fact_identity_survives_edits_and_origin_import_is_idempotent() {
     let root = test_directory("crud");
-    let store = MemoryStore::open(&root, CharacterId::new("kira").unwrap()).unwrap();
-    let id = store.insert_fact(&draft("The user prefers concise answers."), 100).unwrap();
-    assert!(store.update_fact_text(&id, "The user prefers short answers.", 101).unwrap());
-    let saved = store.get_fact(&id).unwrap().unwrap();
-    assert_eq!(saved.id, id.as_str());
-    assert_eq!(saved.text, "The user prefers short answers.");
+    let character = CharacterId::new("kira").unwrap();
+    let store = MemoryStore::open(&root, &character).unwrap();
 
-    assert!(store.mark_message_processed("message-1", 102).unwrap());
-    assert!(!store.mark_message_processed("message-1", 103).unwrap());
-    assert!(store.is_message_processed("message-1").unwrap());
+    let mut initial = draft("The user prefers concise answers.");
+    initial.origin_key = Some("legacy:persona:fact-1".to_owned());
+    let saved = store.create_fact(&character, &initial, 100).unwrap();
+    let repeated = store.create_fact(&character, &initial, 101).unwrap();
+    assert_eq!(saved.id, repeated.id);
+
+    let mut edited = initial.clone();
+    edited.text = "The user prefers short answers.".to_owned();
+    let updated = store.update_fact(&character, &saved.id, &edited, 102).unwrap();
+    assert_eq!(updated.id, saved.id);
+    assert_eq!(updated.text, "The user prefers short answers.");
 
     drop(store);
     fs::remove_dir_all(root).unwrap();
@@ -60,12 +66,14 @@ fn fact_identity_survives_text_edits_and_message_claims_are_idempotent() {
 #[test]
 fn each_character_has_an_independent_database() {
     let root = test_directory("isolation");
-    let kira = MemoryStore::open(&root, CharacterId::new("kira").unwrap()).unwrap();
-    let ren = MemoryStore::open(&root, CharacterId::new("ren").unwrap()).unwrap();
-    let id = kira.insert_fact(&draft("Kira-only fact."), 100).unwrap();
+    let kira_id = CharacterId::new("kira").unwrap();
+    let ren_id = CharacterId::new("ren").unwrap();
+    let kira = MemoryStore::open(&root, &kira_id).unwrap();
+    let ren = MemoryStore::open(&root, &ren_id).unwrap();
+    let fact = kira.create_fact(&kira_id, &draft("Kira-only fact."), 100).unwrap();
 
-    assert!(kira.get_fact(&id).unwrap().is_some());
-    assert!(ren.get_fact(&id).unwrap().is_none());
+    assert!(kira.get_fact(&kira_id, &fact.id).unwrap().is_some());
+    assert!(ren.get_fact(&ren_id, &fact.id).unwrap().is_none());
 
     drop(kira);
     drop(ren);
@@ -75,18 +83,19 @@ fn each_character_has_an_independent_database() {
 #[test]
 fn corrupt_database_is_preserved_and_restored_from_verified_backup() {
     let root = test_directory("recovery");
-    let store = MemoryStore::open(&root, CharacterId::new("mika").unwrap()).unwrap();
-    let id = store.insert_fact(&draft("A recoverable fact."), 200).unwrap();
-    store.backup_now().unwrap();
-    let database = store.database_path().to_path_buf();
+    let character = CharacterId::new("mika").unwrap();
+    let store = MemoryStore::open(&root, &character).unwrap();
+    let fact = store.create_fact(&character, &draft("A recoverable fact."), 200).unwrap();
+    store.checkpoint_and_backup(&character).unwrap();
+    let database = store.database_path(&character).unwrap().to_path_buf();
     drop(store);
 
     fs::write(&database, b"not a sqlite database").unwrap();
-    let recovered = MemoryStore::open(&root, CharacterId::new("mika").unwrap()).unwrap();
-    assert!(recovered.get_fact(&id).unwrap().is_some());
+    let recovered = MemoryStore::open(&root, &character).unwrap();
+    assert!(recovered.get_fact(&character, &fact.id).unwrap().is_some());
     let character_dir = database.parent().unwrap();
     assert!(fs::read_dir(character_dir).unwrap().any(|entry| {
-        entry.unwrap().file_name().to_string_lossy().starts_with("memory.corrupt-")
+        entry.unwrap().file_name().to_string_lossy().contains(".corrupt.")
     }));
 
     drop(recovered);
@@ -96,8 +105,10 @@ fn corrupt_database_is_preserved_and_restored_from_verified_backup() {
 #[test]
 fn database_identity_mismatch_is_refused_even_when_a_valid_backup_exists() {
     let root = test_directory("identity-mismatch");
-    let store = MemoryStore::open(&root, CharacterId::new("kira").unwrap()).unwrap();
-    let database = store.database_path().to_path_buf();
+    let character = CharacterId::new("kira").unwrap();
+    let store = MemoryStore::open(&root, &character).unwrap();
+    store.checkpoint_and_backup(&character).unwrap();
+    let database = store.database_path(&character).unwrap().to_path_buf();
     drop(store);
 
     let connection = Connection::open(&database).unwrap();
@@ -107,7 +118,7 @@ fn database_identity_mismatch_is_refused_even_when_a_valid_backup_exists() {
     ).unwrap();
     drop(connection);
 
-    let reopened = MemoryStore::open(&root, CharacterId::new("kira").unwrap());
+    let reopened = MemoryStore::open(&root, &character);
     assert!(matches!(reopened, Err(MemoryError::CharacterMismatch { .. })));
     fs::remove_dir_all(root).unwrap();
 }
