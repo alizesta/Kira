@@ -48,24 +48,27 @@ class CallableTTSBackend:
 class LocalSpeakerBackend:
     """Adapter for Kira's existing Qt Speaker and its local Piper/Kitten engines."""
 
-    ENGINE_ID = "local"
+    ENGINE_ID = "piper"
 
-    def __init__(self, speaker: Any) -> None:
+    def __init__(self, speaker: Any, engine_id: str = "piper") -> None:
         if speaker is None or not callable(getattr(speaker, "speak", None)):
             raise TypeError("a compatible local Speaker is required")
+        engine = str(engine_id or "piper").strip().lower()
+        if engine not in ("piper", "kitten"):
+            raise ValueError("Local TTS engine must be 'piper' or 'kitten'")
         self.speaker = speaker
+        self.engine_id = engine
 
     def get_speakers(self) -> list[dict[str, Any]]:
         settings = getattr(self.speaker, "settings", {}) or {}
-        engine = str(settings.get("tts_engine") or "piper").strip().lower()
-        if engine == "kitten":
+        if self.engine_id == "kitten":
             model = str(settings.get("kitten_model") or "mini").strip().lower()
-            return [{"id": model, "name": f"KittenTTS {model}", "engine": engine}]
+            return [{"id": model, "name": f"KittenTTS {model}", "engine": self.engine_id}]
         model_path = str(settings.get("local_voice_tts_model") or "").strip()
         return [{
             "id": model_path or "mana",
             "name": "Custom Piper voice" if model_path else "Mana (Persian)",
-            "engine": "piper",
+            "engine": self.engine_id,
         }]
 
     def speak(self, text: str, *, character_id: str, emotion=None, voice_id=None, **options):
