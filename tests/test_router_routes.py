@@ -195,7 +195,7 @@ class RouterRouteTests(unittest.TestCase):
             "test-google-api-key-1234567890", local=False, enabled=True,
         )
         lite = routes.add_route(s, google, "gemini-flash-lite-latest", enabled=True)
-        flash = routes.add_route(s, google, "gemini-3.8-flash", enabled=True)
+        routes.add_route(s, google, "gemini-3.8-flash", enabled=True)
         hydrogen = routes.add_route(s, google, "gemini-4-hydrogen", enabled=True)
         with r.role_scope("surface"):
             self.assertEqual(r.vision_route_id(heavy=True), hydrogen["id"])
