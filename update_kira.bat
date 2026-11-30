@@ -109,6 +109,8 @@ if errorlevel 1 set "WORKTREE_DIRTY=1"
 if "%WORKTREE_DIRTY%"=="1" (
   git stash push -m "kira-auto-update-backup"
   if errorlevel 1 goto :git_fail
+  powershell -NoProfile -Command "$backupRoot=Join-Path $env:KIRA_REPO_DIR 'backup_prev'; $stamp=(Get-Content -LiteralPath (Join-Path $backupRoot 'LATEST.txt') -Raw).Trim(); $snapshot=Join-Path $backupRoot $stamp; $stash=(git -C $env:KIRA_REPO_DIR rev-parse -q --verify refs/stash 2>$null); if($LASTEXITCODE -eq 0){[IO.File]::WriteAllText((Join-Path $snapshot 'PRE_UPDATE_STASH.txt'),$stash.Trim())}"
+  if errorlevel 1 goto :git_fail
 )
 
 echo [3/4] Downloading only changed project files...
@@ -123,6 +125,10 @@ if not errorlevel 1 (
   git checkout -b "%BRANCH%" "origin/%BRANCH%"
   if errorlevel 1 goto :git_fail
 )
+
+rem Record the exact updated revision so rollback cannot discard later user commits.
+powershell -NoProfile -Command "$backupRoot=Join-Path $env:KIRA_REPO_DIR 'backup_prev'; $stamp=(Get-Content -LiteralPath (Join-Path $backupRoot 'LATEST.txt') -Raw).Trim(); $snapshot=Join-Path $backupRoot $stamp; $head=(& git -C $env:KIRA_REPO_DIR rev-parse HEAD); if($LASTEXITCODE -ne 0){exit 1}; [IO.File]::WriteAllText((Join-Path $snapshot 'UPDATED_COMMIT.txt'),$head.Trim())"
+if errorlevel 1 goto :sync_fail
 
 echo.
 echo [VERIFY] Checking that every fetched project change was applied...
