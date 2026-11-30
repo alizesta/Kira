@@ -49,7 +49,7 @@ def _runtime_transition_lock(character_id=None):
 
 
 def _serialize_character_transition(function):
-    """Ensure Rust authority before any production mood mutation; legacy Python is rollback-only."""
+    """Ensure Rust authority before any production mood mutation; legacy Python is migration/recovery-only."""
     @wraps(function)
     def wrapped(*args, **kwargs):
         owner = _current_character_id()
@@ -70,17 +70,8 @@ def _serialize_character_transition(function):
     return wrapped
 
 FILE_NAME = "kira_mood.json"
-HALF_LIFE = 900.0
-BEHAVIOR_HALF_LIFE = 2400.0
-AWAY_AFTER = 6 * 3600
-REST = {"playful": 16, "affectionate": 12}
 ENERGY_START = 78.0
-ENERGY_RECOVERY_PER_SECOND = 0.0022
-ENERGY_USER_COST = 0.55
-ENERGY_REPLY_COST = 0.35
 EMOTIONS = tuple(RUNTIME_EMOTIONS)
-_PRIORITY = ("angry", "fearful", "jealous", "sad", "disgusted", "protective", "flirty", "affectionate", "excited", "happy", "proud", "shy", "embarrassed", "annoyed",
-             "frustrated", "smug", "arrogant", "teasing", "playful", "laughing", "curious", "bored", "tsundere", "surprised", "thinking", "hopeful", "grateful", "relieved", "content", "confident", "calm", "nostalgic", "lonely", "disappointed", "guilty", "confused", "neutral")
 SHOW = {
     "happy": "light, bright, quick to laugh", "sad": "quieter, softer, shorter, a little vulnerable", "angry": "sharp, clipped, openly irritated",
     "fearful": "cautious, worried, seeking reassurance", "disgusted": "visibly put off, recoils from the subject",
@@ -100,7 +91,6 @@ SHOW = {
 # Behavioral disposition is separate from emotion: it changes HOW the active character responds, not WHAT they feel.
 BEHAVIORS = ("playful", "teasing", "tsundere", "sarcastic", "quiet", "affectionate", "clingy", "stubborn",
              "sulking", "cheerful", "reserved", "protective", "focused", "flirty")
-BEHAVIOR_REST = {"playful": 20, "affectionate": 18, "teasing": 10, "sarcastic": 8}
 BEHAVIOR_SHOW = {
     "playful": "mischievous and ready to joke", "teasing": "lightly needles him with affection",
     "tsundere": "acts dismissive while quietly caring", "sarcastic": "uses dry wit when the moment is safe",
@@ -110,8 +100,6 @@ BEHAVIOR_SHOW = {
     "reserved": "careful and less expressive", "protective": "supportive and watchful",
     "focused": "direct, practical and attentive", "flirty": "playfully affectionate and coy",
 }
-BEHAVIOR_PRIORITY = ("protective", "affectionate", "quiet", "sulking", "stubborn", "focused", "clingy",
-                     "cheerful", "flirty", "tsundere", "teasing", "playful", "reserved", "sarcastic")
 # Behavioral response dynamics are owned by the Rust engine.
 
 USER_STATES = {
@@ -271,7 +259,9 @@ def set_rust_authority_enabled(
     owner_approved_unverified=False,
     clear_rollback_disable=False,
 ):
-    """Enable verified authority or use the explicitly owner-approved unverified cutover."""
+    """Enable Rust authority; disabling it would reintroduce the retired Python engine."""
+    if enabled is not True:
+        raise RuntimeError("Rust is the only supported emotion authority; disabling it is prohibited.")
     from .emotion.rust_runtime_integration import integration
 
     owner = _safe_character_id(character_id)
@@ -466,7 +456,7 @@ def _ensure_runtime_migration(*, strict=False):
 
 
 def _ensure_rust_authority(character_id=None):
-    """Perform the owner-approved cutover unless this character was explicitly rolled back."""
+    """Perform the owner-approved cutover; never fall back to Python."""
     owner = _safe_character_id(character_id) if character_id is not None else _current_character_id()
     if rust_authority_enabled(owner):
         return True
