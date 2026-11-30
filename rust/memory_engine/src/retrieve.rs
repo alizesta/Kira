@@ -60,7 +60,7 @@ pub fn retrieve_lexical(
     }
     let features = text::query_tokens(&query);
     if features.is_empty() {
-        return Ok(Vec::new());
+        return pinned_only(connection, character_id, limit, now);
     }
 
     let doc_count: i64 = connection.query_row(
@@ -247,6 +247,7 @@ pub fn retrieve_hybrid(
     flat_index_cap: usize,
 ) -> Result<Vec<RetrievedFact>, MemoryError> {
     let lexical = retrieve_lexical(connection, character_id, query, limit, now, term_df_cap)?;
+    if !text::needs_recall(query) { return Ok(lexical); }
     let Some(vector) = query_vector else { return Ok(lexical); };
     let Some(model) = model_tag.filter(|value| !value.trim().is_empty()) else { return Ok(lexical); };
     if vector.is_empty() || vector.iter().any(|value| !value.is_finite()) { return Ok(lexical); }
@@ -268,7 +269,8 @@ pub fn retrieve_hybrid(
     {
         let mut statement = connection.prepare(
             "SELECT id FROM facts WHERE character_id=?1 AND tier='active'
-             AND status IN ('active','uncertain') AND (valid_to IS NULL OR valid_to>?2)
+             AND status IN ('active','uncertain') AND predicate NOT IN ('name','nick','pref_len')
+             AND (valid_to IS NULL OR valid_to>?2)
              ORDER BY updated_at DESC,id LIMIT 100",
         )?;
         let rows = statement.query_map(params![character_id.as_str(),now], |row| row.get::<_,String>(0))?;
