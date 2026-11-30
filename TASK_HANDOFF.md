@@ -588,3 +588,12 @@ Added a regression for the fresh Python-loaded epoch shape (zero timestamp, empt
 - Character lifecycle: character creation initializes `character_tts_profiles[cid]`; deletion removes the mapping; existing character preference saves preserve engine/voice settings. Regression tests were added for initialization, cleanup and preservation.
 
 - Final TASK-023 test additions cover local stream-session character identity and cloud single-shot buffering; tests remain unexecuted in the remote-only environment.
+
+
+## TASK-024 — Disk-space guard and one-click rollback (2026-11-30)
+- Working branch: new-main; no branch created.
+- update_kira.bat now checks target-drive free space before Git fetch/stash/checkout and aborts below 1 GiB. After fetching, it extracts the backup helper from origin/new-main and creates a timestamped pre-update snapshot before applying any files.
+- scripts/backup_update.ps1 snapshots tracked executable/configuration files, validates estimated snapshot capacity with a 512 MiB free-space margin, records the previous Git commit/branch and publishes the latest pointer only after the snapshot is complete.
+- Added rollback.bat and scripts/rollback_update.ps1. Rollback verifies snapshot integrity, refuses to reset when the branch differs or post-update working-tree/index changes exist, restores the previous commit and copies the saved executable/configuration files back.
+- Added backup_prev/ to .gitignore. Ignored user data, secrets, virtual environments and model caches are excluded from snapshots.
+- Not executed: no Windows CMD/PowerShell runtime is available in this GitHub-only environment; no low-disk simulation or end-to-end rollback was run. TASK-024 remains in progress until Windows acceptance checks are completed.
