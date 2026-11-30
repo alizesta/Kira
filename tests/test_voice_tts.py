@@ -44,6 +44,25 @@ class LocalTtsPlaybackTests(unittest.TestCase):
             page.deleteLater()
             app.processEvents()
 
+    def test_voice_page_exposes_gemini_cloud_tts_as_default_backend(self):
+        from PySide6.QtWidgets import QApplication
+        from kira.ui.pages.voice_page import VoicePage
+
+        app = QApplication.instance() or QApplication([])
+        page = VoicePage(
+            {"default_tts_backend": "gemini_cloud", "providers": {}},
+            lambda key: key,
+        )
+        try:
+            self.assertEqual(page.tts_backend.currentData(), "gemini_cloud")
+            self.assertEqual(
+                page.tts_backend.findData("gemini_cloud") >= 0,
+                True,
+            )
+        finally:
+            page.deleteLater()
+            app.processEvents()
+
     def test_live_provider_selector_preserves_missing_saved_provider(self):
         from PySide6.QtWidgets import QApplication
         from kira.ui.pages.voice_page import VoicePage
