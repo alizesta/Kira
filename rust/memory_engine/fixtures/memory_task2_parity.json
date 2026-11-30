@@ -1,1 +1,367 @@
-{"fixture_version":1,"generated_from_python":["kira/evidence_memory_index.py","kira/persona_memory.py","kira/evidence_memory.py","kira/evidence_memory_repository.py","kira/evidence_memory_storage.py"],"text":{"normalization":{"input":"ي و ك و ۱۲۳ و نیم‌فاصله","expected":"ی و ک و 123 و نیم فاصله"},"tokenization":{"input":"من فردا آزمون دارم و نگرانم","expected":["فردا","آزمون","دارم","نگرانم","#فرد","#ردا","#آزم","#زمو","#مون","#دار","#ارم","#نگر","#گرا","#ران","#انم"]},"query_expansion":{"input":"امتحان اضطراب gpu","terms":["امتحان","اضطراب","gpu","آزمون","نگرانی","استرس","گرافیک"],"tokens":["امتحان","#امت","#متح","#تحا","#حان","اضطراب","#اضط","#ضطر","#طرا","#راب","gpu","آزمون","#آزم","#زمو","#مون","نگرانی","#نگر","#گرا","#ران","#انی","استرس","#است","#ستر","#ترس","گرافیک","#راف","#افی","#فیک"]},"smalltalk":[{"input":"سلام","expected":false},{"input":"یادته من فردا امتحان دارم؟","expected":true}],"quote_validation":[{"quote":"اسمم علی است","source":"اسمم علی است و در تهران زندگی می‌کنم","expected":true},{"quote":"اسمم رضا است","source":"اسمم علی است","expected":false}]},"extraction":{"facts":{"اسمم علی است.":[{"kind":"name","label":"His name is علی","value":"علی","quote":"اسمم علی است","uncertain":false,"correction":false}],"شاید من 27 سالمه.":[{"kind":"age","label":"He is 27 years old","value":"27","quote":"شاید من 27 سالمه","uncertain":true,"correction":false}],"نه، اسمم سارا است.":[{"kind":"name","label":"His name is سارا","value":"سارا","quote":"نه، اسمم سارا است","uncertain":false,"correction":true}],"من عاشق موسیقی هستم.":[{"kind":"like","label":"He likes موسیقی","value":"موسیقی","quote":"من عاشق موسیقی هستم","uncertain":false,"correction":false}],"دوست دارم بدونم این چیه.":[],"I work as a software engineer.":[{"kind":"job","label":"His work: software engineer","value":"software engineer","quote":"I work as a software engineer","uncertain":false,"correction":false}],"لطفاً کوتاه جواب بده.":[{"kind":"pref_len","label":"He prefers short answers","value":"He prefers short answers","quote":"لطفاً کوتاه جواب بده","uncertain":false,"correction":false}]},"moments":{"فردا امتحان دارم.":[["event","فردا امتحان دارم"]],"قول می دم فردا بهت خبر بدم.":[["promise","قول می دم فردا بهت خبر بدم"]],"امشب فیلم می بینم.":[]},"language_rules":{"کلمه فلان یعنی خیلی خوب.":[{"term":"کلمه فلان","meaning":"خیلی خوب","quote":"کلمه فلان یعنی خیلی خوب"}],"این یعنی چی؟":[]},"voice":{"valid":true,"style_rejected":false,"bad_content":false},"jokes":{"😂":true,"خخخ":false,"ههه":true,"lol":true,"خندیدم":false}},"habits":{"observation_final":{"hours":[0,0,0,0,0,0,0,0,0,0,0,0,1,1,1,0,0,0,0,0,0,0,0,0],"messages":3,"chars":52,"first_seen":1704110400,"days":["2024-01-01"]},"local_date":"2024-01-01","local_hour":14,"lines":{"insufficient_messages":["They have been talking since 2024-01-01; he has chatted on 2 different days."],"night_short":["They have been talking since 2024-01-01; he has chatted on 2 different days.","Observed (he never said it): he mostly talks to her at night (00-06).","Observed: he usually writes short messages."],"evening_long":["They have been talking since 2024-01-01; he has chatted on 2 different days.","Observed (he never said it): he mostly talks to her in the evening (18-24).","Observed: he usually writes long, detailed messages."],"tied_bands":["They have been talking since 2024-01-01; he has chatted on 2 different days.","Observed (he never said it): he mostly talks to her at night (00-06)."]}},"ingestion":{"transitions":[{"input":"Alex active","expected":[{"predicate":"name","value":"Alex","status":"active","supersedes":[]}]},{"input":"Bob uncertain","expected":[{"predicate":"name","value":"Alex","status":"active","supersedes":[]},{"predicate":"name","value":"Bob","status":"uncertain","supersedes":[]}]},{"input":"Alice explicit correction","expected":[{"predicate":"name","value":"Alex","status":"superseded","supersedes":[]},{"predicate":"name","value":"Bob","status":"superseded","supersedes":[]},{"predicate":"name","value":"Alice","status":"active","supersedes":["Alex","Bob"]}]},{"input":"green tea like then tea dislike","expected":[{"predicate":"like","value":"green tea","status":"superseded","supersedes":[]},{"predicate":"dislike","value":"tea","status":"active","supersedes":["green tea"]}]}],"same_thing":{"green tea|tea":true,"classical music|jazz":false},"model_validation":{"accepted":2,"rejected":["quote not found in its cited message"],"facts":[{"predicate":"name","value":"Alex","category":"permanent","status":"active","source_kind":"model"},{"predicate":"place","value":"Amsterdam","category":"unverified","status":"active","source_kind":"model"}],"quarantine_reasons":["model fact rejected: quote not found in its cited message"]}}}
+{
+  "fixture_version": 1,
+  "generated_from_python": [
+    "kira/evidence_memory_index.py",
+    "kira/persona_memory.py",
+    "kira/evidence_memory.py",
+    "kira/evidence_memory_repository.py",
+    "kira/evidence_memory_storage.py"
+  ],
+  "text": {
+    "normalization": {
+      "input": "ي و ك و ۱۲۳ و نیم‌فاصله",
+      "expected": "ی و ک و 123 و نیم فاصله"
+    },
+    "tokenization": {
+      "input": "من فردا آزمون دارم و نگرانم",
+      "expected": [
+        "فردا",
+        "آزمون",
+        "دارم",
+        "نگرانم",
+        "#فرد",
+        "#ردا",
+        "#آزم",
+        "#زمو",
+        "#مون",
+        "#دار",
+        "#ارم",
+        "#نگر",
+        "#گرا",
+        "#ران",
+        "#انم"
+      ]
+    },
+    "query_expansion": {
+      "input": "امتحان اضطراب gpu",
+      "terms": [
+        "امتحان",
+        "اضطراب",
+        "gpu",
+        "آزمون",
+        "نگرانی",
+        "استرس",
+        "گرافیک"
+      ],
+      "tokens": [
+        "امتحان",
+        "#امت",
+        "#متح",
+        "#تحا",
+        "#حان",
+        "اضطراب",
+        "#اضط",
+        "#ضطر",
+        "#طرا",
+        "#راب",
+        "gpu",
+        "آزمون",
+        "#آزم",
+        "#زمو",
+        "#مون",
+        "نگرانی",
+        "#نگر",
+        "#گرا",
+        "#ران",
+        "#انی",
+        "استرس",
+        "#است",
+        "#ستر",
+        "#ترس",
+        "گرافیک",
+        "#راف",
+        "#افی",
+        "#فیک"
+      ]
+    },
+    "smalltalk": [
+      {
+        "input": "سلام",
+        "expected": false
+      },
+      {
+        "input": "یادته من فردا امتحان دارم؟",
+        "expected": true
+      }
+    ],
+    "quote_validation": [
+      {
+        "quote": "اسمم علی است",
+        "source": "اسمم علی است و در تهران زندگی می‌کنم",
+        "expected": true
+      },
+      {
+        "quote": "اسمم رضا است",
+        "source": "اسمم علی است",
+        "expected": false
+      }
+    ]
+  },
+  "extraction": {
+    "facts": {
+      "اسمم علی است.": [
+        {
+          "kind": "name",
+          "label": "His name is علی",
+          "value": "علی",
+          "quote": "اسمم علی است",
+          "uncertain": false,
+          "correction": false
+        }
+      ],
+      "شاید من 27 سالمه.": [
+        {
+          "kind": "age",
+          "label": "He is 27 years old",
+          "value": "27",
+          "quote": "شاید من 27 سالمه",
+          "uncertain": true,
+          "correction": false
+        }
+      ],
+      "نه، اسمم سارا است.": [
+        {
+          "kind": "name",
+          "label": "His name is سارا",
+          "value": "سارا",
+          "quote": "نه، اسمم سارا است",
+          "uncertain": false,
+          "correction": true
+        }
+      ],
+      "من عاشق موسیقی هستم.": [
+        {
+          "kind": "like",
+          "label": "He likes موسیقی",
+          "value": "موسیقی",
+          "quote": "من عاشق موسیقی هستم",
+          "uncertain": false,
+          "correction": false
+        }
+      ],
+      "دوست دارم بدونم این چیه.": [],
+      "I work as a software engineer.": [
+        {
+          "kind": "job",
+          "label": "His work: software engineer",
+          "value": "software engineer",
+          "quote": "I work as a software engineer",
+          "uncertain": false,
+          "correction": false
+        }
+      ],
+      "لطفاً کوتاه جواب بده.": [
+        {
+          "kind": "pref_len",
+          "label": "He prefers short answers",
+          "value": "He prefers short answers",
+          "quote": "لطفاً کوتاه جواب بده",
+          "uncertain": false,
+          "correction": false
+        }
+      ]
+    },
+    "moments": {
+      "فردا امتحان دارم.": [
+        [
+          "event",
+          "فردا امتحان دارم"
+        ]
+      ],
+      "قول می دم فردا بهت خبر بدم.": [
+        [
+          "promise",
+          "قول می دم فردا بهت خبر بدم"
+        ]
+      ],
+      "امشب فیلم می بینم.": []
+    },
+    "language_rules": {
+      "کلمه فلان یعنی خیلی خوب.": [
+        {
+          "term": "کلمه فلان",
+          "meaning": "خیلی خوب",
+          "quote": "کلمه فلان یعنی خیلی خوب"
+        }
+      ],
+      "این یعنی چی؟": []
+    },
+    "voice": {
+      "valid": true,
+      "style_rejected": false,
+      "bad_content": false
+    },
+    "jokes": {
+      "😂": true,
+      "خخخ": false,
+      "ههه": true,
+      "lol": true,
+      "خندیدم": false
+    }
+  },
+  "habits": {
+    "observation_final": {
+      "hours": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        1,
+        1,
+        1,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "messages": 3,
+      "chars": 52,
+      "first_seen": 1704110400,
+      "days": [
+        "2024-01-01"
+      ]
+    },
+    "local_date": "2024-01-01",
+    "local_hour": 14,
+    "lines": {
+      "insufficient_messages": [
+        "They have been talking since 2024-01-01; he has chatted on 2 different days."
+      ],
+      "night_short": [
+        "They have been talking since 2024-01-01; he has chatted on 2 different days.",
+        "Observed (he never said it): he mostly talks to her at night (00-06).",
+        "Observed: he usually writes short messages."
+      ],
+      "evening_long": [
+        "They have been talking since 2024-01-01; he has chatted on 2 different days.",
+        "Observed (he never said it): he mostly talks to her in the evening (18-24).",
+        "Observed: he usually writes long, detailed messages."
+      ],
+      "tied_bands": [
+        "They have been talking since 2024-01-01; he has chatted on 2 different days.",
+        "Observed (he never said it): he mostly talks to her at night (00-06)."
+      ]
+    }
+  },
+  "ingestion": {
+    "transitions": [
+      {
+        "input": "Alex active",
+        "expected": [
+          {
+            "predicate": "name",
+            "value": "Alex",
+            "status": "active",
+            "supersedes": []
+          }
+        ]
+      },
+      {
+        "input": "Bob uncertain",
+        "expected": [
+          {
+            "predicate": "name",
+            "value": "Alex",
+            "status": "active",
+            "supersedes": []
+          },
+          {
+            "predicate": "name",
+            "value": "Bob",
+            "status": "uncertain",
+            "supersedes": []
+          }
+        ]
+      },
+      {
+        "input": "Alice explicit correction",
+        "expected": [
+          {
+            "predicate": "name",
+            "value": "Alex",
+            "status": "superseded",
+            "supersedes": []
+          },
+          {
+            "predicate": "name",
+            "value": "Bob",
+            "status": "superseded",
+            "supersedes": []
+          },
+          {
+            "predicate": "name",
+            "value": "Alice",
+            "status": "active",
+            "supersedes": [
+              "f27322041395",
+              "6101c311ab96"
+            ]
+          }
+        ]
+      },
+      {
+        "input": "green tea like then tea dislike",
+        "expected": [
+          {
+            "predicate": "like",
+            "value": "green tea",
+            "status": "superseded",
+            "supersedes": []
+          },
+          {
+            "predicate": "dislike",
+            "value": "tea",
+            "status": "active",
+            "supersedes": [
+              "2cac47bce6c5"
+            ]
+          }
+        ]
+      }
+    ],
+    "same_thing": {
+      "green tea|tea": true,
+      "classical music|jazz": false
+    },
+    "model_validation": {
+      "accepted": 2,
+      "rejected": [
+        "quote not found in its cited message"
+      ],
+      "facts": [
+        {
+          "predicate": "name",
+          "value": "Alex",
+          "category": "permanent",
+          "status": "active",
+          "source_kind": "model"
+        },
+        {
+          "predicate": "place",
+          "value": "Amsterdam",
+          "category": "unverified",
+          "status": "active",
+          "source_kind": "model"
+        }
+      ],
+      "quarantine_reasons": [
+        "model fact rejected: quote not found in its cited message"
+      ],
+      "python_accepts_assistant_origin_claim": true,
+      "rust_acceptance_deviation": "Reject assistant-sourced claims about the user; the Python repository currently stores them as unverified."
+    }
+  }
+}
