@@ -11,6 +11,8 @@ import time
 
 from PySide6.QtCore import QThread, Signal
 
+from ..vision_pipeline import needs_heavy_vision
+
 
 class StreamWorker(QThread):
     """Runs one streamed request off the GUI thread. Everything the router reports becomes a Qt signal."""
@@ -39,7 +41,14 @@ class StreamWorker(QThread):
             # selected Vision route is not overwritten by role_scope's preference.
             with (scope(self.role, self.route_id) if scope else contextlib.nullcontext()):
                 if has_images:
-                    vision_route = self.router.vision_route_id()
+                    user_text = " ".join(
+                        str(item.get("content") or "")
+                        for item in (self.messages or [])
+                        if isinstance(item, dict) and item.get("role") == "user"
+                    )
+                    vision_route = self.router.vision_route_id(
+                        heavy=needs_heavy_vision(user_text)
+                    )
                     if not vision_route:
                         raise RuntimeError("برای تحلیل این تصویر هیچ مدل Vision فعالی در Route Manager پیدا نشد. یک مدل بینایی انتخاب کن.")
                     with self.router.vision_scope(vision_route):
