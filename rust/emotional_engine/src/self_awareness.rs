@@ -488,6 +488,12 @@ mod model_signal_tests {
                 UserSignal::Apology,
             ],
         ).unwrap();
-        assert_eq!(result, vec![UserSignal::Stressed, UserSignal::Excited]);
+        assert_eq!(result, vec![UserSignal::Stressed]);
+
+        let capped = runtime.unseen_model_signals(
+            &id,
+            &[UserSignal::Stressed, UserSignal::Excited, UserSignal::Apology],
+        ).unwrap();
+        assert_eq!(capped, vec![UserSignal::Stressed, UserSignal::Excited]);
     }
 }
