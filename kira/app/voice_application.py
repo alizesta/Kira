@@ -70,6 +70,9 @@ class VoiceApplicationService(VoiceService):
             default_engine = "piper"
         self.tts_bridge = TTSBridge(backends, profiles, default_engine=default_engine)
         self._stream_character_id = str(settings.get("active_character_id") or "kira").strip().lower()
+        self._stream_cloud_mode = False
+        self._stream_cloud_text = ""
+        self._stream_emotion = None
         self.asr_manager = asr_manager if asr_manager is not None else ASRManager()
         self.listener_factory = listener_factory
         self.on_heard = on_heard
@@ -221,7 +224,8 @@ class VoiceApplicationService(VoiceService):
         self.speaker.settings = value
 
     def set_emotion(self, emotions=(), intensity=None) -> None:
-        """Forward reply emotion metadata when the injected speaker supports prosody."""
+        """Forward reply emotion metadata to local prosody and buffered cloud synthesis."""
+        self._stream_emotion = [emotions] if isinstance(emotions, str) else list(emotions or ())
         setter = getattr(self.speaker, "set_emotion", None)
         if callable(setter):
             setter(emotions, intensity)
@@ -295,6 +299,14 @@ class VoiceApplicationService(VoiceService):
         settings = self.settings or {}
         cid = str(character_id or settings.get("active_character_id") or "kira").strip().lower()
         self._stream_character_id = cid
+        profile = self.tts_bridge.profiles.get(cid, {})
+        engine = str(profile.get("engine") or self.tts_bridge.default_engine).strip().lower()
+        self._stream_cloud_mode = engine not in ("piper", "kitten")
+        self._stream_cloud_text = ""
+        self._stream_emotion = None
+        if self._stream_cloud_mode:
+            self.speaker.stop()
+            return
         try:
             self.speaker.stream_reset(character_id=cid)
         except TypeError:
@@ -303,12 +315,26 @@ class VoiceApplicationService(VoiceService):
     def stream_text(self, text: str, final: bool = False, *, character_id: str | None = None) -> None:
         cid = str(character_id or self._stream_character_id or "kira").strip().lower()
         self._stream_character_id = cid
+        if self._stream_cloud_mode:
+            # Cloud backends without a streaming contract receive the final accumulated
+            # text once, never every growing partial snapshot.
+            self._stream_cloud_text = str(text or "")
+            return
         try:
             self.speaker.stream_text(text, final=final, character_id=cid)
         except TypeError:
             self.speaker.stream_text(text, final=final)
 
     def stream_end(self) -> None:
+        if self._stream_cloud_mode:
+            text = self._stream_cloud_text
+            character_id = self._stream_character_id
+            emotion = self._stream_emotion
+            self._stream_cloud_text = ""
+            self._stream_cloud_mode = False
+            if text.strip():
+                self.tts_bridge.speak(text, character_id, emotion=emotion)
+            return
         self.speaker.stream_end()
 
     def play_file(self, path: str) -> None:
