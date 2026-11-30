@@ -69,3 +69,16 @@ class RetryUtilsTests(unittest.TestCase):
                 run_with_retry(operation)
         self.assertEqual(len(attempts), 1)
         sleeper.assert_not_called()
+
+    def test_subprocess_timeout_is_transient_for_local_tts(self):
+        import subprocess
+        attempts = []
+        def operation():
+            attempts.append(1)
+            if len(attempts) == 1:
+                raise subprocess.TimeoutExpired("piper", 2)
+            return "audio"
+        sleeps = []
+        self.assertEqual(run_with_retry(operation, sleep=sleeps.append), "audio")
+        self.assertEqual(len(attempts), 2)
+        self.assertEqual(sleeps, [0.25])
