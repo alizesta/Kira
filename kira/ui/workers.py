@@ -46,12 +46,11 @@ class StreamWorker(QThread):
                         for item in (self.messages or [])
                         if isinstance(item, dict) and item.get("role") == "user"
                     )
-                    vision_route = self.router.vision_route_id(
-                        heavy=needs_heavy_vision(user_text)
-                    )
+                    heavy_vision = needs_heavy_vision(user_text)
+                    vision_route = self.router.vision_route_id(heavy=heavy_vision)
                     if not vision_route:
                         raise RuntimeError("برای تحلیل این تصویر هیچ مدل Vision فعالی در Route Manager پیدا نشد. یک مدل بینایی انتخاب کن.")
-                    with self.router.vision_scope(vision_route):
+                    with self.router.vision_scope(vision_route, heavy=heavy_vision):
                         result = self._run_request()
                 else:
                     result = self._run_request()
