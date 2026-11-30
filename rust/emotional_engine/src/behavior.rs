@@ -90,7 +90,7 @@ fn serious_context(text: &str, mood: &Value) -> bool {
     if TERMS.iter().any(|term| has_bounded_phrase(text, term)) { return true; }
     let states = mood.get("user_states").and_then(Value::as_array);
     if states.map_or(false, |items| items.iter().any(|item| {
-        matches!(item.as_str().unwrap_or("").to_lowercase().as_str(), "down" | "stressed" | "hostile")
+        matches!(item.as_str().unwrap_or("").to_lowercase().as_str(), "down" | "stressed" | "hostile" | "hurt")
     })) { return true; }
     mood.get("serious_context").and_then(Value::as_bool).unwrap_or(false)
 }
@@ -338,6 +338,20 @@ mod tests {
         assert_eq!(result.behaviour,"gentle");
         assert!(!result.secondary_behaviours.iter().any(|v|v=="flirty"||v=="playful"));
     }
+    #[test]
+    fn hurt_user_state_activates_serious_delivery_override() {
+        let mood = serde_json::json!({
+            "user_states": ["hurt"],
+            "personality_traits": {"playfulness": 1.0, "teasing": 1.0, "warmth": 1.0},
+        });
+        let result = decide("I feel hurt by that", &mood, "chat", "wait");
+        assert!(result.serious_context);
+        assert_eq!(result.behaviour, "gentle");
+        assert!(!result.secondary_behaviours.iter().any(|name| {
+            matches!(name.as_str(), "playful" | "teasing" | "flirty" | "sarcastic")
+        }));
+    }
+
     #[test]
     fn signed_emotion_momentum_changes_delivery_weight() {
         let positive=serde_json::json!({"emotion":"neutral","emotional_components":{"happy":100.0}});
