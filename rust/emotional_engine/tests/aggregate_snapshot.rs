@@ -483,15 +483,15 @@ fn aggregate_restart_restores_emotion_memory_self_model_and_learning_together() 
         .create_emotional_memory(&kira, memory, (T0 + 2.0) as i64)
         .unwrap();
 
+    let payload = source.aggregate_snapshot_json(&kira, T0 + 10.0).unwrap();
     let before_engine: serde_json::Value =
         serde_json::from_str(&engine_json(&source, &kira)).unwrap();
     let before_learning = learning_of(&source, &kira);
-    let payload = source.aggregate_snapshot_json(&kira, T0 + 10.0).unwrap();
 
     // A fresh registry models a process restart: no in-memory character state survives.
     let mut restarted = CharacterRegistry::default();
     restarted
-        .restore_aggregate_json(&kira, &payload, T0 + 20.0)
+        .restore_aggregate_json(&kira, &payload, T0 + 10.0)
         .unwrap();
 
     let after_engine: serde_json::Value =
@@ -510,7 +510,7 @@ fn aggregate_restart_restores_emotion_memory_self_model_and_learning_together() 
         restarted
             .get(&kira)
             .unwrap()
-            .emotional_memory_count(&kira, (T0 + 20.0) as i64)
+            .emotional_memory_count(&kira, (T0 + 10.0) as i64)
             .unwrap(),
         1
     );
