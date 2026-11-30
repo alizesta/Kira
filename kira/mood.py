@@ -43,7 +43,7 @@ def _runtime_transition_lock(character_id=None):
 
 
 def _serialize_character_transition(function):
-    """Ensure Rust authority before any production mood mutation; legacy Python is migration/recovery-only."""
+    """Ensure Rust authority before mutation; legacy files are imported natively by Rust."""
     @wraps(function)
     def wrapped(*args, **kwargs):
         owner = _current_character_id()
