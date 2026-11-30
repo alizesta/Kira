@@ -81,6 +81,13 @@ def set_active_character(character_id):
     return safe_id
 
 
+@contextmanager
+def _evidence_scope():
+    """Run evidence-memory calls against the evidence database of the ACTIVE persona-memory character only."""
+    with _evidence.character_scope(_current_character.get()):
+        yield
+
+
 _TAG = re.compile(r"^\s*\[[^\]\n]{1,30}\]\s*")
 _BAD_VOICE = ("http://", "https://", "```", "[نتایج", "language model", "as an ai", "مدل زبانی", "به عنوان یک هوش", "how can i help", "چطور می‌توانم کمک")
 
@@ -445,8 +452,8 @@ def observe(role: str, content: str, now=None):
                 label = _label_moment(kind, sentence, now)
                 add_moment(kind, label, now)
                 moment_ids.append((kind, sentence, _id(kind, label)))
-            if character_id == "kira":
-                _evidence.record_user_message(content, facts=details, moments=moment_ids, now=now)  # Kira's evidence index remains Kira-only
+            with _evidence_scope():
+                _evidence.record_user_message(content, facts=details, moments=moment_ids, now=now)  # every character has its own evidence index
             last_reply = _last_reply.get(character_id, "")
             if last_reply and _LAUGH_RX.search(str(content)) and is_voice_sample(last_reply):
                 add_moment("joke", f"A line of {character_id.title()} that made the user laugh: \"{last_reply[:140]}\"", now)
@@ -474,7 +481,7 @@ def forget_conversation():
 def forget_all():
     """Forget persona and evidence memory; evidence deletion must succeed before the persona store is cleared."""
     character_id = _current_character.get()
-    if character_id == "kira":
+    with _evidence_scope():
         _evidence.forget_all()
     with _lock:
         _save(_empty())
@@ -499,14 +506,15 @@ def list_items(now=None) -> list[dict]:
                 continue
             kind = it.get("kind", "summary" if group == "summary" else "fact")
             out.append({"id": it.get("id") or _id(kind, it["text"]), "group": group, "kind": kind, "text": it["text"], "ts": it.get("ts", 0)})
-    if _current_character.get() == "kira":
-        out.extend(_evidence.list_extra_items({i["id"] for i in out}))    # evidence-backed facts belong to Kira only
+    with _evidence_scope():
+        out.extend(_evidence.list_extra_items({i["id"] for i in out}))    # evidence-backed facts of THIS character only
     return out
 
 
 def delete_item(item_id: str) -> bool:
     if str(item_id).startswith("ev:"):
-        return _evidence.delete_extra(item_id) if _current_character.get() == "kira" else False
+        with _evidence_scope():
+            return _evidence.delete_extra(item_id)
 
     character_id = _current_character.get()
     with _lock:
@@ -525,7 +533,7 @@ def delete_item(item_id: str) -> bool:
 
     # Remove the searchable copy first. A database failure leaves the editable
     # persona item intact instead of silently orphaning stale evidence.
-    if character_id == "kira":
+    with _evidence_scope():
         _evidence.delete_by_persona_id(item_id)
     return _delete_persona_item(item_id)
 
@@ -548,7 +556,8 @@ def update_item(item_id: str, text: str) -> bool:
         return False
     character_id = _current_character.get()
     if str(item_id).startswith("ev:"):
-        return _evidence.update_extra(item_id, text) if character_id == "kira" else False
+        with _evidence_scope():
+            return _evidence.update_extra(item_id, text)
 
     selected = None
     with _lock:
@@ -566,12 +575,13 @@ def update_item(item_id: str, text: str) -> bool:
 
     key, kind, old_text = selected
     new_id = _id(kind, text)
-    sync_evidence = key == "facts" and character_id == "kira"
+    sync_evidence = key == "facts"
     if sync_evidence and _evidence.enabled():
         # Complete the evidence-index mutation before changing the editable
         # persona item. Storage failures therefore leave the original item intact.
-        if not _evidence.update_by_persona_id(item_id, new_id, text):
-            raise RuntimeError("Persona-memory edit was not synchronized to evidence memory")
+        with _evidence_scope():
+            if not _evidence.update_by_persona_id(item_id, new_id, text):
+                raise RuntimeError("Persona-memory edit was not synchronized to evidence memory")
 
     try:
         with _lock:
@@ -593,7 +603,8 @@ def update_item(item_id: str, text: str) -> bool:
     except Exception:
         if sync_evidence and _evidence.enabled():
             try:
-                _evidence.update_by_persona_id(new_id, item_id, old_text)
+                with _evidence_scope():
+                    _evidence.update_by_persona_id(new_id, item_id, old_text)
             except Exception:
                 _log.exception("Could not roll back evidence after persona-memory edit failed")
         raise
@@ -607,15 +618,17 @@ def add_note(text: str, now=None) -> bool:
     label = _LABELS["note"].format(text)
     character_id = _current_character.get()
     persona_id = _id("note", label)
-    if character_id == "kira" and _evidence.enabled():
-        if not _evidence.add_manual(label, now, persona_id=persona_id):
-            raise RuntimeError("Manual note could not be synchronized to evidence memory")
+    if _evidence.enabled():
+        with _evidence_scope():
+            if not _evidence.add_manual(label, now, persona_id=persona_id):
+                raise RuntimeError("Manual note could not be synchronized to evidence memory")
     try:
         add_fact("note", label, now)
     except Exception:
-        if character_id == "kira" and _evidence.enabled():
+        if _evidence.enabled():
             try:
-                _evidence.delete_by_persona_id(persona_id)
+                with _evidence_scope():
+                    _evidence.delete_by_persona_id(persona_id)
             except Exception:
                 _log.exception("Could not roll back evidence after adding a persona-memory note failed")
         raise
@@ -843,9 +856,14 @@ def build_block(older: list[dict] | None = None, voice_samples: bool = True, now
     character_id = _current_character.get()
     character_name = character_id.title()
     relevant = None
-    if query is not None and character_id == "kira":
+    if query is not None:
+        heading = None if character_id == "kira" else (
+            f"What {character_name} knows about the user that fits this message "
+            "(each item comes from something the user really wrote; the date is when it was said):"
+        )
         try:
-            relevant = _evidence.build_block(query, budget=max(300, int(budget * 0.45)))
+            with _evidence_scope():
+                relevant = _evidence.build_block(query, budget=max(300, int(budget * 0.45)), heading=heading)
         except Exception:  # noqa: BLE001 - evidence recall must never block chat
             _log.debug("Evidence-memory lookup failed; using persona fallback", exc_info=True)
             relevant = None
