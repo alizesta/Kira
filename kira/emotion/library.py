@@ -70,28 +70,20 @@ class Library:
         return bool((self.profile.get("capabilities") or {}).get(name))
 
     def reaction_for(self, emotion):
-        """Reaction dict for an emotion, following capability gating and fallbacks. Never fails."""
-        seen = set()
-        e = emotion
-        while e is not None and e.id not in seen:
-            seen.add(e.id)
-            r = self._usable_reaction(e.reaction)
-            if r is not None:
-                return r
-            e = self.emotions.get(e.fallback)
-        return self.reactions.get("neutral") or {"face": dict(NEUTRAL_FACE), "gesture": "idle", "base_mood": "neutral"}
+        """Resolve capability-gated reaction fallbacks in the native Rust library policy."""
+        import importlib
 
-    def _usable_reaction(self, reaction_id):
-        seen = set()
-        while reaction_id and reaction_id not in seen:
-            seen.add(reaction_id)
-            r = self.reactions.get(reaction_id)
-            if r is None:
-                return None
-            if all(self.capability(c) for c in r.get("requires", [])):
-                return r
-            reaction_id = r.get("fallback")
-        return None
+        extension = importlib.import_module("kira_emotional_engine")
+        emotions = [
+            {"id": item.id, "reaction": item.reaction, "fallback": item.fallback}
+            for item in self.emotions.values()
+        ]
+        return json.loads(extension.resolve_emotion_reaction_json(
+            emotion.id,
+            json.dumps(emotions, ensure_ascii=False, separators=(",", ":")),
+            json.dumps(self.reactions, ensure_ascii=False, allow_nan=False, separators=(",", ":")),
+            json.dumps(self.profile, ensure_ascii=False, allow_nan=False, separators=(",", ":")),
+        ))
 
     def gesture(self, name):
         return self.gestures.get(name) or {}
@@ -175,8 +167,6 @@ class Library:
 
     def _finish(self):
         for emo in self.emotions.values():
-            if self._usable_reaction(emo.reaction) is None:
-                self.warnings.append(f"احساس «{emo.id}»: واکنش «{emo.reaction}» پیدا نشد؛ از fallback استفاده می‌شود.")
             reaction = self.reaction_for(emo)
             gesture = reaction.get("gesture")
             if gesture and gesture != "idle" and gesture not in self.gestures:
