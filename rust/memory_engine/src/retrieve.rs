@@ -1,0 +1,229 @@
+//! Candidate-only lexical retrieval, pinned identity and recency annotations.
+use crate::{text, CharacterId, MemoryError};
+use rusqlite::{params, Connection};
+use std::collections::{HashMap, HashSet};
+
+pub const DEFAULT_TOP_K: usize = 6;
+pub const PINNED_MAX: usize = 3;
+pub const MIN_BM25_RATIO: f64 = 0.35;
+pub const UNCERTAIN_WEIGHT: f64 = 0.7;
+pub const RRF_K: f64 = 60.0;
+pub const EARLIER_VALUE_WINDOW_SECONDS: i64 = 14 * 86_400;
+pub const DEFAULT_TERM_DF_CAP: usize = 2_000;
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct RetrievedFact {
+    pub id: String,
+    pub subject: String,
+    pub predicate: String,
+    pub value: String,
+    pub text: String,
+    pub category: String,
+    pub status: String,
+    pub created_at: i64,
+    pub updated_at: i64,
+    pub pinned: bool,
+    pub earlier_value: Option<String>,
+    pub score: f64,
+}
+
+#[derive(Clone, Debug)]
+struct Candidate {
+    id: String,
+    subject: String,
+    predicate: String,
+    value: String,
+    text: String,
+    category: String,
+    status: String,
+    created_at: i64,
+    updated_at: i64,
+    len: usize,
+}
+
+pub fn retrieve_lexical(
+    connection: &Connection,
+    character_id: &CharacterId,
+    query: &str,
+    limit: usize,
+    now: i64,
+    term_df_cap: usize,
+) -> Result<Vec<RetrievedFact>, MemoryError> {
+    let query = query.chars().take(500).collect::<String>();
+    if !text::needs_recall(&query) || now < 0 {
+        return Ok(Vec::new());
+    }
+    let features = text::query_tokens(&query);
+    if features.is_empty() {
+        return Ok(Vec::new());
+    }
+
+    let doc_count: i64 = connection.query_row(
+        "SELECT COUNT(*) FROM doc_stats WHERE character_id=?1",
+        params![character_id.as_str()],
+        |row| row.get(0),
+    )?;
+    if doc_count <= 0 {
+        return pinned_only(connection, character_id, limit, now);
+    }
+    let total_len: i64 = connection.query_row(
+        "SELECT COALESCE(SUM(len),0) FROM doc_stats WHERE character_id=?1",
+        params![character_id.as_str()],
+        |row| row.get(0),
+    )?;
+    let average_len = (total_len as f64 / doc_count as f64).max(1.0);
+
+    let mut term_data = Vec::new();
+    let mut candidate_tf: HashMap<String, HashMap<String, i64>> = HashMap::new();
+    for term in features.iter().collect::<HashSet<_>>() {
+        let df: i64 = connection.query_row(
+            "SELECT df FROM term_stats WHERE character_id=?1 AND term=?2",
+            params![character_id.as_str(), term],
+            |row| row.get(0),
+        ).optional()?.unwrap_or(0);
+        if df <= 0 || df as usize > term_df_cap.max(1) {
+            continue;
+        }
+        let mut statement = connection.prepare(
+            "SELECT fact_id,tf FROM postings WHERE character_id=?1 AND term=?2 ORDER BY tf DESC,fact_id LIMIT ?3",
+        )?;
+        let rows = statement.query_map(
+            params![character_id.as_str(), term, term_df_cap.max(1) as i64],
+            |row| Ok((row.get::<_, String>(0)?, row.get::<_, i64>(1)?)),
+        )?;
+        for row in rows {
+            let (fact_id, tf) = row?;
+            candidate_tf.entry(fact_id).or_default().insert(term.clone(), tf);
+        }
+        term_data.push((term.clone(), df as f64));
+    }
+    if candidate_tf.is_empty() {
+        return pinned_only(connection, character_id, limit, now);
+    }
+
+    let mut scored = Vec::new();
+    for (fact_id, frequencies) in candidate_tf {
+        let mut statement = connection.prepare(
+            "SELECT f.id,f.subject,f.predicate,f.value,f.text,f.category,f.status,f.created_at,f.updated_at,d.len,f.valid_to,f.tier
+             FROM facts f JOIN doc_stats d ON d.character_id=f.character_id AND d.fact_id=f.id
+             WHERE f.character_id=?1 AND f.id=?2",
+        )?;
+        let row = statement.query_row(params![character_id.as_str(), fact_id], |row| {
+            Ok((
+                Candidate {
+                    id: row.get(0)?, subject: row.get(1)?, predicate: row.get(2)?,
+                    value: row.get(3)?, text: row.get(4)?, category: row.get(5)?,
+                    status: row.get(6)?, created_at: row.get(7)?, updated_at: row.get(8)?,
+                    len: row.get::<_, i64>(9)?.max(0) as usize,
+                },
+                row.get::<_, Option<i64>>(10)?,
+                row.get::<_, String>(11)?,
+            ))
+        })?;
+        let (candidate, valid_to, tier) = row;
+        if tier != "active" || valid_to.is_some_and(|expiry| expiry <= now) {
+            continue;
+        }
+        let mut score = 0.0;
+        for (term, df) in &term_data {
+            let Some(tf) = frequencies.get(term) else { continue; };
+            let frequency = *tf as f64;
+            let inverse = (1.0 + (doc_count as f64 - df + 0.5) / (df + 0.5)).ln();
+            score += inverse * frequency * 2.4
+                / (frequency + 1.4 * (1.0 - 0.75 + 0.75 * candidate.len as f64 / average_len));
+        }
+        if score > 0.0 {
+            scored.push((candidate, score));
+        }
+    }
+    scored.sort_by(|left, right| right.1.total_cmp(&left.1).then_with(|| left.0.id.cmp(&right.0.id)));
+    let best = scored.first().map(|item| item.1).unwrap_or(0.0);
+    scored.retain(|item| item.1 >= best * MIN_BM25_RATIO);
+    scored.truncate(limit.max(1).saturating_mul(2));
+
+    let mut output = pinned_only(connection, character_id, limit, now)?;
+    let mut seen: HashSet<String> = output.iter().map(|item| item.id.clone()).collect();
+    let active_single: HashSet<(String, String)> = scored.iter()
+        .filter(|(candidate, _)| candidate.status == "active" && is_single_valued(&candidate.predicate))
+        .map(|(candidate, _)| (candidate.subject.clone(), candidate.predicate.clone()))
+        .collect();
+    for (candidate, mut score) in scored {
+        if candidate.status == "uncertain"
+            && is_single_valued(&candidate.predicate)
+            && active_single.contains(&(candidate.subject.clone(), candidate.predicate.clone()))
+        {
+            continue;
+        }
+        if candidate.status == "uncertain" { score *= UNCERTAIN_WEIGHT; }
+        if !seen.insert(candidate.id.clone()) { continue; }
+        let earlier = if is_single_valued(&candidate.predicate)
+            && now.saturating_sub(candidate.created_at) < EARLIER_VALUE_WINDOW_SECONDS
+        {
+            earlier_value(connection, character_id, &candidate, now)?
+        } else { None };
+        output.push(RetrievedFact {
+            id: candidate.id, subject: candidate.subject, predicate: candidate.predicate,
+            value: candidate.value, text: candidate.text, category: candidate.category,
+            status: candidate.status, created_at: candidate.created_at,
+            updated_at: candidate.updated_at, pinned: false, earlier_value: earlier, score,
+        });
+        if output.len() >= limit.max(1).saturating_add(PINNED_MAX) { break; }
+    }
+    Ok(output)
+}
+
+fn pinned_only(
+    connection: &Connection,
+    character_id: &CharacterId,
+    limit: usize,
+    now: i64,
+) -> Result<Vec<RetrievedFact>, MemoryError> {
+    let mut statement = connection.prepare(
+        "SELECT id,subject,predicate,value,text,category,status,created_at,updated_at,valid_to
+         FROM facts WHERE character_id=?1 AND tier='active' AND status='active'
+         AND predicate IN ('name','nick','pref_len') AND (valid_to IS NULL OR valid_to>?2)
+         ORDER BY created_at DESC,id LIMIT ?3",
+    )?;
+    let rows = statement.query_map(
+        params![character_id.as_str(), now, PINNED_MAX as i64],
+        |row| Ok(RetrievedFact {
+            id: row.get(0)?, subject: row.get(1)?, predicate: row.get(2)?,
+            value: row.get(3)?, text: row.get(4)?, category: row.get(5)?,
+            status: row.get(6)?, created_at: row.get(7)?, updated_at: row.get(8)?,
+            pinned: true, earlier_value: None, score: 0.0,
+        }),
+    )?;
+    let mut values = Vec::new();
+    for row in rows { values.push(row?); }
+    values.truncate(limit.max(1));
+    Ok(values)
+}
+
+fn earlier_value(
+    connection: &Connection,
+    character_id: &CharacterId,
+    candidate: &Candidate,
+    now: i64,
+) -> Result<Option<String>, MemoryError> {
+    Ok(connection.query_row(
+        "SELECT value FROM facts WHERE character_id=?1 AND subject=?2 AND predicate=?3
+         AND status='superseded' AND updated_at>?4 ORDER BY updated_at DESC LIMIT 1",
+        params![character_id.as_str(), candidate.subject, candidate.predicate, now.saturating_sub(EARLIER_VALUE_WINDOW_SECONDS)],
+        |row| row.get(0),
+    ).optional()?)
+}
+
+fn is_single_valued(predicate: &str) -> bool {
+    matches!(predicate, "name" | "age" | "job" | "place" | "nick" | "pref_len")
+}
+
+/// Reciprocal-rank fusion; input lists are ordered best-first and scores are deterministic.
+pub fn reciprocal_rank_fusion(rankings: &[Vec<String>], k: f64) -> HashMap<String, f64> {
+    let mut fused = HashMap::new();
+    for ranking in rankings {
+        for (position, id) in ranking.iter().enumerate() {
+            *fused.entry(id.clone()).or_insert(0.0) += 1.0 / (k.max(1.0) + position as f64 + 1.0);
+        }
+    }
+    fused
+}
