@@ -29,3 +29,15 @@ class RetryUtilsTests(unittest.TestCase):
         with mock.patch("kira.retry_utils.time.sleep"):
             with self.assertRaises(TimeoutError): run_with_retry(op,retries=10)
         self.assertEqual(len(attempts),3)
+
+    def test_cancel_predicate_interrupts_retry_wait(self):
+        cancelled = [False]
+        sleeps = []
+        def sleep(delay):
+            sleeps.append(delay)
+            cancelled[0] = True
+        def operation():
+            raise TimeoutError("transient")
+        with self.assertRaisesRegex(RuntimeError, "cancelled"):
+            run_with_retry(operation, cancel_event=lambda: cancelled[0], sleep=sleep)
+        self.assertEqual(sleeps, [0.05])
