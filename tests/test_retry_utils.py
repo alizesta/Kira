@@ -12,6 +12,26 @@ class RetryUtilsTests(unittest.TestCase):
             return "ok"
         self.assertEqual(run_with_retry(op,sleep=sleeps.append),"ok")
         self.assertEqual(len(attempts),3); self.assertEqual(sleeps,[0.25,0.5])
+    def test_retry_observer_runs_once_per_retry_with_error_and_delay(self):
+        attempts = []
+        observed = []
+
+        def operation():
+            attempts.append(1)
+            if len(attempts) == 1:
+                raise TimeoutError("temporary")
+            return "ok"
+
+        result = run_with_retry(
+            operation,
+            sleep=lambda _delay: None,
+            on_retry=lambda number, error, delay: observed.append(
+                (number, type(error), delay)
+            ),
+        )
+        self.assertEqual(result, "ok")
+        self.assertEqual(observed, [(1, TimeoutError, 0.25)])
+
     def test_nontransient_failure_not_retried(self):
         class AuthError(Exception): kind="auth"; retryable=False
         attempts=[]
