@@ -612,8 +612,9 @@ impl MemoryStore {
         self.ensure_scope(character_id)?;
         let backup_path = latest_valid_backup(&self.directory, character_id)?
             .ok_or_else(|| MemoryError::RecoveryUnavailable("no verified backup exists".to_owned()))?;
-        let source = open_verified_backup(&backup_path, character_id)?;
         let mut destination = self.lock_writer()?;
+        create_verified_backup(&destination, &self.directory, character_id)?;
+        let source = open_verified_backup(&backup_path, character_id)?;
         {
             let backup = Backup::new(&source, &mut destination)?;
             backup.run_to_completion(16, Duration::from_millis(10), None)?;
