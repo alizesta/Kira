@@ -80,6 +80,7 @@ pub struct HabitRecord {
     pub messages: u64,
     pub chars: u64,
     pub first_seen: Option<i64>,
+    pub first_seen_date: Option<String>,
     pub days: Vec<String>,
 }
 
@@ -473,6 +474,7 @@ impl MemoryStore {
             || habits.chars > i64::MAX as u64
             || habits.days.len() > 400
             || habits.first_seen.is_some_and(|timestamp| timestamp < 0)
+            || habits.first_seen_date.as_ref().is_some_and(|day| day.len() != 10 || day.trim().is_empty())
             || habits.days.iter().any(|day| day.len() != 10 || day.trim().is_empty())
         {
             return Err(MemoryError::InvalidInput("habit counters or day keys are outside the supported range"));
@@ -482,10 +484,10 @@ impl MemoryStore {
         let mut connection = self.lock_writer()?;
         let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
         transaction.execute(
-            "INSERT INTO habits(character_id, hour_counts, messages, chars, first_seen, days) VALUES(?1, ?2, ?3, ?4, ?5, ?6) ON CONFLICT(character_id) DO UPDATE SET hour_counts=excluded.hour_counts, messages=excluded.messages, chars=excluded.chars, first_seen=excluded.first_seen, days=excluded.days",
+            "INSERT INTO habits(character_id, hour_counts, messages, chars, first_seen, first_seen_date, days) VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7) ON CONFLICT(character_id) DO UPDATE SET hour_counts=excluded.hour_counts, messages=excluded.messages, chars=excluded.chars, first_seen=excluded.first_seen, first_seen_date=excluded.first_seen_date, days=excluded.days",
             params![
                 character_id.as_str(), encoded_hours, habits.messages as i64, habits.chars as i64,
-                habits.first_seen, encoded_days
+                habits.first_seen, habits.first_seen_date, encoded_days
             ],
         )?;
         transaction.commit()?;
@@ -498,12 +500,12 @@ impl MemoryStore {
     ) -> Result<Option<HabitRecord>, MemoryError> {
         self.ensure_scope(character_id)?;
         let connection = self.open_reader(character_id)?;
-        let row: Option<(String, i64, i64, Option<i64>, String)> = connection.query_row(
-            "SELECT hour_counts, messages, chars, first_seen, days FROM habits WHERE character_id=?1",
+        let row: Option<(String, i64, i64, Option<i64>, Option<String>, String)> = connection.query_row(
+            "SELECT hour_counts, messages, chars, first_seen, first_seen_date, days FROM habits WHERE character_id=?1",
             params![character_id.as_str()],
-            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?, row.get(4)?)),
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?, row.get(4)?, row.get(5)?)),
         ).optional()?;
-        row.map(|(encoded_hours, messages, chars, first_seen, encoded_days)| {
+        row.map(|(encoded_hours, messages, chars, first_seen, first_seen_date, encoded_days)| {
             let hour_counts: Vec<u64> = serde_json::from_str(&encoded_hours)?;
             let days: Vec<String> = serde_json::from_str(&encoded_days)?;
             if hour_counts.len() != 24 || days.len() > 400 || messages < 0 || chars < 0
@@ -516,6 +518,7 @@ impl MemoryStore {
                 messages: messages as u64,
                 chars: chars as u64,
                 first_seen,
+                first_seen_date,
                 days,
             })
         }).transpose()
@@ -821,6 +824,7 @@ fn initialize_or_verify_schema(
                 messages INTEGER NOT NULL DEFAULT 0 CHECK(messages>=0),
                 chars INTEGER NOT NULL DEFAULT 0 CHECK(chars>=0),
                 first_seen INTEGER,
+                first_seen_date TEXT,
                 days TEXT NOT NULL DEFAULT '[]',
                 FOREIGN KEY(character_id) REFERENCES characters(character_id)
              );
