@@ -119,35 +119,37 @@ class Library:
     # ---------- loading ----------
     @classmethod
     def load(cls, directory=None):
-        lib = cls()
+        """Load, merge and validate emotion-library assets in the native Rust runtime."""
+        import importlib
+
         base = Path(directory or DEFAULT_LIBRARY_DIR)
-        manifest = lib._read(base / "manifest.json", "manifest")
-        if not manifest:
-            lib.warnings.append(f"کتابخانه‌ی احساسات پیدا یا خوانده نشد ({base}); فقط حالت خنثی فعال است.")
-            lib._finish()
-            return lib
-        lib.version = str(manifest.get("library_version", "?"))
-        files = manifest.get("files") or {}
-        lib._add_emotions(lib._read(base / files.get("emotions", "emotions.json"), "emotions"), "emotions.json")
-        lib._add_reactions(lib._read(base / files.get("reactions", "reactions.json"), "reactions"), "reactions.json")
-        lib._add_combinations(lib._read(base / files.get("combinations", "combinations.json"), "combinations"))
-        lib._add_events(lib._read(base / files.get("events", "events.json"), "events"))
-        rules = lib._read(base / files.get("rules", "rules.json"), "rules")
-        if rules and isinstance(rules.get("rules"), dict):
-            lib.rules = _merge(lib.rules, rules["rules"])
-        anims = files.get("animation") or ["animation/png_softbody.json"]
-        for rel in ([anims] if isinstance(anims, str) else anims):
-            pack = lib._read(base / rel, "animation_pack")
-            if pack and pack.get("technology", "png_softbody") == "png_softbody":
-                lib.gestures.update(pack.get("gestures") or {})
-                lib.pulses.update(pack.get("pulses") or {})
-        profile = lib._read(base / files.get("avatar", "avatar/profile.json"), "avatar_profile")
-        if profile:
-            lib.profile = profile
-        packs = base / manifest.get("packs_dir", "packs")
-        if packs.is_dir():
-            for path in sorted(packs.glob("*.json")):
-                lib._load_pack(path)
+        extension = importlib.import_module("kira_emotional_engine")
+        loaded = json.loads(extension.load_emotion_library_json(str(base)))
+        if not isinstance(loaded, dict):
+            raise ValueError("Rust emotion-library loader returned an invalid payload")
+
+        lib = cls()
+        lib.version = str(loaded.get("version") or "builtin")
+        lib.warnings = [
+            str(item) for item in loaded.get("warnings", [])
+            if isinstance(item, str)
+        ]
+        lib._add_emotions({"emotions": loaded.get("emotions") or []}, "Rust emotion library")
+        lib._add_reactions({
+            "reactions": loaded.get("reactions") or {},
+            "character_decay_profiles": loaded.get("character_decay_profiles") or {},
+        }, "Rust emotion library")
+        lib._add_combinations({
+            "combinations": loaded.get("combinations") or [],
+            "conflicts": loaded.get("conflicts") or [],
+        })
+        lib._add_events({"events": loaded.get("events") or {}})
+        lib.rules = loaded.get("rules") if isinstance(loaded.get("rules"), dict) else {}
+        lib.gestures = loaded.get("gestures") if isinstance(loaded.get("gestures"), dict) else {}
+        lib.pulses = loaded.get("pulses") if isinstance(loaded.get("pulses"), dict) else {}
+        lib.profile = loaded.get("profile") if isinstance(loaded.get("profile"), dict) else {
+            "technology": "png_softbody", "capabilities": {}
+        }
         lib._finish()
         return lib
 
