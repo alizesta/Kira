@@ -527,6 +527,9 @@ impl MemoryStore {
             "INSERT OR IGNORE INTO evidence(character_id, fact_id, message_id, speaker, quote, created_at) VALUES(?1, ?2, ?3, ?4, ?5, ?6)",
             params![character_id.as_str(), fact_id.as_str(), message_id, speaker, quote, created_at],
         )?;
+        if changed > 0 {
+            crate::index::refresh_fact(&transaction, character_id, fact_id.as_str())?;
+        }
         transaction.commit()?;
         Ok(changed != 0)
     }
