@@ -275,7 +275,7 @@ impl MemoryStore {
     ) -> Result<bool, MemoryError> {
         self.ensure_scope(character_id)?;
         if message_id.trim().is_empty() || speaker.trim().is_empty() || quote.trim().is_empty() || created_at < 0 {
-            return Err(MemoryError::InvalidInput("evidence fields must be non-empty"));
+            return Err(MemoryError::InvalidInput("evidence fields and timestamp must be valid"));
         }
         let mut connection = self.lock_writer()?;
         let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
@@ -501,7 +501,7 @@ impl MemoryStore {
     ) -> Result<i64, MemoryError> {
         self.ensure_scope(character_id)?;
         if reason.trim().is_empty() || payload.is_empty() || created_at < 0 {
-            return Err(MemoryError::InvalidInput("quarantine reason and payload are required"));
+            return Err(MemoryError::InvalidInput("quarantine reason, payload, and timestamp must be valid"));
         }
         let mut connection = self.lock_writer()?;
         let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
@@ -524,8 +524,8 @@ impl MemoryStore {
         operation: impl FnOnce(&Transaction<'_>) -> Result<T, MemoryError>,
     ) -> Result<Option<T>, MemoryError> {
         self.ensure_scope(character_id)?;
-        if message_id.trim().is_empty() {
-            return Err(MemoryError::InvalidInput("message id must be non-empty"));
+        if message_id.trim().is_empty() || now < 0 {
+            return Err(MemoryError::InvalidInput("message id and timestamp must be valid"));
         }
         let mut connection = self.lock_writer()?;
         let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
@@ -802,8 +802,7 @@ fn initialize_or_verify_schema(
 }
 
 fn verify_integrity(connection: &Connection) -> Result<(), MemoryError> {
-    let result: String = connection.query_row("PRAGMA integrity_check", [], |row| row.get(0))
-        .map_err(|error| MemoryError::CorruptDatabase(error.to_string()))?;
+    let result: String = connection.query_row("PRAGMA integrity_check", [], |row| row.get(0))?;
     if result != "ok" {
         return Err(MemoryError::CorruptDatabase(result));
     }
