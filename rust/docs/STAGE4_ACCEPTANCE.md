@@ -10,7 +10,7 @@ Record the exact values before execution:
 - Rust toolchain: Rust 1.85 or newer, with the MSVC target/toolchain installed.
 - Python 3.9 or newer; use the same interpreter for wheel build, installation, import and Python tests.
 - Maturin 1.7 or newer and below 2.0 in that Python environment.
-- MSVC C++ Build Tools / Windows SDK required by the Rust MSVC target.
+- MSVC C++ Build Tools / Windows SDK required by the Rust MSVC target; both `cl.exe` and `link.exe` must be available in the shell.
 - Install the development test dependencies into the selected interpreter with `& $env:KIRA_PYTHON -m pip install -r requirements-dev.txt`; this includes pytest for the pytest-based observer suite.
 
 From the repository root, select the interpreter explicitly in PowerShell:
@@ -23,6 +23,7 @@ cargo --version
 rustup show active-toolchain
 rustup target list --installed
 Get-Command cl.exe
+Get-Command link.exe
 & $env:KIRA_PYTHON -m maturin --version
 ```
 
@@ -36,12 +37,13 @@ Run from the repository root:
 .\scripts\build_rust_extension.bat
 ```
 
-The script builds the release wheel from `rust/emotional_engine`, installs it into `KIRA_PYTHON`, verifies the `kira_emotional_engine` import and required exports (`EmotionalEngine`, `CharacterState`, `SelfAwarenessRuntime`), then runs `scripts/smoke_test_rust_extension.py`.
+The script first requires `cargo`, `rustc`, the MSVC compiler (`cl.exe`), the MSVC linker (`link.exe`) and Maturin in the selected interpreter. It then builds the release wheel from `rust/emotional_engine`, installs it into `KIRA_PYTHON`, verifies the `kira_emotional_engine` import and required exports (`EmotionalEngine`, `CharacterState`, `SelfAwarenessRuntime`), then runs `scripts/smoke_test_rust_extension.py`. The smoke test verifies that Python loaded a native extension file (not a same-named `.py` module), exercises core transitions/event dispatch and checks snapshot round-trip.
 
 Acceptance evidence:
 - The generated wheel filename and architecture tag.
 - The interpreter path and imported module path.
 - All three required exports present.
+- The imported module path has a platform extension suffix (`.pyd` on Windows), not a Python source-file suffix.
 - Runtime smoke test succeeds, including snapshot round-trip.
 
 ## 2. Rust formatting, compilation, tests and Clippy
