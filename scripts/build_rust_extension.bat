@@ -43,17 +43,13 @@ if errorlevel 1 (
 )
 
 rem Locate Visual Studio Build Tools and initialize the MSVC environment automatically.
-if not defined VSCMD_VER (
-    set "VSWHERE=%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe"
-    set "VSINSTALL="
-    if exist "%VSWHERE%" (
-        for /f "usebackq tokens=*" %%I in (`"%VSWHERE%" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath`) do set "VSINSTALL=%%I"
-    )
-    if defined VSINSTALL (
-        if exist "%VSINSTALL%\Common7\Tools\VsDevCmd.bat" (
-            call "%VSINSTALL%\Common7\Tools\VsDevCmd.bat" -arch=amd64 -host_arch=amd64 >nul
-        )
-    )
+set "VSWHERE=%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe"
+set "VSINSTALL="
+if not defined VSCMD_VER if exist "%VSWHERE%" (
+    for /f "usebackq tokens=*" %%I in (`"%VSWHERE%" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath`) do set "VSINSTALL=%%I"
+)
+if not defined VSCMD_VER if defined VSINSTALL if exist "%VSINSTALL%\Common7\Tools\VsDevCmd.bat" (
+    call "%VSINSTALL%\Common7\Tools\VsDevCmd.bat" -arch=amd64 -host_arch=amd64 >nul
 )
 where cl.exe >nul 2>nul
 if errorlevel 1 (
