@@ -123,7 +123,9 @@ impl MemoryStore {
                 }
                 Err(error) => return Err(error),
             }
-        } else if latest_valid_backup(&directory, character_id)?.is_some() {
+        } else if !backup_candidates(&directory)?.is_empty() {
+            // If backup files exist but none verify, fail closed instead of
+            // silently creating an empty store and hiding recoverable data.
             restore_backup_file(&directory, &database_path, character_id)?;
         }
 
