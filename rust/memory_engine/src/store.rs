@@ -630,7 +630,7 @@ impl MemoryStore {
         let journal_mode: String =
             destination.query_row("PRAGMA journal_mode", [], |row| row.get(0))?;
         if !journal_mode.eq_ignore_ascii_case("wal") {
-            return Err(MemoryError::JournalMode { expected: "delete".to_owned(), actual: journal_mode });
+            return Err(MemoryError::JournalMode { expected: "wal".to_owned(), actual: journal_mode });
         }
         Ok(())
     }
@@ -1113,7 +1113,7 @@ fn create_verified_backup(
         let journal_mode: String =
             destination.query_row("PRAGMA journal_mode", [], |row| row.get(0))?;
         if !journal_mode.eq_ignore_ascii_case("delete") {
-            return Err(MemoryError::JournalMode { expected: "wal".to_owned(), actual: journal_mode });
+            return Err(MemoryError::JournalMode { expected: "delete".to_owned(), actual: journal_mode });
         }
         verify_integrity(&destination)?;
         verify_identity(&destination, character_id)?;
