@@ -80,7 +80,7 @@ pub struct HabitRecord {
     pub messages: u64,
     pub chars: u64,
     pub first_seen: Option<i64>,
-    pub distinct_days: u64,
+    pub days: Vec<String>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -471,19 +471,21 @@ impl MemoryStore {
         if habits.hour_counts.len() != 24
             || habits.messages > i64::MAX as u64
             || habits.chars > i64::MAX as u64
-            || habits.distinct_days > i64::MAX as u64
+            || habits.days.len() > 400
             || habits.first_seen.is_some_and(|timestamp| timestamp < 0)
+            || habits.days.iter().any(|day| day.len() != 10 || day.trim().is_empty())
         {
-            return Err(MemoryError::InvalidInput("habit counters are outside the supported range"));
+            return Err(MemoryError::InvalidInput("habit counters or day keys are outside the supported range"));
         }
-        let encoded = serde_json::to_string(&habits.hour_counts)?;
+        let encoded_hours = serde_json::to_string(&habits.hour_counts)?;
+        let encoded_days = serde_json::to_string(&habits.days)?;
         let mut connection = self.lock_writer()?;
         let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
         transaction.execute(
-            "INSERT INTO habits(character_id, hour_counts, messages, chars, first_seen, distinct_days) VALUES(?1, ?2, ?3, ?4, ?5, ?6) ON CONFLICT(character_id) DO UPDATE SET hour_counts=excluded.hour_counts, messages=excluded.messages, chars=excluded.chars, first_seen=excluded.first_seen, distinct_days=excluded.distinct_days",
+            "INSERT INTO habits(character_id, hour_counts, messages, chars, first_seen, days) VALUES(?1, ?2, ?3, ?4, ?5, ?6) ON CONFLICT(character_id) DO UPDATE SET hour_counts=excluded.hour_counts, messages=excluded.messages, chars=excluded.chars, first_seen=excluded.first_seen, days=excluded.days",
             params![
-                character_id.as_str(), encoded, habits.messages as i64, habits.chars as i64,
-                habits.first_seen, habits.distinct_days as i64
+                character_id.as_str(), encoded_hours, habits.messages as i64, habits.chars as i64,
+                habits.first_seen, encoded_days
             ],
         )?;
         transaction.commit()?;
@@ -496,14 +498,17 @@ impl MemoryStore {
     ) -> Result<Option<HabitRecord>, MemoryError> {
         self.ensure_scope(character_id)?;
         let connection = self.open_reader(character_id)?;
-        let row: Option<(String, i64, i64, Option<i64>, i64)> = connection.query_row(
-            "SELECT hour_counts, messages, chars, first_seen, distinct_days FROM habits WHERE character_id=?1",
+        let row: Option<(String, i64, i64, Option<i64>, String)> = connection.query_row(
+            "SELECT hour_counts, messages, chars, first_seen, days FROM habits WHERE character_id=?1",
             params![character_id.as_str()],
             |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?, row.get(4)?)),
         ).optional()?;
-        row.map(|(encoded, messages, chars, first_seen, distinct_days)| {
-            let hour_counts: Vec<u64> = serde_json::from_str(&encoded)?;
-            if hour_counts.len() != 24 || messages < 0 || chars < 0 || distinct_days < 0 {
+        row.map(|(encoded_hours, messages, chars, first_seen, encoded_days)| {
+            let hour_counts: Vec<u64> = serde_json::from_str(&encoded_hours)?;
+            let days: Vec<String> = serde_json::from_str(&encoded_days)?;
+            if hour_counts.len() != 24 || days.len() > 400 || messages < 0 || chars < 0
+                || days.iter().any(|day| day.len() != 10)
+            {
                 return Err(MemoryError::CorruptDatabase("stored habit counters are invalid".to_owned()));
             }
             Ok(HabitRecord {
@@ -511,7 +516,7 @@ impl MemoryStore {
                 messages: messages as u64,
                 chars: chars as u64,
                 first_seen,
-                distinct_days: distinct_days as u64,
+                days,
             })
         }).transpose()
     }
@@ -816,7 +821,7 @@ fn initialize_or_verify_schema(
                 messages INTEGER NOT NULL DEFAULT 0 CHECK(messages>=0),
                 chars INTEGER NOT NULL DEFAULT 0 CHECK(chars>=0),
                 first_seen INTEGER,
-                distinct_days INTEGER NOT NULL DEFAULT 0 CHECK(distinct_days>=0),
+                days TEXT NOT NULL DEFAULT '[]',
                 FOREIGN KEY(character_id) REFERENCES characters(character_id)
              );
              CREATE TABLE processed_messages(
@@ -835,22 +840,14 @@ fn initialize_or_verify_schema(
                 FOREIGN KEY(character_id) REFERENCES characters(character_id)
              );
              CREATE INDEX quarantine_character_created ON quarantine(character_id, created_at DESC);
-             CREATE TABLE embedding_indexes(
-                character_id TEXT NOT NULL,
-                model_tag TEXT NOT NULL,
-                version INTEGER NOT NULL,
-                dims INTEGER NOT NULL,
-                metadata TEXT NOT NULL DEFAULT '{}',
-                PRIMARY KEY(character_id, model_tag),
-                FOREIGN KEY(character_id) REFERENCES characters(character_id)
-             );",
+",
         )?;
         transaction.execute(
             "INSERT INTO characters(character_id) VALUES(?1)",
             params![character_id.as_str()],
         )?;
         transaction.execute(
-            "INSERT INTO meta(key, value) VALUES('character_id', ?1), ('schema_version', ?2), ('history_watermark', '0'), ('writer_cursor', '0')",
+            "INSERT INTO meta(key, value) VALUES('character_id', ?1), ('schema_version', ?2), ('history_watermark', '0'), ('writer_cursor', '0'), ('migrated_from', ''), ('doc_count', '0'), ('total_doc_len', '0')",
             params![character_id.as_str(), SCHEMA_VERSION.to_string()],
         )?;
         transaction.pragma_update(None, "user_version", SCHEMA_VERSION)?;
