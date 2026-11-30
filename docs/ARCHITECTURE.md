@@ -14,3 +14,7 @@ This is the English short entry point for the architecture documentation. It doe
 ## Synchronization principle
 
 Architecture documentation must remain aligned with the working branch. A description in a document does not by itself prove that the code has run or passed real-world acceptance. Automated tests, Windows GUI execution, audio hardware, and performance checks must be verified separately.
+
+## Emotional engine ownership
+
+The current Rust/Python ownership boundary and migration acceptance status are documented in [Rust Emotion Migration Audit](RUST_EMOTION_MIGRATION_AUDIT.md). The Rust crate owns deterministic emotional-domain state and policy; Python owns application integration and presentation.
