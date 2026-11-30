@@ -1179,10 +1179,16 @@ class VoiceSettingsController(WindowFeatureController):
         page = self.context.views.voice_page
         previous_tts_engine = str(s.get("tts_engine") or "piper")
         selected_tts_engine = str(page.tts_engine.currentData() or "piper")
-        if selected_tts_engine != previous_tts_engine:
-            # An explicit local-engine change in the existing UI supersedes a
-            # previously selected bridge default; unchanged controls preserve cloud defaults.
-            s["default_tts_backend"] = selected_tts_engine
+        backend_control = getattr(page, "tts_backend", None)
+        selected_backend = str(
+            backend_control.currentData()
+            if backend_control is not None
+            else (s.get("default_tts_backend") or selected_tts_engine)
+        ).strip().lower()
+        if selected_tts_engine != previous_tts_engine and selected_backend != "gemini_cloud":
+            # The local-engine selector remains the local fallback. It must not
+            # silently replace an explicitly selected cloud default.
+            selected_backend = selected_tts_engine
         s.update({
             "voice_rate": page.rate.value(),
             "voice_volume": page.volume.value() / 100.0,
@@ -1194,6 +1200,7 @@ class VoiceSettingsController(WindowFeatureController):
             "stream_speech": page.stream_chk.isChecked(),
             "voice_engine": page.voice_engine.currentData() or "local",
             "tts_engine": page.tts_engine.currentData() or "piper",
+            "default_tts_backend": selected_backend,
             "gemini_voice": page.gemini_voice.currentData() or "Zephyr",
             "kitten_model": page.kitten_model.currentData() or "mini",
             "gemini_live_provider": page.gemini_provider.currentData() or "",
