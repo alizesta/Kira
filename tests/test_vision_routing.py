@@ -113,7 +113,8 @@ class FakeVisionAnalysisRouter:
         self.stream_called = False
         self.worker = None
 
-    def vision_route_id(self):
+    def vision_route_id(self, *, heavy=False):
+        self.heavy_vision = bool(heavy)
         return "vision-route"
 
     @contextlib.contextmanager
@@ -158,7 +159,7 @@ class VisionRoutingTests(unittest.TestCase):
     def test_cancel_during_route_discovery_prevents_provider_request(self):
         router = FakeVisionAnalysisRouter()
         worker = VisionAnalysisWorker(router, {"b64": "invalid-base64"}, "تحلیل")
-        router.vision_route_id = lambda: (worker.cancel_request(), "vision-route")[1]
+        router.vision_route_id = lambda *, heavy=False: (worker.cancel_request(), "vision-route")[1]
         results = []
         worker.done.connect(lambda *args: results.append(args))
         worker.run()
