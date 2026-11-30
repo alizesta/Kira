@@ -85,9 +85,9 @@ Python avatar/UI layer:
 ### Ownership rules
 
 - **Rust owns:** signal validation, emotion/behavior calculations, decay, energy, feedback effects, learning policy, relationship lifecycle, emotional-memory lifecycle, identity/self-model state, reflection limits, event ordering, snapshots, restore validation and authoritative state version.
-- **Python owns:** GUI, chat layout, LLM/provider calls, audio I/O, OS integration, filesystem operations only through the persistence port, and visual animation/rendering of Rust-selected output.
+- **Python owns:** GUI/chat layout, LLM/provider/audio calls, OS/application lifecycle, raw tool-result collection, transport-wrapper cleanup, timestamp supply, and visual animation/rendering of Rust-selected output. Python supplies the data-directory path and validated character identifier to the native persistence API; it does not read or write emotional snapshot bytes.
 - **LLM owns no state:** it may propose typed observations/signals and generate language, but cannot directly write character state or override Rust validation.
-- **Persistence boundary:** Rust defines schema, versioning, validation, migration decisions and serialized snapshot. A Python storage adapter may read/write bytes/files if required, but must not interpret or mutate emotional data.
+- **Persistence boundary:** Rust owns the emotional snapshot schema, versioning, validation, migration decisions, serialization, sidecar file I/O, recovery candidate selection, rollback and authority markers. Python does not deserialize, interpret, mutate or persist emotional state.
 - **No dual authority:** after cutover there is one authoritative Rust aggregate per character. Python caches may be disposable projections only; no Python-first mutation, reseeding, hidden fallback or split-brain state.
 - **Failure behavior:** before cutover, legacy Python can remain a deliberate migration/reference path. After KR-13 cutover, Rust errors must be visible and handled explicitly; never silently fall back to Python and pretend the Rust transition succeeded.
 
@@ -476,3 +476,17 @@ The PyO3 `SelfAwarenessRuntime.decide_behavior_json` method requires a registere
 The native implementation consumes the Rust projection's signed `emotion_momentum` map, falls back to emotion/secondary-emotion projections when momentum is absent, and reads interaction signal provenance from scoped emotional memories. Sensitive-term matching uses bounded phrases and Persian/Arabic orthographic normalization; it includes full-width ASCII normalization without adding a Cargo dependency.
 
 Three Rust regression tests cover English/Persian sensitive-term boundaries, serious-context suppression of playful/flirty behavior, and deterministic output. **Tests, formatting, Clippy, PyO3 import and Windows runtime acceptance were not executed** under the active owner verification waiver. Source implementation is not a runtime PASS.
+
+
+## Production integration and owner acceptance (2026-12-01)
+
+The current production path is the owner-approved Rust source cutover, not the historical KR-09 diagnostic-shadow stage. First access performs per-character legacy import/recovery and activates the native aggregate under the owner's unverified-acceptance waiver. The waiver is not evidence that release gates passed.
+
+- Startup/re-entry: the mood adapter checks the character's interrupted-authority marker and restores the newest valid acknowledged Rust generation before returning the character to production code.
+- Mutation durability: canonical events are saved by the integration after native application; emotional-memory facade writes save their aggregate at the mutation boundary. Semantic snapshot reads save time-driven expiry/progression before returning.
+- Shutdown: no single shutdown-only save is required for durability because accepted state changes are persisted as they occur. Application shutdown remains responsible for ordinary resource cleanup.
+- Error handling: after cutover, native classification, decision, persistence, recovery and projection failures propagate. There is no Python emotional-engine fallback.
+- Isolation: each operation, lock, aggregate, sidecar, recovery marker and rollback point is character-scoped. Kira, Ren and Mika share implementation, not mutable state.
+- Presentation: Python may format prompt prose and render the Rust-selected avatar expression; it cannot select or mutate emotional state.
+
+Runtime acceptance remains owner-managed. See [Python ↔ Rust bridge contract](PYTHON_BRIDGE.md) and [emotion source/acceptance matrix](PARITY_MATRIX.md). No build or test result is implied by this source audit.
