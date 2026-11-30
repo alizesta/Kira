@@ -688,5 +688,33 @@ class RouterRouteTests(unittest.TestCase):
 
 
 
+    def test_benchmark_records_first_nonempty_token_latency(self):
+        s, router = make("groq")
+        route_id = next(
+            route["id"] for route in router.routes()
+            if route.get("provider") == "groq" and route.get("enabled", True)
+        )
+
+        class FakeProvider:
+            last_stats = None
+            active_model = None
+
+            def stream(self, messages, system_prompt, temperature, on_connect=None, max_tokens=None):
+                if on_connect:
+                    on_connect()
+                yield ""
+                yield "first token"
+
+        with mock.patch.object(router, "_make_provider", return_value=FakeProvider()), \
+                mock.patch.object(router, "_mark_success"), \
+                mock.patch.object(router, "_write_telemetry"):
+            rows = router.benchmark([route_id], prompt="same benchmark prompt", max_tokens=8)
+
+        self.assertEqual(len(rows), 1)
+        self.assertTrue(rows[0]["ok"])
+        self.assertIsInstance(rows[0]["first_token_ms"], int)
+        self.assertIsInstance(rows[0]["total_ms"], int)
+        self.assertGreaterEqual(rows[0]["total_ms"], rows[0]["first_token_ms"])
+
 if __name__ == "__main__":
     unittest.main()
