@@ -487,3 +487,13 @@ Added a regression for the fresh Python-loaded epoch shape (zero timestamp, empt
 - Updated `rust/ARCHITECTURE.md` and `rust/PYTHON_BRIDGE.md` to document the behavior boundary and current owner-approved source cutover.
 - Four Rust regression tests are authored. No tests, cargo check, formatting, Clippy, PyO3 build/import, Windows runtime or GitHub Actions were executed under the active verification waiver.
 - Remaining: source audit of other Python emotion/behavior policy modules and eventual runtime acceptance after the owner reopens verification.
+
+
+## TASK-020 — per-character emotional decay profiles (2026-11-30)
+
+- Working branch: `new-main`; no new branch or PR created.
+- Added `emotion_library/rules.json` profiles: Kira 0.8, Ren 1.0, Mika 1.4. The rate scales the shared Rust emotion/behavior half-life inversely (higher rate = faster decay).
+- Updated `kira/emotion/rust_policy.py` to validate and project the selected character profile; unknown IDs retain shared defaults.
+- Updated `kira/emotion/rust_self_awareness_shadow.py` so registration passes the owner ID into policy projection.
+- Added `tests/test_emotion_decay_profiles.py` covering distinct half-lives, fallback, neutral profile defaults, and invalid rates.
+- Not yet complete: prompt-side consumption of a freshly decayed, character-scoped Rust snapshot still requires end-to-end path audit and regression coverage. Tests are written but not run.
