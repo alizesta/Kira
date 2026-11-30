@@ -1148,6 +1148,92 @@ fn unique_stamp() -> String {
 mod tests {
     use super::*;
 
+    fn fact_draft(value: &str) -> FactDraft {
+        FactDraft {
+            subject: "user".to_owned(),
+            predicate: "pref".to_owned(),
+            value: value.to_owned(),
+            text: value.to_owned(),
+            category: "permanent".to_owned(),
+            status: "active".to_owned(),
+            tier: "active".to_owned(),
+            source_kind: "user_message".to_owned(),
+            valid_from: 1,
+            valid_to: None,
+            supersedes: None,
+            legacy: false,
+            origin_key: None,
+        }
+    }
+
+    #[test]
+    fn editing_fact_content_keeps_its_stable_character_scoped_id() {
+        let nonce = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
+        let root = std::env::temp_dir().join(format!("kira-memory-fact-id-{nonce}"));
+        let character = CharacterId::new("kira").unwrap();
+        let store = MemoryStore::open(&root, &character).unwrap();
+
+        let created = store.create_fact(&character, &fact_draft("tea"), 10).unwrap();
+        let mut edited = fact_draft("coffee");
+        edited.origin_key = Some("fixture:stable-id".to_owned());
+        let updated = store.update_fact(&character, &created.id, &edited, 11).unwrap();
+
+        assert_eq!(created.id, updated.id);
+        assert_eq!(updated.value, "coffee");
+        drop(store);
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn opening_a_copied_database_for_another_character_is_refused_without_mutation() {
+        let nonce = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
+        let root = std::env::temp_dir().join(format!("kira-memory-isolation-{nonce}"));
+        let character = CharacterId::new("kira").unwrap();
+        let store = MemoryStore::open(&root, &character).unwrap();
+        let source = store.database_path(&character).unwrap().to_path_buf();
+        drop(store);
+
+        let other_root = root.join("other");
+        let target = other_root.join("memory_v2").join("ren").join("memory.sqlite3");
+        fs::create_dir_all(target.parent().ok_or("missing test parent").unwrap()).unwrap();
+        fs::copy(&source, &target).unwrap();
+        let before = fs::read(&target).unwrap();
+        let other_character = CharacterId::new("ren").unwrap();
+
+        let result = MemoryStore::open(&other_root, &other_character);
+        assert!(matches!(result, Err(MemoryError::CharacterMismatch { .. })));
+        assert_eq!(fs::read(&target).unwrap(), before);
+
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn corrupt_primary_is_preserved_and_restored_from_verified_backup() {
+        let nonce = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
+        let root = std::env::temp_dir().join(format!("kira-memory-recovery-{nonce}"));
+        let character = CharacterId::new("mika").unwrap();
+        let store = MemoryStore::open(&root, &character).unwrap();
+        let fact = store.create_fact(&character, &fact_draft("piano"), 10).unwrap();
+        let database_path = store.database_path(&character).unwrap().to_path_buf();
+        store.checkpoint_and_backup(&character).unwrap();
+        drop(store);
+
+        fs::write(&database_path, b"not a SQLite database").unwrap();
+        let recovered = MemoryStore::open(&root, &character).unwrap();
+        assert_eq!(
+            recovered.get_fact(&character, &fact.id).unwrap().map(|record| record.value),
+            Some("piano".to_owned())
+        );
+        let directory = database_path.parent().ok_or("missing database parent").unwrap();
+        let preserved = fs::read_dir(directory).unwrap().any(|entry| {
+            entry.map(|item| item.file_name().to_string_lossy().contains(".corrupt.")).unwrap_or(false)
+        });
+        assert!(preserved);
+
+        drop(recovered);
+        fs::remove_dir_all(root).unwrap();
+    }
+
     #[test]
     fn idempotent_operation_and_message_marker_share_one_transaction() {
         let nonce = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
