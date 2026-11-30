@@ -15,6 +15,7 @@ pub enum MemoryError {
     Sqlite(rusqlite::Error),
     Io(io::Error),
     Json(serde_json::Error),
+    Regex(String),
     LockPoisoned,
 }
 
@@ -42,6 +43,7 @@ impl fmt::Display for MemoryError {
             Self::Sqlite(error) => write!(f, "memory SQLite error: {error}"),
             Self::Io(error) => write!(f, "memory filesystem error: {error}"),
             Self::Json(error) => write!(f, "memory JSON error: {error}"),
+            Self::Regex(error) => write!(f, "memory extraction pattern error: {error}"),
             Self::LockPoisoned => f.write_str("memory writer lock is poisoned"),
         }
     }
