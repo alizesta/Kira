@@ -848,7 +848,9 @@ class RustMoodShadowIntegration:
                 if applied:
                     self._authority_mutations[character_id] = self._authority_mutations.get(character_id, 0) + 1
                     aggregate.save(character_id, now)
-                    return aggregate.production_snapshot(character_id, now)
+                    result = aggregate.production_snapshot(character_id, now)
+                    aggregate.save(character_id, now)
+                    return result
                 return None
         python_result: dict[str, Any] = {"done": False}
 
@@ -953,7 +955,9 @@ class RustMoodShadowIntegration:
                 if applied:
                     self._authority_mutations[character_id] = self._authority_mutations.get(character_id, 0) + 1
                     aggregate.save(character_id, now)
-                    return aggregate.production_snapshot(character_id, now)
+                    result = aggregate.production_snapshot(character_id, now)
+                    aggregate.save(character_id, now)
+                    return result
                 return None
         python_result: dict[str, Any] = {"done": False}
 
