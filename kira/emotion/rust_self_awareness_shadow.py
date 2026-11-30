@@ -88,6 +88,15 @@ class RustSelfAwarenessShadow:
         else:
             self._runtime.register_json(profile_json, timestamp, config_json, None)
 
+    def default_model_signal_weight(self) -> float:
+        try:
+            value = float(self._runtime.default_model_signal_weight())
+        except Exception as error:
+            raise RustSelfAwarenessUnavailable("Rust model-signal policy is unavailable") from error
+        if not math.isfinite(value) or not 0.0 <= value <= 1.0:
+            raise RustSelfAwarenessUnavailable("Rust model-signal policy returned an invalid weight")
+        return value
+
     def classify_user_message(self, text: str) -> list[str]:
         try:
             result = json.loads(self._runtime.classify_user_message_json(str(text or "")))
