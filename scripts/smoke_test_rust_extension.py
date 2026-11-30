@@ -1,26 +1,39 @@
 """Smoke-test the built PyO3 module's public runtime API.
 
 Run after scripts/build_rust_extension.bat with the same Python interpreter.
+Maturin may install a Python package wrapper whose __init__.py re-exports the
+native extension from a same-named submodule. Validate the native submodule,
+not the wrapper package's __file__.
 """
+import importlib
 import json
 from importlib.machinery import EXTENSION_SUFFIXES
 
-import kira_emotional_engine as engine_module
+import kira_emotional_engine as engine_package
 
+
+NATIVE_MODULE_NAME = f"{engine_package.__name__}.kira_emotional_engine"
+native_module = importlib.import_module(NATIVE_MODULE_NAME)
 
 REQUIRED_EXPORTS = ("EmotionalEngine", "CharacterState", "SelfAwarenessRuntime")
-missing = [name for name in REQUIRED_EXPORTS if not hasattr(engine_module, name)]
-if missing:
-    raise RuntimeError("Missing extension exports: " + ", ".join(missing))
+for module_label, module in (
+    ("package", engine_package),
+    ("native extension", native_module),
+):
+    missing = [name for name in REQUIRED_EXPORTS if not hasattr(module, name)]
+    if missing:
+        raise RuntimeError(
+            f"{module_label} is missing extension exports: " + ", ".join(missing)
+        )
 
-module_path = getattr(engine_module, "__file__", None)
-if not module_path or not any(module_path.endswith(suffix) for suffix in EXTENSION_SUFFIXES):
+native_path = getattr(native_module, "__file__", None)
+if not native_path or not any(native_path.endswith(suffix) for suffix in EXTENSION_SUFFIXES):
     raise RuntimeError(
-        "kira_emotional_engine resolved to a non-native module instead of a compiled extension: "
-        + repr(module_path)
+        "kira_emotional_engine native submodule did not resolve to a compiled extension: "
+        + repr(native_path)
     )
 
-engine = engine_module.EmotionalEngine.with_config(now=100.0)
+engine = native_module.EmotionalEngine.with_config(now=100.0)
 engine.observe_user_message(["down"], 100.0)
 engine.on_model_signals(["praise"], 101.0, 0.6)
 engine.observe_reply(["happy"], 35.0, 102.0)
@@ -51,7 +64,7 @@ if "happy" not in snapshot["emotions"]:
 if not any(event["name"] == "extension_smoke_test" for event in snapshot["recent_events"]):
     raise RuntimeError("Event transition was not recorded")
 
-restored = engine_module.EmotionalEngine.from_json_with_config(engine.to_json())
+restored = native_module.EmotionalEngine.from_json_with_config(engine.to_json())
 restored_snapshot = restored.snapshot(103.0)
 if restored_snapshot["emotions"] != snapshot["emotions"]:
     raise RuntimeError("State round-trip changed the emotion projection")
@@ -60,5 +73,7 @@ print(
     "PyO3 runtime smoke test passed:",
     ", ".join(REQUIRED_EXPORTS),
     "from",
-    module_path,
+    native_path,
+    "(package wrapper:",
+    engine_package.__file__ + ")",
 )
