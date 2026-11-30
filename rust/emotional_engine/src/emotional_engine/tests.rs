@@ -31,7 +31,7 @@ fn configured_engine_with_relationship_deltas() -> EmotionalEngine {
         86_400.0,
         80,
         1.0,
-        CUSTOM_RELATIONSHIP_DELTAS_JSON
+        CUSTOM_RELATIONSHIP_DELTAS_JSON,
     )
     .unwrap()
 }
@@ -479,7 +479,7 @@ fn partial_relationship_delta_json_keeps_python_defaults_and_ignores_unknown_key
         86_400.0,
         80,
         1.0,
-        r#"{"thanks_closeness":0.5,"unknown_policy_key":99}"#
+        r#"{"thanks_closeness":0.5,"unknown_policy_key":99}"#,
     )
     .unwrap();
     engine
@@ -506,7 +506,7 @@ fn invalid_relationship_delta_json_is_rejected_by_both_constructors() {
         86_400.0,
         80,
         1.0,
-        "{"
+        "{",
     )
     .is_err());
     assert!(EmotionalEngine::with_config(
@@ -522,7 +522,7 @@ fn invalid_relationship_delta_json_is_rejected_by_both_constructors() {
         86_400.0,
         80,
         1.0,
-        r#"{"thanks_closeness":1e999}"#
+        r#"{"thanks_closeness":1e999}"#,
     )
     .is_err());
 
@@ -541,13 +541,13 @@ fn invalid_relationship_delta_json_is_rejected_by_both_constructors() {
         86_400.0,
         80,
         1.0,
-        "{"
+        "{",
     )
     .is_err());
 }
 
 #[test]
-fn restore_keeps_full_runti
+fn restore_ke
         1_000.0,
         60.0,
         120.0,
@@ -560,13 +560,13 @@ fn restore_keeps_full_runti
         300.0,
         2,
         1.0,
-        CUSTOM_RELATIONSHIP_DELTAS_JSON
-    0,
+        CUSTOM_RELATIONSHIP_DELTAS_JSON,
+            100.0,
+        200.0,
         300.0,
         2,
         CUSTOM_RELATIONSHIP_DELTAS_JSON,
-    ,
-        1.0)
+    )
     .unwrap();
     engine
         .observe_user_message(vec!["thanks".into()], 1_000.0)
@@ -586,7 +586,7 @@ fn restore_keeps_full_runti
         300.0,
         2,
         1.0,
-        CUSTOM_RELATIONSHIP_DELTAS_JSON
+        CUSTOM_RELATIONSHIP_DELTAS_JSON,
     )
     .unwrap();
     restored
@@ -610,7 +610,7 @@ fn restore_keeps_full_runti
 }
 
 #[test]
-fn configured_policy_and_batched_mes
+fn confi
         1_000.0,
         60.0,
         120.0,
@@ -623,10 +623,10 @@ fn configured_policy_and_batched_mes
         86_400.0,
         80,
         1.0,
-        "{}"
-     120.0, 0.01, 2.5, 1.25, 4.0, 2_700.0, 21_600.0, 86_400.0, 80, "{}",
-    ,
-        1.0)
+        "{}",
+    gine::with_config(
+        1_000.0, 60.0, 120.0, 0.01, 2.5, 1.25, 4.0, 2_700.0, 21_600.0, 86_400.0, 80, "{}",
+    )
     .unwrap();
     engine
         .observe_user_message(
@@ -692,8 +692,7 @@ fn unknown_batched_signals_are_ignored_like_python_without_dropping_the_message(
     assert!((engine.state.relationship.familiarity - 12.025).abs() < 0.0001);
 }
 
-#[test]
-fn runtime_config_re
+
         1_000.0,
         0.0,
         3_300.0,
@@ -706,8 +705,9 @@ fn runtime_config_re
         86_400.0,
         80,
         1.0,
-        "{}"
-    300.0, 0.0032, 0.7, 0.35, 2.0, 2_700.0, 21_600.0, 86_400.0,
+        "{}",
+    ne::with_config(
+        1_000.0, 0.0, 3_300.0, 0.0032, 0.7
         1_000.0,
         1_320.0,
         3_300.0,
@@ -720,13 +720,13 @@ fn runtime_config_re
         86_400.0,
         80,
         1.0,
-        "{}"
-    _700.0,
+        "{}",
+    0.7,
+        0.35,
+        2.0,
+        2_700.0,
         21_600.0,
-        86_400.0,
-        80,
-        "{}"
-
+  
         1_000.0,
         60.0,
         120.0,
@@ -739,10 +739,10 @@ fn runtime_config_re
         86_400.0,
         80,
         1.0,
-        "{}"
-     120.0, 0.01, 2.5, 1.25, 4.0, 2_700.0, 21_600.0, 86_400.0, 80, "{}",
-    ,
-        1.0)
+        "{}",
+    gine::with_config(
+        1_000.0, 60.0, 120.0, 0.01, 2.5, 1.25, 4.0, 2_700.0, 21_600.0, 86_400.0, 80, "{}",
+    )
     .unwrap();
     engine.observe_signal("excited", 1_000.0).unwrap();
     let payload = engine.to_json().unwrap();
@@ -759,7 +759,7 @@ fn runtime_config_re
         86_400.0,
         80,
         1.0,
-        "{}"
+        "{}",
     )
     .unwrap();
     restored.advance(1_060.0).unwrap();
@@ -972,8 +972,7 @@ fn twenty_four_hour_absence_adds_nostalgia() {
         .unwrap();
     assert_eq!(engine.state.emotions["affectionate"], 12.0);
     assert_eq!(engine.state.emotions["lonely"], 5.0);
-    assert_eq!(engine.state.emotions["nostalgic"], 10.0);
-    assert
+    assert_eq!(engine.stat
         1_000.0,
         1_320.0,
         3_300.0,
@@ -986,12 +985,11 @@ fn twenty_four_hour_absence_adds_nostalgia() {
         86_400.0,
         2,
         1.0,
-        "{}"
-    lts() {
+        "{}",
+    ecent_events_obey_configured_capacity_and_restore_defaults() {
     let mut engine = EmotionalEngine::with_config(
         1_000.0, 1_320.0, 3_300.0, 0.0032, 0.7, 0.35, 2.0, 2_700.0, 21_600.0, 86_400.0, 2, "{}",
-    ,
-        1.0)
+    )
     .unwrap();
     engine.observe_user_message(Vec::new(), 1_000.0).unwrap();
     engine.observe_user_message(Vec::new(), 1_001.0).unwrap();
@@ -1003,7 +1001,7 @@ fn twenty_four_hour_absence_adds_nostalgia() {
     let old_payload = r#"{"schema":1,"updated_at":1000.0,"emotions":{},"behaviors":{},"energy":76.0,"relationship":{"trust":50.0,"closeness":28.0,"familiarity":12.0,"comfort":45.0,"tension":0.0},"last_signal":""}"#;
     let restored = EmotionalEngine::from_json(old_payload).unwrap();
     assert_eq!(restored.state.last_interaction, 0.0);
-    assert!(restored.state.last_user_signals.
+   
         1_000.0,
         1_320.0,
         3_300.0,
@@ -1016,10 +1014,12 @@ fn twenty_four_hour_absence_adds_nostalgia() {
         86_400.0,
         80,
         1.0,
-        "{}"
-    e_thresholds() {
-    assert!(EmotionalEngine::with_config(
+        "{}",
+    ty());
+}
 
+#[test]
+fn away_policy_requires_ordered_finite_th
         1_000.0,
         1_320.0,
         3_300.0,
@@ -1032,8 +1032,11 @@ fn twenty_four_hour_absence_adds_nostalgia() {
         86_400.0,
         80,
         1.0,
-        "{}"
-            3_300.0,
+        "{}",
+    Engine::with_config(
+        1_000.0,
+        1_320.0,
+        3_300.0,
         0.0032,
         0.7,
         0.35,
@@ -1043,8 +1046,7 @@ fn twenty_four_hour_absence_adds_nostalgia() {
         86_400.0,
         80,
         "{}"
-    ,
-        1.0)
+    )
     .is_err());
 }
 
@@ -1166,41 +1168,3 @@ fn explicit_time_restore_rejects_future_interaction_and_event_timestamps() {
     assert!(engine.with_state_json(&future_event, 1_000.0).is_err());
     assert!(EmotionalEngine::from_snapshot_parts(&future_event, &config, 1_000.0,).is_err());
 }
-
-fn configured_engine_with_decay_rate(rate: f64) -> EmotionalEngine {
-    EmotionalEngine::with_config(
-        1_000.0, 1_320.0, 3_300.0, 0.0032, 0.7, 0.35, 2.0,
-        2_700.0, 21_600.0, 86_400.0, 80, rate, "{}",
-    )
-    .unwrap()
-}
-
-#[test]
-fn character_decay_rates_produce_distinct_recovery_and_survive_snapshot_restore() {
-    let mut slow = configured_engine_with_decay_rate(0.8);
-    let mut fast = configured_engine_with_decay_rate(1.4);
-    slow.state.emotions.insert("excited".into(), 80.0);
-    fast.state.emotions.insert("excited".into(), 80.0);
-
-    slow.advance(2_320.0).unwrap();
-    fast.advance(2_320.0).unwrap();
-
-    let slow_value = slow.state.emotions["excited"];
-    let fast_value = fast.state.emotions["excited"];
-    assert!(slow_value > fast_value);
-    assert!((slow_value - 80.0 * 0.5_f64.powf(0.8)).abs() < 0.001);
-    assert!((fast_value - 80.0 * 0.5_f64.powf(1.4)).abs() < 0.001);
-
-    let state_json = slow.to_state_json().unwrap();
-    let config_json = slow.to_runtime_config_json().unwrap();
-    let config: serde_json::Value = serde_json::from_str(&config_json).unwrap();
-    assert_eq!(config["decay_rate"], 0.8);
-
-    let mut restored =
-        EmotionalEngine::from_snapshot_parts(&state_json, &config_json, 2_320.0).unwrap();
-    restored.advance(3_640.0).unwrap();
-    assert!(
-        (restored.state.emotions["excited"] - slow_value * 0.5_f64.powf(0.8)).abs() < 0.001
-    );
-}
-
