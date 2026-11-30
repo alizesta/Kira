@@ -2,6 +2,7 @@
 mod error;
 mod ids;
 pub mod store;
+pub mod text;
 
 pub use error::MemoryError;
 pub use ids::{CharacterId, FactId};
