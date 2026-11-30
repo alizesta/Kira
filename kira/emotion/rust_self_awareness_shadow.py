@@ -732,6 +732,8 @@ class RustSelfAwarenessShadow:
     @staticmethod
     def _durable_unlink(path: Path) -> None:
         try:
+            if not path.parent.exists():
+                return
             path.unlink(missing_ok=True)
             if os.name != "nt":
                 directory_fd = os.open(path.parent, os.O_RDONLY)
