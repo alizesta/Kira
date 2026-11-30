@@ -249,6 +249,20 @@ impl PySelfAwarenessRuntime {
             .map(|category| category.as_str().to_owned())
     }
 
+    /// Normalize model reply metadata using the Rust-owned reply vocabulary and bounds.
+    pub fn normalize_reply_emotions_json(
+        &self,
+        emotions_json: &str,
+        intensity: f64,
+    ) -> PyResult<String> {
+        let emotions: Vec<String> = serde_json::from_str(emotions_json)
+            .map_err(|error| PyValueError::new_err(error.to_string()))?;
+        let normalized = crate::events::normalize_reply_emotions(emotions, intensity)
+            .map_err(PyValueError::new_err)?;
+        serde_json::to_string(&normalized)
+            .map_err(|error| PyValueError::new_err(error.to_string()))
+    }
+
     /// Classify weak reply-text emotion hints using the supplied validated library projection.
     pub fn classify_reply_emotion_json(
         &self,
