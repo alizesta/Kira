@@ -15,7 +15,7 @@ pub fn validate_document(payload: &str, expected_kind: &str) -> Result<String, S
     if schema != 1 {
         return Err(format!("unsupported emotion-library schema version: {schema}"));
     }
-    if expected_kind != "manifest" {
+    if expected_kind != "manifest" && expected_kind != "pack" {
         let kind = object.get("kind").and_then(Value::as_str).unwrap_or(expected_kind);
         if kind != expected_kind {
             return Err(format!("emotion-library kind mismatch: expected {expected_kind}, received {kind}"));
