@@ -455,6 +455,11 @@ class RustSelfAwarenessShadow:
         cid = self._id(character_id)
         if not isinstance(capability, str) or not isinstance(evidence_id, str):
             raise TypeError("capability and evidence_id must be strings")
+        if (
+            isinstance(now, bool) or not isinstance(now, (int, float))
+            or isinstance(confidence, bool) or not isinstance(confidence, (int, float))
+        ):
+            raise TypeError("now and confidence must be numeric")
         if limit is not None and not isinstance(limit, str):
             raise TypeError("limit must be a string or None")
         if not isinstance(correction, bool):
