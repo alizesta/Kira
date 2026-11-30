@@ -88,7 +88,7 @@ class _Speaker:
     def set_emotion(self, emotions=(), intensity=None):
         self.emotions.append((list(emotions or ()), intensity))
 
-    def speak(self, text, rate=None, pitch=None, cache=False):
+    def speak(self, text, rate=None, pitch=None, cache=False, **_tts_context):
         self.spoken.append((text, rate, pitch, cache))
 
     def stop(self):
@@ -211,6 +211,48 @@ class VoiceApplicationServiceTests(unittest.TestCase):
 
         self.assertEqual(self.speaker.spoken, [("hello", None, None, False)])
         self.assertEqual(self.speaker.stopped, 1)
+
+    def test_character_tts_profile_routes_to_registered_cloud_backend(self):
+        from kira.tts_bridge import CallableTTSBackend
+
+        cloud_calls = []
+        cloud = CallableTTSBackend(
+            lambda: [{"id": "ren-voice", "name": "Ren"}],
+            lambda text, **kwargs: cloud_calls.append((text, kwargs)) or "cloud-result",
+        )
+        service = VoiceApplicationService(
+            speaker=self.speaker,
+            listener_factory=lambda: _Listener(),
+            on_heard=lambda _text: None,
+            on_interrupted=lambda: None,
+            on_state=lambda _state: None,
+            on_error=lambda _message: None,
+            on_note=lambda _message: None,
+            on_finished=lambda *_args: None,
+            on_waiting=lambda: None,
+            tts_backends={"cloud": cloud},
+        )
+        service.set_character_tts_profile("ren", {"engine": "cloud", "voice_id": "ren-voice"})
+        result = service.speak("hello", character_id="ren", emotion="sad")
+        self.assertEqual(result, "cloud-result")
+        self.assertEqual(cloud_calls[0][0], "hello")
+        self.assertEqual(cloud_calls[0][1]["character_id"], "ren")
+        self.assertEqual(cloud_calls[0][1]["emotion"], "sad")
+        self.assertEqual(cloud_calls[0][1]["voice_id"], "ren-voice")
+        self.assertEqual(service.settings["character_tts_profiles"]["ren"]["engine"], "cloud")
+
+    def test_get_speakers_uses_character_backend_mapping(self):
+        from kira.tts_bridge import CallableTTSBackend
+
+        cloud = CallableTTSBackend(
+            lambda: [{"id": "mika-voice", "name": "Mika"}],
+            lambda *_args, **_kwargs: None,
+        )
+        self.service.register_tts_backend("cloud", cloud)
+        self.service.set_character_tts_profile("mika", {"engine": "cloud", "voice_id": "mika-voice"})
+        self.assertEqual(self.service.get_speakers("mika"), [
+            {"id": "mika-voice", "name": "Mika", "engine": "cloud"}
+        ])
 
     def test_streaming_settings_and_file_playback_are_delegated(self):
         self.service.speak("local", -5, -3, cache=True)
