@@ -1225,7 +1225,7 @@ fn verify_identity(connection: &Connection, character_id: &CharacterId) -> Resul
         [],
         |row| row.get(0),
     ).optional()?;
-    let expected_metadata_version = SCHEMA_VERSION.to_string();
+    let expected_metadata_version = version.to_string();
     if metadata_version.as_deref() != Some(expected_metadata_version.as_str()) {
         return Err(MemoryError::CorruptDatabase("schema metadata does not match SQLite user_version".to_owned()));
     }
