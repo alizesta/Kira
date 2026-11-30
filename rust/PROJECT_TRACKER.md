@@ -243,3 +243,6 @@
 - Made missing character IDs an explicit routing error at the bridge boundary; UI/runtime call sites now pass character IDs for direct and streamed local speech.
 - Static inspection found and corrected the Persian-on-Kitten fallback, scalar emotion normalization, profile rollback, and stream-generation reset edge cases.
 - No tests were run. Cloud provider SDK wiring and Windows audio acceptance remain pending; TASK-023 remains in progress.
+
+
+- Cloud stream integration: when a character maps to a cloud backend without a streaming API, the voice service buffers the growing transcript and invokes `speak` exactly once at stream completion; it never replays partial snapshots. Cancellation/direct speech clears the buffer, and cloud failures are contained at the stream boundary. Regression coverage was added; execution remains pending.
