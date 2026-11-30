@@ -208,7 +208,7 @@ fn adjust_corpus_stats(
     old_len: Option<i64>,
     new_len: Option<i64>,
 ) -> Result<(), MemoryError> {
-    let delta_count = i64::from(new_len.is_some()) - i64::from(old_len.is_some());
+    let delta_count = (if new_len.is_some() { 1_i64 } else { 0_i64 }) - (if old_len.is_some() { 1_i64 } else { 0_i64 });
     let delta_len = new_len.unwrap_or(0) - old_len.unwrap_or(0);
     let current_count: i64 = connection.query_row(
         "SELECT value FROM meta WHERE key='doc_count'", [], |row| row.get::<_, String>(0),
