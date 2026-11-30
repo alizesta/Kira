@@ -273,9 +273,6 @@ fn normalize_reactions(reactions: &mut Value) {
 
 pub fn load_directory_json(directory: &str) -> Result<String, String> {
     let base = std::path::Path::new(directory);
-    if !base.is_dir() {
-        return Err("emotion-library directory does not exist".to_owned());
-    }
     let mut warnings = Vec::new();
     let mut emotions = Vec::new();
     let mut reactions = serde_json::json!({});
