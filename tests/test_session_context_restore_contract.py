@@ -5,10 +5,11 @@ from pathlib import Path
 
 
 SOURCE = Path(__file__).resolve().parents[1] / "kira" / "ui" / "main_window_session.py"
+RUNTIME_SOURCE = Path(__file__).resolve().parents[1] / "kira" / "ui" / "main_window_runtime.py"
 
 
-def method_node(name):
-    tree = ast.parse(SOURCE.read_text(encoding="utf-8"))
+def method_node(name, path=SOURCE):
+    tree = ast.parse(path.read_text(encoding="utf-8"))
     return next(
         node for node in ast.walk(tree)
         if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.name == name
@@ -30,6 +31,15 @@ class SessionContextRestoreContract(unittest.TestCase):
         self.assertIn("self.context.state.front = self.context.state.cur = sess", source)
         self.assertIn('self.context.services.settings["active_character_id"] = cid', source)
         self.assertIn("self.context.services.mood_service.set_active_character", source)
+
+    def test_background_streaming_does_not_control_shared_front_voice_or_bubble(self):
+        begin = ast.unparse(method_node("_stream_begin", RUNTIME_SOURCE))
+        speak = ast.unparse(method_node("_speak_stream", RUNTIME_SOURCE))
+        flush = ast.unparse(method_node("_stream_flush", RUNTIME_SOURCE))
+        self.assertIn("self.context.state.cur is self.context.state.front", begin)
+        self.assertIn("self.context.state.cur is not self.context.state.front", speak)
+        self.assertIn("self.context.state.cur is self.context.state.front", flush)
+        self.assertIn("bubble.set_live", flush)
 
     def test_switch_cleans_shared_front_audio_and_attachment_ui_without_global_queue_clear(self):
         method = method_node("switch_session")
