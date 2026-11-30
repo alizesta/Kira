@@ -32,14 +32,17 @@ def _library_runtime_rules(library: object | None) -> Mapping[str, Any]:
 def build_runtime_kwargs(
     library: object | None, now: float, character_id: str | None = None,
 ) -> dict[str, Any]:
-    """Project shared and owner-scoped decay policy into the Rust runtime config."""
+    """Project shared rules and reactions.json character profiles into Rust config."""
     timestamp = float(now)
     if not math.isfinite(timestamp) or timestamp < 0:
         raise ValueError("now must be a finite non-negative timestamp")
 
     rules = _library_runtime_rules(library)
     kwargs: dict[str, Any] = {"now": timestamp}
-    profiles = rules.get("character_decay_profiles", {})
+    profiles = getattr(library, "character_decay_profiles", None) if library is not None else None
+    if profiles is None:
+        # Compatibility for callers still using the transitional rules.json location.
+        profiles = rules.get("character_decay_profiles", {})
     if not isinstance(profiles, Mapping):
         raise ValueError("character_decay_profiles must be a mapping")
     profile = profiles.get(str(character_id)) if character_id is not None else None
