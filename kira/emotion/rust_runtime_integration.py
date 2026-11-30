@@ -251,7 +251,7 @@ class RustMoodShadowIntegration:
             ) from error
 
     def recover_interrupted_authority(self, character_id: str, runtime: Any) -> bool:
-        """Restore the pre-cutover Python checkpoint before a character runtime is exposed."""
+        """Restore the latest acknowledged Rust generation before exposing a character runtime."""
         cid = RustAuthorityGate._validate_id(character_id)
         marker_path = self._authority_marker_path(cid)
         with self._lock_for(cid):
@@ -367,12 +367,12 @@ class RustMoodShadowIntegration:
             # payload, including self-model and learning history that have no Python fields.
             with runtime_lock:
                 python_seed = copy.deepcopy(getattr(runtime, "_state", None) or {})
-            recovery_shadow = RustSelfAwarenessShadow.create(sidecar_path.parent)
-            recovery_shadow.register(
-                cid, display_name, baseline_traits, recovery_time,
-                getattr(runtime, "library", None), python_state=python_seed,
-            )
             try:
+                recovery_shadow = RustSelfAwarenessShadow.create(sidecar_path.parent)
+                recovery_shadow.register(
+                    cid, display_name, baseline_traits, recovery_time,
+                    getattr(runtime, "library", None), python_state=python_seed,
+                )
                 recovery_shadow.restore_snapshot_json(
                     cid,
                     json.dumps(aggregate_payload, allow_nan=False, ensure_ascii=False),
@@ -420,7 +420,7 @@ class RustMoodShadowIntegration:
             self._clear_authority_active_marker(cid)
             self._discard_character_shadows(cid, runtime)
             _log.warning(
-                "Recovered interrupted Rust authority for %s to its pre-cutover Python checkpoint",
+                "Recovered interrupted Rust authority for %s to its latest durable aggregate generation",
                 cid,
             )
             return True
