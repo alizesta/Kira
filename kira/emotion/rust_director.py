@@ -1,0 +1,191 @@
+"""Rust-backed emotion director.
+
+Rust is the sole authority for emotional state and transitions. This adapter only:
+- parses the model's transport metadata (it never infers emotions from reply keywords),
+- submits events/replies to the injected Rust-backed MoodService,
+- projects the current Rust snapshot into avatar face/pose presentation data.
+
+No Python emotion engine, score map, decay, blending, priority or persistence lives here.
+"""
+from __future__ import annotations
+
+import time
+from types import SimpleNamespace
+from typing import Callable
+
+from .library import Library
+from .parser import parse_reply as _parse_reply
+
+
+class _EnginePresentationCompat:
+    """Tiny compatibility surface used by the avatar renderer; it stores no emotion state."""
+
+    def __init__(self) -> None:
+        self.serial = 0
+
+    def changed(self) -> None:
+        self.serial += 1
+
+    @staticmethod
+    def seed_face(_face) -> None:
+        return None
+
+
+class RustEmotionDirector:
+    def __init__(
+        self,
+        mood_service,
+        *,
+        character_id: Callable[[], str],
+        library: Library | None = None,
+        clock: Callable[[], float] = time.time,
+    ) -> None:
+        if mood_service is None:
+            raise TypeError("mood_service is required")
+        if not callable(character_id):
+            raise TypeError("character_id must be callable")
+        self.mood_service = mood_service
+        self.character_id = character_id
+        self.library = library or Library.load()
+        self.clock = clock
+        self.engine = _EnginePresentationCompat()
+        self._speaking = False
+        self._listening = False
+        self._last_signature = None
+        self._last_frame = self._neutral_frame()
+
+    @classmethod
+    def from_default(cls, mood_service, *, character_id: Callable[[], str]):
+        return cls(mood_service, character_id=character_id)
+
+    def _cid(self) -> str:
+        value = str(self.character_id() or "kira")
+        if not value or len(value) > 80 or not all(c.isascii() and (c.isalnum() or c in "_-") for c in value):
+            raise ValueError("invalid active character id for Rust emotion director")
+        return value
+
+    def _neutral_frame(self):
+        neutral = self.library.reactions.get("neutral") or {
+            "face": {"lid": 0.0, "raise": 0.0, "open": 0.0, "blush": 0.0, "smile": 0.35},
+            "gesture": "idle",
+            "base_mood": "neutral",
+        }
+        return SimpleNamespace(
+            face=dict(neutral.get("face") or {}),
+            pose={},
+            base_mood=str(neutral.get("base_mood") or "neutral"),
+            active=False,
+            dominant="neutral",
+            members=[],
+            speaking=self._speaking,
+            listening=self._listening,
+        )
+
+    def parse_reply(self, raw):
+        # Tags are a transport contract from the model, not a Python emotion classifier.
+        return _parse_reply(raw, self.library, keyword_fallback=False)
+
+    def format_hint(self) -> str:
+        ids = [item.id for item in self.library.emotions.values() if item.id != "neutral"] + ["neutral"]
+        return (
+            " OUTPUT FORMAT (avatar metadata, never shown to the user): begin every reply with one "
+            "emotion tag alone on the first line, written [emotion:intensity], for example [smug:70]. "
+            "Intensity is 0-100. Up to three emotions may be combined with +, for example "
+            "[shy+affectionate:55]. Allowed emotions: " + ", ".join(ids) + ". "
+            "Choose the character's actual emotional response. Write the real reply on the next line. "
+            "Optionally add one [user:state] line only when the user's state is clear; omit it when unsure."
+        )
+
+    def on_reply(self, meta, now=None):
+        if meta is None or not meta.emotions:
+            return False
+        self.mood_service.on_reply(
+            meta.emotions,
+            meta.intensity,
+            now=now,
+            text=meta.text,
+            character_id=self._cid(),
+        )
+        self.engine.changed()
+        return True
+
+    def event(self, name, now=None):
+        self.mood_service.on_event(name, character_id=self._cid())
+        if name in ("tts_started", "response_started"):
+            self._speaking = name == "tts_started"
+        elif name in ("tts_stopped", "response_finished", "response_failed", "response_cancelled", "user_interrupt"):
+            self._speaking = False
+        if name == "user_message":
+            self._listening = True
+        elif name in ("response_started", "response_finished", "response_failed", "response_cancelled", "user_interrupt"):
+            self._listening = False
+        self.engine.changed()
+
+    def request_direct(self, name, intensity=None, hold=None):
+        emotion_id = self.library.resolve_name(name)
+        if emotion_id is None:
+            return False
+        self.mood_service.on_reply(
+            [emotion_id],
+            65 if intensity is None else float(intensity),
+            now=self.clock(),
+            character_id=self._cid(),
+        )
+        self.engine.changed()
+        return True
+
+    def release_direct(self, now=None):
+        self.event("response_cancelled", now=now)
+
+    def set_speaking(self, on):
+        self._speaking = bool(on)
+        self.engine.changed()
+
+    def base_mood(self, now=None):
+        return str(self.mood_service.current(character_id=self._cid()).get("emotion", "neutral") or "neutral")
+
+    def tick(self, now=None):
+        state = self.mood_service.current(
+            now=self.clock() if now is None else now,
+            character_id=self._cid(),
+        )
+        emotion_id = self.library.resolve_name(state.get("emotion", "neutral")) or "neutral"
+        emotion = self.library.get(emotion_id)
+        intensity = max(0.0, min(100.0, float(state.get("intensity", 0.0) or 0.0)))
+        if emotion is None:
+            return self._neutral_frame()
+
+        reaction = self.library.reaction_for(emotion)
+        neutral = self.library.reactions.get("neutral") or {"face": {}}
+        neutral_face = neutral.get("face") or {}
+        reaction_face = reaction.get("face") or {}
+        strength = intensity / 100.0
+        face = {
+            key: float(neutral_face.get(key, 0.0))
+            + (float(reaction_face.get(key, neutral_face.get(key, 0.0))) - float(neutral_face.get(key, 0.0))) * strength
+            for key in ("lid", "raise", "open", "blush", "smile")
+        }
+        gesture = self.library.gesture(reaction.get("gesture"))
+        pose = {}
+        for item in gesture.get("pose", []):
+            part, channel = item.get("part"), item.get("channel")
+            if part and channel:
+                key = (part, channel)
+                pose[key] = pose.get(key, 0.0) + float(item.get("value", 0.0)) * strength
+
+        signature = (self._cid(), emotion_id, round(intensity, 2), tuple(sorted(pose.items())))
+        if signature != self._last_signature:
+            self.engine.changed()
+            self._last_signature = signature
+        frame = SimpleNamespace(
+            face=face,
+            pose=pose,
+            base_mood=str(reaction.get("base_mood") or emotion_id),
+            active=emotion_id != "neutral" and intensity >= float(self.library.rules.get("min_visible_intensity", 6)),
+            dominant=emotion_id,
+            members=[(emotion, intensity, 1.0)],
+            speaking=self._speaking,
+            listening=self._listening,
+        )
+        self._last_frame = frame
+        return frame

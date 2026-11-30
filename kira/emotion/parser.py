@@ -73,7 +73,7 @@ def parse_token(content, library):
     return (ids, intensity) if ids else None
 
 
-def parse_reply(reply, library, rules=None):
+def parse_reply(reply, library, rules=None, *, keyword_fallback=True):
     raw = re.sub(r"<think>.*?(</think>|$)", "", str(reply or ""), flags=re.S)
     raw, user_states = extract_user_states(raw)
     raw, body_cmds = _body.extract(raw)                      # [body:raise_right_hand] tags: removed from the text, returned separately
@@ -100,9 +100,10 @@ def parse_reply(reply, library, rules=None):
     text = re.sub(r"\n{3,}", "\n\n", text).strip(" \t\r\n-:")
     if found:
         return ReplyMeta(text, found[0], found[1], "tag", body_cmds, user_states)
-    guess = detect_from_text(text, library, rules)
-    if guess:
-        return ReplyMeta(text, [guess[0]], guess[1], "keywords", body_cmds, user_states)
+    if keyword_fallback:
+        guess = detect_from_text(text, library, rules)
+        if guess:
+            return ReplyMeta(text, [guess[0]], guess[1], "keywords", body_cmds, user_states)
     return ReplyMeta(text, [], None, "none", body_cmds, user_states)
 
 

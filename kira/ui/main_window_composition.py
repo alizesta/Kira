@@ -70,6 +70,7 @@ def initialize_main_window(
         make_icon,
         winfx,
     )
+    from ..emotion.rust_director import RustEmotionDirector
     from .application_adapters import (
         create_chat_application_ports,
         create_voice_application_ports,
@@ -229,7 +230,10 @@ def initialize_main_window(
         set_desktop_context_provider(self.services.desktop_context_application_service.summary)
     self.session._tool_plan = None             # tool plan of the message being answered (None = ordinary chat, nothing added to the prompt)
     self.services.ollama_client = self.services.provider_application_service.create_ollama_client(self.services.settings)
-    self.adapters.director = EmotionDirector.from_default()        # emotion library + engine (kira/emotion, emotion_library/)
+    self.adapters.director = RustEmotionDirector(
+        mood_service,
+        character_id=lambda: str(getattr(self.state.cur, "cid", "kira") or "kira"),
+    )  # Rust owns emotional state; Python only maps its snapshot to avatar presentation.
     self.adapters.animator = EmotionFaceAnimator(self.host, director=self.adapters.director)
     # One window-owned manager will serve all future UI motion features.
     self.adapters.motion = MotionManager(self.host)
