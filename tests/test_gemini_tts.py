@@ -146,6 +146,17 @@ class GeminiTTSBackendTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "WAV معتبر"):
             synthesize("Hello", SimpleNamespace(gen=1))
 
+    def test_permanent_api_errors_are_not_retried(self):
+        class BadRequest(Exception):
+            code = 400
+
+        error = self.backend._map_api_error(BadRequest("invalid request"))
+        self.assertEqual(error.status_code, 400)
+        self.assertFalse(error.retryable)
+
+        programming_error = self.backend._map_api_error(ValueError("bad response shape"))
+        self.assertFalse(programming_error.retryable)
+
     def test_api_errors_are_classified_for_existing_tts_retry_worker(self):
         class TemporaryAPIError(Exception):
             code = 503
