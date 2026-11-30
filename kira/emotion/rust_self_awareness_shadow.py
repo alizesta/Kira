@@ -72,16 +72,23 @@ class RustSelfAwarenessShadow:
             if engine_type is None or not hasattr(engine_type, "with_config"):
                 raise RustSelfAwarenessUnavailable("extension lacks configured EmotionalEngine")
             config_json = engine_type.with_config(**build_runtime_kwargs(library, timestamp)).runtime_config_json()
-        state_json = build_rust_state_json(python_state, timestamp, library) if python_state is not None else None
-        self._runtime.register_json(
-            json.dumps(payload, allow_nan=False, ensure_ascii=False),
-            timestamp, config_json, state_json,
-        )
+        profile_json = json.dumps(payload, allow_nan=False, ensure_ascii=False)
         if python_state is not None:
-            learning_json = build_rust_learning_json(
-                python_state, cid, baseline_traits, timestamp,
+            if not isinstance(python_state, Mapping):
+                raise TypeError("legacy runtime state must be a mapping")
+            imported = self._runtime.import_legacy_runtime_json(
+                profile_json,
+                json.dumps(dict(python_state), allow_nan=False, ensure_ascii=False),
+                timestamp,
+                config_json,
             )
-            self._runtime.restore_learning_json(cid, learning_json, timestamp)
+            if not isinstance(imported, str) or not imported:
+                raise RustSelfAwarenessUnavailable("native legacy importer returned no aggregate")
+        else:
+            self._runtime.register_json(
+                profile_json,
+                timestamp, config_json, None,
+            )
 
     def classify_user_message(self, text: str) -> list[str]:
         try:
