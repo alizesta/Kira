@@ -51,12 +51,15 @@ class RustSelfAwarenessShadow:
     def register(
         self, character_id: str, display_name: str, baseline_traits: Mapping[str, float],
         now: float, library: object | None = None, python_state: Mapping[str, Any] | None = None,
+        identity_version: int = 1,
     ) -> None:
         cid = self._id(character_id)
         timestamp = float(now)
         if not math.isfinite(timestamp) or timestamp < 0:
             raise ValueError("timestamp must be finite and non-negative")
-        payload = {"id": cid, "display_name": str(display_name), "identity_version": 1,
+        if isinstance(identity_version, bool) or not isinstance(identity_version, int) or not 1 <= identity_version <= 0xFFFFFFFF:
+            raise ValueError("identity_version must be a positive 32-bit integer")
+        payload = {"id": cid, "display_name": str(display_name), "identity_version": identity_version,
                    "baseline_traits": dict(baseline_traits)}
         config_json = None
         if library is not None:
