@@ -23,7 +23,7 @@ _KITTENML_OMITTED_DEPENDENCIES = frozenset({
     "torchaudio",
 })
 _KITTENML_MISSING_RE = re.compile(
-    r"^kittenml\\s+0\\.9\\.8 requires ([A-Za-z0-9_.-]+)(?:\\s*[<>=!~].*)?, which is not installed\\.$",
+    r"^kittenml\s+0\.9\.8 requires ([A-Za-z0-9_.-]+)(?:\s*[<>=!~].*)?, which is not installed\.$",
     re.IGNORECASE,
 )
 
