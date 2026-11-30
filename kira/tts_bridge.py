@@ -65,8 +65,8 @@ class LocalSpeakerBackend:
         if not isinstance(settings, dict):
             settings = {}
         if self.engine_id == "kitten":
-            model = str(settings.get("kitten_model") or "mini").strip().lower()
-            return [{"id": model, "name": f"KittenTTS {model}", "engine": self.engine_id}]
+            from . import kitten_tts
+            return [dict(item, engine=self.engine_id) for item in kitten_tts.get_speakers()]
         model_path = str(settings.get("local_voice_tts_model") or "").strip()
         speakers = [{
             "id": model_path or "mana",
