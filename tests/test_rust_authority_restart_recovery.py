@@ -106,7 +106,22 @@ def _aggregate(character_id: str, captured_at: float) -> dict:
         "emotional_engine_json": json.dumps(emotional_state),
         "runtime_config_json": "{}",
         "self_model": {},
-        "emotional_memories": [],
+        "emotional_memories": [
+            {
+                "character_id": character_id,
+                "id": f"{character_id}-memory-1",
+                "kind": "interaction",
+                "provenance": {"user_interaction": {"signal": "praise"}},
+                "text": "A meaningful conversation",
+                "created_at": int(captured_at - 4),
+                "reinforced_at": int(captured_at - 1),
+                "last_recalled_at": int(captured_at - 0.5),
+                "recall_count": 2,
+                "reinforcements": 1,
+                "speaker": "user",
+                "impact": 24.0,
+            },
+        ],
     }
     return {
         "schema_version": 4,
@@ -157,6 +172,9 @@ def test_interrupted_authority_restores_latest_rust_aggregate_and_python_project
     assert runtime._state["behaviors"] == {"playful": 20.0}
     assert runtime._state["relationship"]["trust"] == 61.0
     assert runtime._state["feedback_evidence"]["liked_support"]["count"] == 2
+    assert runtime._state["memories"][0]["id"] == "kira-memory-1"
+    assert runtime._state["memories"][0]["signal"] == "praise"
+    assert runtime._state["memories"][0]["reinforcements"] == 1
     assert runtime._state["last_initiative"] == 9.5
     assert runtime.base_traits
     assert json.loads(runtime.path.read_text(encoding="utf-8")) == runtime._state
