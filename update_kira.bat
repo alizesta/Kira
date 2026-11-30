@@ -75,6 +75,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File "%KIRA_BACKUP_HELPER%" -Repo
 set "KIRA_BACKUP_RESULT=%ERRORLEVEL%"
 del /q "%KIRA_BACKUP_HELPER%" >nul 2>&1
 if not "%KIRA_BACKUP_RESULT%"=="0" goto :backup_fail
+set "KIRA_BACKUP_READY=1"
 
 git show-ref --verify --quiet "refs/heads/%BRANCH%"
 if errorlevel 1 (
@@ -167,6 +168,7 @@ exit /b 0
 echo.
 echo [ERROR] Git checkout completed, but local files do not match origin/%BRANCH%.
 echo The updater did not report success. Check the Git status and retry.
+if "%KIRA_BACKUP_READY%"=="1" echo [RECOVERY] Run rollback.bat to restore the pre-update revision.
 pause
 exit /b 1
 
@@ -180,12 +182,14 @@ exit /b 1
 :install_fail
 echo.
 echo [ERROR] Kira files were updated, but dependency/model setup failed.
+if "%KIRA_BACKUP_READY%"=="1" echo [RECOVERY] Run rollback.bat to restore the pre-update revision.
 pause
 exit /b 1
 
 :git_fail
 echo.
 echo [ERROR] Update failed. Check internet connection and GitHub access.
+if "%KIRA_BACKUP_READY%"=="1" echo [RECOVERY] If files were changed, run rollback.bat to restore the pre-update revision.
 pause
 exit /b 1
 
