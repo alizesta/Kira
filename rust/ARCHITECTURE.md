@@ -120,7 +120,7 @@ Python avatar/UI layer:
 | `memory` | character-owned emotional/interaction memories, retention and reinforcement | evidence facts about the user |
 | `introspection` | bounded self-state assessment, uncertainty and evidence-linked reflection | claims of sentience or hidden chain-of-thought |
 | `runtime` | per-character aggregate and registry; isolation boundary | UI, provider, filesystem policy |
-| Python adapter | timestamp conversion, durable file persistence, typed DTOs, prompt wording and avatar rendering; explicit rollback only | duplicate domain rules or silent production fallback |
+| Python adapter | raw legacy file paths, timestamp conversion, durable Rust-aggregate sidecar I/O, typed DTOs, prompt wording and avatar rendering | emotion decisions, legacy JSON parsing, Python-owned rollback state or silent production fallback |
 
 ## Ownership and isolation invariants
 
@@ -154,7 +154,7 @@ Python avatar/UI layer:
 - Python parity suite passes against frozen fixtures; no unexplained mismatch in state, timing, retention, or trait learning.
 - PyO3 import and round-trip work on the target Windows build.
 - Character isolation tests prove no cross-character state leakage.
-- The legacy Python runtime is retained only for one-time state import/recovery compatibility; it is not an emotion authority or production fallback. Application-level rollback to Python emotion authority is disabled.
+- The legacy Python runtime has been removed. Rust reads and imports historical JSON files directly on first access; Python exposes only file paths. Rollback to Python emotion authority is disabled.
 - Self-awareness is evaluated as observable engineering capabilities (self-state accuracy, uncertainty calibration, memory provenance, self-correction and identity consistency), not as proof of subjective consciousness.
 
 
@@ -241,7 +241,7 @@ The facade coordinates modules; it does not implement their policies. No module 
 - Version-3 `CharacterSnapshot` captures the validated profile/character ID, sub-second `f64` capture timestamp, serialized emotional domain state, complete validated runtime policy, self-model and live emotional-memory records. Memory/reflection records retain integer-second timestamps and are evaluated against the exact fractional capture time. Unknown fields, future capability evidence/reflection timestamps, unsupported schema, invalid config, capture/engine timestamp drift, future timestamps, invalid memory payloads and capacity overflow are rejected.
 - `CharacterRegistry::snapshot_json` and `restore_snapshot_json` operate on one validated `CharacterId`; restore is assembled and validated before replacing an existing aggregate. Runtime policy is part of the snapshot, so restoring into a new aggregate preserves half-lives, thresholds, event limits and relationship deltas. The aggregate's own schema version remains independent from the snapshot envelope version.
 - `python_bridge.rs` exposes the aggregate through a narrow PyO3 `CharacterState` class. `rust_policy.py` projects the validated Python runtime policy; `rust_persistence.py` writes a versioned per-character sidecar with fsync + atomic replace and rejects stale/cross-character/corrupt restores.
-- Sidecar persistence is the durable Rust aggregate store used by production authority after cutover. Python's durable state file is a migration/rollback projection; runtime crash/restart behavior remains unverified.
+- Sidecar persistence is the durable Rust aggregate store used by production authority after cutover. Historical Python state files are read-only migration inputs; no Python emotional-state projection is maintained.
 
 ### KR-05 identity and evidence-backed self-model
 
@@ -259,7 +259,7 @@ The facade coordinates modules; it does not implement their policies. No module 
 - Every adjustment creates a new version and keeps the previous profile in a bounded history with its cause. Rollback restores traits and evidence of an earlier version as a new, higher version; the pre-rollback profile is kept so a rollback can be undone. Other characters are never touched.
 - JSON export is character-stamped. Restore validates scope, schema, trait bands, evidence shape, timestamps and version ordering first and replaces state atomically.
 - The legacy `CharacterSnapshot` schema v3 remains unchanged for compatibility. `aggregate_snapshot` schema v4 wraps the v3 snapshot and the character's validated `learning_json`; facade/PyO3 `snapshot_json` and `restore_snapshot_json` now use this complete aggregate. A bare v3 payload remains accepted: restoring into an existing character preserves its live learning, while rebuilding a missing character starts learning at baseline.
-- The PyO3 facade has no parallel `LearningState` map. Feedback learning and emotion effects are staged through the single `CharacterState` owner; view, rollback and restore delegate to scoped runtime APIs. The Python shadow sidecar schema v2 persists one aggregate; schema-v1 split sidecars are explicitly migrated through the atomic aggregate restore path.
+- The PyO3 facade has no parallel `LearningState` map. Feedback learning and emotion effects are staged through the single `CharacterState` owner; view, rollback and restore delegate to scoped runtime APIs. The Python adapter persists one Rust-owned aggregate sidecar; schema-v1 split sidecars are explicitly migrated through the atomic aggregate restore path.
 
 ### Character state boundaries
 
@@ -289,7 +289,7 @@ The facade coordinates modules; it does not implement their policies. No module 
 
 ### KR-08 facade shadow integration
 
-The facade is exposed as a PyO3 `SelfAwarenessRuntime`; the wrapper scopes operations by validated character ID and delegates learning reads, feedback, rollback and restore to the one `CharacterState` owner. The Python `RustSelfAwarenessShadow` adapter stores an atomic, character-specific schema-v4 aggregate sidecar and imports legacy learning evidence. `RustMoodShadowIntegration` implements owner-approved per-character production cutover, durable active markers, latest-aggregate restart rehydration/resume, Python projection with durable read-back and explicit full-character rollback. Native/PyO3, parity, restart, isolation and rollback acceptance remain unverified.
+The facade is exposed as a PyO3 `SelfAwarenessRuntime`; the wrapper scopes operations by validated character ID and delegates learning reads, feedback, rollback and restore to the one `CharacterState` owner. The Python `RustSelfAwarenessShadow` adapter stores an atomic, character-specific schema-v4 aggregate sidecar and imports legacy learning evidence. `RustMoodShadowIntegration` implements owner-approved per-character production cutover, durable active markers and latest-aggregate restart rehydration/resume. Python performs filesystem orchestration only; snapshot validation and restore execute through the Rust facade. The Python rollback entry point rejects any attempt to restore a Python emotion engine. Native/PyO3, parity, restart, isolation and rollback acceptance remain unverified.
 
 ## Normative refinements extracted from the project tracker (2026-11-30)
 
@@ -402,7 +402,7 @@ The per-character `CharacterState` aggregate owns emotional memories alongside e
 
 The Python adapter imports legacy memory records through `rust_memory_migration.py`, which preserves deterministic IDs and provenance and reports dropped/adjusted records rather than silently coercing them. In opt-in shadow mode, one aggregate facade is seeded from the same Python state as the KR-10 emotion mirror. Each canonical event is applied to both, and the aggregate emotion/relationship projection must match the narrow Rust mirror. Live memory create/reinforcement notifications emit typed `MemoryCreated`/`MemoryReinforced` envelopes to both Rust transition mirrors, keeping their event ledgers and progression clocks aligned; live recall is compared by ranked result order. Full collection restore is reserved for loss-aware legacy migration and reset. The aggregate sidecar is atomically persisted after successful parity. On restart, semantic comparison excludes only the aggregate's durable processed-event ledger because the narrow projection is rebuilt from Python; event IDs are UUID-backed to prevent collisions with that retained ledger. Any migration loss, scope violation or mismatch disables only the affected character.
 
-Relationship lifecycle transitions are carried by the same canonical event stream: user signals, replies, feedback, elapsed-time recovery, absence/reunion, initiative, library/application events and reset. After first-access cutover, Rust is the production state and semantic-read authority; Python is retained only for explicit rollback. Runtime parity remains unverified.
+Relationship lifecycle transitions are carried by the same canonical event stream: user signals, replies, feedback, elapsed-time recovery, absence/reunion, initiative, library/application events and reset. After first-access cutover, Rust is the sole production state and semantic-read authority. Python retains only filesystem orchestration for Rust snapshots; no Python emotion rollback target exists. Runtime parity remains unverified.
 
 ## Stage 2 — behavioral and data correctness source audit (2026-11-30)
 
@@ -445,16 +445,16 @@ The following matrix records the production boundary after owner-approved source
 | Emotional memory create/reinforce/prune/recall | Rust aggregate owns memory lifecycle and typed provenance | Rust recall/projection | Rust aggregate sidecar | Full per-character checkpoint |
 | Capability/limit evidence, errors, verified corrections, reflection | Rust self-model facade validates and owns character-scoped evidence | Rust self-model projection | Rust aggregate sidecar | Full per-character checkpoint |
 | Prompt, mood and semantic avatar expression | Rust owns semantic state; Python only formats wording and renders | Rust projection | Rust aggregate sidecar | Python never owns the semantic projection |
-| Native state snapshots and restore | Rust defines schemas and validates aggregate payloads; Python transports bytes | Rust projection | Rust aggregate sidecar; Python durable projection is rollback-only | Latest-generation restart recovery |
-| Rollback | Rust aggregate and Python rollback projection are reconciled from the pre-cutover journal | Disabled; no Python emotion authority | Restored Rust aggregate + durable Python state + disabled marker | Character-local; disabled marker prevents automatic reactivation |
+| Native state snapshots and restore | Rust defines schemas and validates aggregate payloads; Python transports bytes | Rust projection | Rust aggregate sidecar; Python performs file I/O only | Latest-generation restart recovery |
+| Rollback | Rust aggregate snapshot is restored through the Rust facade; Python only writes/reads the durable journal and disabled marker | Rust projection | Restored Rust aggregate sidecar + disabled marker | Character-local; disabled marker prevents automatic reactivation |
 
-**Hard boundary:** production mood mutations and semantic reads must use the Rust aggregate after first-access cutover; a Rust failure must never be hidden by Python fallback. Full-character rollback validates scope, restores the pre-cutover aggregate and Python projection, performs a durable Python write/read-back, seals recovery slots and attempts to restore the pre-rollback state on failure. On restart, the active marker requires the newest valid schema-v4 sidecar; native validation restores the complete aggregate, Python-compatible projection is durably reconciled and owner-approved authority resumes while the active marker remains. Explicit rollback writes a durable disabled marker before clearing the active marker, preventing automatic reactivation. These paths are authored but not runtime-verified.
+**Hard boundary:** production mood mutations and semantic reads use the Rust aggregate after first-access cutover; a Rust failure is never hidden by Python fallback. Rollback restores a character-scoped Rust aggregate through the PyO3 facade. Python only persists and reads the rollback journal, active marker and disabled marker; it cannot reconstruct or reactivate a Python emotion engine. On restart, the active marker requires the newest valid schema-v4 sidecar; native validation restores the complete aggregate and owner-approved authority resumes while the active marker remains. Explicit rollback writes a durable disabled marker, preventing automatic reactivation. These paths are authored but not runtime-verified.
 
 ## KR-13 owner-approved authority cutover (source implemented; runtime unverified)
 
 Production reads can be projected from the Rust `CharacterState` aggregate through `production_snapshot`; the Mood facade routes current mood, avatar expression and prompt context through that projection only for an explicitly accepted character. Canonical mutations, feedback and high-signal memory events also have an aggregate-only path that skips the Python oracle once authority is accepted.
 
-The verified activation path remains per-character and requires all six explicit gates: Windows native build, PyO3 import, full parity, persistence/restart, concurrency/isolation and character rollback. That path is process-local/default-off and remains blocked. Separately, the owner explicitly authorized an unverified source cutover: first mood access migrates each character and enables Rust without fabricating gate results. The full-state rollback/reconciliation path is implemented in RustSelfAwarenessShadow.capture_rollback_point and rollback_character. Startup recovery restores the latest acknowledged aggregate and resumes owner-approved authority; explicit rollback writes a durable opt-out marker. These paths have not been runtime-verified. Rust failures after cutover propagate; Python fallback is not available.
+The verified activation path remains per-character and requires all six explicit gates: Windows native build, PyO3 import, full parity, persistence/restart, concurrency/isolation and character rollback. That path is process-local/default-off and remains blocked. Separately, the owner explicitly authorized an unverified source cutover: first mood access migrates each character and enables Rust without fabricating gate results. The Rust-only checkpoint path is exposed by RustSelfAwarenessShadow.capture_rollback_point and restore_snapshot_json; Python handles durable journal I/O and rejects rollback to a Python emotion runtime. Startup recovery restores the latest acknowledged aggregate and resumes owner-approved authority; explicit rollback writes a durable opt-out marker. These paths have not been runtime-verified. Rust failures after cutover propagate; Python fallback is not available.
 
 ## Native legacy-file import boundary (2026-11-30)
 
