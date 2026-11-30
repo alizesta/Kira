@@ -259,6 +259,22 @@ class RustSelfAwarenessShadow:
             },
         })
 
+    def prepare_memory_event(
+        self, character_id: str, kind: str, text: str, impact: float,
+        now: float, signal: str | None = None,
+    ) -> dict[str, Any] | None:
+        try:
+            encoded = self._runtime.prepare_memory_event_json(
+                self._id(character_id), str(kind), str(text or ""), float(impact),
+                float(now), signal,
+            )
+            result = json.loads(encoded)
+        except Exception as error:
+            raise RustSelfAwarenessUnavailable("Rust emotional memory event preparation failed") from error
+        if result is not None and not isinstance(result, dict):
+            raise RustSelfAwarenessUnavailable("Rust memory event preparation returned an invalid payload")
+        return result
+
     def observe_memory(self, character_id: str, kind: str, text: str, impact: float,
                        now: float, signal: str | None = None) -> bool:
         cid = self._id(character_id)
