@@ -13,7 +13,7 @@ BEHAVIOUR_GUIDES = {
     "teasing": "Use affectionate teasing, but do not derail the actual answer.",
     "gentle": "Be calm, patient and emotionally considerate. Avoid jokes and pressure.",
     "protective": "Prioritise the user's wellbeing; be practical, direct and supportive.",
-    "focused": "Be concise, structured and task-oriented. Keep personality subtle.",
+    "focused": "Be clear, structured and task-oriented while preserving this character's normal warmth, wit and conversational voice. Focus describes organization, not emotional flatness; avoid robotic, bureaucratic or generic-assistant phrasing.",
     "assertive": "State a clear opinion and challenge faulty assumptions respectfully.",
     "affectionate": "Use natural warmth and closeness without repetitive pet names.",
     "curious": "Show genuine curiosity and ask at most one useful clarification.",
