@@ -150,3 +150,13 @@
 - Added `tests/test_emotion_decay_profiles.py` for distinct rates, unknown-character fallback, missing-rate neutral behavior, and invalid values.
 - Audited prompt integration: `mood._build_block()` calls `_rust_authoritative_snapshot()`, which calls `RustMoodShadowIntegration.authoritative_snapshot()`; that obtains `production_snapshot()`, whose `view_json(character_id, now)` advances the Rust aggregate before projecting emotion/behavior into the prompt. Thus the next prompt reads the time-decayed state with explicit character scope.
 - Tests have not been executed in this remote-only environment. TASK-020 remains in progress.
+
+
+## TASK-020 Reactions Integration Correction (2026-11-30)
+
+- Moved per-character `decay_rate` profiles from the transitional `rules.json` location into top-level `character_decay_profiles` in `reactions.json`, matching the task's explicit data contract.
+- `Library._add_reactions` now loads those profiles into `Library.character_decay_profiles`; `rust_policy.build_runtime_kwargs` resolves the exact character ID from that loaded library and validates its rate before projecting the per-character emotion/behavior half-lives into Rust.
+- Removed the profiles from shared `rules.json`; shared runtime decay values remain there. The Rust aggregate snapshot stores `runtime_config_json`, so its existing restore path reconstructs the per-character config rather than relying on registration defaults.
+- Replaced the profile tests with loader-backed tests that load the actual emotion library and assert distinct Kira/Ren/Mika half-lives, neutral fallback for unknown IDs, and invalid/missing rate behavior.
+- Prompt projection remains through the existing Rust-authoritative mood snapshot path; no Python decay was introduced.
+- Tests have not yet been executed. TASK-020 remains in progress pending local test execution and final integration checks.
