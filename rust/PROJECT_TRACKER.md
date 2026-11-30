@@ -85,7 +85,16 @@
 
 ---
 
-## TASK-016 Investigation Notes\n\n- Confirmed character chat queues/coordinators are session-scoped; blindly clearing all coordinators on tab switch would break background sessions.\n- Switching stops front-session live speech, resets shared streaming voice, clears front attachment tiles, switches mood runtime via character-scoped Rust authority, and restores that session draft/history.\n- Rust self-awareness/emotion runtime stores per-character state via CharacterId registry and ContextVar-backed mood scope.\n- Fixed a stale active-character identity restoration edge case in `SessionController._as`: when the previous session was removed during a callback, the fallback front session is now restored and settings identity is taken from that surviving session rather than the stale previous CID.\n- Added `tests/test_session_context_restore_contract.py` to guard the restoration contract.\n- Remaining: continue auditing switch/transient-state policy and execute tests in a local runtime. Tests have not been run in this remote-only review.\n\n## Progress Summary
+## TASK-016 Investigation Notes
+
+- Confirmed character chat queues/coordinators are session-scoped; blindly clearing all coordinators on tab switch would break background sessions.
+- Switching stops front-session live speech, resets shared streaming voice, clears front attachment tiles, switches mood runtime via character-scoped Rust authority, and restores that session draft/history.
+- Rust self-awareness/emotion runtime stores per-character state via CharacterId registry and ContextVar-backed mood scope.
+- Fixed a stale active-character identity restoration edge case in `SessionController._as`: when the previous session was removed during a callback, the fallback front session is now restored and settings identity is taken from that surviving session rather than the stale previous CID.
+- Added `tests/test_session_context_restore_contract.py` to guard the restoration contract.
+- Remaining: continue auditing switch/transient-state policy and execute tests in a local runtime. Tests have not been run in this remote-only review.
+
+## Progress Summary
 
 | Phase | Total Tasks | Done | In Progress | Pending |
 | :--- | :---: | :---: | :---: | :---: |
