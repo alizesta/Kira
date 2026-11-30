@@ -28,6 +28,7 @@ The second split is an architectural estimate, not a measured LOC ratio. Python 
 | Emotional-memory eligibility, candidate selection, create/reinforce, recall and retention | Rust | `memory.rs` and aggregate event handling |
 | Feedback learning, learned traits, evidence, self-model and reflection limits | Rust | `learning.rs`, `introspection.rs`, `self_awareness.rs` |
 | Character isolation and snapshot validation/restore | Rust | `CharacterId`, per-character registry/aggregate and versioned snapshots |
+| Tool-result evidence candidate assembly and reflection-hint text | Python adapter | \`kira/emotion/rust_self_model_observer.py\` converts application tool summaries into candidate evidence and hint payloads; Rust validates and stores them and enforces self-model/reflection policy |
 | Model tag syntax extraction and removal from visible reply | Python adapter | `kira/emotion/parser.py`; tags are untrusted transport metadata and Rust validates accepted values |
 | Emotion library definitions, aliases, reaction/gesture/animation assets and character decay profile input | Python data/config adapter | `kira/emotion/library.py`, `emotion_library/*.json`; numeric runtime effects/config are validated and applied by Rust |
 | Prompt wording and DTO construction | Python presentation | `kira/mood.py`, `kira/character/decision.py`; decision selection itself delegates to Rust |
@@ -53,7 +54,7 @@ Python is still present in the emotion subsystem, but these responsibilities are
 - Prompt phrasing, repetition guard integration, avatar reaction/pose rendering.
 - Durable filesystem operations for Rust-owned snapshots and migration journals.
 
-These areas explain why the whole subsystem is not described as 100% Rust. Moving UI rendering, model transport parsing or filesystem calls into the Rust domain crate would violate the intended boundary.
+These areas explain why the whole subsystem is not described as 100% Rust. In addition, the application-side self-model observer assembles tool-result evidence candidates and reflection text in Python before submitting them to Rust; Rust remains responsible for validation, ownership, capability status and reflection constraints. Moving UI rendering, model transport parsing or filesystem calls into the Rust domain crate would violate the intended boundary.
 
 ## Verification status — do not conflate source cutover with acceptance
 
