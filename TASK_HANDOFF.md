@@ -472,6 +472,6 @@ Character specialization and generated portraits. The implementation is complete
 - Working branch: `new-main` (per mandatory tracker rule; no task branch created).
 - Audited existing implementation: `EmotionalState.updated_at` provides elapsed-time tracking and exponential half-life decay already applies to emotion values and behavior baselines. TASK-019 retains shared decay settings; per-character profiles remain TASK-020.
 - Fixed energy recovery overflow in `rust/emotional_engine/src/emotional_engine/transitions.rs`: saturate at 100 before multiplying elapsed time by recovery rate.
-- Added regression tests in `rust/emotional_engine/src/emotional_engine/tests.rs` for monotonic decay, behavior baseline recovery, zero elapsed stability, and extreme finite elapsed time.
+- Added regression tests in `rust/emotional_engine/src/emotional_engine/tests.rs` for monotonic decay, behavior baseline recovery, zero elapsed stability, and extreme finite elapsed time. Follow-up static review increased the long-horizon decay loop from 24 to 40 intervals because 24 intervals did not decay `gentle` below the 0.8 visibility threshold; the extreme-time case now also asserts relationship tension remains finite and saturates at zero.
 - Verification pending: `cargo test`, `cargo fmt --check`, Clippy, PyO3 build/import and Windows runtime have not been run in this remote GitHub-only environment.
 - Status: in progress; do not mark done until native acceptance checks pass.
