@@ -257,6 +257,12 @@ class RouterRouteTests(unittest.TestCase):
         self.assertTrue(candidates)
         self.assertTrue(all(r._route_supports_vision(item, r._provider_cfg(item)) for item in candidates))
 
+    def test_provider_vision_opt_in_does_not_allow_embedding_routes(self):
+        s, r = make("openrouter", ollama=False)
+        s["providers"]["openrouter"]["vision_enabled"] = True
+        route = routes.add_route(s, "openrouter", "text-embedding-3-small", enabled=True)
+        self.assertFalse(r._route_supports_vision(route, r._provider_cfg(route)))
+
     def test_deep_role_text_preference_does_not_override_heavy_vision_tier(self):
         s, r = make("groq")
         s["role_provider_allowlist"] = {"surface": ["ollama"], "deep": ["google"]}
