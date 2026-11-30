@@ -214,3 +214,5 @@
 - Vision detail/OCR requests (detail/read-small-text hints or extracted OCR text of at least 120 characters) request the heavy vision tier. Gemini 4 Hydrogen is preferred, then Gemini 3.8 Flash; if neither is configured and eligible, normal vision-capable routes remain available.
 - Added `tests/test_task_based_model_routing.py` for fast/deep ordering, local-only privacy, manual override, and OCR/detail escalation.
 - Source changes and GitHub fetch-back are complete. Tests have **not** been executed under the current owner verification waiver. TTFT improvement is not measured in this environment; keep TASK-021 in progress until local latency benchmarks and the task's runtime acceptance checks are authorized and completed.
+
+- Additional TASK-022 audit: cancellation predicate is now wired to the active TTS generation, so session stop invalidates retry waits and prevents delayed retries from continuing after cancellation. Regression test added for cancellation during backoff. Static inspection only; tests still not executed.
