@@ -276,7 +276,7 @@ fn emotional_decay_is_monotonic_and_returns_to_baselines_over_elapsed_time() {
     let mut previous = [96.0_f64; 6];
     let mut previous_playful = 95.0;
     let mut previous_gentle = 80.0;
-    for step in 1..=24 {
+    for step in 1..=40 {
         engine.advance(10_000.0 + step as f64 * 660.0).unwrap();
         for (index, emotion) in tracked.iter().enumerate() {
             let current = engine.state.emotions.get(*emotion).copied().unwrap_or(0.0);
@@ -304,6 +304,7 @@ fn zero_elapsed_is_stable_and_extreme_elapsed_saturates_without_overflow() {
     let mut engine = EmotionalEngine::new(1_000.0).unwrap();
     engine.state.emotions.insert("excited".into(), 88.0);
     engine.state.energy = 76.0;
+    engine.state.relationship.tension = 50.0;
 
     engine.advance(1_000.0).unwrap();
     assert_eq!(engine.state.emotions["excited"], 88.0);
@@ -312,7 +313,9 @@ fn zero_elapsed_is_stable_and_extreme_elapsed_saturates_without_overflow() {
     engine.advance(f64::MAX).unwrap();
     assert!(engine.state.emotions.is_empty());
     assert_eq!(engine.state.energy, 100.0);
+    assert_eq!(engine.state.relationship.tension, 0.0);
     assert!(engine.state.energy.is_finite());
+    assert!(engine.state.relationship.tension.is_finite());
     assert!(engine.state.updated_at.is_finite());
     assert!(engine.state.emotion_momentum.values().all(|value| value.is_finite()));
 }
