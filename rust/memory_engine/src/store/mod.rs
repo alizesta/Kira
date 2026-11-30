@@ -218,7 +218,7 @@ impl MemoryStore {
         {
             let mut destination = Connection::open(&temporary)?;
             destination.busy_timeout(BUSY_TIMEOUT)?;
-            let backup = Backup::new(&writer, &mut destination)?;
+            let mut backup = Backup::new(&writer, &mut destination)?;
             backup.run_to_completion(5, Duration::from_millis(100), None)?;
         }
         Self::verify_backup(&temporary, &self.character_id)?;
