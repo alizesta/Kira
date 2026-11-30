@@ -300,8 +300,8 @@
 
 ## Selective authority-cutover fixes transferred from legacy `کیرا-rust` (2026-11-30)
 
-- [~] Transfer in progress on `new-main`; no branch merge/cherry-pick was performed. Only reviewed, architecture-compatible patches are being ported.
+- [x] Selective transfer completed on `new-main`: 5 of the 11 legacy commits were ported as compatible fixes; no branch merge/cherry-pick was performed.
 - **Transferred fixes:** `dd926ce` moves self-model bootstrap outside the per-character integration lock to prevent lock-order inversion; `0f430c3` makes repeated authority activation clear a stale rollback-disable marker when explicitly requested.
 - **Transferred durability set:** `7cb32e1` adds durable marker unlink; `070839c` uses it for authority marker cleanup; `020ecf8` safely handles an absent marker directory. Directory fsync remains POSIX-only by design; Windows uses unlink without directory fsync.
 - **Excluded after audit:** `30dbf75` and `77fcf59` target the retired Python runtime guard; `9180e40` and `02ccc8e` are stale Stage 5 tracker edits; `f2c19a0` and `2eca64b` duplicate explicit native-extension failure handling already present on `new-main`.
-- Static source review only. Tests are intentionally left to the repository owner; no claim of runtime verification is made.
+- Static fetch-back review confirms all five fixes are present on `new-main`. Tests are intentionally left to the repository owner; no claim of runtime verification is made.
