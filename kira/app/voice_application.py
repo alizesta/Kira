@@ -237,8 +237,19 @@ class VoiceApplicationService(VoiceService):
         if callable(setter):
             setter(emotions, intensity)
 
+    def _sync_tts_settings(self) -> None:
+        """Refresh routing from the live settings dict mutated by UI autosave."""
+        settings = self.settings or {}
+        self.tts_bridge.set_profiles(settings.get("character_tts_profiles") or {})
+        configured = str(
+            settings.get("default_tts_backend") or settings.get("tts_engine") or ""
+        ).strip().lower()
+        if configured in self.tts_bridge.backends and configured != self.tts_bridge.default_engine:
+            self.tts_bridge.set_default_engine(configured)
+
     def get_speakers(self, character_id: str | None = None):
         """List voices exposed by the backend mapped to the requested or active character."""
+        self._sync_tts_settings()
         if character_id is None:
             character_id = self.settings.get("active_character_id") or "kira"
         return self.tts_bridge.get_speakers(character_id)
@@ -265,6 +276,8 @@ class VoiceApplicationService(VoiceService):
         selected = str(engine_id).strip().lower()
         self.tts_bridge.set_default_engine(selected)
         settings["default_tts_backend"] = selected
+        if selected in ("piper", "kitten"):
+            settings["tts_engine"] = selected
         speaker_settings = getattr(self.speaker, "settings", None)
         if isinstance(speaker_settings, dict) and speaker_settings is not settings:
             speaker_settings["default_tts_backend"] = selected
@@ -301,6 +314,7 @@ class VoiceApplicationService(VoiceService):
             raise
 
     def speak(self, text, rate=None, pitch=None, cache=False, *, character_id=None, emotion=None):
+        self._sync_tts_settings()
         settings = self.settings or {}
         cid = character_id or settings.get("active_character_id") or "kira"
         self._stream_cloud_text = ""
@@ -315,6 +329,7 @@ class VoiceApplicationService(VoiceService):
         self.speaker.stop()
 
     def stream_reset(self, character_id: str | None = None) -> None:
+        self._sync_tts_settings()
         settings = self.settings or {}
         cid = str(character_id or settings.get("active_character_id") or "kira").strip().lower()
         self._stream_character_id = cid
