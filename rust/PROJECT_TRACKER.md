@@ -23,7 +23,7 @@
 ### Phase 1 — Memory & Persona Isolation (Priority 1)
 *Goal: Eliminate cross-character memory/persona leakage on character switch or backup restore, and bring sub-character semantic retrieval to full parity.*
 
-- [ ] **TASK-016: Context & Short-Term Buffer Flush on Character Switch**
+- [~] **TASK-016: Context & Short-Term Buffer Flush on Character Switch**
   - **Target Layer:** Rust Core (`rust/emotional_engine`) + Python Session Lifecycle (`kira/`)
   - **Scope:** When `character_id` changes, immediately flush in-memory short-term conversation buffers, pending message queues, and transient mood overrides from the previous character before loading the new profile.
   - **Acceptance Criteria:** Rapidly switching `kira` → `ren` → `mika` shows zero carryover of system prompt state, pending turns, or cached context.
@@ -85,12 +85,12 @@
 
 ---
 
-## Progress Summary
+## TASK-016 Investigation Notes\n\n- Confirmed character chat queues/coordinators are session-scoped; blindly clearing all coordinators on tab switch would break background sessions.\n- Switching stops front-session live speech, resets shared streaming voice, clears front attachment tiles, switches mood runtime via character-scoped Rust authority, and restores that session draft/history.\n- Rust self-awareness/emotion runtime stores per-character state via CharacterId registry and ContextVar-backed mood scope.\n- Remaining work: audit pending-turn policy and transient state boundaries, implement a narrow safeguard if justified, and add regression coverage. No tests have been run in this remote-only review.\n\n## Progress Summary
 
 | Phase | Total Tasks | Done | In Progress | Pending |
 | :--- | :---: | :---: | :---: | :---: |
-| Phase 1: Memory & Persona Isolation | 3 | 0 | 0 | 3 |
+| Phase 1: Memory & Persona Isolation | 3 | 0 | 1 | 2 |
 | Phase 2: Dynamic Emotional Decay | 2 | 0 | 0 | 2 |
 | Phase 3: Smart Routing & Auto-Retry | 2 | 0 | 0 | 2 |
 | Phase 4: TTS Bridge & Safe Updater | 2 | 0 | 0 | 2 |
-| **Total** | **9** | **0** | **0** | **9** |
+| **Total** | **9** | **0** | **1** | **8** |
