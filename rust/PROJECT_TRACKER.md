@@ -177,7 +177,8 @@ Order: Memory Task 1 → 2 → 3 → 4 → 5 → 6 → 7. Tasks 2 and 3 may proc
 - Words of the assistant never become facts about the user.
 
 ### Memory Task 3 — Retrieval Index, Ranking & Vectors
-**Status:** [~] - @Hana
+**Status:** [x] DONE — IMPLEMENTATION COMPLETE; OWNER TESTING PENDING (@Hana)
+**Progress:** Schema v2 migration, transactional postings/statistics, candidate-only BM25, hybrid RRF retrieval, quantized vector storage/batching, contract invalidation, and the 1k/10k/100k benchmark harness are implemented. Static review only; owner tests and benchmark remain pending.
 
 **Scope**
 - Add schema migration for the derived inverted index (postings, doc/term statistics) maintained inside the same transactions as fact writes, plus `rebuild_index`.
