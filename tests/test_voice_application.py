@@ -73,8 +73,11 @@ class _Speaker:
     def __init__(self):
         self._began = False
         self.spoken = []
+        self.speech_context = []
         self.stopped = 0
         self.streamed = []
+        self.stream_characters = []
+        self.stream_reset_character = None
         self.played = []
         self.reset_count = 0
         self.end_count = 0
@@ -90,15 +93,18 @@ class _Speaker:
 
     def speak(self, text, rate=None, pitch=None, cache=False, **_tts_context):
         self.spoken.append((text, rate, pitch, cache))
+        self.speech_context.append(dict(_tts_context))
 
     def stop(self):
         self.stopped += 1
 
-    def stream_reset(self):
+    def stream_reset(self, character_id=None):
         self.reset_count += 1
+        self.stream_reset_character = character_id
 
-    def stream_text(self, text, final=False):
+    def stream_text(self, text, final=False, *, character_id=None):
         self.streamed.append((text, final))
+        self.stream_characters.append(character_id)
 
     def stream_end(self):
         self.end_count += 1
@@ -292,6 +298,15 @@ class VoiceApplicationServiceTests(unittest.TestCase):
         self.assertEqual(self.speaker.end_count, 1)
         self.assertEqual(self.speaker.played, ["test.wav"])
         self.assertIs(self.service.settings, self.speaker.settings)
+
+    def test_speech_and_streaming_preserve_explicit_character_scope(self):
+        self.service.speak("hello", character_id="ren", emotion=["sad"])
+        self.assertEqual(self.speaker.speech_context[-1]["character_id"], "ren")
+        self.assertEqual(self.speaker.speech_context[-1]["emotion"], ["sad"])
+        self.service.stream_reset(character_id="mika")
+        self.service.stream_text("hello", character_id="mika")
+        self.assertEqual(self.speaker.stream_reset_character, "mika")
+        self.assertEqual(self.speaker.stream_characters, ["mika"])
 
     def test_is_speaking_exposes_only_the_playback_state(self):
         self.assertFalse(self.service.is_speaking())
