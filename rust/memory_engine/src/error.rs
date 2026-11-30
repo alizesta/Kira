@@ -24,10 +24,14 @@ impl fmt::Display for MemoryError {
             Self::InvalidFactId => f.write_str("invalid fact id"),
             Self::FactNotFound(id) => write!(f, "memory fact not found: {id}"),
             Self::InvalidInput(message) => write!(f, "invalid memory input: {message}"),
-            Self::CharacterMismatch { expected, actual } =>
-                write!(f, "memory database character mismatch: expected {expected}, found {actual}"),
-            Self::SchemaVersion { found, supported } =>
-                write!(f, "unsupported memory schema version {found}; supported version is {supported}"),
+            Self::CharacterMismatch { expected, actual } => write!(
+                f,
+                "memory database character mismatch: expected {expected}, found {actual}"
+            ),
+            Self::SchemaVersion { found, supported } => write!(
+                f,
+                "unsupported memory schema version {found}; supported version is {supported}"
+            ),
             Self::CorruptDatabase(message) => write!(f, "memory database is corrupt: {message}"),
             Self::RecoveryUnavailable(message) => write!(f, "memory recovery unavailable: {message}"),
             Self::Sqlite(error) => write!(f, "memory SQLite error: {error}"),
@@ -39,6 +43,20 @@ impl fmt::Display for MemoryError {
 }
 
 impl std::error::Error for MemoryError {}
-impl From<rusqlite::Error> for MemoryError { fn from(value: rusqlite::Error) -> Self { Self::Sqlite(value) } }
-impl From<io::Error> for MemoryError { fn from(value: io::Error) -> Self { Self::Io(value) } }
-impl From<serde_json::Error> for MemoryError { fn from(value: serde_json::Error) -> Self { Self::Json(value) } }
+impl From<rusqlite::Error> for MemoryError {
+    fn from(value: rusqlite::Error) -> Self {
+        Self::Sqlite(value)
+    }
+}
+
+impl From<io::Error> for MemoryError {
+    fn from(value: io::Error) -> Self {
+        Self::Io(value)
+    }
+}
+
+impl From<serde_json::Error> for MemoryError {
+    fn from(value: serde_json::Error) -> Self {
+        Self::Json(value)
+    }
+}
