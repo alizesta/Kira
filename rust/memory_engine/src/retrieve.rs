@@ -1,5 +1,5 @@
 //! Candidate-only lexical retrieval, pinned identity and recency annotations.
-use crate::{text, CharacterId, MemoryError};
+use crate::{index::{BM25_B, BM25_K1}, text, CharacterId, MemoryError};
 use rusqlite::{params, Connection};
 use std::collections::{HashMap, HashSet};
 
@@ -135,8 +135,8 @@ pub fn retrieve_lexical(
             let Some(tf) = frequencies.get(term) else { continue; };
             let frequency = *tf as f64;
             let inverse = (1.0 + (doc_count as f64 - df + 0.5) / (df + 0.5)).ln();
-            score += inverse * frequency * 2.4
-                / (frequency + 1.4 * (1.0 - 0.75 + 0.75 * candidate.len as f64 / average_len));
+            score += inverse * frequency * (BM25_K1 + 1.0)
+                / (frequency + BM25_K1 * (1.0 - BM25_B + BM25_B * candidate.len as f64 / average_len));
         }
         if score > 0.0 {
             scored.push((candidate, score));
