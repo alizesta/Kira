@@ -29,6 +29,18 @@ class RustAuthorityGateTests(unittest.TestCase):
             self.gate.set_enabled("kira", True, incomplete)
         self.assertFalse(self.gate.is_enabled("kira"))
 
+    def test_owner_approved_unverified_cutover_does_not_fabricate_gate_evidence(self):
+        self.gate.set_enabled(
+            "kira", True, owner_approved_unverified=True,
+        )
+        self.assertTrue(self.gate.is_enabled("kira"))
+        with self.assertRaises(RustAuthorityError):
+            self.gate.set_enabled(
+                "ren", True, self.acceptance,
+                owner_approved_unverified=True,
+            )
+        self.assertFalse(self.gate.is_enabled("ren"))
+
     def test_authority_can_always_be_disabled_and_is_not_persisted(self):
         self.gate.set_enabled("kira", True, self.acceptance)
         self.gate.set_enabled("kira", False)
