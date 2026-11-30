@@ -385,3 +385,20 @@ pub fn retrieve_hybrid(
     pinned.extend(output);
     Ok(pinned)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reciprocal_rank_fusion_is_deterministic_and_rewards_overlap() {
+        let rankings = vec![
+            vec!["a".to_owned(),"b".to_owned(),"c".to_owned()],
+            vec!["b".to_owned(),"d".to_owned(),"a".to_owned()],
+        ];
+        let fused = reciprocal_rank_fusion(&rankings,RRF_K);
+        assert!(fused["b"] > fused["a"]);
+        assert!(fused["a"] > fused["c"]);
+        assert_eq!(fused.len(),4);
+    }
+}
