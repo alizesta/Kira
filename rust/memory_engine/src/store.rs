@@ -1157,7 +1157,7 @@ mod tests {
         assert!(!replay_invoked);
         assert!(store.is_message_processed(&character, "message-1").unwrap());
 
-        let failed = store.run_idempotent(&character, "message-2", 12, |transaction| {
+        let failed = store.run_idempotent(&character, "message-2", 12, |transaction| -> Result<(), MemoryError> {
             transaction.execute(
                 "INSERT INTO meta(key,value) VALUES('rollback-probe','must-not-persist')",
                 [],
