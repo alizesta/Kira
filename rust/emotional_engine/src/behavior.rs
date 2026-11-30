@@ -349,7 +349,21 @@ mod tests {
     }
     #[test]
     fn deterministic_tie_break_uses_declared_order() {
-        let result=decide("",&Value::Null,"chat","wait");
-        assert!(!result.behaviour.is_empty());
+        let result = decide("", &Value::Null, "chat", "wait");
+        assert_eq!(result.behaviour, "playful");
+    }
+
+    #[test]
+    fn task_mode_prefers_focused_delivery() {
+        let result = decide("please implement this", &Value::Null, "task", "wait");
+        assert_eq!(result.behaviour, "focused");
+        assert!(result.reasons.iter().any(|reason| reason == "task-mode"));
+    }
+
+    #[test]
+    fn initiative_aliases_are_normalized_and_unknown_values_fail_closed() {
+        assert_eq!(decide("", &Value::Null, "chat", "proactive").initiative, "act");
+        assert_eq!(decide("", &Value::Null, "chat", "question").initiative, "ask");
+        assert_eq!(decide("", &Value::Null, "chat", "unexpected").initiative, "wait");
     }
 }
