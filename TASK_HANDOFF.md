@@ -467,3 +467,11 @@ Character specialization and generated portraits. The implementation is complete
 - New event vision_unclear fired when the detail retry fails.
 - Fix: model-read signals no longer double-count familiarity.
 - Tests: tests/test_emotion_expansion.py. Known pre-existing failures: test_emotion_director streamed tag, test_emotional_runtime topic query, test_vision_pipeline OCR.
+
+## TASK-019 — time-based emotional decay (2026-11-30)
+- Branch: `task-019-emotional-decay`, based on `new-main` at `75a1cf05dfcd196d36b77ce044e4b503c2480fd4`.
+- Audit: the Rust engine already advances from explicit per-character timestamps and applies exponential half-life decay to emotions (zero baseline) and behaviors (personality baselines). Per-character rate customization remains TASK-020.
+- Changed: `rust/emotional_engine/src/emotional_engine/transitions.rs` now saturates energy recovery at 100 before multiplication can overflow on very large finite elapsed intervals.
+- Added native regression tests in `rust/emotional_engine/src/emotional_engine/tests.rs` for monotonic decay of angry/shy/embarrassed/frustrated/excited/fearful values, zero elapsed stability, extreme elapsed saturation, and invalid/backward timestamps.
+- Not run: `cargo test`, `cargo fmt`, Clippy, PyO3 build/import, or Windows runtime. This connector-only environment cannot execute the repository.
+- Status: implementation in progress; keep TASK-019 open until tests are run and any failures fixed.
