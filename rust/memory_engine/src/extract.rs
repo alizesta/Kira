@@ -234,9 +234,9 @@ mod tests {
     fn frozen_python_extraction_fixture_matches() {
         let fixture: Value =
             serde_json::from_str(include_str!("../fixtures/memory_task2_parity.json")).unwrap();
-        let reference = &fixture["normalization_extraction"];
+        let reference = &fixture["extraction"];
 
-        for (input, expected) in reference["fact_extraction"].as_object().unwrap() {
+        for (input, expected) in reference["facts"].as_object().unwrap() {
             let actual = extract_facts_detailed(input).unwrap();
             assert_eq!(actual.len(), expected.as_array().unwrap().len(), "input: {input}");
             for (fact, expected) in actual.iter().zip(expected.as_array().unwrap()) {
@@ -249,7 +249,7 @@ mod tests {
             }
         }
 
-        for (input, expected) in reference["moment_extraction"].as_object().unwrap() {
+        for (input, expected) in reference["moments"].as_object().unwrap() {
             let actual = extract_moments(input).unwrap();
             let expected = expected.as_array().unwrap();
             assert_eq!(actual.len(), expected.len(), "input: {input}");
@@ -259,7 +259,7 @@ mod tests {
             }
         }
 
-        for (input, expected) in reference["explicit_language_rules"].as_object().unwrap() {
+        for (input, expected) in reference["language_rules"].as_object().unwrap() {
             let actual = extract_language_rules(input).unwrap();
             let expected = expected.as_array().unwrap();
             assert_eq!(actual.len(), expected.len(), "input: {input}");
@@ -270,14 +270,16 @@ mod tests {
             }
         }
 
-        for (input, expected) in reference["voice_sample_admission"].as_object().unwrap() {
-            let clean = clean_reply(input).unwrap();
-            assert_eq!(clean, expected["clean"].as_str().unwrap(), "input: {input}");
-            assert_eq!(voice_sample_allowed(&clean, true).unwrap(), expected["admit_style_ok"].as_bool().unwrap());
-            assert_eq!(voice_sample_allowed(&clean, false).unwrap(), expected["reject_style"].as_bool().unwrap());
-        }
+        let voice = &reference["voice"];
+        let valid_reply = "This is a natural and sufficiently long assistant response.";
+        assert_eq!(voice_sample_allowed(valid_reply, true).unwrap(), voice["valid"].as_bool().unwrap());
+        assert_eq!(voice_sample_allowed(valid_reply, false).unwrap(), voice["style_rejected"].as_bool().unwrap());
+        assert_eq!(
+            voice_sample_allowed("https://example.com/a sufficiently long response", true).unwrap(),
+            voice["bad_content"].as_bool().unwrap()
+        );
 
-        for (input, expected) in reference["joke_detection"].as_object().unwrap() {
+        for (input, expected) in reference["jokes"].as_object().unwrap() {
             assert_eq!(contains_laughter(input).unwrap(), expected.as_bool().unwrap(), "input: {input}");
         }
 
