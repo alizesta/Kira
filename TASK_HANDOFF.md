@@ -532,7 +532,7 @@ Added a regression for the fresh Python-loaded epoch shape (zero timestamp, empt
 
 - Added Python tests for the current profile overriding stale persisted runtime config through both direct aggregate restore and durable sidecar restore, not only initial registration.
 - Updated emotion-library documentation to describe profile reapplication on restore.
-- Static test inventory: 9 Python decay-profile tests; 44 Rust emotional-engine tests plus two helpers. Neither suite has been executed in this environment.
+- Static test inventory: 9 Python decay-profile tests; 45 Rust emotional-engine tests plus two helpers. Neither suite has been executed in this environment.
 
 
 ## TASK-019 numerical edge follow-up
