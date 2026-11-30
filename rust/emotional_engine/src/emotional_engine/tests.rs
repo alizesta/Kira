@@ -264,6 +264,62 @@ fn decay_is_gradual_and_energy_recovers() {
 }
 
 #[test]
+fn emotional_decay_is_monotonic_for_high_intensity_states() {
+    let mut engine = EmotionalEngine::new(10_000.0).unwrap();
+    for emotion in ["angry", "shy", "embarrassed", "frustrated", "excited", "fearful"] {
+        engine.state.emotions.insert(emotion.to_string(), 96.0);
+    }
+
+    let tracked = ["angry", "shy", "embarrassed", "frustrated", "excited", "fearful"];
+    let mut previous = [96.0_f64; 6];
+    for step in 1..=24 {
+        engine.advance(10_000.0 + step as f64 * 660.0).unwrap();
+        for (index, emotion) in tracked.iter().enumerate() {
+            let current = engine.state.emotions.get(*emotion).copied().unwrap_or(0.0);
+            assert!(current >= 0.0 && current <= 100.0, "{emotion}: {current}");
+            assert!(current <= previous[index], "{emotion} increased: {} -> {current}", previous[index]);
+            previous[index] = current;
+        }
+    }
+    assert!(tracked.iter().all(|emotion| {
+        engine.state.emotions.get(*emotion).copied().unwrap_or(0.0) < 1.0
+    }));
+}
+
+#[test]
+fn zero_elapsed_preserves_emotions_and_large_elapsed_saturates_safely() {
+    let mut engine = EmotionalEngine::new(1_000.0).unwrap();
+    engine.state.emotions.insert("excited".into(), 88.0);
+    engine.state.emotions.insert("angry".into(), 72.0);
+    engine.state.energy = 76.0;
+
+    engine.advance(1_000.0).unwrap();
+    assert_eq!(engine.state.emotions["excited"], 88.0);
+    assert_eq!(engine.state.emotions["angry"], 72.0);
+    assert_eq!(engine.state.energy, 76.0);
+
+    engine.advance(f64::MAX).unwrap();
+    assert!(engine.state.emotions.is_empty());
+    assert_eq!(engine.state.energy, 100.0);
+    assert!(engine.state.energy.is_finite());
+    assert!(engine.state.emotion_momentum.values().all(|value| value.is_finite()));
+}
+
+#[test]
+fn non_finite_and_backward_decay_timestamps_are_rejected_without_mutation() {
+    let mut engine = EmotionalEngine::new(1_000.0).unwrap();
+    engine.state.emotions.insert("excited".into(), 88.0);
+    let before = engine.state.clone();
+
+    assert!(engine.advance(f64::INFINITY).is_err());
+    assert!(engine.advance(f64::NAN).is_err());
+    assert!(engine.advance(999.0).is_err());
+    assert_eq!(engine.state.updated_at, before.updated_at);
+    assert_eq!(engine.state.emotions, before.emotions);
+    assert_eq!(engine.state.energy, before.energy);
+}
+
+#[test]
 fn unknown_signals_are_rejected_without_mutation() {
     let mut engine = EmotionalEngine::new(1_000.0).unwrap();
     assert!(engine.observe_signal("invented", 1_001.0).is_err());
