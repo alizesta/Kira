@@ -314,6 +314,16 @@ mod tests {
     }
 
     #[test]
+    fn frozen_python_bm25_ranking_fixture_matches() {
+        let fixture: serde_json::Value = serde_json::from_str(
+            include_str!("../fixtures/memory_task3_retrieval.json")
+        ).unwrap();
+        let texts: Vec<String> = serde_json::from_value(fixture["documents"].clone()).unwrap();
+        let expected: Vec<usize> = serde_json::from_value(fixture["expected_order"].clone()).unwrap();
+        assert_eq!(rank_texts(&texts,fixture["query"].as_str().unwrap()),expected);
+    }
+
+    #[test]
     fn postings_follow_create_update_delete_and_character_scope() {
         let nonce = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
