@@ -248,3 +248,5 @@
 - Cloud stream integration: when a character maps to a cloud backend without a streaming API, the voice service buffers the growing transcript and invokes `speak` exactly once at stream completion; it never replays partial snapshots. Cancellation/direct speech clears the buffer, and cloud failures are contained at the stream boundary. Regression coverage was added; execution remains pending.
 
 - Character lifecycle integration: new character profiles initialize an empty `character_tts_profiles` entry, and character deletion removes it. Existing preference saves preserve the backend/voice mapping; lifecycle regression tests were added.
+
+- Added additional regressions for explicit character identity in local streaming sessions and for one-shot cloud stream buffering. These remain authored only; local pytest execution is still blocked.
