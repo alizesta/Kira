@@ -92,3 +92,26 @@ impl RuntimeConfig {
         })
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn decay_rate_is_bounded_and_defaults_to_one() {
+        assert_eq!(RuntimeConfig::default().validate().unwrap().decay_rate, 1.0);
+        for invalid in [0.09, 4.01, f64::NAN, f64::INFINITY] {
+            let config = RuntimeConfig { decay_rate: invalid, ..RuntimeConfig::default() };
+            assert!(config.validate().is_err());
+        }
+        let valid = RuntimeConfig { decay_rate: 2.5, ..RuntimeConfig::default() };
+        assert_eq!(valid.validate().unwrap().decay_rate, 2.5);
+    }
+
+    #[test]
+    fn older_serialized_runtime_config_defaults_missing_decay_rate() {
+        let config: RuntimeConfig = serde_json::from_str("{}").unwrap();
+        assert_eq!(config.decay_rate, 1.0);
+        assert_eq!(config.emotion_half_life_s, 1_320.0);
+    }
+}
