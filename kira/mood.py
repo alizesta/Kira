@@ -1,16 +1,9 @@
-"""Persistent per-character mood and a reading of the user's state (pure Python, no Qt, no model call).
+"""Per-character adapter for Rust-owned emotional state.
 
-Why: a chat model starts every request from zero, so her mood used to reset with every message and differ per provider. Here the
-mood is real state kept on this computer:
-
-* ``scores``  - strength (0-100) of each emotion. New events ADD to them, time makes them FADE (half-life ~15 minutes) toward a
-                small resting level, so a bad moment lingers for a while and then passes, also across restarts.
-* the user's state - detected locally from his message with transparent keyword rules (sad, stressed, hostile, praising ...). It
-                changes the impulse AND tells the model how to deliver ("drop the roasting, be warm").
-* her own replies - the emotion tag she wrote last nudges the mood, so the next message continues it.
-
-``build_block()`` turns this into plain text for the system prompt (same text for every provider), and ``avatar_hint()`` gives the
-avatar a quick matching reaction. Nothing here touches routing.
+Rust owns deterministic emotion, behavior, relationship, memory and learning state.
+Python performs typed input classification, prompt wording and avatar rendering.
+The legacy Python runtime is retained only for import and an explicit emergency
+rollback; it is never a silent fallback after Rust authority has been activated.
 """
 from __future__ import annotations
 
@@ -49,7 +42,7 @@ _RUNTIME_TRANSITION_LOCKS_GUARD = threading.Lock()
 
 
 def _runtime_transition_lock(character_id=None):
-    """Serialize a complete Python/Rust shadow transition per character."""
+    """Serialize one character's authority initialization and emotional transition."""
     owner = _safe_character_id(character_id) if character_id is not None else _current_character_id()
     with _RUNTIME_TRANSITION_LOCKS_GUARD:
         lock = _RUNTIME_TRANSITION_LOCKS.get(owner)
@@ -60,7 +53,7 @@ def _runtime_transition_lock(character_id=None):
 
 
 def _serialize_character_transition(function):
-    """Keep legacy mood, structured Python state and Rust shadow in one ordered step."""
+    """Ensure Rust authority before any production mood mutation; legacy Python is rollback-only."""
     @wraps(function)
     def wrapped(*args, **kwargs):
         owner = _current_character_id()
@@ -345,7 +338,7 @@ def _reseed_rust_shadow(runtime, now, character_id=None):
 
 
 def set_rust_rollout_enabled(character_id, enabled):
-    """Enable/disable diagnostic Rust shadowing for one character; Python stays authoritative."""
+    """Enable/disable diagnostic parity mirroring; production authority is managed separately."""
     from .emotion.rust_runtime_integration import set_rust_rollout_enabled as set_enabled
 
     set_enabled(character_id, enabled)
@@ -403,7 +396,7 @@ def rollback_rust_authority(character_id, now=None):
 
 
 def rust_authority_enabled(character_id=None):
-    """Return whether this character has an explicitly accepted Rust authority session."""
+    """Return whether the character's Rust aggregate is the active production authority."""
     from .emotion.rust_runtime_integration import integration
 
     owner = _safe_character_id(character_id) if character_id is not None else _current_character_id()
@@ -1063,7 +1056,7 @@ def _profile_trait_fallback(character_id=None):
 
 
 def _runtime_snapshot(now=None, query=None):
-    """Read runtime state while preserving the active profile if its state store fails."""
+    """Read Rust's production projection; use Python only after an explicit rollback marker."""
     authoritative = _rust_authoritative_snapshot(now, query)
     if authoritative is not None:
         return authoritative
@@ -1127,7 +1120,7 @@ def build_block(mode_name="chat", now=None, query=None) -> str:
 
 
 def _build_block(mode_name="chat", now=None, query=None) -> str:
-    """The structured runtime is authoritative; legacy rules add only situational guidance."""
+    """Rust supplies semantic state; Python adds wording and presentation guidance only."""
     if mode_name == "strict":
         return ""
     authoritative = _rust_authoritative_snapshot(now, query)
