@@ -355,22 +355,23 @@ def set_rust_authority_enabled(
     """Enable verified authority or use the explicitly owner-approved unverified cutover."""
     from .emotion.rust_runtime_integration import integration
 
-    runtime = _runtime_for(character_id) if enabled else None
-    if enabled:
-        token = _ACTIVE_CHARACTER_CONTEXT.set(_safe_character_id(character_id))
+    owner = _safe_character_id(character_id)
+    with _runtime_transition_lock(owner):
+        token = _ACTIVE_CHARACTER_CONTEXT.set(owner)
         try:
-            _ensure_runtime_migration(strict=True)
+            runtime = _runtime_for(owner) if enabled else None
+            if enabled:
+                _ensure_runtime_migration(strict=True)
+            integration().set_authority_enabled(
+                owner,
+                enabled,
+                acceptance,
+                runtime=runtime,
+                owner_approved_unverified=owner_approved_unverified,
+                clear_rollback_disable=clear_rollback_disable,
+            )
         finally:
             _ACTIVE_CHARACTER_CONTEXT.reset(token)
-    integration().set_authority_enabled(
-        character_id,
-        enabled,
-        acceptance,
-        runtime=runtime,
-        owner_approved_unverified=owner_approved_unverified,
-        clear_rollback_disable=clear_rollback_disable,
-    )
-
 
 def record_rust_user_confirmed_capability(
     character_id, capability, evidence_id, now=None, confidence=1.0, limit=None, correction=False,
@@ -387,13 +388,17 @@ def record_rust_user_confirmed_capability(
 
 
 def rollback_rust_authority(character_id, now=None):
-    """Restore the complete pre-cutover character snapshot into Python and Rust before disabling authority."""
+    """Restore one character's full Rust checkpoint and persist an explicit rollback opt-out."""
     from .emotion.rust_runtime_integration import integration
 
-    runtime = _runtime_for(character_id)
-    timestamp = time.time() if now is None else float(now)
-    return integration().rollback_authoritative_character(character_id, runtime, timestamp)
-
+    owner = _safe_character_id(character_id)
+    with _runtime_transition_lock(owner):
+        token = _ACTIVE_CHARACTER_CONTEXT.set(owner)
+        try:
+            runtime = _runtime_for(owner)
+            return integration().rollback_authoritative_character(owner, runtime, now)
+        finally:
+            _ACTIVE_CHARACTER_CONTEXT.reset(token)
 
 def rust_authority_enabled(character_id=None):
     """Return whether the character's Rust aggregate is the active production authority."""
@@ -405,23 +410,23 @@ def rust_authority_enabled(character_id=None):
 
 def _rust_authoritative_snapshot(now=None, query=None, character_id=None):
     owner = _safe_character_id(character_id) if character_id is not None else _current_character_id()
-    token = _ACTIVE_CHARACTER_CONTEXT.set(owner)
-    try:
-        _ensure_runtime_migration(strict=True)
-        _ensure_rust_authority(owner)
-    finally:
-        _ACTIVE_CHARACTER_CONTEXT.reset(token)
-    from .emotion.rust_runtime_integration import integration
+    with _runtime_transition_lock(owner):
+        token = _ACTIVE_CHARACTER_CONTEXT.set(owner)
+        try:
+            _ensure_runtime_migration(strict=True)
+            _ensure_rust_authority(owner)
+        finally:
+            _ACTIVE_CHARACTER_CONTEXT.reset(token)
+        from .emotion.rust_runtime_integration import integration
 
-    manager = integration()
-    if not manager.is_authoritative(owner):
-        if manager.is_authority_rollback_disabled(owner):
-            return None
-        raise RuntimeError(f"Rust emotion authority is not active for character {owner}")
-    timestamp = time.time() if now is None else float(now)
-    # Once cut over, Rust read failures propagate. Never conceal them with Python fallback.
-    return manager.authoritative_snapshot(owner, timestamp, query)
-
+        manager = integration()
+        if not manager.is_authoritative(owner):
+            if manager.is_authority_rollback_disabled(owner):
+                return None
+            raise RuntimeError(f"Rust emotion authority is not active for character {owner}")
+        timestamp = time.time() if now is None else float(now)
+        # Once cut over, Rust read failures propagate. Never conceal them with Python fallback.
+        return manager.authoritative_snapshot(owner, timestamp, query)
 
 def _apply_authoritative_event(now, provenance, payload):
     from .emotion.rust_runtime_integration import integration
