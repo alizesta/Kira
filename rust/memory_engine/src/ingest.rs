@@ -105,6 +105,7 @@ fn add_evidence_tx(
         "INSERT OR IGNORE INTO evidence(character_id, fact_id, message_id, speaker, quote, created_at) VALUES(?1, ?2, ?3, ?4, ?5, ?6)",
         params![character_id.as_str(), fact_id.as_str(), message_id, speaker, quote, now],
     )?;
+    crate::index::refresh_fact(transaction, character_id, fact_id.as_str())?;
     Ok(())
 }
 
@@ -189,6 +190,7 @@ fn ingest_fact_tx(
                         "UPDATE facts SET status='superseded', updated_at=?3 WHERE character_id=?1 AND id=?2",
                         params![character_id.as_str(), old_id.as_str(), now],
                     )?;
+                    crate::index::refresh_fact(transaction, character_id, old_id.as_str())?;
                 }
                 transaction.execute(
                     "UPDATE facts SET status='active', supersedes=?3, updated_at=?4 WHERE character_id=?1 AND id=?2",
@@ -216,6 +218,7 @@ fn ingest_fact_tx(
                 "UPDATE facts SET status='superseded', updated_at=?3 WHERE character_id=?1 AND id=?2",
                 params![character_id.as_str(), old_id.as_str(), now],
             )?;
+            crate::index::refresh_fact(transaction, character_id, old_id.as_str())?;
         }
         let supersedes = serde_json::to_string(&draft.supersedes)?;
         transaction.execute(
