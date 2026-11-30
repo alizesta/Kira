@@ -174,15 +174,25 @@ class RoutePolicyEngine:
                 "blocked_by_role_provider_allowlist",
             )
 
-        # Surface/deep Vision is restricted to Google independently of the text
-        # provider allowlist; the network privacy boundary above still applies.
+        if vision_only:
+            # Failover candidates must be image-capable too; checking only the
+            # initially selected route is not enough when that provider fails.
+            routes = filter_routes(
+                routes,
+                lambda route: supports_vision(route, provider_cfg(route)),
+                "route_does_not_support_vision",
+            )
+
+        # Surface/deep Vision may use Google models or an explicitly opted-in
+        # custom Vision provider. Text-only custom routes never inherit this
+        # exception, and the network privacy boundary above still applies.
         if vision_only and role in ("surface", "deep"):
             routes = filter_routes(
                 routes,
                 lambda route: is_google(
                     route.get("provider"), provider_cfg(route)
-                ),
-                "vision_provider_not_google",
+                ) or provider_cfg(route).get("vision_enabled") is True,
+                "vision_provider_not_google_or_explicitly_enabled",
             )
 
         model_allowlists = settings.get("role_route_models")
