@@ -55,8 +55,8 @@ fn has_bounded_phrase(text: &str, phrase: &str) -> bool {
     while let Some(found) = text[offset..].find(phrase) {
         let start = offset + found;
         let end = start + phrase.len();
-        let left_ok = text[..start].chars().next_back().map_or(true, |c| !is_word(c));
-        let right_ok = text[end..].chars().next().map_or(true, |c| !is_word(c));
+        let left_ok = text[..start].chars().next_back().is_none_or(|c| !is_word(c));
+        let right_ok = text[end..].chars().next().is_none_or(|c| !is_word(c));
         if left_ok && right_ok {
             return true;
         }
@@ -89,7 +89,7 @@ fn serious_context(text: &str, mood: &Value) -> bool {
     ];
     if TERMS.iter().any(|term| has_bounded_phrase(text, term)) { return true; }
     let states = mood.get("user_states").and_then(Value::as_array);
-    if states.map_or(false, |items| items.iter().any(|item| {
+    if states.is_some_and(|items| items.iter().any(|item| {
         matches!(item.as_str().unwrap_or("").to_lowercase().as_str(), "down" | "stressed" | "hostile" | "hurt")
     })) { return true; }
     mood.get("serious_context").and_then(Value::as_bool).unwrap_or(false)
@@ -270,8 +270,8 @@ pub fn decide(user_text: &str, mood: &Value, mode_name: &str, initiative: &str) 
         adjust(&mut scores, "gentle", 100.0);
         adjust(&mut scores, "protective", 75.0);
         adjust(&mut scores, "quiet", 35.0);
-        for name in ["playful","teasing","flirty","sarcastic"] { if let Some(v)=scores.get_mut(name){*v=-100.0;} }
-        for name in ["clingy","sulking"] { if let Some(v)=scores.get_mut(name){*v=-20.0;} }
+        for name in ["playful","teasing","flirty","sarcastic"] { if let Some(v)=scores.get_mut(name){*v = -100.0;} }
+        for name in ["clingy","sulking"] { if let Some(v)=scores.get_mut(name){*v = -20.0;} }
         reasons.push("serious-topic override".to_owned());
     }
     if mode_name=="task"||mode_name=="strict" {
@@ -304,7 +304,7 @@ pub fn decide(user_text: &str, mood: &Value, mode_name: &str, initiative: &str) 
     let primary=scores[chosen];
     let threshold=8.0_f64.max(primary*0.65);
     let margin=10.0_f64.max(primary.abs()*0.35);
-    let mut ranked:Vec<&str>=BEHAVIOURS.iter().copied().collect();
+    let mut ranked:Vec<&str>=BEHAVIOURS.to_vec();
     ranked.sort_by(|a,b| scores[*b].total_cmp(&scores[*a]).then_with(|| {
         BEHAVIOURS.iter().position(|x|x==a).cmp(&BEHAVIOURS.iter().position(|x|x==b))
     }));

@@ -35,7 +35,7 @@ fn resolve_name(value: &str, library: &Value) -> Option<String> {
 fn split_names(value: &str) -> Vec<String> {
     value.to_lowercase()
         .replace(" and ", "|")
-        .split(|ch| matches!(ch, '+' | '&' | '/' | ',' | '|'))
+        .split(['+', '&', '/', ',', '|'])
         .map(str::trim)
         .filter(|part| !part.is_empty())
         .map(str::to_owned)
@@ -58,7 +58,7 @@ fn parse_token(token: &str, library: &Value) -> Option<(Vec<String>, Option<u8>)
             let digits = &end[start..];
             if let Ok(number) = digits.parse::<u16>() {
                 intensity = Some(number.min(100) as u8);
-                value = prefix.trim_end_matches(|c: char| matches!(c, ':' | '|' | ',' | '=' | ' ')).to_owned();
+                value = prefix.trim_end_matches([':', '|', ',', '=', ' ']).to_owned();
                 if let Some(rest) = value.strip_suffix("intensity") { value = rest.trim().to_owned(); }
             }
         }
@@ -119,7 +119,7 @@ pub fn parse_reply_tags(value: &str, library: &Value) -> Result<String, String> 
 
     if found.is_none() {
         let first = raw.trim();
-        let bare = first.trim_end_matches(|c: char| matches!(c, '.' | '!' | ',' | ':' | ';')).trim();
+        let bare = first.trim_end_matches(['.', '!', ',', ':', ';']).trim();
         if !bare.is_empty() && !bare.contains('\n') {
             if let Some(id) = resolve_name(bare, library) { found = Some((vec![id], None)); }
         }

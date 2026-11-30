@@ -414,7 +414,7 @@ fn corrupt_nested_state_and_memory_payloads_are_rejected_before_restore_mutates(
     let before_memories = target
         .get(&kira)
         .unwrap()
-        .serialize_emotional_memories(&kira, T0 + 20.0)
+        .serialize_emotional_memories(&kira, (T0 + 20.0) as i64)
         .unwrap();
 
     let mut corrupt_engine = valid.clone();
@@ -450,7 +450,7 @@ fn corrupt_nested_state_and_memory_payloads_are_rejected_before_restore_mutates(
         target
             .get(&kira)
             .unwrap()
-            .serialize_emotional_memories(&kira, T0 + 20.0)
+            .serialize_emotional_memories(&kira, (T0 + 20.0) as i64)
             .unwrap(),
         before_memories
     );

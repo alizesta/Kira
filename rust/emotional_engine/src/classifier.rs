@@ -24,7 +24,7 @@ pub fn classify_reply_emotion(
         let keywords = entry.get("keywords").and_then(serde_json::Value::as_array);
         let hits = keywords.map_or(0, |items| {
             items.iter().filter(|item| {
-                item.as_str().map_or(false, |keyword| {
+                item.as_str().is_some_and(|keyword| {
                     !keyword.is_empty() && text.contains(&keyword.to_lowercase())
                 })
             }).count()
@@ -32,7 +32,7 @@ pub fn classify_reply_emotion(
         if hits == 0 {
             continue;
         }
-        let replace = best.as_ref().map_or(true, |(_, best_hits, best_priority)| {
+        let replace = best.as_ref().is_none_or(|(_, best_hits, best_priority)| {
             hits > *best_hits || (hits == *best_hits && priority > *best_priority)
         });
         if replace {
@@ -119,7 +119,7 @@ fn negated(text: &str, start: usize, end: usize) -> bool {
     {
         return true;
     }
-    text[..start].chars().next_back() == Some('ن')
+    text[..start].ends_with('ن')
 }
 
 fn contains_phrase(text: &str, phrase: &str) -> bool {

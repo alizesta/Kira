@@ -51,11 +51,10 @@ pub fn validate_document(payload: &str, expected_kind: &str) -> Result<String, S
                 return Err("emotion-library reactions must be an object".to_owned());
             }
         }
-        "rules" => {
-            if !object.get("rules").is_some_and(Value::is_object) {
+        "rules"
+            if !object.get("rules").is_some_and(Value::is_object) => {
                 return Err("emotion-library rules must be an object".to_owned());
             }
-        }
         _ => {}
     }
     serde_json::to_string(&value).map_err(|error| error.to_string())

@@ -12,12 +12,11 @@ mod state;
 #[path = "emotional_engine/transitions.rs"]
 mod transitions;
 
-use self::config::RuntimeConfig;
+use self::config::{ConfigOverrides, RuntimeConfig};
 use self::state::EmotionalState;
 use crate::events::{
     EmotionEvent, EmotionEventPayload, FeedbackCategory, RuntimeEventEffects, UserSignal,
 };
-use crate::relationship::RelationshipDeltas;
 use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyList};
 
@@ -38,21 +37,21 @@ impl EmotionalEngine {
 
     /// Construct an engine with the same tunable policy keys used by Python EmotionalRuntime.
     #[staticmethod]
-    #[pyo3(signature = (now=0.0, emotion_half_life_s=1320.0, behavior_half_life_s=3300.0, energy_recovery_per_second=0.0032, user_message_energy_cost=0.7, reply_energy_cost=0.35, relationship_tension_recovery_per_day=2.0, wait_after_s=2700.0, away_after_s=21600.0, very_long_away_s=86400.0, event_limit=80, decay_rate=1.0, relationship_deltas_json="{}"))]
+    #[pyo3(name = "with_config", signature = (now=0.0, emotion_half_life_s=None, behavior_half_life_s=None, energy_recovery_per_second=None, user_message_energy_cost=None, reply_energy_cost=None, relationship_tension_recovery_per_day=None, wait_after_s=None, away_after_s=None, very_long_away_s=None, event_limit=None, decay_rate=None, relationship_deltas_json="{}"))]
     #[allow(clippy::too_many_arguments)]
-    pub fn with_config(
+    pub fn py_with_config(
         now: f64,
-        emotion_half_life_s: f64,
-        behavior_half_life_s: f64,
-        energy_recovery_per_second: f64,
-        user_message_energy_cost: f64,
-        reply_energy_cost: f64,
-        relationship_tension_recovery_per_day: f64,
-        wait_after_s: f64,
-        away_after_s: f64,
-        very_long_away_s: f64,
-        event_limit: usize,
-        decay_rate: f64,
+        emotion_half_life_s: Option<f64>,
+        behavior_half_life_s: Option<f64>,
+        energy_recovery_per_second: Option<f64>,
+        user_message_energy_cost: Option<f64>,
+        reply_energy_cost: Option<f64>,
+        relationship_tension_recovery_per_day: Option<f64>,
+        wait_after_s: Option<f64>,
+        away_after_s: Option<f64>,
+        very_long_away_s: Option<f64>,
+        event_limit: Option<usize>,
+        decay_rate: Option<f64>,
         relationship_deltas_json: &str,
     ) -> PyResult<Self> {
         if !now.is_finite() || now < 0.0 {
@@ -60,29 +59,26 @@ impl EmotionalEngine {
                 "now must be a finite non-negative timestamp",
             ));
         }
-        let relationship_deltas = RelationshipDeltas::from_json(relationship_deltas_json)
-            .map_err(pyo3::exceptions::PyValueError::new_err)?;
+        let config = ConfigOverrides {
+            emotion_half_life_s,
+            behavior_half_life_s,
+            energy_recovery_per_second,
+            user_message_energy_cost,
+            reply_energy_cost,
+            relationship_tension_recovery_per_day,
+            wait_after_s,
+            away_after_s,
+            very_long_away_s,
+            event_limit,
+            decay_rate,
+        }
+        .resolve(relationship_deltas_json)
+        .map_err(pyo3::exceptions::PyValueError::new_err)?;
         let state = EmotionalState {
             updated_at: now,
             ..EmotionalState::default()
         };
-        Self::from_state_and_config(
-            state,
-            RuntimeConfig {
-                emotion_half_life_s,
-                behavior_half_life_s,
-                energy_recovery_per_second,
-                user_message_energy_cost,
-                reply_energy_cost,
-                relationship_tension_recovery_per_day,
-                relationship_deltas,
-                wait_after_s,
-                away_after_s,
-                very_long_away_s,
-                event_limit,
-                decay_rate,
-            },
-        )
+        Self::from_state_and_config(state, config)
     }
 
     /// Advance decay and energy recovery using a caller-supplied Unix timestamp.
@@ -275,7 +271,79 @@ impl EmotionalEngine {
 
     /// Restore persisted state while retaining the caller's current runtime policy.
     #[staticmethod]
-    #[pyo3(signature = (payload, emotion_half_life_s=1320.0, behavior_half_life_s=3300.0, energy_recovery_per_second=0.0032, user_message_energy_cost=0.7, reply_energy_cost=0.35, relationship_tension_recovery_per_day=2.0, wait_after_s=2700.0, away_after_s=21600.0, very_long_away_s=86400.0, event_limit=80, decay_rate=1.0, relationship_deltas_json="{}"))]
+    #[pyo3(name = "from_json_with_config", signature = (payload, emotion_half_life_s=None, behavior_half_life_s=None, energy_recovery_per_second=None, user_message_energy_cost=None, reply_energy_cost=None, relationship_tension_recovery_per_day=None, wait_after_s=None, away_after_s=None, very_long_away_s=None, event_limit=None, decay_rate=None, relationship_deltas_json="{}"))]
+    #[allow(clippy::too_many_arguments)]
+    pub fn py_from_json_with_config(
+        payload: &str,
+        emotion_half_life_s: Option<f64>,
+        behavior_half_life_s: Option<f64>,
+        energy_recovery_per_second: Option<f64>,
+        user_message_energy_cost: Option<f64>,
+        reply_energy_cost: Option<f64>,
+        relationship_tension_recovery_per_day: Option<f64>,
+        wait_after_s: Option<f64>,
+        away_after_s: Option<f64>,
+        very_long_away_s: Option<f64>,
+        event_limit: Option<usize>,
+        decay_rate: Option<f64>,
+        relationship_deltas_json: &str,
+    ) -> PyResult<Self> {
+        let config = ConfigOverrides {
+            emotion_half_life_s,
+            behavior_half_life_s,
+            energy_recovery_per_second,
+            user_message_energy_cost,
+            reply_energy_cost,
+            relationship_tension_recovery_per_day,
+            wait_after_s,
+            away_after_s,
+            very_long_away_s,
+            event_limit,
+            decay_rate,
+        }
+        .resolve(relationship_deltas_json)
+        .map_err(pyo3::exceptions::PyValueError::new_err)?;
+        let state = Self::decode_state(payload)?;
+        Self::from_state_and_config(state, config)
+    }
+}
+
+impl EmotionalEngine {
+    /// Native constructor with the full explicit policy (same keys as the Python-facing one).
+    #[allow(clippy::too_many_arguments)]
+    pub fn with_config(
+        now: f64,
+        emotion_half_life_s: f64,
+        behavior_half_life_s: f64,
+        energy_recovery_per_second: f64,
+        user_message_energy_cost: f64,
+        reply_energy_cost: f64,
+        relationship_tension_recovery_per_day: f64,
+        wait_after_s: f64,
+        away_after_s: f64,
+        very_long_away_s: f64,
+        event_limit: usize,
+        decay_rate: f64,
+        relationship_deltas_json: &str,
+    ) -> PyResult<Self> {
+        Self::py_with_config(
+            now,
+            Some(emotion_half_life_s),
+            Some(behavior_half_life_s),
+            Some(energy_recovery_per_second),
+            Some(user_message_energy_cost),
+            Some(reply_energy_cost),
+            Some(relationship_tension_recovery_per_day),
+            Some(wait_after_s),
+            Some(away_after_s),
+            Some(very_long_away_s),
+            Some(event_limit),
+            Some(decay_rate),
+            relationship_deltas_json,
+        )
+    }
+
+    /// Native restore with the full explicit policy (same keys as the Python-facing one).
     #[allow(clippy::too_many_arguments)]
     pub fn from_json_with_config(
         payload: &str,
@@ -292,25 +360,20 @@ impl EmotionalEngine {
         decay_rate: f64,
         relationship_deltas_json: &str,
     ) -> PyResult<Self> {
-        let relationship_deltas = RelationshipDeltas::from_json(relationship_deltas_json)
-            .map_err(pyo3::exceptions::PyValueError::new_err)?;
-        let state = Self::decode_state(payload)?;
-        Self::from_state_and_config(
-            state,
-            RuntimeConfig {
-                emotion_half_life_s,
-                behavior_half_life_s,
-                energy_recovery_per_second,
-                user_message_energy_cost,
-                reply_energy_cost,
-                relationship_tension_recovery_per_day,
-                relationship_deltas,
-                wait_after_s,
-                away_after_s,
-                very_long_away_s,
-                event_limit,
-                decay_rate,
-            },
+        Self::py_from_json_with_config(
+            payload,
+            Some(emotion_half_life_s),
+            Some(behavior_half_life_s),
+            Some(energy_recovery_per_second),
+            Some(user_message_energy_cost),
+            Some(reply_energy_cost),
+            Some(relationship_tension_recovery_per_day),
+            Some(wait_after_s),
+            Some(away_after_s),
+            Some(very_long_away_s),
+            Some(event_limit),
+            Some(decay_rate),
+            relationship_deltas_json,
         )
     }
 }

@@ -1,10 +1,11 @@
 //! PyO3 adapters for the pure-Rust per-character runtime and snapshot contracts.
 use crate::behavior;
-use crate::events::{EmotionEvent, EventApplyOutcome, UserSignal};
+use crate::events::{EmotionEvent, EventApplyOutcome, FeedbackCategory, UserSignal};
 use crate::identity::{CharacterId, CharacterProfile};
 use crate::introspection::{ReflectionHint, SelfModel};
 use crate::memory::{EmotionalMemory, MemoryCreateOutcome};
 use crate::runtime::CharacterState;
+use crate::self_awareness::{ReplyObservation, SelfAwarenessRuntime, UserTurn};
 use crate::EmotionalEngine;
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
@@ -217,7 +218,6 @@ impl PyCharacterState {
     }
 }
 
-
 /// Parse model-authored emotion tags using the native, validated emotion vocabulary.
 #[pyfunction]
 pub fn parse_reply_tags_json(text: &str, library_json: &str) -> PyResult<String> {
@@ -258,9 +258,27 @@ pub fn resolve_emotion_name_json(name: &str, emotions_json: &str) -> PyResult<Op
     Ok(crate::emotion_library::resolve_name(name, &emotions))
 }
 
-// PyO3 facade bridge for the explicit KR-08 shadow adapter.
-use crate::events::FeedbackCategory;
-use crate::self_awareness::{ReplyObservation, SelfAwarenessRuntime, UserTurn};
+
+/// Parse signal names, rejecting any unknown name. Used wherever the caller owns the vocabulary.
+fn parse_signals_strict(names: Vec<String>) -> PyResult<Vec<UserSignal>> {
+    names
+        .into_iter()
+        .map(|name| {
+            UserSignal::parse(&name)
+                .ok_or_else(|| PyValueError::new_err(format!("unknown signal: {name}")))
+        })
+        .collect()
+}
+
+/// Parse signal names, skipping unsupported ones. Language-model tags are untrusted, and Python
+/// parity requires unsupported model tags to be ignored; everything that survives this filter is
+/// then validated strictly by `parse_signals_strict` on the way into the engine.
+fn parse_supported_model_signals(names: &[String]) -> Vec<UserSignal> {
+    names
+        .iter()
+        .filter_map(|name| UserSignal::parse(name))
+        .collect()
+}
 
 fn restore_stored_envelope(
     runtime: &mut SelfAwarenessRuntime,
@@ -340,7 +358,6 @@ pub struct PySelfAwarenessRuntime {
 
 #[pymethods]
 impl PySelfAwarenessRuntime {
-
     /// Apply tool evidence and a bounded reflection hint through native self-model policy.
     pub fn observe_tool_evidence_json(
         &mut self,
@@ -356,20 +373,19 @@ impl PySelfAwarenessRuntime {
     }
 
     /// Return only model-proposed signals not already accepted for this character.
+    /// Unsupported model tags are skipped on purpose (see `parse_supported_model_signals`).
     pub fn unseen_model_signals_json(&self, id: &str, signals_json: &str) -> PyResult<String> {
         let id = CharacterId::new(id.to_owned())
             .map_err(|error| PyValueError::new_err(error.to_string()))?;
         let names: Vec<String> = serde_json::from_str(signals_json)
             .map_err(|error| PyValueError::new_err(error.to_string()))?;
-        let signals: Vec<UserSignal> = names
-            .iter()
-            .filter_map(|name| UserSignal::parse(name))
-            .collect();
-        let unseen = self.runtime.unseen_model_signals(&id, &signals)
+        let signals = parse_supported_model_signals(&names);
+        let unseen = self
+            .runtime
+            .unseen_model_signals(&id, &signals)
             .map_err(|error| PyValueError::new_err(error.to_string()))?;
         let names: Vec<&str> = unseen.iter().map(|signal| signal.as_str()).collect();
-        serde_json::to_string(&names)
-            .map_err(|error| PyValueError::new_err(error.to_string()))
+        serde_json::to_string(&names).map_err(|error| PyValueError::new_err(error.to_string()))
     }
 
     /// Return the canonical model-signal evidence weight owned by Rust.
@@ -381,10 +397,11 @@ impl PySelfAwarenessRuntime {
     pub fn baseline_traits_json(&self, id: &str) -> PyResult<String> {
         let id = CharacterId::new(id.to_owned())
             .map_err(|error| PyValueError::new_err(error.to_string()))?;
-        let traits = self.runtime.baseline_traits(&id)
+        let traits = self
+            .runtime
+            .baseline_traits(&id)
             .map_err(|error| PyValueError::new_err(error.to_string()))?;
-        serde_json::to_string(&traits)
-            .map_err(|error| PyValueError::new_err(error.to_string()))
+        serde_json::to_string(&traits).map_err(|error| PyValueError::new_err(error.to_string()))
     }
 
     /// Classify raw user text into typed emotion inputs in Rust.
@@ -393,28 +410,21 @@ impl PySelfAwarenessRuntime {
             .iter()
             .map(|signal| signal.as_str())
             .collect();
-        serde_json::to_string(&signals)
-            .map_err(|error| PyValueError::new_err(error.to_string()))
+        serde_json::to_string(&signals).map_err(|error| PyValueError::new_err(error.to_string()))
     }
 
     /// Classify explicit character-style feedback in Rust.
     pub fn classify_feedback(&self, text: &str) -> Option<String> {
-        crate::classifier::classify_feedback(text)
-            .map(|category| category.as_str().to_owned())
+        crate::classifier::classify_feedback(text).map(|category| category.as_str().to_owned())
     }
 
     /// Select high-signal interaction memories using the native memory policy.
     pub fn interaction_memory_candidates_json(&self, signals_json: &str) -> PyResult<String> {
         let names: Vec<String> = serde_json::from_str(signals_json)
             .map_err(|error| PyValueError::new_err(error.to_string()))?;
-        let signals: Vec<UserSignal> = names
-            .iter()
-            .map(|name| UserSignal::parse(name)
-                .ok_or_else(|| PyValueError::new_err(format!("unknown signal: {name}"))))
-            .collect::<PyResult<Vec<_>>>()?;
+        let signals = parse_signals_strict(names)?;
         let candidates = crate::memory::interaction_memory_candidates(&signals);
-        serde_json::to_string(&candidates)
-            .map_err(|error| PyValueError::new_err(error.to_string()))
+        serde_json::to_string(&candidates).map_err(|error| PyValueError::new_err(error.to_string()))
     }
 
     /// Calculate the native impact for a qualifying reply memory.
@@ -427,8 +437,7 @@ impl PySelfAwarenessRuntime {
         let emotions: Vec<String> = serde_json::from_str(emotions_json)
             .map_err(|error| PyValueError::new_err(error.to_string()))?;
         let impact = crate::memory::reply_memory_impact(&emotions, intensity, text);
-        serde_json::to_string(&impact)
-            .map_err(|error| PyValueError::new_err(error.to_string()))
+        serde_json::to_string(&impact).map_err(|error| PyValueError::new_err(error.to_string()))
     }
 
     /// Normalize model reply metadata using the Rust-owned reply vocabulary and bounds.
@@ -441,8 +450,7 @@ impl PySelfAwarenessRuntime {
             .map_err(|error| PyValueError::new_err(error.to_string()))?;
         let normalized = crate::events::normalize_reply_emotions(emotions, intensity)
             .map_err(PyValueError::new_err)?;
-        serde_json::to_string(&normalized)
-            .map_err(|error| PyValueError::new_err(error.to_string()))
+        serde_json::to_string(&normalized).map_err(|error| PyValueError::new_err(error.to_string()))
     }
 
     /// Classify weak reply-text emotion hints using the supplied validated library projection.
@@ -457,11 +465,12 @@ impl PySelfAwarenessRuntime {
         let config: serde_json::Value = serde_json::from_str(config_json)
             .map_err(|error| PyValueError::new_err(error.to_string()))?;
         if !emotions.is_array() || !config.is_object() {
-            return Err(PyValueError::new_err("reply emotion classifier payload has invalid shape"));
+            return Err(PyValueError::new_err(
+                "reply emotion classifier payload has invalid shape",
+            ));
         }
         let result = crate::classifier::classify_reply_emotion(text, &emotions, &config);
-        serde_json::to_string(&result)
-            .map_err(|error| PyValueError::new_err(error.to_string()))
+        serde_json::to_string(&result).map_err(|error| PyValueError::new_err(error.to_string()))
     }
 
     #[new]
@@ -484,10 +493,11 @@ impl PySelfAwarenessRuntime {
     ) -> PyResult<String> {
         let id = CharacterId::new(character_id.to_owned())
             .map_err(|error| PyValueError::new_err(error.to_string()))?;
-        let payload = self.runtime.prepare_memory_event(&id, kind, text, impact, now, signal)
+        let payload = self
+            .runtime
+            .prepare_memory_event(&id, kind, text, impact, now, signal)
             .map_err(|error| PyValueError::new_err(error.to_string()))?;
-        serde_json::to_string(&payload)
-            .map_err(|error| PyValueError::new_err(error.to_string()))
+        serde_json::to_string(&payload).map_err(|error| PyValueError::new_err(error.to_string()))
     }
 
     /// Build a deterministic character-scoped ID for a new emotional memory.
@@ -504,14 +514,21 @@ impl PySelfAwarenessRuntime {
             return Err(PyValueError::new_err("unsupported emotional memory kind"));
         }
         if kind == "kira_emotion" && signal.is_some() {
-            return Err(PyValueError::new_err("character emotion memory cannot carry a user signal"));
+            return Err(PyValueError::new_err(
+                "character emotion memory cannot carry a user signal",
+            ));
         }
         if let Some(value) = signal {
             if crate::events::UserSignal::parse(value).is_none() {
                 return Err(PyValueError::new_err("unsupported emotional memory signal"));
             }
         }
-        Ok(crate::legacy_import::memory_id(character_id, kind, signal, text))
+        Ok(crate::legacy_import::memory_id(
+            character_id,
+            kind,
+            signal,
+            text,
+        ))
     }
 
     /// Read and migrate legacy emotion files entirely inside the native Rust importer.
@@ -524,42 +541,43 @@ impl PySelfAwarenessRuntime {
         now: f64,
         runtime_config_json: Option<&str>,
     ) -> PyResult<String> {
-        let profile: CharacterProfile =
-            serde_json::from_str(profile_json).map_err(|error| PyValueError::new_err(error.to_string()))?;
+        let profile: CharacterProfile = serde_json::from_str(profile_json)
+            .map_err(|error| PyValueError::new_err(error.to_string()))?;
         let imported = crate::legacy_import::convert_files(
             &profile,
             runtime_state_path,
             legacy_mood_path,
             now,
-        ).map_err(PyValueError::new_err)?;
+        )
+        .map_err(PyValueError::new_err)?;
         let default_engine = EmotionalEngine::new(now).map_err(PyValueError::new_err)?;
         let config = match runtime_config_json {
             Some(payload) => payload.to_owned(),
-            None => default_engine.to_runtime_config_json().map_err(PyValueError::new_err)?,
+            None => default_engine
+                .to_runtime_config_json()
+                .map_err(PyValueError::new_err)?,
         };
-        let engine = EmotionalEngine::from_snapshot_parts(
-            &imported.emotional_state_json,
-            &config,
-            now,
-        ).map_err(PyValueError::new_err)?;
+        let engine =
+            EmotionalEngine::from_snapshot_parts(&imported.emotional_state_json, &config, now)
+                .map_err(PyValueError::new_err)?;
         let mut imported_runtime = SelfAwarenessRuntime::new();
-        imported_runtime.register_with_engine(profile.clone(), engine)
+        imported_runtime
+            .register_with_engine(profile.clone(), engine)
             .map_err(|error| PyValueError::new_err(error.to_string()))?;
-        imported_runtime.restore_memories(
-            &profile.id,
-            &imported.memories_json,
-            now.floor() as i64,
-        ).map_err(|error| PyValueError::new_err(error.to_string()))?;
-        imported_runtime.restore_learning_json(
-            &profile.id,
-            &imported.learning_json,
-            now,
-        ).map_err(|error| PyValueError::new_err(error.to_string()))?;
-        let aggregate = imported_runtime.aggregate_snapshot_json(
-            &profile.id,
-            now,
-        ).map_err(|error| PyValueError::new_err(error.to_string()))?;
-        self.runtime = imported_runtime;
+        imported_runtime
+            .restore_memories(&profile.id, &imported.memories_json, now.floor() as i64)
+            .map_err(|error| PyValueError::new_err(error.to_string()))?;
+        imported_runtime
+            .restore_learning_json(&profile.id, &imported.learning_json, now)
+            .map_err(|error| PyValueError::new_err(error.to_string()))?;
+        let aggregate = imported_runtime
+            .aggregate_snapshot_json(&profile.id, now)
+            .map_err(|error| PyValueError::new_err(error.to_string()))?;
+        // Install only this character. Replacing the whole runtime would silently drop every
+        // other registered character; the aggregate restore is atomic and keeps them untouched.
+        self.runtime
+            .restore_aggregate_json(&profile.id, &aggregate, now)
+            .map_err(|error| PyValueError::new_err(error.to_string()))?;
         Ok(aggregate)
     }
 
@@ -615,18 +633,9 @@ impl PySelfAwarenessRuntime {
             serde_json::from_str(signals_json).map_err(|e| PyValueError::new_err(e.to_string()))?;
         let model_names: Vec<String> = serde_json::from_str(model_signals_json)
             .map_err(|e| PyValueError::new_err(e.to_string()))?;
-        let convert = |names: Vec<String>| -> PyResult<Vec<UserSignal>> {
-            names
-                .into_iter()
-                .map(|name| {
-                    UserSignal::parse(&name)
-                        .ok_or_else(|| PyValueError::new_err(format!("unknown signal: {name}")))
-                })
-                .collect()
-        };
         let turn = UserTurn {
-            signals: convert(signals)?,
-            model_signals: convert(model_names)?,
+            signals: parse_signals_strict(signals)?,
+            model_signals: parse_signals_strict(model_names)?,
             model_weight: weight,
         };
         self.runtime
@@ -679,12 +688,15 @@ impl PySelfAwarenessRuntime {
         let id = CharacterId::new(id.to_owned())
             .map_err(|error| PyValueError::new_err(error.to_string()))?;
         // A registered character is required; this prevents ambient/global policy state.
-        self.runtime.learning_json(&id)
+        self.runtime
+            .learning_json(&id)
             .map_err(|error| PyValueError::new_err(error.to_string()))?;
         let mood: serde_json::Value = serde_json::from_str(mood_json)
             .map_err(|error| PyValueError::new_err(error.to_string()))?;
         if !mood.is_object() {
-            return Err(PyValueError::new_err("behavior mood payload must be an object"));
+            return Err(PyValueError::new_err(
+                "behavior mood payload must be an object",
+            ));
         }
         if let Some(scope) = mood.get("character_id").and_then(serde_json::Value::as_str) {
             if scope != id.as_str() {
@@ -692,8 +704,7 @@ impl PySelfAwarenessRuntime {
             }
         }
         let decision = behavior::decide(user_text, &mood, mode_name, initiative);
-        serde_json::to_string(&decision)
-            .map_err(|error| PyValueError::new_err(error.to_string()))
+        serde_json::to_string(&decision).map_err(|error| PyValueError::new_err(error.to_string()))
     }
 
     pub fn view_json(&mut self, id: &str, now: f64) -> PyResult<String> {

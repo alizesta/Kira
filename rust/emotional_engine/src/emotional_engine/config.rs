@@ -38,6 +38,52 @@ impl Default for RuntimeConfig {
     }
 }
 
+/// Caller-supplied policy overrides. A missing value falls back to `RuntimeConfig::default()`,
+/// so the defaults live in exactly one place and cannot drift from the Python-facing signature.
+#[derive(Default)]
+pub(super) struct ConfigOverrides {
+    pub(super) emotion_half_life_s: Option<f64>,
+    pub(super) behavior_half_life_s: Option<f64>,
+    pub(super) energy_recovery_per_second: Option<f64>,
+    pub(super) user_message_energy_cost: Option<f64>,
+    pub(super) reply_energy_cost: Option<f64>,
+    pub(super) relationship_tension_recovery_per_day: Option<f64>,
+    pub(super) wait_after_s: Option<f64>,
+    pub(super) away_after_s: Option<f64>,
+    pub(super) very_long_away_s: Option<f64>,
+    pub(super) event_limit: Option<usize>,
+    pub(super) decay_rate: Option<f64>,
+}
+
+impl ConfigOverrides {
+    /// Merge the overrides over the defaults. Validation still happens in `validate`.
+    pub(super) fn resolve(self, relationship_deltas_json: &str) -> Result<RuntimeConfig, String> {
+        let base = RuntimeConfig::default();
+        Ok(RuntimeConfig {
+            emotion_half_life_s: self.emotion_half_life_s.unwrap_or(base.emotion_half_life_s),
+            behavior_half_life_s: self
+                .behavior_half_life_s
+                .unwrap_or(base.behavior_half_life_s),
+            energy_recovery_per_second: self
+                .energy_recovery_per_second
+                .unwrap_or(base.energy_recovery_per_second),
+            user_message_energy_cost: self
+                .user_message_energy_cost
+                .unwrap_or(base.user_message_energy_cost),
+            reply_energy_cost: self.reply_energy_cost.unwrap_or(base.reply_energy_cost),
+            relationship_tension_recovery_per_day: self
+                .relationship_tension_recovery_per_day
+                .unwrap_or(base.relationship_tension_recovery_per_day),
+            relationship_deltas: RelationshipDeltas::from_json(relationship_deltas_json)?,
+            wait_after_s: self.wait_after_s.unwrap_or(base.wait_after_s),
+            away_after_s: self.away_after_s.unwrap_or(base.away_after_s),
+            very_long_away_s: self.very_long_away_s.unwrap_or(base.very_long_away_s),
+            event_limit: self.event_limit.unwrap_or(base.event_limit),
+            decay_rate: self.decay_rate.unwrap_or(base.decay_rate),
+        })
+    }
+}
+
 impl RuntimeConfig {
     pub(super) fn validate(self) -> Result<Self, String> {
         self.relationship_deltas.validate()?;
@@ -101,10 +147,16 @@ mod tests {
     fn decay_rate_is_bounded_and_defaults_to_one() {
         assert_eq!(RuntimeConfig::default().validate().unwrap().decay_rate, 1.0);
         for invalid in [0.09, 4.01, f64::NAN, f64::INFINITY] {
-            let config = RuntimeConfig { decay_rate: invalid, ..RuntimeConfig::default() };
+            let config = RuntimeConfig {
+                decay_rate: invalid,
+                ..RuntimeConfig::default()
+            };
             assert!(config.validate().is_err());
         }
-        let valid = RuntimeConfig { decay_rate: 2.5, ..RuntimeConfig::default() };
+        let valid = RuntimeConfig {
+            decay_rate: 2.5,
+            ..RuntimeConfig::default()
+        };
         assert_eq!(valid.validate().unwrap().decay_rate, 2.5);
     }
 

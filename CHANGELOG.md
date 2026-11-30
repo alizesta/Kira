@@ -1,3 +1,9 @@
+## 2026-12-01 00:24 Iran — Rust bridge cleanup (legacy import, signal parsing, config defaults)
+- `import_legacy_runtime_files` no longer replaces the whole `SelfAwarenessRuntime`; it installs only the imported character through the atomic aggregate restore, so other registered characters (Kira/Ren/Mika) stay untouched.
+- `python_bridge.rs`: signal parsing is explicit: `parse_signals_strict` (unknown name = error) for user/model turns and memory candidates, `parse_supported_model_signals` (unsupported model tags skipped, Python parity) only for `unseen_model_signals_json`. Imports moved to the top, file is rustfmt-clean.
+- `emotional_engine.rs`/`config.rs`: policy defaults live only in `RuntimeConfig::default()`; the Python-facing `with_config` / `from_json_with_config` take optional values (`ConfigOverrides::resolve`) and Python call signatures are unchanged. The native Rust `with_config` / `from_json_with_config` keep their old signatures.
+- Not changed: `tests/aggregate_snapshot.rs` already fails to compile on HEAD (`serialize_emotional_memories` expects `i64`, test passes `f64`), and `cargo clippy -- -D warnings` already reports issues in `behavior.rs` and `classifier.rs`. No tests run, no Actions.
+
 ## 2026-11-29 00:10 Iran — Kira can prepare fixes for her own code (separate folder, never the live files)
 - New tool `kira_fix` (`kira/tools/selffix.py`, level ACTION, topic `selfdiag`): `copy` a program file, `edit` (one exact text, must occur once), `write` (whole content, also new files), `diff`, `list`. Everything lands in `<program folder>/kira_fixes/<name>/` (name default `latest`) with the SAME relative layout as the program, so the install step is: close Kira, copy the folder's files over the program folder.
 - Each save rewrites `kira_fixes/<name>/CHANGES.txt` (file by file: changed / new / unchanged, with the copy instructions), checks Python syntax of the copy and returns a short diff.

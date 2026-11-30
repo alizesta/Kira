@@ -1,3 +1,7 @@
+## Rust bridge cleanup — handoff (2026-12-01 00:24 Iran)
+- Branch `claude/rust-bridge-cleanup` (from `new-main`): legacy import keeps other characters, explicit strict/lenient signal parsing in `python_bridge.rs`, single source of config defaults (`ConfigOverrides`), rustfmt on the three touched files.
+- Open: fix `rust/emotional_engine/tests/aggregate_snapshot.rs` (`f64` passed where `i64` is expected at lines ~417 and ~453); clippy `-D warnings` failures in `behavior.rs` / `classifier.rs`; `cargo fmt --check` still differs in files not touched here.
+
 ## Ren/Mika conversational voice follow-up — handoff (2026-11-30)
 - Branch: `new-main`.
 - Verified persona prompt transport end-to-end: `character_context` is carried by `ContextRequest` and appended by `ContextBuilder`; it was not being dropped.

@@ -30,7 +30,7 @@ fn emotion_style(id: &str) -> &'static str {
         _ => "measured and natural",
     }
 }
-fn behavior_style(id: &str) -> &'static str {
+fn behavior_style(id: &str) -> &str {
     match id {
         "playful" => "mischievous and ready to joke", "teasing" => "lightly needles him with affection",
         "tsundere" => "acts dismissive while quietly caring", "sarcastic" => "uses dry wit when the moment is safe",
@@ -111,7 +111,7 @@ pub fn build_emotional_prompt(state: &Value, mode: &str) -> String {
     if let Some(states) = state.get("user_states").and_then(Value::as_array) {
         for item in states {
             if let Some(name) = item.as_str() {
-                if (mode == "chat" || matches!(name, "down" | "stressed" | "hostile" | "hurt")) {
+                if mode == "chat" || matches!(name, "down" | "stressed" | "hostile" | "hurt") {
                     if let Some(guidance) = user_state(name) {
                         lines.push(format!("Reading him right now: {guidance}"));
                     }
