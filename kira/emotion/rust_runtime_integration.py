@@ -224,10 +224,12 @@ class RustMoodShadowIntegration:
             # If this persistence step fails, keep the active marker so startup
             # recovery can retry the diagnostic-disable operation safely.
             rollout.set_enabled(character_id, False)
-            # Clear the marker only after aggregate, Python projection and rollout
-            # settings have all been reconciled durably.
-            self._clear_authority_active_marker(character_id)
+            # Drop process-local mirrors before clearing the durable marker. If cleanup
+            # fails, startup recovery can retry the entire per-character reconciliation.
             self._discard_character_shadows(character_id, runtime)
+            # Clear the marker only after aggregate, Python projection, rollout settings
+            # and process-local mirrors have all been reconciled.
+            self._clear_authority_active_marker(character_id)
             return report
 
     def _authority_marker_path(self, character_id: str) -> Path:
@@ -449,8 +451,8 @@ class RustMoodShadowIntegration:
 
             # Keep the marker until both the latest aggregate and its Python projection
             # have been restored, persisted and read back successfully.
-            self._clear_authority_active_marker(cid)
             self._discard_character_shadows(cid, runtime)
+            self._clear_authority_active_marker(cid)
             _log.warning(
                 "Recovered interrupted Rust authority for %s to its latest durable aggregate generation",
                 cid,
