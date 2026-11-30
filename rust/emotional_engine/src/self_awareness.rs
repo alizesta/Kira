@@ -305,6 +305,93 @@ impl SelfAwarenessRuntime {
         Ok(Some(EmotionEventPayload::MemoryCreated { memory }))
     }
 
+    /// Record explicit user-confirmed capability evidence atomically in the character's self-model.
+    pub fn record_user_confirmed_capability(
+        &mut self,
+        id: &CharacterId,
+        capability: &str,
+        evidence_id: &str,
+        now: f64,
+        confidence: f64,
+        limit: Option<&str>,
+        correction: bool,
+    ) -> Result<String, SelfAwarenessError> {
+        check_time(now)?;
+        if !confidence.is_finite() || !(0.0..=1.0).contains(&confidence) || confidence == 0.0 {
+            return Err(SelfAwarenessError::SelfModel(SelfModelError::InvalidCapability));
+        }
+        let name: String = capability.split_whitespace().collect::<Vec<_>>().join(" ")
+            .chars().take(64).collect();
+        let key = evidence_id.trim();
+        let description: String = limit.unwrap_or("").split_whitespace()
+            .collect::<Vec<_>>().join(" ").chars().take(180).collect();
+        if name.is_empty() || key.is_empty() || key.len() > 96
+            || (limit.is_some() && description.is_empty()) {
+            return Err(SelfAwarenessError::SelfModel(SelfModelError::InvalidEvidence));
+        }
+        let whole = now.floor() as i64;
+        let mut model = self.state(id)?.self_model(id)?.clone();
+        if model.evidence.iter().any(|item| item.id == key) {
+            return Err(SelfAwarenessError::SelfModel(SelfModelError::DuplicateEvidence));
+        }
+        model.record_evidence(CapabilityEvidence {
+            id: key.to_owned(),
+            source: EvidenceSource::UserConfirmation,
+            observed_at: whole,
+        }, whole)?;
+        let mut evidence_ids = model.capabilities.iter()
+            .find(|item| item.capability.eq_ignore_ascii_case(&name))
+            .map(|item| item.evidence_ids.clone()).unwrap_or_default();
+        if !evidence_ids.iter().any(|saved| saved == key) {
+            evidence_ids.push(key.to_owned());
+        }
+        if evidence_ids.len() > MAX_REFLECTION_EVIDENCE_REFERENCES {
+            let excess = evidence_ids.len() - MAX_REFLECTION_EVIDENCE_REFERENCES;
+            evidence_ids.drain(0..excess);
+        }
+        model.set_capability(CapabilityEstimate {
+            capability: name.clone(),
+            confidence,
+            evidence_count: evidence_ids.len() as u32,
+            evidence_status: EvidenceStatus::Verified,
+            evidence_ids: evidence_ids.clone(),
+            last_verified_at: whole,
+        }, now)?;
+        if !description.is_empty() {
+            let mut limit_ids = model.limits.iter()
+                .find(|item| item.capability.eq_ignore_ascii_case(&name)
+                    && item.description.eq_ignore_ascii_case(&description))
+                .map(|item| item.evidence_ids.clone()).unwrap_or_default();
+            if !limit_ids.iter().any(|saved| saved == key) {
+                limit_ids.push(key.to_owned());
+            }
+            if limit_ids.len() > MAX_REFLECTION_EVIDENCE_REFERENCES {
+                let excess = limit_ids.len() - MAX_REFLECTION_EVIDENCE_REFERENCES;
+                limit_ids.drain(0..excess);
+            }
+            model.set_limit(CapabilityLimit {
+                capability: name.clone(),
+                description: description.clone(),
+                confidence,
+                evidence_status: EvidenceStatus::Verified,
+                evidence_ids: limit_ids,
+                last_verified_at: whole,
+            }, now)?;
+        }
+        if correction {
+            model.verified_corrections = model.verified_corrections.saturating_add(1);
+        }
+        self.state_mut(id)?.replace_self_model(id, model, now)?;
+        Ok(serde_json::json!({
+            "character_id": id.as_str(),
+            "capability": name,
+            "evidence_id": key,
+            "verified": true,
+            "limit_recorded": !description.is_empty(),
+            "correction_recorded": correction
+        }).to_string())
+    }
+
     /// Canonicalize tool observations and reflection hints inside Rust for one character.
     /// The complete self-model update is staged and committed only after all evidence validates.
     pub fn observe_tool_evidence_json(
