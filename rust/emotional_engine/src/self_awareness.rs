@@ -169,6 +169,15 @@ impl SelfAwarenessRuntime {
         self.registry.get(id).is_some()
     }
 
+    /// Read immutable baseline traits without advancing or snapshotting emotional state.
+    pub fn baseline_traits(
+        &self,
+        id: &CharacterId,
+    ) -> Result<std::collections::BTreeMap<String, f64>, SelfAwarenessError> {
+        let state = self.state(id)?;
+        Ok(state.profile().baseline_traits.clone())
+    }
+
     /// Remove model-proposed signals already represented by the accepted user-turn signals.
     pub fn unseen_model_signals(
         &self,
