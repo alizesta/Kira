@@ -12,7 +12,7 @@ The current source-of-truth audit is [Rust Emotion Migration — Source Audit](.
 - Emotion/behavior transitions, intensity, energy, decay, momentum, active-emotion hysteresis and relationship progression.
 - Behavior/delivery decisions, sensitive-context overrides, secondary tendencies and initiative normalization.
 - Emotional-memory candidate selection, eligibility, creation, reinforcement, recall, pruning and retention.
-- Feedback learning, learned traits, self-model evidence, reflection policy and per-character state.
+- Feedback learning, learned traits, self-model validation/storage, capability status, reflection policy and per-character state. The Python application observer only assembles candidate tool-result evidence and optional reflection text before Rust validates and commits them.
 - Character identity validation, event provenance/deduplication, snapshot schema validation, restore and aggregate consistency.
 
 ### Python owns only application-boundary work
