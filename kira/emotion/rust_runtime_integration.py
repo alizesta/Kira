@@ -63,6 +63,12 @@ class RustMoodShadowIntegration:
         """Serialize an explicit trusted user-confirmation event into this character's facade."""
         with self._lock_for(character_id):
             facade = self._feedback_shadows.get(character_id)
+            if facade is None and self is integration():
+                from .. import mood
+
+                with mood.character_scope(character_id):
+                    pass
+                facade = self._feedback_shadows.get(character_id)
             if facade is None:
                 raise RustAuthorityError("character-scoped Rust self-model facade is unavailable")
             try:
@@ -89,6 +95,12 @@ class RustMoodShadowIntegration:
 
         with self._lock_for(character_id):
             facade = self._feedback_shadows.get(character_id)
+            if facade is None and self is integration():
+                from .. import mood
+
+                with mood.character_scope(character_id):
+                    pass
+                facade = self._feedback_shadows.get(character_id)
             if facade is None:
                 if self._authority.is_enabled(character_id):
                     raise RustAuthorityError("authoritative Rust self-model facade is unavailable")
