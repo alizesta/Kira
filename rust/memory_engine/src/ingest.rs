@@ -157,9 +157,14 @@ fn ingest_fact_tx(
     speaker: &str,
     quote: &str,
     source_text: &str,
+    allow_exact_short_source: bool,
     now: i64,
 ) -> Result<bool, MemoryError> {
-    if !text::quote_in(quote, source_text) {
+    let quote_valid = text::quote_in(quote, source_text)
+        || (allow_exact_short_source
+            && !quote.trim().is_empty()
+            && text::normalize(quote) == text::normalize(source_text));
+    if !quote_valid {
         quarantine_tx(
             transaction,
             character_id,
@@ -282,7 +287,7 @@ fn record_extracted_fact(
         "user_message", now, None, "fact",
     );
     ingest_fact_tx(
-        transaction, character_id, draft, Some(message_id), "user", &fact.quote, source_text, now,
+        transaction, character_id, draft, Some(message_id), "user", &fact.quote, source_text, false, now,
     )
 }
 
@@ -306,7 +311,7 @@ fn record_moment(
         now, Some(valid_to), "moment",
     );
     ingest_fact_tx(
-        transaction, character_id, draft, Some(message_id), "user", &moment.sentence, source_text, now,
+        transaction, character_id, draft, Some(message_id), "user", &moment.sentence, source_text, false, now,
     )
 }
 
@@ -325,7 +330,7 @@ fn record_language_rule(
         "explicit_language_correction", now, None, "language",
     );
     ingest_fact_tx(
-        transaction, character_id, draft, Some(message_id), "user", &rule.quote, source_text, now,
+        transaction, character_id, draft, Some(message_id), "user", &rule.quote, source_text, false, now,
     )
 }
 
@@ -484,7 +489,7 @@ pub fn observe_message(
                     now, Some(valid_to), "joke",
                 );
                 report.joke_added = ingest_fact_tx(
-                    transaction, character_id, draft, Some(message_id), "user", content, content, now,
+                    transaction, character_id, draft, Some(message_id), "user", content, content, true, now,
                 )?;
             }
             update_habits_tx(transaction, character_id, content, now, flags)?;
@@ -760,7 +765,7 @@ pub fn ingest_model_facts(
             let first = &quotes[0];
             let _inserted = ingest_fact_tx(
                 transaction, character_id, draft, Some(&first.source_id.to_string()),
-                &first.speaker, &first.quote, &first.source_text, now,
+                &first.speaker, &first.quote, &first.source_text, false, now,
             )?;
             let fact_id = query_fact_by_origin(transaction, character_id, &origin)?
                 .ok_or_else(|| MemoryError::CorruptDatabase("ingested model fact could not be read back".to_owned()))?
