@@ -971,7 +971,12 @@ mod tests {
 
         let report = ingest_model_facts(&store, &character, "model-batch-1", &raw, &sources, 100).unwrap().unwrap();
         assert_eq!(report.accepted, expected["accepted"].as_u64().unwrap() as usize);
-        assert_eq!(report.rejected.len(), expected["rejected"].as_array().unwrap().len());
+        assert_eq!(
+            report.rejected.len(),
+            expected["rejected"].as_array().unwrap().len() + 1,
+            "Rust additionally rejects assistant-origin claims per the documented safety deviation"
+        );
+        assert!(report.rejected.iter().any(|reason| reason.contains("assistant-sourced")));
         assert_eq!(store.list_facts(&character, true, 100).unwrap().len(), 2);
 
         assert!(ingest_model_facts(
