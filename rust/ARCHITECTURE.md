@@ -117,7 +117,8 @@ Python avatar/UI layer:
 |---|---|---|
 | `identity` | stable character IDs, immutable profile identity, baseline trait validation | prompt construction, user facts |
 | `events` | canonical event envelopes, typed payloads, provenance, bounded confidence/intensity, allowlisted runtime effects and per-character event identity | language-model interpretation or adapter-owned state mutation |
-| `emotion` | deterministic emotional state transitions and decay | response wording |\n| `classifier` | user-state, explicit-feedback and data-driven reply-keyword classification | UI parsing, avatar metadata and prompt wording |
+| `emotion` | deterministic emotional state transitions and decay | response wording |
+| `classifier` | user-state, explicit-feedback and data-driven reply-keyword classification | UI parsing, avatar metadata and prompt wording |
 | `behavior` | deterministic delivery scoring, sensitive-context overrides, secondary tendencies, initiative normalization and stable priority resolution | factual answer content and prompt wording |
 | `relationship` | per-character relationship state and bounded drift | shared user memory |
 | `memory` | character-owned emotional/interaction memories, retention, reinforcement, candidate selection and reply-memory eligibility | evidence facts about the user |
