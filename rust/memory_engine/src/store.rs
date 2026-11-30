@@ -461,11 +461,11 @@ impl MemoryStore {
                 params![character_id.as_str(), id, encoded],
             )?;
         }
+        crate::index::remove_fact(&transaction, character_id, fact_id.as_str())?;
         let changed = transaction.execute(
             "DELETE FROM facts WHERE character_id=?1 AND id=?2",
             params![character_id.as_str(), fact_id.as_str()],
         )?;
-        crate::index::refresh_fact(&transaction, character_id, fact_id.as_str())?;
         transaction.commit()?;
         Ok(changed != 0)
     }
@@ -1281,6 +1281,7 @@ pub(crate) fn insert_fact(
             if draft.legacy { 1_i64 } else { 0_i64 }, draft.origin_key, now
         ],
     )?;
+    crate::index::refresh_fact(transaction, character_id, id.as_str())?;
     Ok(())
 }
 
