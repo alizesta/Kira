@@ -87,6 +87,13 @@ class TaskBasedRouteTierTests(unittest.TestCase):
             [item["id"] for item in ordered[:3]],
             ["gemini-heavy", "gemini-38", "gemini-lite"],
         )
+        manual_first = route_policy.prioritize_heavy_vision(
+            items,
+            lambda route: self.providers.get(route.get("provider"), {}),
+            routes.is_google,
+            preferred_route_id="gemini-lite",
+        )
+        self.assertEqual(manual_first[0]["id"], "gemini-lite")
 
 
 class _VisionRouter:
