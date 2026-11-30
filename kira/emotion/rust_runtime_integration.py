@@ -134,6 +134,27 @@ class RustMoodShadowIntegration:
                 self._authority_mutations[character_id] = self._authority_mutations.get(character_id, 0) + 1
             return observe_turn(facade, character_id, tools, hint, now)
 
+    def classify_reply_emotion(
+        self, character_id: str, text: str, library: Any, config: dict[str, Any],
+    ) -> tuple[str, int] | None:
+        """Run reply keyword fallback in Rust; Python has no classifier fallback."""
+        with self._lock_for(character_id):
+            if not self._authority.is_enabled(character_id):
+                raise RustAuthorityError(
+                    f"Rust emotion authority is not active for character {character_id}"
+                )
+            aggregate = self._feedback_shadows.get(character_id)
+            if aggregate is None:
+                raise RustAuthorityError(
+                    f"Rust emotion aggregate is unavailable for character {character_id}"
+                )
+            try:
+                return aggregate.classify_reply_emotion(text, library, config)
+            except Exception as error:
+                raise RustAuthorityError(
+                    f"Rust reply emotion classification failed for character {character_id}; refusing Python fallback"
+                ) from error
+
     def decide_behavior(
         self, character_id: str, user_text: str, mood: dict[str, Any],
         mode_name: str = "chat", initiative: str = "wait",
