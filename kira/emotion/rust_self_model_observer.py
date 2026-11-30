@@ -57,6 +57,6 @@ def observe_finished_turn(
     except Exception:
         _log.exception("Rust self-model observation failed for %s", character_id)
         raise
-    if report is not None and report.get("hint") and str(report["hint"]).startswith("rejected"):
+    if report.get("hint") and str(report["hint"]).startswith("rejected"):
         _log.info("Rust self-model reflection for %s: %s", character_id, report["hint"])
     return report
