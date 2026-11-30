@@ -154,6 +154,16 @@ class LocalTtsPlaybackTests(unittest.TestCase):
         prepare.assert_called_once_with("/voices/ren.onnx")
         self.assertEqual(synthesize.call_args.args[1], "/voices/ren.onnx")
 
+    def test_scalar_emotion_label_is_normalized_for_local_synthesis(self):
+        from kira.voice_prosody import resolve_prosody
+
+        speaker = SimpleNamespace(_gen=0, _prosody=resolve_prosody())
+        session = Speaker._new_session(
+            speaker, 0, 0, False, character_id="ren", emotion="sad"
+        )
+        self.assertEqual(session.character_id, "ren")
+        self.assertIn("sad", session.prosody["emotion_ids"])
+
     def test_character_kitten_profile_selects_its_model_for_english(self):
         speaker = Speaker.__new__(Speaker)
         speaker.settings = {
