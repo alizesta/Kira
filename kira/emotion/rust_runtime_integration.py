@@ -585,5 +585,5 @@ def integration() -> RustMoodShadowIntegration:
 
 
 def set_rust_rollout_enabled(character_id: str, enabled: bool) -> None:
-    """Persist explicit per-character shadow opt-in; Python remains authoritative."""
+    """Reject attempts to re-enable the retired diagnostic shadow; Rust is authoritative."""
     integration().set_enabled(character_id, enabled)
