@@ -1050,4 +1050,43 @@ mod tests {
         std::fs::remove_dir_all(root).unwrap();
     }
 
+
+    #[test]
+    fn habit_lines_match_frozen_python_cases_and_preserve_tie_order() {
+        let fixture: Value =
+            serde_json::from_str(include_str!("../fixtures/memory_task2_parity.json")).unwrap();
+        let cases = &fixture["habits"]["lines"];
+
+        let make_record = |messages: u64, chars: u64, hours: Vec<u64>| HabitRecord {
+            hour_counts: hours,
+            messages,
+            chars,
+            first_seen: Some(1_704_110_400),
+            first_seen_date: Some("2024-01-01".to_owned()),
+            days: vec!["2024-01-01".to_owned(), "2024-01-02".to_owned()],
+        };
+
+        let mut night = vec![0; 24];
+        night[0] = 20;
+        let mut evening = vec![0; 24];
+        evening[18] = 20;
+        let mut tied = vec![0; 24];
+        tied[0] = 10;
+        tied[6] = 10;
+
+        let fixtures = [
+            ("insufficient_messages", make_record(3, 52, vec![0; 24])),
+            ("night_short", make_record(20, 200, night)),
+            ("evening_long", make_record(20, 4_000, evening)),
+            ("tied_bands", make_record(20, 2_000, tied)),
+        ];
+
+        for (name, record) in fixtures {
+            let actual = habit_lines_from_record(&record);
+            let expected: Vec<String> =
+                serde_json::from_value(cases[name].clone()).unwrap();
+            assert_eq!(actual, expected, "habit-line fixture: {name}");
+        }
+    }
+
 }
