@@ -232,12 +232,17 @@ class VoiceApplicationService(VoiceService):
         self.tts_bridge.backends[key] = backend
 
     def set_character_tts_profile(self, character_id: str, profile: dict[str, Any]) -> None:
-        self.tts_bridge.set_character_profile(character_id, profile)
-        settings = dict(self.settings or {})
+        previous = self.settings
+        settings = dict(previous or {})
         profiles = dict(settings.get("character_tts_profiles") or {})
         profiles[str(character_id).strip().lower()] = dict(profile)
         settings["character_tts_profiles"] = profiles
         self.settings = settings
+        try:
+            self.tts_bridge.set_character_profile(character_id, profile)
+        except Exception:
+            self.settings = previous
+            raise
 
     def speak(self, text, rate=None, pitch=None, cache=False, *, character_id=None, emotion=None):
         settings = self.settings or {}
