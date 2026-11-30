@@ -212,111 +212,58 @@ class RustMoodShadowIntegration:
         owner_approved_unverified: bool = False,
         clear_rollback_disable: bool = False,
     ) -> None:
-        if not isinstance(enabled, bool):
-            raise TypeError("enabled must be a boolean")
-        if not isinstance(owner_approved_unverified, bool):
-            raise TypeError("owner_approved_unverified must be a boolean")
+        if enabled is not True:
+            raise RustAuthorityError("Rust is the only supported emotion authority; disabling it is prohibited")
+        if owner_approved_unverified is not True:
+            raise RustAuthorityError("verified activation is blocked until runtime acceptance is authorized")
         if not isinstance(clear_rollback_disable, bool):
             raise TypeError("clear_rollback_disable must be a boolean")
-        if (
-            enabled
-            and self.is_authority_rollback_disabled(character_id)
-            and not clear_rollback_disable
-        ):
+        if self.is_authority_rollback_disabled(character_id) and not clear_rollback_disable:
             raise RustAuthorityError(
                 "this character was explicitly rolled back; manual re-enable must clear the rollback marker"
             )
-        if enabled and not self._authority_activation_supported and not owner_approved_unverified:
-            raise RustAuthorityError(
-                "verified production activation remains blocked; an explicit owner-approved cutover is required"
-            )
-        if not enabled:
-            with self._lock_for(character_id):
-                if self._authority_marker_path(character_id).exists():
-                    raise RustAuthorityError(
-                        "cannot disable a cut-over character directly; use full character rollback"
-                    )
-                if self._authority.is_enabled(character_id) and self._authority_mutations.get(character_id, 0) > 0:
-                    raise RustAuthorityError(
-                        "cannot return to Python after Rust mutations until the character rollback projection is reconciled"
-                    )
-                self._authority.set_enabled(character_id, False)
-                self._authority_mutations.pop(character_id, None)
-            return
-
+        if runtime is None:
+            raise RustAuthorityError("native legacy import requires a read-only character file source")
         rollout = self._rollout
         if rollout is None:
             raise RustAuthorityError("Rust rollout settings are unavailable")
+
         with self._lock_for(character_id):
-            if runtime is None:
-                raise RustAuthorityError(
-                    "authority activation requires the live character runtime for migration and rollback capture"
-                )
-            now = time.time()
-            if owner_approved_unverified:
-                # The owner explicitly authorized deployment before runtime acceptance.
-                # Seed both Rust views from the migrated Python state, but do not
-                # manufacture six-gate acceptance booleans or run diagnostic dispatch.
-                try:
-                    # Production cutover imports the complete legacy payload directly
-                    # into the Rust aggregate. The disposable Python-parity emotion
-                    # mirror is not constructed or consulted.
-                    aggregate = self._feedback_shadows.get(character_id)
-                    if aggregate is None:
-                        aggregate = self._ensure_memory_facade(
-                            runtime, now, character_id, emotion_shadow=None,
-                        )
-                        self._feedback_shadows[character_id] = aggregate
-                except Exception:
-                    try:
-                        rollout.disable(character_id)
-                    except Exception:
-                        _log.exception("Unable to disable incomplete Rust cutover setup for %s", character_id)
-                    self._discard_character_shadows(character_id, runtime)
-                    raise
-            else:
-                if not rollout.is_enabled(character_id):
-                    raise RustAuthorityError(
-                        "diagnostic shadow must be enabled and active before verified authority acceptance"
-                    )
-                emotion_shadow = self._shadows.get(character_id)
-                aggregate = self._feedback_shadows.get(character_id)
-                if emotion_shadow is None or aggregate is None:
-                    raise RustAuthorityError(
-                        "both Rust transition mirrors must be initialized before authority acceptance"
-                    )
-
-
+            if self._authority.is_enabled(character_id):
+                return
             try:
-                aggregate.capture_rollback_point(character_id, runtime, now)
+                aggregate = self._feedback_shadows.get(character_id)
+                if aggregate is None:
+                    aggregate = self._ensure_memory_facade(runtime, time.time(), character_id)
+                    self._feedback_shadows[character_id] = aggregate
+                now = time.time()
+                aggregate.capture_rollback_point(character_id, now=now)
                 aggregate.save(character_id, now)
                 self._mark_authority_active(
                     character_id, now,
-                    owner_approved_unverified=owner_approved_unverified,
+                    owner_approved_unverified=True,
                 )
                 self._authority.set_enabled(
                     character_id, True, acceptance,
-                    owner_approved_unverified=owner_approved_unverified,
+                    owner_approved_unverified=True,
                 )
             except Exception:
                 try:
                     self._clear_authority_active_marker(character_id)
                 except Exception:
                     _log.exception("Unable to clear failed Rust authority marker for %s", character_id)
-                if owner_approved_unverified:
-                    try:
-                        rollout.disable(character_id)
-                    except Exception:
-                        _log.exception("Unable to disable failed Rust cutover rollout for %s", character_id)
-                    self._discard_character_shadows(character_id, runtime)
+                try:
+                    rollout.disable(character_id)
+                except Exception:
+                    _log.exception("Unable to disable failed Rust cutover rollout for %s", character_id)
+                self._discard_character_shadows(character_id, runtime)
                 raise
+
             if clear_rollback_disable:
                 self._clear_authority_rollback_disabled_marker(character_id)
-            # The aggregate is now the only Rust owner. Drop the narrow diagnostic
-            # transition mirror and detach Python callbacks so no second path can mutate.
-            self._shadows.pop(character_id, None)
-            if runtime is not None:
+            if hasattr(runtime, "memory_observer"):
                 runtime.memory_observer = None
+            if hasattr(runtime, "memory_recall_observer"):
                 runtime.memory_recall_observer = None
             try:
                 rollout.disable(character_id)
