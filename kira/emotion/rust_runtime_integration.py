@@ -131,7 +131,7 @@ class RustMoodShadowIntegration:
         if not isinstance(clear_rollback_disable, bool):
             raise TypeError("clear_rollback_disable must be a boolean")
         if (
-            enabled and owner_approved_unverified
+            enabled
             and self.is_authority_rollback_disabled(character_id)
             and not clear_rollback_disable
         ):
