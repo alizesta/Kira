@@ -227,7 +227,7 @@ class RouterRouteTests(unittest.TestCase):
         with r.role_scope("surface"):
             self.assertIsNone(r.vision_route_id(heavy=True))
 
-    def test_blocked_role_preference_does_not_override_heavy_vision_tier(self):
+    def test_deep_role_text_preference_does_not_override_heavy_vision_tier(self):
         s, r = make("groq")
         s["role_provider_allowlist"] = {"surface": ["ollama"], "deep": ["google"]}
         google = routes.add_provider(
@@ -236,9 +236,8 @@ class RouterRouteTests(unittest.TestCase):
         )
         lite = routes.add_route(s, google, "gemini-flash-lite-latest", enabled=True)
         hydrogen = routes.add_route(s, google, "gemini-4-hydrogen", enabled=True)
-        with mock.patch("kira.usage.role_allowed", return_value=False):
-            with r.role_scope("deep", lite["id"]):
-                self.assertEqual(r.vision_route_id(heavy=True), hydrogen["id"])
+        with r.role_scope("deep", lite["id"]):
+            self.assertEqual(r.vision_route_id(heavy=True), hydrogen["id"])
 
     def test_nested_deep_tool_scope_preserves_selected_vision_route(self):
         s, r = make("groq")
