@@ -285,3 +285,9 @@ Eye Mode consolidates the desktop-observation path across the selected monitor a
 - Disabling Eye Mode/source or a privacy denial stops capture and clears queued frames and current visual context. No raw screen image is persisted to disk.
 
 This is periodic screen sampling, not a continuous 30/60 FPS video stream. Windows multi-monitor capture, OCR quality, runtime performance, latency and provider/model compatibility remain unverified until exercised on Windows with a real Gemini Live session.
+
+## Rust emotional runtime ownership — 2026-12-01
+
+The production emotion source of truth is the native Rust aggregate, isolated per character. Rust owns deterministic emotion/behavior decisions, emotional memory and learning policy, validated prompt-state composition, and emotional snapshot persistence/recovery/rollback. Python remains the application and presentation adapter for provider/audio calls, transport metadata, Qt/UI, prompt prose and avatar rendering. Startup recovery is performed before the character is exposed; state-changing events and emotional-memory writes are persisted at their mutation boundary, so durability does not depend on a shutdown-only save. Native failures propagate after cutover; no Python emotion-engine fallback is permitted.
+
+See [Rust Emotion Migration Audit](RUST_EMOTION_MIGRATION_AUDIT.md), [Rust Architecture](../rust/ARCHITECTURE.md) and [Python ↔ Rust Bridge Contract](../rust/PYTHON_BRIDGE.md). The audit is source-level only; Windows build, tests, restart/recovery, concurrency/isolation and rollback remain owner-run acceptance gates.
