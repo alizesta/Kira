@@ -565,3 +565,14 @@ Added a regression for the fresh Python-loaded epoch shape (zero timestamp, empt
 - Additional integration audit: provider-level regression coverage now verifies Google failures remain failover-eligible while same-target retries are disabled. Local TTS retry classification now includes `subprocess.TimeoutExpired`, covering Piper process timeouts without retrying permanent model/configuration errors. Corresponding tests added; execution remains pending.
 
 - Retry cancellation hardening: `_cancelled` now accepts `threading.Event`-style objects, predicates, and boolean flags; added regressions for `True` (abort before operation) and `False` (allow operation). Static review only; runtime test execution remains pending.
+
+
+## TASK-023 — Per-character TTS bridge (2026-11-30)
+- Working branch: `new-main`; no branch created.
+- Added `kira/tts_bridge.py` with the unified `get_speakers()` / `speak(text, character_id, emotion)` contract, per-character backend and voice routing, local Speaker adapter, and callable adapter for cloud/plugin SDKs.
+- Integrated the bridge into `VoiceApplicationService`; exposed cloud backend registration, default-backend switching, profile updates and speaker discovery.
+- Registered Piper and Kitten as separate local backends. Extended `Speaker` sessions and streamed local speech with explicit character identity, selected voice and emotion. Persian/Arabic input on Kitten profiles routes to Piper.
+- Updated runtime/session speech call sites and voice port/service protocols to carry explicit character IDs.
+- Added tests: `tests/test_tts_bridge.py`; extended `tests/test_voice_application.py` and `tests/test_voice_tts.py` for routing, cloud adapter callbacks, speaker discovery, backend switching, validation rollback, character isolation, engine selection and emotion normalization.
+- Tests were not run: this environment has GitHub repository access but no checked-out project/runtime, and GitHub Actions execution is prohibited by project rules. No pass claim is made.
+- Remaining: connect a concrete cloud TTS provider/plugin to the callable adapter, complete integration review, then run focused Python tests and Windows audio acceptance locally. TASK-023 remains in progress.
