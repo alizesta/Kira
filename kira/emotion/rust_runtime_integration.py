@@ -155,6 +155,21 @@ class RustMoodShadowIntegration:
                     f"Rust reply metadata normalization failed for character {character_id}"
                 ) from error
 
+    def unseen_model_signals(self, character_id: str, signals: list[str]) -> list[str]:
+        """Filter model proposals against the character's current Rust signal window."""
+        with self._lock_for(character_id):
+            if not self._authority.is_enabled(character_id):
+                raise RustAuthorityError(
+                    f"Rust emotion authority is not active for character {character_id}"
+                )
+            aggregate = self._feedback_shadows.get(character_id)
+            if aggregate is None:
+                raise RustAuthorityError("authoritative Rust emotion aggregate is unavailable")
+            try:
+                return aggregate.unseen_model_signals(character_id, signals)
+            except Exception as error:
+                raise RustAuthorityError("Rust model-signal deduplication failed") from error
+
     def default_model_signal_weight(self, character_id: str) -> float:
         """Read the model-signal evidence weight from the active Rust authority."""
         with self._lock_for(character_id):
