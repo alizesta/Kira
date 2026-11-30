@@ -42,7 +42,7 @@ class RuntimeController(RuntimeVoiceMixin, WindowFeatureController):
 
     def body_active(self):
         """True while Kira's VRM body is on screen in the front chat and the setting 'body_control' is on."""
-        return bool(self.context.services.settings.get("body_control", True) and getattr(self.context.adapters.animator, "body_enabled", False)
+        return bool(self.context.state.cur is self.context.state.front and self.context.services.settings.get("body_control", True) and getattr(self.context.adapters.animator, "body_enabled", False)
                     and getattr(self.context.adapters.animator, "kira_art_active", True))
 
     def run_body(self, names):
@@ -115,7 +115,8 @@ class RuntimeController(RuntimeVoiceMixin, WindowFeatureController):
             self.context.session._emotion_applied = True
             if self.context.state.cur is self.context.state.front:
                 self.context.services.voice_application_service.set_emotion(meta.emotions, meta.intensity)
-            self.context.adapters.director.on_reply(meta)
+            if self.context.state.cur is self.context.state.front:
+                self.context.adapters.director.on_reply(meta)
         if not text.strip():
             return
         if not final and text == self.context.session._stream_display_text:
