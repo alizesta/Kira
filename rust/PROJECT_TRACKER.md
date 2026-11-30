@@ -1,7 +1,7 @@
 # Project KIRA — Core Upgrade & Rust Integration Tracker
 
 > **Active Branch:** `new-main`
-> **Last Updated:** 2026-11-29
+> **Last Updated:** 2026-11-30
 > **Status:** Active Development (Post-Parity Core Enhancements)
 > **Reference Specs:** `rust/ARCHITECTURE.md` | `rust/PYTHON_BRIDGE.md` | `rust/docs/TASKS_SPEC.md`
 
@@ -45,7 +45,7 @@
 ### Phase 2 — Dynamic Emotional Decay Engine (Priority 2)
 *Goal: Prevent emotional parameters (stress, shyness, frustration, excitement) from locking at peak values by introducing time-based decay toward character baselines.*
 
-- [ ] **TASK-019: Time-Based Emotional Decay Formula in Rust**
+- [~] **TASK-019: Time-Based Emotional Decay Formula in Rust**
   - **Target Layer:** Rust Core (`rust/emotional_engine`) + PyO3 Bindings
   - **Scope:** Add `delta_time` elapsed calculation to `EmotionState` so active emotional parameters decay smoothly toward each parameter's baseline value over time when no new stimuli occur.
   - **Acceptance Criteria:** `cargo test` verifies monotonic decay back to baseline over simulated elapsed intervals without underflow/overflow.
@@ -106,12 +106,20 @@
 - Latest GitHub PR metadata reports mergeable=true against new-main; no CI status checks are currently reported. Local/runtime tests remain pending.
 - Implementation/code-review portion is complete for TASK-016. Remaining acceptance verification is local/runtime testing, which is intentionally deferred; this remote-only environment cannot execute the app.
 
+## TASK-019 Investigation & Implementation Notes
+
+- Audited the current Rust implementation on `new-main`: `EmotionalState.updated_at` is the per-character time anchor; every engine transition computes elapsed seconds and applies exponential half-life decay to emotions (zero baseline) and behaviors (configured baseline values).
+- Kept this shared/default decay policy within TASK-019. Per-character decay-rate profiles and `reactions.json` integration remain TASK-020.
+- Fixed an overflow defect in energy recovery: finite elapsed time multiplied by a finite recovery rate could overflow to infinity, then the generic clamp interpreted the non-finite result as zero energy. Recovery now saturates at 100 before multiplication can overflow.
+- Added Rust regression tests for monotonic decay across high-intensity emotion values, behavior return to baseline, zero elapsed stability, and an extreme finite elapsed interval.
+- Tests are authored but not executed in this GitHub-only environment. Do not mark TASK-019 complete until native `cargo test`, formatting, Clippy and bridge/runtime checks are run.
+
 ## Progress Summary
 
 | Phase | Total Tasks | Done | In Progress | Pending |
 | :--- | :---: | :---: | :---: | :---: |
 | Phase 1: Memory & Persona Isolation | 3 | 0 | 1 | 2 |
-| Phase 2: Dynamic Emotional Decay | 2 | 0 | 0 | 2 |
+| Phase 2: Dynamic Emotional Decay | 2 | 0 | 1 | 1 |
 | Phase 3: Smart Routing & Auto-Retry | 2 | 0 | 0 | 2 |
 | Phase 4: TTS Bridge & Safe Updater | 2 | 0 | 0 | 2 |
-| **Total** | **9** | **0** | **1** | **8** |
+| **Total** | **9** | **0** | **2** | **7** |
