@@ -38,7 +38,7 @@ class VisionProviderExecutor:
             + (("زمینه/سؤال کاربر: " + question + "\n") if question else "")
             + (("متن استخراج‌شده‌ی محلی از تصویر: " + str(ocr_text or "")[:1800]) if ocr_text else "")
         )
-        with self.router.vision_scope(route_id):
+        with self.router.vision_scope(route_id, heavy=heavy_ocr):
             response = self.router.chat_stream(
                 [{
                     "role": "user",
