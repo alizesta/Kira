@@ -246,6 +246,20 @@ class VoiceApplicationService(VoiceService):
         ).strip().lower()
         if configured in self.tts_bridge.backends and configured != self.tts_bridge.default_engine:
             self.tts_bridge.set_default_engine(configured)
+        speaker_settings = getattr(self.speaker, "settings", None)
+        if isinstance(speaker_settings, dict) and speaker_settings is not settings:
+            # Speaker may hold a per-character rate/volume snapshot; synchronize
+            # routing/model keys without overwriting those isolated audio controls.
+            for key in (
+                "character_tts_profiles", "default_tts_backend", "tts_engine",
+                "kitten_model", "local_voice_tts_model", "local_voice_tts",
+            ):
+                if key in settings:
+                    speaker_settings[key] = settings[key]
+                else:
+                    speaker_settings.pop(key, None)
+            if configured:
+                speaker_settings["default_tts_backend"] = configured
 
     def get_speakers(self, character_id: str | None = None):
         """List voices exposed by the backend mapped to the requested or active character."""
