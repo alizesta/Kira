@@ -404,6 +404,18 @@ The Python adapter imports legacy memory records through `rust_memory_migration.
 
 Relationship lifecycle transitions are carried by the same canonical event stream: user signals, replies, feedback, elapsed-time recovery, absence/reunion, initiative, library/application events and reset. Python remains the parity oracle and persistence authority until KR-13 acceptance; no Rust projection is published to user-facing output during this phase.
 
+## Stage 2 — behavioral and data correctness source audit (2026-11-30)
+
+The Rust behavior and data contracts now have source-level coverage for the requested Python parity surface:
+
+- The native parity fixture and shadow harness cover the 16 classifier signals, batched/model-inferred signals, all reply emotion mappings, six immediate feedback categories, configured relationship deltas, gradual decay, energy recovery, and wait/reunion/long-absence boundaries.
+- Character-owned emotional memory supports create, duplicate reinforcement, scoped restore, recall ranking, expiry, explicit prune and serialization. Ranking accounts for impact, recency, supported signal bonus and lexical overlap; Persian/Arabic normalization, synonym expansion and trigrams are included. The real PyO3 integration harness compares Python and Rust memory records, ordering and retention.
+- Character-owned learning implements all six explicit feedback trait maps, the two-observation threshold, eight-hour category cooldown, profile-relative ±0.12 bounds, confidence floor, per-step cap, versioned history and rollback.
+- Aggregate schema v4 preserves the v3 emotion snapshot while persisting learning. Regression coverage exercises v3 compatibility, full-domain restore into a fresh registry, corrupt nested emotion/memory payload rejection and no-partial-mutation behavior. The Python sidecar harness covers restart and corrupt-file refusal before overwrite.
+- Canonical event coverage now includes classifier confidence scaling, hysteresis switching margin, momentum decay, profile-specific initiative and stale/non-finite timestamps.
+
+**Verification status:** source audit and GitHub fetch-back only. No Rust/Python test, PyO3 parity, build, formatting or Clippy command was executed under the owner verification waiver. These cases are authored regression coverage, not runtime PASS; Python remains authoritative.
+
 ## Stage 3 — character isolation and concurrency source audit (2026-11-30)
 
 The implementation now has explicit per-character synchronization and cleanup boundaries:
