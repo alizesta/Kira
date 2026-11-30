@@ -211,6 +211,41 @@ fn import_learning(
     })).map_err(|error| error.to_string())
 }
 
+/// Read the two historical persistence files and perform all parsing and migration in Rust.
+/// Missing files are treated as empty legacy records; unreadable files fail closed.
+pub fn convert_files(
+    profile: &CharacterProfile,
+    runtime_state_path: &str,
+    legacy_mood_path: &str,
+    now: f64,
+) -> Result<LegacyRuntimeImport, String> {
+    use std::path::Path;
+
+    fn read_optional(path: &str, label: &str) -> Result<Value, String> {
+        let path = Path::new(path);
+        if !path.exists() {
+            return Ok(json!({}));
+        }
+        let contents = std::fs::read_to_string(path)
+            .map_err(|error| format!("cannot read {label}: {error}"))?;
+        let parsed: Value = serde_json::from_str(&contents)
+            .map_err(|error| format!("invalid {label} JSON: {error}"))?;
+        if !parsed.is_object() {
+            return Err(format!("{label} must be a JSON object"));
+        }
+        Ok(parsed)
+    }
+
+    let runtime_state = read_optional(runtime_state_path, "legacy runtime state")?;
+    let legacy_mood = read_optional(legacy_mood_path, "legacy mood state")?;
+    let payload = json!({
+        "runtime_state": runtime_state,
+        "legacy_mood": legacy_mood,
+    });
+    let encoded = serde_json::to_string(&payload).map_err(|error| error.to_string())?;
+    convert(profile, &encoded, now)
+}
+
 pub fn convert(
     profile: &CharacterProfile,
     payload: &str,
