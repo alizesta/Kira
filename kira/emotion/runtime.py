@@ -176,6 +176,18 @@ class EmotionalRuntime:
         self.memory_observer = None
         self.memory_recall_observer = None
 
+    def _assert_python_authority(self):
+        """Prevent the compatibility runtime from mutating or serving stale state after Rust cutover."""
+        character_id = getattr(self, "character_id", None)
+        if not character_id:
+            return
+        from .rust_runtime_integration import integration
+
+        if integration().is_authoritative(character_id):
+            raise RuntimeError(
+                f"Python EmotionalRuntime is read-only after Rust authority cutover for {character_id}"
+            )
+
     @staticmethod
     def _normalise_traits(values):
         values = values if isinstance(values, dict) else {}
@@ -194,6 +206,7 @@ class EmotionalRuntime:
 
     def set_base_traits(self, values):
         """Change this profile's baseline while preserving any small learned deltas."""
+        self._assert_python_authority()
         updated = self._normalise_traits(values)
         with self._lock:
             current = self._state.get("personality_traits") or {}
@@ -359,6 +372,7 @@ class EmotionalRuntime:
 
     def migrate_legacy(self, legacy):
         """One-time import from the original kira_mood.json without overwriting newer runtime data."""
+        self._assert_python_authority()
         if not isinstance(legacy, dict):
             return
         with self._lock:
@@ -433,6 +447,7 @@ class EmotionalRuntime:
 
     def observe_feedback(self, category, text="", now=None):
         """Learn from repeated, explicit feedback without letting one message rewrite Kira's identity."""
+        self._assert_python_authority()
         now = self.clock() if now is None else float(now)
         effects = TRAIT_LEARNING_RULES.get(str(category))
         if not effects:
@@ -470,6 +485,7 @@ class EmotionalRuntime:
 
     def on_initiative(self, kind, intensity, now=None):
         """Apply one explicit character initiative using this profile's immutable baseline traits."""
+        self._assert_python_authority()
         now = self.clock() if now is None else float(now)
         kind = str(kind)
         policy = {
@@ -500,6 +516,7 @@ class EmotionalRuntime:
         return self.snapshot(now)
 
     def mark_initiative_sent(self, memory_id=None, now=None):
+        self._assert_python_authority()
         now = self.clock() if now is None else float(now)
         with self._lock:
             self._advance(now)
@@ -543,6 +560,7 @@ class EmotionalRuntime:
 
     def recall_memories(self, query=None, limit=4, now=None):
         """Retrieve topic-relevant emotional memories with bounded retention and recency weighting."""
+        self._assert_python_authority()
         now = self.clock() if now is None else _finite_float(now, self.clock())
         query_tokens = self._memory_tokens(query) if query is not None else set()
         if query is not None and not query_tokens:
@@ -591,6 +609,7 @@ class EmotionalRuntime:
         return result
 
     def on_user_message(self, text, signals=(), now=None):
+        self._assert_python_authority()
         now = self.clock() if now is None else float(now)
         signals = list(dict.fromkeys(str(x) for x in signals))
         with self._lock:
@@ -633,6 +652,7 @@ class EmotionalRuntime:
     def on_model_signals(self, signals, now=None, weight=0.6):
         """User signals read by the model (not by keyword rules): same effects as on_user_message at reduced strength, no
         energy cost, no memory (there is no verbatim text). Signals already seen for the last user message are skipped."""
+        self._assert_python_authority()
         now = self.clock() if now is None else float(now)
         with self._lock:
             self._advance(now)
@@ -656,6 +676,7 @@ class EmotionalRuntime:
         return self.snapshot(now)
 
     def on_reply(self, emotions=(), intensity=None, now=None, text=""):
+        self._assert_python_authority()
         now = self.clock() if now is None else float(now)
         valid = [str(e) for e in (emotions or []) if str(e) in EMOTIONS and str(e) != "neutral"][:3]
         level = _clamp(35 if intensity is None else intensity)
@@ -678,6 +699,7 @@ class EmotionalRuntime:
         return self.snapshot(now)
 
     def trigger(self, event, detail=None, now=None):
+        self._assert_python_authority()
         now = self.clock() if now is None else float(now)
         with self._lock:
             self._advance(now)
@@ -692,6 +714,7 @@ class EmotionalRuntime:
         return self.snapshot(now)
 
     def snapshot(self, now=None, query=None):
+        self._assert_python_authority()
         now = self.clock() if now is None else float(now)
         with self._lock:
             self._advance(now)
@@ -774,6 +797,7 @@ class EmotionalRuntime:
 
     def reset(self, now=None):
         """Reset this character at an explicit timestamp without replaying elapsed time from epoch zero."""
+        self._assert_python_authority()
         timestamp = self.clock() if now is None else float(now)
         if not math.isfinite(timestamp) or timestamp < 0:
             raise ValueError("reset timestamp must be finite and non-negative")
