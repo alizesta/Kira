@@ -601,3 +601,5 @@ Added a regression for the fresh Python-loaded epoch shape (zero timestamp, empt
 - Final TASK-023 review fixes: live settings replacement now refreshes the bridge's complete character profile map (including removed profiles), parameterless `get_speakers()` resolves the active character, and late cloud-backend registration activates a matching configured `tts_engine`. Added regression tests for these cases.
 
 - Fixed local engine selection precedence: `Speaker` now honors `default_tts_backend` before legacy `tts_engine`, preventing the bridge from selecting Kitten while local synthesis silently runs Piper. Added a regression test for conflicting settings; not executed.
+
+- Live UI settings integration: `VoiceApplicationService` now refreshes routing from the mutable settings object before speaker discovery, direct speech and stream reset. Routing/model keys are synchronized into Speaker's isolated character snapshot without overwriting per-character rate/volume. The voice settings UI only overrides a plugin/cloud default when the user actually changes the local engine selection. Added a regression test; not executed.
