@@ -1,6 +1,7 @@
 """Bounded silent retry helpers for transient inference and synthesis failures."""
 from __future__ import annotations
 import time
+import subprocess
 from typing import Callable, TypeVar
 T = TypeVar("T")
 MAX_RETRIES = 2
@@ -17,7 +18,7 @@ def is_transient(exc: BaseException) -> bool:
     if status is not None: return status >= 500 or status in (408, 425)
     kind = str(getattr(exc, "kind", "") or "").lower()
     if kind in {"auth", "model", "request", "missing"}: return False
-    return isinstance(exc, (TimeoutError, ConnectionError)) or retryable is True or kind in {"timeout", "network", "server", "rate"}
+    return isinstance(exc, (TimeoutError, ConnectionError, subprocess.TimeoutExpired)) or retryable is True or kind in {"timeout", "network", "server", "rate"}
 
 def run_with_retry(operation: Callable[[], T], *, retries: int = MAX_RETRIES, cancel_event=None, sleep: Callable[[float], None] = time.sleep) -> T:
     """Retry at most twice; cancellation may be an event or a predicate."""
