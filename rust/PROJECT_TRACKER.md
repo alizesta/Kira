@@ -144,6 +144,7 @@ Order: Memory Task 1 → 2 → 3 → 4 → 5 → 6 → 7. Tasks 2 and 3 may proc
 
 ### Memory Task 1 — Core Store, Identity, Schema & Recovery
 **Status:** [~] - @Tina
+**Progress:** Workspace crate, validated IDs/errors, versioned schema, character-scoped SQLite store, transactional CRUD/idempotency, and verified backup/recovery paths are implemented. Cargo.lock regeneration and final source review remain; owner runs all builds/tests.
 
 **Scope**
 - Create workspace crate `kira-memory-engine` (lib `kira_memory_engine`, `python-extension` feature like the emotional engine). New Cargo dependencies: `rusqlite` (`bundled`, `backup`), `serde`, `serde_json`, `pyo3` (same version as the emotional engine). Record any further dependency here before adding it.
