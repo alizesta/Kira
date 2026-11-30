@@ -38,7 +38,7 @@
 - Existing supported snapshots migrate or restore safely; invalid data fails explicitly without corrupting the last valid state.
 
 ### Task 2 — Rust Emotion Parser, Prompt Builder, Library/Config & Self-Model Evidence
-**Status:** [ ] TODO
+**Status:** [~] - @Tina
 
 **Scope**
 - Move emotion-tag parsing and deterministic syntax/semantic normalization into Rust.
