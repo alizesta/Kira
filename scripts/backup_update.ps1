@@ -1,0 +1,40 @@
+param([Parameter(Mandatory=$true)][string]$RepoRoot,[Parameter(Mandatory=$true)][string]$BackupRoot)
+$ErrorActionPreference='Stop'
+$RepoRoot=[IO.Path]::GetFullPath($RepoRoot); $BackupRoot=[IO.Path]::GetFullPath($BackupRoot)
+$stamp=Get-Date -Format 'yyyyMMdd_HHmmss_fff'; $destination=Join-Path $BackupRoot $stamp
+New-Item -ItemType Directory -Path $destination -Force | Out-Null
+try {
+  $head=''; $branch=''; $tracked=@()
+  if (Test-Path (Join-Path $RepoRoot '.git')) {
+    $head=(& git -C $RepoRoot rev-parse HEAD 2>$null | Select-Object -First 1)
+    if ($LASTEXITCODE -eq 0) {
+      $branch=(& git -C $RepoRoot branch --show-current 2>$null | Select-Object -First 1)
+      $raw=& git -C $RepoRoot ls-files -z
+      if ($LASTEXITCODE -ne 0) { throw 'Could not enumerate tracked files.' }
+      $tracked=@($raw -split ([string][char]0) | Where-Object { $_ })
+    }
+  }
+  if ($tracked.Count -eq 0) {
+    $tracked=@(Get-ChildItem -LiteralPath $RepoRoot -File -Recurse -Force |
+      Where-Object { $_.FullName -notmatch '[\\/](\.git|\.venv|\.uvboot|backup_prev|data|cache|models)[\\/]' } |
+      ForEach-Object { $_.FullName.Substring($RepoRoot.Length).TrimStart([char[]]@('\','/')) })
+  }
+  $extensions=@('.exe','.dll','.pyd','.json','.toml','.yaml','.yml','.ini','.cfg','.conf')
+  $saved=0
+  foreach($relative in $tracked) {
+    $source=Join-Path $RepoRoot $relative
+    if (-not (Test-Path -LiteralPath $source -PathType Leaf)) { continue }
+    if ($extensions -notcontains [IO.Path]::GetExtension($source).ToLowerInvariant()) { continue }
+    $target=Join-Path $destination $relative; $parent=Split-Path -Parent $target
+    if (-not (Test-Path -LiteralPath $parent)) { New-Item -ItemType Directory -Path $parent -Force | Out-Null }
+    Copy-Item -LiteralPath $source -Destination $target -Force; $saved++
+  }
+  if ($saved -eq 0) { throw 'No executable/configuration files found; refusing empty snapshot.' }
+  [IO.File]::WriteAllText((Join-Path $destination 'PREVIOUS_COMMIT.txt'),$head)
+  [IO.File]::WriteAllText((Join-Path $destination 'PREVIOUS_BRANCH.txt'),$branch)
+  [IO.File]::WriteAllText((Join-Path $destination 'BACKUP_FILE_COUNT.txt'),[string]$saved)
+  if (-not (Test-Path $BackupRoot)) { New-Item -ItemType Directory -Path $BackupRoot -Force | Out-Null }
+  $temp=Join-Path $BackupRoot 'LATEST.tmp'; [IO.File]::WriteAllText($temp,$stamp)
+  Move-Item -LiteralPath $temp -Destination (Join-Path $BackupRoot 'LATEST.txt') -Force
+  Write-Host "[BACKUP] Saved $saved files to $destination"; exit 0
+} catch { Write-Error $_; exit 1 }
