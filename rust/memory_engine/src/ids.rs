@@ -31,7 +31,7 @@ impl FactId {
         let nanos = SystemTime::now().duration_since(UNIX_EPOCH)
             .map_or(0, |duration| duration.as_nanos());
         let sequence = COUNTER.fetch_add(1, Ordering::Relaxed);
-        Self(format!("f_{nanos:032x}_{sequence:016x}"))
+        Self(format!("f_{nanos:032x}_{:08x}_{sequence:016x}", std::process::id()))
     }
 
     pub fn parse(value: impl Into<String>) -> Result<Self, crate::MemoryError> {
