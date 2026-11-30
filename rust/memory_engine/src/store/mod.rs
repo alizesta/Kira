@@ -401,6 +401,142 @@ impl MemoryStore {
             .optional().map_err(MemoryError::from)
     }
 
+    pub fn insert_summary(
+        &self, id: &str, text: &str, ts: i64, count: u64, source_ids_json: &str,
+    ) -> Result<(), MemoryError> {
+        if id.trim().is_empty() || text.trim().is_empty() {
+            return Err(MemoryError::InvalidInput("summary id and text must be non-empty"));
+        }
+        let sources: serde_json::Value = serde_json::from_str(source_ids_json)?;
+        if !sources.is_array() {
+            return Err(MemoryError::InvalidInput("summary source ids must be a JSON array"));
+        }
+        let count = i64::try_from(count).map_err(|_| MemoryError::InvalidInput("summary count is too large"))?;
+        let mut writer = self.writer()?;
+        let transaction = writer.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        transaction.execute(
+            "INSERT INTO summaries(id,character_id,text,ts,count,source_ids) VALUES(?1,?2,?3,?4,?5,?6)",
+            params![id, self.character_id.as_str(), text, ts, count, source_ids_json],
+        )?;
+        transaction.commit()?;
+        Ok(())
+    }
+
+    pub fn list_summaries(&self) -> Result<Vec<(String, String, i64, u64, String)>, MemoryError> {
+        let reader = self.open_reader()?;
+        let mut statement = reader.prepare(
+            "SELECT id,text,ts,count,source_ids FROM summaries
+             WHERE character_id=?1 ORDER BY ts DESC,id"
+        )?;
+        let rows = statement.query_map([self.character_id.as_str()], |row| {
+            let count: i64 = row.get(3)?;
+            Ok((row.get(0)?, row.get(1)?, row.get(2)?, count as u64, row.get(4)?))
+        })?;
+        rows.collect::<Result<Vec<_>, _>>().map_err(MemoryError::from)
+    }
+
+    pub fn delete_summary(&self, id: &str) -> Result<bool, MemoryError> {
+        let mut writer = self.writer()?;
+        let transaction = writer.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let changed = transaction.execute(
+            "DELETE FROM summaries WHERE id=?1 AND character_id=?2",
+            params![id, self.character_id.as_str()],
+        )?;
+        transaction.commit()?;
+        Ok(changed == 1)
+    }
+
+    pub fn insert_voice_sample(&self, id: &str, text: &str, ts: i64) -> Result<(), MemoryError> {
+        if id.trim().is_empty() || text.trim().is_empty() {
+            return Err(MemoryError::InvalidInput("voice sample id and text must be non-empty"));
+        }
+        let mut writer = self.writer()?;
+        let transaction = writer.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        transaction.execute(
+            "INSERT INTO voice_samples(id,character_id,text,ts) VALUES(?1,?2,?3,?4)",
+            params![id, self.character_id.as_str(), text, ts],
+        )?;
+        transaction.commit()?;
+        Ok(())
+    }
+
+    pub fn list_voice_samples(&self) -> Result<Vec<(String, String, i64)>, MemoryError> {
+        let reader = self.open_reader()?;
+        let mut statement = reader.prepare(
+            "SELECT id,text,ts FROM voice_samples WHERE character_id=?1 ORDER BY ts DESC,id"
+        )?;
+        let rows = statement.query_map([self.character_id.as_str()], |row| {
+            Ok((row.get(0)?, row.get(1)?, row.get(2)?))
+        })?;
+        rows.collect::<Result<Vec<_>, _>>().map_err(MemoryError::from)
+    }
+
+    pub fn delete_voice_sample(&self, id: &str) -> Result<bool, MemoryError> {
+        let mut writer = self.writer()?;
+        let transaction = writer.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let changed = transaction.execute(
+            "DELETE FROM voice_samples WHERE id=?1 AND character_id=?2",
+            params![id, self.character_id.as_str()],
+        )?;
+        transaction.commit()?;
+        Ok(changed == 1)
+    }
+
+    pub fn upsert_habits(
+        &self, hour_buckets_json: &str, messages: u64, chars: u64,
+        first_seen: Option<i64>, distinct_days: u64,
+    ) -> Result<(), MemoryError> {
+        let buckets: serde_json::Value = serde_json::from_str(hour_buckets_json)?;
+        if !buckets.as_array().is_some_and(|items| items.len() == 24 && items.iter().all(|item| item.as_u64().is_some())) {
+            return Err(MemoryError::InvalidInput("habit hour buckets must be an array of 24 non-negative integers"));
+        }
+        let messages = i64::try_from(messages).map_err(|_| MemoryError::InvalidInput("habit message count is too large"))?;
+        let chars = i64::try_from(chars).map_err(|_| MemoryError::InvalidInput("habit character count is too large"))?;
+        let distinct_days = i64::try_from(distinct_days).map_err(|_| MemoryError::InvalidInput("habit day count is too large"))?;
+        let mut writer = self.writer()?;
+        let transaction = writer.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        transaction.execute(
+            "INSERT INTO habits(character_id,hour_buckets,messages,chars,first_seen,distinct_days)
+             VALUES(?1,?2,?3,?4,?5,?6)
+             ON CONFLICT(character_id) DO UPDATE SET
+                hour_buckets=excluded.hour_buckets,messages=excluded.messages,
+                chars=excluded.chars,first_seen=excluded.first_seen,distinct_days=excluded.distinct_days",
+            params![self.character_id.as_str(), hour_buckets_json, messages, chars, first_seen, distinct_days],
+        )?;
+        transaction.commit()?;
+        Ok(())
+    }
+
+    pub fn get_habits(&self) -> Result<Option<(String, u64, u64, Option<i64>, u64)>, MemoryError> {
+        let reader = self.open_reader()?;
+        reader.query_row(
+            "SELECT hour_buckets,messages,chars,first_seen,distinct_days
+             FROM habits WHERE character_id=?1",
+            [self.character_id.as_str()],
+            |row| {
+                let messages: i64 = row.get(1)?;
+                let chars: i64 = row.get(2)?;
+                let days: i64 = row.get(4)?;
+                Ok((row.get(0)?, messages as u64, chars as u64, row.get(3)?, days as u64))
+            },
+        ).optional().map_err(MemoryError::from)
+    }
+
+    pub fn quarantine(&self, reason: &str, payload: &str, created_at: i64) -> Result<i64, MemoryError> {
+        if reason.trim().is_empty() {
+            return Err(MemoryError::InvalidInput("quarantine reason must be non-empty"));
+        }
+        let mut writer = self.writer()?;
+        let transaction = writer.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        transaction.execute(
+            "INSERT INTO quarantine(character_id,reason,payload,created_at) VALUES(?1,?2,?3,?4)",
+            params![self.character_id.as_str(), reason, payload, created_at],
+        )?;
+        let id = transaction.last_insert_rowid();
+        transaction.commit()?;
+        Ok(id)
+    }
+
     pub fn checkpoint_and_backup(&self) -> Result<(), MemoryError> {
         self.writer()?.execute_batch("PRAGMA wal_checkpoint(FULL)")?;
         self.backup_now()
