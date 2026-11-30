@@ -225,7 +225,8 @@ class VoiceApplicationService(VoiceService):
 
     def set_emotion(self, emotions=(), intensity=None) -> None:
         """Forward reply emotion metadata to local prosody and buffered cloud synthesis."""
-        self._stream_emotion = [emotions] if isinstance(emotions, str) else list(emotions or ())
+        emotion_ids = [emotions] if isinstance(emotions, str) else list(emotions or ())
+        self._stream_emotion = {"emotions": emotion_ids, "intensity": intensity}
         setter = getattr(self.speaker, "set_emotion", None)
         if callable(setter):
             setter(emotions, intensity)
@@ -293,6 +294,8 @@ class VoiceApplicationService(VoiceService):
         )
 
     def stop_speaking(self) -> None:
+        self._stream_cloud_text = ""
+        self._stream_cloud_mode = False
         self.speaker.stop()
 
     def stream_reset(self, character_id: str | None = None) -> None:
