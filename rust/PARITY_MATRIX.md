@@ -61,5 +61,7 @@ Frozen reference cases live in `rust/memory_engine/fixtures/memory_task2_parity.
 | History retention | Python repository prunes old superseded/retracted rows above 5,000 and persona lists cap facts/moments | **Intentional data-retention correction:** no automatic fact/moment pruning or 40/30-item storage caps; preserve history. Voice samples remain capped at 30 and habit day keys at 400 |
 | Evidence quotes | Normalize whitespace and require a literal normalized substring of the cited source | Preserved; a one-character laughter signal is accepted only when the quote equals the entire source message |
 
+Rust unit coverage now reads the frozen fixture's actual `text` and `extraction` schema and exercises transactional observation replay, habit counters, assistant-origin isolation, and model-fact quote validation. These are authored tests only; owner execution remains pending. The additional rejection of assistant-origin claims is an intentional safety deviation and is asserted separately from the Python fixture's invalid-quote rejection.
+
 The model writer prompt and LLM call remain Python-owned. Rust accepts the resulting JSON batch, validates every citation against the supplied source events, applies supersession/uncertainty/correction policy, and commits facts, evidence, quarantine records, and the batch idempotency marker atomically.
 
