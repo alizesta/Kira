@@ -203,6 +203,18 @@ class RouterRouteTests(unittest.TestCase):
         with r.role_scope("surface"):
             self.assertEqual(r.vision_route_id(heavy=True), lite["id"])
 
+    def test_surface_fast_role_route_does_not_block_heavy_vision_escalation(self):
+        s, r = make("groq")
+        s["role_provider_allowlist"] = {"surface": ["ollama"], "deep": ["google"]}
+        google = routes.add_provider(
+            s, "Google AI Studio", "https://generativelanguage.googleapis.com/v1beta/openai",
+            "test-google-api-key-1234567890", local=False, enabled=True,
+        )
+        lite = routes.add_route(s, google, "gemini-flash-lite-latest", enabled=True)
+        hydrogen = routes.add_route(s, google, "gemini-4-hydrogen", enabled=True)
+        with r.role_scope("surface", lite["id"]):
+            self.assertEqual(r.vision_route_id(heavy=True), hydrogen["id"])
+
     def test_local_only_blocks_heavy_cloud_vision_even_with_surface_role(self):
         s, r = make("groq")
         s["network_policy"] = "local_only"
