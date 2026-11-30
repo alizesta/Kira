@@ -67,7 +67,7 @@ class RustSelfAwarenessShadow:
             engine_type = getattr(extension, "EmotionalEngine", None)
             if engine_type is None or not hasattr(engine_type, "with_config"):
                 raise RustSelfAwarenessUnavailable("extension lacks configured EmotionalEngine")
-            config_json = engine_type.with_config(**build_runtime_kwargs(library, timestamp)).runtime_config_json()
+            config_json = engine_type.with_config(**build_runtime_kwargs(library, timestamp, cid)).runtime_config_json()
         profile_json = json.dumps(payload, allow_nan=False, ensure_ascii=False)
         if legacy_file_paths is not None:
             if (
