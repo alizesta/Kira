@@ -16,13 +16,22 @@ pub(super) fn advance(
     if now < state.updated_at {
         return Err("event timestamp is older than the character state".to_string());
     }
-    // A fresh Python-loaded state has no materialized behavior or emotion
-    // values. An initialized/restored state with active emotions must still
-    // accrue elapsed time at the Unix epoch, even if its behavior map is empty.
-    let elapsed = if state.updated_at == 0.0
-        && state.behaviors.is_empty()
+    // Only the exact default state is an unanchored Python-loaded state.
+    // Do not infer freshness from empty maps alone: a restored state may have
+    // depleted energy or relationship tension while both maps are empty.
+    let fresh_unanchored_state = state.updated_at == 0.0
         && state.emotions.is_empty()
-    {
+        && state.behaviors.is_empty()
+        && state.energy == 76.0
+        && state.relationship == Default::default()
+        && state.last_signal.is_empty()
+        && state.last_interaction == 0.0
+        && state.last_user_signals.is_empty()
+        && state.recent_events.is_empty()
+        && state.processed_event_ids.is_empty()
+        && state.emotion_momentum.is_empty()
+        && state.active_emotion.is_none();
+    let elapsed = if fresh_unanchored_state {
         0.0
     } else {
         now - state.updated_at
