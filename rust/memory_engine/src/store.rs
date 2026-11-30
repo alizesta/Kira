@@ -815,6 +815,14 @@ fn verify_integrity(connection: &Connection) -> Result<(), MemoryError> {
 }
 
 fn verify_identity(connection: &Connection, character_id: &CharacterId) -> Result<(), MemoryError> {
+    let required_tables: i64 = connection.query_row(
+        "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name IN ('meta','characters')",
+        [],
+        |row| row.get(0),
+    )?;
+    if required_tables != 2 {
+        return Err(MemoryError::CorruptDatabase("required identity tables are missing".to_owned()));
+    }
     let actual: Option<String> = connection.query_row(
         "SELECT value FROM meta WHERE key='character_id'",
         [],
