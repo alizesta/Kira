@@ -35,6 +35,7 @@ from .character import repetition
 _log = logging.getLogger(__name__)
 
 _emotional_runtime = EmotionalRuntime()
+_emotional_runtime.character_id = "kira"
 _runtime_migrated = False
 _ACTIVE_CHARACTER_ID = "kira"
 _ACTIVE_CHARACTER_CONTEXT: ContextVar[str | None] = ContextVar("mood_active_character", default=None)
@@ -66,7 +67,15 @@ def _serialize_character_transition(function):
         with _runtime_transition_lock(owner):
             token = _ACTIVE_CHARACTER_CONTEXT.set(owner)
             try:
+                _ensure_runtime_migration(strict=True)
+                _ensure_rust_authority(owner)
                 return function(*args, **kwargs)
+            except Exception:
+                _log.exception(
+                    "Rust emotion authority is unavailable for %s; refusing Python fallback",
+                    owner,
+                )
+                raise
             finally:
                 _ACTIVE_CHARACTER_CONTEXT.reset(token)
     return wrapped
@@ -248,6 +257,7 @@ def _runtime_for(character_id=None) -> EmotionalRuntime:
         runtime = _RUNTIME_CACHE.get(owner)
         if runtime is None:
             runtime = EmotionalRuntime(path=_runtime_path(owner))
+            runtime.character_id = owner
             _RUNTIME_CACHE[owner] = runtime
         if owner not in _RUNTIME_RECOVERY_CHECKED:
             # A durable active marker means the previous process may have crashed
@@ -341,12 +351,30 @@ def set_rust_rollout_enabled(character_id, enabled):
     set_enabled(character_id, enabled)
 
 
-def set_rust_authority_enabled(character_id, enabled, acceptance=None):
-    """Explicitly accept Rust production authority after capturing a durable character rollback point."""
+def set_rust_authority_enabled(
+    character_id,
+    enabled,
+    acceptance=None,
+    *,
+    owner_approved_unverified=False,
+):
+    """Enable verified authority or use the explicitly owner-approved unverified cutover."""
     from .emotion.rust_runtime_integration import integration
 
     runtime = _runtime_for(character_id) if enabled else None
-    integration().set_authority_enabled(character_id, enabled, acceptance, runtime=runtime)
+    if enabled:
+        token = _ACTIVE_CHARACTER_CONTEXT.set(_safe_character_id(character_id))
+        try:
+            _ensure_runtime_migration(strict=True)
+        finally:
+            _ACTIVE_CHARACTER_CONTEXT.reset(token)
+    integration().set_authority_enabled(
+        character_id,
+        enabled,
+        acceptance,
+        runtime=runtime,
+        owner_approved_unverified=owner_approved_unverified,
+    )
 
 
 def record_rust_user_confirmed_capability(
@@ -382,13 +410,15 @@ def rust_authority_enabled(character_id=None):
 
 def _rust_authoritative_snapshot(now=None, query=None, character_id=None):
     owner = _safe_character_id(character_id) if character_id is not None else _current_character_id()
+    _ensure_runtime_migration(strict=True)
+    _ensure_rust_authority(owner)
     from .emotion.rust_runtime_integration import integration
 
     manager = integration()
     if not manager.is_authoritative(owner):
-        return None
+        raise RuntimeError(f"Rust emotion authority is not active for character {owner}")
     timestamp = time.time() if now is None else float(now)
-    # Once accepted, Rust read failures propagate. Never conceal them with Python fallback.
+    # Once cut over, Rust read failures propagate. Never conceal them with Python fallback.
     return manager.authoritative_snapshot(owner, timestamp, query)
 
 
@@ -431,6 +461,8 @@ def character_scope(character_id, base_traits=None):
     token = _ACTIVE_CHARACTER_CONTEXT.set(owner)
     try:
         set_character_traits(owner, base_traits)
+        _ensure_runtime_migration(strict=True)
+        _ensure_rust_authority(owner)
         yield _runtime_for(owner)
     finally:
         _ACTIVE_CHARACTER_CONTEXT.reset(token)
@@ -456,6 +488,8 @@ def set_active_character(character_id, base_traits=None):
         _ACTIVE_CHARACTER_ID = safe_id
         _emotional_runtime = runtime
         _runtime_migrated = safe_id in _RUNTIME_MIGRATED_IDS
+    _ensure_runtime_migration(strict=True)
+    _ensure_rust_authority(safe_id)
     return _ACTIVE_CHARACTER_ID
 
 
@@ -483,7 +517,8 @@ def _load(character_id=None) -> dict:
             "updated": 0.0, "last_chat": 0.0, "user_states": [], "away_hours": 0.0}
 
 
-def _ensure_runtime_migration():
+def _ensure_runtime_migration(*, strict=False):
+    """Load legacy state once; after cutover, Rust recovery owns the projection."""
     global _runtime_migrated
     owner = _current_character_id()
     with _RUNTIME_CACHE_LOCK:
@@ -497,14 +532,47 @@ def _ensure_runtime_migration():
                 _log.exception("Could not initialize emotional runtime for character %s", owner)
                 _RUNTIME_INIT_FAILURES.add(owner)
             _runtime_migrated = False if owner == _ACTIVE_CHARACTER_ID else _runtime_migrated
+            if strict:
+                raise
             return
         _RUNTIME_INIT_FAILURES.discard(owner)
+        if rust_authority_enabled(owner):
+            _RUNTIME_MIGRATED_IDS.add(owner)
+            _runtime_migrated = owner == _ACTIVE_CHARACTER_ID
+            return
         try:
             runtime.migrate_legacy(_load(owner))
         except Exception:
             _log.exception("Legacy mood migration failed for character %s", owner)
+            if strict:
+                raise
+            return
         _RUNTIME_MIGRATED_IDS.add(owner)
         _runtime_migrated = owner == _ACTIVE_CHARACTER_ID
+
+
+def _ensure_rust_authority(character_id=None):
+    """Perform the owner-approved one-time cutover for this character, then fail closed."""
+    owner = _safe_character_id(character_id) if character_id is not None else _current_character_id()
+    if rust_authority_enabled(owner):
+        return True
+    token = _ACTIVE_CHARACTER_CONTEXT.set(owner)
+    try:
+        _ensure_runtime_migration(strict=True)
+        runtime = _runtime_for(owner)
+        from .emotion.rust_runtime_integration import integration
+
+        integration().set_authority_enabled(
+            owner,
+            True,
+            runtime=runtime,
+            owner_approved_unverified=True,
+        )
+    finally:
+        _ACTIVE_CHARACTER_CONTEXT.reset(token)
+    if not rust_authority_enabled(owner):
+        raise RuntimeError(f"Rust emotion authority did not activate for character {owner}")
+    return True
 
 
 def _save(state: dict):
@@ -1029,32 +1097,13 @@ def avatar_hint(now=None):
             state = _runtime_for().snapshot(now)
         except Exception:
             state = None
-    try:
-        if state is None:
-            raise RuntimeError("active emotional snapshot unavailable")
-        if state["age"] <= 120:
-            if state["intensity"] >= 12 and state["emotion"] != "neutral":
-                return state["emotion"], max(18, state["intensity"])
-            behavior_map = {
-                "playful": "playful", "teasing": "smug", "tsundere": "tsundere",
-                "sarcastic": "smug", "quiet": "sad", "affectionate": "affectionate",
-                "clingy": "affectionate", "stubborn": "angry", "sulking": "sad",
-                "cheerful": "happy", "reserved": "shy", "protective": "protective",
-                "focused": "thinking", "flirty": "flirty", "curious": "curious",
-                "gentle": "affectionate", "energetic": "excited",
-            }
-            if state["behavior"] in behavior_map:
-                active = dict(state["behaviors"]).get(state["behavior"], 0)
-                if active >= 18:
-                    return behavior_map[state["behavior"]], min(65, active + 18)
-    except Exception:
-        pass
-    cur = current(now)
-    if cur["age"] > 120:
+    if state is None:
+        raise RuntimeError("Rust authoritative emotional snapshot unavailable")
+    # Rust selects the semantic emotion; Python only applies the avatar freshness threshold.
+    if state["age"] > 120:
         return None
-    for name in cur["user_states"]:
-        if name in AVATAR:
-            return AVATAR[name]
+    if state["intensity"] >= 12 and state["emotion"] != "neutral":
+        return state["emotion"], max(18, state["intensity"])
     return None
 
 
