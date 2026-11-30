@@ -811,7 +811,7 @@ impl SelfAwarenessRuntime {
             .collect();
         let updated = state.get("updated_at").and_then(serde_json::Value::as_f64).unwrap_or(now);
         let result = serde_json::json!({
-            "emotion": top.0, "intensity": top.1.round() as i64,
+            "emotion": top.0.clone(), "intensity": top.1.round() as i64,
             "secondary": secondary_name, "secondary_emotions": secondary.clone(),
             "user_states": state.get("last_user_signals").cloned().unwrap_or_else(|| serde_json::json!([])),
             "away_hours": if age >= 6.0 * 3600.0 { (age / 3600.0 * 10.0).round() / 10.0 } else { 0.0 },
