@@ -83,7 +83,7 @@ def _aggregate(character_id: str, captured_at: float) -> dict:
         "schema_version": 1,
         "character_id": character_id,
         "revision": {
-            "version": 0, "created_at": 0.0, "cause": "baseline",
+            "version": 0, "created_at": 0.0, "cause": {"kind": "baseline"},
         },
         "profile": {
             "traits": dict(BASE_TRAITS),
