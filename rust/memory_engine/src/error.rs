@@ -11,7 +11,7 @@ pub enum MemoryError {
     SchemaVersion { found: i64, supported: i64 },
     CorruptDatabase(String),
     RecoveryUnavailable(String),
-    WalUnavailable(String),
+    JournalMode { expected: String, actual: String },
     Sqlite(rusqlite::Error),
     Io(io::Error),
     Json(serde_json::Error),
@@ -35,7 +35,10 @@ impl fmt::Display for MemoryError {
             ),
             Self::CorruptDatabase(message) => write!(f, "memory database is corrupt: {message}"),
             Self::RecoveryUnavailable(message) => write!(f, "memory recovery unavailable: {message}"),
-            Self::WalUnavailable(mode) => write!(f, "SQLite WAL mode is unavailable (reported mode: {mode})"),
+            Self::JournalMode { expected, actual } => write!(
+                f,
+                "SQLite journal mode mismatch: expected {expected}, found {actual}"
+            ),
             Self::Sqlite(error) => write!(f, "memory SQLite error: {error}"),
             Self::Io(error) => write!(f, "memory filesystem error: {error}"),
             Self::Json(error) => write!(f, "memory JSON error: {error}"),
