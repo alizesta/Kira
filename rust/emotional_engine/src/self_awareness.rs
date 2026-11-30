@@ -450,3 +450,44 @@ impl SelfAwarenessRuntime {
         self.restore_aggregate_json(id, payload, now)
     }
 }
+
+#[cfg(test)]
+mod model_signal_tests {
+    use super::*;
+
+    fn profile(id: &str) -> CharacterProfile {
+        CharacterProfile {
+            id: CharacterId::new(id).unwrap(),
+            display_name: id.to_owned(),
+            identity_version: 1,
+            baseline_traits: Default::default(),
+        }
+    }
+
+    #[test]
+    fn model_signal_filter_deduplicates_against_current_character_state_and_caps_two() {
+        let id = CharacterId::new("kira").unwrap();
+        let mut runtime = SelfAwarenessRuntime::new();
+        runtime.register(profile("kira"), 0.0).unwrap();
+        runtime.observe_user_turn(
+            &id,
+            &UserTurn {
+                signals: vec![UserSignal::Down],
+                model_signals: Vec::new(),
+                model_weight: DEFAULT_MODEL_SIGNAL_WEIGHT,
+            },
+            1.0,
+        ).unwrap();
+
+        let result = runtime.unseen_model_signals(
+            &id,
+            &[
+                UserSignal::Down,
+                UserSignal::Stressed,
+                UserSignal::Excited,
+                UserSignal::Apology,
+            ],
+        ).unwrap();
+        assert_eq!(result, vec![UserSignal::Stressed, UserSignal::Excited]);
+    }
+}
