@@ -211,9 +211,8 @@ fn normalize_emotion(item: &mut Value) {
     set_string_default(object, "meaning", "");
     set_string_default(object, "reaction", "neutral");
     set_string_default(object, "fallback", "neutral");
-    if let Some(value) = object.get("fallback").and_then(Value::as_str) {
-        object.insert("fallback".to_owned(), Value::String(value.to_lowercase()));
-    }
+    let fallback = object.get("fallback").and_then(Value::as_str).unwrap_or("neutral").to_lowercase();
+    object.insert("fallback".to_owned(), Value::String(fallback));
     if !object.get("animation").is_some_and(Value::is_object) {
         object.insert("animation".to_owned(), serde_json::json!({}));
     }
@@ -269,8 +268,8 @@ fn normalize_reactions(reactions: &mut Value) {
         object.insert("face".to_owned(), Value::Object(face));
         object.entry("gesture").or_insert_with(|| Value::String("idle".to_owned()));
         let mood = object.get("base_mood").and_then(Value::as_str).unwrap_or("neutral");
-        let mood = if valid_moods.contains(&mood) { mood } else { "neutral" };
-        object.insert("base_mood".to_owned(), Value::String(mood.to_owned()));
+        let normalized_mood = if valid_moods.contains(&mood) { mood.to_owned() } else { "neutral".to_owned() };
+        object.insert("base_mood".to_owned(), Value::String(normalized_mood));
     }
 }
 
