@@ -8,13 +8,13 @@ Build a maintainable Rust core for Kira, Ren and Mika's deterministic character-
 
 - Work only on `کیرا-rust`. Never commit to `main` or `new-main`.
 - Inspect the latest branch state and relevant files before editing; preserve concurrent work.
-- Python remains authoritative until parity, persistence, Windows/PyO3, isolation and rollback gates pass.
+- Owner explicitly authorized unverified Rust production cutover; runtime verification remains pending. Python is now a migration/rollback projection, not a silent fallback.
 - Kira, Ren and Mika share implementation, never private state (emotion, identity, relationship, emotional memory, self-model or learning).
 - Shared user-evidence memory is application-owned, not character emotional memory.
 - Use explicit timestamps, typed contracts, deterministic domain behavior and narrow module APIs.
 - One agent owns one task/subtask at a time. Never edit a task claimed `[IN_PROGRESS]`; every claim names the agent/model.
 - Current owner instruction: skip all local tests, builds, verification and GitHub Actions for now. Keep tests authored. Never claim deferred checks passed. Hosted Actions are prohibited for Kira Rust; budget is reserved for Android.
-- Rust is the intended sole authority for the complete emotional system after all migration and release gates pass. Python remains the application shell/adapters.
+- Rust is the production authority on first access per character. The owner waived pre-cutover runtime acceptance; no test/build/parity/Windows/PyO3 result is claimed. Python remains the application shell and explicit rollback projection.
 
 ## 2. Completed implementation tasks — 10
 
@@ -31,11 +31,11 @@ The ten original implementation tasks are closed as source-delivery milestones. 
 | **7 — KR-10** | Routed canonical emotion inputs and transitions through the Rust shadow with confidence, deduplication and profile-aware initiative. | DONE — source |
 | **8 — KR-11** | Routed typed feedback and confidence-aware adaptive learning through the per-character Rust aggregate. | DONE — source |
 | **9 — KR-12** | Integrated emotional memory and relationship lifecycle with aggregate state, legacy migration and live typed events. | DONE — source |
-| **10 — KR-13** | Added production read projection, per-character acceptance gates and guarded Rust-only mutation paths. | DONE — foundation |
+| **10 — KR-13** | Added production projections, owner-approved per-character cutover, restart resume, explicit rollback persistence and Python fail-fast guards. | DONE — source cutover |
 
 ## 3. Remaining roadmap — five stages
 
-These stages supersede the old per-task open-implementation list. Complete them in order; keep Python authoritative until the final acceptance gates pass.
+These stages supersede the old per-task open-implementation list. Source cutover is now implemented under the owner's explicit unverified-deployment approval; runtime acceptance remains deferred.
 
 ### Stage 1 — Close remaining implementation gaps
 - [x] Added inferred capability/limit feeds for tool outcomes plus a separate trusted user-confirmation API for verified evidence and optional correction counting. Tool summaries cannot elevate their own trust level. — SOURCE COMPLETE; verification deferred.
@@ -44,7 +44,7 @@ These stages supersede the old per-task open-implementation list. Complete them 
 - [x] Added a durable pre-cutover checkpoint, loss report, full Rust aggregate restore and Python runtime reconciliation; authority can be disabled only after reconciliation succeeds. — SOURCE COMPLETE; verification deferred.
 - [x] Audited all emotional mutations, semantic reads and persistence owners in the Stage 1 ownership matrix in `ARCHITECTURE.md`. — SOURCE COMPLETE; verification deferred.
 
-**Stage 1 status:** all five implementation gaps have source-level implementations. The full-character rollback path is present in `RustSelfAwarenessShadow` (durable pre-cutover journal, aggregate restore, Python reconciliation/read-back and recovery on failure); it is not runtime-verified. Added a per-character durable active marker and startup recovery before `_runtime_for` exposes a character runtime: it validates marker/journal/latest sidecar, restores the newest acknowledged aggregate through the native validator, projects the Python-compatible state, durably reads it back, disables stale rollout intent, then clears the marker. This source path is not runtime-verified; native aggregate restart/sidecar parity remains an acceptance requirement. No runtime/build/parity/Windows/PyO3 gate has been executed; Rust production authority remains disabled.
+**Stage 1 status:** all five implementation gaps have source-level implementations. Full-character rollback is present (durable journal, aggregate restore, Python reconciliation/read-back and recovery on failure). Startup recovery now restores the latest acknowledged aggregate and resumes owner-approved Rust authority while preserving the active marker; explicit rollback writes a persistent per-character disable marker so it cannot silently reactivate on restart. These paths are source-reviewed only. No runtime/build/parity/Windows/PyO3 gate has been executed; actual native activation remains unverified.
 
 ### Stage 2 — Behavioral and data correctness — [SOURCE COMPLETE; VERIFICATION DEFERRED] Agent: Hana
 - [x] Completed the Python/Rust source parity audit for signals, model proposals, replies, feedback, decay, relationship, absence, memory and adaptive trait learning; added live PyO3 memory parity coverage.
@@ -71,17 +71,20 @@ These stages supersede the old per-task open-implementation list. Complete them 
 - [ ] Record exact commands, environments and results; do not infer PASS from source review.
 
 ### Stage 5 — Production authority cutover and release
-**Status — IN PROGRESS (source-level rollout preparation; runtime acceptance deferred).** Owner has provisionally asked to treat outstanding tests as acceptable for proceeding with Stage 5 planning. Added a durable per-character authority-active marker and persisted the exact pre-cutover schema-v4 aggregate before activation. Every acknowledged canonical Rust event, typed memory mutation, self-model observation/user confirmation and authoritative semantic read advances the durable aggregate sidecar. Startup recovery requires the newest primary sidecar to be valid and at least as new as the marker, rehydrates it through the native aggregate validator (including self-model and learning history), projects current emotions, relationship, memories, traits and feedback evidence into Python, fsyncs and verifies the Python disk read-back, disables stale authority/rollout intent, then clears the marker. Missing/stale/corrupt evidence blocks startup. This is not runtime evidence and does not record any test/build/parity/Windows/PyO3/restart/isolation/rollback gate as PASS.
 
-- [ ] Satisfy all six KR-13 gates with real evidence: Windows native build, PyO3 import, full parity, persistence restart (including crash/restart recovery), concurrency isolation and character rollback (including destructive rollback/reconciliation).
-- [ ] Enable Rust authority independently per character only after explicit acceptance and real evidence.
-- [ ] Verify production mood/avatar/prompt reads and mutations use Rust without unsafe Python fallback.
-- [ ] Verify rollback, restart and end-to-end behavior independently for Kira, Ren and Mika.
-- [ ] Record final owner acceptance; keep authority disabled if any gate fails.
+**Status — SOURCE CUTOVER IMPLEMENTED; RUNTIME ACCEPTANCE DEFERRED.** On 2026-11-30 the owner explicitly authorized deploying Rust authority before the outstanding runtime gates, with remaining failures to be found during live execution. The application now migrates each character on first mood access: it imports legacy emotion/relationship state, emotional memories, learned traits and feedback evidence into the Rust aggregate; captures a durable pre-cutover checkpoint; then activates Rust without inventing six-gate acceptance booleans. All normal mood mutations and semantic reads are routed through the Rust aggregate. Python runtime mutators/readers fail fast after cutover; Python remains only the migration and explicit rollback projection. Avatar semantics use Rust's dominant emotion; Python only applies freshness and rendering.
 
-**Stage 5 runbook:** `docs/STAGE5_ACCEPTANCE.md` defines the per-character rollout, evidence requirements, fail-closed behavior and release record. The activation hard block `_authority_activation_supported = False` must remain until crash/restart recovery and full rollback are runtime-verified and real Stage 2–4 acceptance evidence is available; do not bypass it or fabricate six-gate acceptance booleans.
+Every acknowledged Rust event, memory/self-model mutation and semantic read persists the aggregate. The active marker survives restart; startup validates and restores the latest aggregate, reconciles the Python projection, then resumes Rust authority. Explicit rollback writes a durable disable marker to prevent automatic reactivation. Missing/corrupt native state fails closed. These are source implementations only; no runtime/build/parity/Windows/PyO3 gate is claimed PASS.
 
-**Current truth:** Stages 1–3 are source-complete; runtime acceptance remains unverified. Stage 4 preflight is hardened but native acceptance remains blocked. Stage 5 has begun as source-level rollout preparation only. Python remains authoritative; Rust production authority is **DISABLED / NOT ACCEPTED**.
+- [x] Implement per-character owner-approved source cutover and persistent restart resume. — SOURCE COMPLETE; runtime verification deferred.
+- [x] Route production mood mutations and semantic reads through Rust; block silent Python fallback. — SOURCE COMPLETE; runtime verification deferred.
+- [x] Preserve explicit character-local rollback and prevent automatic reactivation after rollback. — SOURCE COMPLETE; runtime verification deferred.
+- [ ] Verify Windows native build, PyO3 import, full parity, crash/restart, concurrency isolation and destructive rollback when verification is authorized.
+- [ ] Record actual runtime results independently for Kira, Ren and Mika.
+
+**Stage 5 runbook:** `docs/STAGE5_ACCEPTANCE.md` records the owner-approved unverified cutover and the still-pending acceptance evidence. The verified six-gate activation path remains blocked by `_authority_activation_supported = False`; the separate explicit owner override is the only source path used for this deployment. Never fabricate gate booleans.
+
+**Current truth:** Stages 1–3 are source-complete; Stage 4 native acceptance is unverified. Stage 5 source cutover is implemented for Kira/Ren/Mika on first access. Rust is configured as production authority, but actual native runtime activation has not been observed in this session. Python is rollback-only after cutover.
 
 ## 4. Verification policy — owner waiver active
 
@@ -89,11 +92,11 @@ Do not run local tests, builds, formatting, Clippy, PyO3 checks, shadow comparis
 
 Deferred release gates (not current implementation blockers under the waiver):
 - Rust formatting, compilation, unit/integration tests and Clippy.
-- Python/Rust parity across signals, replies, feedback, decay, relationship, absence and memory.
+- Python/Rust parity across signals, replies, feedback, decay, relationship, absence, memory and learned-profile migration.
 - Legacy persistence migration, round-trip, startup recovery-marker replay from the latest acknowledged aggregate, native aggregate restart and corruption handling.
 - Kira/Ren/Mika concurrency and strict private-state isolation.
 - Supported Windows/Python PyO3 build and import.
-- Final authority cutover, prompt/avatar projections, feature rollback and end-to-end acceptance.
+- Runtime confirmation of the already implemented authority cutover, prompt/avatar projections, explicit rollback and end-to-end behavior.
 
 When the owner lifts the waiver, run these gates and report exact results. Until then, report source implementation/static review only.
 
