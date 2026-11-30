@@ -31,7 +31,6 @@ class RustMoodShadowIntegration:
         self._character_locks: weakref.WeakValueDictionary[str, threading.RLock] = weakref.WeakValueDictionary()
         self._feedback_shadows: dict[str, RustSelfAwarenessShadow] = {}
         self._authority = RustAuthorityGate()
-        self._authority_mutations: dict[str, int] = {}
 
     def _classification_facade(self, character_id: str) -> RustSelfAwarenessShadow:
         """Resolve the character facade without inverting mood/integration lock order."""
@@ -104,7 +103,6 @@ class RustMoodShadowIntegration:
                     confidence=confidence, limit=limit, correction=correction,
                 )
                 if self._authority.is_enabled(character_id):
-                    self._authority_mutations[character_id] = self._authority_mutations.get(character_id, 0) + 1
                 return result
             except Exception as error:
                 raise RustAuthorityError(
@@ -136,7 +134,6 @@ class RustMoodShadowIntegration:
                 raise RustAuthorityError("authoritative Rust self-model facade is unavailable")
             report = observe_turn(facade, character_id, tools, hint, now)
             if self._authority.is_enabled(character_id):
-                self._authority_mutations[character_id] = self._authority_mutations.get(character_id, 0) + 1
             return report
 
     def normalize_reply_emotions(
@@ -254,7 +251,6 @@ class RustMoodShadowIntegration:
             try:
                 # A semantic read advances time and may expire transient self-model state.
                 # Persist that generation before returning it to the production caller.
-                self._authority_mutations[character_id] = self._authority_mutations.get(character_id, 0) + 1
                 result = aggregate.production_snapshot(character_id, now, query)
                 aggregate.save(character_id, now)
                 return result
@@ -338,7 +334,6 @@ class RustMoodShadowIntegration:
                 runtime.memory_observer = None
             if hasattr(runtime, "memory_recall_observer"):
                 runtime.memory_recall_observer = None
-            self._authority_mutations[character_id] = 0
 
     def _persistence_facade(self, character_id: str) -> RustSelfAwarenessShadow:
         """Resolve a Rust-backed file adapter; marker operations do not require a registered character."""
@@ -425,7 +420,6 @@ class RustMoodShadowIntegration:
             if not self.has_active_authority_marker(cid):
                 return False
             self._authority.set_enabled(cid, False)
-            self._authority_mutations.pop(cid, None)
 
             recovery_time = time.time()
             recovery_shadow = RustSelfAwarenessShadow.create(
@@ -458,7 +452,6 @@ class RustMoodShadowIntegration:
             if owner_approved and not self.is_authority_rollback_disabled(cid):
                 self._feedback_shadows[cid] = recovery_shadow
                 self._authority.set_enabled(cid, True, owner_approved_unverified=True)
-                self._authority_mutations[cid] = 0
                 _log.warning("Resumed Rust authority for %s directly from its durable aggregate", cid)
                 return True
 
@@ -540,7 +533,6 @@ class RustMoodShadowIntegration:
                 raise RustAuthorityError("authoritative memory aggregate is unavailable")
             applied = aggregate.observe_memory(character_id, kind, text, impact, now, signal)
             if applied:
-                self._authority_mutations[character_id] = self._authority_mutations.get(character_id, 0) + 1
 
     def observe_authoritative_memories(
         self, character_id: str, text: str, signals: list[str], now: float,
@@ -556,7 +548,6 @@ class RustMoodShadowIntegration:
             for signal, impact in candidates:
                 applied = aggregate.observe_memory(character_id, "interaction", text, impact, now, signal)
                 if applied:
-                    self._authority_mutations[character_id] = self._authority_mutations.get(character_id, 0) + 1
 
     def reply_memory_impact(
         self, character_id: str, emotions: list[str], intensity: float, text: str,
@@ -581,7 +572,6 @@ class RustMoodShadowIntegration:
                 raise RustAuthorityError("Rust emotional aggregate is unavailable")
             if not aggregate.apply_event(event):
                 return None
-            self._authority_mutations[character_id] = self._authority_mutations.get(character_id, 0) + 1
             aggregate.save(character_id, now)
             return aggregate.production_snapshot(character_id, now)
 
