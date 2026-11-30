@@ -525,6 +525,26 @@ class RustSelfAwarenessShadow:
         payload = json.dumps(dict(hint), allow_nan=False, ensure_ascii=False)
         self._runtime.publish_reflection_json(cid, payload, int(now))
 
+    def decide_behavior(
+        self, character_id: str, user_text: str, mood: Mapping[str, Any],
+        mode_name: str = "chat", initiative: str = "wait",
+    ) -> dict[str, Any]:
+        cid = self._id(character_id)
+        if not isinstance(mood, Mapping):
+            raise TypeError("behavior mood must be a mapping")
+        payload = json.dumps(dict(mood), allow_nan=False, ensure_ascii=False, separators=(",", ":"))
+        result = json.loads(self._runtime.decide_behavior_json(
+            cid, str(user_text or ""), payload, str(mode_name or "chat"), str(initiative or "wait")
+        ))
+        if not isinstance(result, dict) or result.get("behaviour") not in {
+            "playful", "teasing", "gentle", "protective", "focused", "assertive",
+            "affectionate", "curious", "quiet", "tsundere", "confident", "sarcastic",
+            "clingy", "stubborn", "sulking", "cheerful", "reserved", "flirty",
+            "energetic", "balanced",
+        }:
+            raise RustSelfAwarenessUnavailable("Rust behavior policy returned an invalid decision")
+        return result
+
     def view(self, character_id: str, now: float) -> dict[str, Any]:
         result = json.loads(self._runtime.view_json(self._id(character_id), float(now)))
         if not isinstance(result, dict):
