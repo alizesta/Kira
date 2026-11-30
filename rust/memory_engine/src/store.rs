@@ -631,6 +631,11 @@ impl MemoryStore {
         verify_integrity(&destination)?;
         verify_identity(&destination, character_id)?;
         destination.execute_batch("PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL; PRAGMA foreign_keys=ON;")?;
+        let journal_mode: String =
+            destination.query_row("PRAGMA journal_mode", [], |row| row.get(0))?;
+        if !journal_mode.eq_ignore_ascii_case("wal") {
+            return Err(MemoryError::WalUnavailable(journal_mode));
+        }
         Ok(())
     }
 
@@ -688,6 +693,16 @@ fn open_writer(path: &Path, character_id: &CharacterId) -> Result<Connection, Me
     }
 
     connection.execute_batch("PRAGMA foreign_keys=ON; PRAGMA synchronous=NORMAL; PRAGMA journal_mode=WAL;")?;
+    let journal_mode: String =
+        connection.query_row("PRAGMA journal_mode", [], |row| row.get(0))?;
+    if !journal_mode.eq_ignore_ascii_case("wal") {
+        return Err(MemoryError::WalUnavailable(journal_mode));
+    }
+    let foreign_keys: i64 =
+        connection.query_row("PRAGMA foreign_keys", [], |row| row.get(0))?;
+    if foreign_keys != 1 {
+        return Err(MemoryError::InvalidInput("SQLite foreign-key enforcement is unavailable"));
+    }
     initialize_or_verify_schema(&mut connection, character_id)?;
     if version == 0 {
         verify_integrity(&connection)?;
@@ -1099,6 +1114,11 @@ fn create_verified_backup(
             backup.run_to_completion(16, Duration::from_millis(10), None)?;
         }
         destination.execute_batch("PRAGMA journal_mode=DELETE;")?;
+        let journal_mode: String =
+            destination.query_row("PRAGMA journal_mode", [], |row| row.get(0))?;
+        if !journal_mode.eq_ignore_ascii_case("delete") {
+            return Err(MemoryError::WalUnavailable(journal_mode));
+        }
         verify_integrity(&destination)?;
         verify_identity(&destination, character_id)?;
     }
