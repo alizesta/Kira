@@ -177,7 +177,7 @@ Order: Memory Task 1 → 2 → 3 → 4 → 5 → 6 → 7. Tasks 2 and 3 may proc
 - Words of the assistant never become facts about the user.
 
 ### Memory Task 3 — Retrieval Index, Ranking & Vectors
-**Status:** [ ] TODO
+**Status:** [~] - @Hana
 
 **Scope**
 - Add schema migration for the derived inverted index (postings, doc/term statistics) maintained inside the same transactions as fact writes, plus `rebuild_index`.
