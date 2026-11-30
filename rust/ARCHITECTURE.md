@@ -101,7 +101,7 @@ Python avatar/UI layer:
 ## Legacy Python source inventory and current ownership
 
 - `kira/emotion/runtime.py` (retired): its canonical state and deterministic transitions have been migrated to the Rust aggregate; no Python runtime fallback remains.
-- `kira/mood.py`: active-character selection/context, Rust event orchestration, prompt wording/avatar hints, legacy file-path migration adapter and per-character context. It does not classify user signals or select delivery behavior.
+- `kira/mood.py`: active-character selection/context, Rust event orchestration, profile-default projection, prompt wording/avatar hints, legacy file-path migration adapter and per-character context. It does not classify signals, normalize reply metadata, select delivery behavior or decide emotional-memory eligibility.
 - `kira/character/traits.py`: stable profile baseline constants only. Bounded learning rules, feedback categories, thresholds and cooldown are owned by Rust.
 - `kira/emotion/parser.py`: parses model-emitted metadata syntax and strips it from visible text; keyword-based reply emotion fallback delegates to the Rust classifier.
 - `kira/emotion/lifecycle.py`: gates observations on message role and completed-stream status. This is transport/session lifecycle orchestration; Rust still validates and owns every resulting state transition.
@@ -120,7 +120,7 @@ Python avatar/UI layer:
 | `emotion` | deterministic emotional state transitions and decay | response wording |\n| `classifier` | user-state, explicit-feedback and data-driven reply-keyword classification | UI parsing, avatar metadata and prompt wording |
 | `behavior` | deterministic delivery scoring, sensitive-context overrides, secondary tendencies, initiative normalization and stable priority resolution | factual answer content and prompt wording |
 | `relationship` | per-character relationship state and bounded drift | shared user memory |
-| `memory` | character-owned emotional/interaction memories, retention and reinforcement | evidence facts about the user |
+| `memory` | character-owned emotional/interaction memories, retention, reinforcement, candidate selection and reply-memory eligibility | evidence facts about the user |
 | `introspection` | bounded self-state assessment, uncertainty and evidence-linked reflection | claims of sentience or hidden chain-of-thought |
 | `runtime` | per-character aggregate and registry; isolation boundary | UI, provider, filesystem policy |
 | Python adapter | raw legacy file paths, timestamp conversion, durable Rust-aggregate sidecar I/O, typed DTOs, prompt wording and avatar rendering | emotion decisions, legacy JSON parsing, Python-owned rollback state or silent production fallback |
@@ -135,7 +135,7 @@ Python avatar/UI layer:
 6. The existing emotion and behavior half-lives remain 22 and 55 minutes; energy recovery remains 0.0032 points/second until parity evidence authorizes a change.
 7. Emotional memories retain their current kinds and TTL policy (interaction 45 days, character-emotion 90 days), bounded by the current 120-memory cap.
 8. Reflection output is a short, expiring, evidence-linked hint for a later turn. It is not a claim about private thought, consciousness, or a guaranteed correction.
-9. Rust never invents user intent. Raw user text, explicit style feedback and weak reply-keyword emotion hints are classified by the native Rust classifier; model-emitted emotion tags are only parsed as structured adapter input, and typed signals are validated again at the event boundary.
+9. Rust never invents user intent. Raw user text, explicit style feedback and weak reply-keyword emotion hints are classified by the native Rust classifier; model-emitted emotion tags are only parsed as structured adapter input. Rust owns model-signal vocabulary, deduplication/caps, reply normalization and emotional-memory selection; typed events are validated again at the event boundary.
 10. Every state-changing API takes an explicit timestamp or injected clock. Tests must not depend on wall-clock sleeps.
 11. No legacy Python state is deleted or rewritten during shadow mode.
 
