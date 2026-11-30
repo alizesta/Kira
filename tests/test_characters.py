@@ -128,6 +128,18 @@ class CharacterProfilesTests(unittest.TestCase):
         self.assertEqual(characters.active_id({"active_character_id": "missing"}), "kira")
         self.assertEqual(characters.display_name({"active_character_id": "missing"}), "Kira")
 
+    def test_ren_and_mika_receive_distinct_conversational_voice_guidance(self):
+        ren_prompt = characters.prompt_for({"active_character_id": "ren"})
+        mika_prompt = characters.prompt_for({"active_character_id": "mika"})
+        self.assertIn("[REN — EVERYDAY VOICE]", ren_prompt)
+        self.assertIn("not a news anchor or a formal intelligence report", ren_prompt)
+        self.assertIn("understated dry wit", ren_prompt)
+        self.assertNotIn("[MIKA — EVERYDAY VOICE]", ren_prompt)
+        self.assertIn("[MIKA — EVERYDAY VOICE]", mika_prompt)
+        self.assertIn("warm, lively, sociable and expressive", mika_prompt)
+        self.assertIn("not to default to a medical-professional voice", mika_prompt)
+        self.assertNotIn("[REN — EVERYDAY VOICE]", mika_prompt)
+
     def test_prompt_uses_selected_character(self):
         self.assertIn("You are Ren", characters.prompt_for({"active_character_id": "ren"}))
         self.assertIn("You are Mika", characters.prompt_for({"active_character_id": "mika"}))
