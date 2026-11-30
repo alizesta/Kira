@@ -526,3 +526,10 @@ Added a regression for the fresh Python-loaded epoch shape (zero timestamp, empt
 - Normal sidecar restore receives `runtime.library`; interrupted-authority recovery loads the canonical `Library` and applies the selected profile before read-back. Snapshot emotional state, learning, memories and identity continue through the native validator.
 - Added a Python regression test for reapplying Mika's 1.4 profile over a persisted 1.0 config.
 - No tests executed: GitHub DNS is unavailable in the local execution environment, and GitHub Actions remain unused.
+
+
+## TASK-020 restore path tests
+
+- Added Python tests for the current profile overriding stale persisted runtime config through both direct aggregate restore and durable sidecar restore, not only initial registration.
+- Updated emotion-library documentation to describe profile reapplication on restore.
+- Static test inventory: 9 Python decay-profile tests; 44 Rust emotional-engine tests plus two helpers. Neither suite has been executed in this environment.
