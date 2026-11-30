@@ -567,7 +567,12 @@ class Speaker(QObject):
         character_id = str(getattr(s, "character_id", "kira") or "kira").strip().lower()
         profile = profile_map.get(character_id, {}) if isinstance(profile_map, dict) else {}
         profile = profile if isinstance(profile, dict) else {}
-        engine = str(profile.get("engine") or self.settings.get("tts_engine") or "piper").strip().lower()
+        engine = str(
+            profile.get("engine")
+            or self.settings.get("default_tts_backend")
+            or self.settings.get("tts_engine")
+            or "piper"
+        ).strip().lower()
         selected_voice = str(getattr(s, "voice_id", "") or profile.get("voice_id") or "").strip()
         if engine == "kitten":
             if not Speaker._ARABIC_SCRIPT.search(str(text)):
@@ -663,7 +668,7 @@ class Speaker(QObject):
 
     def _use_kitten(self, text):
         """KittenTTS is English-only: a sentence with Persian/Arabic letters always goes to Piper."""
-        return (str(self.settings.get("tts_engine") or "piper").lower() == "kitten"
+        return (str(self.settings.get("default_tts_backend") or self.settings.get("tts_engine") or "piper").lower() == "kitten"
                 and not self._ARABIC_SCRIPT.search(str(text)))
 
     def _synth_kitten(self, s, idx, text, selected_model=None):
