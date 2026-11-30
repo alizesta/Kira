@@ -4,6 +4,57 @@
 //! consumed by the Rust emotional engine; Python never classifies emotional input.
 use crate::events::{FeedbackCategory, UserSignal};
 
+/// Classify weak reply-text emotion hints from the validated, data-driven emotion library.
+/// Iteration order is significant: equal hit counts and priorities retain the first emotion.
+pub fn classify_reply_emotion(
+    value: &str,
+    emotions: &serde_json::Value,
+    config: &serde_json::Value,
+) -> Option<(String, i64)> {
+    let text = value.to_lowercase();
+    let entries = emotions.as_array()?;
+    let mut best: Option<(String, usize, i64)> = None;
+
+    for entry in entries {
+        let id = entry.get("id").and_then(serde_json::Value::as_str)?;
+        if id == "neutral" {
+            continue;
+        }
+        let priority = entry.get("priority").and_then(serde_json::Value::as_i64).unwrap_or(20);
+        let keywords = entry.get("keywords").and_then(serde_json::Value::as_array);
+        let hits = keywords.map_or(0, |items| {
+            items.iter().filter(|item| {
+                item.as_str().map_or(false, |keyword| {
+                    !keyword.is_empty() && text.contains(&keyword.to_lowercase())
+                })
+            }).count()
+        });
+        if hits == 0 {
+            continue;
+        }
+        let replace = best.as_ref().map_or(true, |(_, best_hits, best_priority)| {
+            hits > *best_hits || (hits == *best_hits && priority > *best_priority)
+        });
+        if replace {
+            best = Some((id.to_owned(), hits, priority));
+        }
+    }
+
+    let (id, hits, _) = best?;
+    let integer = |key: &str, default: i64| {
+        config.get(key).and_then(serde_json::Value::as_i64).unwrap_or(default)
+    };
+    let min_hits = integer("min_hits", 1);
+    if (hits as i64) < min_hits {
+        return None;
+    }
+    let base = integer("base", 30);
+    let per_hit = integer("per_hit", 8);
+    let maximum = integer("max", 55);
+    let scaled = per_hit.saturating_mul((hits.saturating_sub(1)) as i64);
+    Some((id, maximum.min(base.saturating_add(scaled))))
+}
+
 fn normalize(value: &str) -> String {
     let mut out = String::with_capacity(value.len());
     for ch in value.chars() {
