@@ -496,4 +496,5 @@ Added a regression for the fresh Python-loaded epoch shape (zero timestamp, empt
 - Updated `kira/emotion/rust_policy.py` to validate and project the selected character profile; unknown IDs retain shared defaults.
 - Updated `kira/emotion/rust_self_awareness_shadow.py` so registration passes the owner ID into policy projection.
 - Added `tests/test_emotion_decay_profiles.py` covering distinct half-lives, fallback, neutral profile defaults, and invalid rates.
-- Not yet complete: prompt-side consumption of a freshly decayed, character-scoped Rust snapshot still requires end-to-end path audit and regression coverage. Tests are written but not run.
+- Prompt path audit completed: `kira/mood.py::_build_block` -> `_rust_authoritative_snapshot` -> `RustMoodShadowIntegration.authoritative_snapshot` -> `RustSelfAwarenessShadow.production_snapshot` -> native `view_json(character_id, now)` advances and returns the owner-scoped decayed state used by prompt guidance. No separate prompt-side decay calculation is needed.
+- Remaining: add/verify end-to-end regression for the three character profiles through registration, persisted snapshot restore, and prompt projection. Unit tests are written but not run.
