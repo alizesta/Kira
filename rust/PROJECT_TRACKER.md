@@ -216,3 +216,5 @@
 - Source changes and GitHub fetch-back are complete. Tests have **not** been executed under the current owner verification waiver. TTFT improvement is not measured in this environment; keep TASK-021 in progress until local latency benchmarks and the task's runtime acceptance checks are authorized and completed.
 
 - Additional TASK-022 audit: cancellation predicate is now wired to the active TTS generation, so session stop invalidates retry waits and prevents delayed retries from continuing after cancellation. Regression test added for cancellation during backoff. Static inspection only; tests still not executed.
+
+- Retry/failover audit hardening: HTTP 429 is no longer immediately retried (provider cooldown/Retry-After owns recovery). Provider errors can independently mark same-target retry safety; Google endpoint errors remain eligible for alternate-route failover but are never replayed against the same target because failed requests may consume daily quota. Added regression coverage for 429 and same-target safety. Tests remain unexecuted.
