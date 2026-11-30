@@ -421,8 +421,6 @@ def _rust_authoritative_snapshot(now=None, query=None, character_id=None):
 
         manager = integration()
         if not manager.is_authoritative(owner):
-            if manager.is_authority_rollback_disabled(owner):
-                return None
             raise RuntimeError(f"Rust emotion authority is not active for character {owner}")
         timestamp = time.time() if now is None else float(now)
         # Once cut over, Rust read failures propagate. Never conceal them with Python fallback.
@@ -568,7 +566,10 @@ def _ensure_rust_authority(character_id=None):
 
     manager = integration()
     if manager.is_authority_rollback_disabled(owner):
-        return False
+        raise RuntimeError(
+            f"Python emotion fallback is disabled for character {owner}; "
+            "restore Rust authority before using emotional state"
+        )
     token = _ACTIVE_CHARACTER_CONTEXT.set(owner)
     try:
         _ensure_runtime_migration(strict=True)
@@ -1019,9 +1020,9 @@ def current(now=None, query=None) -> dict:
     """Snapshot of current emotion, energy, behavioral disposition and the user's detected state."""
     now = time.time() if now is None else now
     authoritative = _rust_authoritative_snapshot(now, query)
-    if authoritative is not None:
-        return authoritative
-    _ensure_runtime_migration()
+    if authoritative is None:
+        raise RuntimeError("Rust is the only supported emotion authority")
+    return authoritative
     with _lock:
         state = _load()
     elapsed = now - state["updated"] if state["updated"] else 0
@@ -1065,8 +1066,9 @@ def _profile_trait_fallback(character_id=None):
 def _runtime_snapshot(now=None, query=None):
     """Read Rust's production projection; use Python only after an explicit rollback marker."""
     authoritative = _rust_authoritative_snapshot(now, query)
-    if authoritative is not None:
-        return authoritative
+    if authoritative is None:
+        raise RuntimeError("Rust is the only supported emotion authority")
+    return authoritative
     owner = _current_character_id()
     try:
         runtime = _runtime_for(owner)
@@ -1131,15 +1133,9 @@ def _build_block(mode_name="chat", now=None, query=None) -> str:
     if mode_name == "strict":
         return ""
     authoritative = _rust_authoritative_snapshot(now, query)
-    if authoritative is not None:
-        layered = ""
-    else:
-        _ensure_runtime_migration()
-        try:
-            layered = _runtime_for().build_prompt("task" if mode_name == "task" else "chat", now, query=query)
-        except Exception:
-            _log.exception("Emotional runtime prompt construction failed")
-            layered = ""
+    if authoritative is None:
+        raise RuntimeError("Rust is the only supported emotion authority")
+    layered = ""
     cur = current(now, query=query)
     states = cur["user_states"]
 
