@@ -15,12 +15,7 @@ from typing import Any, Callable
 
 from ..config import DATA_DIR
 from .rust_authority import RustAuthorityError, RustAuthorityGate
-from .rust_rollout import (
-    RustRollout,
-    RustRolloutSettingsError,
-    RustRolloutValidationError,
-)
-from .rust_shadow import RustEmotionShadow
+from .rust_rollout import RustRollout, RustRolloutSettingsError
 from .rust_self_awareness_shadow import RustSelfAwarenessShadow
 
 _log = logging.getLogger(__name__)
@@ -32,7 +27,6 @@ class RustMoodShadowIntegration:
     def __init__(self, settings_path: str | Path | None = None) -> None:
         self._lock = threading.RLock()
         self._character_locks: dict[str, threading.RLock] = {}
-        self._shadows: dict[str, RustEmotionShadow] = {}
         self._feedback_shadows: dict[str, RustSelfAwarenessShadow] = {}
         self._authority = RustAuthorityGate()
         self._authority_activation_supported = False  # Verified gate-based activation remains separate from explicit owner override.
@@ -507,10 +501,9 @@ class RustMoodShadowIntegration:
             return lock
 
     def _discard_character_shadows(self, character_id: str, runtime: Any | None = None) -> None:
-        """Drop only one character's stale mirrors while serializing against its transitions."""
+        """Discard only an unaccepted per-character aggregate and legacy source callbacks."""
         with self._lock_for(character_id):
-            with self._lock:
-                self._shadows.pop(character_id, None)
+            if not self._authority.is_enabled(character_id):
                 self._feedback_shadows.pop(character_id, None)
             if runtime is not None:
                 if hasattr(runtime, "memory_observer"):
@@ -520,156 +513,56 @@ class RustMoodShadowIntegration:
 
     @staticmethod
     def _diagnostic(character_id: str, error: Exception) -> None:
-        _log.warning("Rust shadow disabled for %s: %s", character_id, error)
+        _log.warning("Rust diagnostic rollout disabled for %s: %s", character_id, error)
 
     def set_enabled(self, character_id: str, enabled: bool) -> None:
+        """Diagnostic Python-parity shadows are retired; only the Rust authority path remains."""
+        if enabled:
+            raise RustAuthorityError("diagnostic emotion shadows have been retired")
+        if self._authority.is_enabled(character_id):
+            raise RustAuthorityError("cannot disable Rust emotion authority")
+        rollout = self._rollout
+        if rollout is None:
+            raise RustRolloutSettingsError("Rust rollout settings are unavailable")
+        rollout.set_enabled(character_id, False)
+        self._discard_character_shadows(character_id)
+
+    def _ensure_memory_facade(
+        self, runtime: Any, now: float, character_id: str,
+    ) -> RustSelfAwarenessShadow:
+        """Create or restore the one native aggregate for this character."""
         with self._lock_for(character_id):
-            if (
-                not enabled
-                and self._authority.is_enabled(character_id)
-                and self._authority_mutations.get(character_id, 0) > 0
-            ):
-                raise RustAuthorityError(
-                    "cannot disable the shadow beneath Rust authority before rollback reconciliation"
-                )
-            if not enabled:
-                self._authority.set_enabled(character_id, False)
-                self._authority_mutations.pop(character_id, None)
-            rollout = self._rollout
-            if rollout is None:
-                raise RustRolloutSettingsError("Rust rollout settings are unavailable")
-            # A failed disable/re-enable must never leave a stale mirror available
-            # for a later opt-in after Python has continued changing independently.
-            with self._lock:
-                self._shadows.pop(character_id, None)
-                self._feedback_shadows.pop(character_id, None)
-            rollout.set_enabled(character_id, enabled)
-
-    @staticmethod
-    def _emotion_state_projection(payload: str) -> dict[str, Any]:
-        state = json.loads(payload)
-        if not isinstance(state, dict):
-            raise RustRolloutValidationError("Rust emotional-state projection is not an object")
-        # The aggregate persists a durable event ledger; the disposable emotion mirror
-        # is rebuilt from Python on restart and intentionally starts with a fresh ledger.
-        state.pop("processed_event_ids", None)
-        return state
-
-    def _memory_source(self, runtime: Any) -> list[dict[str, Any]]:
-        state = getattr(runtime, "_state", None) or {}
-        runtime_lock = getattr(runtime, "_lock", None)
-        if runtime_lock is None:
-            return copy.deepcopy(list(state.get("memories") or []))
-        with runtime_lock:
-            return copy.deepcopy(list((getattr(runtime, "_state", None) or {}).get("memories") or []))
-
-    def _ensure_memory_facade(self, runtime: Any, now: float, character_id: str, emotion_shadow: RustEmotionShadow | None = None, python_state: Any = None) -> RustSelfAwarenessShadow:
-        shadow = self._feedback_shadows.get(character_id)
-        if shadow is None:
+            shadow = self._feedback_shadows.get(character_id)
+            if shadow is not None:
+                return shadow
+            runtime_lock = getattr(runtime, "_lock", None)
+            if runtime_lock is None:
+                raise RustAuthorityError("legacy file source has no synchronization lock")
             directory = DATA_DIR / "rust_feedback_shadow"
             shadow = RustSelfAwarenessShadow.create(directory)
-            if python_state is None:
-                with runtime_lock if runtime_lock is not None else self._lock_for(character_id):
+            sidecar = directory / f"{character_id}.self_awareness.shadow.json"
+            backup = sidecar.with_name(sidecar.name + ".bak")
+            has_durable_state = sidecar.exists() or backup.exists()
+            python_state = None
+            if not has_durable_state:
+                with runtime_lock:
                     python_state = {
                         "runtime_state": copy.deepcopy(getattr(runtime, "_state", None) or {}),
                         "legacy_mood": copy.deepcopy(getattr(runtime, "legacy_mood", {}) or {}),
                     }
-            sidecar = directory / f"{character_id}.self_awareness.shadow.json"
-            identity_version = 1
-            display_name = character_id
-            existing_envelope = RustSelfAwarenessShadow._read_valid_envelope(sidecar, character_id)
-            if existing_envelope is None:
-                existing_envelope = RustSelfAwarenessShadow._read_valid_envelope(
-                    sidecar.with_name(sidecar.name + ".bak"), character_id,
-                )
-            if isinstance(existing_envelope, dict) and existing_envelope.get("schema_version") == RustSelfAwarenessShadow.ENVELOPE_SCHEMA:
-                existing_aggregate = existing_envelope.get("aggregate")
-                existing_snapshot = existing_aggregate.get("snapshot", {}) if isinstance(existing_aggregate, dict) else {}
-                existing_profile = existing_snapshot.get("profile", {}) if isinstance(existing_snapshot, dict) else {}
-                if isinstance(existing_profile, dict) and existing_profile.get("id") == character_id:
-                    stored_baseline = existing_profile.get("baseline_traits")
-                    if stored_baseline != dict(getattr(runtime, "base_traits", {}) or {}):
-                        raise RustRolloutValidationError(
-                            "stored Rust profile baseline differs from the active Python character profile"
-                        )
-                    stored_display = existing_profile.get("display_name")
-                    stored_version = existing_profile.get("identity_version", 1)
-                    if not isinstance(stored_display, str):
-                        raise RustRolloutValidationError("stored Rust character display name is invalid")
-                    if (
-                        isinstance(stored_version, bool)
-                        or not isinstance(stored_version, int)
-                        or not 1 <= stored_version <= 0xFFFFFFFF
-                    ):
-                        raise RustRolloutValidationError("stored Rust character identity version is invalid")
-                    display_name = stored_display
-                    identity_version = stored_version
-            sidecar_exists = sidecar.exists()
             shadow.register(
                 character_id,
-                display_name,
+                character_id,
                 getattr(runtime, "base_traits", {}),
                 now,
                 getattr(runtime, "library", None),
-                python_state=python_state if not sidecar_exists else None,
-                identity_version=identity_version,
+                python_state=python_state,
             )
-            if sidecar_exists:
+            if has_durable_state:
                 shadow.restore(character_id, now)
-            elif python_state is None:
-                # No Python state is consulted to seed a new aggregate. The native
-                # importer must be used whenever a legacy state file exists.
-                shadow.save(character_id, now)
-            # When python_state is supplied, register() has already imported emotion,
-            # relationship, memories and learned traits atomically inside Rust.
             shadow.save(character_id, now)
             self._feedback_shadows[character_id] = shadow
-        return shadow
-
-    def _record_memory_event(
-        self, character_id: str, runtime: Any, kind: str, text: str,
-        impact: float, now: float, signal: str | None,
-    ) -> None:
-        """Mirror one accepted Python memory write as a typed aggregate event."""
-        rollout = self._rollout
-        with self._lock_for(character_id):
-            if self._authority.is_enabled(character_id):
-                aggregate = self._feedback_shadows.get(character_id)
-                if aggregate is None:
-                    raise RustAuthorityError("authoritative memory aggregate is unavailable")
-                self._authority_mutations[character_id] = self._authority_mutations.get(character_id, 0) + 1
-                aggregate.observe_memory(character_id, kind, text, impact, now, signal)
-                return
-            if rollout is None or not rollout.is_enabled(character_id):
-                if hasattr(runtime, "memory_observer"):
-                    runtime.memory_observer = None
-                return
-            try:
-                shadow = self._ensure_memory_facade(runtime, now, character_id)
-                emotion_shadow = self._shadows.get(character_id)
-                if emotion_shadow is None:
-                    raise RustRolloutValidationError("typed memory event has no synchronized emotion mirror")
-                shadow.observe_memory(
-                    character_id, kind, text, impact, now, signal,
-                    mirror=emotion_shadow.apply_event,
-                )
-                emotion_state = self._emotion_state_projection(emotion_shadow.export_state()["emotional_state_json"])
-                aggregate_state = self._emotion_state_projection(shadow.view(character_id, now)["emotional_state_json"])
-                if emotion_state != aggregate_state:
-                    raise RustRolloutValidationError("memory event advanced emotion and aggregate engines differently")
-                comparison = shadow.compare_memories(character_id, self._memory_source(runtime), now)
-                if not comparison["equal"]:
-                    raise RustRolloutValidationError(
-                        "typed emotional-memory event mismatch: " + repr(comparison["differences"])
-                    )
-            except Exception as error:
-                self._diagnostic(character_id, error)
-                if rollout is not None:
-                    try:
-                        rollout.disable(character_id)
-                    except Exception:
-                        _log.warning("Unable to disable character after typed memory event failure", exc_info=True)
-                self._discard_character_shadows(character_id, runtime)
+            return shadow
 
     def observe_authoritative_memory(
         self, character_id: str, kind: str, text: str, impact: float,
@@ -681,8 +574,8 @@ class RustMoodShadowIntegration:
             aggregate = self._feedback_shadows.get(character_id)
             if aggregate is None:
                 raise RustAuthorityError("authoritative memory aggregate is unavailable")
-            self._authority_mutations[character_id] = self._authority_mutations.get(character_id, 0) + 1
             aggregate.observe_memory(character_id, kind, text, impact, now, signal)
+            self._authority_mutations[character_id] = self._authority_mutations.get(character_id, 0) + 1
 
     def observe_authoritative_memories(
         self, character_id: str, text: str, signals: list[str], now: float,
@@ -695,476 +588,41 @@ class RustMoodShadowIntegration:
                     character_id, "interaction", text, impact, now, signal,
                 )
 
-    def _verify_memory_recall(
-        self, character_id: str, runtime: Any, query: str | None,
-        now: float, limit: int, python_recalled: list[dict[str, Any]],
-    ) -> None:
-        rollout = self._rollout
-        if rollout is None or not rollout.is_enabled(character_id):
-            runtime.memory_recall_observer = None
-            return
-        try:
-            with self._lock_for(character_id):
-                shadow = self._ensure_memory_facade(runtime, now, character_id)
-                rust_recalled = shadow.recall_memories(character_id, query, now, limit)
-                rust_texts = [str(item.get("text") or "") for item in rust_recalled]
-                python_texts = [str(item.get("text") or "") for item in python_recalled]
-                if rust_texts != python_texts:
-                    raise RustRolloutValidationError(
-                        "live emotional-memory recall mismatch: "
-                        + repr({"python": python_texts, "rust": rust_texts})
-                    )
-        except Exception as error:
-            self._diagnostic(character_id, error)
-            rollout = self._rollout
-            if rollout is not None:
-                try:
-                    rollout.disable(character_id)
-                except Exception:
-                    _log.warning("Unable to disable character after memory recall mismatch", exc_info=True)
-            self._discard_character_shadows(character_id, runtime)
-
-    def _create_shadow(self, runtime: Any, now: float, character_id: str) -> RustEmotionShadow:
-        runtime_state = getattr(runtime, "_state", None)
-        runtime_lock = getattr(runtime, "_lock", None)
-        if runtime_lock is None:
-            state_snapshot = copy.deepcopy(runtime_state)
-        else:
-            with runtime_lock:
-                state_snapshot = copy.deepcopy(runtime_state)
-        shadow = RustEmotionShadow.create(
-            getattr(runtime, "library", None),
-            now,
-            python_state=state_snapshot,
-            character_id=character_id,
-            profile_traits=getattr(runtime, "base_traits", {}),
-        )
-
-        # The aggregate facade owns the scoped memory store and its restart-safe sidecar.
-        memory_facade = self._ensure_memory_facade(runtime, now, character_id, shadow, state_snapshot)
-        if hasattr(runtime, "memory_observer"):
-            runtime.memory_observer = lambda kind, text, impact, stamp, signal: self._record_memory_event(
-                character_id, runtime, kind, text, impact, stamp, signal,
-            )
-        if hasattr(runtime, "memory_recall_observer"):
-            runtime.memory_recall_observer = lambda query, stamp, limit, recalled: self._verify_memory_recall(
-                character_id, runtime, query, stamp, limit, recalled,
-            )
-        shadow.memory_facade = memory_facade
-        shadow.memory_source = lambda: self._memory_source(runtime)
-        return shadow
-
-    def prepare(self, character_id: str, runtime: Any, now: float) -> RustEmotionShadow | None:
-        """Get/create a mirror before Python applies the next transition."""
-        rollout = self._rollout
-        if rollout is None:
-            return None
-        try:
-            with self._lock_for(character_id):
-                if not rollout.is_enabled(character_id):
-                    if not rollout.is_configured(character_id):
-                        return None
-                    candidate: dict[str, RustEmotionShadow] = {}
-
-                    def preflight() -> bool:
-                        candidate["shadow"] = self._create_shadow(runtime, now, character_id)
-                        return True
-
-                    if not rollout.activate_persisted(character_id, preflight):
-                        return None
-                    with self._lock:
-                        self._shadows[character_id] = candidate["shadow"]
-
-                with self._lock:
-                    shadow = self._shadows.get(character_id)
-                if shadow is None:
-                    shadow = self._create_shadow(runtime, now, character_id)
-                    with self._lock:
-                        self._shadows[character_id] = shadow
-                return shadow
-        except Exception as error:
-            _log.warning("Unable to prepare Rust shadow for %s; Python remains active: %s",
-                         character_id, error, exc_info=True)
-            try:
-                rollout.disable(character_id)
-            except Exception:
-                _log.warning("Unable to persist Rust shadow disable for %s",
-                             character_id, exc_info=True)
-            self._discard_character_shadows(character_id, runtime)
-            return None
-
-    def verify(
-        self,
-        character_id: str,
-        python_snapshot: Any,
-        shadow: RustEmotionShadow | None,
-        now: float,
-        operation: Callable[[RustEmotionShadow], Any],
-        *,
-        compare_events: bool = True,
-    ) -> bool:
-        """Mirror one transition and compare it; never return or publish Rust output."""
-        rollout = self._rollout
-        if rollout is None or shadow is None or not rollout.is_enabled(character_id):
-            return False
-        try:
-            with self._lock_for(character_id):
-                return self._verify_locked(
-                    character_id, python_snapshot, shadow, now, operation,
-                    compare_events=compare_events,
-                )
-        except Exception as error:
-            _log.warning("Rust shadow comparison failed for %s; Python remains authoritative: %s",
-                         character_id, error, exc_info=True)
-            try:
-                rollout.disable(character_id)
-            except Exception:
-                _log.warning("Unable to persist Rust shadow disable for %s",
-                             character_id, exc_info=True)
-            self._discard_character_shadows(character_id)
-            return False
-
-    def _verify_locked(
-        self,
-        character_id: str,
-        python_snapshot: Any,
-        shadow: RustEmotionShadow,
-        now: float,
-        operation: Callable[[RustEmotionShadow], Any],
-        *,
-        compare_events: bool,
-    ) -> bool:
-        rollout = self._rollout
-        if rollout is None or not rollout.is_enabled(character_id):
-            return False
-        try:
-            if not isinstance(python_snapshot, dict):
-                raise TypeError("Python runtime snapshot must be a mapping")
-
-            def rust_call() -> Any:
-                operation(shadow)
-                return shadow.snapshot(now)
-
-            def validate(rust_snapshot: Any) -> bool:
-                comparison = RustEmotionShadow.compare_snapshots(
-                    python_snapshot,
-                    rust_snapshot,
-                    now=now,
-                    compare_events=compare_events,
-                )
-                if not comparison["equal"]:
-                    raise RustRolloutValidationError(
-                        "shadow parity mismatch: " + repr(comparison["differences"])
-                    )
-                memory_facade = getattr(shadow, "memory_facade", None)
-                memory_source = getattr(shadow, "memory_source", None)
-                if memory_facade is None or not callable(memory_source):
-                    raise RustRolloutValidationError("shadow has no aggregate emotional-memory store")
-                memory_comparison = memory_facade.compare_memories(
-                    character_id, memory_source(), now,
-                )
-                if not memory_comparison["equal"]:
-                    raise RustRolloutValidationError(
-                        "aggregate memory parity mismatch: " + repr(memory_comparison["differences"])
-                    )
-                recalled = python_snapshot.get("recalled_memories")
-                if isinstance(recalled, list):
-                    rust_recalled = memory_facade.recall_memories(
-                        character_id, python_snapshot.get("recall_query"), now, limit=4,
-                    )
-                    rust_texts = [item.get("text", "") for item in rust_recalled]
-                    python_texts = [str(item.get("text") or "") for item in recalled]
-                    if rust_texts != python_texts:
-                        raise RustRolloutValidationError(
-                            "aggregate memory recall mismatch: " + repr((python_texts, rust_texts))
-                        )
-                return True
-
-            _result, route = rollout.dispatch(
-                character_id,
-                lambda: python_snapshot,
-                rust_call,
-                validate,
-            )
-            if route != "rust":
-                self._discard_character_shadows(character_id)
-                return False
-            return True
-        except Exception as error:
-            _log.warning("Rust shadow comparison failed for %s; Python remains authoritative: %s",
-                         character_id, error, exc_info=True)
-            try:
-                rollout.disable(character_id)
-            except Exception:
-                _log.warning("Unable to persist Rust shadow disable for %s",
-                             character_id, exc_info=True)
-            self._discard_character_shadows(character_id)
-            return False
-
     def verify_feedback_event(
-        self,
-        character_id: str,
-        runtime: Any,
-        emotion_shadow: RustEmotionShadow | None,
-        event: dict[str, Any],
-        now: float,
-        python_operation: Callable[[], Any],
+        self, character_id: str, runtime: Any, emotion_shadow: Any,
+        event: dict[str, Any], now: float, python_operation: Callable[[], Any],
     ) -> Any:
-        """Apply a typed feedback event through the scoped Rust facade before Python's oracle."""
-        rollout = self._rollout
+        """Apply feedback exactly once to the Rust aggregate; Python callbacks are never invoked."""
+        del runtime, emotion_shadow, python_operation
         with self._lock_for(character_id):
-            if self._authority.is_enabled(character_id):
-                aggregate = self._feedback_shadows.get(character_id)
-                if aggregate is None:
-                    raise RustAuthorityError("authoritative feedback aggregate is unavailable")
-                applied = aggregate.apply_event(event)
-                if applied:
-                    self._authority_mutations[character_id] = self._authority_mutations.get(character_id, 0) + 1
-                    aggregate.save(character_id, now)
-                    result = aggregate.production_snapshot(character_id, now)
-                    aggregate.save(character_id, now)
-                    return result
+            if not self._authority.is_enabled(character_id):
+                raise RustAuthorityError("Rust authority is not active for feedback")
+            aggregate = self._feedback_shadows.get(character_id)
+            if aggregate is None:
+                raise RustAuthorityError("Rust learning aggregate is unavailable")
+            if not aggregate.apply_event(event):
                 return None
-        python_result: dict[str, Any] = {"done": False}
-
-        def python_call() -> Any:
-            if not python_result["done"]:
-                python_result["done"] = True
-                try:
-                    python_result["value"] = python_operation()
-                except Exception as error:
-                    python_result["error"] = error
-            if "error" in python_result:
-                raise python_result["error"]
-            return python_result["value"]
-
-        if rollout is None or not rollout.is_enabled(character_id):
-            return python_call()
-        try:
-            with self._lock_for(character_id):
-                shadow = self._ensure_memory_facade(runtime, now, character_id, emotion_shadow)
-                if emotion_shadow is None:
-                    raise RustRolloutValidationError("feedback event has no synchronized emotion shadow")
-                learning_applied = shadow.apply_event(event)
-                emotion_applied = emotion_shadow.apply_event(event)
-                if learning_applied != emotion_applied:
-                    raise RustRolloutValidationError(
-                        "feedback event deduplication differs between learning and emotion shadows"
-                    )
-                if not learning_applied:
-                    # Both durable shadows already accepted this event. The Python oracle was
-                    # committed before their sidecar was saved, so a retry must not apply twice.
-                    return None
-                result = python_call()
-                rust_emotion = emotion_shadow.snapshot(now)
-                emotion_comparison = RustEmotionShadow.compare_snapshots(
-                    result, rust_emotion, now=now, compare_events=False,
-                )
-                if not emotion_comparison["equal"]:
-                    mismatch = RuntimeError(
-                        "feedback emotion parity mismatch: " + repr(emotion_comparison["differences"])
-                    )
-                    self._diagnostic(character_id, mismatch)
-                    self._discard_character_shadows(character_id, runtime)
-                    rollout.set_enabled(character_id, False)
-                    return result
-                facade_state = self._emotion_state_projection(shadow.view(character_id, now)["emotional_state_json"])
-                emotion_state = self._emotion_state_projection(emotion_shadow.export_state()["emotional_state_json"])
-                if facade_state != emotion_state:
-                    raise RustRolloutValidationError("feedback aggregate emotion/relationship state mismatch")
-                memory_comparison = shadow.compare_memories(
-                    character_id, self._memory_source(runtime), now,
-                )
-                if not memory_comparison["equal"]:
-                    raise RustRolloutValidationError(
-                        "feedback aggregate memory mismatch: " + repr(memory_comparison["differences"])
-                    )
-                rust_view = shadow.view(character_id, now)
-                rust_learning = rust_view.get("learning", {})
-                rust_profile = rust_learning.get("profile", {}) if isinstance(rust_learning, dict) else {}
-                rust_traits = rust_profile.get("traits", {}) if isinstance(rust_profile, dict) else {}
-                python_traits = result.get("personality_traits", {}) if isinstance(result, dict) else {}
-                if rust_traits and python_traits:
-                    names = set(rust_traits) | set(python_traits)
-                    differences = {
-                        name: (python_traits.get(name), rust_traits.get(name))
-                        for name in names
-                        if abs(float(python_traits.get(name, 0.0)) - float(rust_traits.get(name, 0.0))) > 0.001
-                    }
-                    if differences:
-                        self._diagnostic(character_id, RuntimeError(f"feedback trait parity mismatch: {differences}"))
-                        self._discard_character_shadows(character_id, runtime)
-                        rollout.set_enabled(character_id, False)
-                        return result
-                shadow.save(character_id, now)
-                return result
-        except Exception as error:
-            self._discard_character_shadows(character_id, runtime)
-            self._diagnostic(character_id, error)
-            try:
-                rollout.set_enabled(character_id, False)
-            except Exception:
-                _log.warning("Unable to disable mismatched Rust feedback shadow for %s", character_id, exc_info=True)
-            return python_call()
+            self._authority_mutations[character_id] = self._authority_mutations.get(character_id, 0) + 1
+            aggregate.save(character_id, now)
+            return aggregate.production_snapshot(character_id, now)
 
     def verify_event(
-        self,
-        character_id: str,
-        shadow: RustEmotionShadow | None,
-        event: dict[str, Any],
-        now: float,
-        python_operation: Callable[[], Any],
-        *,
-        compare_events: bool = True,
+        self, character_id: str, shadow: Any, event: dict[str, Any],
+        now: float, python_operation: Callable[[], Any], *, compare_events: bool = True,
     ) -> Any:
-        """Apply the canonical event in Rust first, then execute Python once as the parity oracle."""
-        rollout = self._rollout
+        """Apply one canonical event to Rust only; never call or fall back to Python."""
+        del shadow, python_operation, compare_events
         with self._lock_for(character_id):
-            if self._authority.is_enabled(character_id):
-                aggregate = self._feedback_shadows.get(character_id)
-                if aggregate is None:
-                    raise RustAuthorityError("authoritative CharacterState aggregate is unavailable")
-                applied = aggregate.apply_event(event)
-                if applied:
-                    self._authority_mutations[character_id] = self._authority_mutations.get(character_id, 0) + 1
-                    aggregate.save(character_id, now)
-                    result = aggregate.production_snapshot(character_id, now)
-                    aggregate.save(character_id, now)
-                    return result
+            if not self._authority.is_enabled(character_id):
+                raise RustAuthorityError("Rust authority is not active for canonical events")
+            aggregate = self._feedback_shadows.get(character_id)
+            if aggregate is None:
+                raise RustAuthorityError("Rust emotional aggregate is unavailable")
+            if not aggregate.apply_event(event):
                 return None
-        python_result: dict[str, Any] = {"done": False}
-
-        def python_call() -> Any:
-            if not python_result["done"]:
-                python_result["done"] = True
-                try:
-                    python_result["value"] = python_operation()
-                except Exception as error:
-                    python_result["error"] = error
-            if "error" in python_result:
-                raise python_result["error"]
-            return python_result["value"]
-
-        if rollout is None or shadow is None or not rollout.is_enabled(character_id):
-            return python_call()
-
-        try:
-            with self._lock_for(character_id):
-                def rust_call() -> Any:
-                    aggregate = getattr(shadow, "memory_facade", None)
-                    memory_source = getattr(shadow, "memory_source", None)
-                    if aggregate is None or not callable(memory_source):
-                        raise RustRolloutValidationError("shadow has no seeded aggregate memory facade")
-                    emotion_applied = shadow.apply_event(event)
-                    aggregate_applied = aggregate.apply_event(event)
-                    if emotion_applied != aggregate_applied:
-                        raise RustRolloutValidationError(
-                            "emotion and aggregate event deduplication differ"
-                        )
-                    if not emotion_applied:
-                        python_result["duplicate"] = True
-                        return shadow.snapshot(now)
-                    emotion_state = self._emotion_state_projection(shadow.export_state()["emotional_state_json"])
-                    aggregate_state = json.loads(
-                        aggregate.view(character_id, now)["emotional_state_json"]
-                    )
-                    if emotion_state != aggregate_state:
-                        raise RustRolloutValidationError(
-                            "aggregate emotion/relationship lifecycle diverged from transition mirror"
-                        )
-                    return shadow.snapshot(now)
-
-                def validate(rust_snapshot: Any) -> bool:
-                    if python_result.get("duplicate"):
-                        return True
-                    python_snapshot = python_call()
-                    if not isinstance(python_snapshot, dict):
-                        raise TypeError("Python runtime snapshot must be a mapping")
-                    memory_facade = getattr(shadow, "memory_facade", None)
-                    memory_source = getattr(shadow, "memory_source", None)
-                    if memory_facade is None or not callable(memory_source):
-                        raise RustRolloutValidationError("shadow has no aggregate emotional-memory store")
-                    comparison = RustEmotionShadow.compare_snapshots(
-                        python_snapshot, rust_snapshot, now=now,
-                        compare_events=compare_events,
-                    )
-                    if not comparison["equal"]:
-                        raise RustRolloutValidationError(
-                            "canonical event shadow parity mismatch: " + repr(comparison["differences"])
-                        )
-                    facade_view = memory_facade.view(character_id, now)
-                    facade_state = self._emotion_state_projection(facade_view["emotional_state_json"])
-                    emotion_state = self._emotion_state_projection(shadow.export_state()["emotional_state_json"])
-                    if facade_state != emotion_state:
-                        raise RustRolloutValidationError(
-                            "aggregate emotion/relationship state mismatch: "
-                            + repr({"facade": facade_state, "emotion": emotion_state})
-                        )
-                    memory_comparison = memory_facade.compare_memories(
-                        character_id, memory_source(), now,
-                    )
-                    if not memory_comparison["equal"]:
-                        raise RustRolloutValidationError(
-                            "aggregate memory parity mismatch: " + repr(memory_comparison["differences"])
-                        )
-                    recalled = python_snapshot.get("recalled_memories")
-                    if isinstance(recalled, list):
-                        rust_recalled = memory_facade.recall_memories(
-                            character_id, python_snapshot.get("recall_query"), now, limit=4,
-                        )
-                        rust_texts = [str(item.get("text") or "") for item in rust_recalled]
-                        python_texts = [str(item.get("text") or "") for item in recalled]
-                        if rust_texts != python_texts:
-                            raise RustRolloutValidationError(
-                                "aggregate memory recall mismatch: " + repr((python_texts, rust_texts))
-                            )
-                    memory_facade.save(character_id, now)
-                    return True
-
-                _result, route = rollout.dispatch(
-                    character_id, python_call, rust_call, validate
-                )
-                if route != "rust":
-                    self._discard_character_shadows(character_id)
-                if python_result.get("duplicate"):
-                    return None
-                return python_call()
-        except Exception as error:
-            _log.warning(
-                "Canonical Rust event shadow failed for %s; Python remains authoritative: %s",
-                character_id, error, exc_info=True,
-            )
-            try:
-                rollout.disable(character_id)
-            except Exception:
-                _log.warning("Unable to persist Rust shadow disable for %s", character_id, exc_info=True)
-            self._discard_character_shadows(character_id)
-            return python_call()
-
-    def reseed(self, character_id: str, runtime: Any, now: float) -> None:
-        """Discard the mirror after a Python-only transition and seed from Python state."""
-        rollout = self._rollout
-        if rollout is None or not rollout.is_enabled(character_id):
-            return
-        try:
-            with self._lock_for(character_id):
-                shadow = self._create_shadow(runtime, now, character_id)
-                if rollout.is_enabled(character_id):
-                    with self._lock:
-                        self._shadows[character_id] = shadow
-                        # A baseline/profile change invalidates the feedback facade's
-                        # construction-time profile. It will be rebuilt from the new
-                        # Python baseline on the next feedback event.
-                        self._feedback_shadows.pop(character_id, None)
-        except Exception as error:
-            _log.warning("Unable to reseed Rust shadow for %s: %s",
-                         character_id, error, exc_info=True)
-            try:
-                rollout.disable(character_id)
-            except Exception:
-                _log.warning("Unable to persist Rust shadow disable for %s",
-                             character_id, exc_info=True)
-            self._discard_character_shadows(character_id, runtime)
+            self._authority_mutations[character_id] = self._authority_mutations.get(character_id, 0) + 1
+            aggregate.save(character_id, now)
+            return aggregate.production_snapshot(character_id, now)
 
 
 _INTEGRATION: RustMoodShadowIntegration | None = None
