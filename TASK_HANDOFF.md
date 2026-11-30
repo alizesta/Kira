@@ -586,3 +586,5 @@ Added a regression for the fresh Python-loaded epoch shape (zero timestamp, empt
 - Cloud streaming follow-up: backends without streaming support buffer the accumulated response and call their unified `speak` method once at completion; cancellation/direct speech clears pending buffered text, and backend exceptions are contained and reported. Added a regression test for single final cloud synthesis; not executed.
 
 - Character lifecycle: character creation initializes `character_tts_profiles[cid]`; deletion removes the mapping; existing character preference saves preserve engine/voice settings. Regression tests were added for initialization, cleanup and preservation.
+
+- Final TASK-023 test additions cover local stream-session character identity and cloud single-shot buffering; tests remain unexecuted in the remote-only environment.
