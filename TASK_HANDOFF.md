@@ -492,12 +492,12 @@ Added a regression for the fresh Python-loaded epoch shape (zero timestamp, empt
 ## TASK-020 — per-character emotional decay profiles (2026-11-30)
 
 - Working branch: `new-main`; no new branch or PR created.
-- Added `emotion_library/rules.json` profiles: Kira 0.8, Ren 1.0, Mika 1.4. The rate scales the shared Rust emotion/behavior half-life inversely (higher rate = faster decay).
-- Updated `kira/emotion/rust_policy.py` to validate and project the selected character profile; unknown IDs retain shared defaults.
-- Updated `kira/emotion/rust_self_awareness_shadow.py` so registration passes the owner ID into policy projection.
-- Added `tests/test_emotion_decay_profiles.py` covering distinct half-lives, fallback, neutral profile defaults, and invalid rates.
-- Prompt path audit completed: `kira/mood.py::_build_block` -> `_rust_authoritative_snapshot` -> `RustMoodShadowIntegration.authoritative_snapshot` -> `RustSelfAwarenessShadow.production_snapshot` -> native `view_json(character_id, now)` advances and returns the owner-scoped decayed state used by prompt guidance. No separate prompt-side decay calculation is needed.
-- Remaining: add/verify end-to-end regression for the three character profiles through registration, persisted snapshot restore, and prompt projection. Unit tests are written but not run.
+- Added `emotion_library/reactions.json` top-level profiles: Kira 0.8, Ren 1.0, Mika 1.4. The native Rust `decay_rate` multiplies decay speed (equivalent to dividing both shared emotion/behavior half-lives by the rate).
+- `Library._add_reactions` loads the profiles; `rust_policy.build_runtime_kwargs` projects the exact character's rate into the PyO3 `EmotionalEngine.with_config` call. Unknown IDs retain native default 1.0.
+- Normal sidecar restore and interrupted-authority recovery reapply the current profile over a previously persisted runtime config, preventing stale snapshots from silently discarding current character policy.
+- Added loader, registration-bridge, aggregate-restore and durable-sidecar-restore Python tests; added native Rust regression for distinct recovery rates and snapshot config preservation.
+- Prompt path audit completed: `kira/mood.py::_build_block` -> `_rust_authoritative_snapshot` -> `RustMoodShadowIntegration.authoritative_snapshot` -> `RustSelfAwarenessShadow.production_snapshot` -> native `view_json(character_id, now)` advances and returns the owner-scoped decayed state used in prompt guidance.
+- Verification remains pending: local repository clone failed because github.com DNS is unavailable; no cargo/pytest tests or GitHub Actions have been run.
 
 
 ## TASK-020 — reactions.json integration follow-up (2026-11-30)
