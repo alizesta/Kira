@@ -586,6 +586,18 @@ mod model_signal_tests {
     }
 
     #[test]
+    fn baseline_trait_reads_do_not_advance_emotional_runtime_time() {
+        let id = CharacterId::new("kira").unwrap();
+        let mut runtime = SelfAwarenessRuntime::new();
+        runtime.register(profile("kira"), 100.0).unwrap();
+
+        assert!(runtime.baseline_traits(&id).unwrap().is_empty());
+
+        // A baseline read must not move the engine beyond this exact timestamp.
+        runtime.advance(&id, 100.0).unwrap();
+    }
+
+    #[test]
     fn model_signal_filter_deduplicates_against_current_character_state_and_caps_two() {
         let id = CharacterId::new("kira").unwrap();
         let mut runtime = SelfAwarenessRuntime::new();
