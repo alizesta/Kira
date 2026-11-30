@@ -314,6 +314,22 @@ class DependencyInstallationTests(unittest.TestCase):
         self.assertEqual((self.scripts / "existing.exe").read_bytes(), b"old-script")
         self.assertTrue(any("Rollback completed" in line for line in output))
 
+    def test_rollback_preserves_the_running_python_executable_in_scripts(self):
+        backup = self.root / "scripts-backup"
+        backup.mkdir()
+        (backup / "python.exe").write_bytes(b"backup-python")
+        (backup / "pip.exe").write_bytes(b"backup-pip")
+        (self.scripts / "python.exe").write_bytes(b"active-python")
+        (self.scripts / "pip.exe").write_bytes(b"broken-pip")
+        (self.scripts / "partial.exe").write_bytes(b"partial")
+
+        with mock.patch.object(install_deps.sys, "executable", str(self.scripts / "python.exe")):
+            install_deps._restore_environment([(self.scripts, backup)])
+
+        self.assertEqual((self.scripts / "python.exe").read_bytes(), b"active-python")
+        self.assertEqual((self.scripts / "pip.exe").read_bytes(), b"backup-pip")
+        self.assertFalse((self.scripts / "partial.exe").exists())
+
     def test_snapshot_failure_prevents_the_mutating_install(self):
         calls, runner = self.make_runner()
         output = []
