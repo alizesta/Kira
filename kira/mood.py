@@ -9,7 +9,6 @@ from __future__ import annotations
 import json
 import logging
 from functools import wraps
-import os
 import re
 import threading
 import time
@@ -20,7 +19,6 @@ from contextvars import ContextVar
 from .config import DATA_DIR
 from .emotion.runtime import EmotionalRuntime, EMOTIONS as RUNTIME_EMOTIONS, STATE_FILE
 from .character.traits import BASE_TRAITS
-from .character.text import normalize_detection_text
 from .character import repetition
 
 _log = logging.getLogger(__name__)
@@ -114,108 +112,31 @@ BEHAVIOR_SHOW = {
 }
 BEHAVIOR_PRIORITY = ("protective", "affectionate", "quiet", "sulking", "stubborn", "focused", "clingy",
                      "cheerful", "flirty", "tsundere", "teasing", "playful", "reserved", "sarcastic")
-USER_BEHAVIOR_IMPULSES = {
-    "down": {"quiet": 18, "affectionate": 22, "protective": 16},
-    "stressed": {"quiet": 12, "protective": 24, "focused": 18},
-    "hostile": {"sulking": 24, "stubborn": 16, "reserved": 12},
-    "frustrated": {"protective": 20, "focused": 18, "quiet": 8},
-    "praise": {"cheerful": 16, "playful": 8, "flirty": 8},
-    "flirt": {"affectionate": 16, "clingy": 10, "flirty": 20},
-    "thanks": {"cheerful": 12, "affectionate": 14},
-    "excited": {"cheerful": 24, "playful": 14},
-    "joke": {"playful": 24, "teasing": 18},
-    "apology": {"affectionate": 18, "sulking": -18, "stubborn": -10},
-    "goodbye": {"quiet": 10, "clingy": 8, "affectionate": 12},
-    "jealous": {"sulking": 22, "clingy": 16, "stubborn": 10},
-    "bored": {"playful": 18, "energetic": 14},
-    "achievement": {"cheerful": 16, "playful": 8},
-    "hurt": {"gentle": 18, "quiet": 12},
-    "gaming": {"energetic": 16, "playful": 12},
-}
-USER_BEHAVIOR_COOL = {
-    "down": ("teasing", "sarcastic", "playful"),
-    "stressed": ("teasing", "sarcastic"),
-    "hostile": ("cheerful", "playful", "flirty"),
-    "frustrated": ("sarcastic",),
-    "apology": ("sulking", "stubborn"),
-    "hurt": ("teasing", "sarcastic", "playful"),
-}
-REPLY_BEHAVIOR = {
-    "happy": {"cheerful": 12}, "sad": {"quiet": 10}, "angry": {"stubborn": 8},
-    "fearful": {"reserved": 8, "quiet": 6}, "disgusted": {"reserved": 6},
-    "proud": {"playful": 8}, "smug": {"teasing": 10}, "playful": {"playful": 12},
-    "teasing": {"teasing": 12}, "tsundere": {"tsundere": 12, "stubborn": 6},
-    "bored": {"quiet": 10}, "frustrated": {"focused": 8}, "affectionate": {"affectionate": 12},
-    "flirty": {"flirty": 12}, "shy": {"reserved": 8}, "embarrassed": {"reserved": 8},
-    "jealous": {"sulking": 10, "clingy": 8}, "laughing": {"playful": 12, "cheerful": 8},
-    "annoyed": {"reserved": 8}, "protective": {"protective": 12}, "excited": {"cheerful": 12, "playful": 8},
-    "thinking": {"focused": 10},
+# Behavioral response dynamics are owned by the Rust engine.
+
+USER_STATES = {
+    "down": (None, "He sounds down, tired or lonely. Be warm and steady; acknowledge how he feels before offering help."),
+    "stressed": (None, "He sounds stressed or worried. Be calm, supportive and concrete; avoid teasing."),
+    "hostile": (None, "He is being harsh with her. She may be hurt or firm, but never cruel or threatening."),
+    "frustrated": (None, "He is frustrated about something. Take his side and keep the response practical."),
+    "praise": (None, "He is praising her. Let her be proud or flustered without overdoing it."),
+    "flirt": (None, "He is affectionate or flirty. Answer warmly and playfully, without becoming explicit."),
+    "thanks": (None, "He thanked her. Keep the response short and warm."),
+    "excited": (None, "He is excited or celebrating. Share the energy genuinely."),
+    "joke": (None, "He is joking or laughing. A light response is appropriate."),
+    "apology": (None, "He apologised. Soften naturally; do not hold a long grudge."),
+    "goodbye": (None, "He is leaving. Give a short, warm goodbye."),
+    "jealous": (None, "He mentioned someone or something that could make her jealous. Keep it playful, never nasty."),
+    "bored": (None, "He is bored. Suggest something engaging and keep the tone lively."),
+    "achievement": (None, "He achieved something. Celebrate it genuinely and ask how it went."),
+    "hurt": (None, "He is hurt by her. Take it seriously, avoid defensiveness and apologise when appropriate."),
+    "gaming": (None, "He is about to play. Be energetic and ready to join in.")
 }
 
-# user state -> (regex, guidance for the model, {emotion: impulse}, emotions that cool down)
-_RX = lambda *p: re.compile("|".join(p), re.I)                                                   # noqa: E731
-USER_STATES = {
-    "down": (_RX(r"خسته\s*(?:ام|م)(?!\w)", r"ناراحت\s*(?:ام|م)", r"دلم\s*گرفته", r"حالم\s*(?:بده|خوب\s*نیست|گرفته)", r"افسرده", r"تنها\s*(?:ام|م)(?!\w)",
-                 r"گریه", r"دپرس", r"بی\s*حوصله\s*(?:ام|م)", r"\bi'?m\s+(?:so\s+|really\s+)?(?:tired|sad|lonely|depressed|exhausted)\b", r"\bfeel(?:ing)?\s+(?:down|bad|terrible|awful)\b", r"داغونم", r"دیگه\s+بریدم", r"طاقتم\s+تموم\s+شده", r"هیچ\s+امیدی\s+ندارم", r"نمی\s*تونم\s+ادامه\s+بدم", r"از\s+پسش\s+برنمیام", r"دلم\s+می\s*خواد\s+غیبم\s+بزنه"),
-             "He sounds down, tired or lonely. Drop the roasting, sarcasm and swearing; be warm, steady and close. Acknowledge how he feels first, ask gently what happened, no jokes at his expense.",
-             {"affectionate": 32, "protective": 24}, ("playful", "teasing", "arrogant", "smug", "laughing")),
-    "stressed": (_RX(r"استرس", r"نگران\s*(?:ام|م)", r"اضطراب", r"می\s*ترسم", r"فردا\s*(?:امتحان|مصاحبه)", r"\bi'?m\s+(?:so\s+)?(?:stressed|anxious|worried|nervous)\b", r"زیر\s+فشار(?:م|\s+هستم)", r"نگرانی\s+ولم\s+نمی\s*کنه", r"دارم\s+از\s+نگرانی\s+می\s*میرم"),
-                 "He sounds stressed or worried. Be calm and supportive, concrete and short; no teasing.",
-                 {"protective": 26, "affectionate": 12}, ("playful", "teasing", "arrogant")),
-    "hostile": (_RX(r"(?:تو|خودت)\s+(?:\S+\s+){0,2}(?:بی\s*شعور|احمق|خنگ|مزخرف|بی\s*مصرف|به\s*درد\s*نخور)", r"ازت\s*متنفرم", r"خفه\s*شو", r"گمشو", r"بی\s*مصرف",
-                   r"\byou(?:'re| are)?\s+(?:useless|stupid|dumb|trash|annoying)\b", r"\bshut\s*up\b"),
-                "He is being harsh with HER. She may be hurt, sulky or snap back in character, but no real cruelty, no threats; she still answers any real question properly.",
-                {"angry": 28, "annoyed": 22, "sad": 14}, ("playful", "affectionate")),
-    "frustrated": (_RX(r"عصبی\s*(?:ام|م)", r"عصبانی\s*(?:ام|م)", r"کلافه", r"حرصم", r"\bi'?m\s+(?:so\s+)?(?:angry|mad|pissed|frustrated)\b"),
-                   "He is frustrated or angry about something else. Take his side, keep it short and practical; swearing about the situation is fine.",
-                   {"protective": 22, "frustrated": 18, "annoyed": 10}, ("arrogant", "smug")),
-    "praise": (_RX(r"دمت\s*گرم", r"آفرین", r"بی\s*نظیری", r"باهوشی", r"خوشگلی", r"ناز(?:ی|\s*هستی)", r"حرف\s*نداری", r"\byou(?:'re| are)\s+(?:amazing|smart|awesome|beautiful|great)\b", r"\bgood\s+job\b"),
-               "He is praising her. Let her be proud, smug or flustered - pick one, do not overdo it.",
-               {"proud": 24, "smug": 16, "shy": 14}, ()),
-    "flirt": (_RX(r"عشقم", r"جیگر", r"قربونت", r"دوستت\s*دارم", r"بوس", r"ماچ", r"دلم\s*برات\s*تنگ", r"\blove\s+you\b", r"\bmiss\s+you\b", r"\bbabe\b"),
-              "He is affectionate or flirty. Answer in kind, tease, get flustered now and then; suggestive, never explicit.",
-              {"flirty": 28, "shy": 18, "affectionate": 16}, ()),
-    "thanks": (_RX(r"مرسی", r"ممنون", r"تشکر", r"دستت\s*درد\s*نکنه", r"\bthanks\b", r"\bthank\s+you\b"),
-               "He thanked her. Short and warm, no over-the-top reply.", {"happy": 14, "shy": 8}, ()),
-    "excited": (_RX(r"هورا", r"بالاخره\s*(?:شد|تموم|رسید)", r"قبول\s*شدم", r"برنده\s*شدم", r"یاهو", r"\byay\b", r"\bfinally\b"),
-                "He is excited or celebrating. Share it with real energy.", {"excited": 28, "happy": 20}, ()),
-    "joke": (_RX(r"😂", r"🤣", r"هاها", r"ههه", r"هه\s*هه", r"\blol\b", r"\blmao\b"),
-             "He is joking or laughing. Joke back.", {"laughing": 18, "playful": 22}, ()),
-    "apology": (_RX(r"ببخشید", r"ببخشین", r"معذرت", r"شرمنده", r"\bsorry\b"),
-                "He apologised. She can soften, maybe tease a little; no long grudge.", {"affectionate": 14}, ("angry", "annoyed", "sad", "jealous")),
-    "goodbye": (_RX(r"شب\s*بخیر", r"خداحافظ", r"\bbye\b", r"\bgood\s*night\b", r"برم\s*بخوابم"),
-                "He is leaving. A short warm goodbye in her own voice.", {"affectionate": 14, "sad": 6}, ()),
-    "jealous": (_RX(r"(?:chatgpt|چت\s*جی\s*پی\s*تی|جمینای|gemini|alexa|siri|الکسا|سیری|دختر\s*دیگه|دوست\s*دختر).{0,40}(?:بهتر|قشنگ|خوشگل|ناز|دوست\s*دارم|عاشق)",
-                    r"(?:بهتر|قشنگ|خوشگل|ناز).{0,30}(?:chatgpt|جمینای|gemini|alexa|siri|دختر\s*دیگه)"),
-                "He mentioned someone/something that could make her jealous: playful jealousy, demands attention, nothing nasty.",
-                {"jealous": 32, "annoyed": 8}, ()),
-    "bored": (_RX(r"حوصله\s*(?:ام|م)\s*سر\s*(?:رفت|رفته|می\s*ره|میره)", r"حوصلم\s*سر", r"کسل\s*(?:ام|م|کننده)", r"خسته\s*کننده",
-                  r"\bi'?m\s+(?:so\s+)?bored\b", r"\bso\s+boring\b"),
-              "He is bored. Liven things up: suggest something fun (a game, a topic, a challenge); playful and a little energetic.",
-              {"playful": 22, "curious": 16, "excited": 10}, ()),
-    "achievement": (_RX(r"تمومش\s*کردم", r"بالاخره\s*(?:تمومش|تموم\s*شد|شد|بردم|پیروز|موفق)", r"موفق\s*شدم", r"پیروز\s*شدم",
-                        r"رکورد(?:م|\s*زدم|\s*شکستم)", r"باس\s*(?:رو|را)\s*(?:زدم|کشتم)",
-                        r"\bi\s+(?:just\s+)?(?:finally\s+)?(?:won|beat\s+(?:it|the)|finished|did\s+it|made\s+it)\b",
-                        r"\bnew\s+(?:high\s*score|record)\b"),
-                    "He achieved something (won, finished, beat a boss). Celebrate it genuinely and ask how it went; do not undercut it.",
-                    {"proud": 24, "happy": 14, "excited": 12}, ()),
-    "hurt": (_RX(r"ازت\s*(?:ناراحت|دلخور|دلگیر|عصبانی)", r"دلخور\s*(?:ام|م)", r"دلم\s*ازت\s*(?:گرفت|شکست|گرفته)",
-                 r"منو\s*(?:نمی\s*فهمی|درک\s*نمی\s*کنی)", r"\bi'?m\s+(?:upset|hurt|disappointed)\s+(?:with|by|in)\s+you\b", r"\byou\s+hurt\s+me\b"),
-             "He is upset or hurt BY HER. Take it seriously: no jokes, no defensiveness; name what she did, apologise if she was wrong, ask what hurt.",
-             {"guilty": 24, "sad": 10, "affectionate": 10}, ("playful", "teasing", "arrogant", "smug", "laughing")),
-    "gaming": (_RX(r"(?:می\s*خوام|میخوام|بریم|بیا|بیایم|داریم|دارم)\s+(?:\S+\s+){0,2}(?:بازی|گیم)\s*(?:کنم|کنیم|بزنم|بزنیم|شروع)",
-                   r"بازی\s*(?:رو|را)?\s*(?:شروع|اجرا)\s*(?:کردم|کنم|کنیم)", r"\blet'?s\s+(?:play|game)\b", r"\b(?:gonna|going\s+to|about\s+to)\s+play\b"),
-               "He is about to play. She is hyped and ready to be his partner: short and energetic; ask what the game is.",
-               {"excited": 20, "playful": 14, "curious": 10}, ()),
-}
 # which user states change how she must DELIVER (kept even in short task-mode blocks)
 SERIOUS = ("down", "stressed", "hostile", "hurt")
-AVATAR = {"down": ("affectionate", 40), "stressed": ("protective", 38), "hostile": ("annoyed", 38), "frustrated": ("protective", 35), "praise": ("shy", 38),
-          "flirt": ("flirty", 40), "thanks": ("happy", 30), "excited": ("excited", 45), "joke": ("laughing", 40), "apology": ("affectionate", 30),
-          "goodbye": ("affectionate", 30), "jealous": ("jealous", 40), "bored": ("playful", 36), "achievement": ("proud", 45),
-          "hurt": ("guilty", 40), "gaming": ("excited", 42)}
 
-_lock = threading.Lock()
+
 
 
 def _safe_character_id(character_id) -> str:
@@ -488,8 +409,6 @@ def set_active_character(character_id, base_traits=None):
         _ensure_rust_authority(safe_id)
         return _ACTIVE_CHARACTER_ID
 
-def _norm(text) -> str:
-    return normalize_detection_text(text)
 
 
 def _load(character_id=None) -> dict:
@@ -574,66 +493,6 @@ def _ensure_rust_authority(character_id=None):
     if not rust_authority_enabled(owner):
         raise RuntimeError(f"Rust emotion authority did not activate for character {owner}")
     return True
-
-
-def _save(state: dict):
-    path = _path()
-    tmp = path.with_suffix(".tmp")
-    try:
-        path.parent.mkdir(parents=True, exist_ok=True)  # background characters have no folder until first save
-        tmp.write_text(json.dumps(state, ensure_ascii=False, indent=1), encoding="utf-8")
-        os.replace(tmp, path)
-    except OSError:
-        pass                                                      # mood is a bonus; never break the chat
-
-
-def _faded(scores: dict, dt: float) -> dict:
-    factor = 0.5 ** (max(0.0, dt) / HALF_LIFE)
-    out = {}
-    for k, v in scores.items():
-        v = max(v * factor, REST.get(k, 0))
-        if v >= 1:
-            out[k] = v
-    for k, v in REST.items():
-        out.setdefault(k, float(v))
-    return out
-
-
-def _faded_behaviors(scores: dict, dt: float) -> dict:
-    factor = 0.5 ** (max(0.0, dt) / BEHAVIOR_HALF_LIFE)
-    out = {}
-    for key, value in scores.items():
-        value = max(float(value) * factor, BEHAVIOR_REST.get(key, 0))
-        if value >= 1:
-            out[key] = value
-    for key, value in BEHAVIOR_REST.items():
-        out.setdefault(key, float(value))
-    return out
-
-
-def _bump(scores: dict, emotion: str, amount: float):
-    scores[emotion] = min(100.0, max(0.0, scores.get(emotion, 0.0) + amount))
-
-
-def _energy_at(state: dict, now: float) -> float:
-    energy = float(state.get("energy", ENERGY_START))
-    updated = float(state.get("energy_updated") or 0)
-    if updated > 0:
-        energy += max(0.0, now - updated) * ENERGY_RECOVERY_PER_SECOND
-    return max(0.0, min(100.0, energy))
-
-
-def _energy_label(energy: float) -> str:
-    if energy <= 15: return "exhausted"
-    if energy <= 35: return "tired"
-    if energy <= 55: return "low"
-    if energy <= 74: return "normal"
-    if energy <= 90: return "active"
-    return "hyper"
-
-
-def _ranked_scores(scores: dict, priority: tuple) -> list:
-    return sorted(scores.items(), key=lambda item: (-item[1], priority.index(item[0]) if item[0] in priority else 99))
 
 
 
