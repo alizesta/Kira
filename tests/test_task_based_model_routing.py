@@ -164,6 +164,8 @@ class VisionTaskTierTests(unittest.TestCase):
         self.assertTrue(needs_heavy_vision("لطفاً عددهای کوچک را بخوان"))
         self.assertTrue(needs_heavy_vision("خلاصه کن", "x" * 120))
         self.assertFalse(needs_heavy_vision("وضعیت کلی بازی را بگو", "x" * 119))
+        self.assertTrue(needs_heavy_vision("چی نوشته؟"))
+        self.assertTrue(needs_heavy_vision("What does it say?"))
 
     def test_detail_question_requests_heavy_vision_route(self):
         router = _VisionRouter()
