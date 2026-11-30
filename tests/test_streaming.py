@@ -279,6 +279,21 @@ class RouterStreamTests(unittest.TestCase):
         self.assertEqual(r.states["groq"]["health"], "degraded")
         self.assertFalse(r.busy)
 
+    def test_raw_first_chunk_blocks_retry_even_while_leak_guard_buffers_it(self):
+        s, r = make("groq", "cloudflare")
+        groq = StreamResp(sse("a", done=False) + [requests.ConnectionError("reset before visible text")])
+        f = post_table({
+            "groq": groq,
+            "cloudflare": AssertionError("a received raw chunk must block replay and failover"),
+        })
+        with mock.patch("requests.post", f):
+            res, chunks, _ = run(r)
+        self.assertEqual(chunks, [])
+        self.assertEqual(len(f.calls), 1)
+        self.assertIsNotNone(res["interrupted"])
+        self.assertEqual(res["metrics"]["retries"], 0)
+        self.assertEqual(res["metrics"]["failovers"], 0)
+
     def test_stop_button_keeps_partial_text_and_does_not_penalise_the_route(self):
         s, r = make("groq", "cloudflare")
         resp = StreamResp(sse("a" * 48, "b", "c", "d", done=False))
