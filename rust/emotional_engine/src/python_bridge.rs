@@ -244,6 +244,25 @@ impl PySelfAwarenessRuntime {
             .map(|category| category.as_str().to_owned())
     }
 
+    /// Classify weak reply-text emotion hints using the supplied validated library projection.
+    pub fn classify_reply_emotion_json(
+        &self,
+        text: &str,
+        emotions_json: &str,
+        config_json: &str,
+    ) -> PyResult<String> {
+        let emotions: serde_json::Value = serde_json::from_str(emotions_json)
+            .map_err(|error| PyValueError::new_err(error.to_string()))?;
+        let config: serde_json::Value = serde_json::from_str(config_json)
+            .map_err(|error| PyValueError::new_err(error.to_string()))?;
+        if !emotions.is_array() || !config.is_object() {
+            return Err(PyValueError::new_err("reply emotion classifier payload has invalid shape"));
+        }
+        let result = crate::classifier::classify_reply_emotion(text, &emotions, &config);
+        serde_json::to_string(&result)
+            .map_err(|error| PyValueError::new_err(error.to_string()))
+    }
+
     #[new]
     #[allow(clippy::new_without_default)]
     pub fn new() -> Self {
