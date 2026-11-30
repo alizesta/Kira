@@ -133,6 +133,7 @@
 - `kira/character/decision.py` is a prompt formatter/DTO adapter only. `kira/mood.py` propagates Rust failures and has no Python behavior fallback.
 - Fixed malformed escaped line breaks in the Rust policy source. Six Rust behavior regression tests are authored (serious-context boundaries/override, signed emotion momentum, stable tie-break, task mode and initiative normalization); they remain unexecuted under the owner verification waiver.
 - Native compilation, PyO3 import and Windows runtime acceptance remain unverified.
+- Core emotion/behavior policy migration is implementation-complete: active Python paths now act only as adapters/config/presentation, with no Python emotion engine or behavior fallback. Remaining work for this migration is verification only (Rust tests/build, PyO3 import and Windows runtime acceptance).
 - Moved the optional reply-keyword emotion fallback from `kira/emotion/parser.py` into the Rust `classifier` module, exposed through PyO3 and the character-scoped production integration. Python now only parses/strips model-emitted tag syntax and projects emotion-library keyword data.
 - Removed duplicated Python trait-learning deltas, offsets, thresholds and cooldown constants from `kira/character/traits.py`; only stable profile baseline defaults remain.
 - Audited `kira/emotion/lifecycle.py`: it only gates event submission by role and completed-stream status, so it remains a transport/session lifecycle adapter; Rust validates and owns the resulting state transitions.
