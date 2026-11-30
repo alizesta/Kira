@@ -115,7 +115,7 @@ Python avatar/UI layer:
 | `identity` | stable character IDs, immutable profile identity, baseline trait validation | prompt construction, user facts |
 | `events` | canonical event envelopes, typed payloads, provenance, bounded confidence/intensity, allowlisted runtime effects and per-character event identity | language-model interpretation or adapter-owned state mutation |
 | `emotion` | deterministic emotional state transitions and decay | response wording |
-| `behavior` | delivery dispositions, suppression and priority resolution | factual answer content |
+| `behavior` | deterministic delivery scoring, sensitive-context overrides, secondary tendencies, initiative normalization and stable priority resolution | factual answer content and prompt wording |
 | `relationship` | per-character relationship state and bounded drift | shared user memory |
 | `memory` | character-owned emotional/interaction memories, retention and reinforcement | evidence facts about the user |
 | `introspection` | bounded self-state assessment, uncertainty and evidence-linked reflection | claims of sentience or hidden chain-of-thought |
@@ -461,3 +461,14 @@ The verified activation path remains per-character and requires all six explicit
 The first-access migration no longer parses or materializes legacy emotion JSON in Python. `kira/mood.py` exposes only the two per-character file paths and immutable profile/config inputs; the PyO3 bridge calls `legacy_import::convert_files`, which reads, validates, converts and imports both historical files inside Rust. Malformed or unreadable legacy files fail closed. Existing durable Rust aggregate snapshots take precedence and bypass legacy import entirely. Python retains only filesystem orchestration and durable aggregate-envelope I/O; it does not construct a Python emotion runtime or provide a Python rollback target.
 
 The Rust importer now has authored regression cases for legacy-mood fallback, runtime-state precedence and malformed-file rejection. These tests have **not** been executed in this environment; Windows/PyO3 build and runtime acceptance remain unverified.
+
+
+## Native character behavior decision boundary (2026-11-30)
+
+`rust/emotional_engine/src/behavior.rs` now owns deterministic character delivery decisions: trait/emotion/behavior/memory/relationship scoring, serious-context detection, safety overrides, task/low-energy/tension adjustments, stable tie-breaking, compatible secondary tendencies and initiative normalization. The module receives a character-scoped Rust projection and does not maintain a second state store.
+
+The PyO3 `SelfAwarenessRuntime.decide_behavior_json` method requires a registered `CharacterId`; the Python integration verifies that Rust authority is active for that same character and rejects mismatched scope. `kira/character/decision.py` now contains only behaviour-to-prompt wording and DTO formatting. `kira/mood.py` no longer catches decision errors to select a Python neutral fallback: after cutover, a native decision failure propagates.
+
+The native implementation consumes the Rust projection's signed `emotion_momentum` map, falls back to emotion/secondary-emotion projections when momentum is absent, and reads interaction signal provenance from scoped emotional memories. Sensitive-term matching uses bounded phrases and Persian/Arabic orthographic normalization; it includes full-width ASCII normalization without adding a Cargo dependency.
+
+Three Rust regression tests cover English/Persian sensitive-term boundaries, serious-context suppression of playful/flirty behavior, and deterministic output. **Tests, formatting, Clippy, PyO3 import and Windows runtime acceptance were not executed** under the active owner verification waiver. Source implementation is not a runtime PASS.
