@@ -75,6 +75,7 @@ class CharacterProfileServiceTests(unittest.TestCase):
     def test_save_preferences_normalizes_voice_and_resource_values(self):
         profile = self.service.create_profile(self.settings, "Custom")
         cid = profile["id"]
+        self.settings["character_tts_profiles"][cid] = {"engine": "cloud", "voice_id": "ren-cloud"}
         self.service.save_preferences(
             self.settings, cid,
             voice={"voice_rate": 140, "voice_volume": 1.5},
@@ -82,6 +83,10 @@ class CharacterProfileServiceTests(unittest.TestCase):
             notes="  profile notes  ",
         )
         self.assertEqual(self.settings["character_voice"][cid], {"voice_rate": 140, "voice_volume": 1.0})
+        self.assertEqual(
+            self.settings["character_tts_profiles"][cid],
+            {"engine": "cloud", "voice_id": "ren-cloud"},
+        )
         self.assertEqual(self.settings["character_resources"][cid]["skills"], ["one", "two"])
         self.assertEqual(self.settings["character_resources"][cid]["mcp"], ["server"])
         self.assertEqual(self.settings["character_notes"][cid], "profile notes")
