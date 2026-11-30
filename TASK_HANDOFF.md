@@ -617,7 +617,7 @@ Added a regression for the fresh Python-loaded epoch shape (zero timestamp, empt
 
 
 ## TASK-022 — first-token retry safety follow-up (2026-11-30)
-- Changed: kira/hybrid_ai.py, kira/retry_utils.py, tests/test_streaming.py, tests/test_retry_utils.py.
+- Changed: kira/hybrid_ai.py, kira/retry_utils.py, kira/tools/agent.py, tests/test_streaming.py, tests/test_retry_utils.py, tests/test_tool_agent_denial_buffer.py.
 - Streaming now retries a transient startup failure on the same route only until the first non-empty provider chunk is received. The existing retry cap/backoff (2 retries; 250 ms then 500 ms) and cancellation-aware wait are reused; retry telemetry increments the request metric.
 - Provider same-target safety is honored: Google LLM endpoints that may charge quota for failed requests are not retried against the same endpoint. The router can still fail over to another eligible route before content is emitted.
 - The partial-output guard now keys off receipt of the first raw provider chunk, not the visible parts buffer. This prevents replay when LeakGuard is still buffering an initial chunk. After the first chunk, the route is neither retried nor failed over.
