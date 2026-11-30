@@ -275,6 +275,7 @@ class RouterStreamTests(unittest.TestCase):
         self.assertIsNotNone(res["interrupted"])
         self.assertEqual(len(f.calls), 1)
         self.assertEqual(res["metrics"]["result"], "interrupted")
+        self.assertEqual(res["metrics"]["retries"], 0)
         self.assertEqual(r.states["groq"]["health"], "degraded")
         self.assertFalse(r.busy)
 
