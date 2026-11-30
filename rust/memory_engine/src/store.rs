@@ -15,7 +15,7 @@ use std::{
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
-pub const SCHEMA_VERSION: i64 = 1;
+pub const SCHEMA_VERSION: i64 = 2;
 const BUSY_TIMEOUT: Duration = Duration::from_secs(5);
 const BACKUP_RETENTION: usize = 3;
 static FILE_SEQUENCE: AtomicU64 = AtomicU64::new(0);
@@ -171,6 +171,7 @@ impl MemoryStore {
         insert_fact(&transaction, character_id, &id, draft, now)?;
         let record = query_fact(&transaction, character_id, &id)?
             .ok_or_else(|| MemoryError::CorruptDatabase("inserted fact could not be read back".to_owned()))?;
+        crate::index::refresh_fact(&transaction, character_id, id.as_str())?;
         transaction.commit()?;
         Ok(record)
     }
@@ -241,6 +242,7 @@ impl MemoryStore {
         }
         let record = query_fact(&transaction, character_id, fact_id)?
             .ok_or_else(|| MemoryError::FactNotFound(fact_id.to_string()))?;
+        crate::index::refresh_fact(&transaction, character_id, fact_id.as_str())?;
         transaction.commit()?;
         Ok(record)
     }
@@ -281,6 +283,7 @@ impl MemoryStore {
             "DELETE FROM facts WHERE character_id=?1 AND id=?2",
             params![character_id.as_str(), fact_id.as_str()],
         )?;
+        crate::index::refresh_fact(&transaction, character_id, fact_id.as_str())?;
         transaction.commit()?;
         Ok(changed != 0)
     }
@@ -847,6 +850,54 @@ fn initialize_or_verify_schema(
                 FOREIGN KEY(character_id) REFERENCES characters(character_id)
              );
              CREATE INDEX quarantine_character_created ON quarantine(character_id, created_at DESC);
+             CREATE TABLE postings(
+                character_id TEXT NOT NULL,
+                term TEXT NOT NULL,
+                fact_id TEXT NOT NULL,
+                tf INTEGER NOT NULL CHECK(tf>0),
+                PRIMARY KEY(character_id,term,fact_id),
+                FOREIGN KEY(character_id,fact_id) REFERENCES facts(character_id,id) ON DELETE CASCADE
+             );
+             CREATE INDEX postings_lookup ON postings(character_id,term,fact_id);
+             CREATE TABLE doc_stats(
+                character_id TEXT NOT NULL,
+                fact_id TEXT NOT NULL,
+                len INTEGER NOT NULL CHECK(len>0),
+                PRIMARY KEY(character_id,fact_id),
+                FOREIGN KEY(character_id,fact_id) REFERENCES facts(character_id,id) ON DELETE CASCADE
+             );
+             CREATE TABLE term_stats(
+                character_id TEXT NOT NULL,
+                term TEXT NOT NULL,
+                df INTEGER NOT NULL CHECK(df>0),
+                PRIMARY KEY(character_id,term)
+             );
+             CREATE TABLE vectors(
+                character_id TEXT NOT NULL,
+                fact_id TEXT NOT NULL,
+                model_tag TEXT NOT NULL,
+                dim INTEGER NOT NULL CHECK(dim>0),
+                quantized BLOB NOT NULL,
+                scale REAL NOT NULL CHECK(scale>0),
+                PRIMARY KEY(character_id,fact_id),
+                FOREIGN KEY(character_id,fact_id) REFERENCES facts(character_id,id) ON DELETE CASCADE
+             );
+             CREATE INDEX vectors_contract ON vectors(character_id,model_tag,dim);
+             CREATE TABLE embedding_indexes(
+                character_id TEXT PRIMARY KEY NOT NULL,
+                model_tag TEXT NOT NULL,
+                dim INTEGER NOT NULL CHECK(dim>0),
+                version INTEGER NOT NULL
+             );
+             CREATE TABLE pending_vectors(
+                character_id TEXT NOT NULL,
+                fact_id TEXT NOT NULL,
+                queued_at INTEGER NOT NULL,
+                attempts INTEGER NOT NULL DEFAULT 0,
+                PRIMARY KEY(character_id,fact_id),
+                FOREIGN KEY(character_id,fact_id) REFERENCES facts(character_id,id) ON DELETE CASCADE
+             );
+             CREATE INDEX pending_vectors_order ON pending_vectors(character_id,queued_at,fact_id);
 ",
         )?;
         transaction.execute(
@@ -859,6 +910,51 @@ fn initialize_or_verify_schema(
         )?;
         transaction.pragma_update(None, "user_version", SCHEMA_VERSION)?;
         transaction.commit()?;
+    } else if version == 1 {
+        let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        transaction.execute_batch(
+            "CREATE TABLE postings(
+                character_id TEXT NOT NULL, term TEXT NOT NULL, fact_id TEXT NOT NULL,
+                tf INTEGER NOT NULL CHECK(tf>0), PRIMARY KEY(character_id,term,fact_id),
+                FOREIGN KEY(character_id,fact_id) REFERENCES facts(character_id,id) ON DELETE CASCADE
+             );
+             CREATE INDEX postings_lookup ON postings(character_id,term,fact_id);
+             CREATE TABLE doc_stats(
+                character_id TEXT NOT NULL, fact_id TEXT NOT NULL, len INTEGER NOT NULL CHECK(len>0),
+                PRIMARY KEY(character_id,fact_id),
+                FOREIGN KEY(character_id,fact_id) REFERENCES facts(character_id,id) ON DELETE CASCADE
+             );
+             CREATE TABLE term_stats(
+                character_id TEXT NOT NULL, term TEXT NOT NULL, df INTEGER NOT NULL CHECK(df>0),
+                PRIMARY KEY(character_id,term)
+             );
+             CREATE TABLE vectors(
+                character_id TEXT NOT NULL, fact_id TEXT NOT NULL, model_tag TEXT NOT NULL,
+                dim INTEGER NOT NULL CHECK(dim>0), quantized BLOB NOT NULL,
+                scale REAL NOT NULL CHECK(scale>0), PRIMARY KEY(character_id,fact_id),
+                FOREIGN KEY(character_id,fact_id) REFERENCES facts(character_id,id) ON DELETE CASCADE
+             );
+             CREATE INDEX vectors_contract ON vectors(character_id,model_tag,dim);
+             CREATE TABLE embedding_indexes(
+                character_id TEXT PRIMARY KEY NOT NULL, model_tag TEXT NOT NULL,
+                dim INTEGER NOT NULL CHECK(dim>0), version INTEGER NOT NULL
+             );
+             CREATE TABLE pending_vectors(
+                character_id TEXT NOT NULL, fact_id TEXT NOT NULL, queued_at INTEGER NOT NULL,
+                attempts INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(character_id,fact_id),
+                FOREIGN KEY(character_id,fact_id) REFERENCES facts(character_id,id) ON DELETE CASCADE
+             );
+             CREATE INDEX pending_vectors_order ON pending_vectors(character_id,queued_at,fact_id);"
+        )?;
+        transaction.execute(
+            "UPDATE meta SET value=?1 WHERE key='schema_version'",
+            params![SCHEMA_VERSION.to_string()],
+        )?;
+        transaction.pragma_update(None, "user_version", SCHEMA_VERSION)?;
+        transaction.commit()?;
+        let rebuild = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        crate::index::rebuild_index_tx(&rebuild, character_id)?;
+        rebuild.commit()?;
     } else if version < SCHEMA_VERSION {
         return Err(MemoryError::SchemaVersion { found: version, supported: SCHEMA_VERSION });
     }
