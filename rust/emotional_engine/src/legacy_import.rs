@@ -502,6 +502,55 @@ mod tests {
     }
 
     #[test]
+    fn legacy_learning_without_applied_evidence_uses_baseline_instead_of_aborting_startup() {
+        let mut character = profile();
+        character.baseline_traits = crate::learning::DEFAULT_BASELINE
+            .iter()
+            .map(|(name, value)| ((*name).to_owned(), *value))
+            .collect();
+
+        let payload = json!({
+            "runtime_state": {
+                "personality_traits": {
+                    "assertiveness": 0.95,
+                    "warmth": 0.50
+                },
+                "feedback_evidence": {
+                    "liked_support": {
+                        "count": 1,
+                        "applied": 0,
+                        "last_at": 75.0
+                    }
+                }
+            },
+            "legacy_mood": {}
+        });
+        let imported = convert(&character, &payload.to_string(), 100.0)
+            .expect("unverified legacy learning must not block character startup");
+
+        let mut learning = crate::learning::LearningState::with_defaults(
+            character.id.clone(),
+            &character.baseline_traits,
+        );
+        learning.restore_json(&character.id, &imported.learning_json, 100.0)
+            .expect("fallback learning payload must satisfy native validation");
+
+        for (name, baseline) in &character.baseline_traits {
+            assert!((learning.trait_value(name).unwrap() - baseline).abs() < 1e-9);
+        }
+        let evidence: Value = serde_json::from_str(&imported.learning_json)
+            .expect("valid learning JSON");
+        assert_eq!(
+            evidence.pointer("/profile/evidence/liked_support/count").and_then(Value::as_u64),
+            Some(1),
+        );
+        assert_eq!(
+            evidence.pointer("/profile/evidence/liked_support/applied").and_then(Value::as_u64),
+            Some(0),
+        );
+    }
+
+    #[test]
     fn legacy_learning_import_clamps_traits_to_the_current_native_band() {
         let mut character = profile();
         character.baseline_traits = crate::learning::DEFAULT_BASELINE
