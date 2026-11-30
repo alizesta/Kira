@@ -283,6 +283,20 @@ class VoicePage(QScrollArea):
         self.tts_engine.setCurrentIndex(max(0, self.tts_engine.findData(saved_engine)))
         self.tts_engine.currentIndexChanged.connect(lambda *_: self.autosave_requested.emit())
         tts_form.addRow("موتور صدا", self.tts_engine)
+        self.tts_backend = QComboBox()
+        self.tts_backend.addItem("Piper · محلی و فارسی", "piper")
+        self.tts_backend.addItem("KittenTTS · محلی و انگلیسی", "kitten")
+        self.tts_backend.addItem("Gemini Cloud TTS · ابری", "gemini_cloud")
+        selected_backend = str(
+            settings.get("default_tts_backend") or settings.get("tts_engine") or "piper"
+        ).strip().lower()
+        self.tts_backend.setCurrentIndex(max(0, self.tts_backend.findData(selected_backend)))
+        self.tts_backend.setToolTip(
+            "موتور پیش‌فرض گفتار. Gemini Cloud از اتصال Google AI انتخاب‌شده در همین صفحه استفاده می‌کند؛ "
+            "پروفایل اختصاصی هر شخصیت می‌تواند موتور و صدای جداگانه داشته باشد."
+        )
+        self.tts_backend.currentIndexChanged.connect(lambda *_: self.autosave_requested.emit())
+        tts_form.addRow("موتور پیش‌فرض گفتار", self.tts_backend)
         self.kitten_model = QComboBox()
         self.kitten_model.addItem("Kitten 2 Pico · INT4 · 4 MB", "pico")
         self.kitten_model.addItem("Kitten 2 Nano · INT4 · 8.8 MB", "nano")
