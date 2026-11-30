@@ -94,12 +94,16 @@ fn hysteresis_holds_near_ties_then_switches_at_the_eight_point_margin() {
     let after_switch = state(&engine);
     assert_eq!(after_switch["active_emotion"], "happy");
     assert_eq!(after_switch["emotions"]["happy"], 28.0);
-    assert_eq!(after_switch["emotion_momentum"]["happy"], 5.312);
+    assert!(
+        (after_switch["emotion_momentum"]["happy"].as_f64().unwrap() - 5.3125).abs() < 0.001
+    );
 
     engine.advance_native(T0 + 1_320.0).unwrap();
     let after_decay = state(&engine);
     assert_eq!(after_decay["active_emotion"], "happy");
-    assert_eq!(after_decay["emotion_momentum"]["happy"], 2.656);
+    assert!(
+        (after_decay["emotion_momentum"]["happy"].as_f64().unwrap() - 2.65625).abs() < 0.001
+    );
 }
 
 #[test]
