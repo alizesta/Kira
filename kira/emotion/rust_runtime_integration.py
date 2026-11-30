@@ -643,16 +643,16 @@ class RustMoodShadowIntegration:
                 if applied:
                     self._authority_mutations[character_id] = self._authority_mutations.get(character_id, 0) + 1
 
-    def should_store_reply_memory(
-        self, character_id: str, emotions: list[str], intensity: float,
-    ) -> bool:
+    def reply_memory_impact(
+        self, character_id: str, emotions: list[str], intensity: float, text: str,
+    ) -> float | None:
         with self._lock_for(character_id):
             if not self._authority.is_enabled(character_id):
                 raise RustAuthorityError("Rust authority is not active for reply-memory decisions")
             aggregate = self._feedback_shadows.get(character_id)
             if aggregate is None:
                 raise RustAuthorityError("authoritative memory aggregate is unavailable")
-            return aggregate.should_store_reply_memory(emotions, intensity)
+            return aggregate.reply_memory_impact(emotions, intensity, text)
 
     def verify_feedback_event(
         self, character_id: str, runtime: Any, emotion_shadow: Any,
