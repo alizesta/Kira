@@ -88,6 +88,18 @@ class RustSelfAwarenessShadow:
         else:
             self._runtime.register_json(profile_json, timestamp, config_json, None)
 
+    def unseen_model_signals(self, character_id: str, signals: Sequence[str]) -> list[str]:
+        try:
+            result = json.loads(self._runtime.unseen_model_signals_json(
+                self._id(character_id),
+                json.dumps(list(signals), ensure_ascii=False, separators=(",", ":")),
+            ))
+        except Exception as error:
+            raise RustSelfAwarenessUnavailable("Rust model-signal deduplication failed") from error
+        if not isinstance(result, list) or any(not isinstance(item, str) for item in result):
+            raise RustSelfAwarenessUnavailable("Rust model-signal filter returned an invalid payload")
+        return result
+
     def default_model_signal_weight(self) -> float:
         try:
             value = float(self._runtime.default_model_signal_weight())
