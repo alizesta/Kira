@@ -5,7 +5,8 @@
 //! explicit time and returns typed projections. Characters share implementation, never state.
 use crate::aggregate_snapshot::AggregateSnapshotError;
 use crate::events::{
-    EmotionEvent, EmotionEventPayload, EventApplyOutcome, FeedbackCategory, RuntimeEventEffects, UserSignal,
+    EmotionEvent, EmotionEventPayload, EventApplyOutcome, FeedbackCategory, RuntimeEventEffects,
+    UserSignal,
 };
 use crate::identity::{CharacterId, CharacterProfile};
 use crate::introspection::{EvidenceStatus, ReflectionHint, SelfModel, SelfModelError};
@@ -205,7 +206,6 @@ impl SelfAwarenessRuntime {
             .ok_or(SelfAwarenessError::UnknownCharacter)
     }
 
-    /// Apply a user turn atomically; a rejected turn leaves the emotional state unchanged.
     /// Apply a validated, character-scoped event through the single Rust transition boundary.
     /// Returns false for a previously accepted event ID; duplicates do not mutate state.
     pub fn apply_event(&mut self, event: &EmotionEvent) -> Result<bool, SelfAwarenessError> {
@@ -254,7 +254,9 @@ impl SelfAwarenessRuntime {
             _ => return Err(SelfAwarenessError::Memory(MemoryError::InvalidRecord)),
         };
         let provenance = match memory_kind {
-            MemoryKind::Interaction => MemoryProvenance::UserInteraction { signal: signal_value },
+            MemoryKind::Interaction => {
+                MemoryProvenance::UserInteraction { signal: signal_value }
+            },
             MemoryKind::CharacterEmotion => MemoryProvenance::CharacterReply,
         };
         let created_at = now.floor() as i64;
@@ -279,7 +281,12 @@ impl SelfAwarenessRuntime {
         };
         let memory = EmotionalMemory::new(
             id.clone(),
-            crate::legacy_import::memory_id(id.as_str(), kind_name, signal_value.map(UserSignal::as_str), &text),
+            crate::legacy_import::memory_id(
+                id.as_str(),
+                kind_name,
+                signal_value.map(UserSignal::as_str),
+                &text,
+            ),
             memory_kind,
             text,
             impact.clamp(0.0, 100.0),
@@ -289,6 +296,7 @@ impl SelfAwarenessRuntime {
         Ok(Some(EmotionEventPayload::MemoryCreated { memory }))
     }
 
+    /// Apply a user turn atomically; a rejected turn leaves the emotional state unchanged.
     pub fn observe_user_turn(
         &mut self,
         id: &CharacterId,
