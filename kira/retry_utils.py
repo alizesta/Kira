@@ -9,7 +9,10 @@ BASE_DELAY_SECONDS = 0.25
 
 def _cancelled(event) -> bool:
     if event is None: return False
-    return bool(event() if callable(event) else event.is_set())
+    if callable(event): return bool(event())
+    is_set = getattr(event, "is_set", None)
+    if callable(is_set): return bool(is_set())
+    return bool(event)
 
 def is_transient(exc: BaseException) -> bool:
     status = getattr(exc, "status_code", None)
