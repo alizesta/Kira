@@ -1,0 +1,843 @@
+//! Character-scoped SQLite store, transactional primitives, and verified recovery.
+use crate::{CharacterId, FactId, MemoryError};
+use rusqlite::{
+    backup::Backup,
+    params, Connection, OpenFlags, OptionalExtension, Transaction, TransactionBehavior,
+};
+use std::{
+    fs::{self, File},
+    path::{Path, PathBuf},
+    sync::{
+        atomic::{AtomicU64, Ordering},
+        Mutex,
+    },
+    time::{Duration, SystemTime, UNIX_EPOCH},
+};
+
+pub const SCHEMA_VERSION: i64 = 1;
+const BUSY_TIMEOUT: Duration = Duration::from_secs(5);
+const BACKUP_RETENTION: usize = 3;
+static FILE_SEQUENCE: AtomicU64 = AtomicU64::new(0);
+
+#[derive(Clone, Debug)]
+pub struct FactDraft {
+    pub subject: String,
+    pub predicate: String,
+    pub value: String,
+    pub text: String,
+    pub category: String,
+    pub status: String,
+    pub tier: String,
+    pub source_kind: String,
+    pub valid_from: i64,
+    pub valid_to: Option<i64>,
+    pub supersedes: Option<FactId>,
+    pub legacy: bool,
+    pub origin_key: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct FactRecord {
+    pub id: FactId,
+    pub character_id: String,
+    pub subject: String,
+    pub predicate: String,
+    pub value: String,
+    pub text: String,
+    pub category: String,
+    pub status: String,
+    pub tier: String,
+    pub source_kind: String,
+    pub valid_from: i64,
+    pub valid_to: Option<i64>,
+    pub supersedes: Option<String>,
+    pub legacy: bool,
+    pub origin_key: Option<String>,
+    pub created_at: i64,
+    pub updated_at: i64,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct EvidenceRecord {
+    pub id: i64,
+    pub fact_id: String,
+    pub message_id: String,
+    pub speaker: String,
+    pub quote: String,
+    pub created_at: i64,
+}
+
+pub struct MemoryStore {
+    character_id: CharacterId,
+    directory: PathBuf,
+    database_path: PathBuf,
+    writer: Mutex<Connection>,
+}
+
+impl MemoryStore {
+    /// Open one character's database. A database carrying another character's
+    /// identity is always rejected; it is never moved or silently repaired.
+    pub fn open(data_dir: impl AsRef<Path>, character_id: &CharacterId) -> Result<Self, MemoryError> {
+        let directory = data_dir.as_ref().join("memory_v2").join(character_id.as_str());
+        fs::create_dir_all(&directory)?;
+        let database_path = directory.join("memory.sqlite3");
+
+        if database_path.exists() {
+            match open_writer(&database_path, character_id) {
+                Ok(connection) => {
+                    return Ok(Self {
+                        character_id: character_id.clone(),
+                        directory,
+                        database_path,
+                        writer: Mutex::new(connection),
+                    });
+                }
+                Err(error) if is_corruption(&error) => {
+                    preserve_damaged_database(&database_path)?;
+                    restore_backup_file(&directory, &database_path, character_id)?;
+                }
+                Err(error) => return Err(error),
+            }
+        } else if latest_valid_backup(&directory, character_id)?.is_some() {
+            restore_backup_file(&directory, &database_path, character_id)?;
+        }
+
+        let connection = open_writer(&database_path, character_id)?;
+        Ok(Self {
+            character_id: character_id.clone(),
+            directory,
+            database_path,
+            writer: Mutex::new(connection),
+        })
+    }
+
+    pub fn character_id(&self) -> &CharacterId {
+        &self.character_id
+    }
+
+    pub fn database_path(&self, character_id: &CharacterId) -> Result<&Path, MemoryError> {
+        self.ensure_scope(character_id)?;
+        Ok(&self.database_path)
+    }
+
+    /// Insert a fact in one IMMEDIATE transaction. A repeated origin_key is
+    /// idempotent and returns the already-imported row without changing its ID.
+    pub fn create_fact(
+        &self,
+        character_id: &CharacterId,
+        draft: &FactDraft,
+        now: i64,
+    ) -> Result<FactRecord, MemoryError> {
+        self.ensure_scope(character_id)?;
+        validate_fact_draft(draft)?;
+        let mut connection = self.lock_writer()?;
+        let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        if let Some(origin_key) = draft.origin_key.as_deref() {
+            if let Some(existing) = query_fact_by_origin(&transaction, character_id, origin_key)? {
+                transaction.commit()?;
+                return Ok(existing);
+            }
+        }
+        let id = FactId::generate();
+        insert_fact(&transaction, character_id, &id, draft, now)?;
+        let record = query_fact(&transaction, character_id, &id)?
+            .ok_or_else(|| MemoryError::CorruptDatabase("inserted fact could not be read back".to_owned()))?;
+        transaction.commit()?;
+        Ok(record)
+    }
+
+    /// Read one fact through a fresh read-only WAL connection.
+    pub fn get_fact(
+        &self,
+        character_id: &CharacterId,
+        fact_id: &FactId,
+    ) -> Result<Option<FactRecord>, MemoryError> {
+        self.ensure_scope(character_id)?;
+        let connection = self.open_reader(character_id)?;
+        query_fact(&connection, character_id, fact_id)
+    }
+
+    pub fn list_facts(
+        &self,
+        character_id: &CharacterId,
+        include_archived: bool,
+        limit: usize,
+    ) -> Result<Vec<FactRecord>, MemoryError> {
+        self.ensure_scope(character_id)?;
+        let connection = self.open_reader(character_id)?;
+        let limit = limit.clamp(1, 10_000) as i64;
+        let sql = if include_archived {
+            "SELECT id, character_id, subject, predicate, value, text, category, status, tier, source_kind, valid_from, valid_to, supersedes, legacy, origin_key, created_at, updated_at FROM facts WHERE character_id=?1 ORDER BY updated_at DESC, id LIMIT ?2"
+        } else {
+            "SELECT id, character_id, subject, predicate, value, text, category, status, tier, source_kind, valid_from, valid_to, supersedes, legacy, origin_key, created_at, updated_at FROM facts WHERE character_id=?1 AND tier='active' ORDER BY updated_at DESC, id LIMIT ?2"
+        };
+        let mut statement = connection.prepare(sql)?;
+        let rows = statement.query_map(params![character_id.as_str(), limit], map_fact)?;
+        let mut facts = Vec::new();
+        for row in rows {
+            facts.push(row?);
+        }
+        Ok(facts)
+    }
+
+    /// Update mutable fact content while retaining the caller-supplied stable ID.
+    pub fn update_fact(
+        &self,
+        character_id: &CharacterId,
+        fact_id: &FactId,
+        draft: &FactDraft,
+        now: i64,
+    ) -> Result<FactRecord, MemoryError> {
+        self.ensure_scope(character_id)?;
+        validate_fact_draft(draft)?;
+        let mut connection = self.lock_writer()?;
+        let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let changed = transaction.execute(
+            "UPDATE facts SET subject=?3, predicate=?4, value=?5, text=?6, category=?7, status=?8, tier=?9, source_kind=?10, valid_from=?11, valid_to=?12, supersedes=?13, legacy=?14, origin_key=?15, updated_at=?16 WHERE character_id=?1 AND id=?2",
+            params![
+                character_id.as_str(), fact_id.as_str(), draft.subject, draft.predicate,
+                draft.value, draft.text, draft.category, draft.status, draft.tier,
+                draft.source_kind, draft.valid_from, draft.valid_to,
+                draft.supersedes.as_ref().map(FactId::as_str),
+                i64::from(draft.legacy), draft.origin_key, now
+            ],
+        )?;
+        if changed == 0 {
+            return Err(MemoryError::FactNotFound(fact_id.to_string()));
+        }
+        let record = query_fact(&transaction, character_id, fact_id)?
+            .ok_or_else(|| MemoryError::FactNotFound(fact_id.to_string()))?;
+        transaction.commit()?;
+        Ok(record)
+    }
+
+    pub fn delete_fact(
+        &self,
+        character_id: &CharacterId,
+        fact_id: &FactId,
+    ) -> Result<bool, MemoryError> {
+        self.ensure_scope(character_id)?;
+        let mut connection = self.lock_writer()?;
+        let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let changed = transaction.execute(
+            "DELETE FROM facts WHERE character_id=?1 AND id=?2",
+            params![character_id.as_str(), fact_id.as_str()],
+        )?;
+        transaction.commit()?;
+        Ok(changed != 0)
+    }
+
+    /// Add evidence for a fact. The caller (Task 2 ingestion policy) is
+    /// responsible for quote-substring validation before invoking this primitive.
+    pub fn add_evidence(
+        &self,
+        character_id: &CharacterId,
+        fact_id: &FactId,
+        message_id: &str,
+        speaker: &str,
+        quote: &str,
+        created_at: i64,
+    ) -> Result<bool, MemoryError> {
+        self.ensure_scope(character_id)?;
+        if message_id.trim().is_empty() || speaker.trim().is_empty() || quote.trim().is_empty() {
+            return Err(MemoryError::InvalidInput("evidence fields must be non-empty"));
+        }
+        let mut connection = self.lock_writer()?;
+        let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let changed = transaction.execute(
+            "INSERT OR IGNORE INTO evidence(character_id, fact_id, message_id, speaker, quote, created_at) VALUES(?1, ?2, ?3, ?4, ?5, ?6)",
+            params![character_id.as_str(), fact_id.as_str(), message_id, speaker, quote, created_at],
+        )?;
+        transaction.commit()?;
+        Ok(changed != 0)
+    }
+
+    pub fn evidence_for_fact(
+        &self,
+        character_id: &CharacterId,
+        fact_id: &FactId,
+    ) -> Result<Vec<EvidenceRecord>, MemoryError> {
+        self.ensure_scope(character_id)?;
+        let connection = self.open_reader(character_id)?;
+        let mut statement = connection.prepare(
+            "SELECT id, fact_id, message_id, speaker, quote, created_at FROM evidence WHERE character_id=?1 AND fact_id=?2 ORDER BY id",
+        )?;
+        let rows = statement.query_map(params![character_id.as_str(), fact_id.as_str()], |row| {
+            Ok(EvidenceRecord {
+                id: row.get(0)?,
+                fact_id: row.get(1)?,
+                message_id: row.get(2)?,
+                speaker: row.get(3)?,
+                quote: row.get(4)?,
+                created_at: row.get(5)?,
+            })
+        })?;
+        let mut records = Vec::new();
+        for row in rows {
+            records.push(row?);
+        }
+        Ok(records)
+    }
+
+    /// Quarantine payloads are retained for inspection; callers must avoid
+    /// placing raw memory text in ordinary application logs.
+    pub fn quarantine(
+        &self,
+        character_id: &CharacterId,
+        reason: &str,
+        payload: &str,
+        created_at: i64,
+    ) -> Result<i64, MemoryError> {
+        self.ensure_scope(character_id)?;
+        if reason.trim().is_empty() || payload.is_empty() {
+            return Err(MemoryError::InvalidInput("quarantine reason and payload are required"));
+        }
+        let mut connection = self.lock_writer()?;
+        let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        transaction.execute(
+            "INSERT INTO quarantine(character_id, reason, payload, created_at) VALUES(?1, ?2, ?3, ?4)",
+            params![character_id.as_str(), reason, payload, created_at],
+        )?;
+        let id = transaction.last_insert_rowid();
+        transaction.commit()?;
+        Ok(id)
+    }
+
+    /// Run a caller-supplied write and mark its message processed in the same
+    /// transaction. A replay returns None and never invokes the closure.
+    pub(crate) fn run_idempotent<T>(
+        &self,
+        character_id: &CharacterId,
+        message_id: &str,
+        now: i64,
+        operation: impl FnOnce(&Transaction<'_>) -> Result<T, MemoryError>,
+    ) -> Result<Option<T>, MemoryError> {
+        self.ensure_scope(character_id)?;
+        if message_id.trim().is_empty() {
+            return Err(MemoryError::InvalidInput("message id must be non-empty"));
+        }
+        let mut connection = self.lock_writer()?;
+        let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let processed: bool = transaction.query_row(
+            "SELECT EXISTS(SELECT 1 FROM processed_messages WHERE character_id=?1 AND message_id=?2)",
+            params![character_id.as_str(), message_id],
+            |row| row.get(0),
+        )?;
+        if processed {
+            transaction.commit()?;
+            return Ok(None);
+        }
+        let result = operation(&transaction)?;
+        transaction.execute(
+            "INSERT INTO processed_messages(character_id, message_id, processed_at) VALUES(?1, ?2, ?3)",
+            params![character_id.as_str(), message_id, now],
+        )?;
+        transaction.commit()?;
+        Ok(Some(result))
+    }
+
+    pub fn is_message_processed(
+        &self,
+        character_id: &CharacterId,
+        message_id: &str,
+    ) -> Result<bool, MemoryError> {
+        self.ensure_scope(character_id)?;
+        let connection = self.open_reader(character_id)?;
+        let processed = connection.query_row(
+            "SELECT EXISTS(SELECT 1 FROM processed_messages WHERE character_id=?1 AND message_id=?2)",
+            params![character_id.as_str(), message_id],
+            |row| row.get(0),
+        )?;
+        Ok(processed)
+    }
+
+    pub fn get_meta(
+        &self,
+        character_id: &CharacterId,
+        key: &str,
+    ) -> Result<Option<String>, MemoryError> {
+        self.ensure_scope(character_id)?;
+        let connection = self.open_reader(character_id)?;
+        Ok(connection.query_row(
+            "SELECT value FROM meta WHERE key=?1",
+            params![key],
+            |row| row.get(0),
+        ).optional()?)
+    }
+
+    pub fn set_meta(
+        &self,
+        character_id: &CharacterId,
+        key: &str,
+        value: &str,
+    ) -> Result<(), MemoryError> {
+        self.ensure_scope(character_id)?;
+        if key.trim().is_empty() || key == "character_id" || key == "schema_version" {
+            return Err(MemoryError::InvalidInput("reserved or empty metadata key"));
+        }
+        let mut connection = self.lock_writer()?;
+        let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        transaction.execute(
+            "INSERT INTO meta(key, value) VALUES(?1, ?2) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+            params![key, value],
+        )?;
+        transaction.commit()?;
+        Ok(())
+    }
+
+    pub fn integrity_check(&self, character_id: &CharacterId) -> Result<(), MemoryError> {
+        self.ensure_scope(character_id)?;
+        let connection = self.lock_writer()?;
+        verify_integrity(&connection)?;
+        verify_identity(&connection, character_id)?;
+        Ok(())
+    }
+
+    /// Create a verified online backup and retain the newest three generations.
+    pub fn checkpoint_and_backup(&self, character_id: &CharacterId) -> Result<PathBuf, MemoryError> {
+        self.ensure_scope(character_id)?;
+        let connection = self.lock_writer()?;
+        connection.execute_batch("PRAGMA wal_checkpoint(TRUNCATE);")?;
+        create_verified_backup(&connection, &self.directory, character_id)
+    }
+
+    /// Restore the newest verified backup through SQLite's online backup API.
+    /// The damaged source file is preserved by open-time recovery before this
+    /// method is needed; this method is intended for an explicit owner restore.
+    pub fn restore_latest_backup(&self, character_id: &CharacterId) -> Result<(), MemoryError> {
+        self.ensure_scope(character_id)?;
+        let backup_path = latest_valid_backup(&self.directory, character_id)?
+            .ok_or_else(|| MemoryError::RecoveryUnavailable("no verified backup exists".to_owned()))?;
+        let source = open_read_only_file(&backup_path)?;
+        let mut destination = self.lock_writer()?;
+        {
+            let backup = Backup::new(&source, &mut destination)?;
+            backup.run_to_completion(16, Duration::from_millis(10), None)?;
+        }
+        verify_integrity(&destination)?;
+        verify_identity(&destination, character_id)?;
+        destination.execute_batch("PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL; PRAGMA foreign_keys=ON;")?;
+        Ok(())
+    }
+
+    fn ensure_scope(&self, character_id: &CharacterId) -> Result<(), MemoryError> {
+        if character_id != &self.character_id {
+            return Err(MemoryError::CharacterMismatch {
+                expected: self.character_id.to_string(),
+                actual: character_id.to_string(),
+            });
+        }
+        Ok(())
+    }
+
+    fn lock_writer(&self) -> Result<std::sync::MutexGuard<'_, Connection>, MemoryError> {
+        self.writer.lock().map_err(|_| MemoryError::LockPoisoned)
+    }
+
+    fn open_reader(&self, character_id: &CharacterId) -> Result<Connection, MemoryError> {
+        self.ensure_scope(character_id)?;
+        let connection = Connection::open_with_flags(
+            &self.database_path,
+            OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+        )?;
+        connection.busy_timeout(BUSY_TIMEOUT)?;
+        verify_identity(&connection, character_id)?;
+        Ok(connection)
+    }
+}
+
+fn open_writer(path: &Path, character_id: &CharacterId) -> Result<Connection, MemoryError> {
+    let existed = path.exists();
+    let mut connection = Connection::open_with_flags(
+        path,
+        OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_CREATE | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+    )?;
+    connection.busy_timeout(BUSY_TIMEOUT)?;
+    connection.execute_batch("PRAGMA foreign_keys=ON; PRAGMA synchronous=NORMAL; PRAGMA journal_mode=WAL;")?;
+    if existed {
+        verify_integrity(&connection)?;
+    }
+    initialize_or_verify_schema(&mut connection, character_id)?;
+    verify_identity(&connection, character_id)?;
+    Ok(connection)
+}
+
+fn initialize_or_verify_schema(
+    connection: &mut Connection,
+    character_id: &CharacterId,
+) -> Result<(), MemoryError> {
+    let version: i64 = connection.query_row("PRAGMA user_version", [], |row| row.get(0))?;
+    if version > SCHEMA_VERSION {
+        return Err(MemoryError::SchemaVersion { found: version, supported: SCHEMA_VERSION });
+    }
+    if version == 0 {
+        let existing_tables: i64 = connection.query_row(
+            "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'",
+            [],
+            |row| row.get(0),
+        )?;
+        if existing_tables != 0 {
+            return Err(MemoryError::CorruptDatabase("unversioned database contains application tables".to_owned()));
+        }
+        let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        transaction.execute_batch(
+            "CREATE TABLE meta(key TEXT PRIMARY KEY NOT NULL, value TEXT NOT NULL);
+             CREATE TABLE facts(
+                id TEXT PRIMARY KEY NOT NULL,
+                character_id TEXT NOT NULL CHECK(length(character_id)>0),
+                subject TEXT NOT NULL,
+                predicate TEXT NOT NULL,
+                value TEXT NOT NULL,
+                text TEXT NOT NULL,
+                category TEXT NOT NULL CHECK(category IN ('permanent','temporary','event','unverified')),
+                status TEXT NOT NULL CHECK(status IN ('active','superseded','uncertain','retracted')),
+                tier TEXT NOT NULL CHECK(tier IN ('active','archive')),
+                source_kind TEXT NOT NULL,
+                valid_from INTEGER NOT NULL,
+                valid_to INTEGER,
+                supersedes TEXT,
+                legacy INTEGER NOT NULL DEFAULT 0 CHECK(legacy IN (0,1)),
+                origin_key TEXT,
+                created_at INTEGER NOT NULL,
+                updated_at INTEGER NOT NULL,
+                UNIQUE(character_id, id),
+                UNIQUE(character_id, origin_key),
+                FOREIGN KEY(character_id, supersedes) REFERENCES facts(character_id, id) ON DELETE SET NULL
+             );
+             CREATE INDEX facts_character_tier_updated ON facts(character_id, tier, updated_at DESC);
+             CREATE INDEX facts_character_status ON facts(character_id, status);
+             CREATE TABLE evidence(
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                character_id TEXT NOT NULL,
+                fact_id TEXT NOT NULL,
+                message_id TEXT NOT NULL,
+                speaker TEXT NOT NULL,
+                quote TEXT NOT NULL,
+                created_at INTEGER NOT NULL,
+                UNIQUE(character_id, fact_id, quote),
+                FOREIGN KEY(character_id, fact_id) REFERENCES facts(character_id, id) ON DELETE CASCADE
+             );
+             CREATE INDEX evidence_character_message ON evidence(character_id, message_id);
+             CREATE TABLE summaries(
+                id TEXT PRIMARY KEY NOT NULL,
+                character_id TEXT NOT NULL,
+                text TEXT NOT NULL,
+                ts INTEGER NOT NULL,
+                count INTEGER NOT NULL CHECK(count>=0),
+                source_ids TEXT NOT NULL,
+                FOREIGN KEY(character_id) REFERENCES meta(value) DEFERRABLE INITIALLY DEFERRED
+             );
+             CREATE INDEX summaries_character_ts ON summaries(character_id, ts DESC);
+             CREATE TABLE voice_samples(
+                id TEXT PRIMARY KEY NOT NULL,
+                character_id TEXT NOT NULL,
+                text TEXT NOT NULL,
+                ts INTEGER NOT NULL,
+                FOREIGN KEY(character_id) REFERENCES facts(character_id) DEFERRABLE INITIALLY DEFERRED
+             );
+             CREATE INDEX voice_samples_character_ts ON voice_samples(character_id, ts DESC);
+             CREATE TABLE habits(
+                character_id TEXT PRIMARY KEY NOT NULL,
+                hour_counts TEXT NOT NULL,
+                messages INTEGER NOT NULL DEFAULT 0 CHECK(messages>=0),
+                chars INTEGER NOT NULL DEFAULT 0 CHECK(chars>=0),
+                first_seen INTEGER,
+                distinct_days INTEGER NOT NULL DEFAULT 0 CHECK(distinct_days>=0)
+             );
+             CREATE TABLE processed_messages(
+                character_id TEXT NOT NULL,
+                message_id TEXT NOT NULL,
+                processed_at INTEGER NOT NULL,
+                PRIMARY KEY(character_id, message_id)
+             );
+             CREATE TABLE quarantine(
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                character_id TEXT NOT NULL,
+                reason TEXT NOT NULL,
+                payload TEXT NOT NULL,
+                created_at INTEGER NOT NULL
+             );
+             CREATE INDEX quarantine_character_created ON quarantine(character_id, created_at DESC);
+             CREATE TABLE embedding_indexes(
+                character_id TEXT NOT NULL,
+                model_tag TEXT NOT NULL,
+                version INTEGER NOT NULL,
+                dims INTEGER NOT NULL,
+                metadata TEXT NOT NULL DEFAULT '{}',
+                PRIMARY KEY(character_id, model_tag)
+             );",
+        )?;
+        transaction.execute(
+            "INSERT INTO meta(key, value) VALUES('character_id', ?1), ('schema_version', ?2), ('history_watermark', '0'), ('writer_cursor', '0')",
+            params![character_id.as_str(), SCHEMA_VERSION.to_string()],
+        )?;
+        transaction.pragma_update(None, "user_version", SCHEMA_VERSION)?;
+        transaction.commit()?;
+    } else if version < SCHEMA_VERSION {
+        return Err(MemoryError::SchemaVersion { found: version, supported: SCHEMA_VERSION });
+    }
+    Ok(())
+}
+
+fn verify_integrity(connection: &Connection) -> Result<(), MemoryError> {
+    let result: String = connection.query_row("PRAGMA integrity_check", [], |row| row.get(0))
+        .map_err(|error| MemoryError::CorruptDatabase(error.to_string()))?;
+    if result != "ok" {
+        return Err(MemoryError::CorruptDatabase(result));
+    }
+    Ok(())
+}
+
+fn verify_identity(connection: &Connection, character_id: &CharacterId) -> Result<(), MemoryError> {
+    let actual: Option<String> = connection.query_row(
+        "SELECT value FROM meta WHERE key='character_id'",
+        [],
+        |row| row.get(0),
+    ).optional()?;
+    let actual = actual.ok_or_else(|| MemoryError::CorruptDatabase("database character identity is missing".to_owned()))?;
+    if actual != character_id.as_str() {
+        return Err(MemoryError::CharacterMismatch {
+            expected: character_id.to_string(),
+            actual,
+        });
+    }
+    let version: i64 = connection.query_row("PRAGMA user_version", [], |row| row.get(0))?;
+    if version != SCHEMA_VERSION {
+        return Err(MemoryError::SchemaVersion { found: version, supported: SCHEMA_VERSION });
+    }
+    Ok(())
+}
+
+fn map_fact(row: &rusqlite::Row<'_>) -> rusqlite::Result<FactRecord> {
+    let id: String = row.get(0)?;
+    let legacy: i64 = row.get(13)?;
+    Ok(FactRecord {
+        id: FactId::parse(id).map_err(|_| rusqlite::Error::InvalidQuery)?,
+        character_id: row.get(1)?,
+        subject: row.get(2)?,
+        predicate: row.get(3)?,
+        value: row.get(4)?,
+        text: row.get(5)?,
+        category: row.get(6)?,
+        status: row.get(7)?,
+        tier: row.get(8)?,
+        source_kind: row.get(9)?,
+        valid_from: row.get(10)?,
+        valid_to: row.get(11)?,
+        supersedes: row.get(12)?,
+        legacy: legacy != 0,
+        origin_key: row.get(14)?,
+        created_at: row.get(15)?,
+        updated_at: row.get(16)?,
+    })
+}
+
+const FACT_SELECT: &str = "SELECT id, character_id, subject, predicate, value, text, category, status, tier, source_kind, valid_from, valid_to, supersedes, legacy, origin_key, created_at, updated_at FROM facts";
+
+fn query_fact(
+    connection: &Connection,
+    character_id: &CharacterId,
+    fact_id: &FactId,
+) -> Result<Option<FactRecord>, MemoryError> {
+    Ok(connection.query_row(
+        &format!("{FACT_SELECT} WHERE character_id=?1 AND id=?2"),
+        params![character_id.as_str(), fact_id.as_str()],
+        map_fact,
+    ).optional()?)
+}
+
+fn query_fact_by_origin(
+    connection: &Connection,
+    character_id: &CharacterId,
+    origin_key: &str,
+) -> Result<Option<FactRecord>, MemoryError> {
+    Ok(connection.query_row(
+        &format!("{FACT_SELECT} WHERE character_id=?1 AND origin_key=?2"),
+        params![character_id.as_str(), origin_key],
+        map_fact,
+    ).optional()?)
+}
+
+fn insert_fact(
+    transaction: &Transaction<'_>,
+    character_id: &CharacterId,
+    id: &FactId,
+    draft: &FactDraft,
+    now: i64,
+) -> Result<(), MemoryError> {
+    transaction.execute(
+        "INSERT INTO facts(id, character_id, subject, predicate, value, text, category, status, tier, source_kind, valid_from, valid_to, supersedes, legacy, origin_key, created_at, updated_at) VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?16)",
+        params![
+            id.as_str(), character_id.as_str(), draft.subject, draft.predicate,
+            draft.value, draft.text, draft.category, draft.status, draft.tier,
+            draft.source_kind, draft.valid_from, draft.valid_to,
+            draft.supersedes.as_ref().map(FactId::as_str),
+            i64::from(draft.legacy), draft.origin_key, now
+        ],
+    )?;
+    Ok(())
+}
+
+fn validate_fact_draft(draft: &FactDraft) -> Result<(), MemoryError> {
+    if draft.subject.trim().is_empty()
+        || draft.predicate.trim().is_empty()
+        || draft.value.trim().is_empty()
+        || draft.text.trim().is_empty()
+        || draft.source_kind.trim().is_empty()
+    {
+        return Err(MemoryError::InvalidInput("fact fields must be non-empty"));
+    }
+    if !matches!(draft.category.as_str(), "permanent" | "temporary" | "event" | "unverified") {
+        return Err(MemoryError::InvalidInput("unsupported fact category"));
+    }
+    if !matches!(draft.status.as_str(), "active" | "superseded" | "uncertain" | "retracted") {
+        return Err(MemoryError::InvalidInput("unsupported fact status"));
+    }
+    if !matches!(draft.tier.as_str(), "active" | "archive") {
+        return Err(MemoryError::InvalidInput("unsupported fact tier"));
+    }
+    if draft.valid_to.is_some_and(|end| end < draft.valid_from) {
+        return Err(MemoryError::InvalidInput("fact validity interval is inverted"));
+    }
+    if draft.origin_key.as_ref().is_some_and(|key| key.trim().is_empty()) {
+        return Err(MemoryError::InvalidInput("origin key must be non-empty when supplied"));
+    }
+    Ok(())
+}
+
+fn is_corruption(error: &MemoryError) -> bool {
+    match error {
+        MemoryError::CorruptDatabase(_) => true,
+        MemoryError::Sqlite(rusqlite::Error::SqliteFailure(code, _)) => {
+            matches!(
+                code.code,
+                rusqlite::ErrorCode::DatabaseCorrupt | rusqlite::ErrorCode::NotADatabase
+            )
+        }
+        _ => false,
+    }
+}
+
+fn preserve_damaged_database(path: &Path) -> Result<(), MemoryError> {
+    if !path.exists() {
+        return Ok(());
+    }
+    let stamp = unique_stamp();
+    let damaged = path.with_file_name(format!("memory.sqlite3.corrupt.{stamp}"));
+    fs::rename(path, damaged)?;
+    for suffix in ["-wal", "-shm"] {
+        let sidecar = PathBuf::from(format!("{}{suffix}", path.display()));
+        if sidecar.exists() {
+            let preserved = PathBuf::from(format!("{}.{stamp}.corrupt", sidecar.display()));
+            fs::rename(sidecar, preserved)?;
+        }
+    }
+    Ok(())
+}
+
+fn backup_candidates(directory: &Path) -> Result<Vec<PathBuf>, MemoryError> {
+    let mut candidates = Vec::new();
+    for entry in fs::read_dir(directory)? {
+        let entry = entry?;
+        let name = entry.file_name();
+        let name = name.to_string_lossy();
+        if name.starts_with("memory.backup.") && name.ends_with(".sqlite3") {
+            candidates.push(entry.path());
+        }
+    }
+    candidates.sort_by_key(|path| {
+        fs::metadata(path).and_then(|metadata| metadata.modified())
+            .unwrap_or(UNIX_EPOCH)
+    });
+    candidates.reverse();
+    Ok(candidates)
+}
+
+fn latest_valid_backup(
+    directory: &Path,
+    character_id: &CharacterId,
+) -> Result<Option<PathBuf>, MemoryError> {
+    for path in backup_candidates(directory)? {
+        match open_verified_backup(&path, character_id) {
+            Ok(_) => return Ok(Some(path)),
+            Err(MemoryError::CharacterMismatch { expected, actual }) => {
+                return Err(MemoryError::CharacterMismatch { expected, actual });
+            }
+            Err(_) => continue,
+        }
+    }
+    Ok(None)
+}
+
+fn open_verified_backup(path: &Path, character_id: &CharacterId) -> Result<Connection, MemoryError> {
+    let connection = open_read_only_file(path)?;
+    verify_integrity(&connection)?;
+    verify_identity(&connection, character_id)?;
+    Ok(connection)
+}
+
+fn open_read_only_file(path: &Path) -> Result<Connection, MemoryError> {
+    let connection = Connection::open_with_flags(
+        path,
+        OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+    )?;
+    connection.busy_timeout(BUSY_TIMEOUT)?;
+    Ok(connection)
+}
+
+fn restore_backup_file(
+    directory: &Path,
+    database_path: &Path,
+    character_id: &CharacterId,
+) -> Result<(), MemoryError> {
+    let backup_path = latest_valid_backup(directory, character_id)?
+        .ok_or_else(|| MemoryError::RecoveryUnavailable("no verified backup is available".to_owned()))?;
+    let temporary = directory.join(format!("memory.restore.{}.tmp", unique_stamp()));
+    fs::copy(&backup_path, &temporary)?;
+    {
+        let restored = open_read_only_file(&temporary)?;
+        verify_integrity(&restored)?;
+        verify_identity(&restored, character_id)?;
+    }
+    File::open(&temporary)?.sync_all()?;
+    fs::rename(&temporary, database_path)?;
+    Ok(())
+}
+
+fn create_verified_backup(
+    source: &Connection,
+    directory: &Path,
+    character_id: &CharacterId,
+) -> Result<PathBuf, MemoryError> {
+    let stamp = unique_stamp();
+    let temporary = directory.join(format!("memory.backup.{stamp}.tmp"));
+    let destination_path = directory.join(format!("memory.backup.{stamp}.sqlite3"));
+    if temporary.exists() {
+        fs::remove_file(&temporary)?;
+    }
+    {
+        let mut destination = Connection::open(&temporary)?;
+        destination.busy_timeout(BUSY_TIMEOUT)?;
+        {
+            let backup = Backup::new(source, &mut destination)?;
+            backup.run_to_completion(16, Duration::from_millis(10), None)?;
+        }
+        destination.execute_batch("PRAGMA journal_mode=DELETE;")?;
+        verify_integrity(&destination)?;
+        verify_identity(&destination, character_id)?;
+    }
+    File::open(&temporary)?.sync_all()?;
+    fs::rename(&temporary, &destination_path)?;
+    let candidates = backup_candidates(directory)?;
+    for old in candidates.into_iter().skip(BACKUP_RETENTION) {
+        fs::remove_file(old)?;
+    }
+    Ok(destination_path)
+}
+
+fn unique_stamp() -> String {
+    let nanos = SystemTime::now().duration_since(UNIX_EPOCH)
+        .map_or(0, |duration| duration.as_nanos());
+    let sequence = FILE_SEQUENCE.fetch_add(1, Ordering::Relaxed);
+    format!("{nanos:032x}-{sequence:08x}")
+}
