@@ -536,15 +536,45 @@ class RustMoodShadowIntegration:
             shadow = RustSelfAwarenessShadow.create(directory)
             if python_state is None:
                 python_state = copy.deepcopy(getattr(runtime, "_state", None) or {})
+            sidecar = directory / f"{character_id}.self_awareness.shadow.json"
+            identity_version = 1
+            display_name = character_id
+            existing_envelope = RustSelfAwarenessShadow._read_valid_envelope(sidecar, character_id)
+            if existing_envelope is None:
+                existing_envelope = RustSelfAwarenessShadow._read_valid_envelope(
+                    sidecar.with_name(sidecar.name + ".bak"), character_id,
+                )
+            if isinstance(existing_envelope, dict) and existing_envelope.get("schema_version") == RustSelfAwarenessShadow.ENVELOPE_SCHEMA:
+                existing_aggregate = existing_envelope.get("aggregate")
+                existing_snapshot = existing_aggregate.get("snapshot", {}) if isinstance(existing_aggregate, dict) else {}
+                existing_profile = existing_snapshot.get("profile", {}) if isinstance(existing_snapshot, dict) else {}
+                if isinstance(existing_profile, dict) and existing_profile.get("id") == character_id:
+                    stored_baseline = existing_profile.get("baseline_traits")
+                    if stored_baseline != dict(getattr(runtime, "base_traits", {}) or {}):
+                        raise RustRolloutValidationError(
+                            "stored Rust profile baseline differs from the active Python character profile"
+                        )
+                    stored_display = existing_profile.get("display_name")
+                    stored_version = existing_profile.get("identity_version", 1)
+                    if not isinstance(stored_display, str):
+                        raise RustRolloutValidationError("stored Rust character display name is invalid")
+                    if (
+                        isinstance(stored_version, bool)
+                        or not isinstance(stored_version, int)
+                        or not 1 <= stored_version <= 0xFFFFFFFF
+                    ):
+                        raise RustRolloutValidationError("stored Rust character identity version is invalid")
+                    display_name = stored_display
+                    identity_version = stored_version
             shadow.register(
                 character_id,
-                character_id,
+                display_name,
                 getattr(runtime, "base_traits", {}),
                 now,
                 getattr(runtime, "library", None),
                 python_state=python_state,
+                identity_version=identity_version,
             )
-            sidecar = directory / f"{character_id}.self_awareness.shadow.json"
             if sidecar.exists():
                 shadow.restore(character_id, now)
             else:
