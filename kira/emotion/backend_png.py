@@ -1,14 +1,10 @@
-"""Avatar backend for the current avatar: one flat PNG animated by the existing soft-body rig and
-procedural face overlays (kira/face.py, kira/rig.py - both unchanged).
+"""Avatar presentation backend for the Rust-owned emotional state.
 
-This is the only emotion module that knows about Qt / the PNG avatar. A future backend (several
-PNG expressions, eye/mouth layers, sprite sequences, Live2D, VRM) implements the same small contract:
-    consume engine.Frame  ->  frame.face (lid, raise, open, blush, smile), frame.pose,
-                              frame.base_mood, frame.speaking
-and the library, engine and parser stay as they are.
-
-What the PNG can and cannot show: see emotion_library/avatar/profile.json and README_EMOTION_LIBRARY.md.
+The RustEmotionDirector projects the authoritative Rust snapshot into face/pose
+presentation data. This module only renders that data through the existing Qt
+soft-body rig; it does not own, classify, blend, decay, or persist emotions.
 """
+
 import numpy as np
 
 from ..face import FaceAnimator
@@ -55,13 +51,10 @@ class EmotionRig(Rig):
 
 
 class EmotionFaceAnimator(FaceAnimator):
-    """FaceAnimator whose expression is decided by the EmotionDirector.
+    """Render RustEmotionDirector frames through the existing FaceAnimator API.
 
-    * set_expression(name, hold) keeps working for all existing callers; known emotion names are
-      routed through the director, anything else (e.g. 'sleepy') falls through to the old behaviour.
-    * Each frame the director's blended face channels drive the existing eyelid / cheek / mouth /
-      blush overlays and its pose drives the rig. When the director is idle nothing is overridden, so
-      the original idle animation (breathing, blinking, look-at, boredom) runs exactly as before.
+    Known direct expressions are local presentation previews; persisted emotional
+    state always comes from the Rust-backed MoodService.
     """
     director = None
     _passthrough = False
