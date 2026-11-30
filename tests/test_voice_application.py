@@ -271,6 +271,41 @@ class VoiceApplicationServiceTests(unittest.TestCase):
             )
         self.assertNotIn("ren", self.speaker.settings.get("character_tts_profiles", {}))
 
+    def test_cloud_stream_buffers_growth_and_synthesizes_only_final_text(self):
+        from kira.tts_bridge import CallableTTSBackend
+
+        cloud_calls = []
+        cloud = CallableTTSBackend(
+            lambda: [{"id": "ren-voice", "name": "Ren"}],
+            lambda text, **kwargs: cloud_calls.append((text, kwargs)) or "queued",
+        )
+        service = VoiceApplicationService(
+            speaker=self.speaker,
+            listener_factory=lambda: _Listener(),
+            on_heard=lambda _text: None,
+            on_interrupted=lambda: None,
+            on_state=lambda _state: None,
+            on_error=lambda _message: None,
+            on_note=lambda _message: None,
+            on_finished=lambda *_args: None,
+            on_waiting=lambda: None,
+            tts_backends={"cloud": cloud},
+        )
+        service.set_character_tts_profile("ren", {"engine": "cloud", "voice_id": "ren-voice"})
+        service.stream_reset(character_id="ren")
+        service.set_emotion(["sad"], 82)
+        service.stream_text("Hello", character_id="ren")
+        service.stream_text("Hello there.", character_id="ren")
+        self.assertEqual(cloud_calls, [])
+        service.stream_end()
+        self.assertEqual(len(cloud_calls), 1)
+        self.assertEqual(cloud_calls[0][0], "Hello there.")
+        self.assertEqual(cloud_calls[0][1]["character_id"], "ren")
+        self.assertEqual(cloud_calls[0][1]["voice_id"], "ren-voice")
+        self.assertEqual(cloud_calls[0][1]["emotion"], {
+            "emotions": ["sad"], "intensity": 82,
+        })
+
     def test_get_speakers_uses_character_backend_mapping(self):
         from kira.tts_bridge import CallableTTSBackend
 
