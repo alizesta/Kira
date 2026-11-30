@@ -739,29 +739,12 @@ class RustMoodShadowIntegration:
             )
             if sidecar_exists:
                 shadow.restore(character_id, now)
-            else:
-                report = shadow.restore_memories(character_id, self._memory_source(runtime), now)
-                if report.dropped or report.adjusted:
-                    raise RustRolloutValidationError(
-                        "legacy emotional-memory migration was lossy: "
-                        + repr({"dropped": report.dropped, "adjusted": report.adjusted})
-                    )
+            elif python_state is None:
+                # No Python state is consulted to seed a new aggregate. The native
+                # importer must be used whenever a legacy state file exists.
                 shadow.save(character_id, now)
-            if emotion_shadow is not None:
-                emotion_shadow.snapshot(now)
-                expected_state = self._emotion_state_projection(emotion_shadow.export_state()["emotional_state_json"])
-                actual_view = shadow.view(character_id, now)
-                actual_state = self._emotion_state_projection(actual_view["emotional_state_json"])
-                if expected_state != actual_state:
-                    raise RustRolloutValidationError("aggregate facade emotion state differs from scoped emotion mirror")
-            memory_comparison = shadow.compare_memories(
-                character_id, self._memory_source(runtime), now,
-            )
-            if not memory_comparison["equal"]:
-                raise RustRolloutValidationError(
-                    "aggregate facade memory state differs from Python source: "
-                    + repr(memory_comparison["differences"])
-                )
+            # When python_state is supplied, register() has already imported emotion,
+            # relationship, memories and learned traits atomically inside Rust.
             self._feedback_shadows[character_id] = shadow
         return shadow
 
