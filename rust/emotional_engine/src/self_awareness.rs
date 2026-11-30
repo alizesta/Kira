@@ -418,7 +418,7 @@ impl SelfAwarenessRuntime {
                     if !previous.is_some_and(|item| item.evidence_status == EvidenceStatus::Verified) {
                         let mut ids = previous.map(|item| item.evidence_ids.clone()).unwrap_or_default();
                         if !ids.contains(&evidence_id) { ids.push(evidence_id.clone()); }
-                        if ids.len() > 16 { ids.drain(0..ids.len() - 16); }
+                        if ids.len() > 16 { let excess = ids.len() - 16; ids.drain(0..excess); }
                         limit_updates.push(CapabilityLimit {
                             capability: capability.clone(), description: limit_description,
                             confidence, evidence_status: EvidenceStatus::Inferred,
