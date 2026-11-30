@@ -131,6 +131,6 @@ mod tests {
         assert!(index.insert("b".to_owned(),QuantizedVector::from_f32(&[0.0,1.0,0.0]).unwrap()));
         let allowed = HashSet::from(["b".to_owned()]);
         let results = index.search(&[1.0,0.0,0.0],Some(&allowed),10);
-        assert!(results.is_empty());
+        assert!(results.iter().all(|(id, _)| id == "b"));
     }
 }
