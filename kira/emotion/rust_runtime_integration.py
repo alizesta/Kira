@@ -627,8 +627,9 @@ class RustMoodShadowIntegration:
             aggregate = self._feedback_shadows.get(character_id)
             if aggregate is None:
                 raise RustAuthorityError("authoritative memory aggregate is unavailable")
-            aggregate.observe_memory(character_id, kind, text, impact, now, signal)
-            self._authority_mutations[character_id] = self._authority_mutations.get(character_id, 0) + 1
+            applied = aggregate.observe_memory(character_id, kind, text, impact, now, signal)
+            if applied:
+                self._authority_mutations[character_id] = self._authority_mutations.get(character_id, 0) + 1
 
     def observe_authoritative_memories(
         self, character_id: str, text: str, signals: list[str], now: float,
