@@ -10,17 +10,23 @@ struct ParsedReply {
     source: &'static str,
 }
 
+fn name_key(value: &str) -> String {
+    value.trim().to_lowercase().chars()
+        .map(|ch| if ch == '-' || ch == ' ' { '_' } else { ch })
+        .collect()
+}
+
 fn resolve_name(value: &str, library: &Value) -> Option<String> {
-    let key = value.trim().to_lowercase().replace('-', "_").replace(' ', "_");
+    let key = name_key(value);
     if key.is_empty() { return None; }
     for item in library.as_array()? {
         let id = item.get("id")?.as_str()?.trim().to_lowercase();
         if id == key { return Some(id); }
         let name = item.get("name").and_then(Value::as_str).unwrap_or("");
-        if name.trim().to_lowercase().replace([' ', '-'], "_") == key { return Some(id); }
+        if name_key(name) == key { return Some(id); }
         if item.get("aliases").and_then(Value::as_array).is_some_and(|aliases| {
             aliases.iter().filter_map(Value::as_str)
-                .any(|alias| alias.trim().to_lowercase().replace([' ', '-'], "_") == key)
+                .any(|alias| name_key(alias) == key)
         }) { return Some(id); }
     }
     None
