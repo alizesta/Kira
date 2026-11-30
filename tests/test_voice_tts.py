@@ -154,6 +154,44 @@ class LocalTtsPlaybackTests(unittest.TestCase):
         prepare.assert_called_once_with("/voices/ren.onnx")
         self.assertEqual(synthesize.call_args.args[1], "/voices/ren.onnx")
 
+    def test_cloud_synthesizer_uses_character_scoped_sentence_worker(self):
+        from PySide6.QtWidgets import QApplication
+        from kira.voice_prosody import resolve_prosody
+
+        app = QApplication.instance() or QApplication([])
+        speaker = Speaker({"local_voice_tts": False})
+        generated = []
+
+        def synthesize(sentence, session):
+            generated.append((sentence, session.character_id, session.voice_id))
+            return ("cloud-sentence.wav", [0.2, 0.4])
+
+        try:
+            with mock.patch.object(speaker, "_start_worker") as start_worker:
+                speaker.speak_with_synthesizer(
+                    "Hello. Goodbye.",
+                    synthesize,
+                    character_id="ren",
+                    voice_id="Charon",
+                    emotion={"emotions": ["happy"], "intensity": 80},
+                )
+            session = speaker._session
+            self.assertIs(session.synthesizer, synthesize)
+            self.assertEqual(session.character_id, "ren")
+            self.assertEqual(session.voice_id, "Charon")
+            self.assertEqual(session.prosody, resolve_prosody(["happy"], 80))
+            start_worker.assert_called_once_with(session)
+            self.assertEqual(
+                session.synthesizer("Hello.", session),
+                ("cloud-sentence.wav", [0.2, 0.4]),
+            )
+            self.assertEqual(generated, [("Hello.", "ren", "Charon")])
+        finally:
+            speaker.stop()
+            speaker._timer.stop()
+            speaker.deleteLater()
+            app.processEvents()
+
     def test_streamed_local_session_keeps_explicit_character_identity(self):
         from kira.voice_prosody import resolve_prosody
 
