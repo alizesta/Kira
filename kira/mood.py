@@ -41,6 +41,7 @@ _ACTIVE_CHARACTER_CONTEXT: ContextVar[str | None] = ContextVar("mood_active_char
 _RUNTIME_CACHE: dict[str, EmotionalRuntime] = {"kira": _emotional_runtime}
 _RUNTIME_MIGRATED_IDS: set[str] = set()
 _RUNTIME_CACHE_LOCK = threading.RLock()
+_RUNTIME_RECOVERY_CHECKED: set[str] = set()
 _RUNTIME_INIT_FAILURES: set[str] = set()
 _RUNTIME_TRANSITION_LOCKS: dict[str, threading.RLock] = {}
 _RUNTIME_TRANSITION_LOCKS_GUARD = threading.Lock()
@@ -248,6 +249,13 @@ def _runtime_for(character_id=None) -> EmotionalRuntime:
         if runtime is None:
             runtime = EmotionalRuntime(path=_runtime_path(owner))
             _RUNTIME_CACHE[owner] = runtime
+        if owner not in _RUNTIME_RECOVERY_CHECKED:
+            # A durable active marker means the previous process may have crashed
+            # while Rust authority was live. Recover before exposing this runtime.
+            from .emotion.rust_runtime_integration import integration
+
+            integration().recover_interrupted_authority(owner, runtime)
+            _RUNTIME_RECOVERY_CHECKED.add(owner)
         return runtime
 
 
