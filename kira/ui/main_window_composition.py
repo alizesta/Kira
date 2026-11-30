@@ -51,7 +51,6 @@ def initialize_main_window(
         ChatAttachmentController,
         CompanionBubble,
         CompanionWindow,
-        EmotionDirector,
         EmotionFaceAnimator,
         LOAD_WARNINGS,
         QFrame,

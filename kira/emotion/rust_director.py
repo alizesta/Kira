@@ -53,6 +53,7 @@ class RustEmotionDirector:
         self._listening = False
         self._last_signature = None
         self._last_frame = self._neutral_frame()
+        self._preview = None
 
     @classmethod
     def from_default(cls, mood_service, *, character_id: Callable[[], str]):
@@ -125,17 +126,15 @@ class RustEmotionDirector:
         emotion_id = self.library.resolve_name(name)
         if emotion_id is None:
             return False
-        self.mood_service.on_reply(
-            [emotion_id],
-            65 if intensity is None else float(intensity),
-            now=self.clock(),
-            character_id=self._cid(),
-        )
+        level = 65 if intensity is None else max(0.0, min(100.0, float(intensity)))
+        expiry = None if hold is None else self.clock() + max(0.0, float(hold))
+        self._preview = (emotion_id, level, expiry)
         self.engine.changed()
         return True
 
     def release_direct(self, now=None):
-        self.event("response_cancelled", now=now)
+        self._preview = None
+        self.engine.changed()
 
     def set_speaking(self, on):
         self._speaking = bool(on)
@@ -145,13 +144,16 @@ class RustEmotionDirector:
         return str(self.mood_service.current(character_id=self._cid()).get("emotion", "neutral") or "neutral")
 
     def tick(self, now=None):
-        state = self.mood_service.current(
-            now=self.clock() if now is None else now,
-            character_id=self._cid(),
-        )
-        emotion_id = self.library.resolve_name(state.get("emotion", "neutral")) or "neutral"
+        timestamp = self.clock() if now is None else float(now)
+        preview = self._preview
+        if preview is not None and (preview[2] is None or timestamp < preview[2]):
+            emotion_id, intensity, _expiry = preview
+        else:
+            self._preview = None
+            state = self.mood_service.current(now=timestamp, character_id=self._cid())
+            emotion_id = self.library.resolve_name(state.get("emotion", "neutral")) or "neutral"
+            intensity = max(0.0, min(100.0, float(state.get("intensity", 0.0) or 0.0)))
         emotion = self.library.get(emotion_id)
-        intensity = max(0.0, min(100.0, float(state.get("intensity", 0.0) or 0.0)))
         if emotion is None:
             return self._neutral_frame()
 

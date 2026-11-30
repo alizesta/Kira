@@ -825,11 +825,9 @@ class RuntimeController(RuntimeVoiceMixin, WindowFeatureController):
         if self.context.state.cur is not self.context.state.front:
             return
         try:
-            hint = self.context.services.mood_service.avatar_hint(
-                character_id=self.context.state.cur.cid
-            )
-            if hint:
-                self.context.adapters.director.request_direct(hint[0], hint[1])
+            # The animator reads the latest Rust snapshot directly; never feed a
+            # derived mood back as a new emotional event.
+            self.context.adapters.director.tick()
         except Exception:                                         # noqa: BLE001
             pass
 
