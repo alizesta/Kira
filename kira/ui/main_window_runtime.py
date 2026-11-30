@@ -276,14 +276,12 @@ class RuntimeController(RuntimeVoiceMixin, WindowFeatureController):
         elif phase == "plan_step":
             label = f"مرحله {e.get('i', '?')} از {e.get('n', '?')}: {e.get('title', '')}"
             if self.context.state.cur is self.context.state.front:
-                if self.context.state.cur is self.context.state.front:
                 self.context.views.status.setText("🧭 " + label)
-            if self.context.state.cur is self.context.state.front:
                 self.context.views.kode_activity.begin(label, key=f"plan:{e.get('i', '?')}")
         elif phase == "plan_ready":
             label = f"برنامه آماده شد: {e.get('n', '?')} مرحله" + (f" — {e['estimate']}" if e.get("estimate") else "")
-            self.context.views.status.setText("🧭 " + label)
             if self.context.state.cur is self.context.state.front:
+                self.context.views.status.setText("🧭 " + label)
                 self.context.views.kode_activity.add_done(label)
 
     def on_stream_done(self, res):
