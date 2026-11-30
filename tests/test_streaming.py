@@ -244,7 +244,7 @@ class RouterStreamTests(unittest.TestCase):
     def test_transient_failure_before_first_token_retries_same_route_once(self):
         s, r = make("groq", "cloudflare")
         f = post_table({
-            "groq": [Resp(503), StreamResp(sse("single answer"))],
+            "groq": [StreamResp([], status=503, body={"error": {"message": "temporary"}}), StreamResp(sse("single answer"))],
             "cloudflare": AssertionError("same-route retry should recover before failover"),
         })
         with mock.patch("requests.post", f):
