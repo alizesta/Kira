@@ -223,15 +223,25 @@ fn import_learning(
     }
 
     let changed = traits.iter().any(|(name, value)| (value - baseline[name]).abs() > 1e-9);
+    // Historical Python snapshots can contain learned trait values without the newer
+    // feedback_evidence ledger. Never invent provenance for those values: retain the
+    // evidence records that do exist, but restore the canonical baseline for unproven drift.
+    // This keeps first-start migration recoverable without accepting unaudited learning.
     let revision = if changed {
-        let category = applied_category.ok_or_else(|| {
-            "legacy learned traits differ from baseline without matching applied feedback evidence".to_owned()
-        })?;
-        json!({
-            "version": 1,
-            "created_at": latest_evidence_at,
-            "cause": {"kind": "feedback", "category": category, "confidence": 1.0},
-        })
+        if let Some(category) = applied_category {
+            json!({
+                "version": 1,
+                "created_at": latest_evidence_at,
+                "cause": {"kind": "feedback", "category": category, "confidence": 1.0},
+            })
+        } else {
+            traits = baseline.clone();
+            json!({
+                "version": 0,
+                "created_at": 0.0,
+                "cause": {"kind": "baseline"},
+            })
+        }
     } else {
         json!({
             "version": 0,
