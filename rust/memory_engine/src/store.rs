@@ -807,6 +807,11 @@ fn verify_integrity(connection: &Connection) -> Result<(), MemoryError> {
     if result != "ok" {
         return Err(MemoryError::CorruptDatabase(result));
     }
+    let mut statement = connection.prepare("PRAGMA foreign_key_check")?;
+    let mut violations = statement.query([])?;
+    if violations.next()?.is_some() {
+        return Err(MemoryError::CorruptDatabase("foreign-key integrity check failed".to_owned()));
+    }
     Ok(())
 }
 
