@@ -205,3 +205,12 @@
 - Added unit coverage for retry count, delays, transient classification and permanent failures.
 - Wired retry utility into non-streaming LLM chat and native tool-call execution; streamed turns are not replayed after partial output.
 - Tests authored but not executed in remote-only environment.
+
+## TASK-021 Implementation Notes (2026-11-30)
+
+- Added automatic surface-tier ordering: `qwen2.5:3b` first, then `gemini-flash-lite-latest`, followed by remaining eligible local/cloud routes. Deep-role ordering prefers `gemini-4-hydrogen` then `gemini-3.8-flash`; generic Gemini routes remain failover candidates.
+- Kept network privacy, role provider/model allowlists, route enablement, provider health/cooldown, manual route choice and explicit per-request route preference intact. `local_only` still filters every cloud route before tier ordering.
+- ToolAgent's model-based tool rounds now execute under the `deep` role; deterministic fast local commands do not make an LLM request and remain outside that scope.
+- Vision detail/OCR requests (detail/read-small-text hints or extracted OCR text of at least 120 characters) request the heavy vision tier. Gemini 4 Hydrogen is preferred, then Gemini 3.8 Flash; if neither is configured and eligible, normal vision-capable routes remain available.
+- Added `tests/test_task_based_model_routing.py` for fast/deep ordering, local-only privacy, manual override, and OCR/detail escalation.
+- Source changes and GitHub fetch-back are complete. Tests have **not** been executed under the current owner verification waiver. TTFT improvement is not measured in this environment; keep TASK-021 in progress until local latency benchmarks and the task's runtime acceptance checks are authorized and completed.
