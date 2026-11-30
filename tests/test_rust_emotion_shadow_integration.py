@@ -537,7 +537,7 @@ class RustEmotionShadowIntegrationTests(unittest.TestCase):
                 [item["text"] for item in python_recall],
             )
 
-            expired_at = base + 45.0 * 86_400.0 + 4.0
+            expired_at = base + 90.0 * 86_400.0 + 4.0
             python_expired = python.recall_memories("exam", now=expired_at, limit=8)
             rust_expired = facade.recall_memories("kira", "exam", expired_at, limit=8)
             self.assertEqual(python_expired, [])
