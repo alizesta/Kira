@@ -753,6 +753,236 @@ class RustSelfAwarenessShadow:
             return None
         return envelope
 
+    @classmethod
+    def python_runtime_projection(
+        cls, aggregate: Mapping[str, Any], character_id: str, now: float,
+    ) -> dict[str, Any]:
+        """Convert a validated schema-v4 aggregate into the legacy Python runtime shape."""
+        cid = cls._id(character_id)
+        timestamp = float(now)
+        if not math.isfinite(timestamp) or timestamp < 0:
+            raise RustSelfAwarenessUnavailable("recovery timestamp is invalid")
+
+        def require_number(value: Any, label: str, low: float = 0.0, high: float | None = None) -> float:
+            if isinstance(value, bool) or not isinstance(value, (int, float)):
+                raise RustSelfAwarenessUnavailable(f"aggregate {label} is not numeric")
+            number = float(value)
+            if not math.isfinite(number) or number < low or (high is not None and number > high):
+                raise RustSelfAwarenessUnavailable(f"aggregate {label} is outside its valid range")
+            return number
+
+        if (
+            not isinstance(aggregate, Mapping)
+            or aggregate.get("schema_version") != 4
+            or aggregate.get("character_id") != cid
+        ):
+            raise RustSelfAwarenessUnavailable("aggregate recovery payload has invalid schema or character scope")
+        captured_at = require_number(aggregate.get("captured_at"), "captured_at")
+        if captured_at > timestamp:
+            raise RustSelfAwarenessUnavailable("aggregate recovery payload is from the future")
+
+        snapshot = aggregate.get("snapshot")
+        if (
+            not isinstance(snapshot, Mapping)
+            or snapshot.get("schema_version") != 3
+            or snapshot.get("character_id") != cid
+            or snapshot.get("captured_at") != captured_at
+        ):
+            raise RustSelfAwarenessUnavailable("aggregate character snapshot is invalid or out of scope")
+        profile = snapshot.get("profile")
+        if not isinstance(profile, Mapping) or profile.get("id") != cid:
+            raise RustSelfAwarenessUnavailable("aggregate character profile is invalid or out of scope")
+
+        from .runtime import BEHAVIORS, DEFAULTS, EMOTIONS, RELATIONSHIP_KEYS, USER_EFFECTS
+        from ..character.traits import BASE_TRAITS
+
+        raw_baseline = profile.get("baseline_traits")
+        if not isinstance(raw_baseline, Mapping) or set(raw_baseline) != set(BASE_TRAITS):
+            raise RustSelfAwarenessUnavailable("aggregate baseline trait set is incomplete")
+        baseline = {
+            str(name): require_number(value, f"baseline_traits.{name}", 0.0, 1.0)
+            for name, value in raw_baseline.items()
+        }
+
+        try:
+            engine = json.loads(str(snapshot.get("emotional_engine_json", "")))
+            learning = json.loads(str(aggregate.get("learning_json", "")))
+        except (TypeError, ValueError, RecursionError) as error:
+            raise RustSelfAwarenessUnavailable("aggregate engine or learning payload is unreadable") from error
+        if not isinstance(engine, Mapping) or engine.get("schema") != 1:
+            raise RustSelfAwarenessUnavailable("aggregate emotional engine schema is invalid")
+        if (
+            not isinstance(learning, Mapping)
+            or learning.get("schema_version") != 1
+            or learning.get("character_id") != cid
+        ):
+            raise RustSelfAwarenessUnavailable("aggregate learning payload is invalid or out of scope")
+
+        updated = require_number(engine.get("updated_at"), "updated_at")
+        last_interaction = require_number(engine.get("last_interaction", 0.0), "last_interaction")
+        if updated > captured_at or last_interaction > captured_at:
+            raise RustSelfAwarenessUnavailable("aggregate engine timestamps exceed the captured generation")
+
+        def score_map(source: Any, allowed: set[str], label: str) -> dict[str, float]:
+            if not isinstance(source, Mapping):
+                raise RustSelfAwarenessUnavailable(f"aggregate {label} is not a mapping")
+            result: dict[str, float] = {}
+            for name, value in source.items():
+                if not isinstance(name, str) or name not in allowed:
+                    raise RustSelfAwarenessUnavailable(f"aggregate {label} contains an unsupported key")
+                result[name] = require_number(value, f"{label}.{name}", 0.0, 100.0)
+            return result
+
+        emotions = score_map(engine.get("emotions"), EMOTIONS, "emotions")
+        behaviors = score_map(engine.get("behaviors"), BEHAVIORS, "behaviors")
+        raw_relationship = engine.get("relationship")
+        if not isinstance(raw_relationship, Mapping) or set(raw_relationship) != set(RELATIONSHIP_KEYS):
+            raise RustSelfAwarenessUnavailable("aggregate relationship projection is incomplete")
+        relationship = {
+            key: require_number(raw_relationship[key], f"relationship.{key}", 0.0, 100.0)
+            for key in RELATIONSHIP_KEYS
+        }
+        energy = require_number(engine.get("energy"), "energy", 0.0, 100.0)
+
+        raw_signals = engine.get("last_user_signals", [])
+        valid_signals = set(USER_EFFECTS)
+        if (
+            not isinstance(raw_signals, list)
+            or any(not isinstance(signal, str) or signal not in valid_signals for signal in raw_signals)
+        ):
+            raise RustSelfAwarenessUnavailable("aggregate user-signal history is invalid")
+
+        raw_events = engine.get("recent_events", [])
+        if not isinstance(raw_events, list) or len(raw_events) > 80:
+            raise RustSelfAwarenessUnavailable("aggregate recent-event history is invalid")
+        recent_events: list[dict[str, Any]] = []
+        for item in raw_events:
+            if not isinstance(item, Mapping) or not isinstance(item.get("name"), str) or not item["name"].strip():
+                raise RustSelfAwarenessUnavailable("aggregate recent-event record is invalid")
+            event_at = require_number(item.get("at"), "recent_event.at")
+            if event_at > captured_at:
+                raise RustSelfAwarenessUnavailable("aggregate recent event is from the future")
+            detail = item.get("detail", "")
+            if not isinstance(detail, str):
+                raise RustSelfAwarenessUnavailable("aggregate recent-event detail is invalid")
+            recent_events.append({"name": item["name"][:80], "at": event_at, "detail": detail[:180]})
+
+        learning_profile = learning.get("profile")
+        if not isinstance(learning_profile, Mapping):
+            raise RustSelfAwarenessUnavailable("aggregate learning profile is missing")
+        raw_traits = learning_profile.get("traits")
+        if not isinstance(raw_traits, Mapping) or set(raw_traits) != set(baseline):
+            raise RustSelfAwarenessUnavailable("aggregate learned trait set is incomplete")
+        traits = {
+            str(name): require_number(value, f"learning.traits.{name}", 0.0, 1.0)
+            for name, value in raw_traits.items()
+        }
+        raw_evidence = learning_profile.get("evidence")
+        if not isinstance(raw_evidence, Mapping):
+            raise RustSelfAwarenessUnavailable("aggregate feedback evidence is invalid")
+        feedback_evidence: dict[str, dict[str, Any]] = {}
+        for name, record in raw_evidence.items():
+            if not isinstance(name, str) or not isinstance(record, Mapping):
+                raise RustSelfAwarenessUnavailable("aggregate feedback evidence record is invalid")
+            count = record.get("count")
+            applied = record.get("applied")
+            if (
+                isinstance(count, bool) or not isinstance(count, int) or count < 0
+                or isinstance(applied, bool) or not isinstance(applied, int)
+                or applied < 0 or applied > count
+            ):
+                raise RustSelfAwarenessUnavailable("aggregate feedback evidence counters are invalid")
+            last_at = record.get("last_at")
+            last_at_value = 0.0 if last_at is None else require_number(last_at, f"feedback_evidence.{name}.last_at")
+            if last_at_value > captured_at:
+                raise RustSelfAwarenessUnavailable("aggregate feedback evidence is from the future")
+            feedback_evidence[name[:80]] = {
+                "count": count, "applied": applied, "last_at": last_at_value,
+            }
+
+        raw_memories = snapshot.get("emotional_memories")
+        if not isinstance(raw_memories, list) or len(raw_memories) > 120:
+            raise RustSelfAwarenessUnavailable("aggregate emotional-memory list is invalid")
+        memories: list[dict[str, Any]] = []
+        seen_memory_ids: set[str] = set()
+        for item in raw_memories:
+            if not isinstance(item, Mapping) or item.get("character_id") != cid:
+                raise RustSelfAwarenessUnavailable("aggregate memory belongs to another character")
+            memory_id_value = item.get("id")
+            kind = item.get("kind")
+            text = item.get("text")
+            if (
+                not isinstance(memory_id_value, str) or not memory_id_value
+                or memory_id_value in seen_memory_ids
+                or kind not in ("interaction", "kira_emotion")
+                or not isinstance(text, str) or not text.strip()
+            ):
+                raise RustSelfAwarenessUnavailable("aggregate memory record is malformed or duplicated")
+            seen_memory_ids.add(memory_id_value)
+            created = item.get("created_at")
+            reinforced = item.get("reinforced_at")
+            recalled = item.get("last_recalled_at")
+            recall_count = item.get("recall_count")
+            reinforcements = item.get("reinforcements")
+            integer_fields = (created, reinforced, recalled, recall_count, reinforcements)
+            if any(isinstance(value, bool) or not isinstance(value, int) or value < 0 for value in integer_fields):
+                raise RustSelfAwarenessUnavailable("aggregate memory counters or timestamps are invalid")
+            if created > reinforced or reinforced > captured_at or recalled > captured_at:
+                raise RustSelfAwarenessUnavailable("aggregate memory timestamps are inconsistent")
+            impact = require_number(item.get("impact"), "memory.impact", 0.0, 100.0)
+            provenance = item.get("provenance")
+            signal = None
+            if provenance == "character_reply":
+                if kind != "kira_emotion":
+                    raise RustSelfAwarenessUnavailable("aggregate character-reply memory kind is invalid")
+            elif isinstance(provenance, Mapping) and set(provenance) == {"user_interaction"}:
+                user_interaction = provenance.get("user_interaction")
+                if not isinstance(user_interaction, Mapping) or set(user_interaction) != {"signal"}:
+                    raise RustSelfAwarenessUnavailable("aggregate user-interaction memory provenance is invalid")
+                signal = user_interaction.get("signal")
+                if signal is not None and (not isinstance(signal, str) or signal not in valid_signals):
+                    raise RustSelfAwarenessUnavailable("aggregate memory signal is invalid")
+                if kind != "interaction":
+                    raise RustSelfAwarenessUnavailable("aggregate interaction memory kind is invalid")
+            else:
+                raise RustSelfAwarenessUnavailable("aggregate memory provenance is unsupported")
+            speaker = item.get("speaker")
+            expected_speaker = "assistant" if kind == "kira_emotion" else "user"
+            if speaker != expected_speaker:
+                raise RustSelfAwarenessUnavailable("aggregate memory speaker does not match its kind")
+            memories.append({
+                "id": memory_id_value, "kind": kind, "signal": signal,
+                "speaker": expected_speaker, "text": text[:280], "impact": impact,
+                "created": float(created), "reinforced_at": float(reinforced),
+                "last_recalled": float(recalled), "recall_count": recall_count,
+                "reinforcements": reinforcements,
+            })
+
+        initiative = next((
+            item for item in reversed(recent_events)
+            if item["name"] in ("initiative", "proactive_check_in")
+        ), {})
+        state = {
+            "schema": 3,
+            "updated": updated,
+            "last_interaction": last_interaction,
+            "emotions": emotions,
+            "behaviors": behaviors,
+            "energy": energy,
+            "relationship": relationship,
+            "memories": memories,
+            "recent_events": recent_events,
+            "last_user_signals": list(raw_signals),
+            "personality_traits": traits,
+            "feedback_evidence": feedback_evidence,
+            "last_initiative": float(initiative.get("at", 0.0) or 0.0),
+            "last_initiative_memory_id": (
+                str(initiative.get("detail") or "")[:64]
+                if initiative.get("name") == "proactive_check_in" else ""
+            ),
+        }
+        return {"base_traits": baseline, "state": state}
+
     def save(self, character_id: str, now: float) -> Path:
         cid = self._id(character_id)
         timestamp = float(now)
