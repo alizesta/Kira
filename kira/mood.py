@@ -148,13 +148,6 @@ def _canonical_rust_event(character_id, now, provenance, payload, confidence=1.0
     }
 
 
-def set_rust_rollout_enabled(character_id, enabled):
-    """Control the retired diagnostic mirror; enabling it is intentionally rejected."""
-    from .emotion.rust_runtime_integration import set_rust_rollout_enabled as set_enabled
-
-    set_enabled(character_id, enabled)
-
-
 def set_rust_authority_enabled(
     character_id,
     enabled,
@@ -203,10 +196,6 @@ def record_rust_user_confirmed_capability(
     )
 
 
-def rollback_rust_authority(character_id, now=None):
-    """Python emotional authority has been retired; rollback to it is disabled."""
-    raise RuntimeError("Python emotion rollback is disabled; Rust remains the sole authority.")
-
 def rust_authority_enabled(character_id=None):
     """Return whether the character's Rust aggregate is the active production authority."""
     from .emotion.rust_runtime_integration import integration
@@ -238,7 +227,7 @@ def _apply_authoritative_event(now, provenance, payload):
 
     owner = _current_character_id()
     event = _canonical_rust_event(owner, now, provenance, payload)
-    return integration().verify_event(owner, None, event, now, lambda: None)
+    return integration().apply_event(owner, event, now)
 
 
 def _apply_authoritative_feedback(now, category):
@@ -249,7 +238,7 @@ def _apply_authoritative_feedback(now, category):
         owner, now, "classifier",
         {"kind": "feedback", "category": category, "evidence_confidence": 1.0},
     )
-    return integration().verify_feedback_event(owner, None, None, event, now, lambda: None)
+    return integration().apply_event(owner, event, now)
 
 
 def set_character_traits(character_id, base_traits=None):
