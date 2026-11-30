@@ -45,7 +45,7 @@
 ### Phase 2 — Dynamic Emotional Decay Engine (Priority 2)
 *Goal: Prevent emotional parameters (stress, shyness, frustration, excitement) from locking at peak values by introducing time-based decay toward character baselines.*
 
-- [ ] **TASK-019: Time-Based Emotional Decay Formula in Rust**
+- [~] **TASK-019: Time-Based Emotional Decay Formula in Rust**
   - **Target Layer:** Rust Core (`rust/emotional_engine`) + PyO3 Bindings
   - **Scope:** Add `delta_time` elapsed calculation to `EmotionState` so active emotional parameters decay smoothly toward each parameter's baseline value over time when no new stimuli occur.
   - **Acceptance Criteria:** `cargo test` verifies monotonic decay back to baseline over simulated elapsed intervals without underflow/overflow.
@@ -106,12 +106,20 @@
 - Latest GitHub PR metadata reports mergeable=true against new-main; no CI status checks are currently reported. Local/runtime tests remain pending.
 - Implementation/code-review portion is complete for TASK-016. Remaining acceptance verification is local/runtime testing, which is intentionally deferred; this remote-only environment cannot execute the app.
 
+## TASK-019 Investigation & Implementation Notes
+
+- Existing engine already calculates elapsed time from the per-character `updated_at` timestamp and applies half-life decay toward zero emotion baseline and configured personality behavior baselines.
+- Added saturating energy recovery in the same elapsed-time transition: very large finite intervals now cap energy at 100 before multiplication can overflow (previously an overflow could be interpreted by the generic clamp as zero).
+- Added native regression coverage for monotonic decay of angry, shy, embarrassed, frustrated, excited and fearful state values; zero elapsed time; invalid/backward timestamps; and an extreme finite elapsed interval.
+- Decay policy remains shared/default for all characters in TASK-019. Per-character decay-rate profiles and reactions.json integration remain TASK-020 scope.
+- Tests have been authored but not executed in this remote-only GitHub environment. Do not mark TASK-019 complete until cargo test and relevant bridge/runtime checks are run.
+
 ## Progress Summary
 
 | Phase | Total Tasks | Done | In Progress | Pending |
 | :--- | :---: | :---: | :---: | :---: |
 | Phase 1: Memory & Persona Isolation | 3 | 0 | 1 | 2 |
-| Phase 2: Dynamic Emotional Decay | 2 | 0 | 0 | 2 |
+| Phase 2: Dynamic Emotional Decay | 2 | 0 | 1 | 1 |
 | Phase 3: Smart Routing & Auto-Retry | 2 | 0 | 0 | 2 |
 | Phase 4: TTS Bridge & Safe Updater | 2 | 0 | 0 | 2 |
-| **Total** | **9** | **0** | **1** | **8** |
+| **Total** | **9** | **0** | **2** | **7** |
