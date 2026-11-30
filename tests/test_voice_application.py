@@ -250,10 +250,16 @@ class VoiceApplicationServiceTests(unittest.TestCase):
         self.assertEqual(service.settings["character_tts_profiles"]["ren"]["engine"], "cloud")
 
     def test_live_ui_engine_changes_refresh_bridge_before_discovery(self):
+        self.service.apply_character_settings(
+            self.service.settings, {"voice_rate": 125, "voice_volume": 0.7}
+        )
         self.service.settings["tts_engine"] = "kitten"
         speakers = self.service.get_speakers()
         self.assertEqual(self.service.tts_bridge.default_engine, "kitten")
         self.assertEqual([item["id"] for item in speakers], ["pico", "nano", "mini"])
+        self.assertEqual(self.speaker.settings["default_tts_backend"], "kitten")
+        self.assertEqual(self.speaker.settings["voice_rate"], 125)
+        self.assertEqual(self.speaker.settings["voice_volume"], 0.7)
 
     def test_backend_registration_activates_preconfigured_default_engine(self):
         from kira.tts_bridge import CallableTTSBackend
