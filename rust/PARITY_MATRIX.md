@@ -1,29 +1,44 @@
-# Python → Rust parity matrix
+# Rust emotion migration — source and acceptance matrix
 
-Baseline inspected on branch `کیرا-rust`. Python remains authoritative until every required row has fixtures and parity tests.
+**Production branch:** new-main  
+**Status basis:** static source review only. The repository owner runs all tests and Windows acceptance; this file does not claim runtime verification.
 
-| Capability | Existing Python owner | Rust status | Required parity evidence |
+| Capability | Production owner | Source status | Owner verification still required |
 |---|---|---|---|
-| Emotion vocabulary and bounds | `kira/emotion/runtime.py` | Emotion allowlist is enforced for effects; batched user/model paths ignore unknown tags like Python, while the single-signal compatibility and typed APIs remain strict | all supported tags and invalid-tag behavior; native Cargo run pending |
-| User signal effects (16 signals) | `EmotionalRuntime.on_user_message` / `on_model_signals` | Frozen fixture has all 16 source maps; integration tests cover each signal plus complete batched and 0.6-weight model-signal paths. Batched messages ignore unknown tags like Python but preserve the deduplicated tag list, charge/count once; model signals skip unsupported/prior/duplicate tags and add no message charge. Behavior bumps use Python-compatible 3-decimal rounding; suppressions retain direct-clamp semantics. Native callers also have typed `UserSignal` entry points; Python-visible string APIs remain compatible. | Native execution of the single, batch, and model matrix; timestamp and event parity |
-| Reply emotion carry-over | `EmotionalRuntime.on_reply` | Frozen fixture contains all 20 `REPLY_BEHAVIORS`; integration matrix checks all 20, reply energy, `kira_reply` event, and separate `observe_relationship_reply` call per bridge contract. Weights 0.88/0.58/0.40 remain in place. | Native 20-tag matrix run; reply memory remains Python-owned |
-| Emotion decay | `_advance` + `_decay` | Configurable 22-minute half-life and visibility threshold ported; decimal formatting helper mirrors Python `round(value, 3)` cases; threshold is checked before rounding. Frozen policy fixture and boundary tests added. | Native exact-rounding, 0.8 visibility, configured half-life and backwards-time tests |
-| Behavior decay | `_advance` + `_decay` | Configurable 55-minute half-life and four personality baselines; same Python rounding/visibility semantics; half-life and baseline tests authored. | Native half-life, floor and visibility-boundary tests |
-| Energy | `emotional_runtime` config | Frozen defaults include 0.0032 recovery, 0.7 per user message and 0.35 per reply; batch, reply and elapsed tests authored. | Native configured/start/cap/elapsed tests |
-| Relationship drift | `character/relationship.py` | All 14 deltas configurable with Python defaults and partial override; batch/model/reply/feedback paths use configured policy. Reply emotion and relationship reply remain separate calls; feedback fixture covers all six immediate emotion maps; tension recovery runs through `advance(now)`. | Native user/model/reply/feedback/restore and once-per-interval recovery matrix |
-| Emotional memories | `EmotionalRuntime._memory` / `recall_memories` | `EmotionalMemoryStore` implements scoped create/reinforce/recall/prune/restore, deterministic IDs, duplicate selection, Persian/Arabic normalization, synonym/trigram recall, impact+recency+signal+overlap ranking and 45/90-day retention. Native contract tests cover lifecycle, capacity, serialization and both TTL boundaries; real PyO3 integration now compares Python and Rust create/reinforce/ordered recall/expiry. | Run `memory_contracts.rs` and `test_python_and_rust_emotional_memory_create_reinforce_recall_and_expiry_match`; zero field/order mismatches required |
-| Personality trait learning | `character/traits.py`, `character/learning.py`, `EmotionalRuntime.observe_feedback` | `LearningState` implements all six Python feedback delta maps, per-category repetition threshold (2), 8-hour cooldown, profile-relative ±0.12 bounds, confidence floor, capped update step, version history and rollback. `learning_contracts.rs` covers all rules and scope. Learning is persisted in aggregate schema v4; v3 snapshots deliberately leave live learning untouched. | Native learning contract and aggregate restart/migration tests; runtime execution remains pending |
-| Away-time behavior | `EmotionalRuntime.on_user_message` | 45-minute wait, 6-hour reunion, and 24-hour nostalgia thresholds are fixture-driven; exact-boundary tests verify bored/reunion/nostalgic outcomes. Event history cap/latest-12 projection remain implemented. | Native threshold/event timestamp tests and restart continuity |
-| Confidence and typed evidence | Python classifier confidence + explicit feedback | Canonical Rust events validate confidence in [0,1] and scale classifier/model/reply/feedback/initiative impulses without scaling the once-per-message energy/familiarity charge. Invalid evidence is rejected atomically. | `behavioral_edge_cases.rs`, `learning_contracts.rs` and real extension parity execution |
-| Emotion hysteresis and momentum | Rust semantic emotion projection | Active emotion uses an 8-point challenger margin; per-emotion momentum follows bounded impulses and half-life decay. New regression cases cover near-ties, exact switching margin and decay. | Native `behavioral_edge_cases.rs` run |
-| Character initiative | Python profile baseline traits | Rust initiative events map six kinds to profile-specific trait dimensions and scale impulses by immutable per-character baseline traits and event confidence. | Native profile-trait and confidence edge-case run |
-| Snapshot and recovery | Python persistence + Rust aggregate state | Aggregate schema v4 wraps the unchanged v3 emotion snapshot and persists learning; tests cover v4 round-trip, v3 compatibility, new-registry restart of emotion/memory/self-model/learning, foreign/corrupt nested data and atomic restore. Python sidecar integration covers restart and corrupt-file refusal without mutating live state. | Run aggregate snapshot, memory contract and real PyO3 sidecar integration tests |
-| Configured emotion-library triggers | `EmotionalRuntime.trigger` + `emotion_library/events.json` | `RuntimeEventEffects` and public `EmotionalEngine.trigger_event(event, now, effects_json, detail)` apply validated allowlisted numeric maps. Fixture mirrors all 17 library event definitions (including empty maps); effects do not execute UI/avatar actions. | Native all-17 matrix and invalid/non-finite/unknown-key tests; verify Python shadow adapter call path |
-| Per-character isolation | `mood.py` active-character cache | Registry contract added | interleaved Kira/Ren/Mika events and persistence namespaces |
-| Optional Python shadow adapter | `kira/emotion/rust_shadow.py`, `rust_self_awareness_shadow.py` | Explicit opt-in helpers support fresh construction, policy-preserving seed and isolated aggregate memory. Real integration harness covers 16 signals, batch/model, 20 replies, 6 feedback categories, 17 events, decay/absence, configured restore, memory create/reinforce/recall/expiry, snapshot restart and corruption refusal. No production authority wiring. | Run `tests/test_rust_emotion_shadow_integration.py` against an actual locally built PyO3 extension; zero mismatches required. Native Cargo and Windows/PyO3 verification remain mandatory |
-| Prompt/avatar projections | `mood.py` | Python adapter not started | byte/semantic-compatible output snapshots |
-| Rule reflection | `brain.py` | Evidence-bounded data contract only | false tool claim, hidden failure, contradiction, TTL and rate-limit fixtures |
-| Model reflection | `brain.py` | Remains Python-owned | opt-in, budget, cancellation and no-loop tests |
-| Shared evidence memory | `evidence_memory*.py` | Explicitly out of scope | no duplicate database or cross-character emotional-memory leakage |
+| Per-character emotional state and deterministic transitions | Rust aggregate | Implemented in the native character runtime | Native build/import; event and transition parity |
+| User-state, feedback and reply classification | Rust classifier | Native facade is wired to the production mood path | Full vocabulary, invalid-input and confidence-boundary parity |
+| Behavior decisions and initiative policy | Rust behavior module | Production decision adapter delegates to Rust | Decision parity, sensitive-context and deterministic tie-break cases |
+| Relationship, energy, decay and emotion continuity | Rust aggregate | Native state and time progression are persisted | Timing/decay boundaries and restart continuity |
+| Emotional memory, learning, self-model and reflection policy | Rust aggregate | Character-scoped facade and evidence validation are wired | Retention, provenance, confidence, deduplication and recovery |
+| Emotion tag parsing and semantic normalization | Rust bridge/domain API | Python extracts transport wrappers; Rust parses supported emotion metadata and validates values | Supported syntax, malformed/partial tags and output compatibility |
+| Emotion library/config validation and resolution | Rust library API | Python supplies source assets/config; Rust validates and resolves runtime policy | Kira/Ren/Mika profile parity and malformed-config rejection |
+| Emotional prompt-state composition | Rust prompt builder | Production prompt path calls native builder | Prompt projection parity for chat/strict modes |
+| Snapshot save/restore, recovery and rollback | Rust persistence | Native per-character sidecar operations and recovery markers are wired | Crash injection, corrupted primary fallback, rollback and restart |
+| Character isolation | Rust CharacterId + per-character aggregate/store | Character IDs are carried through the native boundary and sidecar paths | Concurrent Kira/Ren/Mika isolation under Windows |
+| Python application and presentation adapters | Python | Qt/UI, LLM/audio/provider calls, raw tool-result collection and avatar rendering remain application-owned | Confirm no retired Python emotion authority or silent fallback remains |
 
-**Stage 2 source status:** behavioral rules, memory and learning implementations, snapshot recovery paths, and the named native/PyO3 regression cases are present. None of the new or existing Stage 2 tests has been executed under the owner verification waiver; this matrix records authored source evidence, not runtime PASS. Do not enable production Rust authority based on the presence of these types or tests alone.
+## Source review findings
+
+- Production reads and canonical mutations are routed through the native Rust aggregate after first-access migration.
+- Rust errors propagate after authority activation; the retired Python emotion engine is not a production fallback.
+- The Python adapter supplies character identity, timestamps, legacy file paths and transport/application inputs. It does not own deterministic emotional decisions or interpret persisted emotional snapshots.
+- Canonical state-changing events and emotional-memory writes are persisted at their mutation boundary; semantic snapshots persist time-driven progression before returning.
+- Startup checks interrupted-authority markers and restores the newest valid acknowledged Rust generation before exposing the character.
+- Shutdown is not the sole durability boundary because state changes are persisted as they occur. Normal application shutdown still needs its usual resource cleanup.
+- The old shadow/diagnostic descriptions in earlier bridge documentation were historical and have been replaced by the current production ownership contract.
+
+## Owner-run acceptance gates
+
+| Gate | Required result | Status |
+|---|---|---|
+| Windows Rust release build | Successful build with the supported MSVC toolchain | OWNER TEST PENDING |
+| PyO3 extension | Import and native API smoke test in Kira's target venv | OWNER TEST PENDING |
+| Rust workspace | Format, check, Clippy and Rust tests pass | OWNER TEST PENDING |
+| Python integration | Relevant emotion integration and persistence suites pass | OWNER TEST PENDING |
+| Character isolation | Concurrent Kira/Ren/Mika operations show no cross-character state or file leakage | OWNER TEST PENDING |
+| Persistence/restart | Save, close, relaunch and recover the last acknowledged generation | OWNER TEST PENDING |
+| Fault recovery | Invalid/corrupt primary and interrupted marker recover safely without partial state | OWNER TEST PENDING |
+| Rollback | Restore one character's checkpoint without affecting the other two | OWNER TEST PENDING |
+| Application acceptance | Kira launches, chats, produces expected emotional prompt/avatar projections and relaunches successfully | OWNER TEST PENDING |
+
+Do not change an owner-test status based on authored code, static inspection or the existence of test cases. The owner records the actual command/result after running it.
