@@ -379,7 +379,7 @@ impl SelfAwarenessRuntime {
             }, now)?;
         }
         if correction {
-            model.verified_corrections = model.verified_corrections.saturating_add(1);
+            model.record_verified_correction(id, &[key.to_owned()], whole)?;
         }
         self.state_mut(id)?.replace_self_model(id, model, now)?;
         Ok(serde_json::json!({
