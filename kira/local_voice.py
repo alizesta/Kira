@@ -807,8 +807,9 @@ def _run_dependency_install(
                 cancel_event=cancel_event,
             )
             if checked.returncode:
-                detail = (checked.stdout or checked.stderr or "pip check failed")[-3500:]
-                if not only_intentionally_omitted_dependencies(detail):
+                check_output = checked.stdout or checked.stderr or "pip check failed"
+                if not only_intentionally_omitted_dependencies(check_output):
+                    detail = check_output[-3500:]
                     raise RuntimeError(f"پس از نصب، ناسازگاری وابستگی‌ها شناسایی شد: {detail}")
 
     return result
