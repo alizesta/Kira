@@ -1,0 +1,42 @@
+//! Explicit errors for storage, validation, and recovery.
+use std::{fmt, io};
+
+#[derive(Debug)]
+pub enum MemoryError {
+    InvalidCharacterId(String),
+    InvalidFactId,
+    InvalidInput(&'static str),
+    CharacterMismatch { expected: String, actual: String },
+    SchemaVersion { found: i64, supported: i64 },
+    CorruptDatabase(String),
+    RecoveryUnavailable(String),
+    Sqlite(rusqlite::Error),
+    Io(io::Error),
+    Json(serde_json::Error),
+    LockPoisoned,
+}
+
+impl fmt::Display for MemoryError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::InvalidCharacterId(value) => write!(f, "invalid character id: {value}"),
+            Self::InvalidFactId => f.write_str("invalid fact id"),
+            Self::InvalidInput(message) => write!(f, "invalid memory input: {message}"),
+            Self::CharacterMismatch { expected, actual } =>
+                write!(f, "memory database character mismatch: expected {expected}, found {actual}"),
+            Self::SchemaVersion { found, supported } =>
+                write!(f, "unsupported memory schema version {found}; supported version is {supported}"),
+            Self::CorruptDatabase(message) => write!(f, "memory database is corrupt: {message}"),
+            Self::RecoveryUnavailable(message) => write!(f, "memory recovery unavailable: {message}"),
+            Self::Sqlite(error) => write!(f, "memory SQLite error: {error}"),
+            Self::Io(error) => write!(f, "memory filesystem error: {error}"),
+            Self::Json(error) => write!(f, "memory JSON error: {error}"),
+            Self::LockPoisoned => f.write_str("memory writer lock is poisoned"),
+        }
+    }
+}
+
+impl std::error::Error for MemoryError {}
+impl From<rusqlite::Error> for MemoryError { fn from(value: rusqlite::Error) -> Self { Self::Sqlite(value) } }
+impl From<io::Error> for MemoryError { fn from(value: io::Error) -> Self { Self::Io(value) } }
+impl From<serde_json::Error> for MemoryError { fn from(value: serde_json::Error) -> Self { Self::Json(value) } }
