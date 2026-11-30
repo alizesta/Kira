@@ -124,10 +124,12 @@ class GeminiTTSBackend:
     def _style_for_emotion(emotion) -> str:
         if isinstance(emotion, dict):
             emotions = emotion.get("emotions") or ()
-        elif isinstance(emotion, str):
-            emotions = (emotion,)
         else:
-            emotions = emotion or ()
+            emotions = emotion
+        if isinstance(emotions, str):
+            emotions = (emotions,)
+        elif not isinstance(emotions, (list, tuple, set)):
+            emotions = ()
         styles = {
             "happy": "warm and cheerful",
             "excited": "bright and energetic",
