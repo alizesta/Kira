@@ -10,7 +10,7 @@ from ..core.interfaces.application_ports import VoiceApplicationPorts
 from .voice_application import VoiceApplicationService
 
 
-def create_voice_application_service_factory() -> Callable[[VoiceApplicationPorts], VoiceApplicationService]:
+def create_voice_application_service_factory(*, tts_backends=None) -> Callable[[VoiceApplicationPorts], VoiceApplicationService]:
     """Create Voice service from an explicit set of device and presentation ports."""
     def create(ports: VoiceApplicationPorts) -> VoiceApplicationService:
         if not isinstance(ports, VoiceApplicationPorts):
@@ -26,6 +26,7 @@ def create_voice_application_service_factory() -> Callable[[VoiceApplicationPort
             on_finished=ports.on_finished,
             on_waiting=ports.on_waiting,
             on_partial=ports.on_partial,
+            tts_backends=tts_backends,
         )
 
     return create
