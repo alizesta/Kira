@@ -30,16 +30,17 @@ class TaskBasedRouteTierTests(unittest.TestCase):
         }
         self.engine = route_policy.RoutePolicyEngine()
 
-    def _select(self, items, role, *, settings=None, preferred=""):
+    def _select(self, items, role, *, settings=None, preferred="", vision_only=False):
         ordered, decisions = self.engine.select(
             items,
             settings or self.settings,
             role=role,
             preferred_route_id=preferred,
+            vision_only=vision_only,
             provider_cfg=lambda route: self.providers.get(route.get("provider"), {}),
             provider_kind=routes.provider_kind,
             is_google=routes.is_google,
-            supports_vision=lambda route, cfg: True,
+            supports_vision=lambda route, cfg: bool(cfg.get("vision_enabled") or route.get("vision_capable", True)),
         )
         return [item["id"] for item in ordered], decisions
 
@@ -64,6 +65,58 @@ class TaskBasedRouteTierTests(unittest.TestCase):
     def test_deep_role_prioritizes_heavy_gemini_models(self):
         ordered, _ = self._select(self._routes(), "deep")
         self.assertEqual(ordered, ["gemini-heavy", "gemini-38", "gemini-lite"])
+
+    def test_vision_failover_excludes_google_routes_without_vision_support(self):
+        items = self._routes()
+        items.append({
+            "id": "google-text-only", "provider": "google",
+            "model": "text-only-model", "enabled": True,
+            "vision_capable": False,
+        })
+        ordered, decisions = self._select(items, "surface", vision_only=True)
+        self.assertNotIn("google-text-only", ordered)
+        blocked = {item.route_id: item.reason for item in decisions if not item.allowed}
+        self.assertEqual(blocked["google-text-only"], "route_does_not_support_vision")
+
+    def test_surface_vision_allows_explicit_custom_vision_provider(self):
+        providers = dict(self.providers)
+        providers["openrouter"] = {"enabled": True, "vision_enabled": True}
+        items = [{
+            "id": "custom-vision", "provider": "openrouter",
+            "model": "custom-vl", "enabled": True,
+        }]
+        ordered, _ = self.engine.select(
+            items,
+            self.settings,
+            role="surface",
+            vision_only=True,
+            provider_cfg=lambda route: providers.get(route.get("provider"), {}),
+            provider_kind=routes.provider_kind,
+            is_google=routes.is_google,
+            supports_vision=lambda route, cfg: bool(cfg.get("vision_enabled")),
+        )
+        self.assertEqual([item["id"] for item in ordered], ["custom-vision"])
+
+    def test_surface_vision_rejects_non_google_without_explicit_vision_opt_in(self):
+        providers = dict(self.providers)
+        providers["openrouter"] = {"enabled": True}
+        items = [{
+            "id": "custom-text", "provider": "openrouter",
+            "model": "text-only", "enabled": True,
+        }]
+        ordered, decisions = self.engine.select(
+            items,
+            self.settings,
+            role="surface",
+            vision_only=True,
+            provider_cfg=lambda route: providers.get(route.get("provider"), {}),
+            provider_kind=routes.provider_kind,
+            is_google=routes.is_google,
+            supports_vision=lambda route, cfg: False,
+        )
+        self.assertEqual(ordered, [])
+        blocked = {item.route_id: item.reason for item in decisions if not item.allowed}
+        self.assertEqual(blocked["custom-text"], "route_does_not_support_vision")
 
     def test_local_only_never_routes_surface_turns_to_cloud(self):
         settings = dict(self.settings, network_policy="local_only")
