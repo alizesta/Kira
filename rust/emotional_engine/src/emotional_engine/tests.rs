@@ -264,6 +264,60 @@ fn decay_is_gradual_and_energy_recovers() {
 }
 
 #[test]
+fn emotional_decay_is_monotonic_and_returns_to_baselines_over_elapsed_time() {
+    let mut engine = EmotionalEngine::new(10_000.0).unwrap();
+    let tracked = ["angry", "shy", "embarrassed", "frustrated", "excited", "fearful"];
+    for emotion in tracked {
+        engine.state.emotions.insert(emotion.to_string(), 96.0);
+    }
+    engine.state.behaviors.insert("playful".to_string(), 95.0);
+    engine.state.behaviors.insert("gentle".to_string(), 80.0);
+
+    let mut previous = [96.0_f64; 6];
+    let mut previous_playful = 95.0;
+    let mut previous_gentle = 80.0;
+    for step in 1..=24 {
+        engine.advance(10_000.0 + step as f64 * 660.0).unwrap();
+        for (index, emotion) in tracked.iter().enumerate() {
+            let current = engine.state.emotions.get(*emotion).copied().unwrap_or(0.0);
+            assert!((0.0..=100.0).contains(&current), "{emotion}: {current}");
+            assert!(current <= previous[index], "{emotion} increased: {} -> {current}", previous[index]);
+            previous[index] = current;
+        }
+        let playful = engine.state.behaviors["playful"];
+        let gentle = engine.state.behaviors.get("gentle").copied().unwrap_or(0.0);
+        assert!(playful >= 15.0 && playful <= previous_playful);
+        assert!(gentle <= previous_gentle && gentle >= 0.0);
+        previous_playful = playful;
+        previous_gentle = gentle;
+    }
+
+    assert!(tracked.iter().all(|emotion| {
+        engine.state.emotions.get(*emotion).copied().unwrap_or(0.0) < 0.8
+    }));
+    assert_eq!(engine.state.behaviors["playful"], 15.0);
+    assert!(engine.state.behaviors.get("gentle").copied().unwrap_or(0.0) < 0.8);
+}
+
+#[test]
+fn zero_elapsed_is_stable_and_extreme_elapsed_saturates_without_overflow() {
+    let mut engine = EmotionalEngine::new(1_000.0).unwrap();
+    engine.state.emotions.insert("excited".into(), 88.0);
+    engine.state.energy = 76.0;
+
+    engine.advance(1_000.0).unwrap();
+    assert_eq!(engine.state.emotions["excited"], 88.0);
+    assert_eq!(engine.state.energy, 76.0);
+
+    engine.advance(f64::MAX).unwrap();
+    assert!(engine.state.emotions.is_empty());
+    assert_eq!(engine.state.energy, 100.0);
+    assert!(engine.state.energy.is_finite());
+    assert!(engine.state.updated_at.is_finite());
+    assert!(engine.state.emotion_momentum.values().all(|value| value.is_finite()));
+}
+
+#[test]
 fn unknown_signals_are_rejected_without_mutation() {
     let mut engine = EmotionalEngine::new(1_000.0).unwrap();
     assert!(engine.observe_signal("invented", 1_001.0).is_err());
