@@ -181,19 +181,26 @@ class GeminiTTSBackend:
             emotions = (emotions,)
         elif not isinstance(emotions, (list, tuple, set)):
             emotions = ()
+        from .voice_prosody import EMOTION_STYLE
+
         styles = {
-            "happy": "warm and cheerful",
-            "excited": "bright and energetic",
+            "neutral": "",
+            "bright": "bright and cheerful",
+            "excited": "energetic and expressive",
             "sad": "gentle and subdued",
             "angry": "firm and intense",
             "shy": "soft and hesitant",
-            "surprised": "surprised and expressive",
+            "curious": "curious and thoughtful",
+            "warm": "warm and affectionate",
             "thinking": "thoughtful and measured",
-            "bored": "calm and low-energy",
             "calm": "relaxed and soothing",
+            "playful": "playful and lightly teasing",
+            "flat": "restrained and low-energy",
         }
         for emotion_id in emotions:
-            style = styles.get(str(emotion_id or "").strip().lower())
+            key = str(emotion_id or "").strip().lower()
+            style_key = EMOTION_STYLE.get(key, key)
+            style = styles.get(style_key)
             if style:
                 return style
         return ""
