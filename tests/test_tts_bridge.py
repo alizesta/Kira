@@ -35,6 +35,7 @@ class TTSBridgeTests(unittest.TestCase):
                 "ren": {"engine": "cloud", "voice_id": "cloud-ren"},
                 "mika": {"engine": "cloud", "voice_id": "cloud-kira"},
             },
+            default_engine="local",
         )
 
     def test_speak_routes_each_character_to_its_mapped_backend_and_voice(self):
