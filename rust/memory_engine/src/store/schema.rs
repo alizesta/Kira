@@ -152,11 +152,16 @@ pub(crate) fn initialize(
                 actual,
             });
         }
-        None => {
+        None if found == 0 => {
             transaction.execute(
                 "INSERT INTO meta(key,value) VALUES('character_id',?1)",
                 [character_id.as_str()],
             )?;
+        }
+        None => {
+            return Err(MemoryError::InvalidInput(
+                "initialized memory database is missing its character identity",
+            ));
         }
         _ => {}
     }
