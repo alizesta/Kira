@@ -646,7 +646,7 @@ Added a regression for the fresh Python-loaded epoch shape (zero timestamp, empt
 - Changed idle per-character lock retention to weak references and added regression coverage for collection.
 - Made SQLite corruption recovery restore the original database and journal/WAL/SHM sidecars if the replacement rebuild fails; added a failure-path regression.
 - Added a manual-only core safety workflow. It is not automatically triggered, to preserve the repository owner's Actions quota.
-- Added regression tests for the database recovery rollback, lock ordering and idle lock cleanup.
+- Added tests/test_sqlite_architecture.py coverage for database recovery rollback and tests/test_rust_integration_lock_safety.py coverage for lock ordering and idle lock cleanup.
 - Verification status: source and test changes are committed; local tests, native build and GitHub Actions have not been run.
 
 ## Update report remediation — 2026-11-30
