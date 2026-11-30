@@ -41,10 +41,16 @@ pub(crate) fn refresh_fact(
         params![character_id.as_str(), fact_id],
     )?;
     // Text, value or evidence may have changed; the previous embedding is stale.
-    connection.execute(
+    let removed_vector = connection.execute(
         "DELETE FROM vectors WHERE character_id=?1 AND fact_id=?2",
         params![character_id.as_str(), fact_id],
     )?;
+    if removed_vector > 0 {
+        connection.execute(
+            "UPDATE meta SET value=CAST(MAX(0,CAST(value AS INTEGER)-1) AS TEXT) WHERE key='vector_count'",
+            [],
+        )?;
+    }
 
     let fact: Option<(String, String, String, String)> = connection.query_row(
         "SELECT text, value, status, tier FROM facts WHERE character_id=?1 AND id=?2",
@@ -188,7 +194,10 @@ pub(crate) fn remove_fact(
     connection.execute("DELETE FROM postings WHERE character_id=?1 AND fact_id=?2", params![character_id.as_str(),fact_id])?;
     connection.execute("DELETE FROM doc_stats WHERE character_id=?1 AND fact_id=?2", params![character_id.as_str(),fact_id])?;
     connection.execute("DELETE FROM pending_vectors WHERE character_id=?1 AND fact_id=?2", params![character_id.as_str(),fact_id])?;
-    connection.execute("DELETE FROM vectors WHERE character_id=?1 AND fact_id=?2", params![character_id.as_str(),fact_id])?;
+    let removed_vector = connection.execute("DELETE FROM vectors WHERE character_id=?1 AND fact_id=?2", params![character_id.as_str(),fact_id])?;
+    if removed_vector > 0 {
+        connection.execute("UPDATE meta SET value=CAST(MAX(0,CAST(value AS INTEGER)-1) AS TEXT) WHERE key='vector_count'", [])?;
+    }
     for term in old_terms {
         let df: i64 = connection.query_row(
             "SELECT COUNT(*) FROM postings WHERE character_id=?1 AND term=?2",
