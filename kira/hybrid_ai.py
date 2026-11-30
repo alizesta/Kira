@@ -24,6 +24,7 @@ from .ollama_client import OllamaClient, OllamaError
 from .core.interfaces.chat_provider import ChatProvider
 from .provider_execution import CancellationToken
 from .provider_retry_policy import ProviderRetryPolicy
+from .retry_utils import run_with_retry
 from .provider_runtime_state import ProviderRuntimeState
 from .hybrid_providers import (  # noqa: F401 - re-exported for backward compatibility
     COOLDOWN_CONFIG,
@@ -616,7 +617,7 @@ class HybridRouter:
                     provider.upload_progress = lambda pct, _i=info: emit({"phase": "uploading", "percent": pct, **_i})
                     guard = LeakGuard()                                   # internal analysis never becomes part of the answer
                     if not stream:
-                        answer = clean_final(provider.chat(messages, system_prompt, temperature))
+                        answer = clean_final(run_with_retry(lambda: provider.chat(messages, system_prompt, temperature), cancel_event=cancel_token))
                         if cancel_token.is_set():
                             return self._finish(route, info, [], metrics, started, attempt_started, connect_at,
                                                 first_at, provider, stopped=True, failures=failures)
@@ -904,7 +905,7 @@ class HybridRouter:
                     request_trace("route_selected", route_id=route["id"], provider=route.get("provider"),
                                   model=route.get("model"), stream=False, tool_calling=True)
                     self._active = provider
-                    result = native(messages, system_prompt, temperature, tools)
+                    result = run_with_retry(lambda: native(messages, system_prompt, temperature, tools), cancel_event=cancel_token)
                     if cancel_token.is_set():
                         return {"text": "", "tool_calls": [], "stopped": True, "interrupted": None}
                     if result is None:                         # this model/provider explicitly lacks native tool support
