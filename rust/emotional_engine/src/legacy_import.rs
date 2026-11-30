@@ -214,19 +214,39 @@ pub fn convert(
         return Err("legacy import timestamp is invalid".to_owned());
     }
     let raw: Value = serde_json::from_str(payload).map_err(|error| format!("legacy runtime JSON: {error}"))?;
-    let state = raw.as_object().ok_or_else(|| "legacy runtime state must be an object".to_owned())?;
+    let root = raw.as_object().ok_or_else(|| "legacy runtime import must be an object".to_owned())?;
+    let state_value = root.get("runtime_state").unwrap_or(&raw);
+    let state = state_value.as_object().ok_or_else(|| "legacy runtime state must be an object".to_owned())?;
+    let legacy_mood = root.get("legacy_mood").and_then(Value::as_object);
     let character_id = profile.id.as_str();
 
-    let updated_at = bounded_time(state.get("updated"), 0.0, now, "updated")?;
-    let last_interaction = bounded_time(state.get("last_interaction"), 0.0, now, "last_interaction")?;
-    let energy = number(state.get("energy"), 76.0, "energy")?.clamp(0.0, 100.0);
-    let emotions = state.get("emotions").cloned().unwrap_or_else(|| json!({}));
-    let behaviors = state.get("behaviors").cloned().unwrap_or_else(|| json!({}));
+    let mut updated_at = bounded_time(state.get("updated"), 0.0, now, "updated")?;
+    let mut last_interaction = bounded_time(state.get("last_interaction"), 0.0, now, "last_interaction")?;
+    let mut energy = number(state.get("energy"), 76.0, "energy")?.clamp(0.0, 100.0);
+    let mut emotions = state.get("emotions").cloned().unwrap_or_else(|| json!({}));
+    let mut behaviors = state.get("behaviors").cloned().unwrap_or_else(|| json!({}));
     let relationship = state.get("relationship").cloned().unwrap_or_else(|| json!({
         "trust": 50.0, "closeness": 28.0, "familiarity": 12.0, "comfort": 45.0, "tension": 0.0
     }));
+    let has_runtime_history = updated_at > 0.0
+        || emotions.as_object().is_some_and(|values| !values.is_empty())
+        || behaviors.as_object().is_some_and(|values| !values.is_empty());
+    if !has_runtime_history {
+        if let Some(legacy) = legacy_mood {
+            emotions = legacy.get("scores").cloned().unwrap_or_else(|| json!({}));
+            behaviors = legacy.get("behavior_scores").cloned().unwrap_or_else(|| json!({}));
+            energy = number(legacy.get("energy"), energy, "legacy mood energy")?.clamp(0.0, 100.0);
+            updated_at = bounded_time(legacy.get("updated"), 0.0, now, "legacy mood updated")?;
+            last_interaction = bounded_time(legacy.get("last_chat"), 0.0, now, "legacy mood last_chat")?;
+        }
+    }
 
-    let raw_signals = state.get("last_user_signals").and_then(Value::as_array).cloned().unwrap_or_default();
+    let raw_signals = if !has_runtime_history {
+        legacy_mood.and_then(|legacy| legacy.get("user_states"))
+            .or_else(|| state.get("last_user_signals"))
+    } else {
+        state.get("last_user_signals")
+    }.and_then(Value::as_array).cloned().unwrap_or_default();
     let signals: Vec<String> = raw_signals.iter()
         .filter_map(Value::as_str)
         .filter(|signal| UserSignal::parse(signal).is_some())
@@ -235,6 +255,9 @@ pub fn convert(
     let last_signal = signals.last().cloned().unwrap_or_default();
 
     let mut recent_events = state.get("recent_events").and_then(Value::as_array).cloned().unwrap_or_default();
+    if !has_runtime_history && legacy_mood.is_some() {
+        recent_events.push(json!({"name": "legacy_mood_migrated", "at": now, "detail": ""}));
+    }
     let last_initiative = bounded_time(state.get("last_initiative"), 0.0, now, "last_initiative")?;
     let initiative_id = string(state.get("last_initiative_memory_id"), "", "last_initiative_memory_id")?;
     if last_initiative > 0.0 && !recent_events.iter().any(|item| {
