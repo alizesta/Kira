@@ -241,6 +241,21 @@ class RouterStreamTests(unittest.TestCase):
         self.assertIn(("failover", "cloudflare"), phases)
         self.assertEqual(phases[-1], ("streaming", "cloudflare"))
 
+    def test_transient_failure_before_first_token_retries_same_route_once(self):
+        s, r = make("groq", "cloudflare")
+        f = post_table({
+            "groq": [Resp(503), StreamResp(sse("single answer"))],
+            "cloudflare": AssertionError("same-route retry should recover before failover"),
+        })
+        with mock.patch("requests.post", f):
+            res, chunks, _ = run(r)
+        self.assertEqual(chunks, ["single answer"])
+        self.assertEqual(res["text"], "single answer")
+        self.assertEqual(res["provider"], "groq")
+        self.assertEqual(res["metrics"]["retries"], 1)
+        self.assertEqual(res["metrics"]["failovers"], 0)
+        self.assertEqual(len(f.calls), 2)
+
     def test_empty_stream_counts_as_failure_and_fails_over(self):
         s, r = make("groq", "cloudflare")
         f = post_table({"groq": StreamResp(sse(done=True)), "cloudflare": StreamResp(sse({"response": "ok"}))})
