@@ -98,8 +98,10 @@
 - Reviewed repetition guard: its recent-reply cache is keyed per character ID, so entries are not shared across profiles; no reset-on-switch should be applied to this shared module because it already isolates by owner.
 - Found and fixed cross-session transient leaks: background stream callbacks could reset/drive shared front voice, apply shared voice emotion, suspend front progress UI, update companion bubble, or drive shared avatar body/reaction. These effects are now front-session guarded; background text streams still render into their own session transcript.
 - Added static regression contracts covering front-only shared voice/bubble/body/reaction effects.
-- Additional completion audit found background callbacks mutating the shared front UI (status line, route badge, stop/send/input controls, attachment tiles, companion bubble commit, avatar-neutral reaction, and fallback voice/emotion). Guarded completion/error/status paths so background sessions only update their own transcript, session busy/unread state, and per-session queues; front-session controls/audio/avatar remain front-only.
+- Additional completion audit found background callbacks mutating shared front UI/runtime (status line, route badge, stop/send/input controls, attachment tiles, companion bubble commit, avatar-neutral reaction, fallback voice/emotion, director lifecycle reactions, and cancellation audio). Guarded completion/error/status paths so background sessions only update their own transcript, session busy/unread state, and per-session queues; front-session controls/audio/avatar remain front-only.
+- Guarded stream-phase route badges and director response lifecycle events; background cancellation no longer stops shared front speech.
 - Expanded static regression contract checks for background stream completion/error/status and tool-progress isolation.
+- Latest GitHub PR metadata reports mergeable=true against new-main; no CI status checks are currently reported. Local/runtime tests remain pending.
 - Implementation/code-review portion is complete for TASK-016. Remaining acceptance verification is local/runtime testing, which is intentionally deferred; this remote-only environment cannot execute the app.
 
 ## Progress Summary
