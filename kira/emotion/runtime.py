@@ -183,9 +183,10 @@ class EmotionalRuntime:
             return
         from .rust_runtime_integration import integration
 
-        if integration().is_authoritative(character_id):
+        manager = integration()
+        if manager.is_authoritative(character_id) or manager.has_active_authority_marker(character_id):
             raise RuntimeError(
-                f"Python EmotionalRuntime is read-only after Rust authority cutover for {character_id}"
+                f"Python EmotionalRuntime is unavailable while Rust authority is active or recovering for {character_id}"
             )
 
     @staticmethod
