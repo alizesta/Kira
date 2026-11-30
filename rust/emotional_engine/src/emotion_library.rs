@@ -393,3 +393,45 @@ pub fn load_directory_json(directory: &str) -> Result<String, String> {
     });
     serde_json::to_string(&result).map_err(|error| error.to_string())
 }
+
+fn usable_reaction(reaction_id: &str, reactions: &Value, profile: &Value) -> Option<Value> {
+    let mut current = reaction_id.to_owned();
+    let mut seen = std::collections::HashSet::new();
+    while !current.is_empty() && seen.insert(current.clone()) {
+        let reaction = reactions.get(&current)?;
+        let requirements_met = reaction.get("requires").and_then(Value::as_array).is_none_or(|required| {
+            required.iter().filter_map(Value::as_str).all(|name| {
+                profile.get("capabilities").and_then(|caps| caps.get(name))
+                    .and_then(Value::as_bool).unwrap_or(false)
+            })
+        });
+        if requirements_met { return Some(reaction.clone()); }
+        current = reaction.get("fallback").and_then(Value::as_str).unwrap_or("").to_owned();
+    }
+    None
+}
+
+pub fn resolve_reaction(
+    emotion_id: &str,
+    emotions: &Value,
+    reactions: &Value,
+    profile: &Value,
+) -> Value {
+    let mut current = emotion_id.to_owned();
+    let mut seen = std::collections::HashSet::new();
+    while !current.is_empty() && seen.insert(current.clone()) {
+        let Some(emotion) = emotions.as_array().and_then(|items| items.iter()
+            .find(|item| item.get("id").and_then(Value::as_str) == Some(current.as_str()))) else {
+            break;
+        };
+        let reaction_id = emotion.get("reaction").and_then(Value::as_str).unwrap_or("neutral");
+        if let Some(reaction) = usable_reaction(reaction_id, reactions, profile) {
+            return reaction;
+        }
+        current = emotion.get("fallback").and_then(Value::as_str).unwrap_or("neutral").to_owned();
+    }
+    reactions.get("neutral").cloned().unwrap_or_else(|| serde_json::json!({
+        "face":{"lid":0.0,"raise":0.0,"open":0.0,"blush":0.0,"smile":0.35},
+        "gesture":"idle","base_mood":"neutral"
+    }))
+}
