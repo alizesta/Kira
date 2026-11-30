@@ -461,8 +461,15 @@ def _ensure_runtime_migration(*, strict=False):
 
 def _ensure_rust_authority(character_id=None):
     """Perform the owner-approved cutover; never fall back to Python."""
+    global _emotional_runtime, _runtime_migrated
     owner = _safe_character_id(character_id) if character_id is not None else _current_character_id()
     if rust_authority_enabled(owner):
+        with _RUNTIME_CACHE_LOCK:
+            _RUNTIME_CACHE.pop(owner, None)
+            _RUNTIME_MIGRATED_IDS.add(owner)
+            if owner == _ACTIVE_CHARACTER_ID:
+                _emotional_runtime = None
+                _runtime_migrated = True
         return True
     from .emotion.rust_runtime_integration import integration
 
@@ -486,6 +493,13 @@ def _ensure_rust_authority(character_id=None):
         _ACTIVE_CHARACTER_CONTEXT.reset(token)
     if not rust_authority_enabled(owner):
         raise RuntimeError(f"Rust emotion authority did not activate for character {owner}")
+    # Drop the one-time importer object after Rust has durably accepted the character.
+    with _RUNTIME_CACHE_LOCK:
+        _RUNTIME_CACHE.pop(owner, None)
+        _RUNTIME_MIGRATED_IDS.add(owner)
+        if owner == _ACTIVE_CHARACTER_ID:
+            _emotional_runtime = None
+            _runtime_migrated = True
     return True
 
 
