@@ -547,7 +547,8 @@ fn invalid_relationship_delta_json_is_rejected_by_both_constructors() {
 }
 
 #[test]
-fn restore_ke
+fn restore_keeps_full_runtime_and_relationship_delta_policy() {
+    let mut engine = EmotionalEngine::with_config(
         1_000.0,
         60.0,
         120.0,
@@ -560,11 +561,6 @@ fn restore_ke
         300.0,
         2,
         1.0,
-        CUSTOM_RELATIONSHIP_DELTAS_JSON,
-            100.0,
-        200.0,
-        300.0,
-        2,
         CUSTOM_RELATIONSHIP_DELTAS_JSON,
     )
     .unwrap();
@@ -610,7 +606,8 @@ fn restore_ke
 }
 
 #[test]
-fn confi
+fn configured_policy_and_batched_message_match_python_runtime_rules() {
+    let mut engine = EmotionalEngine::with_config(
         1_000.0,
         60.0,
         120.0,
@@ -624,8 +621,6 @@ fn confi
         80,
         1.0,
         "{}",
-    gine::with_config(
-        1_000.0, 60.0, 120.0, 0.01, 2.5, 1.25, 4.0, 2_700.0, 21_600.0, 86_400.0, 80, "{}",
     )
     .unwrap();
     engine
@@ -692,7 +687,9 @@ fn unknown_batched_signals_are_ignored_like_python_without_dropping_the_message(
     assert!((engine.state.relationship.familiarity - 12.025).abs() < 0.0001);
 }
 
-
+#[test]
+fn runtime_config_rejects_invalid_values_and_can_be_restored() {
+    assert!(EmotionalEngine::with_config(
         1_000.0,
         0.0,
         3_300.0,
@@ -706,8 +703,9 @@ fn unknown_batched_signals_are_ignored_like_python_without_dropping_the_message(
         80,
         1.0,
         "{}",
-    ne::with_config(
-        1_000.0, 0.0, 3_300.0, 0.0032, 0.7
+    )
+    .is_err());
+    assert!(EmotionalEngine::with_config(
         1_000.0,
         1_320.0,
         3_300.0,
@@ -721,12 +719,10 @@ fn unknown_batched_signals_are_ignored_like_python_without_dropping_the_message(
         80,
         1.0,
         "{}",
-    0.7,
-        0.35,
-        2.0,
-        2_700.0,
-        21_600.0,
-  
+    )
+    .is_err());
+
+    let mut engine = EmotionalEngine::with_config(
         1_000.0,
         60.0,
         120.0,
@@ -740,8 +736,6 @@ fn unknown_batched_signals_are_ignored_like_python_without_dropping_the_message(
         80,
         1.0,
         "{}",
-    gine::with_config(
-        1_000.0, 60.0, 120.0, 0.01, 2.5, 1.25, 4.0, 2_700.0, 21_600.0, 86_400.0, 80, "{}",
     )
     .unwrap();
     engine.observe_signal("excited", 1_000.0).unwrap();
@@ -972,7 +966,13 @@ fn twenty_four_hour_absence_adds_nostalgia() {
         .unwrap();
     assert_eq!(engine.state.emotions["affectionate"], 12.0);
     assert_eq!(engine.state.emotions["lonely"], 5.0);
-    assert_eq!(engine.stat
+    assert_eq!(engine.state.emotions["nostalgic"], 10.0);
+    assert_eq!(engine.state.behaviors["clingy"], 5.0);
+}
+
+#[test]
+fn recent_events_obey_configured_capacity_and_restore_defaults() {
+    let mut engine = EmotionalEngine::with_config(
         1_000.0,
         1_320.0,
         3_300.0,
@@ -986,9 +986,6 @@ fn twenty_four_hour_absence_adds_nostalgia() {
         2,
         1.0,
         "{}",
-    ecent_events_obey_configured_capacity_and_restore_defaults() {
-    let mut engine = EmotionalEngine::with_config(
-        1_000.0, 1_320.0, 3_300.0, 0.0032, 0.7, 0.35, 2.0, 2_700.0, 21_600.0, 86_400.0, 2, "{}",
     )
     .unwrap();
     engine.observe_user_message(Vec::new(), 1_000.0).unwrap();
@@ -1001,7 +998,13 @@ fn twenty_four_hour_absence_adds_nostalgia() {
     let old_payload = r#"{"schema":1,"updated_at":1000.0,"emotions":{},"behaviors":{},"energy":76.0,"relationship":{"trust":50.0,"closeness":28.0,"familiarity":12.0,"comfort":45.0,"tension":0.0},"last_signal":""}"#;
     let restored = EmotionalEngine::from_json(old_payload).unwrap();
     assert_eq!(restored.state.last_interaction, 0.0);
-   
+    assert!(restored.state.last_user_signals.is_empty());
+    assert!(restored.state.recent_events.is_empty());
+}
+
+#[test]
+fn away_policy_requires_ordered_finite_thresholds() {
+    assert!(EmotionalEngine::with_config(
         1_000.0,
         1_320.0,
         3_300.0,
@@ -1015,11 +1018,9 @@ fn twenty_four_hour_absence_adds_nostalgia() {
         80,
         1.0,
         "{}",
-    ty());
-}
-
-#[test]
-fn away_policy_requires_ordered_finite_th
+    )
+    .is_err());
+    assert!(EmotionalEngine::with_config(
         1_000.0,
         1_320.0,
         3_300.0,
@@ -1033,19 +1034,6 @@ fn away_policy_requires_ordered_finite_th
         80,
         1.0,
         "{}",
-    Engine::with_config(
-        1_000.0,
-        1_320.0,
-        3_300.0,
-        0.0032,
-        0.7,
-        0.35,
-        2.0,
-        2_700.0,
-        f64::INFINITY,
-        86_400.0,
-        80,
-        "{}"
     )
     .is_err());
 }
