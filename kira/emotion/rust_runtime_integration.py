@@ -624,8 +624,9 @@ class RustMoodShadowIntegration:
                 raise RustAuthorityError("authoritative memory aggregate is unavailable")
             candidates = aggregate.interaction_memory_candidates(signals)
             for signal, impact in candidates:
-                aggregate.observe_memory(character_id, "interaction", text, impact, now, signal)
-                self._authority_mutations[character_id] = self._authority_mutations.get(character_id, 0) + 1
+                applied = aggregate.observe_memory(character_id, "interaction", text, impact, now, signal)
+                if applied:
+                    self._authority_mutations[character_id] = self._authority_mutations.get(character_id, 0) + 1
 
     def should_store_reply_memory(
         self, character_id: str, emotions: list[str], intensity: float,
