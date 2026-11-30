@@ -42,7 +42,8 @@ class FakeRouter:
         return self.vision_route
 
     @contextlib.contextmanager
-    def vision_scope(self, route_id=""):
+    def vision_scope(self, route_id="", *, heavy=False):
+        self.heavy_scope = bool(heavy)
         assert self.role == "answer"
         self.selected_vision_route = route_id
         self.events.append("vision-enter")
@@ -118,7 +119,8 @@ class FakeVisionAnalysisRouter:
         return "vision-route"
 
     @contextlib.contextmanager
-    def vision_scope(self, route_id):
+    def vision_scope(self, route_id, *, heavy=False):
+        self.heavy_scope = bool(heavy)
         assert route_id == "vision-route"
         yield self
 
