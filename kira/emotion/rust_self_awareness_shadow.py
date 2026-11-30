@@ -290,10 +290,10 @@ class RustSelfAwarenessShadow:
             "runtime_behaviors": active_behaviors,
         }
 
-    def capture_rollback_point(self, character_id: str, runtime: Any | None = None, now: float | None = None) -> Path:
+    def capture_rollback_point(self, character_id: str, now: float) -> Path:
         """Persist a Rust-only pre-cutover checkpoint; never serialize Python emotion state."""
         cid = self._id(character_id)
-        timestamp = time.time() if now is None else float(now)
+        timestamp = float(now)
         if not math.isfinite(timestamp) or timestamp < 0:
             raise ValueError("checkpoint timestamp must be finite and non-negative")
         aggregate = json.loads(self._runtime.snapshot_json(cid, timestamp))
