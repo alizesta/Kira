@@ -1,4 +1,4 @@
-"""KR-09 per-character rollout switch with fail-closed Python fallback.
+"""Retired per-character diagnostic rollout switch; no Python emotion fallback exists.
 
 This controller is opt-in and does not mutate either runtime's state. Persistent
 flags are available only when a caller explicitly injects a settings path.
