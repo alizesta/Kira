@@ -137,7 +137,7 @@ class CharacterProfilesTests(unittest.TestCase):
         self.assertNotIn("[MIKA — EVERYDAY VOICE]", ren_prompt)
         self.assertIn("[MIKA — EVERYDAY VOICE]", mika_prompt)
         self.assertIn("warm, lively, sociable and expressive", mika_prompt)
-        self.assertIn("not to default to a medical-professional voice", mika_prompt)
+        self.assertIn("Do not default to a medical-professional voice", mika_prompt)
         self.assertNotIn("[REN — EVERYDAY VOICE]", mika_prompt)
 
     def test_prompt_uses_selected_character(self):
