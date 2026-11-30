@@ -358,6 +358,7 @@ class Speaker(QObject):
             if s is None or s.input_done or s.character_id != cid:
                 prosody = dict(self._prosody)
                 self.stop()
+                self._stream_dead = False
                 self._prosody = prosody
                 s = self._new_session(None, None, False, character_id=cid)
                 s.streaming = True
