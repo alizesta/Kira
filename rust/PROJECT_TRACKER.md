@@ -46,10 +46,12 @@ These stages supersede the old per-task open-implementation list. Complete them 
 
 **Stage 1 status:** all five implementation gaps have source-level implementations. No runtime/build/parity/Windows/PyO3 gate has been executed; Rust production authority remains disabled.
 
-### Stage 2 — Behavioral and data correctness — [IN_PROGRESS] Agent: Hana
-- [ ] Compare Python and Rust behavior for signals, model proposals, replies, feedback, decay, relationship, absence and memory.
-- [ ] Verify snapshot round-trips, legacy migration, restart recovery and corruption handling.
-- [ ] Verify confidence, hysteresis, momentum, initiative and timestamp edge cases.
+### Stage 2 — Behavioral and data correctness — [SOURCE COMPLETE; VERIFICATION DEFERRED] Agent: Hana
+- [x] Completed the Python/Rust source parity audit for signals, model proposals, replies, feedback, decay, relationship, absence, memory and adaptive trait learning; added live PyO3 memory parity coverage.
+- [x] Covered aggregate schema-v4 round-trips, schema-v3 compatibility, full-domain restart into a fresh registry, malformed nested state/memory rejection and atomic restore; added sidecar corruption/no-overwrite coverage.
+- [x] Added native edge cases for classifier confidence, 8-point emotion hysteresis, momentum decay, profile-specific initiative, and stale/non-finite timestamps.
+
+**Stage 2 status:** implementation and regression coverage are source-complete. No tests/build/parity checks were executed under the owner waiver; runtime behavior is **NOT YET VERIFIED**.
 
 ### Stage 3 — Character isolation and concurrency — [SOURCE COMPLETE; VERIFICATION DEFERRED] Agent: Hana
 - [x] Added concurrent Kira/Ren/Mika shared-registry regression coverage across identity, emotion/relationship, memory, self-model and learning; Python runtime state and locks are character-local.
@@ -61,7 +63,7 @@ These stages supersede the old per-task open-implementation list. Complete them 
 
 ### Stage 4 — Native platform acceptance
 
-**Preflight — Agent: Hana [PRE-FLIGHT COMPLETE; ACCEPTANCE BLOCKED]:** Confirmed the existing Windows build path (`scripts/build_rust_extension.bat`), Maturin/PyO3 package configuration, three required module exports and runtime smoke test. Added the reproducible command/environment/evidence runbook at `docs/STAGE4_ACCEPTANCE.md` and declared pytest in `requirements-dev.txt` for the observer acceptance suite. **No Stage 4 build, test, fmt, Clippy, import or parity command was executed.** Stage 3 source implementation is complete but its runtime isolation gate remains unverified; Stage 2 is also still open. The owner verification waiver still prohibits local execution; the available execution host is Linux x86_64 with Python 3.13.5 and no Rust toolchain, not the supported Windows/MSVC host. Stage 4 remains blocked and all acceptance checkboxes stay open.
+**Preflight — Agent: Hana [PRE-FLIGHT COMPLETE; ACCEPTANCE BLOCKED]:** Confirmed the existing Windows build path (`scripts/build_rust_extension.bat`), Maturin/PyO3 package configuration, three required module exports and runtime smoke test. Added the reproducible command/environment/evidence runbook at `docs/STAGE4_ACCEPTANCE.md` and declared pytest in `requirements-dev.txt` for the observer acceptance suite. **No Stage 4 build, test, fmt, Clippy, import or parity command was executed.** Stages 2 and 3 source implementations and regression coverage are complete, but their runtime parity/isolation gates remain unverified. The owner verification waiver still prohibits local execution; the available execution host is Linux x86_64 with Python 3.13.5 and no Rust toolchain, not the supported Windows/MSVC host. Stage 4 remains blocked and all acceptance checkboxes stay open.
 
 - [ ] Build and import the supported Windows/Python PyO3 package.
 - [ ] Run Rust formatting, compilation, unit/integration tests and Clippy.
@@ -75,7 +77,7 @@ These stages supersede the old per-task open-implementation list. Complete them 
 - [ ] Verify rollback, restart and end-to-end behavior for Kira, Ren and Mika.
 - [ ] Record final owner acceptance; keep authority disabled if any gate fails.
 
-**Current truth:** The ten source-delivery milestones and all five Stage 1 source gaps are implemented. Stage 3 source-level isolation/concurrency work and regression coverage are complete, but its runtime acceptance remains unverified under the owner waiver. Stage 2 remains open; Stages 2–5 remain acceptance/release work. Python remains authoritative; Rust production authority is **NOT ACCEPTED**.
+**Current truth:** The ten source-delivery milestones, all five Stage 1 source gaps, and Stage 2–3 source implementations/regression coverage are complete. Stage 2 runtime parity and Stage 3 concurrency/isolation remain unverified under the owner waiver. Stages 2–5 remain acceptance/release work. Python remains authoritative; Rust production authority is **NOT ACCEPTED**.
 
 ## 4. Verification policy — owner waiver active
 
@@ -120,6 +122,13 @@ When the owner lifts the waiver, run these gates and report exact results. Until
 - Keep each active handoff under 150 words (target 80–120).
 
 ## 6. Active handoffs
+
+### 2026-11-30 — Stage 2 — Agent: Hana [SOURCE COMPLETE — VERIFICATION DEFERRED]
+- **Result:** Audited Python/Rust behavior and closed the stale memory/learning parity rows; added real PyO3 memory create/reinforce/ordered-recall/expiry comparison; added native confidence, hysteresis, momentum, initiative and timestamp edge cases; added full aggregate restart and corrupt nested snapshot atomicity coverage plus sidecar corruption/no-overwrite coverage.
+- **Files:** `rust/emotional_engine/tests/behavioral_edge_cases.rs`, `rust/emotional_engine/tests/memory_contracts.rs`, `rust/emotional_engine/tests/aggregate_snapshot.rs`, `tests/test_rust_emotion_shadow_integration.py`, `rust/PARITY_MATRIX.md`, `rust/PROJECT_TRACKER.md`.
+- **Coverage:** Native parity and memory contracts; real Python/PyO3 memory comparison; schema-v4 aggregate restart of emotion/memory/self-model/learning; v3 compatibility; corrupt nested payload rejection without partial restore.
+- **Checks:** GitHub fetch-back and static source review only. **Not run:** Cargo/Python tests, PyO3 integration, parity, build, fmt, Clippy, Windows or GitHub Actions under owner waiver.
+- **Status:** SOURCE COMPLETE; runtime parity and persistence acceptance remain unverified. **Next:** Lift the owner waiver for Stage 2 runtime acceptance before Stage 4 release gates.
 
 ### 2026-11-30 — Stage 3 — Agent: Hana [SOURCE COMPLETE — VERIFICATION DEFERRED]
 - **Result:** Fixed shared Python runtime locks; synchronized the authority gate and per-character mutation accounting; serialized memory/authority writes; made mirror/observer cleanup character-local and atomic; reset clears emotion/relationship, learning evidence, memories and self-model together while preserving identity and other registry entries.
