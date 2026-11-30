@@ -659,17 +659,14 @@ impl MemoryStore {
 }
 
 fn open_writer(path: &Path, character_id: &CharacterId) -> Result<Connection, MemoryError> {
-    let existed = path.exists();
     let mut connection = Connection::open_with_flags(
         path,
         OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_CREATE | OpenFlags::SQLITE_OPEN_NO_MUTEX,
     )?;
     connection.busy_timeout(BUSY_TIMEOUT)?;
     connection.execute_batch("PRAGMA foreign_keys=ON; PRAGMA synchronous=NORMAL; PRAGMA journal_mode=WAL;")?;
-    if existed {
-        verify_integrity(&connection)?;
-    }
     initialize_or_verify_schema(&mut connection, character_id)?;
+    verify_integrity(&connection)?;
     verify_identity(&connection, character_id)?;
     Ok(connection)
 }
