@@ -675,3 +675,9 @@ Added a regression for the fresh Python-loaded epoch shape (zero timestamp, empt
 - Fixed the emergency SQLite spool overflow regression: the 500-row limit applies to the in-memory cache only, not the durable disk spool. The spool previously rejected writes once the combined spool/cache count hit the cache limit, dropping queued writes after the first cached row under the regression scenario.
 - Updated the legacy-schema migration contract test to assert the current schema version (2), including the receipt table introduced for idempotent spool replay.
 - CI still reports a broader set of unrelated failures across UI architecture, persistence migration rollback, provider/application wiring, and release/portable tests; those have not yet been resolved or verified. Do not treat this branch as green.
+
+
+## Persistence spool callback fix (2026-11-30)
+- `sqlite_repository.py` now passes a dynamic transaction-boundary callback to `SqlitePendingMessageQueue`, rather than the bound `_db` method captured during initialization. This ensures replacing/instrumenting `_db` affects both message writes and queue flushes consistently.
+- Commit: `1710d92` (`fix(chat): keep pending queue transaction boundary dynamic`).
+- The prior CI failure (507 expected pending rows, only 1 observed) is explained by the queue flushing via a captured original `_db` during each subsequent message add; this fix addresses that injection seam. Await CI confirmation; not yet verified.
