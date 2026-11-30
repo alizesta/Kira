@@ -24,6 +24,7 @@ class RustMoodShadowIntegration:
     """Owns each character's Rust aggregate, migration checkpoint and authority lifecycle."""
 
     def __init__(self, settings_path: str | Path | None = None) -> None:
+        del settings_path
         self._lock = threading.RLock()
         self._character_locks: dict[str, threading.RLock] = {}
         self._feedback_shadows: dict[str, RustSelfAwarenessShadow] = {}
@@ -466,10 +467,6 @@ class RustMoodShadowIntegration:
                     runtime.memory_observer = None
                 if hasattr(runtime, "memory_recall_observer"):
                     runtime.memory_recall_observer = None
-
-    @staticmethod
-    def _diagnostic(character_id: str, error: Exception) -> None:
-        _log.warning("Rust diagnostic rollout disabled for %s: %s", character_id, error)
 
     def set_enabled(self, character_id: str, enabled: bool) -> None:
         """The legacy diagnostic rollout no longer controls production emotion state."""
