@@ -85,12 +85,9 @@ class SqlitePendingMessageQueue:
     def enqueue_locked(self, row) -> bool:
         spool = self.spool_path()
         pending = self._pending()
-        if len(self.rows_locked()) >= self._max_pending:
-            self._set_error(
-                f"صف پیام‌های معوق پر است (queue is full): جدیدترین پیام در صف قرار نگرفت "
-                f"(newest message was not queued). سقف {self._max_pending} پیام است."
-            )
-            return False
+        # The in-memory cache is bounded; the durable spool is intentionally not.
+        # Counting spool rows here incorrectly rejects writes at the cache limit,
+        # defeating the purpose of disk-backed overflow protection.
 
         original_size = 0
         try:
