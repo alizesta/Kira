@@ -199,7 +199,7 @@ impl MemoryStore {
                 draft.value, draft.text, draft.category, draft.status, draft.tier,
                 draft.source_kind, draft.valid_from, draft.valid_to,
                 draft.supersedes.as_ref().map(FactId::as_str),
-                i64::from(draft.legacy), draft.origin_key, now
+                if draft.legacy { 1_i64 } else { 0_i64 }, draft.origin_key, now
             ],
         )?;
         if changed == 0 {
@@ -502,6 +502,7 @@ fn initialize_or_verify_schema(
                 updated_at INTEGER NOT NULL,
                 UNIQUE(character_id, id),
                 UNIQUE(character_id, origin_key),
+                FOREIGN KEY(character_id) REFERENCES characters(character_id),
                 FOREIGN KEY(character_id, supersedes) REFERENCES facts(character_id, id) ON DELETE SET NULL
              );
              CREATE INDEX facts_character_tier_updated ON facts(character_id, tier, updated_at DESC);
@@ -525,7 +526,7 @@ fn initialize_or_verify_schema(
                 ts INTEGER NOT NULL,
                 count INTEGER NOT NULL CHECK(count>=0),
                 source_ids TEXT NOT NULL,
-                FOREIGN KEY(character_id) REFERENCES meta(value) DEFERRABLE INITIALLY DEFERRED
+                FOREIGN KEY(character_id) REFERENCES characters(character_id)
              );
              CREATE INDEX summaries_character_ts ON summaries(character_id, ts DESC);
              CREATE TABLE voice_samples(
@@ -533,7 +534,7 @@ fn initialize_or_verify_schema(
                 character_id TEXT NOT NULL,
                 text TEXT NOT NULL,
                 ts INTEGER NOT NULL,
-                FOREIGN KEY(character_id) REFERENCES facts(character_id) DEFERRABLE INITIALLY DEFERRED
+                FOREIGN KEY(character_id) REFERENCES characters(character_id)
              );
              CREATE INDEX voice_samples_character_ts ON voice_samples(character_id, ts DESC);
              CREATE TABLE habits(
@@ -542,20 +543,23 @@ fn initialize_or_verify_schema(
                 messages INTEGER NOT NULL DEFAULT 0 CHECK(messages>=0),
                 chars INTEGER NOT NULL DEFAULT 0 CHECK(chars>=0),
                 first_seen INTEGER,
-                distinct_days INTEGER NOT NULL DEFAULT 0 CHECK(distinct_days>=0)
+                distinct_days INTEGER NOT NULL DEFAULT 0 CHECK(distinct_days>=0),
+                FOREIGN KEY(character_id) REFERENCES characters(character_id)
              );
              CREATE TABLE processed_messages(
                 character_id TEXT NOT NULL,
                 message_id TEXT NOT NULL,
                 processed_at INTEGER NOT NULL,
-                PRIMARY KEY(character_id, message_id)
+                PRIMARY KEY(character_id, message_id),
+                FOREIGN KEY(character_id) REFERENCES characters(character_id)
              );
              CREATE TABLE quarantine(
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 character_id TEXT NOT NULL,
                 reason TEXT NOT NULL,
                 payload TEXT NOT NULL,
-                created_at INTEGER NOT NULL
+                created_at INTEGER NOT NULL,
+                FOREIGN KEY(character_id) REFERENCES characters(character_id)
              );
              CREATE INDEX quarantine_character_created ON quarantine(character_id, created_at DESC);
              CREATE TABLE embedding_indexes(
@@ -564,8 +568,13 @@ fn initialize_or_verify_schema(
                 version INTEGER NOT NULL,
                 dims INTEGER NOT NULL,
                 metadata TEXT NOT NULL DEFAULT '{}',
-                PRIMARY KEY(character_id, model_tag)
+                PRIMARY KEY(character_id, model_tag),
+                FOREIGN KEY(character_id) REFERENCES characters(character_id)
              );",
+        )?;
+        transaction.execute(
+            "INSERT INTO characters(character_id) VALUES(?1)",
+            params![character_id.as_str()],
         )?;
         transaction.execute(
             "INSERT INTO meta(key, value) VALUES('character_id', ?1), ('schema_version', ?2), ('history_watermark', '0'), ('writer_cursor', '0')",
