@@ -119,6 +119,56 @@ class LocalTtsPlaybackTests(unittest.TestCase):
         self.assertEqual(samples[265 * 2:], b"\\x01\\x00" * 10)
 
 
+    def test_character_piper_profile_selects_its_own_model(self):
+        from kira import local_voice, voice as voice_module
+        from kira.voice_prosody import resolve_prosody
+
+        speaker = Speaker.__new__(Speaker)
+        speaker.settings = {
+            "local_voice_tts": True,
+            "voice_rate": 0,
+            "tts_engine": "piper",
+            "character_tts_profiles": {
+                "ren": {"engine": "piper", "voice_id": "/voices/ren.onnx"}
+            },
+        }
+        speaker._tmp = "/tmp/kira-character-voice"
+        speaker._save_local_wav = mock.Mock(return_value=("ren.wav", []))
+        speaker._report = mock.Mock()
+        session = SimpleNamespace(
+            rate=0, pitch=0, cache=False, gen=1, character_id="ren", voice_id="",
+            prosody=resolve_prosody(), cond=threading.Condition(),
+        )
+        payload = b"RIFF-character-audio"
+        with (
+            mock.patch.object(local_voice, "ensure_tts_ready") as prepare,
+            mock.patch.object(local_voice, "normalize_persian_tts_text", return_value="hello"),
+            mock.patch.object(local_voice, "synthesize_persian", return_value=payload) as synthesize,
+            mock.patch.object(voice_module, "split_comma_clauses", return_value=["hello"]),
+            mock.patch.object(voice_module, "join_wavs_with_pauses", return_value=payload),
+            mock.patch.object(voice_module, "apply_audio_effects", side_effect=lambda audio, _profile: audio),
+        ):
+            result = Speaker._synth(speaker, session, 0, "hello")
+
+        self.assertEqual(result, ("ren.wav", []))
+        prepare.assert_called_once_with("/voices/ren.onnx")
+        self.assertEqual(synthesize.call_args.args[1], "/voices/ren.onnx")
+
+    def test_character_kitten_profile_selects_its_model_for_english(self):
+        speaker = Speaker.__new__(Speaker)
+        speaker.settings = {
+            "local_voice_tts": True,
+            "tts_engine": "piper",
+            "character_tts_profiles": {
+                "mika": {"engine": "kitten", "voice_id": "mini"}
+            },
+        }
+        speaker._synth_kitten = mock.Mock(return_value=("mika.wav", []))
+        session = SimpleNamespace(character_id="mika", voice_id="", rate=0, pitch=0)
+        result = Speaker._synth(speaker, session, 0, "Hello there")
+        self.assertEqual(result, ("mika.wav", []))
+        speaker._synth_kitten.assert_called_once_with(session, 0, "Hello there", "mini")
+
     def test_invalid_selected_piper_voice_falls_back_to_local_mana(self):
         import io
         import wave
