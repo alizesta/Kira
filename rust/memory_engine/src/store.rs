@@ -1168,3 +1168,11 @@ mod tests {
         fs::remove_dir_all(root).unwrap();
     }
 }
+
+
+impl Drop for MemoryStore {
+    fn drop(&mut self) {
+        let character_id = self.character_id.clone();
+        let _ = self.checkpoint_and_backup(&character_id);
+    }
+}
