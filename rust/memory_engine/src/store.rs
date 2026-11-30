@@ -228,7 +228,7 @@ impl MemoryStore {
                 character_id.as_str(), fact_id.as_str(), draft.subject, draft.predicate,
                 draft.value, draft.text, draft.category, draft.status, draft.tier,
                 draft.source_kind, draft.valid_from, draft.valid_to,
-                serde_json::to_string(&draft.supersedes)?,
+                supersedes,
                 if draft.legacy { 1_i64 } else { 0_i64 }, draft.origin_key, now
             ],
         )?;
@@ -773,7 +773,7 @@ fn initialize_or_verify_schema(
                 updated_at INTEGER NOT NULL,
                 UNIQUE(character_id, id),
                 UNIQUE(character_id, origin_key),
-                FOREIGN KEY(character_id) REFERENCES characters(character_id),
+                FOREIGN KEY(character_id) REFERENCES characters(character_id)
              );
              CREATE INDEX facts_character_tier_updated ON facts(character_id, tier, updated_at DESC);
              CREATE INDEX facts_character_status ON facts(character_id, status);
