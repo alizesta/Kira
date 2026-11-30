@@ -579,4 +579,4 @@ def _build_block(mode_name="chat", now=None, query=None) -> str:
     decision_engine = DecisionEngine(cur.get("personality_traits") or BASE_TRAITS)
     decision = decision_engine.decide(query or "", cur, mode_name)
     decision_block = DecisionEngine.build_prompt(decision)
-    return "\\n".join(part for part in (emotional_block, decision_block) if part)
+    return "\n".join(part for part in (emotional_block, decision_block) if part)
