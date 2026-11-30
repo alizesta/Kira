@@ -33,6 +33,11 @@ if exist "%KIRA_INSTALL_PATH_FILE%" set /p "KIRA_DATA_DIR="<"%KIRA_INSTALL_PATH_
 if not defined KIRA_DATA_DIR if exist "A:\Project KIRA\Kira Attachments" set "KIRA_DATA_DIR=A:\Project KIRA\Kira Attachments"
 if not defined KIRA_DATA_DIR set "KIRA_DATA_DIR=%LOCALAPPDATA%\Kira"
 
+rem Disk-space guard runs before fetch, backup, stash, or checkout.
+set "KIRA_REPO_DIR=%CD%"
+powershell -NoProfile -Command "$root=[IO.Path]::GetPathRoot($env:KIRA_REPO_DIR); $drive=$root.Substring(0,1); $free=(Get-PSDrive -Name $drive -ErrorAction Stop).Free; if($free -lt 1GB){Write-Host ('[DISK] Only {0:N0} MB free on {1}; at least 1024 MB is required.' -f ($free/1MB),$root); exit 2}; Write-Host ('[DISK] {0:N0} MB free on {1}.' -f ($free/1MB),$root)"
+if errorlevel 1 goto :low_disk
+
 where git >nul 2>&1
 if errorlevel 1 (
   echo [ERROR] Git is not installed or not in PATH.
@@ -60,6 +65,16 @@ if not exist ".git" (
 echo [1/4] Fetching new commits from origin/%BRANCH%...
 git fetch --no-tags origin "+refs/heads/%BRANCH%:refs/remotes/origin/%BRANCH%"
 if errorlevel 1 goto :git_fail
+
+echo.
+echo [BACKUP] Creating a verified pre-update snapshot...
+set "KIRA_BACKUP_HELPER=%TEMP%\KiraBackup_%RANDOM%_%RANDOM%.ps1"
+git show "origin/%BRANCH%:scripts/backup_update.ps1" > "%KIRA_BACKUP_HELPER%"
+if errorlevel 1 goto :backup_fail
+powershell -NoProfile -ExecutionPolicy Bypass -File "%KIRA_BACKUP_HELPER%" -RepoRoot "%CD%" -BackupRoot "%CD%\backup_prev"
+set "KIRA_BACKUP_RESULT=%ERRORLEVEL%"
+del /q "%KIRA_BACKUP_HELPER%" >nul 2>&1
+if not "%KIRA_BACKUP_RESULT%"=="0" goto :backup_fail
 
 git show-ref --verify --quiet "refs/heads/%BRANCH%"
 if errorlevel 1 (
@@ -171,5 +186,19 @@ exit /b 1
 :git_fail
 echo.
 echo [ERROR] Update failed. Check internet connection and GitHub access.
+pause
+exit /b 1
+
+:low_disk
+echo.
+echo [ABORTED] Update stopped before modifying project files because disk space is low.
+echo Free at least 1 GB on the drive containing Kira, then retry.
+pause
+exit /b 1
+
+:backup_fail
+echo.
+echo [ABORTED] A verified pre-update backup could not be created.
+echo No project checkout or update was applied. Check disk space and permissions.
 pause
 exit /b 1
