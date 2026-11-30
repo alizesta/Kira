@@ -251,6 +251,7 @@ class Speaker(QObject):
         self._devices = None            # created lazily on first playback (needs a working audio backend)
         self._prefer_default_output = False  # do not reuse a stale endpoint after Windows invalidates it
         self._stream_dead = False       # a live reply was stopped (barge-in / stop / device change): its rest is NOT spoken
+        self._stream_character_id = "kira"
         self._tts_warmup_timer = None
         if bool(self.settings.get("local_voice_tts", True)):
             # Let the window paint and the event loop settle before optional model warm-up.
@@ -345,18 +346,20 @@ class Speaker(QObject):
         s = self._session
         return s is not None and not s.input_done
 
-    def stream_text(self, full_text, final=False):
+    def stream_text(self, full_text, final=False, *, character_id=None):
         """Speak a reply WHILE it is being written. `full_text` is the cleaned reply so far (it only grows); every sentence that is
         complete is queued at once, the unfinished tail waits. final=True also speaks the tail."""
         try:
             if self._stream_dead:
                 return
+            cid = str(character_id or self._stream_character_id or "kira").strip().lower()
+            self._stream_character_id = cid
             s = self._session
-            if s is None or s.input_done:
+            if s is None or s.input_done or s.character_id != cid:
                 prosody = dict(self._prosody)
                 self.stop()
                 self._prosody = prosody
-                s = self._new_session(None, None, False)
+                s = self._new_session(None, None, False, character_id=cid)
                 s.streaming = True
             full_text = strip_think(full_text or "")
             delta = full_text[len(s.consumed):] if len(full_text) > len(s.consumed) else ""
@@ -373,9 +376,11 @@ class Speaker(QObject):
         except Exception as e:
             self._report(f"شروع صدا ناموفق بود: {type(e).__name__}: {e}")
 
-    def stream_reset(self):
-        """A new reply starts with neutral prosody until its emotion tag is parsed."""
+    def stream_reset(self, character_id=None):
+        """Start a new character-scoped reply with neutral prosody."""
         self._stream_dead = False
+        if character_id is not None:
+            self._stream_character_id = str(character_id or "kira").strip().lower()
         self.set_emotion((), 0)
 
     def set_emotion(self, emotions=(), intensity=None):
