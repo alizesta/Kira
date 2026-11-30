@@ -1097,3 +1097,49 @@ fn unique_stamp() -> String {
     let sequence = FILE_SEQUENCE.fetch_add(1, Ordering::Relaxed);
     format!("{nanos:032x}-{sequence:08x}")
 }
+
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn idempotent_operation_and_message_marker_share_one_transaction() {
+        let nonce = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
+        let root = std::env::temp_dir().join(format!("kira-memory-idempotent-{nonce}"));
+        let character = CharacterId::new("kira").unwrap();
+        let store = MemoryStore::open(&root, &character).unwrap();
+
+        let first = store.run_idempotent(&character, "message-1", 10, |transaction| {
+            transaction.execute(
+                "INSERT INTO meta(key,value) VALUES('atomic-probe','committed')",
+                [],
+            )?;
+            Ok(())
+        }).unwrap();
+        assert!(first.is_some());
+
+        let mut replay_invoked = false;
+        let replay = store.run_idempotent(&character, "message-1", 11, |_| {
+            replay_invoked = true;
+            Ok(())
+        }).unwrap();
+        assert!(replay.is_none());
+        assert!(!replay_invoked);
+        assert!(store.is_message_processed(&character, "message-1").unwrap());
+
+        let failed = store.run_idempotent(&character, "message-2", 12, |transaction| {
+            transaction.execute(
+                "INSERT INTO meta(key,value) VALUES('rollback-probe','must-not-persist')",
+                [],
+            )?;
+            Err(MemoryError::InvalidInput("force transaction rollback"))
+        });
+        assert!(failed.is_err());
+        assert!(!store.is_message_processed(&character, "message-2").unwrap());
+        assert!(store.get_meta(&character, "rollback-probe").unwrap().is_none());
+
+        drop(store);
+        fs::remove_dir_all(root).unwrap();
+    }
+}
