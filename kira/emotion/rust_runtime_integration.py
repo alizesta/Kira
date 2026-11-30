@@ -551,13 +551,11 @@ class RustMoodShadowIntegration:
 
             # Rehydrate the native aggregate first. This validates the complete schema-v4
             # payload, including self-model and learning history that have no Python fields.
-            with runtime_lock:
-                python_seed = copy.deepcopy(getattr(runtime, "_state", None) or {})
             try:
                 recovery_shadow = RustSelfAwarenessShadow.create(sidecar_path.parent)
                 recovery_shadow.register(
                     cid, display_name, baseline_traits, recovery_time,
-                    getattr(runtime, "library", None), python_state=python_seed,
+                    getattr(runtime, "library", None),
                     identity_version=identity_version,
                 )
                 recovery_shadow.restore_snapshot_json(
@@ -736,16 +734,17 @@ class RustMoodShadowIntegration:
                         raise RustRolloutValidationError("stored Rust character identity version is invalid")
                     display_name = stored_display
                     identity_version = stored_version
+            sidecar_exists = sidecar.exists()
             shadow.register(
                 character_id,
                 display_name,
                 getattr(runtime, "base_traits", {}),
                 now,
                 getattr(runtime, "library", None),
-                python_state=python_state,
+                python_state=python_state if not sidecar_exists else None,
                 identity_version=identity_version,
             )
-            if sidecar.exists():
+            if sidecar_exists:
                 shadow.restore(character_id, now)
             else:
                 report = shadow.restore_memories(character_id, self._memory_source(runtime), now)
