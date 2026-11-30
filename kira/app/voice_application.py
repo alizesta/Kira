@@ -54,13 +54,18 @@ class VoiceApplicationService(VoiceService):
         if speaker is None or not callable(listener_factory):
             raise TypeError("speaker and listener_factory are required")
         self.speaker = speaker
-        backends = {"local": LocalSpeakerBackend(speaker)}
+        backends = {
+            "piper": LocalSpeakerBackend(speaker, "piper"),
+            "kitten": LocalSpeakerBackend(speaker, "kitten"),
+        }
         backends.update(tts_backends or {})
         settings = getattr(speaker, "settings", {}) or {}
         profiles = settings.get("character_tts_profiles", {})
-        default_engine = str(settings.get("default_tts_backend") or "local").strip().lower()
+        default_engine = str(
+            settings.get("default_tts_backend") or settings.get("tts_engine") or "piper"
+        ).strip().lower()
         if default_engine not in backends:
-            default_engine = "local"
+            default_engine = "piper"
         self.tts_bridge = TTSBridge(backends, profiles, default_engine=default_engine)
         self.asr_manager = asr_manager if asr_manager is not None else ASRManager()
         self.listener_factory = listener_factory
@@ -220,7 +225,7 @@ class VoiceApplicationService(VoiceService):
     def register_tts_backend(self, engine_id: str, backend: Any) -> None:
         """Register an optional cloud/plugin backend without coupling the core to its SDK."""
         key = str(engine_id or "").strip().lower()
-        if not key or key == "local":
+        if not key or key in ("piper", "kitten"):
             raise ValueError("A non-empty, non-reserved TTS backend id is required")
         if not callable(getattr(backend, "get_speakers", None)) or not callable(getattr(backend, "speak", None)):
             raise TypeError("TTS backend must implement get_speakers() and speak()")
