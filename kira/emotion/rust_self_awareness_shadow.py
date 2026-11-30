@@ -14,7 +14,7 @@ import re
 import tempfile
 import uuid
 from pathlib import Path
-from typing import Any, Callable, Mapping, Sequence
+from typing import Any, Mapping, Sequence
 
 from .rust_policy import build_runtime_kwargs
 
@@ -144,8 +144,7 @@ class RustSelfAwarenessShadow:
         })
 
     def observe_memory(self, character_id: str, kind: str, text: str, impact: float,
-                       now: float, signal: str | None = None,
-                       mirror: Callable[[Mapping[str, Any]], bool] | None = None) -> bool:
+                       now: float, signal: str | None = None) -> bool:
         cid = self._id(character_id)
         timestamp = float(now)
         text_value = str(text or "").strip()[:280]
