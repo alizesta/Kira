@@ -550,12 +550,13 @@ Added a regression for the fresh Python-loaded epoch shape (zero timestamp, empt
 - Tests authored but not run; remote environment cannot execute Python application/tests.
 
 ## TASK-021 — Hana — 2026-11-30
-- Changed: `kira/route_policy.py`, `kira/hybrid_ai.py`, `kira/vision_pipeline.py`, `kira/vision_provider.py`, `kira/ui/workers.py`, `kira/tools/agent.py`, `tests/test_task_based_model_routing.py`, `tests/test_vision_provider.py`, `tests/test_vision_routing.py`, `docs/ROUTE_MANAGER_GUIDE.md`, `rust/PROJECT_TRACKER.md`.
+- Changed: `kira/route_policy.py`, `kira/hybrid_ai.py`, `kira/vision_pipeline.py`, `kira/vision_provider.py`, `kira/ui/workers.py`, `kira/tools/agent.py`, `tests/test_task_based_model_routing.py`, `tests/test_vision_provider.py`, `tests/test_vision_routing.py`, `tests/test_router_routes.py`, `docs/ROUTE_MANAGER_GUIDE.md`, `rust/PROJECT_TRACKER.md`.
 - Routing: fast surface tier prefers Qwen 2.5 3B then Gemini Flash Lite; deep/tool tier prefers Gemini 4 Hydrogen then Gemini 3.8 Flash; OCR/detail vision requests use the heavy tier.
-- Safety: existing provider/role allowlists, local-only policy, cooldown/eligibility and manual route overrides remain in force.
-- Tests authored/updated: `python -m pytest tests/test_task_based_model_routing.py tests/test_vision_provider.py tests/test_vision_routing.py` (not run; owner verification waiver remains active).
+- Safety: text roles retain provider/model allowlists; surface/deep Vision uses its modality-specific Google gate, while `local_only`, cooldown/eligibility and explicit manual/preferred route behavior remain enforced. Reflection/memory role allowlists are unchanged.
+- Tests authored/updated: `python -m pytest tests/test_task_based_model_routing.py tests/test_vision_provider.py tests/test_vision_routing.py tests/test_router_routes.py` (not run; owner verification waiver remains active).
 - Bridge/schema: no provider schema or dependency changes.
-- Pending: measure real TTFT and verify configured model availability plus runtime behavior when local tests are re-authorized.
+- Follow-up audit fixed a real integration gap: surface/deep text allowlists had been filtering Gemini before the Vision-only Google gate; modality routing now bypasses only those text allowlists, never `local_only`, and retains reflection/memory restrictions. Preferred Vision route pinning also honors the role usage-limit gate. Added router-level regressions for heavy Hydrogen/3.8 ordering, manual override and local-only blocking; updated stale Vision test doubles to accept the `heavy` keyword.
+- Pending: execute the focused tests and measure real TTFT on configured fast/heavy routes; verify Windows runtime behavior.
 
 - Follow-up hardening: TTS retry backoff now checks session-generation cancellation through a predicate; regression coverage added for cancellation during wait. This was reviewed statically, not executed.
 
