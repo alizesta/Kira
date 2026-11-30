@@ -215,6 +215,19 @@ class RouterRouteTests(unittest.TestCase):
         with r.role_scope("surface"):
             self.assertIsNone(r.vision_route_id(heavy=True))
 
+    def test_blocked_role_preference_does_not_override_heavy_vision_tier(self):
+        s, r = make("groq")
+        s["role_provider_allowlist"] = {"surface": ["ollama"], "deep": ["google"]}
+        google = routes.add_provider(
+            s, "Google AI Studio", "https://generativelanguage.googleapis.com/v1beta/openai",
+            "test-google-api-key-1234567890", local=False, enabled=True,
+        )
+        lite = routes.add_route(s, google, "gemini-flash-lite-latest", enabled=True)
+        hydrogen = routes.add_route(s, google, "gemini-4-hydrogen", enabled=True)
+        with mock.patch("kira.usage.role_allowed", return_value=False):
+            with r.role_scope("deep", lite["id"]):
+                self.assertEqual(r.vision_route_id(heavy=True), hydrogen["id"])
+
     def test_duplicate_google_hydrogen_routes_are_not_retried_within_one_chat_turn(self):
         s, r = make("groq")
         google = routes.add_provider(
