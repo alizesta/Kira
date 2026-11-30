@@ -92,7 +92,9 @@
 - Rust self-awareness/emotion runtime stores per-character state via CharacterId registry and ContextVar-backed mood scope.
 - Fixed a stale active-character identity restoration edge case in `SessionController._as`: when the previous session was removed during a callback, the fallback front session is now restored and settings identity is taken from that surviving session rather than the stale previous CID.
 - Added `tests/test_session_context_restore_contract.py` to guard the restoration contract.
-- Remaining: continue auditing switch/transient-state policy and execute tests in a local runtime. Tests have not been run in this remote-only review.
+- Audited `switch_session`: it saves the old session draft, stops front-session speech, resets shared streaming voice, clears only front attachment tiles, sets front/cur/settings identity together, and rebinds the mood runtime for the selected character. Session-scoped pending chat/vision work is preserved rather than discarded on ordinary tab switch.
+- Audited session close/release paths: queued chat and vision work are canceled/released per session when closing, not globally on switch.
+- Remaining: review other transient mood/context producers and run tests in a local runtime. Tests have not been run in this remote-only review.
 
 ## Progress Summary
 
