@@ -41,3 +41,17 @@ class RetryUtilsTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "cancelled"):
             run_with_retry(operation, cancel_event=lambda: cancelled[0], sleep=sleep)
         self.assertEqual(sleeps, [0.05])
+
+    def test_rate_limit_429_is_left_to_provider_cooldown(self):
+        class RateLimitError(Exception):
+            status_code = 429
+            retryable = True
+        attempts = []
+        def operation():
+            attempts.append(1)
+            raise RateLimitError("rate limited")
+        with mock.patch("kira.retry_utils.time.sleep") as sleeper:
+            with self.assertRaises(RateLimitError):
+                run_with_retry(operation)
+        self.assertEqual(len(attempts), 1)
+        sleeper.assert_not_called()
