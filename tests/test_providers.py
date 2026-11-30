@@ -85,6 +85,22 @@ class ProviderTests(unittest.TestCase):
         self.assertEqual(payload["model"], "free/deepseek-v4.1-flash")
         self.assertEqual(payload["messages"][-1], {"role": "user", "content": "سلام"})
 
+    def test_google_errors_are_failover_eligible_but_not_same_target_retryable(self):
+        google = hybrid_ai.OpenAICompatibleProvider({
+            "base_url": "https://generativelanguage.googleapis.com/v1beta/openai",
+            "api_key": "google-test-key", "model": "gemini-3.8-flash",
+        }, name="custom-google")
+        ordinary = hybrid_ai.OpenAICompatibleProvider({
+            "base_url": "https://api.example.com/v1",
+            "api_key": "custom-test-key", "model": "test-model",
+        }, name="custom")
+        google_error = google._fail("temporary", True, 503, "server")
+        ordinary_error = ordinary._fail("temporary", True, 503, "server")
+        self.assertTrue(google_error.retryable)
+        self.assertFalse(google_error.same_target_retryable)
+        self.assertTrue(ordinary_error.retryable)
+        self.assertTrue(ordinary_error.same_target_retryable)
+
     def test_non_google_provider_does_not_retry_503(self):
         provider = hybrid_ai.OpenAICompatibleProvider({
             "base_url": "https://example.com/v1", "api_key": "custom-test-key", "model": "test-model",
