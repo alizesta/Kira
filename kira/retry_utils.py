@@ -6,6 +6,10 @@ T = TypeVar("T")
 MAX_RETRIES = 2
 BASE_DELAY_SECONDS = 0.25
 
+def _cancelled(event) -> bool:
+    if event is None: return False
+    return bool(event() if callable(event) else event.is_set())
+
 def is_transient(exc: BaseException) -> bool:
     status = getattr(exc, "status_code", None)
     retryable = getattr(exc, "retryable", None)
@@ -16,10 +20,10 @@ def is_transient(exc: BaseException) -> bool:
     return isinstance(exc, (TimeoutError, ConnectionError)) or retryable is True or kind in {"timeout", "network", "server", "rate"}
 
 def run_with_retry(operation: Callable[[], T], *, retries: int = MAX_RETRIES, cancel_event=None, sleep: Callable[[float], None] = time.sleep) -> T:
-    """Retry at most twice, with short exponential delays; cancellation interrupts delay."""
+    """Retry at most twice; cancellation may be an event or a predicate."""
     attempts = max(0, min(MAX_RETRIES, int(retries)))
     for attempt in range(attempts + 1):
-        if cancel_event is not None and cancel_event.is_set(): raise RuntimeError("operation cancelled")
+        if _cancelled(cancel_event): raise RuntimeError("operation cancelled")
         try: return operation()
         except Exception as exc:
             if attempt >= attempts or not is_transient(exc): raise
@@ -27,7 +31,7 @@ def run_with_retry(operation: Callable[[], T], *, retries: int = MAX_RETRIES, ca
             if cancel_event is not None:
                 deadline = time.monotonic() + delay
                 while time.monotonic() < deadline:
-                    if cancel_event.is_set(): raise RuntimeError("operation cancelled") from exc
+                    if _cancelled(cancel_event): raise RuntimeError("operation cancelled") from exc
                     sleep(min(0.05, deadline-time.monotonic()))
             else: sleep(delay)
     raise AssertionError("unreachable")
