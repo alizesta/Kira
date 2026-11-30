@@ -26,12 +26,12 @@ pub struct FactId(String);
 
 impl FactId {
     /// Generate an opaque ID independent of fact text, so edits never change identity.
-    pub fn generate() -> Self {
+    pub fn generate(character_id: &CharacterId) -> Self {
         static COUNTER: AtomicU64 = AtomicU64::new(0);
         let nanos = SystemTime::now().duration_since(UNIX_EPOCH)
             .map_or(0, |duration| duration.as_nanos());
         let sequence = COUNTER.fetch_add(1, Ordering::Relaxed);
-        Self(format!("f_{nanos:032x}_{:08x}_{sequence:016x}", std::process::id()))
+        Self(format!("f_{}_{nanos:032x}_{:08x}_{sequence:016x}", character_id.as_str(), std::process::id()))
     }
 
     pub fn parse(value: impl Into<String>) -> Result<Self, crate::MemoryError> {
