@@ -664,6 +664,27 @@ fn open_writer(path: &Path, character_id: &CharacterId) -> Result<Connection, Me
         OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_CREATE | OpenFlags::SQLITE_OPEN_NO_MUTEX,
     )?;
     connection.busy_timeout(BUSY_TIMEOUT)?;
+
+    let version: i64 = connection.query_row("PRAGMA user_version", [], |row| row.get(0))?;
+    if version > SCHEMA_VERSION {
+        return Err(MemoryError::SchemaVersion { found: version, supported: SCHEMA_VERSION });
+    }
+    if version > 0 {
+        // Verify identity before changing journal mode or otherwise mutating an
+        // existing database. A valid database for another character is untouched.
+        verify_integrity(&connection)?;
+        verify_identity(&connection, character_id)?;
+    } else {
+        let existing_tables: i64 = connection.query_row(
+            "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'",
+            [],
+            |row| row.get(0),
+        )?;
+        if existing_tables != 0 {
+            return Err(MemoryError::CorruptDatabase("unversioned database contains application tables".to_owned()));
+        }
+    }
+
     connection.execute_batch("PRAGMA foreign_keys=ON; PRAGMA synchronous=NORMAL; PRAGMA journal_mode=WAL;")?;
     initialize_or_verify_schema(&mut connection, character_id)?;
     verify_integrity(&connection)?;
