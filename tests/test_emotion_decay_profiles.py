@@ -158,3 +158,52 @@ def test_snapshot_restore_reapplies_current_character_decay_profile(monkeypatch)
 
     restored_config = json.loads(captured["mika"])
     assert restored_config["decay_rate"] == 1.4
+
+
+def test_durable_sidecar_restore_uses_current_reactions_profile(monkeypatch, tmp_path):
+    import json
+    import sys
+    from types import SimpleNamespace
+
+    from kira.emotion.rust_self_awareness_shadow import RustSelfAwarenessShadow
+
+    captured = {}
+
+    class FakeEngine:
+        @classmethod
+        def with_config(cls, **kwargs):
+            return cls(kwargs)
+
+        def __init__(self, kwargs):
+            self.kwargs = kwargs
+
+        def runtime_config_json(self):
+            return json.dumps(self.kwargs)
+
+    class FakeRuntime:
+        def restore_snapshot_json(self, character_id, payload, now):
+            captured[character_id] = json.loads(payload)["snapshot"]["runtime_config_json"]
+
+    monkeypatch.setitem(
+        sys.modules,
+        "kira_emotional_engine",
+        SimpleNamespace(EmotionalEngine=FakeEngine),
+    )
+    aggregate = {
+        "schema_version": 4,
+        "character_id": "kira",
+        "captured_at": 90.0,
+        "snapshot": {"schema_version": 3, "character_id": "kira", "runtime_config_json": '{"decay_rate":1.0}'},
+        "learning_json": "{}",
+    }
+    envelope = {
+        "schema_version": RustSelfAwarenessShadow.ENVELOPE_SCHEMA,
+        "character_id": "kira",
+        "captured_at": 90.0,
+        "aggregate": aggregate,
+    }
+    (tmp_path / "kira.self_awareness.shadow.json").write_text(json.dumps(envelope), encoding="utf-8")
+
+    shadow = RustSelfAwarenessShadow(FakeRuntime(), tmp_path)
+    assert shadow.restore("kira", 100.0, _loaded_library()) == 90.0
+    assert json.loads(captured["kira"])["decay_rate"] == 0.8
