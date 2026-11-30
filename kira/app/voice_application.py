@@ -270,6 +270,10 @@ class VoiceApplicationService(VoiceService):
         profiles[str(character_id).strip().lower()] = dict(profile)
         settings["character_tts_profiles"] = profiles
         speaker_settings = getattr(self.speaker, "settings", None)
+        previous_speaker_profiles = (
+            speaker_settings.get("character_tts_profiles")
+            if isinstance(speaker_settings, dict) else None
+        )
         if isinstance(speaker_settings, dict) and speaker_settings is not settings:
             speaker_settings["character_tts_profiles"] = profiles
         try:
@@ -280,10 +284,10 @@ class VoiceApplicationService(VoiceService):
             else:
                 settings["character_tts_profiles"] = previous_profiles
             if isinstance(speaker_settings, dict) and speaker_settings is not settings:
-                if previous_profiles is None:
+                if previous_speaker_profiles is None:
                     speaker_settings.pop("character_tts_profiles", None)
                 else:
-                    speaker_settings["character_tts_profiles"] = previous_profiles
+                    speaker_settings["character_tts_profiles"] = previous_speaker_profiles
             raise
 
     def speak(self, text, rate=None, pitch=None, cache=False, *, character_id=None, emotion=None):
