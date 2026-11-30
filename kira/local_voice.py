@@ -19,6 +19,7 @@ from pathlib import Path
 # Keep model/runtime caches beside Kira's persistent data, not on C: or
 # inside the replaceable application folder.
 from .storage import configure_cache_environment, default_data_dir
+from .dependency_health import only_intentionally_omitted_dependencies
 from .voice_prosody import apply_audio_effects, expand_persian_numbers, resolve_prosody
 
 _DATA_ROOT = default_data_dir(Path(__file__).resolve().parents[1])
@@ -807,7 +808,8 @@ def _run_dependency_install(
             )
             if checked.returncode:
                 detail = (checked.stdout or checked.stderr or "pip check failed")[-3500:]
-                raise RuntimeError(f"پس از نصب، ناسازگاری وابستگی‌ها شناسایی شد: {detail}")
+                if not only_intentionally_omitted_dependencies(detail):
+                    raise RuntimeError(f"پس از نصب، ناسازگاری وابستگی‌ها شناسایی شد: {detail}")
 
     return result
 
