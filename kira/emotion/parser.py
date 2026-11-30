@@ -108,17 +108,11 @@ def parse_reply(reply, library, rules=None, *, keyword_fallback=True):
 
 
 def detect_from_text(text, library, rules=None):
-    """Weak fallback: keyword hits from the library. Returns (emotion_id, intensity) or None."""
+    """Delegate the optional weak reply-emotion hint to the authoritative Rust classifier."""
+    from .. import mood as mood_module
+    from .rust_runtime_integration import integration
+
     cfg = (rules or library.rules).get("keyword_intensity", {})
-    low = str(text or "").lower()
-    best, best_hits = None, 0
-    for emo in library.emotions.values():
-        if emo.id == "neutral":
-            continue
-        hits = sum(1 for k in emo.keywords if k and k in low)
-        if hits > best_hits or (hits == best_hits and hits and best and emo.priority > best.priority):
-            best, best_hits = emo, hits
-    if best is None or best_hits < int(cfg.get("min_hits", 1)):
-        return None
-    level = min(int(cfg.get("max", 55)), int(cfg.get("base", 30)) + int(cfg.get("per_hit", 8)) * (best_hits - 1))
-    return best.id, level
+    return integration().classify_reply_emotion(
+        mood_module._current_character_id(), str(text or ""), library, cfg,
+    )
