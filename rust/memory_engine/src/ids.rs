@@ -47,10 +47,14 @@ impl FactId {
         ))
     }
 
-    pub fn parse(value: impl Into<String>) -> Result<Self, crate::MemoryError> {
+    pub fn parse(
+        character_id: &CharacterId,
+        value: impl Into<String>,
+    ) -> Result<Self, crate::MemoryError> {
         let value = value.into();
-        if value.is_empty()
-            || value.len() > 96
+        let prefix = format!("f_{}_", character_id.as_str());
+        if value.len() > 96
+            || !value.starts_with(&prefix)
             || !value.bytes().all(|byte| {
                 byte.is_ascii_alphanumeric() || byte == b'_' || byte == b'-'
             })
