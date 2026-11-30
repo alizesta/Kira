@@ -74,12 +74,9 @@ fn parse_token(token: &str, library: &Value) -> Option<(Vec<String>, Option<u8>)
 }
 
 fn clean_whitespace(value: &str) -> String {
-    let mut lines = Vec::new();
-    for line in value.lines() {
-        let line = line.split_whitespace().collect::<Vec<_>>().join(" ");
-        if !line.is_empty() { lines.push(line); }
-    }
-    lines.join("\n").trim_matches(|c: char| c.is_whitespace() || c == '-').trim_end_matches(':').trim().to_owned()
+    // Preserve Markdown/code indentation and intentional blank lines. Only remove
+    // whitespace surrounding the complete reply; never rewrite its interior.
+    value.trim().to_owned()
 }
 
 pub fn parse_reply_tags(value: &str, library: &Value) -> Result<String, String> {
