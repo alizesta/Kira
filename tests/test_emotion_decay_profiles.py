@@ -108,5 +108,5 @@ def test_registration_passes_character_specific_config_to_native_bridge(monkeypa
 
     kira = captured["registered-kira"]
     mika = captured["registered-mika"]
-    assert kira["emotion_half_life_s"] > mika["emotion_half_life_s"]
-    assert kira["behavior_half_life_s"] > mika["behavior_half_life_s"]
+    assert kira["decay_rate"] == 0.8
+    assert mika["decay_rate"] == 1.4
