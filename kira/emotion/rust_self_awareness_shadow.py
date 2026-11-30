@@ -649,12 +649,21 @@ class RustSelfAwarenessShadow:
         result = json.loads(self._runtime.decide_behavior_json(
             cid, str(user_text or ""), payload, str(mode_name or "chat"), str(initiative or "wait")
         ))
-        if not isinstance(result, dict) or result.get("behaviour") not in {
-            "playful", "teasing", "gentle", "protective", "focused", "assertive",
-            "affectionate", "curious", "quiet", "tsundere", "confident", "sarcastic",
-            "clingy", "stubborn", "sulking", "cheerful", "reserved", "flirty",
-            "energetic", "balanced",
-        }:
+        if (
+            not isinstance(result, dict)
+            or result.get("behaviour") not in {
+                "playful", "teasing", "gentle", "protective", "focused", "assertive",
+                "affectionate", "curious", "quiet", "tsundere", "confident", "sarcastic",
+                "clingy", "stubborn", "sulking", "cheerful", "reserved", "flirty",
+                "energetic", "balanced",
+            }
+            or result.get("initiative") not in {"act", "ask", "wait"}
+            or not isinstance(result.get("serious_context"), bool)
+            or isinstance(result.get("priority"), bool)
+            or not isinstance(result.get("priority"), int)
+            or not isinstance(result.get("reasons"), list)
+            or any(not isinstance(reason, str) for reason in result["reasons"])
+        ):
             raise RustSelfAwarenessUnavailable("Rust behavior policy returned an invalid decision")
         return result
 
