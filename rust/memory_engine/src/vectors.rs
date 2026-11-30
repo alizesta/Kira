@@ -117,6 +117,7 @@ mod tests {
     #[test]
     fn quantized_vectors_preserve_similarity_and_dimensions() {
         let source = [0.2_f32, 0.4, 0.8, -0.1];
+        assert!(QuantizedVector::from_f32(&[0.0,0.0,0.0]).is_none());
         let encoded = QuantizedVector::from_f32(&source).unwrap();
         assert!(encoded.cosine(&source).unwrap() > 0.999);
         assert!(encoded.cosine(&[1.0, 0.0]).is_none());
