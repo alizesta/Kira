@@ -264,7 +264,7 @@ mod tests {
     #[test]
     fn decay_visibility_uses_unrounded_threshold_value() {
         let mut values = BTreeMap::from([("below".to_string(), 0.7999), ("at".to_string(), 0.8)]);
-        decay(&mut values, 0.0, 1_320.0, &[]);
+        decay(&mut values, 0.0, 1_320.0, 1.0, &[]);
         assert!(!values.contains_key("below"));
         assert_eq!(values.get("at"), Some(&0.8));
     }
