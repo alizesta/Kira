@@ -39,7 +39,18 @@
         "familiarity_per_message": 0.025
       },
       "memory_limit": 120,
-      "event_limit": 80
+      "event_limit": 80,
+      "character_decay_profiles": {
+        "kira": {
+          "decay_rate": 0.8
+        },
+        "ren": {
+          "decay_rate": 1
+        },
+        "mika": {
+          "decay_rate": 1.4
+        }
+      }
     }
   }
 }
