@@ -404,10 +404,12 @@ class RustMoodShadowIntegration:
 
     def _clear_authority_rollback_disabled_marker(self, character_id: str) -> None:
         try:
-            self._authority_disabled_path(character_id).unlink(missing_ok=True)
-        except OSError as error:
+            RustSelfAwarenessShadow._durable_unlink(
+                self._authority_disabled_path(character_id)
+            )
+        except Exception as error:
             raise RustAuthorityError(
-                f"could not clear explicit rollback marker for {character_id}"
+                f"could not durably clear explicit rollback marker for {character_id}"
             ) from error
 
     def _mark_authority_active(
@@ -437,10 +439,10 @@ class RustMoodShadowIntegration:
     def _clear_authority_active_marker(self, character_id: str) -> None:
         path = self._authority_marker_path(character_id)
         try:
-            path.unlink(missing_ok=True)
-        except OSError as error:
+            RustSelfAwarenessShadow._durable_unlink(path)
+        except Exception as error:
             raise RustAuthorityError(
-                f"could not clear interrupted-authority marker for {character_id}"
+                f"could not durably clear interrupted-authority marker for {character_id}"
             ) from error
 
     def recover_interrupted_authority(self, character_id: str, runtime: Any | None = None) -> bool:
