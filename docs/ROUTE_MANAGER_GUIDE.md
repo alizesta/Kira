@@ -42,7 +42,7 @@ Health status is stored in memory only and is cleared after restart.
 
 When the role is **surface**, automatic routing prefers `qwen2.5:3b` first, then `gemini-flash-lite-latest`, followed by the remaining eligible local and cloud routes. When the role is **deep**, Gemini `gemini-4-hydrogen` and `gemini-3.8-flash` are preferred before other eligible Gemini routes.
 
-Complex ToolAgent model rounds use the deep role. Vision requests that explicitly ask to read small text/details, or carry at least 120 characters of extracted OCR text, request the heavy vision tier. Ordinary frames keep the existing vision route ordering.
+Complex ToolAgent model rounds use the deep role. Vision frames and image attachments that explicitly ask to read small text/details request the heavy vision tier; frame requests with at least 120 characters of extracted OCR text do too. Ordinary frames keep the existing vision route ordering.
 
 This is automatic priority, not a forced provider change: disabled/unconfigured routes are skipped, manual route selection and per-request preferred routes remain authoritative, and `local_only` always blocks cloud routes. A configured fast/heavy model is required for that tier to be selected; otherwise normal eligible routes remain available.
 
