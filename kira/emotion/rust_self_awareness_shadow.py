@@ -40,7 +40,9 @@ class RustSelfAwarenessShadow:
         try:
             extension = importlib.import_module("kira_emotional_engine")
         except ImportError as exc:
-            raise RustSelfAwarenessUnavailable("Rust extension unavailable; Python remains authoritative") from exc
+            raise RustSelfAwarenessUnavailable(
+                "Rust extension unavailable; production emotion cutover cannot proceed"
+            ) from exc
         runtime_type = getattr(extension, "SelfAwarenessRuntime", None)
         if runtime_type is None:
             raise RustSelfAwarenessUnavailable("extension lacks SelfAwarenessRuntime")
