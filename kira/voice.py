@@ -562,7 +562,12 @@ class Speaker(QObject):
         selected_voice = str(s.voice_id or profile.get("voice_id") or "").strip()
         if engine == "kitten" and not self._ARABIC_SCRIPT.search(str(text)):
             return self._synth_kitten(s, idx, text, selected_voice or None)
-        model_path = selected_voice if selected_voice not in ("", "mana") else str(self.settings.get("local_voice_tts_model") or "").strip()
+        if selected_voice == "mana":
+            model_path = ""
+        elif selected_voice:
+            model_path = selected_voice
+        else:
+            model_path = str(self.settings.get("local_voice_tts_model") or "").strip()
         if not bool(self.settings.get("local_voice_tts", True)):
             raise RuntimeError("استفاده از TTS محلی غیرفعال است؛ از بخش مدل‌های Local آن را فعال کن.")
         # The delayed startup warm-up may still be running when the first reply
