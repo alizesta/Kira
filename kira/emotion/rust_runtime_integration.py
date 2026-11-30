@@ -311,6 +311,11 @@ class RustMoodShadowIntegration:
                 or not isinstance(journal.get("aggregate"), dict)
                 or journal["aggregate"].get("schema_version") != 4
                 or journal["aggregate"].get("character_id") != cid
+                or journal["aggregate"].get("captured_at") != captured_at
+                or not isinstance(journal["aggregate"].get("snapshot"), dict)
+                or journal["aggregate"]["snapshot"].get("schema_version") != 3
+                or journal["aggregate"]["snapshot"].get("character_id") != cid
+                or journal["aggregate"]["snapshot"].get("captured_at") != captured_at
                 or not isinstance(journal.get("python_state"), dict)
                 or not isinstance(journal.get("base_traits"), dict)
             ):
@@ -368,12 +373,16 @@ class RustMoodShadowIntegration:
                 aggregate_profile.get("identity_version", 1)
                 if isinstance(aggregate_profile, dict) else 1
             )
+            journal_profile = journal["aggregate"]["snapshot"].get("profile")
             if (
                 not isinstance(baseline_traits, dict)
                 or not isinstance(display_name, str)
                 or isinstance(identity_version, bool)
                 or not isinstance(identity_version, int)
                 or not 1 <= identity_version <= 0xFFFFFFFF
+                or not isinstance(journal_profile, dict)
+                or journal_profile != aggregate_profile
+                or journal["base_traits"] != baseline_traits
             ):
                 raise RustAuthorityError(
                     f"latest durable Rust aggregate profile is invalid for {cid}"
