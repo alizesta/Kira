@@ -101,11 +101,13 @@ fn add_evidence_tx(
     if quote.is_empty() || speaker.trim().is_empty() {
         return Err(MemoryError::InvalidInput("evidence speaker and quote must be non-empty"));
     }
-    transaction.execute(
+    let changed = transaction.execute(
         "INSERT OR IGNORE INTO evidence(character_id, fact_id, message_id, speaker, quote, created_at) VALUES(?1, ?2, ?3, ?4, ?5, ?6)",
         params![character_id.as_str(), fact_id.as_str(), message_id, speaker, quote, now],
     )?;
-    crate::index::refresh_fact(transaction, character_id, fact_id.as_str())?;
+    if changed > 0 {
+        crate::index::refresh_fact(transaction, character_id, fact_id.as_str())?;
+    }
     Ok(())
 }
 
