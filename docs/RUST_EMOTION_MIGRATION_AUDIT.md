@@ -35,7 +35,7 @@ The native Rust per-character aggregate is the production source of truth after 
 
 Startup recovery is required and is part of the production access path. A character is not exposed after an interrupted authority transition until a valid acknowledged Rust generation is restored.
 
-There is no shutdown-only durability dependency: accepted state-changing events and emotional-memory writes are persisted as they occur, and semantic reads persist time-driven progression. Normal application shutdown still needs to release its ordinary resources. This is a source-level conclusion, not a Windows restart test result.
+There is no shutdown-only durability dependency: accepted state-changing events, emotional-memory writes and Self-Model evidence updates are persisted as they occur, and semantic reads persist time-driven progression. Normal application shutdown still needs to release its ordinary resources. This is a source-level conclusion, not a Windows restart test result.
 
 ## Compatibility and isolation review
 
