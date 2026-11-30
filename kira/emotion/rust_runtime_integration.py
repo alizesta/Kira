@@ -134,6 +134,35 @@ class RustMoodShadowIntegration:
                 self._authority_mutations[character_id] = self._authority_mutations.get(character_id, 0) + 1
             return observe_turn(facade, character_id, tools, hint, now)
 
+    def decide_behavior(
+        self, character_id: str, user_text: str, mood: dict[str, Any],
+        mode_name: str = "chat", initiative: str = "wait",
+    ) -> dict[str, Any]:
+        """Run the registered character's deterministic delivery policy in Rust."""
+        with self._lock_for(character_id):
+            if not self._authority.is_enabled(character_id):
+                raise RustAuthorityError(
+                    f"Rust behavior authority is not active for character {character_id}"
+                )
+            aggregate = self._feedback_shadows.get(character_id)
+            if aggregate is None:
+                raise RustAuthorityError(
+                    f"Rust behavior aggregate is unavailable for character {character_id}"
+                )
+            payload = dict(mood)
+            supplied_scope = payload.get("character_id")
+            if supplied_scope is not None and supplied_scope != character_id:
+                raise RustAuthorityError("behavior input character scope mismatch")
+            payload["character_id"] = character_id
+            try:
+                return aggregate.decide_behavior(
+                    character_id, user_text, payload, mode_name, initiative
+                )
+            except Exception as error:
+                raise RustAuthorityError(
+                    f"Rust behavior decision failed for character {character_id}; refusing Python fallback"
+                ) from error
+
     def authoritative_snapshot(
         self, character_id: str, now: float, query: str | None = None,
     ) -> dict[str, Any]:
