@@ -819,6 +819,22 @@ fn verify_identity(connection: &Connection, character_id: &CharacterId) -> Resul
     if version != SCHEMA_VERSION {
         return Err(MemoryError::SchemaVersion { found: version, supported: SCHEMA_VERSION });
     }
+    let metadata_version: Option<String> = connection.query_row(
+        "SELECT value FROM meta WHERE key='schema_version'",
+        [],
+        |row| row.get(0),
+    ).optional()?;
+    if metadata_version.as_deref() != Some(SCHEMA_VERSION.to_string().as_str()) {
+        return Err(MemoryError::CorruptDatabase("schema metadata does not match SQLite user_version".to_owned()));
+    }
+    let character_row: bool = connection.query_row(
+        "SELECT EXISTS(SELECT 1 FROM characters WHERE character_id=?1)",
+        params![character_id.as_str()],
+        |row| row.get(0),
+    )?;
+    if !character_row {
+        return Err(MemoryError::CorruptDatabase("character identity row is missing".to_owned()));
+    }
     Ok(())
 }
 
