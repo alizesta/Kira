@@ -64,13 +64,18 @@ class Library:
 
     # ---------- lookup ----------
     def resolve_name(self, text):
-        """Emotion id for an id / alias / display name (case-insensitive), else None."""
-        key = str(text or "").strip().lower().replace("-", "_").replace(" ", "_")
-        if not key:
-            return None
-        if key in self.emotions:
-            return key
-        return self._names.get(key) or self._names.get(key.replace("_", " "))
+        """Resolve IDs, display names and aliases through the native Rust vocabulary."""
+        import importlib
+
+        extension = importlib.import_module("kira_emotional_engine")
+        projection = [
+            {"id": emotion.id, "name": emotion.name, "aliases": list(emotion.aliases)}
+            for emotion in self.emotions.values()
+        ]
+        return extension.resolve_emotion_name_json(
+            str(text or ""),
+            json.dumps(projection, ensure_ascii=False, separators=(",", ":")),
+        )
 
     def get(self, emotion_id):
         return self.emotions.get(emotion_id)
@@ -158,13 +163,18 @@ class Library:
         if not isinstance(data, dict):
             self.warnings.append(f"ساختار {Path(path).name} معتبر نیست.")
             return None
-        if data.get("schema_version", SUPPORTED_SCHEMA) != SUPPORTED_SCHEMA:
-            self.warnings.append(f"{Path(path).name}: نسخه‌ی schema پشتیبانی نمی‌شود ({data.get('schema_version')}).")
+        try:
+            import importlib
+
+            extension = importlib.import_module("kira_emotional_engine")
+            validated = extension.validate_emotion_library_document_json(
+                json.dumps(data, ensure_ascii=False, allow_nan=False),
+                kind,
+            )
+            return json.loads(validated)
+        except Exception as exc:
+            self.warnings.append(f"{Path(path).name}: سند کتابخانه‌ی احساسات معتبر نیست ({exc}).")
             return None
-        if data.get("kind", kind) != kind and kind not in ("manifest",):
-            self.warnings.append(f"{Path(path).name}: نوع فایل «{data.get('kind')}» است نه «{kind}».")
-            return None
-        return data
 
     def _add_emotions(self, data, source, allow_override=False):
         for raw in (data or {}).get("emotions", []):
