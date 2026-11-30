@@ -2,8 +2,8 @@
 //! migration, strict scope/schema validation, atomic restore and non-backwards time.
 use kira_emotional_engine::{
     AggregateSnapshot, AggregateSnapshotError, CharacterId, CharacterProfile, CharacterRegistry,
-    CharacterState, FeedbackCategory, FeedbackEvidence, LearningError, LearningPolicy,
-    LearningState,
+    CharacterState, EmotionalMemory, FeedbackCategory, FeedbackEvidence, LearningError,
+    LearningPolicy, LearningState, MemoryKind, UserSignal,
 };
 use std::collections::BTreeMap;
 
@@ -454,4 +454,65 @@ fn corrupt_nested_state_and_memory_payloads_are_rejected_before_restore_mutates(
             .unwrap(),
         before_memories
     );
+}
+
+
+#[test]
+fn aggregate_restart_restores_emotion_memory_self_model_and_learning_together() {
+    let kira = id("kira");
+    let mut source = registry_with(&["kira"]);
+    feed(&mut source, &kira, FeedbackCategory::LikedSupport, T0);
+    let memory = EmotionalMemory::new(
+        kira.clone(),
+        "restart-memory",
+        MemoryKind::Interaction,
+        "Kira remembers the user's exam stress",
+        32.0,
+        (T0 + 2.0) as i64,
+        Some(UserSignal::Stressed),
+    )
+    .unwrap();
+    let source_state = source.get_mut(&kira).unwrap();
+    source_state
+        .emotional_engine_mut(&kira)
+        .unwrap()
+        .observe_signal("praise", T0 + 1.0)
+        .unwrap();
+    source_state.record_uncertainty(&kira).unwrap();
+    source_state
+        .create_emotional_memory(&kira, memory, (T0 + 2.0) as i64)
+        .unwrap();
+
+    let before_engine: serde_json::Value =
+        serde_json::from_str(&engine_json(&source, &kira)).unwrap();
+    let before_learning = learning_of(&source, &kira);
+    let payload = source.aggregate_snapshot_json(&kira, T0 + 10.0).unwrap();
+
+    // A fresh registry models a process restart: no in-memory character state survives.
+    let mut restarted = CharacterRegistry::default();
+    restarted
+        .restore_aggregate_json(&kira, &payload, T0 + 20.0)
+        .unwrap();
+
+    let after_engine: serde_json::Value =
+        serde_json::from_str(&engine_json(&restarted, &kira)).unwrap();
+    assert_eq!(after_engine["emotions"], before_engine["emotions"]);
+    assert_eq!(
+        restarted
+            .get(&kira)
+            .unwrap()
+            .self_model(&kira)
+            .unwrap()
+            .uncertainty_count,
+        1
+    );
+    assert_eq!(
+        restarted
+            .get(&kira)
+            .unwrap()
+            .emotional_memory_count(&kira, (T0 + 20.0) as i64)
+            .unwrap(),
+        1
+    );
+    assert_eq!(learning_of(&restarted, &kira), before_learning);
 }
