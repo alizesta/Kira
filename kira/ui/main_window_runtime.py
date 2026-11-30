@@ -233,7 +233,8 @@ class RuntimeController(RuntimeVoiceMixin, WindowFeatureController):
 
     def on_stream_event(self, e):
         phase = e.get("phase")
-        self.feature_controller("attachments_vision").on_upload_event(phase, e.get("percent"))
+        if self.context.state.cur is self.context.state.front:
+            self.feature_controller("attachments_vision").on_upload_event(phase, e.get("percent"))
         if phase == "uploading":                                   # request body (images / files) being sent to the model
             if self.context.state.cur is self.context.state.front:
                 self.context.views.status.setText(f"در حال ارسال ضمیمه‌ها به مدل… {e.get('percent', 0)}%")
