@@ -228,6 +228,18 @@ pub fn parse_reply_tags_json(text: &str, library_json: &str) -> PyResult<String>
         .map_err(PyValueError::new_err)
 }
 
+
+/// Build only the emotional-state section of a character prompt from a Rust snapshot.
+#[pyfunction]
+pub fn build_emotional_prompt_json(state_json: &str, mode: &str) -> PyResult<String> {
+    let state: serde_json::Value = serde_json::from_str(state_json)
+        .map_err(|error| PyValueError::new_err(error.to_string()))?;
+    if !state.is_object() {
+        return Err(PyValueError::new_err("emotional prompt state must be a JSON object"));
+    }
+    Ok(crate::emotion_prompt::build_emotional_prompt(&state, mode))
+}
+
 // PyO3 facade bridge for the explicit KR-08 shadow adapter.
 use crate::events::FeedbackCategory;
 use crate::self_awareness::{ReplyObservation, SelfAwarenessRuntime, UserTurn};
