@@ -77,6 +77,11 @@ pub(crate) fn refresh_fact(
                     "INSERT OR IGNORE INTO pending_vectors(character_id,fact_id,queued_at,attempts) VALUES(?1,?2,unixepoch(),0)",
                     params![character_id.as_str(), fact_id],
                 )?;
+            } else {
+                connection.execute(
+                    "DELETE FROM pending_vectors WHERE character_id=?1 AND fact_id=?2",
+                    params![character_id.as_str(), fact_id],
+                )?;
             }
         } else {
             connection.execute(
