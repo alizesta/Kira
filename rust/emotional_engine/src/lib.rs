@@ -1,7 +1,8 @@
 //! Kira's deterministic, character-isolated state engine.
 mod aggregate_snapshot;
 mod legacy_import;
-pub mod behavior;\npub mod classifier;
+pub mod behavior;
+pub mod classifier;
 pub mod emotional_engine;
 pub mod events;
 pub mod identity;
