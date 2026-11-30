@@ -232,7 +232,9 @@ class VoiceApplicationServiceTests(unittest.TestCase):
             on_waiting=lambda: None,
             tts_backends={"cloud": cloud},
         )
+        settings_ref = self.speaker.settings
         service.set_character_tts_profile("ren", {"engine": "cloud", "voice_id": "ren-voice"})
+        self.assertIs(service.settings, settings_ref)
         result = service.speak("hello", character_id="ren", emotion="sad")
         self.assertEqual(result, "cloud-result")
         self.assertEqual(cloud_calls[0][0], "hello")
@@ -240,6 +242,28 @@ class VoiceApplicationServiceTests(unittest.TestCase):
         self.assertEqual(cloud_calls[0][1]["emotion"], "sad")
         self.assertEqual(cloud_calls[0][1]["voice_id"], "ren-voice")
         self.assertEqual(service.settings["character_tts_profiles"]["ren"]["engine"], "cloud")
+
+    def test_default_backend_can_be_switched_after_cloud_registration(self):
+        from kira.tts_bridge import CallableTTSBackend
+
+        calls = []
+        cloud = CallableTTSBackend(
+            lambda: [{"id": "default-cloud", "name": "Cloud"}],
+            lambda text, **kwargs: calls.append((text, kwargs)) or "ok",
+        )
+        self.service.register_tts_backend("cloud", cloud)
+        self.service.set_default_tts_backend("cloud")
+        self.service.speak("hello", character_id="kira")
+        self.assertEqual(calls[0][0], "hello")
+        self.assertEqual(calls[0][1]["character_id"], "kira")
+        self.assertEqual(self.service.settings["default_tts_backend"], "cloud")
+
+    def test_invalid_character_piper_voice_rolls_back_settings(self):
+        with self.assertRaisesRegex(ValueError, "ONNX model"):
+            self.service.set_character_tts_profile(
+                "ren", {"engine": "piper", "voice_id": "missing-ren.onnx"}
+            )
+        self.assertNotIn("ren", self.speaker.settings.get("character_tts_profiles", {}))
 
     def test_get_speakers_uses_character_backend_mapping(self):
         from kira.tts_bridge import CallableTTSBackend
