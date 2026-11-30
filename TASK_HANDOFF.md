@@ -614,3 +614,22 @@ Added a regression for the fresh Python-loaded epoch shape (zero timestamp, empt
 - Updated `scripts/rollback_update.ps1` to validate snapshot payload count excluding metadata, require the expected post-update HEAD before reset, refuse to discard any later commit, and report the preserved stash SHA without applying it automatically.
 - Updated `rust/PROJECT_TRACKER.md`: TASK-024 implementation marked complete. No dependency or bridge/schema changes.
 - Not run: Windows CMD/PowerShell acceptance tests, low-disk simulation, end-to-end update/rollback. Owner will perform these checks.
+
+
+## TASK-022 — first-token retry safety follow-up (2026-11-30)
+- Changed: kira/hybrid_ai.py, kira/retry_utils.py, tests/test_streaming.py, tests/test_retry_utils.py.
+- Streaming now retries a transient startup failure on the same route only until the first non-empty provider chunk is received. The existing retry cap/backoff (2 retries; 250 ms then 500 ms) and cancellation-aware wait are reused; retry telemetry increments the request metric.
+- Provider same-target safety is honored: Google LLM endpoints that may charge quota for failed requests are not retried against the same endpoint. The router can still fail over to another eligible route before content is emitted.
+- The partial-output guard now keys off receipt of the first raw provider chunk, not the visible parts buffer. This prevents replay when LeakGuard is still buffering an initial chunk. After the first chunk, the route is neither retried nor failed over.
+- Native function-call retries return one final structured result before ToolAgent dispatches tools; interrupted streamed tool syntax remains rejected. Regression coverage added for startup recovery and no retry after partial output.
+- Not run: Python tests, due to no local checkout/runtime in this environment. GitHub Actions were not used.
+
+## TASK-023 — concrete Gemini Cloud TTS integration (2026-11-30)
+- Added: kira/gemini_tts.py, tests/test_gemini_tts.py.
+- Changed: kira/app/voice_application.py, kira/voice.py, kira/settings_schema.py, kira/ui/pages/voice_page.py, kira/ui/main_window_voice_settings.py, tests/test_voice_application.py, tests/test_voice_tts.py.
+- Added a real Google Gemini TTS adapter (gemini_cloud) using the existing google-genai dependency. It reuses the selected Google AI connection (gemini_live_provider) and reads its API key at synthesis time; credentials are not copied to character profiles.
+- Default model: gemini-2.5-flash-preview-tts (gemini_tts_model). Voice inventory is exposed through the TTS bridge. Default character voices: Kira/Kore, Ren/Charon, Mika/Aoede; an explicit per-character voice ID overrides the default.
+- Added a selectable global default backend in Voice settings. Existing per-character TTS profiles still take precedence over the global default.
+- Cloud synthesis runs on Speaker's background sentence worker, validates WAV output and sends it through the existing Qt playback/lip-sync queue. Generated temporary audio is owned and cleaned up by Speaker. Cloud stream replies are synthesized once after final text; cancellation clears pending text.
+- Emotion labels map to cloud delivery-style instructions. Added adapter, voice routing, selector and Speaker worker regression coverage.
+- Not run: focused pytest suite, live Google API call, and Windows playback acceptance. TASK-023 remains in progress until those runtime checks pass.
