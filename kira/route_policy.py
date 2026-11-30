@@ -43,6 +43,21 @@ def _heavy_model_rank(route, provider_cfg, is_google):
     return len(_HEAVY_MODEL_PRIORITY) + 1
 
 
+def prioritize_heavy_vision(routes, provider_cfg, is_google):
+    """Stable heavy-vision ordering; non-target Gemini routes remain fallbacks."""
+    priority = {model: index for index, model in enumerate(_HEAVY_MODEL_PRIORITY)}
+    return sorted(
+        routes,
+        key=lambda route: (
+            0 if is_google(route.get("provider"), provider_cfg(route))
+            and _model_id(route) in priority
+            else 1 if is_google(route.get("provider"), provider_cfg(route))
+            else 2,
+            priority.get(_model_id(route), 99),
+        ),
+    )
+
+
 
 def normalize_network_policy(value):
     """Normalize network permission using a fail-closed default.
