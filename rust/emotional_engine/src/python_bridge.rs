@@ -325,51 +325,6 @@ impl PySelfAwarenessRuntime {
         Ok(aggregate)
     }
 
-    /// Import the last Python EmotionalRuntime persistence payload natively and atomically.
-    #[pyo3(signature = (profile_json, runtime_state_json, now, runtime_config_json=None))]
-    pub fn import_legacy_runtime_json(
-        &mut self,
-        profile_json: &str,
-        runtime_state_json: &str,
-        now: f64,
-        runtime_config_json: Option<&str>,
-    ) -> PyResult<String> {
-        let profile: CharacterProfile =
-            serde_json::from_str(profile_json).map_err(|error| PyValueError::new_err(error.to_string()))?;
-        let imported = crate::legacy_import::convert(&profile, runtime_state_json, now)
-            .map_err(PyValueError::new_err)?;
-        let default_engine = EmotionalEngine::new(now).map_err(PyValueError::new_err)?;
-        let config = match runtime_config_json {
-            Some(payload) => payload.to_owned(),
-            None => default_engine.to_runtime_config_json().map_err(PyValueError::new_err)?,
-        };
-        let engine = EmotionalEngine::from_snapshot_parts(
-            &imported.emotional_state_json,
-            &config,
-            now,
-        ).map_err(PyValueError::new_err)?;
-        let mut imported_runtime = SelfAwarenessRuntime::new();
-        imported_runtime.register_with_engine(profile.clone(), engine)
-            .map_err(|error| PyValueError::new_err(error.to_string()))?;
-        let character_id = profile.id.as_str();
-        imported_runtime.restore_memories_json(
-            character_id,
-            &imported.memories_json,
-            now.floor() as i64,
-        ).map_err(|error| PyValueError::new_err(error.to_string()))?;
-        imported_runtime.restore_learning_json(
-            character_id,
-            &imported.learning_json,
-            now,
-        ).map_err(|error| PyValueError::new_err(error.to_string()))?;
-        let aggregate = imported_runtime.aggregate_snapshot_json(
-            &profile.id,
-            now,
-        ).map_err(|error| PyValueError::new_err(error.to_string()))?;
-        self.runtime = imported_runtime;
-        Ok(aggregate)
-    }
-
     #[pyo3(signature = (profile_json, now, runtime_config_json=None, emotional_state_json=None))]
     pub fn register_json(
         &mut self,
