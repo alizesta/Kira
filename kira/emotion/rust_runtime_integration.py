@@ -61,14 +61,17 @@ class RustMoodShadowIntegration:
         correction: bool = False,
     ) -> dict[str, Any]:
         """Serialize an explicit trusted user-confirmation event into this character's facade."""
+        if self is integration() and not self._authority.is_enabled(character_id):
+            from .. import mood
+
+            with mood.character_scope(character_id):
+                pass
+            if not self._authority.is_enabled(character_id):
+                raise RustAuthorityError(
+                    "trusted self-model writes require active Rust authority; Python rollback mode is read-only"
+                )
         with self._lock_for(character_id):
             facade = self._feedback_shadows.get(character_id)
-            if facade is None and self is integration():
-                from .. import mood
-
-                with mood.character_scope(character_id):
-                    pass
-                facade = self._feedback_shadows.get(character_id)
             if facade is None:
                 raise RustAuthorityError("character-scoped Rust self-model facade is unavailable")
             try:
@@ -93,14 +96,17 @@ class RustMoodShadowIntegration:
         """Record one finished turn through the character's Rust self-model facade."""
         from .rust_self_model_observer import observe_turn
 
+        if self is integration() and not self._authority.is_enabled(character_id):
+            from .. import mood
+
+            with mood.character_scope(character_id):
+                pass
+            if not self._authority.is_enabled(character_id):
+                raise RustAuthorityError(
+                    "self-model observations require active Rust authority; Python rollback mode is read-only"
+                )
         with self._lock_for(character_id):
             facade = self._feedback_shadows.get(character_id)
-            if facade is None and self is integration():
-                from .. import mood
-
-                with mood.character_scope(character_id):
-                    pass
-                facade = self._feedback_shadows.get(character_id)
             if facade is None:
                 if self._authority.is_enabled(character_id):
                     raise RustAuthorityError("authoritative Rust self-model facade is unavailable")
