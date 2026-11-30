@@ -9,9 +9,8 @@ try {
     $head=(& git -C $RepoRoot rev-parse HEAD 2>$null | Select-Object -First 1)
     if ($LASTEXITCODE -eq 0) {
       $branch=(& git -C $RepoRoot branch --show-current 2>$null | Select-Object -First 1)
-      $raw=& git -C $RepoRoot ls-files -z
+      $tracked=@(& git -C $RepoRoot ls-files)
       if ($LASTEXITCODE -ne 0) { throw 'Could not enumerate tracked files.' }
-      $tracked=@($raw -split ([string][char]0) | Where-Object { $_ })
     }
   }
   if ($tracked.Count -eq 0) {
