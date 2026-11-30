@@ -42,7 +42,7 @@ class RuntimeController(RuntimeVoiceMixin, WindowFeatureController):
 
     def body_active(self):
         """True while Kira's VRM body is on screen in the front chat and the setting 'body_control' is on."""
-        return bool(self.context.services.settings.get("body_control", True) and getattr(self.context.adapters.animator, "body_enabled", False)
+        return bool(self.context.state.cur is self.context.state.front and self.context.services.settings.get("body_control", True) and getattr(self.context.adapters.animator, "body_enabled", False)
                     and getattr(self.context.adapters.animator, "kira_art_active", True))
 
     def run_body(self, names):
@@ -75,12 +75,14 @@ class RuntimeController(RuntimeVoiceMixin, WindowFeatureController):
         self.context.session._t_req = time.monotonic()
         self.context.session._t_first = None
         self.context.session._speech_live = False                                   # speech of THIS reply has started while it is still being written
-        self.context.services.voice_application_service.stream_reset()
+        if self.context.state.cur is self.context.state.front:
+            self.context.services.voice_application_service.stream_reset()
         self.context.session.timer.start()
 
     def _speak_stream(self, text):
         """Speech starts from the first finished sentence while the model is still writing (setting: stream_speech)."""
-        if not (self.context.views.voice_btn.isChecked() and self.context.services.settings.get("stream_speech", True)):
+        if (self.context.state.cur is not self.context.state.front
+                or not (self.context.views.voice_btn.isChecked() and self.context.services.settings.get("stream_speech", True))):
             return
         try:
             self.context.services.voice_application_service.stream_text(text)
@@ -111,8 +113,10 @@ class RuntimeController(RuntimeVoiceMixin, WindowFeatureController):
         apply_emotion = meta.source == "tag" or (final and meta.source == "keywords")
         if apply_emotion and not self.context.session._emotion_applied:
             self.context.session._emotion_applied = True
-            self.context.services.voice_application_service.set_emotion(meta.emotions, meta.intensity)
-            self.context.adapters.director.on_reply(meta)
+            if self.context.state.cur is self.context.state.front:
+                self.context.services.voice_application_service.set_emotion(meta.emotions, meta.intensity)
+            if self.context.state.cur is self.context.state.front:
+                self.context.adapters.director.on_reply(meta)
         if not text.strip():
             return
         if not final and text == self.context.session._stream_display_text:
@@ -123,7 +127,7 @@ class RuntimeController(RuntimeVoiceMixin, WindowFeatureController):
         ui_dir = "rtl" if self.context.services.settings.get("ui_lang", "fa") == "fa" else "ltr"
         footer = self.feature_controller("session").chat_actions_html("assistant", text) if final else ""     # copy / edit / speak once the reply is complete
         html = message_html("assistant", name, text, ui_dir, footer_html=footer, accent=self.feature_controller("session").accent())
-        if self.context.session._stream_pos is None:
+        if self.context.session._stream_pos is None and self.context.state.cur is self.context.state.front:
             self.context.views.kode_activity.suspend()      # the answer is appearing: drop the progress lines first
         doc = self.context.session.view.document()
         cur = QTextCursor(doc)
@@ -136,7 +140,7 @@ class RuntimeController(RuntimeVoiceMixin, WindowFeatureController):
             cur.insertBlock()
         cur.insertHtml(html)
         bubble = getattr(self.context.adapters, "bubble", None)
-        if bubble is not None and (final or bubble.isVisible()):
+        if bubble is not None and self.context.state.cur is self.context.state.front and (final or bubble.isVisible()):
             bubble.set_live(name, text, ui_dir)
         bar = self.context.session.view.verticalScrollBar()
         bar.setValue(bar.maximum())
@@ -229,27 +233,34 @@ class RuntimeController(RuntimeVoiceMixin, WindowFeatureController):
 
     def on_stream_event(self, e):
         phase = e.get("phase")
-        self.feature_controller("attachments_vision").on_upload_event(phase, e.get("percent"))
+        if self.context.state.cur is self.context.state.front:
+            self.feature_controller("attachments_vision").on_upload_event(phase, e.get("percent"))
         if phase == "uploading":                                   # request body (images / files) being sent to the model
-            self.context.views.status.setText(f"در حال ارسال ضمیمه‌ها به مدل… {e.get('percent', 0)}%")
+            if self.context.state.cur is self.context.state.front:
+                self.context.views.status.setText(f"در حال ارسال ضمیمه‌ها به مدل… {e.get('percent', 0)}%")
             return
-        self.set_badge(phase, e)
+        if self.context.state.cur is self.context.state.front:
+            self.set_badge(phase, e)
         if phase == "streaming" and self.context.session._t_first is None:
             self.context.session._t_first = time.monotonic() - (self.context.session._t_req or time.monotonic())
             mode = getattr(self.context.session, "_turn_mode", None)
-            self.context.views.status.setText(f"اولین Token بعد از {int(self.context.session._t_first * 1000)} ms · {e['label']} / {e['model']}"
-                                + (f" · حالت: {self.feature_controller('chat').MODE_LABELS[mode.name]}" if mode else ""))
+            if self.context.state.cur is self.context.state.front:
+                self.context.views.status.setText(f"اولین Token بعد از {int(self.context.session._t_first * 1000)} ms · {e['label']} / {e['model']}"
+                                    + (f" · حالت: {self.feature_controller('chat').MODE_LABELS[mode.name]}" if mode else ""))
         elif phase == "failover":
-            self.context.views.status.setText(f"Failover → {e['label']} / {e['model']}")
+            if self.context.state.cur is self.context.state.front:
+                self.context.views.status.setText(f"Failover → {e['label']} / {e['model']}")
         elif phase in ("connecting", "waiting"):
-            self.feature_controller("session").set_status("st_thinking")
+            if self.context.state.cur is self.context.state.front:
+                self.feature_controller("session").set_status("st_thinking")
 
     def on_tool_event(self, e):
         """Status line while a tool runs (no layout change). The real outcome is always reported by Kira's answer."""
         phase = e.get("phase")
         if phase == "tool_start":
             label = str(e.get("label") or e.get("tool") or "ابزار")
-            self.context.views.status.setText(f"🔧 {label}…")
+            if self.context.state.cur is self.context.state.front:
+                self.context.views.status.setText(f"🔧 {label}…")
             if self.context.state.cur is self.context.state.front:
                 self.context.views.kode_activity.begin(f"در حال {label}…", key=str(e.get("tool") or label))
         elif phase == "tool_done":
@@ -266,13 +277,13 @@ class RuntimeController(RuntimeVoiceMixin, WindowFeatureController):
                     activity.finish(key, f"{label}: {status}", state="failed")
         elif phase == "plan_step":
             label = f"مرحله {e.get('i', '?')} از {e.get('n', '?')}: {e.get('title', '')}"
-            self.context.views.status.setText("🧭 " + label)
             if self.context.state.cur is self.context.state.front:
+                self.context.views.status.setText("🧭 " + label)
                 self.context.views.kode_activity.begin(label, key=f"plan:{e.get('i', '?')}")
         elif phase == "plan_ready":
             label = f"برنامه آماده شد: {e.get('n', '?')} مرحله" + (f" — {e['estimate']}" if e.get("estimate") else "")
-            self.context.views.status.setText("🧭 " + label)
             if self.context.state.cur is self.context.state.front:
+                self.context.views.status.setText("🧭 " + label)
                 self.context.views.kode_activity.add_done(label)
 
     def on_stream_done(self, res):
@@ -285,7 +296,10 @@ class RuntimeController(RuntimeVoiceMixin, WindowFeatureController):
         text = meta.text
         if not text.strip() and not res.get("stopped") and not res.get("interrupted") and not getattr(self.context.session, "_plain_retry", False):
             self.context.session._plain_retry = True            # model answered with a tag only: ask again without tags (counted as a retry)
-            self.context.adapters.director.event("response_failed")
+            if self.context.state.cur is self.context.state.front:
+                if self.context.state.cur is self.context.state.front:
+                if self.context.state.cur is self.context.state.front:
+                self.context.adapters.director.event("response_failed")
             self.feature_controller("chat").start_worker(plain=True)
             return
         if not res.get("stopped") and not res.get("interrupted"):
@@ -296,30 +310,34 @@ class RuntimeController(RuntimeVoiceMixin, WindowFeatureController):
                 )
         self._stream_flush(final=True)
         self.context.session._stream_pos = None
-        self.context.adapters.bubble.commit_live()
+        if self.context.state.cur is self.context.state.front:
+            self.context.adapters.bubble.commit_live()
         # finish_request resets the session flag for the next turn; retain this
         # reply's state so its queued final sentence is not abandoned.
         speech_live = bool(self.context.session._speech_live)
         self.finish_request(res)
         if res.get("stopped"):
-            self.context.adapters.director.event("response_cancelled")
+            if self.context.state.cur is self.context.state.front:
+                self.context.adapters.director.event("response_cancelled")
             if text.strip():
                 self.save_message("assistant", raw, status="cancelled", metadata={"stream": "stopped"}, persist=False, observe=False)
             self.feature_controller("session").add_chat("system", "تولید پاسخ متوقف شد." + (" متن دریافت‌شده نگه داشته شد." if text.strip() else ""))
-            if speech_live:
+            if speech_live and self.context.state.cur is self.context.state.front:
                 self.safe_stop_speaker()                           # the Stop button also silences the rest of the spoken reply
-            self.context.adapters.animator.set_expression("neutral", hold=2)
+            if self.context.state.cur is self.context.state.front:
+                self.context.adapters.animator.set_expression("neutral", hold=2)
         elif res.get("interrupted"):
             self.save_message("assistant", raw, status="interrupted", metadata={"stream": "provider_interrupted"}, persist=False, observe=False)
             self.feature_controller("session").add_chat("error", f"ارتباط وسط پاسخ قطع شد؛ بخش دریافت‌شده نگه داشته شد و تکرار نمی‌شود.\n{res['interrupted']}")
-            if speech_live:
+            if speech_live and self.context.state.cur is self.context.state.front:
                 self.context.services.voice_application_service.stream_end()                          # what arrived is still spoken to its end
             self.context.adapters.director.event("response_failed")
         elif not text.strip():
             self.feature_controller("session").add_chat("error", self.feature_controller("session").t("empty"))
             self.context.adapters.director.event("response_failed")
         else:
-            self.context.adapters.director.event("response_finished")
+            if self.context.state.cur is self.context.state.front:
+                self.context.adapters.director.event("response_finished")
             self.save_message("assistant", raw, persist=False)
             try:                                                   # quiet second look (rules; optional background model call)
                 self.context.services.reflection_application_service.after_turn(
@@ -336,11 +354,12 @@ class RuntimeController(RuntimeVoiceMixin, WindowFeatureController):
             except Exception:                                      # noqa: BLE001
                 pass
             if not self.context.session._emotion_applied:                          # no tag from the model: tag-less fallback (keywords / neutral)
-                self.context.adapters.director.on_reply(meta)
-                self.context.services.voice_application_service.set_emotion(meta.emotions, meta.intensity)
-            if speech_live:
+                if self.context.state.cur is self.context.state.front:
+                    self.context.adapters.director.on_reply(meta)
+                    self.context.services.voice_application_service.set_emotion(meta.emotions, meta.intensity)
+            if speech_live and self.context.state.cur is self.context.state.front:
                 self.context.services.voice_application_service.stream_end()                          # the sentences were spoken while it was written: say the tail
-            else:
+            elif not speech_live and self.context.state.cur is self.context.state.front:
                 self.say(text)
         if self.context.session._web_found and text.strip():
             self.feature_controller("chat").add_sources(self.context.session._web_found)
@@ -355,13 +374,16 @@ class RuntimeController(RuntimeVoiceMixin, WindowFeatureController):
         self.context.session.timer.stop()
         self._stream_flush(final=True)
         self.context.session._stream_pos = None
-        if getattr(self.context.session, "_speech_live", False):
+        front_session = self.context.state.cur is self.context.state.front
+        if getattr(self.context.session, "_speech_live", False) and front_session:
             self.context.services.voice_application_service.stream_end()
         self.feature_controller("session").add_chat("error", self.feature_controller("session").t("reply_err", e=error))
-        self.context.adapters.director.event("response_failed")
+        if front_session:
+            self.context.adapters.director.event("response_failed")
         self.finish_request(None)
-        self.set_badge("error")
-        self.feature_controller("lifecycle").check_status()
+        if front_session:
+            self.set_badge("error")
+            self.feature_controller("lifecycle").check_status()
         self._send_next_pending()
 
     def _schedule_chat_callback(self, callback):
@@ -387,19 +409,22 @@ class RuntimeController(RuntimeVoiceMixin, WindowFeatureController):
             self.feature_controller("session")._schedule_chat_callback(self.feature_controller("session").sync_sessions)
 
     def finish_request(self, res=None):
-        self.feature_controller("attachments_vision").clear_upload_tiles()
+        front_session = self.context.state.cur is self.context.state.front
+        if front_session:
+            self.feature_controller("attachments_vision").clear_upload_tiles()
         self.context.session.busy = False
-        if self.context.state.cur is not self.context.state.front:
+        if not front_session:
             self.context.state.cur.unread = True                                 # an answer arrived for a tab you are not looking at
         self.feature_controller("session").refresh_tab_buttons()
         self.context.session._speech_live = False
-        self.context.views.gen_stop_btn.hide()
-        self.context.views.gen_stop_btn.setEnabled(True)
-        self.context.views.send_btn.setEnabled(True)
-        self.context.views.input.setEnabled(True)
-        self.context.views.input.setFocus()
-        self.feature_controller("session").set_status("st_ready")
-        if res and res.get("provider"):
+        if front_session:
+            self.context.views.gen_stop_btn.hide()
+            self.context.views.gen_stop_btn.setEnabled(True)
+            self.context.views.send_btn.setEnabled(True)
+            self.context.views.input.setEnabled(True)
+            self.context.views.input.setFocus()
+            self.feature_controller("session").set_status("st_ready")
+        if front_session and res and res.get("provider"):
             m = res.get("metrics") or {}
             detail = f"آخرین پاسخ: {res['provider']} / {res['model']}"
             if m.get("total_ms") is not None:
@@ -413,9 +438,10 @@ class RuntimeController(RuntimeVoiceMixin, WindowFeatureController):
             self.set_badge("stopped" if res.get("stopped") else "done",
                            {"route_id": res["route_id"], "provider": res["provider"], "label": res["label"],
                             "model": res["model"], "kind": res["kind"]})
-        elif res is not None:
+        elif front_session and res is not None:
             self.set_badge("idle", self.context.session.client.preview_route())
-        self.feature_controller("provider_settings").refresh_route_list()
+        if front_session:
+            self.feature_controller("provider_settings").refresh_route_list()
 
     def reply_local(self, text, expression="happy"):
         self.feature_controller("session").add_chat("assistant", text)

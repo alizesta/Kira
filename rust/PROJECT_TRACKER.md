@@ -25,7 +25,7 @@
 ### Phase 1 — Memory & Persona Isolation (Priority 1)
 *Goal: Eliminate cross-character memory/persona leakage on character switch or backup restore, and bring sub-character semantic retrieval to full parity.*
 
-- [ ] **TASK-016: Context & Short-Term Buffer Flush on Character Switch**
+- [~] **TASK-016: Context & Short-Term Buffer Flush on Character Switch**
   - **Target Layer:** Rust Core (`rust/emotional_engine`) + Python Session Lifecycle (`kira/`)
   - **Scope:** When `character_id` changes, immediately flush in-memory short-term conversation buffers, pending message queues, and transient mood overrides from the previous character before loading the new profile.
   - **Acceptance Criteria:** Rapidly switching `kira` → `ren` → `mika` shows zero carryover of system prompt state, pending turns, or cached context.
@@ -87,12 +87,31 @@
 
 ---
 
+## TASK-016 Investigation Notes
+
+- Confirmed character chat queues/coordinators are session-scoped; blindly clearing all coordinators on tab switch would break background sessions.
+- Switching stops front-session live speech, resets shared streaming voice, clears front attachment tiles, switches mood runtime via character-scoped Rust authority, and restores that session draft/history.
+- Rust self-awareness/emotion runtime stores per-character state via CharacterId registry and ContextVar-backed mood scope.
+- Fixed a stale active-character identity restoration edge case in `SessionController._as`: when the previous session was removed during a callback, the fallback front session is now restored and settings identity is taken from that surviving session rather than the stale previous CID.
+- Added `tests/test_session_context_restore_contract.py` to guard the restoration contract.
+- Audited `switch_session`: it saves the old session draft, stops front-session speech, resets shared streaming voice, clears only front attachment tiles, sets front/cur/settings identity together, and rebinds the mood runtime for the selected character. Session-scoped pending chat/vision work is preserved rather than discarded on ordinary tab switch.
+- Audited session close/release paths: queued chat and vision work are canceled/released per session when closing, not globally on switch.
+- Verified prompt/context composition carries explicit `character_id` and character-profile data into `ContextRequest`; `ContextBuilder` snapshots message objects and builds prompt from the request's character-scoped context.
+- Reviewed repetition guard: its recent-reply cache is keyed per character ID, so entries are not shared across profiles; no reset-on-switch should be applied to this shared module because it already isolates by owner.
+- Found and fixed cross-session transient leaks: background stream callbacks could reset/drive shared front voice, apply shared voice emotion, suspend front progress UI, update companion bubble, or drive shared avatar body/reaction. These effects are now front-session guarded; background text streams still render into their own session transcript.
+- Added static regression contracts covering front-only shared voice/bubble/body/reaction effects.
+- Additional completion audit found background callbacks mutating shared front UI/runtime (status line, route badge, stop/send/input controls, attachment tiles, companion bubble commit, avatar-neutral reaction, fallback voice/emotion, director lifecycle reactions, and cancellation audio). Guarded completion/error/status paths so background sessions only update their own transcript, session busy/unread state, and per-session queues; front-session controls/audio/avatar remain front-only.
+- Guarded stream-phase route badges and director response lifecycle events; background cancellation no longer stops shared front speech.
+- Expanded static regression contract checks for background stream completion/error/status and tool-progress isolation.
+- Latest GitHub PR metadata reports mergeable=true against new-main; no CI status checks are currently reported. Local/runtime tests remain pending.
+- Implementation/code-review portion is complete for TASK-016. Remaining acceptance verification is local/runtime testing, which is intentionally deferred; this remote-only environment cannot execute the app.
+
 ## Progress Summary
 
 | Phase | Total Tasks | Done | In Progress | Pending |
 | :--- | :---: | :---: | :---: | :---: |
-| Phase 1: Memory & Persona Isolation | 3 | 0 | 0 | 3 |
+| Phase 1: Memory & Persona Isolation | 3 | 0 | 1 | 2 |
 | Phase 2: Dynamic Emotional Decay | 2 | 0 | 0 | 2 |
 | Phase 3: Smart Routing & Auto-Retry | 2 | 0 | 0 | 2 |
 | Phase 4: TTS Bridge & Safe Updater | 2 | 0 | 0 | 2 |
-| **Total** | **9** | **0** | **0** | **9** |
+| **Total** | **9** | **0** | **1** | **8** |
