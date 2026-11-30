@@ -825,103 +825,70 @@ def build_block(mode_name="chat", now=None, query=None) -> str:
 
 
 def _build_block(mode_name="chat", now=None, query=None) -> str:
-    """Rust supplies semantic state; Python adds wording and presentation guidance only."""
+    """Format prompt guidance from Rust state; this layer never computes emotion."""
     if mode_name == "strict":
         return ""
-    authoritative = _rust_authoritative_snapshot(now, query)
-    if authoritative is None:
-        raise RuntimeError("Rust is the only supported emotion authority")
-    layered = ""
-    cur = current(now, query=query)
-    states = cur["user_states"]
-
-    if layered:
-        guidance = []
-        if mode_name == "chat":
-            if cur["intensity"] >= 25:
-                guidance.append("Emotional expression guidance: " + SHOW.get(cur["emotion"], "measured and natural") + ".")
-            active = cur["behaviors"]
-            if active:
-                disposition = ", ".join(
-                    f"{name} ({BEHAVIOR_SHOW.get(name, name)})" for name, _value in active[:2]
-                )
-                guidance.append("Behavior expression guidance: " + disposition + ".")
-            if cur["away_hours"]:
-                guidance.append(
-                    f"He was away for about {cur['away_hours']:.0f} hours. "
-                    "She may show once, naturally, that she noticed; do not turn it into a speech."
-                )
-        for name in states:
-            if mode_name == "chat" or name in SERIOUS:
-                guidance.append("Reading him right now: " + USER_STATES[name][1])
-        if mode_name == "task" and guidance:
-            guidance.insert(0, "Delivery note for this practical request (substance and accuracy unchanged):")
-        legacy = "\n".join(guidance)
-    else:
-        # Compatibility fallback when the structured runtime cannot be read.
-        lines = []
-        if mode_name == "chat":
-            emo, level = cur["emotion"], cur["intensity"]
-            if level >= 25 or states:
-                lines.append(
-                    f"Mood now (persistent, gradual): {emo} ~{level}/100 - {SHOW.get(emo, '')}. "
-                    "Keep emotional continuity; do not flip moods abruptly."
-                )
-            else:
-                lines.append("Mood now: calm and balanced (low emotional intensity).")
-            energy_guidance = {
-                "exhausted": "very low conversational energy; be brief and gentle",
-                "tired": "low conversational energy; keep the pace relaxed",
-                "low": "somewhat low conversational energy; avoid forced excitement",
-                "normal": "normal conversational energy",
-                "active": "lively conversational energy",
-                "hyper": "very high conversational energy; energetic but not chaotic",
-            }
+    cur = _rust_authoritative_snapshot(now, query)
+    states = cur.get("user_states") or []
+    lines = []
+    if mode_name == "chat":
+        emotion = str(cur.get("emotion", "neutral") or "neutral")
+        intensity = int(cur.get("intensity", 0) or 0)
+        if intensity >= 25:
             lines.append(
-                f"Energy: {cur['energy_label']} ({cur['energy']}/100) - "
-                f"{energy_guidance[cur['energy_label']] }."
+                f"Emotional expression guidance: {emotion} ~{intensity}/100 - "
+                f"{SHOW.get(emotion, 'measured and natural')}. Keep emotional continuity; avoid abrupt mood flips."
             )
-            active = cur["behaviors"]
-            if active:
-                disposition = ", ".join(
-                    f"{name} ({BEHAVIOR_SHOW.get(name, name)})" for name, _value in active[:2]
-                )
-                lines.append("Behavioral disposition (how to deliver, not a separate mood): " + disposition + ".")
-            if cur["away_hours"]:
-                lines.append(
-                    f"He was away for about {cur['away_hours']:.0f} hours. "
-                    "She may show once, naturally, that she noticed (missed him / a bit sulky); not a speech."
-                )
-        for name in states:
-            if mode_name == "chat" or name in SERIOUS:
-                lines.append("Reading him right now: " + USER_STATES[name][1])
-        if mode_name == "task" and lines:
-            lines.insert(0, "Delivery note for this practical request (substance and accuracy unchanged):")
-        legacy = "\n".join(lines)
-
-    if authoritative is not None:
-        memories = authoritative.get("emotional_memories") or []
-        if memories:
-            memory_lines = [
-                str(item.get("text") or "").strip()[:280]
-                for item in memories[:4] if isinstance(item, dict) and str(item.get("text") or "").strip()
-            ]
-            if memory_lines:
-                legacy = "\n".join(part for part in (
-                    legacy,
-                    "Relevant emotional memory (Rust CharacterState): " + " | ".join(memory_lines),
-                ) if part)
-        relationship = authoritative.get("relationship") or {}
-        if isinstance(relationship, dict):
-            relation = (
-                f"trust {int(round(float(relationship.get('trust', 50))))}/100, "
-                f"closeness {int(round(float(relationship.get('closeness', 28))))}/100, "
-                f"tension {int(round(float(relationship.get('tension', 0))))}/100"
+        else:
+            lines.append("Mood now: calm and balanced (low emotional intensity).")
+        energy_guidance = {
+            "exhausted": "very low conversational energy; be brief and gentle",
+            "tired": "low conversational energy; keep the pace relaxed",
+            "low": "somewhat low conversational energy; avoid forced excitement",
+            "normal": "normal conversational energy",
+            "active": "lively conversational energy",
+            "hyper": "very high conversational energy; energetic but not chaotic",
+        }
+        energy_label = str(cur.get("energy_label", "normal"))
+        lines.append(
+            f"Energy: {energy_label} ({int(cur.get('energy', 76))}/100) - "
+            f"{energy_guidance.get(energy_label, energy_guidance['normal'])}."
+        )
+        active = cur.get("behaviors") or []
+        if active:
+            disposition = ", ".join(
+                f"{name} ({BEHAVIOR_SHOW.get(name, name)})" for name, _value in active[:2]
             )
-            legacy = "\n".join(part for part in (legacy, "Relationship continuity (Rust): " + relation) if part)
+            lines.append("Behavioral disposition (how to deliver, not a separate mood): " + disposition + ".")
+        away_hours = float(cur.get("away_hours", 0.0) or 0.0)
+        if away_hours:
+            lines.append(
+                f"He was away for about {away_hours:.0f} hours. "
+                "She may show once, naturally, that she noticed; do not turn it into a speech."
+            )
+    for name in states:
+        if name in USER_STATES and (mode_name == "chat" or name in SERIOUS):
+            lines.append("Reading him right now: " + USER_STATES[name][1])
+    if mode_name == "task" and lines:
+        lines.insert(0, "Delivery note for this practical request (substance and accuracy unchanged):")
 
-    # Keep Task 02's deterministic character decision and safe fallback intact.
-    decision_block = ""
+    memories = cur.get("emotional_memories") or []
+    memory_lines = [
+        str(item.get("text") or "").strip()[:280]
+        for item in memories[:4]
+        if isinstance(item, dict) and str(item.get("text") or "").strip()
+    ]
+    if memory_lines:
+        lines.append("Relevant emotional memory (Rust): " + " | ".join(memory_lines))
+    relationship = cur.get("relationship") or {}
+    if isinstance(relationship, dict):
+        relation = (
+            f"trust {int(round(float(relationship.get('trust', 50))))}/100, "
+            f"closeness {int(round(float(relationship.get('closeness', 28))))}/100, "
+            f"tension {int(round(float(relationship.get('tension', 0))))}/100"
+        )
+        lines.append("Relationship continuity (Rust): " + relation)
+
     try:
         from .character.decision import DecisionEngine
         decision_engine = DecisionEngine(cur.get("personality_traits") or BASE_TRAITS)
@@ -935,4 +902,4 @@ def _build_block(mode_name="chat", now=None, query=None) -> str:
             "In serious or sensitive contexts be calm, caring and practical; do not joke, tease or flirt. "
             "Never let character style change accuracy, safety, privacy, tools, permissions or capabilities."
         )
-    return "\n".join(part for part in (layered, legacy, decision_block) if part)
+    return "\\n".join(part for part in ("\\n".join(lines), decision_block) if part)
