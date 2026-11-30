@@ -672,6 +672,8 @@ fn kira_emotional_engine(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_class::<crate::python_bridge::PySelfAwarenessRuntime>()?;
     module.add_function(wrap_pyfunction!(crate::python_bridge::parse_reply_tags_json, module)?)?;
     module.add_function(wrap_pyfunction!(crate::python_bridge::build_emotional_prompt_json, module)?)?;
+    module.add_function(wrap_pyfunction!(crate::python_bridge::validate_emotion_library_document_json, module)?)?;
+    module.add_function(wrap_pyfunction!(crate::python_bridge::resolve_emotion_name_json, module)?)?;
     Ok(())
 }
 
