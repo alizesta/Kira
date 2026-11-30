@@ -37,7 +37,7 @@ The bridge exposes native operations for:
 - Capturing and restoring a durable pre-transition rollback point.
 - Reading/writing/clearing authority and rollback markers, and sealing a recovery generation.
 
-State-changing canonical events and emotional-memory writes are persisted at their mutation boundary. Semantic snapshots also persist time-driven expiry/progression before returning. Therefore shutdown does not own the only save point: a graceful-shutdown checkpoint is not required for durability, although normal application shutdown must still release its resources. Startup recovery is mandatory and fail-closed.
+State-changing canonical events, emotional-memory writes and Self-Model evidence mutations (tool observations and user-confirmed capability evidence) are persisted at their mutation boundary. Semantic snapshots also persist time-driven expiry/progression before returning. Therefore shutdown does not own the only save point: a graceful-shutdown checkpoint is not required for durability, although normal application shutdown must still release its resources. Startup recovery is mandatory and fail-closed.
 
 ## Failure and compatibility rules
 
