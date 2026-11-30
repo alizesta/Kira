@@ -117,7 +117,7 @@ class RustMoodShadowIntegration:
         tools: Any,
         hint: Any,
         now: float,
-    ) -> dict[str, Any] | None:
+    ) -> dict[str, Any]:
         """Record one finished turn through the character's Rust self-model facade."""
         from .rust_self_model_observer import observe_turn
 
@@ -133,12 +133,11 @@ class RustMoodShadowIntegration:
         with self._lock_for(character_id):
             facade = self._feedback_shadows.get(character_id)
             if facade is None:
-                if self._authority.is_enabled(character_id):
-                    raise RustAuthorityError("authoritative Rust self-model facade is unavailable")
-                return None
+                raise RustAuthorityError("authoritative Rust self-model facade is unavailable")
+            report = observe_turn(facade, character_id, tools, hint, now)
             if self._authority.is_enabled(character_id):
                 self._authority_mutations[character_id] = self._authority_mutations.get(character_id, 0) + 1
-            return observe_turn(facade, character_id, tools, hint, now)
+            return report
 
     def normalize_reply_emotions(
         self, character_id: str, emotions: list[str], intensity: float,
