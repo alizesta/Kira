@@ -153,6 +153,24 @@ pub(crate) fn initialize(
             });
         }
         None if found == 0 => {
+            let has_rows: bool = transaction.query_row(
+                "SELECT EXISTS(
+                    SELECT 1 FROM facts UNION ALL
+                    SELECT 1 FROM evidence UNION ALL
+                    SELECT 1 FROM summaries UNION ALL
+                    SELECT 1 FROM voice_samples UNION ALL
+                    SELECT 1 FROM habits UNION ALL
+                    SELECT 1 FROM processed_messages UNION ALL
+                    SELECT 1 FROM quarantine
+                )",
+                [],
+                |row| row.get(0),
+            )?;
+            if has_rows {
+                return Err(MemoryError::InvalidInput(
+                    "unidentified memory database contains records and cannot be claimed",
+                ));
+            }
             transaction.execute(
                 "INSERT INTO meta(key,value) VALUES('character_id',?1)",
                 [character_id.as_str()],
