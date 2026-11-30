@@ -58,6 +58,6 @@ jobs:
             tests.test_sqlite_architecture \
             tests.test_sqlite_connection \
             tests.test_chat_persistence \
-            tests.test_rust_runtime_integration \
+            tests.test_rust_integration_lock_safety \
             tests.test_rust_emotion_shadow_integration \
             -v
