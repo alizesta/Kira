@@ -280,15 +280,18 @@ impl PySelfAwarenessRuntime {
             .map_err(|error| PyValueError::new_err(error.to_string()))
     }
 
-    /// Decide whether a reply qualifies for emotional-memory retention.
-    pub fn should_store_reply_memory_json(
+    /// Calculate the native impact for a qualifying reply memory.
+    pub fn reply_memory_impact_json(
         &self,
         emotions_json: &str,
         intensity: f64,
-    ) -> PyResult<bool> {
+        text: &str,
+    ) -> PyResult<String> {
         let emotions: Vec<String> = serde_json::from_str(emotions_json)
             .map_err(|error| PyValueError::new_err(error.to_string()))?;
-        Ok(crate::memory::should_store_reply_memory(&emotions, intensity))
+        let impact = crate::memory::reply_memory_impact(&emotions, intensity, text);
+        serde_json::to_string(&impact)
+            .map_err(|error| PyValueError::new_err(error.to_string()))
     }
 
     /// Normalize model reply metadata using the Rust-owned reply vocabulary and bounds.
