@@ -325,8 +325,7 @@ impl SelfAwarenessRuntime {
         let key = evidence_id.trim();
         let description: String = limit.unwrap_or("").split_whitespace()
             .collect::<Vec<_>>().join(" ").chars().take(180).collect();
-        if name.is_empty() || key.is_empty() || key.len() > 96
-            {
+        if name.is_empty() || key.is_empty() || key.len() > 96 {
             return Err(SelfAwarenessError::SelfModel(SelfModelError::InvalidEvidence));
         }
         let whole = now.floor() as i64;
@@ -794,7 +793,7 @@ impl SelfAwarenessRuntime {
         let traits = learning.get("profile").and_then(|value| value.get("traits"))
             .cloned().unwrap_or_else(|| serde_json::json!({}));
         let memories: serde_json::Value = serde_json::from_str(&self.memories_json(id, now)?)
-            .map_err(|error| SelfAwarenessError::Memory(MemoryError::InvalidRecord))?;
+            .map_err(|_| SelfAwarenessError::Memory(MemoryError::InvalidRecord))?;
         let recalled_records = self.recall_memories(id, query, now.floor() as i64, 4)?;
         let recalled = serde_json::to_value(recalled_records)
             .map_err(|_| SelfAwarenessError::Memory(MemoryError::InvalidRecord))?;
