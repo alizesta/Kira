@@ -415,82 +415,63 @@ fn validate_effect(name: &str, value: f64) -> Result<(), String> {
     Ok(())
 }
 
+const RUNTIME_EMOTIONS: &[&str] = &[
+    "neutral", "happy", "sad", "angry", "fearful", "disgusted", "surprised", "curious",
+    "proud", "arrogant", "smug", "playful", "teasing", "tsundere", "bored", "frustrated",
+    "affectionate", "flirty", "shy", "embarrassed", "jealous", "laughing", "annoyed",
+    "protective", "excited", "thinking", "calm", "hopeful", "disappointed", "lonely",
+    "guilty", "grateful", "nostalgic", "confident", "confused", "relieved", "content",
+];
+const RUNTIME_BEHAVIORS: &[&str] = &[
+    "playful", "teasing", "tsundere", "sarcastic", "quiet", "affectionate", "clingy",
+    "stubborn", "sulking", "cheerful", "reserved", "protective", "focused", "flirty",
+    "curious", "gentle", "formal", "energetic",
+];
+
 impl RuntimeEventEffects {
     pub fn from_json(payload: &str) -> Result<Self, String> {
-        let effects: Self = serde_json::from_str(payload)
+        let raw: serde_json::Value = serde_json::from_str(payload)
             .map_err(|error| format!("invalid runtime event effects JSON: {error}"))?;
+        let object = raw.as_object()
+            .ok_or_else(|| "runtime event effects must be a JSON object".to_string())?;
+        let parse_map = |field: &str, allowed: &[&str]| -> Result<BTreeMap<String, f64>, String> {
+            let Some(value) = object.get(field) else {
+                return Ok(BTreeMap::new());
+            };
+            if value.is_null() {
+                return Ok(BTreeMap::new());
+            }
+            let values = value.as_object()
+                .ok_or_else(|| format!("{field} must be a mapping"))?;
+            let mut parsed = BTreeMap::new();
+            for (name, amount) in values {
+                if !allowed.contains(&name.as_str()) {
+                    continue;
+                }
+                let number = amount.as_f64()
+                    .ok_or_else(|| format!("{field}.{name} must be numeric"))?;
+                validate_effect(name, number)?;
+                parsed.insert(name.clone(), number);
+            }
+            Ok(parsed)
+        };
+        let effects = Self {
+            runtime_emotions: parse_map("runtime_emotions", RUNTIME_EMOTIONS)?,
+            runtime_behaviors: parse_map("runtime_behaviors", RUNTIME_BEHAVIORS)?,
+        };
         effects.validate()?;
         Ok(effects)
     }
 
     pub fn validate(&self) -> Result<(), String> {
-        const EMOTIONS: &[&str] = &[
-            "neutral",
-            "happy",
-            "sad",
-            "angry",
-            "fearful",
-            "disgusted",
-            "surprised",
-            "curious",
-            "proud",
-            "arrogant",
-            "smug",
-            "playful",
-            "teasing",
-            "tsundere",
-            "bored",
-            "frustrated",
-            "affectionate",
-            "flirty",
-            "shy",
-            "embarrassed",
-            "jealous",
-            "laughing",
-            "annoyed",
-            "protective",
-            "excited",
-            "thinking",
-            "calm",
-            "hopeful",
-            "disappointed",
-            "lonely",
-            "guilty",
-            "grateful",
-            "nostalgic",
-            "confident",
-            "confused",
-            "relieved",
-            "content",
-        ];
-        const BEHAVIORS: &[&str] = &[
-            "playful",
-            "teasing",
-            "tsundere",
-            "sarcastic",
-            "quiet",
-            "affectionate",
-            "clingy",
-            "stubborn",
-            "sulking",
-            "cheerful",
-            "reserved",
-            "protective",
-            "focused",
-            "flirty",
-            "curious",
-            "gentle",
-            "formal",
-            "energetic",
-        ];
         for (name, value) in &self.runtime_emotions {
-            if !EMOTIONS.contains(&name.as_str()) {
+            if !RUNTIME_EMOTIONS.contains(&name.as_str()) {
                 return Err(format!("runtime event emotion '{name}' is not allowlisted"));
             }
             validate_effect(name, *value)?;
         }
         for (name, value) in &self.runtime_behaviors {
-            if !BEHAVIORS.contains(&name.as_str()) {
+            if !RUNTIME_BEHAVIORS.contains(&name.as_str()) {
                 return Err(format!(
                     "runtime event behavior '{name}' is not allowlisted"
                 ));
