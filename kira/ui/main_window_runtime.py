@@ -242,8 +242,9 @@ class RuntimeController(RuntimeVoiceMixin, WindowFeatureController):
         if phase == "streaming" and self.context.session._t_first is None:
             self.context.session._t_first = time.monotonic() - (self.context.session._t_req or time.monotonic())
             mode = getattr(self.context.session, "_turn_mode", None)
-            self.context.views.status.setText(f"اولین Token بعد از {int(self.context.session._t_first * 1000)} ms · {e['label']} / {e['model']}"
-                                + (f" · حالت: {self.feature_controller('chat').MODE_LABELS[mode.name]}" if mode else ""))
+            if self.context.state.cur is self.context.state.front:
+                self.context.views.status.setText(f"اولین Token بعد از {int(self.context.session._t_first * 1000)} ms · {e['label']} / {e['model']}"
+                                    + (f" · حالت: {self.feature_controller('chat').MODE_LABELS[mode.name]}" if mode else ""))
         elif phase == "failover":
             if self.context.state.cur is self.context.state.front:
                 self.context.views.status.setText(f"Failover → {e['label']} / {e['model']}")
@@ -365,13 +366,15 @@ class RuntimeController(RuntimeVoiceMixin, WindowFeatureController):
         self.context.session.timer.stop()
         self._stream_flush(final=True)
         self.context.session._stream_pos = None
-        if getattr(self.context.session, "_speech_live", False):
+        front_session = self.context.state.cur is self.context.state.front
+        if getattr(self.context.session, "_speech_live", False) and front_session:
             self.context.services.voice_application_service.stream_end()
         self.feature_controller("session").add_chat("error", self.feature_controller("session").t("reply_err", e=error))
         self.context.adapters.director.event("response_failed")
         self.finish_request(None)
-        self.set_badge("error")
-        self.feature_controller("lifecycle").check_status()
+        if front_session:
+            self.set_badge("error")
+            self.feature_controller("lifecycle").check_status()
         self._send_next_pending()
 
     def _schedule_chat_callback(self, callback):
