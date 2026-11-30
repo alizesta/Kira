@@ -730,6 +730,19 @@ class RustSelfAwarenessShadow:
         return result
 
     @staticmethod
+    def _durable_unlink(path: Path) -> None:
+        try:
+            path.unlink(missing_ok=True)
+            if os.name != "nt":
+                directory_fd = os.open(path.parent, os.O_RDONLY)
+                try:
+                    os.fsync(directory_fd)
+                finally:
+                    os.close(directory_fd)
+        except OSError as exc:
+            raise RustSelfAwarenessUnavailable("durable facade marker removal failed") from exc
+
+    @staticmethod
     def _atomic_write(path: Path, encoded: str) -> None:
         path.parent.mkdir(parents=True, exist_ok=True)
         temp_path: Path | None = None
