@@ -22,7 +22,7 @@
 ## Remaining Emotion Migration Tasks
 
 ### Task 1 — Rust Persistence, Recovery & Rollback
-**Status:** [~] - @Hana
+**Status:** [x] DONE — IMPLEMENTATION COMPLETE; OWNER TESTING PENDING (@Hana)
 
 **Scope**
 - Move emotion-state persistence I/O and persistence orchestration into Rust.
