@@ -63,6 +63,8 @@ class SessionContextRestoreContract(unittest.TestCase):
         self.assertIn("front_session", finish)
         self.assertIn("if front_session", finish)
         self.assertIn("self.context.state.cur is self.context.state.front", events)
+        self.assertIn("self.context.state.cur is self.context.state.front", ast.unparse(method_node("on_stream_done", RUNTIME_SOURCE)))
+        self.assertIn("if front_session", error)
 
     def test_background_tool_events_do_not_mutate_front_progress_status(self):
         events = ast.unparse(method_node("on_tool_event", RUNTIME_SOURCE))
