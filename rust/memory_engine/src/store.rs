@@ -474,8 +474,9 @@ impl MemoryStore {
             || habits.chars > i64::MAX as u64
             || habits.days.len() > 400
             || habits.first_seen.is_some_and(|timestamp| timestamp < 0)
-            || habits.first_seen_date.as_ref().is_some_and(|day| day.len() != 10 || day.trim().is_empty())
-            || habits.days.iter().any(|day| day.len() != 10 || day.trim().is_empty())
+            || habits.first_seen_date.as_ref().is_some_and(|day| !valid_day_key(day))
+            || habits.days.iter().any(|day| !valid_day_key(day))
+            || habits.days.iter().collect::<HashSet<_>>().len() != habits.days.len()
         {
             return Err(MemoryError::InvalidInput("habit counters or day keys are outside the supported range"));
         }
@@ -509,7 +510,9 @@ impl MemoryStore {
             let hour_counts: Vec<u64> = serde_json::from_str(&encoded_hours)?;
             let days: Vec<String> = serde_json::from_str(&encoded_days)?;
             if hour_counts.len() != 24 || days.len() > 400 || messages < 0 || chars < 0
-                || days.iter().any(|day| day.len() != 10)
+                || days.iter().any(|day| !valid_day_key(day))
+                || days.iter().collect::<HashSet<_>>().len() != days.len()
+                || first_seen_date.as_ref().is_some_and(|day| !valid_day_key(day))
             {
                 return Err(MemoryError::CorruptDatabase("stored habit counters are invalid".to_owned()));
             }
@@ -1026,6 +1029,16 @@ pub(crate) fn validate_supersedes(
         }
     }
     Ok(())
+}
+
+fn valid_day_key(value: &str) -> bool {
+    let bytes = value.as_bytes();
+    bytes.len() == 10
+        && bytes[4] == b'-'
+        && bytes[7] == b'-'
+        && bytes.iter().enumerate().all(|(index, byte)| {
+            index == 4 || index == 7 || byte.is_ascii_digit()
+        })
 }
 
 fn validate_fact_draft(draft: &FactDraft) -> Result<(), MemoryError> {
