@@ -12,6 +12,7 @@ from typing import Any, Callable
 from ..core.interfaces.voice_service import VoiceService
 from ..asr_manager import ASRManager
 from ..core.interfaces.voice_ports import SpeakerPort, VoiceListenerPort
+from ..tts_bridge import LocalSpeakerBackend, TTSBridge
 
 
 WAKE_RE = re.compile(
@@ -48,10 +49,19 @@ class VoiceApplicationService(VoiceService):
         on_waiting: Callable[[], None],
         on_partial: Callable[[str], None] | None = None,
         asr_manager: ASRManager | None = None,
+        tts_backends: dict[str, Any] | None = None,
     ) -> None:
         if speaker is None or not callable(listener_factory):
             raise TypeError("speaker and listener_factory are required")
         self.speaker = speaker
+        backends = {"local": LocalSpeakerBackend(speaker)}
+        backends.update(tts_backends or {})
+        settings = getattr(speaker, "settings", {}) or {}
+        profiles = settings.get("character_tts_profiles", {})
+        default_engine = str(settings.get("default_tts_backend") or "local").strip().lower()
+        if default_engine not in backends:
+            default_engine = "local"
+        self.tts_bridge = TTSBridge(backends, profiles, default_engine=default_engine)
         self.asr_manager = asr_manager if asr_manager is not None else ASRManager()
         self.listener_factory = listener_factory
         self.on_heard = on_heard
@@ -203,8 +213,34 @@ class VoiceApplicationService(VoiceService):
         if callable(setter):
             setter(emotions, intensity)
 
-    def speak(self, text: str, rate=None, pitch=None, cache=False) -> None:
-        self.speaker.speak(text, rate, pitch, cache=cache)
+    def get_speakers(self, character_id: str | None = None):
+        """List voices exposed by the backend mapped to the requested character."""
+        return self.tts_bridge.get_speakers(character_id)
+
+    def register_tts_backend(self, engine_id: str, backend: Any) -> None:
+        """Register an optional cloud/plugin backend without coupling the core to its SDK."""
+        key = str(engine_id or "").strip().lower()
+        if not key or key == "local":
+            raise ValueError("A non-empty, non-reserved TTS backend id is required")
+        if not callable(getattr(backend, "get_speakers", None)) or not callable(getattr(backend, "speak", None)):
+            raise TypeError("TTS backend must implement get_speakers() and speak()")
+        self.tts_bridge.backends[key] = backend
+
+    def set_character_tts_profile(self, character_id: str, profile: dict[str, Any]) -> None:
+        self.tts_bridge.set_character_profile(character_id, profile)
+        settings = dict(self.settings or {})
+        profiles = dict(settings.get("character_tts_profiles") or {})
+        profiles[str(character_id).strip().lower()] = dict(profile)
+        settings["character_tts_profiles"] = profiles
+        self.settings = settings
+
+    def speak(self, text, rate=None, pitch=None, cache=False, *, character_id=None, emotion=None):
+        settings = self.settings or {}
+        cid = character_id or settings.get("active_character_id") or "kira"
+        # Preserve legacy rate/pitch/cache controls for the built-in local speaker.
+        if str(self.tts_bridge.profiles.get(str(cid).lower(), {}).get("engine") or "local").lower() == "local":
+            return self.speaker.speak(text, rate, pitch, cache=cache)
+        return self.tts_bridge.speak(text, cid, emotion=emotion)
 
     def stop_speaking(self) -> None:
         self.speaker.stop()
