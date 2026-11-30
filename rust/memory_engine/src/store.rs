@@ -288,6 +288,7 @@ impl MemoryStore {
         });
         if contract_changed {
             transaction.execute("DELETE FROM vectors WHERE character_id=?1", params![character_id.as_str()])?;
+            transaction.execute("UPDATE meta SET value='0' WHERE key='vector_count'", [])?;
             transaction.execute("DELETE FROM embedding_indexes WHERE character_id=?1", params![character_id.as_str()])?;
             transaction.execute(
                 "INSERT OR IGNORE INTO pending_vectors(character_id,fact_id,queued_at,attempts)
@@ -309,11 +310,22 @@ impl MemoryStore {
         if !exists {
             return Err(MemoryError::FactNotFound(fact_id.to_string()));
         }
+        let vector_exists: bool = transaction.query_row(
+            "SELECT EXISTS(SELECT 1 FROM vectors WHERE character_id=?1 AND fact_id=?2)",
+            params![character_id.as_str(), fact_id.as_str()],
+            |row| row.get(0),
+        )?;
         transaction.execute(
             "INSERT INTO vectors(character_id,fact_id,model_tag,dim,quantized,scale) VALUES(?1,?2,?3,?4,?5,?6)
              ON CONFLICT(character_id,fact_id) DO UPDATE SET model_tag=excluded.model_tag,dim=excluded.dim,quantized=excluded.quantized,scale=excluded.scale",
             params![character_id.as_str(), fact_id.as_str(), model_tag, dimensions, quantized.to_bytes(), f64::from(quantized.scale)],
         )?;
+        if !vector_exists {
+            transaction.execute(
+                "UPDATE meta SET value=CAST(CAST(value AS INTEGER)+1 AS TEXT) WHERE key='vector_count'",
+                [],
+            )?;
+        }
         transaction.execute(
             "DELETE FROM pending_vectors WHERE character_id=?1 AND fact_id=?2",
             params![character_id.as_str(), fact_id.as_str()],
@@ -349,10 +361,10 @@ impl MemoryStore {
             return Ok(Vec::new());
         }
         let count: i64 = connection.query_row(
-            "SELECT COUNT(*) FROM vectors WHERE character_id=?1 AND model_tag=?2 AND dim=?3",
-            params![character_id.as_str(), model_tag, dim],
-            |row| row.get(0),
-        )?;
+            "SELECT value FROM meta WHERE key='vector_count'",
+            [],
+            |row| row.get::<_, String>(0),
+        )?.parse().map_err(|_| MemoryError::CorruptDatabase("invalid vector count metadata".to_owned()))?;
         let mut index = crate::vectors::FlatVectorIndex::new(
             crate::vectors::VectorContract { model_tag: tag, dimensions: dim as usize, index_version },
             flat_index_cap.max(1),
@@ -1086,7 +1098,7 @@ fn initialize_or_verify_schema(
             params![character_id.as_str()],
         )?;
         transaction.execute(
-            "INSERT INTO meta(key, value) VALUES('character_id', ?1), ('schema_version', ?2), ('history_watermark', '0'), ('writer_cursor', '0'), ('migrated_from', ''), ('doc_count', '0'), ('total_doc_len', '0')",
+            "INSERT INTO meta(key, value) VALUES('character_id', ?1), ('schema_version', ?2), ('history_watermark', '0'), ('writer_cursor', '0'), ('migrated_from', ''), ('doc_count', '0'), ('total_doc_len', '0'), ('vector_count', '0')",
             params![character_id.as_str(), SCHEMA_VERSION.to_string()],
         )?;
         transaction.pragma_update(None, "user_version", SCHEMA_VERSION)?;
@@ -1126,6 +1138,10 @@ fn initialize_or_verify_schema(
                 FOREIGN KEY(character_id,fact_id) REFERENCES facts(character_id,id) ON DELETE CASCADE
              );
              CREATE INDEX pending_vectors_order ON pending_vectors(character_id,queued_at,fact_id);"
+        )?;
+        transaction.execute(
+            "INSERT OR IGNORE INTO meta(key,value) VALUES('vector_count','0')",
+            [],
         )?;
         transaction.execute(
             "UPDATE meta SET value=?1 WHERE key='schema_version'",
