@@ -1,0 +1,285 @@
+//! Native importer for the last Python EmotionalRuntime persistence format.
+//!
+//! This module only translates persisted data. All validation, state construction,
+//! memory ownership and learning restoration happen in the Rust domain types.
+use crate::events::{FeedbackCategory, UserSignal};
+use crate::identity::CharacterProfile;
+use serde_json::{json, Map, Value};
+use std::collections::{BTreeMap, HashSet};
+
+pub struct LegacyRuntimeImport {
+    pub emotional_state_json: String,
+    pub memories_json: String,
+    pub learning_json: String,
+}
+
+fn number(value: Option<&Value>, fallback: f64, label: &str) -> Result<f64, String> {
+    let Some(value) = value else { return Ok(fallback) };
+    let parsed = value.as_f64().ok_or_else(|| format!("legacy {label} must be numeric"))?;
+    if !parsed.is_finite() {
+        return Err(format!("legacy {label} must be finite"));
+    }
+    Ok(parsed)
+}
+
+fn bounded_time(value: Option<&Value>, fallback: f64, now: f64, label: &str) -> Result<f64, String> {
+    let parsed = number(value, fallback, label)?;
+    if parsed < 0.0 {
+        return Err(format!("legacy {label} must be non-negative"));
+    }
+    Ok(parsed.min(now))
+}
+
+fn counter(value: Option<&Value>, fallback: u32, label: &str) -> Result<u32, String> {
+    let Some(value) = value else { return Ok(fallback) };
+    let parsed = value.as_u64().ok_or_else(|| format!("legacy {label} must be a non-negative integer"))?;
+    u32::try_from(parsed).map_err(|_| format!("legacy {label} exceeds u32"))
+}
+
+fn string(value: Option<&Value>, fallback: &str, label: &str) -> Result<String, String> {
+    match value {
+        None | Some(Value::Null) => Ok(fallback.to_owned()),
+        Some(Value::String(value)) => Ok(value.clone()),
+        _ => Err(format!("legacy {label} must be a string")),
+    }
+}
+
+fn stable_memory_id(character_id: &str, kind: &str, signal: Option<&str>, text: &str) -> String {
+    // Two independently seeded FNV-1a lanes provide a deterministic 128-bit migration key
+    // without introducing a new runtime dependency.
+    fn lane(bytes: &[u8], seed: u64) -> u64 {
+        let mut hash = seed;
+        for byte in bytes {
+            hash ^= u64::from(*byte);
+            hash = hash.wrapping_mul(0x00000100000001B3);
+        }
+        hash
+    }
+    let material = format!("{character_id}\u{1f}{kind}\u{1f}{}\u{1f}{text}", signal.unwrap_or(""));
+    let bytes = material.as_bytes();
+    format!(
+        "legacy-{:016x}{:016x}",
+        lane(bytes, 0xcbf29ce484222325),
+        lane(bytes, 0x84222325cbf29ce4),
+    )
+}
+
+fn import_memories(character_id: &str, raw: Option<&Value>, now: f64) -> Result<String, String> {
+    let Some(raw) = raw else { return Ok("[]".to_owned()) };
+    let records = raw.as_array().ok_or_else(|| "legacy memories must be an array".to_owned())?;
+    let mut migrated = Vec::new();
+    let mut seen = HashSet::new();
+    for (index, item) in records.iter().enumerate() {
+        let Some(item) = item.as_object() else { continue };
+        let kind = item.get("kind").and_then(Value::as_str).unwrap_or("interaction");
+        if kind != "interaction" && kind != "kira_emotion" {
+            continue;
+        }
+        let text = item.get("text").and_then(Value::as_str).unwrap_or("").trim();
+        if text.is_empty() {
+            continue;
+        }
+        if text.chars().count() > 280 {
+            return Err(format!("legacy memory {index} exceeds the 280-character limit"));
+        }
+        let impact = number(item.get("impact"), 0.0, "memory impact")?.clamp(0.0, 100.0);
+        let created = bounded_time(item.get("created"), 0.0, now, "memory created")?.floor() as i64;
+        let reinforced = bounded_time(
+            item.get("reinforced_at").or_else(|| item.get("created")),
+            created as f64,
+            now,
+            "memory reinforced_at",
+        )?.floor() as i64;
+        let recalled = bounded_time(item.get("last_recalled"), 0.0, now, "memory last_recalled")?.floor() as i64;
+        if reinforced < created {
+            return Err(format!("legacy memory {index} was reinforced before creation"));
+        }
+        let recall_count = counter(item.get("recall_count"), 0, "memory recall_count")?;
+        let reinforcements = counter(item.get("reinforcements"), 0, "memory reinforcements")?;
+        let signal = if kind == "interaction" {
+            item.get("signal").and_then(Value::as_str).filter(|value| UserSignal::parse(value).is_some())
+        } else {
+            None
+        };
+        let id = stable_memory_id(character_id, kind, signal, text);
+        if !seen.insert(id.clone()) {
+            continue;
+        }
+        let provenance = if kind == "interaction" {
+            json!({"user_interaction": {"signal": signal}})
+        } else {
+            json!("character_reply")
+        };
+        migrated.push(json!({
+            "character_id": character_id,
+            "id": id,
+            "kind": kind,
+            "provenance": provenance,
+            "text": text,
+            "created_at": created,
+            "reinforced_at": reinforced,
+            "last_recalled_at": recalled,
+            "recall_count": recall_count,
+            "reinforcements": reinforcements,
+            "speaker": if kind == "interaction" { "user" } else { "assistant" },
+            "impact": impact,
+        }));
+    }
+    if migrated.len() > 120 {
+        migrated.drain(..migrated.len() - 120);
+    }
+    serde_json::to_string(&migrated).map_err(|error| error.to_string())
+}
+
+fn import_learning(
+    character_id: &str,
+    baseline: &BTreeMap<String, f64>,
+    raw_state: &Map<String, Value>,
+    now: f64,
+) -> Result<String, String> {
+    let raw_traits = raw_state.get("personality_traits").and_then(Value::as_object);
+    let mut traits = baseline.clone();
+    if let Some(raw_traits) = raw_traits {
+        for (name, value) in raw_traits {
+            if !baseline.contains_key(name) {
+                continue;
+            }
+            let parsed = number(Some(value), 0.0, "personality trait")?.clamp(0.0, 1.0);
+            let base = baseline[name];
+            if parsed < (base - 0.12).max(0.0) - 1e-9 || parsed > (base + 0.12).min(1.0) + 1e-9 {
+                return Err(format!("legacy learned trait {name} is outside its Rust learning band"));
+            }
+            traits.insert(name.clone(), parsed);
+        }
+    }
+
+    let raw_evidence = raw_state.get("feedback_evidence").and_then(Value::as_object);
+    let mut evidence = Map::new();
+    let mut latest_evidence_at = 0.0_f64;
+    let mut applied_category: Option<FeedbackCategory> = None;
+    if let Some(raw_evidence) = raw_evidence {
+        for (category, value) in raw_evidence {
+            let Some(category_type) = FeedbackCategory::parse(category) else { continue };
+            let record = value.as_object().ok_or_else(|| format!("legacy feedback evidence {category} must be an object"))?;
+            let count = counter(record.get("count"), 0, "feedback count")?;
+            let applied = counter(record.get("applied"), 0, "feedback applied")?;
+            if applied > count {
+                return Err(format!("legacy feedback evidence {category} has applied > count"));
+            }
+            let last_at = bounded_time(record.get("last_at"), 0.0, now, "feedback last_at")?;
+            latest_evidence_at = latest_evidence_at.max(last_at);
+            if applied > 0 && applied_category.is_none() {
+                applied_category = Some(category_type);
+            }
+            evidence.insert(category.clone(), json!({
+                "count": count,
+                "applied": applied,
+                "last_at": if record.contains_key("last_at") { json!(last_at) } else { Value::Null },
+            }));
+        }
+    }
+
+    let changed = traits.iter().any(|(name, value)| (value - baseline[name]).abs() > 1e-9);
+    let revision = if changed {
+        let category = applied_category.ok_or_else(|| {
+            "legacy learned traits differ from baseline without matching applied feedback evidence".to_owned()
+        })?;
+        json!({
+            "version": 1,
+            "created_at": latest_evidence_at,
+            "cause": {"kind": "feedback", "category": category, "confidence": 1.0},
+        })
+    } else {
+        json!({
+            "version": 0,
+            "created_at": 0.0,
+            "cause": {"kind": "baseline"},
+        })
+    };
+    serde_json::to_string(&json!({
+        "schema_version": 1,
+        "character_id": character_id,
+        "revision": revision,
+        "profile": {"traits": traits, "evidence": evidence},
+        "history": [],
+    })).map_err(|error| error.to_string())
+}
+
+pub fn convert(
+    profile: &CharacterProfile,
+    payload: &str,
+    now: f64,
+) -> Result<LegacyRuntimeImport, String> {
+    if !now.is_finite() || now < 0.0 || now >= i64::MAX as f64 {
+        return Err("legacy import timestamp is invalid".to_owned());
+    }
+    let raw: Value = serde_json::from_str(payload).map_err(|error| format!("legacy runtime JSON: {error}"))?;
+    let state = raw.as_object().ok_or_else(|| "legacy runtime state must be an object".to_owned())?;
+    let character_id = profile.id.as_str();
+
+    let updated_at = bounded_time(state.get("updated"), 0.0, now, "updated")?;
+    let last_interaction = bounded_time(state.get("last_interaction"), 0.0, now, "last_interaction")?;
+    let energy = number(state.get("energy"), 76.0, "energy")?.clamp(0.0, 100.0);
+    let emotions = state.get("emotions").cloned().unwrap_or_else(|| json!({}));
+    let behaviors = state.get("behaviors").cloned().unwrap_or_else(|| json!({}));
+    let relationship = state.get("relationship").cloned().unwrap_or_else(|| json!({
+        "trust": 50.0, "closeness": 28.0, "familiarity": 12.0, "comfort": 45.0, "tension": 0.0
+    }));
+
+    let raw_signals = state.get("last_user_signals").and_then(Value::as_array).cloned().unwrap_or_default();
+    let signals: Vec<String> = raw_signals.iter()
+        .filter_map(Value::as_str)
+        .filter(|signal| UserSignal::parse(signal).is_some())
+        .map(str::to_owned)
+        .collect();
+    let last_signal = signals.last().cloned().unwrap_or_default();
+
+    let mut recent_events = state.get("recent_events").and_then(Value::as_array).cloned().unwrap_or_default();
+    let last_initiative = bounded_time(state.get("last_initiative"), 0.0, now, "last_initiative")?;
+    let initiative_id = string(state.get("last_initiative_memory_id"), "", "last_initiative_memory_id")?;
+    if last_initiative > 0.0 && !recent_events.iter().any(|item| {
+        item.get("name").and_then(Value::as_str) == Some("proactive_check_in")
+            && item.get("at").and_then(Value::as_f64).is_some_and(|at| (at - last_initiative).abs() < 1e-6)
+    }) {
+        if recent_events.len() >= 80 { recent_events.remove(0); }
+        recent_events.push(json!({
+            "name": "proactive_check_in",
+            "at": last_initiative,
+            "detail": initiative_id.chars().take(64).collect::<String>(),
+        }));
+    }
+    if recent_events.len() > 80 {
+        recent_events.drain(..recent_events.len() - 80);
+    }
+    for (index, item) in recent_events.iter_mut().enumerate() {
+        let object = item.as_object_mut().ok_or_else(|| format!("legacy recent event {index} must be an object"))?;
+        let name = object.get("name").and_then(Value::as_str).filter(|value| !value.trim().is_empty())
+            .ok_or_else(|| format!("legacy recent event {index} has no name"))?;
+        if name.chars().count() > 80 { return Err(format!("legacy recent event {index} name is too long")); }
+        let at = bounded_time(object.get("at"), now, now, "recent event at")?;
+        let detail = string(object.get("detail"), "", "recent event detail")?;
+        object.insert("name".to_owned(), json!(name));
+        object.insert("at".to_owned(), json!(at));
+        object.insert("detail".to_owned(), json!(detail.chars().take(180).collect::<String>()));
+    }
+
+    let emotional_state = json!({
+        "schema": 1,
+        "updated_at": updated_at,
+        "emotions": emotions,
+        "behaviors": behaviors,
+        "energy": energy,
+        "relationship": relationship,
+        "last_signal": last_signal,
+        "last_interaction": last_interaction,
+        "last_user_signals": signals.into_iter().rev().take(16).collect::<Vec<_>>().into_iter().rev().collect::<Vec<_>>(),
+        "recent_events": recent_events,
+        "processed_event_ids": [],
+        "emotion_momentum": {},
+        "active_emotion": Value::Null,
+    });
+    let emotional_state_json = serde_json::to_string(&emotional_state).map_err(|error| error.to_string())?;
+    let memories_json = import_memories(character_id, state.get("memories"), now)?;
+    let learning_json = import_learning(character_id, &profile.baseline_traits, state, now)?;
+    Ok(LegacyRuntimeImport { emotional_state_json, memories_json, learning_json })
+}
