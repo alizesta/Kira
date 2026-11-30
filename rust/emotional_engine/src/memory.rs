@@ -206,6 +206,30 @@ impl std::error::Error for MemoryError {}
 mod tests {
     use super::*;
 
+    #[test]
+    fn interaction_memory_policy_selects_only_high_signal_unique_signals() {
+        let candidates = interaction_memory_candidates(&[
+            UserSignal::Down,
+            UserSignal::Stressed,
+            UserSignal::Down,
+            UserSignal::Excited,
+            UserSignal::Hostile,
+        ]);
+        assert_eq!(
+            candidates,
+            vec![("down", 16.0), ("stressed", 16.0), ("excited", 9.0)]
+        );
+    }
+
+    #[test]
+    fn reply_memory_policy_requires_serious_emotion_and_minimum_intensity() {
+        let emotions = vec!["happy".to_owned(), "sad".to_owned()];
+        assert!(!should_store_reply_memory(&emotions, 49.9));
+        assert!(should_store_reply_memory(&emotions, 50.0));
+        assert!(!should_store_reply_memory(&["happy".to_owned()], 90.0));
+        assert!(!should_store_reply_memory(&emotions, f64::NAN));
+    }
+
     fn id(value: &str) -> CharacterId {
         CharacterId::new(value).unwrap()
     }
