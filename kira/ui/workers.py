@@ -36,9 +36,9 @@ class StreamWorker(QThread):
         try:
             has_images = any(bool(item.get("images")) for item in (self.messages or []) if isinstance(item, dict))
             scope = getattr(self.router, "role_scope", None)
-            # Establish the brain role first: vision_route_id() must see the role's
-            # usage limits, and vision_scope() must be the innermost scope so its
-            # selected Vision route is not overwritten by role_scope's preference.
+            # Establish the brain role first so vision_route_id() sees its
+            # usage limits. HybridRouter pins the selected Vision route in the
+            # inner vision scope and preserves it if ToolAgent adds a nested deep role.
             with (scope(self.role, self.route_id) if scope else contextlib.nullcontext()):
                 if has_images:
                     user_text = " ".join(
