@@ -5,12 +5,12 @@
 //! explicit time and returns typed projections. Characters share implementation, never state.
 use crate::aggregate_snapshot::AggregateSnapshotError;
 use crate::events::{
-    EmotionEvent, EventApplyOutcome, FeedbackCategory, RuntimeEventEffects, UserSignal,
+    EmotionEvent, EmotionEventPayload, EventApplyOutcome, FeedbackCategory, RuntimeEventEffects, UserSignal,
 };
 use crate::identity::{CharacterId, CharacterProfile};
 use crate::introspection::{EvidenceStatus, ReflectionHint, SelfModel, SelfModelError};
 use crate::learning::LearningError;
-use crate::memory::{EmotionalMemory, MemoryError};
+use crate::memory::{EmotionalMemory, MemoryError, MemoryKind, MemoryProvenance};
 use crate::runtime::{CharacterRegistry, CharacterState};
 use crate::snapshot::SnapshotError;
 use crate::EmotionalEngine;
@@ -217,6 +217,73 @@ impl SelfAwarenessRuntime {
             .apply_event(&id, event.clone())
             .map_err(SelfAwarenessError::Emotion)?;
         Ok(matches!(outcome, EventApplyOutcome::Applied))
+    }
+
+    /// Prepare a typed create/reinforce event; memory matching and record construction stay native.
+    pub fn prepare_memory_event(
+        &self,
+        id: &CharacterId,
+        kind: &str,
+        text: &str,
+        impact: f64,
+        now: f64,
+        signal: Option<&str>,
+    ) -> Result<Option<EmotionEventPayload>, SelfAwarenessError> {
+        if !now.is_finite() || now < 0.0 || now >= (i64::MAX as f64) {
+            return Err(SelfAwarenessError::Memory(MemoryError::InvalidTimestamp));
+        }
+        if !impact.is_finite() {
+            return Err(SelfAwarenessError::Memory(MemoryError::InvalidImpact));
+        }
+        let text: String = text.trim().chars().take(280).collect();
+        if text.is_empty() {
+            return Ok(None);
+        }
+        let (memory_kind, signal_value) = match kind {
+            "interaction" => {
+                let parsed = signal
+                    .map(UserSignal::parse)
+                    .transpose()
+                    .ok_or(SelfAwarenessError::Memory(MemoryError::InvalidRecord))?;
+                (MemoryKind::Interaction, parsed)
+            }
+            "kira_emotion" if signal.is_none() => (MemoryKind::CharacterEmotion, None),
+            _ => return Err(SelfAwarenessError::Memory(MemoryError::InvalidRecord)),
+        };
+        let provenance = match memory_kind {
+            MemoryKind::Interaction => MemoryProvenance::UserInteraction { signal: signal_value },
+            MemoryKind::CharacterEmotion => MemoryProvenance::CharacterReply,
+        };
+        let created_at = now.floor() as i64;
+        let existing = self.state(id)?
+            .recall_emotional_memories(id, None, created_at, 120)?
+            .into_iter()
+            .filter(|memory| {
+                memory.kind == memory_kind
+                    && memory.provenance == provenance
+                    && memory.text == text
+            })
+            .max_by_key(|memory| memory.reinforced_at);
+        if let Some(memory) = existing {
+            return Ok(Some(EmotionEventPayload::MemoryReinforced {
+                memory_id: memory.id,
+                impact_delta: 4.0,
+            }));
+        }
+        let kind_name = match memory_kind {
+            MemoryKind::Interaction => "interaction",
+            MemoryKind::CharacterEmotion => "kira_emotion",
+        };
+        let memory = EmotionalMemory::new(
+            id.clone(),
+            crate::legacy_import::memory_id(id.as_str(), kind_name, signal_value.map(UserSignal::as_str), &text),
+            memory_kind,
+            text,
+            impact.clamp(0.0, 100.0),
+            created_at,
+            signal_value,
+        )?;
+        Ok(Some(EmotionEventPayload::MemoryCreated { memory }))
     }
 
     pub fn observe_user_turn(
