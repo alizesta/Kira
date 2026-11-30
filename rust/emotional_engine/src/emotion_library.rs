@@ -78,3 +78,216 @@ pub fn resolve_name(value: &str, emotions: &Value) -> Option<String> {
     }
     None
 }
+
+fn default_rules() -> Value {
+    serde_json::json!({
+        "min_hold_s": 1.6, "preempt_priority_margin": 20,
+        "switch_budget": {"window_s": 10.0, "max_switches": 4},
+        "pending_ttl_s": 4.0, "max_blend": 2, "same_emotion_refresh_mix": 0.6,
+        "default_duration_s": 6.0, "min_visible_intensity": 6, "hold_while_speaking": true,
+        "keyword_intensity": {"base": 30, "per_hit": 8, "max": 55, "min_hits": 1},
+        "speaking_fade_in_s": 0.15
+    })
+}
+
+fn merge_json(base: &mut Value, extra: &Value) {
+    match (base, extra) {
+        (Value::Object(target), Value::Object(source)) => {
+            for (key, value) in source {
+                merge_json(target.entry(key.clone()).or_insert(Value::Null), value);
+            }
+        }
+        (target, source) => *target = source.clone(),
+    }
+}
+
+fn safe_library_path(base: &std::path::Path, relative: &str) -> Option<std::path::PathBuf> {
+    use std::path::Component;
+    let path = std::path::Path::new(relative);
+    if path.is_absolute() || path.components().any(|part| matches!(part, Component::ParentDir | Component::RootDir | Component::Prefix(_))) {
+        return None;
+    }
+    Some(base.join(path))
+}
+
+fn read_library_document(
+    base: &std::path::Path,
+    relative: &str,
+    kind: &str,
+    warnings: &mut Vec<String>,
+) -> Option<Value> {
+    let path = match safe_library_path(base, relative) {
+        Some(path) => path,
+        None => {
+            warnings.push(format!("unsafe emotion-library path: {relative}"));
+            return None;
+        }
+    };
+    let payload = match std::fs::read_to_string(&path) {
+        Ok(payload) => payload,
+        Err(error) => {
+            warnings.push(format!("{} could not be read: {error}", path.file_name().and_then(|v| v.to_str()).unwrap_or(relative)));
+            return None;
+        }
+    };
+    let validated = match validate_document(&payload, kind) {
+        Ok(value) => value,
+        Err(error) => {
+            warnings.push(format!("{} is invalid: {error}", path.file_name().and_then(|v| v.to_str()).unwrap_or(relative)));
+            return None;
+        }
+    };
+    serde_json::from_str(&validated).ok()
+}
+
+fn merge_emotions(target: &mut Vec<Value>, incoming: &Value, allow_override: bool, source: &str, warnings: &mut Vec<String>) {
+    if let Some(items) = incoming.get("emotions").and_then(Value::as_array) {
+        for item in items {
+            let id = item.get("id").and_then(Value::as_str).unwrap_or("");
+            if let Some(existing) = target.iter_mut().find(|saved| saved.get("id").and_then(Value::as_str) == Some(id)) {
+                if allow_override && item.get("override").and_then(Value::as_bool) == Some(true) {
+                    *existing = item.clone();
+                } else {
+                    warnings.push(format!("{source}: duplicate emotion {id} ignored"));
+                }
+            } else {
+                target.push(item.clone());
+            }
+        }
+    }
+}
+
+fn merge_reactions(target: &mut Value, incoming: &Value, allow_override: bool, source: &str, warnings: &mut Vec<String>) {
+    let Some(entries) = incoming.get("reactions").and_then(Value::as_object) else { return; };
+    let Some(target) = target.as_object_mut() else { return; };
+    for (id, item) in entries {
+        if target.contains_key(id) {
+            if allow_override && item.get("override").and_then(Value::as_bool) == Some(true) {
+                target.insert(id.clone(), item.clone());
+            } else {
+                warnings.push(format!("{source}: duplicate reaction {id} ignored"));
+            }
+        } else {
+            target.insert(id.clone(), item.clone());
+        }
+    }
+}
+
+fn merge_named_map(target: &mut Value, incoming: Option<&Value>) {
+    if let (Some(target), Some(incoming)) = (target.as_object_mut(), incoming.and_then(Value::as_object)) {
+        for (key, value) in incoming { target.insert(key.clone(), value.clone()); }
+    }
+}
+
+pub fn load_directory_json(directory: &str) -> Result<String, String> {
+    let base = std::path::Path::new(directory);
+    if !base.is_dir() {
+        return Err("emotion-library directory does not exist".to_owned());
+    }
+    let mut warnings = Vec::new();
+    let mut emotions = Vec::new();
+    let mut reactions = serde_json::json!({});
+    let mut combinations = Vec::new();
+    let mut conflicts = Vec::new();
+    let mut events = serde_json::json!({});
+    let mut profiles = serde_json::json!({});
+    let mut rules = default_rules();
+    let mut gestures = serde_json::json!({});
+    let mut pulses = serde_json::json!({});
+    let mut profile = serde_json::json!({"technology":"png_softbody","capabilities":{}});
+    let mut version = "builtin".to_owned();
+
+    let manifest = read_library_document(base, "manifest.json", "manifest", &mut warnings);
+    if let Some(manifest) = manifest {
+        version = manifest.get("library_version").and_then(Value::as_str).unwrap_or("?").to_owned();
+        let files = manifest.get("files").cloned().unwrap_or_else(|| serde_json::json!({}));
+        let file_name = |key: &str, default: &str| files.get(key).and_then(Value::as_str).unwrap_or(default).to_owned();
+
+        if let Some(data) = read_library_document(base, &file_name("emotions", "emotions.json"), "emotions", &mut warnings) {
+            merge_emotions(&mut emotions, &data, false, "emotions.json", &mut warnings);
+        }
+        if let Some(data) = read_library_document(base, &file_name("reactions", "reactions.json"), "reactions", &mut warnings) {
+            merge_reactions(&mut reactions, &data, false, "reactions.json", &mut warnings);
+            merge_named_map(&mut profiles, data.get("character_decay_profiles"));
+        }
+        if let Some(data) = read_library_document(base, &file_name("combinations", "combinations.json"), "combinations", &mut warnings) {
+            if let Some(items) = data.get("combinations").and_then(Value::as_array) { combinations.extend(items.clone()); }
+            if let Some(items) = data.get("conflicts").and_then(Value::as_array) { conflicts.extend(items.clone()); }
+        }
+        if let Some(data) = read_library_document(base, &file_name("events", "events.json"), "events", &mut warnings) {
+            merge_named_map(&mut events, data.get("events"));
+        }
+        if let Some(data) = read_library_document(base, &file_name("rules", "rules.json"), "rules", &mut warnings) {
+            if let Some(source) = data.get("rules") { merge_json(&mut rules, source); }
+        }
+
+        let animation_files: Vec<String> = match files.get("animation") {
+            Some(Value::String(value)) => vec![value.clone()],
+            Some(Value::Array(values)) => values.iter().filter_map(Value::as_str).map(str::to_owned).collect(),
+            _ => vec!["animation/png_softbody.json".to_owned()],
+        };
+        for relative in animation_files {
+            if let Some(pack) = read_library_document(base, &relative, "animation_pack", &mut warnings) {
+                if pack.get("technology").and_then(Value::as_str).unwrap_or("png_softbody") == "png_softbody" {
+                    merge_named_map(&mut gestures, pack.get("gestures"));
+                    merge_named_map(&mut pulses, pack.get("pulses"));
+                }
+            }
+        }
+        if let Some(data) = read_library_document(base, &file_name("avatar", "avatar/profile.json"), "avatar_profile", &mut warnings) {
+            profile = data;
+        }
+
+        let packs_dir = manifest.get("packs_dir").and_then(Value::as_str).unwrap_or("packs");
+        if let Some(pack_path) = safe_library_path(base, packs_dir) {
+            match std::fs::read_dir(pack_path) {
+                Ok(entries) => {
+                    let mut paths: Vec<std::path::PathBuf> = entries.filter_map(Result::ok)
+                        .map(|entry| entry.path())
+                        .filter(|path| path.extension().and_then(|v| v.to_str()) == Some("json"))
+                        .collect();
+                    paths.sort();
+                    for path in paths {
+                        let relative = match path.strip_prefix(base) {
+                            Ok(value) => value.to_string_lossy().replace('\\', "/"),
+                            Err(_) => continue,
+                        };
+                        if let Some(pack) = read_library_document(base, &relative, "pack", &mut warnings) {
+                            merge_emotions(&mut emotions, &pack, true, &relative, &mut warnings);
+                            merge_reactions(&mut reactions, &pack, true, &relative, &mut warnings);
+                            if let Some(items) = pack.get("combinations").and_then(Value::as_array) { combinations.extend(items.clone()); }
+                            if let Some(items) = pack.get("conflicts").and_then(Value::as_array) { conflicts.extend(items.clone()); }
+                            merge_named_map(&mut events, pack.get("events"));
+                            let animation = pack.get("animation").cloned().unwrap_or_else(|| serde_json::json!({}));
+                            merge_named_map(&mut gestures, animation.get("gestures"));
+                            merge_named_map(&mut pulses, animation.get("pulses"));
+                        }
+                    }
+                }
+                Err(error) => warnings.push(format!("emotion-library packs directory could not be read: {error}")),
+            }
+        }
+    } else {
+        warnings.push(format!("emotion library not found or unreadable at {directory}; neutral-only mode enabled"));
+    }
+
+    if !emotions.iter().any(|item: &Value| item.get("id").and_then(Value::as_str) == Some("neutral")) {
+        emotions.push(serde_json::json!({
+            "id":"neutral","name":"Neutral","category":"basic","aliases":["calm","idle","normal"],
+            "default_intensity":0,"priority":0,"reaction":"neutral","fallback":"neutral"
+        }));
+    }
+    if reactions.get("neutral").is_none() {
+        reactions["neutral"] = serde_json::json!({
+            "face":{"lid":0.0,"raise":0.0,"open":0.0,"blush":0.0,"smile":0.35},
+            "gesture":"idle","base_mood":"neutral"
+        });
+    }
+    let result = serde_json::json!({
+        "version": version, "emotions": emotions, "reactions": reactions,
+        "combinations": combinations, "conflicts": conflicts, "events": events,
+        "character_decay_profiles": profiles, "rules": rules, "gestures": gestures,
+        "pulses": pulses, "profile": profile, "warnings": warnings
+    });
+    serde_json::to_string(&result).map_err(|error| error.to_string())
+}
