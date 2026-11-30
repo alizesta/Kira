@@ -6,7 +6,7 @@ use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
-const SIDECAR_SCHEMA: u32 = 2;
+pub const SIDECAR_SCHEMA_VERSION_VERSION: u32 = 2;
 const AGGREGATE_SCHEMA: u64 = 4;
 const MAX_PERSISTED_BYTES: u64 = 32 * 1024 * 1024;
 const TIMESTAMP_TOLERANCE: f64 = 1e-6;
@@ -89,7 +89,7 @@ fn validate_envelope(
                 return Err("legacy sidecar payload failed character or timestamp validation".to_owned());
             }
         }
-        SIDECAR_SCHEMA => {
+        SIDECAR_SCHEMA_VERSION => {
             if !exact_keys(
                 value,
                 &["schema_version", "character_id", "captured_at", "aggregate"],
@@ -326,7 +326,7 @@ pub fn save_sidecar(
     }
 
     let envelope = json!({
-        "schema_version": SIDECAR_SCHEMA,
+        "schema_version": SIDECAR_SCHEMA_VERSION,
         "character_id": id.as_str(),
         "captured_at": now,
         "aggregate": aggregate,
@@ -349,7 +349,7 @@ pub fn save_sidecar(
     let written = read_json(&primary)?
         .ok_or_else(|| "persisted aggregate disappeared after atomic write".to_owned())?;
     let validated = validate_envelope(&written, id, now)?;
-    if validated.schema_version != SIDECAR_SCHEMA || written != envelope {
+    if validated.schema_version != SIDECAR_SCHEMA_VERSION || written != envelope {
         return Err("persisted aggregate read-back did not match the saved generation".to_owned());
     }
     Ok(primary)
@@ -389,7 +389,7 @@ pub fn seal_recovery_generation(directory: &Path, id: &CharacterId) -> Result<Pa
     let primary = sidecar_path(directory, id);
     let candidate = read_envelope(&primary, id, f64::MAX)
         .ok_or_else(|| "cannot seal an invalid or missing primary aggregate sidecar".to_owned())?;
-    if candidate.schema_version != SIDECAR_SCHEMA {
+    if candidate.schema_version != SIDECAR_SCHEMA_VERSION {
         return Err("cannot seal a legacy sidecar generation".to_owned());
     }
     let backup = backup_path(directory, id);
