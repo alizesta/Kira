@@ -50,7 +50,7 @@
   - **Scope:** Add `delta_time` elapsed calculation to `EmotionState` so active emotional parameters decay smoothly toward each parameter's baseline value over time when no new stimuli occur.
   - **Acceptance Criteria:** `cargo test` verifies monotonic decay back to baseline over simulated elapsed intervals without underflow/overflow.
 
-- [ ] **TASK-020: Per-Character Decay Profiles & `reactions.json` Integration**
+- [~] **TASK-020: Per-Character Decay Profiles & `reactions.json` Integration**
   - **Target Layer:** `reactions.json`, `emotion_library/`, Python Prompt Builder
   - **Scope:** Add configurable `decay_rate` weights per `character_id` (e.g., faster stress recovery for `mika`, slower for `kira`) and inject the decayed emotional state into the system prompt before response generation.
   - **Acceptance Criteria:** Different characters exhibit distinct emotional recovery speeds in multi-turn tests.
@@ -138,3 +138,13 @@
 - Audited `kira/emotion/lifecycle.py`: it only gates event submission by role and completed-stream status, so it remains a transport/session lifecycle adapter; Rust validates and owns the resulting state transitions.
 - Removed Python runtime-default constants from `rust_policy.py`; Python now serializes only explicit library overrides and Rust supplies defaults and validates runtime configuration. Emotion library JSON loading, alias resolution, reaction/animation selection and prompt wording remain presentation/config adapters.
 - Ten Rust regression tests across behavior and reply-keyword classification are authored but not executed under the owner verification waiver. Native compilation and PyO3/Windows acceptance remain unverified.
+
+
+## TASK-020 Implementation Notes
+
+- Added character-scoped `decay_rate` profiles to `emotion_library/rules.json`: Kira 0.8 (slower recovery), Ren 1.0 (shared baseline), Mika 1.4 (faster recovery).
+- Updated `kira/emotion/rust_policy.py` to validate a selected character's rate (finite, non-boolean, 0.1–4.0) and project it into Rust-owned emotion and behavior half-life settings. Unknown characters retain shared defaults.
+- Updated `RustSelfAwarenessShadow.register` to pass the explicit character ID when building the Rust runtime config. This keeps policy selection character-scoped; the Rust aggregate continues to own decay execution.
+- Added `tests/test_emotion_decay_profiles.py` for distinct rates, unknown-character fallback, missing-rate neutral behavior, and invalid values.
+- Prompt integration remains under audit: the existing production snapshot is the source for prompt mood projection; verify the active prompt assembly path consumes the fresh decayed snapshot before marking TASK-020 implementation complete.
+- Tests have not been executed in this remote-only environment. TASK-020 remains in progress.
