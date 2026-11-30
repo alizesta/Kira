@@ -1,7 +1,7 @@
-"""Opt-in KR-08 unified-facade shadow adapter and per-character sidecar.
+"""Per-character Rust self-awareness facade and durable aggregate adapter.
 
-No production chat wiring: Python remains authoritative. Each character has its own
-facade instance registration and atomic diagnostic sidecar; learning is scoped.
+The facade is used for production authority after cutover. Python state is retained
+only as a migration and explicit rollback projection.
 """
 from __future__ import annotations
 
@@ -16,7 +16,11 @@ import uuid
 from pathlib import Path
 from typing import Any, Callable, Mapping, Sequence
 
-from .rust_policy import build_runtime_kwargs, build_rust_state_json
+from .rust_policy import (
+    build_runtime_kwargs,
+    build_rust_learning_json,
+    build_rust_state_json,
+)
 from .rust_memory_migration import memory_id, migrate_legacy_memories
 
 
@@ -73,6 +77,11 @@ class RustSelfAwarenessShadow:
             json.dumps(payload, allow_nan=False, ensure_ascii=False),
             timestamp, config_json, state_json,
         )
+        if python_state is not None:
+            learning_json = build_rust_learning_json(
+                python_state, cid, baseline_traits, timestamp,
+            )
+            self._runtime.restore_learning_json(cid, learning_json, timestamp)
 
     def observe_user_turn(self, character_id: str, signals: Sequence[str], model_signals: Sequence[str], weight: float, now: float) -> None:
         self._runtime.observe_user_turn_json(self._id(character_id), json.dumps(list(signals)), json.dumps(list(model_signals)), float(weight), float(now))
