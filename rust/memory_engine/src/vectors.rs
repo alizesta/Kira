@@ -33,7 +33,8 @@ impl QuantizedVector {
             return None;
         }
         let max_abs = values.iter().fold(0.0_f32, |max, value| max.max(value.abs()));
-        let scale = if max_abs <= f32::EPSILON { 1.0 } else { max_abs / 127.0 };
+        if max_abs <= f32::EPSILON { return None; }
+        let scale = max_abs / 127.0;
         let quantized = values.iter()
             .map(|value| (value / scale).round().clamp(-127.0, 127.0) as i8)
             .collect();
