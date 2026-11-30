@@ -2,10 +2,6 @@
 import json
 from pathlib import Path
 
-SUPPORTED_SCHEMA = 1
-FACE_KEYS = ("lid", "raise", "open", "blush", "smile")
-NEUTRAL_FACE = {"lid": 0.0, "raise": 0.0, "open": 0.0, "blush": 0.0, "smile": 0.35}
-BASE_MOODS = ("neutral", "happy", "excited", "sad", "bored", "angry", "shy", "surprised", "thinking")
 DEFAULT_LIBRARY_DIR = Path(__file__).resolve().parent.parent.parent / "emotion_library"
 
 # Legacy mood names used elsewhere in the application (face.EXPRESSIONS / reactions.json).
@@ -51,7 +47,6 @@ class Library:
         self.character_decay_profiles = {}
         self.rules = {}
         self.profile = {"technology": "png_softbody", "capabilities": {}}
-        self._names = {}
 
     # ---------- lookup ----------
     def resolve_name(self, text):
@@ -144,31 +139,6 @@ class Library:
         lib._finish()
         return lib
 
-    def _read(self, path, kind):
-        try:
-            data = json.loads(Path(path).read_text(encoding="utf-8"))
-        except FileNotFoundError:
-            self.warnings.append(f"فایل {Path(path).name} پیدا نشد.")
-            return None
-        except Exception as exc:
-            self.warnings.append(f"فایل {Path(path).name} قابل خواندن نبود ({exc}).")
-            return None
-        if not isinstance(data, dict):
-            self.warnings.append(f"ساختار {Path(path).name} معتبر نیست.")
-            return None
-        try:
-            import importlib
-
-            extension = importlib.import_module("kira_emotional_engine")
-            validated = extension.validate_emotion_library_document_json(
-                json.dumps(data, ensure_ascii=False, allow_nan=False),
-                kind,
-            )
-            return json.loads(validated)
-        except Exception as exc:
-            self.warnings.append(f"{Path(path).name}: سند کتابخانه‌ی احساسات معتبر نیست ({exc}).")
-            return None
-
     def _add_emotions(self, data, source, allow_override=False):
         for raw in (data or {}).get("emotions", []):
             try:
@@ -203,37 +173,11 @@ class Library:
             if isinstance(ev, dict):
                 self.events[name] = ev
 
-    def _load_pack(self, path):
-        try:
-            data = json.loads(Path(path).read_text(encoding="utf-8"))
-        except Exception as exc:
-            self.warnings.append(f"پک {path.name} خوانده نشد ({exc}).")
-            return
-        if not isinstance(data, dict) or data.get("schema_version", SUPPORTED_SCHEMA) != SUPPORTED_SCHEMA:
-            self.warnings.append(f"پک {path.name} نسخه یا ساختار پشتیبانی‌شده ندارد.")
-            return
-        self._add_emotions(data, path.name, True)
-        self._add_reactions(data, path.name, True)
-        self._add_combinations(data)
-        self._add_events(data)
-        pack = data.get("animation") or {}
-        self.gestures.update(pack.get("gestures") or {})
-        self.pulses.update(pack.get("pulses") or {})
-
     def _finish(self):
-        if "neutral" not in self.emotions:
-            self.emotions["neutral"] = Emotion({"id": "neutral", "name": "Neutral", "category": "basic",
-                                                "default_intensity": 0, "priority": 0, "reaction": "neutral"})
-        if "neutral" not in self.reactions:
-            self.reactions["neutral"] = {"face": dict(NEUTRAL_FACE), "gesture": "idle", "base_mood": "neutral"}
-        self._names = {}
-        for emo in self.emotions.values():
-            for n in [emo.name.lower().replace(" ", "_")] + emo.aliases:
-                self._names.setdefault(n.replace(" ", "_"), emo.id)
         for emo in self.emotions.values():
             if self._usable_reaction(emo.reaction) is None:
                 self.warnings.append(f"احساس «{emo.id}»: واکنش «{emo.reaction}» پیدا نشد؛ از fallback استفاده می‌شود.")
-            for g in [self.reaction_for(emo).get("gesture")]:
-                if g and g != "idle" and g not in self.gestures:
-                    self.warnings.append(f"احساس «{emo.id}»: انیمیشن «{g}» در پک انیمیشن نیست؛ فقط حالت چهره اعمال می‌شود.")
-
+            reaction = self.reaction_for(emo)
+            gesture = reaction.get("gesture")
+            if gesture and gesture != "idle" and gesture not in self.gestures:
+                self.warnings.append(f"احساس «{emo.id}»: انیمیشن «{gesture}» در پک انیمیشن نیست؛ فقط حالت چهره اعمال می‌شود.")
