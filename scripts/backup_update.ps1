@@ -18,7 +18,7 @@ try {
       Where-Object { $_.FullName -notmatch '[\\/](\.git|\.venv|\.uvboot|backup_prev|data|cache|models)[\\/]' } |
       ForEach-Object { $_.FullName.Substring($RepoRoot.Length).TrimStart([char[]]@('\','/')) })
   }
-  $extensions=@('.exe','.dll','.pyd','.json','.toml','.yaml','.yml','.ini','.cfg','.conf')
+  $extensions=@('.exe','.dll','.pyd','.bat','.ps1','.json','.toml','.yaml','.yml','.ini','.cfg','.conf')
   $candidates=@($tracked | ForEach-Object {
     $source=Join-Path $RepoRoot $_
     if ((Test-Path -LiteralPath $source -PathType Leaf) -and ($extensions -contains [IO.Path]::GetExtension($source).ToLowerInvariant())) { Get-Item -LiteralPath $source }
@@ -41,6 +41,8 @@ try {
   [IO.File]::WriteAllText((Join-Path $destination 'PREVIOUS_COMMIT.txt'),$head)
   [IO.File]::WriteAllText((Join-Path $destination 'PREVIOUS_BRANCH.txt'),$branch)
   [IO.File]::WriteAllText((Join-Path $destination 'BACKUP_FILE_COUNT.txt'),[string]$saved)
+  [IO.File]::WriteAllText((Join-Path $destination 'UPDATED_COMMIT.txt'),'')
+  [IO.File]::WriteAllText((Join-Path $destination 'PRE_UPDATE_STASH.txt'),'')
   if (-not (Test-Path $BackupRoot)) { New-Item -ItemType Directory -Path $BackupRoot -Force | Out-Null }
   $temp=Join-Path $BackupRoot 'LATEST.tmp'; [IO.File]::WriteAllText($temp,$stamp)
   Move-Item -LiteralPath $temp -Destination (Join-Path $BackupRoot 'LATEST.txt') -Force
