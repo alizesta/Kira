@@ -11,12 +11,24 @@ pub fn validate_document(payload: &str, expected_kind: &str) -> Result<String, S
     let value: Value = serde_json::from_str(payload)
         .map_err(|error| format!("invalid emotion-library JSON: {error}"))?;
     let object = value.as_object().ok_or_else(|| "emotion-library document must be an object".to_owned())?;
-    let schema = object.get("schema_version").and_then(Value::as_u64).unwrap_or(1);
+    let schema = match object.get("schema_version") {
+        None => 1,
+        Some(Value::Number(number)) => number
+            .as_u64()
+            .ok_or_else(|| "emotion-library schema_version must be an unsigned integer".to_owned())?,
+        Some(_) => {
+            return Err("emotion-library schema_version must be an unsigned integer".to_owned());
+        }
+    };
     if schema != 1 {
         return Err(format!("unsupported emotion-library schema version: {schema}"));
     }
     if expected_kind != "manifest" && expected_kind != "pack" {
-        let kind = object.get("kind").and_then(Value::as_str).unwrap_or(expected_kind);
+        let kind = match object.get("kind") {
+            None => expected_kind,
+            Some(Value::String(kind)) => kind.as_str(),
+            Some(_) => return Err("emotion-library kind must be a string".to_owned()),
+        };
         if kind != expected_kind {
             return Err(format!("emotion-library kind mismatch: expected {expected_kind}, received {kind}"));
         }
@@ -436,4 +448,28 @@ pub fn resolve_reaction(
         "face":{"lid":0.0,"raise":0.0,"open":0.0,"blush":0.0,"smile":0.35},
         "gesture":"idle","base_mood":"neutral"
     }))
+}
+
+#[cfg(test)]
+mod validation_tests {
+    use super::validate_document;
+
+    #[test]
+    fn rejects_malformed_explicit_schema_versions() {
+        for payload in [
+            r#"{"schema_version":"1","files":{}}"#,
+            r#"{"schema_version":1.5,"files":{}}"#,
+            r#"{"schema_version":true,"files":{}}"#,
+            r#"{"schema_version":null,"files":{}}"#,
+        ] {
+            assert!(validate_document(payload, "manifest").is_err());
+        }
+        assert!(validate_document(r#"{"files":{}}"#, "manifest").is_ok());
+    }
+
+    #[test]
+    fn rejects_non_string_explicit_document_kind() {
+        let payload = r#"{"kind":7,"emotions":[]}"#;
+        assert!(validate_document(payload, "emotions").is_err());
+    }
 }
