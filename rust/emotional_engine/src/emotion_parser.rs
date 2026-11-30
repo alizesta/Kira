@@ -1,0 +1,144 @@
+//! Native parsing of model-authored emotion metadata.
+use serde::Serialize;
+use serde_json::Value;
+
+#[derive(Serialize)]
+struct ParsedReply {
+    text: String,
+    emotions: Vec<String>,
+    intensity: Option<u8>,
+    source: &'static str,
+}
+
+fn resolve_name(value: &str, library: &Value) -> Option<String> {
+    let key = value.trim().to_lowercase().replace('-', "_").replace(' ', "_");
+    if key.is_empty() { return None; }
+    for item in library.as_array()? {
+        let id = item.get("id")?.as_str()?.trim().to_lowercase();
+        if id == key { return Some(id); }
+        let name = item.get("name").and_then(Value::as_str).unwrap_or("");
+        if name.trim().to_lowercase().replace([' ', '-'], "_") == key { return Some(id); }
+        if item.get("aliases").and_then(Value::as_array).is_some_and(|aliases| {
+            aliases.iter().filter_map(Value::as_str)
+                .any(|alias| alias.trim().to_lowercase().replace([' ', '-'], "_") == key)
+        }) { return Some(id); }
+    }
+    None
+}
+
+fn split_names(value: &str) -> Vec<&str> {
+    let mut parts = Vec::new();
+    let mut start = 0;
+    let lower = value.to_lowercase();
+    let bytes = lower.as_bytes();
+    let mut i = 0;
+    while i < bytes.len() {
+        let separator = matches!(bytes[i], b'+' | b'&' | b'/' | b',')
+            || (i + 5 <= bytes.len() && &lower[i..i + 5] == " and ");
+        if separator {
+            if start < i { parts.push(value[start..i].trim()); }
+            let width = if i + 5 <= bytes.len() && &lower[i..i + 5] == " and " { 5 } else { 1 };
+            i += width;
+            start = i;
+        } else { i += 1; }
+    }
+    if start < value.len() { parts.push(value[start..].trim()); }
+    parts
+}
+
+fn parse_token(token: &str, library: &Value) -> Option<(Vec<String>, Option<u8>)> {
+    let mut value = token.trim().to_lowercase();
+    if let Some(rest) = value.strip_prefix("emotion=").or_else(|| value.strip_prefix("emotion:")) {
+        value = rest.trim().to_owned();
+    }
+    let mut intensity = None;
+    let end = value.trim_end_matches('%').trim_end();
+    let digit_start = end.char_indices().rev().take_while(|(_, c)| c.is_ascii_digit())
+        .last().map(|(i, _)| i);
+    if let Some(start) = digit_start {
+        let prefix = end[..start].trim_end();
+        let boundary = prefix.chars().last().is_some_and(|c| matches!(c, ':' | '|' | ',' | '=' | ' '));
+        if boundary {
+            let digits = &end[start..];
+            if let Ok(number) = digits.parse::<u16>() {
+                intensity = Some(number.min(100) as u8);
+                value = prefix.trim_end_matches(|c: char| matches!(c, ':' | '|' | ',' | '=' | ' ')).to_owned();
+                if let Some(rest) = value.strip_suffix("intensity") { value = rest.trim().to_owned(); }
+            }
+        }
+    }
+    value = value.trim_matches(|c: char| matches!(c, ':' | '|' | ',' | '=' | ' ' | '-')).to_owned();
+    if value.is_empty() { return None; }
+    let mut ids = Vec::new();
+    for part in split_names(&value) {
+        let id = resolve_name(part, library)?;
+        if !ids.contains(&id) { ids.push(id); }
+    }
+    if ids.is_empty() { None } else { Some((ids, intensity)) }
+}
+
+fn clean_whitespace(value: &str) -> String {
+    let mut lines = Vec::new();
+    for line in value.lines() {
+        let line = line.split_whitespace().collect::<Vec<_>>().join(" ");
+        if !line.is_empty() { lines.push(line); }
+    }
+    lines.join("\n").trim_matches(|c: char| c.is_whitespace() || c == '-').trim_end_matches(':').trim().to_owned()
+}
+
+pub fn parse_reply_tags(value: &str, library: &Value) -> Result<String, String> {
+    if !library.is_array() { return Err("emotion library projection must be an array".to_owned()); }
+    let mut raw = value.to_owned();
+    while let Some(start) = raw.find("<think>") {
+        if let Some(relative_end) = raw[start + 7..].find("</think>") {
+            let end = start + 7 + relative_end + 8;
+            raw.replace_range(start..end, "");
+        } else { raw.truncate(start); break; }
+    }
+
+    let mut found: Option<(Vec<String>, Option<u8>)> = None;
+    let mut remove = Vec::new();
+    let mut cursor = 0;
+    while let Some(relative_start) = raw[cursor..].find('[') {
+        let start = cursor + relative_start;
+        let Some(relative_end) = raw[start + 1..].find(']') else { break; };
+        let end = start + 1 + relative_end;
+        let token = &raw[start + 1..end];
+        if token.len() <= 60 && !token.contains(['[', ']', '\n']) {
+            if let Some(parsed) = parse_token(token, library) {
+                remove.push((start, end + 1));
+                if found.is_none() { found = Some(parsed); }
+            }
+        }
+        cursor = end + 1;
+    }
+    for (start, end) in remove.into_iter().rev() { raw.replace_range(start..end, ""); }
+
+    let first = raw.trim_start().lines().next().unwrap_or("").trim();
+    if found.is_none() && first.starts_with('[') && first.ends_with(']')
+        && first.len() <= 52 && first.chars().all(|c| c.is_alphanumeric() || " _+&/:|=,0123456789%.-[]".contains(c)) {
+        let trimmed = raw.trim_start();
+        raw = trimmed.split_once('\n').map(|(_, rest)| rest.to_owned()).unwrap_or_default();
+    }
+
+    if found.is_none() {
+        let first = raw.trim();
+        let bare = first.trim_end_matches(|c: char| matches!(c, '.' | '!' | ',' | ':' | ';')).trim();
+        if !bare.is_empty() && !bare.contains('\n') {
+            if let Some(id) = resolve_name(bare, library) { found = Some((vec![id], None)); }
+        }
+    }
+    raw = raw.lines().filter(|line| {
+        let lower = line.trim().to_lowercase();
+        !(lower.starts_with("mood:") || lower.starts_with("mood=")
+            || lower.starts_with("emotion:") || lower.starts_with("emotion=")
+            || lower.starts_with("حالت:") || lower.starts_with("حالت=")
+            || lower.starts_with("情绪：") || lower.starts_with("情绪:"))
+    }).collect::<Vec<_>>().join("\n");
+    let text = clean_whitespace(&raw);
+    let parsed = match found {
+        Some((emotions, intensity)) => ParsedReply { text, emotions, intensity, source: "tag" },
+        None => ParsedReply { text, emotions: Vec::new(), intensity: None, source: "none" },
+    };
+    serde_json::to_string(&parsed).map_err(|error| error.to_string())
+}
