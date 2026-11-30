@@ -556,3 +556,5 @@ Added a regression for the fresh Python-loaded epoch shape (zero timestamp, empt
 - Tests authored: `python -m pytest tests/test_task_based_model_routing.py` (not run; owner verification waiver remains active).
 - Bridge/schema: no provider schema or dependency changes.
 - Pending: measure real TTFT and verify configured model availability plus runtime behavior when local tests are re-authorized.
+
+- Follow-up hardening: TTS retry backoff now checks session-generation cancellation through a predicate; regression coverage added for cancellation during wait. This was reviewed statically, not executed.
