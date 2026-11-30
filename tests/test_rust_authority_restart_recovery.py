@@ -118,3 +118,20 @@ def test_runtime_factory_recovers_before_returning_character_runtime(monkeypatch
 
     assert calls == [("ren", runtime)]
     assert mood._RUNTIME_CACHE["ren"] is runtime
+
+
+def test_interrupted_authority_keeps_marker_when_python_projection_cannot_be_saved(tmp_path, monkeypatch):
+    manager = _manager(tmp_path, monkeypatch)
+    runtime = _Runtime(tmp_path / "characters" / "kira.json")
+    runtime._save = lambda: None
+    journal = _journal("kira", 10.0)
+    journal_path = tmp_path / "rust_feedback_shadow" / "kira.authority.rollback.json"
+    journal_path.parent.mkdir(parents=True, exist_ok=True)
+    journal_path.write_text(json.dumps(journal), encoding="utf-8")
+    manager._mark_authority_active("kira", 10.0)
+
+    with pytest.raises(RustAuthorityError, match="Python recovery projection read-back failed"):
+        manager.recover_interrupted_authority("kira", runtime)
+
+    assert manager._authority_marker_path("kira").exists()
+    assert manager.is_authoritative("kira") is False
