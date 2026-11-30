@@ -59,7 +59,9 @@ class VoiceApplicationService(VoiceService):
             "kitten": LocalSpeakerBackend(speaker, "kitten"),
         }
         backends.update(tts_backends or {})
-        settings = getattr(speaker, "settings", {}) or {}
+        settings = getattr(speaker, "settings", None)
+        self._settings = settings if isinstance(settings, dict) else {}
+        settings = self._settings
         profiles = settings.get("character_tts_profiles", {})
         default_engine = str(
             settings.get("default_tts_backend") or settings.get("tts_engine") or "piper"
@@ -202,15 +204,20 @@ class VoiceApplicationService(VoiceService):
             for key, value in (overrides or {}).items()
             if key in ("voice_rate", "voice_volume")
         })
-        self.settings = effective
+        # Keep the shared application settings object intact; the Speaker receives
+        # a per-character snapshot so rate/volume overrides never leak globally.
+        self.speaker.settings = effective
         return effective
 
     @property
     def settings(self):
-        return self.speaker.settings
+        return self._settings
 
     @settings.setter
     def settings(self, value):
+        if not isinstance(value, dict):
+            raise TypeError("Voice settings must be a dictionary")
+        self._settings = value
         self.speaker.settings = value
 
     def set_emotion(self, emotions=(), intensity=None) -> None:
@@ -241,7 +248,11 @@ class VoiceApplicationService(VoiceService):
         settings = self.settings
         if not isinstance(settings, dict):
             raise TypeError("Voice settings must be a mutable mapping")
-        settings["default_tts_backend"] = str(engine_id).strip().lower()
+        selected = str(engine_id).strip().lower()
+        settings["default_tts_backend"] = selected
+        speaker_settings = getattr(self.speaker, "settings", None)
+        if isinstance(speaker_settings, dict) and speaker_settings is not settings:
+            speaker_settings["default_tts_backend"] = selected
 
     def set_character_tts_profile(self, character_id: str, profile: dict[str, Any]) -> None:
         settings = self.settings
@@ -251,6 +262,9 @@ class VoiceApplicationService(VoiceService):
         profiles = dict(previous_profiles or {})
         profiles[str(character_id).strip().lower()] = dict(profile)
         settings["character_tts_profiles"] = profiles
+        speaker_settings = getattr(self.speaker, "settings", None)
+        if isinstance(speaker_settings, dict) and speaker_settings is not settings:
+            speaker_settings["character_tts_profiles"] = profiles
         try:
             self.tts_bridge.set_character_profile(character_id, profile)
         except Exception:
@@ -258,6 +272,11 @@ class VoiceApplicationService(VoiceService):
                 settings.pop("character_tts_profiles", None)
             else:
                 settings["character_tts_profiles"] = previous_profiles
+            if isinstance(speaker_settings, dict) and speaker_settings is not settings:
+                if previous_profiles is None:
+                    speaker_settings.pop("character_tts_profiles", None)
+                else:
+                    speaker_settings["character_tts_profiles"] = previous_profiles
             raise
 
     def speak(self, text, rate=None, pitch=None, cache=False, *, character_id=None, emotion=None):
