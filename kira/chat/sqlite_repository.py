@@ -96,7 +96,9 @@ class SqliteChatRepository:
             db_path_provider=self._db_path,
             pending_getter=lambda: self._pending,
             pending_clearer=self._pending.clear,
-            # Resolve the repository transaction boundary dynamically so tests and runtime\n            # instrumentation can replace _db without leaving the queue on a stale method.\n            unit_of_work=lambda path=None: self._db(path),\n            migrate_schema=self._migrate_schema,
+            # Resolve the transaction boundary dynamically so instrumentation can replace _db.
+            unit_of_work=lambda path=None: self._db(path),
+            migrate_schema=self._migrate_schema,
             ensure_conversation_row=self._ensure_conversation_row,
             set_error=lambda message: setattr(self, "last_error", message),
             note_error=self._note_error,
