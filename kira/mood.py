@@ -23,12 +23,11 @@ from .character import repetition
 
 _log = logging.getLogger(__name__)
 
-_emotional_runtime = EmotionalRuntime()
-_emotional_runtime.character_id = "kira"
+_emotional_runtime: EmotionalRuntime | None = None
 _runtime_migrated = False
 _ACTIVE_CHARACTER_ID = "kira"
 _ACTIVE_CHARACTER_CONTEXT: ContextVar[str | None] = ContextVar("mood_active_character", default=None)
-_RUNTIME_CACHE: dict[str, EmotionalRuntime] = {"kira": _emotional_runtime}
+_RUNTIME_CACHE: dict[str, EmotionalRuntime] = {}
 _RUNTIME_MIGRATED_IDS: set[str] = set()
 _RUNTIME_CACHE_LOCK = threading.RLock()
 _RUNTIME_RECOVERY_CHECKED: set[str] = set()
@@ -151,21 +150,22 @@ def _runtime_path(character_id=None):
     return DATA_DIR / "characters" / owner / "emotional_state.json"
 
 
-def _runtime_for(character_id=None) -> EmotionalRuntime:
+def _runtime_for(character_id=None) -> EmotionalRuntime | None:
     owner = _safe_character_id(character_id) if character_id is not None else _current_character_id()
     with _RUNTIME_CACHE_LOCK:
+        if owner not in _RUNTIME_RECOVERY_CHECKED:
+            # Restore a durable Rust aggregate before considering any legacy Python state.
+            from .emotion.rust_runtime_integration import integration
+
+            integration().recover_interrupted_authority(owner)
+            _RUNTIME_RECOVERY_CHECKED.add(owner)
+        if rust_authority_enabled(owner):
+            return None
         runtime = _RUNTIME_CACHE.get(owner)
         if runtime is None:
             runtime = EmotionalRuntime(path=_runtime_path(owner))
             runtime.character_id = owner
             _RUNTIME_CACHE[owner] = runtime
-        if owner not in _RUNTIME_RECOVERY_CHECKED:
-            # A durable active marker means the previous process may have crashed
-            # while Rust authority was live. Recover before exposing this runtime.
-            from .emotion.rust_runtime_integration import integration
-
-            integration().recover_interrupted_authority(owner)
-            _RUNTIME_RECOVERY_CHECKED.add(owner)
         return runtime
 
 
@@ -268,9 +268,12 @@ def set_rust_authority_enabled(
     with _runtime_transition_lock(owner):
         token = _ACTIVE_CHARACTER_CONTEXT.set(owner)
         try:
+            if rust_authority_enabled(owner):
+                return
             runtime = _runtime_for(owner) if enabled else None
             if enabled:
                 _ensure_runtime_migration(strict=True)
+                runtime = _runtime_for(owner)
             integration().set_authority_enabled(
                 owner,
                 enabled,
@@ -346,12 +349,17 @@ def _apply_authoritative_feedback(now, category):
 
 
 def set_character_traits(character_id, base_traits=None):
-    """Update one character's baseline without changing the visible/default character."""
+    """Read or update one character's baseline before cutover; Rust owns it afterward."""
     runtime = _runtime_for(character_id)
+    if runtime is None:
+        from .emotion.rust_runtime_integration import integration
+
+        baseline = integration().baseline_traits(_safe_character_id(character_id))
+        if base_traits is not None and dict(base_traits) != baseline:
+            raise RuntimeError("profile baseline traits are immutable after Rust authority activation")
+        return baseline
     if base_traits is not None:
         normalized = runtime._normalise_traits(base_traits)
-        if rust_authority_enabled(character_id) and runtime.base_traits != normalized:
-            raise RuntimeError("profile trait changes are blocked while Rust authority is active")
         if runtime.base_traits != normalized:
             runtime.set_base_traits(base_traits)
             _reseed_rust_shadow(runtime, runtime.clock(), character_id=character_id)
@@ -385,12 +393,8 @@ def set_active_character(character_id, base_traits=None):
         runtime_path.parent.mkdir(parents=True, exist_ok=True)
         runtime = _runtime_for(safe_id)
         if base_traits is not None:
-            normalized = runtime._normalise_traits(base_traits)
-            if rust_authority_enabled(safe_id) and runtime.base_traits != normalized:
-                raise RuntimeError("profile trait changes are blocked while Rust authority is active")
-            if runtime.base_traits != normalized:
-                runtime.set_base_traits(base_traits)
-                _reseed_rust_shadow(runtime, runtime.clock(), character_id=safe_id)
+            set_character_traits(safe_id, base_traits)
+            runtime = _runtime_for(safe_id)
         with _RUNTIME_CACHE_LOCK:
             _ACTIVE_CHARACTER_ID = safe_id
             _emotional_runtime = runtime
