@@ -47,6 +47,18 @@ class RustSelfAwarenessShadow:
             raise ValueError("character_id must be canonical ASCII")
         return character_id
 
+    @staticmethod
+    def _runtime_config_json(library: object | None, now: float, character_id: str) -> str | None:
+        if library is None:
+            return None
+        extension = importlib.import_module("kira_emotional_engine")
+        engine_type = getattr(extension, "EmotionalEngine", None)
+        if engine_type is None or not hasattr(engine_type, "with_config"):
+            raise RustSelfAwarenessUnavailable("extension lacks configured EmotionalEngine")
+        return engine_type.with_config(
+            **build_runtime_kwargs(library, now, character_id)
+        ).runtime_config_json()
+
     def register(
         self, character_id: str, display_name: str, baseline_traits: Mapping[str, float],
         now: float, library: object | None = None,
@@ -61,13 +73,7 @@ class RustSelfAwarenessShadow:
             raise ValueError("identity_version must be a positive 32-bit integer")
         payload = {"id": cid, "display_name": str(display_name), "identity_version": identity_version,
                    "baseline_traits": dict(baseline_traits)}
-        config_json = None
-        if library is not None:
-            extension = importlib.import_module("kira_emotional_engine")
-            engine_type = getattr(extension, "EmotionalEngine", None)
-            if engine_type is None or not hasattr(engine_type, "with_config"):
-                raise RustSelfAwarenessUnavailable("extension lacks configured EmotionalEngine")
-            config_json = engine_type.with_config(**build_runtime_kwargs(library, timestamp, cid)).runtime_config_json()
+        config_json = self._runtime_config_json(library, timestamp, cid)
         profile_json = json.dumps(payload, allow_nan=False, ensure_ascii=False)
         if legacy_file_paths is not None:
             if (
@@ -456,13 +462,27 @@ class RustSelfAwarenessShadow:
         json.loads(encoded)  # Reject malformed JSON before crossing the extension boundary.
         self._runtime.replace_self_model_json(cid, encoded, float(now))
 
-    def restore_snapshot_json(self, character_id: str, payload: str, now: float) -> None:
+    def restore_snapshot_json(
+        self, character_id: str, payload: str, now: float, library: object | None = None,
+    ) -> None:
         """Delegate all aggregate rollback validation and restoration to the Rust runtime."""
         cid = self._id(character_id)
         timestamp = float(now)
         if not math.isfinite(timestamp) or timestamp < 0:
             raise ValueError("rollback timestamp must be finite and non-negative")
-        self._runtime.restore_snapshot_json(cid, str(payload), timestamp)
+        aggregate = json.loads(str(payload))
+        if library is not None:
+            config_json = self._runtime_config_json(library, timestamp, cid)
+            snapshot = aggregate.get("snapshot") if isinstance(aggregate, dict) else None
+            if not isinstance(snapshot, dict):
+                raise RustSelfAwarenessUnavailable("aggregate snapshot body is invalid")
+            snapshot = dict(snapshot)
+            snapshot["runtime_config_json"] = config_json
+            aggregate = dict(aggregate)
+            aggregate["snapshot"] = snapshot
+        self._runtime.restore_snapshot_json(
+            cid, json.dumps(aggregate, allow_nan=False, ensure_ascii=False), timestamp
+        )
 
 
     def record_error_json(self, character_id: str, evidence_ids_json: str, now: int) -> int:
@@ -762,13 +782,14 @@ class RustSelfAwarenessShadow:
         self._atomic_write(backup_path, encoded)
         return backup_path
 
-    def restore(self, character_id: str, now: float) -> float:
+    def restore(self, character_id: str, now: float, library: object | None = None) -> float:
         cid = self._id(character_id)
         timestamp = float(now)
         if not math.isfinite(timestamp) or timestamp < 0:
             raise ValueError("timestamp must be finite and non-negative")
         path = self.directory / f"{cid}.self_awareness.shadow.json"
         backup_path = path.with_suffix(path.suffix + ".bak")
+        runtime_config_json = self._runtime_config_json(library, timestamp, cid)
         failures: list[str] = []
         for candidate in (path, backup_path):
             envelope = self._read_valid_envelope(candidate, cid)
@@ -794,6 +815,9 @@ class RustSelfAwarenessShadow:
                         or learning.get("character_id") != cid
                     ):
                         raise RustSelfAwarenessUnavailable("legacy facade shadow sidecar is invalid")
+                    if runtime_config_json is not None:
+                        snapshot = dict(snapshot)
+                        snapshot["runtime_config_json"] = runtime_config_json
                     self._runtime.restore_shadow_json(
                         cid, json.dumps(snapshot, allow_nan=False),
                         json.dumps(learning, allow_nan=False), timestamp,
@@ -809,6 +833,14 @@ class RustSelfAwarenessShadow:
                         or aggregate.get("captured_at") != captured_at
                     ):
                         raise RustSelfAwarenessUnavailable("aggregate shadow sidecar is invalid")
+                    if runtime_config_json is not None:
+                        aggregate = dict(aggregate)
+                        aggregate_snapshot = aggregate.get("snapshot")
+                        if not isinstance(aggregate_snapshot, dict):
+                            raise RustSelfAwarenessUnavailable("aggregate snapshot body is invalid")
+                        aggregate_snapshot = dict(aggregate_snapshot)
+                        aggregate_snapshot["runtime_config_json"] = runtime_config_json
+                        aggregate["snapshot"] = aggregate_snapshot
                     self._runtime.restore_snapshot_json(
                         cid, json.dumps(aggregate, allow_nan=False), timestamp
                     )
