@@ -745,6 +745,7 @@ class RustMoodShadowIntegration:
                 shadow.save(character_id, now)
             # When python_state is supplied, register() has already imported emotion,
             # relationship, memories and learned traits atomically inside Rust.
+            shadow.save(character_id, now)
             self._feedback_shadows[character_id] = shadow
         return shadow
 
