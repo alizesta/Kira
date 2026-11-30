@@ -71,7 +71,7 @@ These stages supersede the old per-task open-implementation list. Complete them 
 - [ ] Record exact commands, environments and results; do not infer PASS from source review.
 
 ### Stage 5 — Production authority cutover and release
-**Status — IN PROGRESS (source-level rollout preparation; runtime acceptance deferred).** Owner has provisionally asked to treat outstanding tests as acceptable for proceeding with Stage 5 planning. Added a durable per-character authority-active marker and startup recovery before a character runtime is returned; this restores the pre-cutover Python checkpoint, disables stale authority/diagnostic rollout intent and fails closed on missing/corrupt evidence. Known limitation: this is a safe rollback, not continuity-preserving restart recovery; post-cutover Rust-only mutations are not yet reconciled back into Python. This is not runtime evidence and does not record any test/build/parity/Windows/PyO3/restart/isolation/rollback gate as PASS.
+**Status — IN PROGRESS (source-level rollout preparation; runtime acceptance deferred).** Owner has provisionally asked to treat outstanding tests as acceptable for proceeding with Stage 5 planning. Added a durable per-character authority-active marker and persisted the exact pre-cutover schema-v4 aggregate before activation. Every acknowledged canonical Rust event and typed memory mutation advances the durable aggregate sidecar. Startup recovery requires the newest primary sidecar to be valid and at least as new as the marker, rehydrates it through the native aggregate validator (including self-model and learning history), projects current emotions, relationship, memories, traits and feedback evidence into Python, verifies the Python disk read-back, disables stale authority/rollout intent, then clears the marker. Missing/stale/corrupt evidence blocks startup. This is not runtime evidence and does not record any test/build/parity/Windows/PyO3/restart/isolation/rollback gate as PASS.
 
 - [ ] Satisfy all six KR-13 gates with real evidence: Windows native build, PyO3 import, full parity, persistence restart (including crash/restart recovery), concurrency isolation and character rollback (including destructive rollback/reconciliation).
 - [ ] Enable Rust authority independently per character only after explicit acceptance and real evidence.
@@ -90,7 +90,7 @@ Do not run local tests, builds, formatting, Clippy, PyO3 checks, shadow comparis
 Deferred release gates (not current implementation blockers under the waiver):
 - Rust formatting, compilation, unit/integration tests and Clippy.
 - Python/Rust parity across signals, replies, feedback, decay, relationship, absence and memory.
-- Legacy persistence migration, round-trip, startup recovery-marker replay, native aggregate restart and corruption handling.
+- Legacy persistence migration, round-trip, startup recovery-marker replay from the latest acknowledged aggregate, native aggregate restart and corruption handling.
 - Kira/Ren/Mika concurrency and strict private-state isolation.
 - Supported Windows/Python PyO3 build and import.
 - Final authority cutover, prompt/avatar projections, feature rollback and end-to-end acceptance.
@@ -150,11 +150,11 @@ When the owner lifts the waiver, run these gates and report exact results. Until
 - **Next:** After owner lifts waiver and accepts Stages 2–3, execute the exact Windows acceptance runbook and record real evidence. No PASS is claimed.
 
 ### 2026-11-30 — Stage 5 — Agent: Hana [SOURCE PREPARATION — VERIFICATION DEFERRED]
-- **Result:** Added a per-character durable authority-active marker before cutover and startup recovery before `_runtime_for` returns a character runtime. Recovery validates marker/journal scope, disables stale authority/diagnostic rollout intent, restores the pre-cutover Python state and traits, verifies the persisted projection, then clears the marker. Missing/corrupt evidence blocks startup. This is fail-safe rollback, not yet lossless restart continuity.
+- **Result:** Added a per-character durable authority-active marker before cutover and startup recovery before `_runtime_for` returns a character runtime. Recovery validates marker/journal and latest aggregate scope, restores the newest acknowledged Rust generation through the native schema-v4 validator, projects the Python-compatible runtime state, retains the full Rust aggregate sidecar (including self-model/history), verifies Python persistence, disables stale authority/diagnostic rollout intent, then clears the marker. Missing/stale/corrupt evidence blocks startup.
 - **Files:** `kira/mood.py`, `kira/emotion/rust_runtime_integration.py`, `tests/test_rust_authority_restart_recovery.py`, `rust/docs/STAGE5_ACCEPTANCE.md`, `rust/PROJECT_TRACKER.md`.
-- **Coverage authored:** Runtime-factory recovery ordering, successful checkpoint restore, stale rollout disable, missing-journal fail-closed behavior, cross-character marker rejection and marker retention when Python read-back fails.
+- **Coverage authored:** Runtime-factory recovery ordering, latest aggregate projection (emotion, relationship, memories, traits, feedback evidence and initiative), sidecar retention, stale rollout disable, missing-journal/sidecar fail-closed behavior, stale-generation rejection, cross-character marker rejection and marker retention when Python read-back fails.
 - **Checks:** GitHub fetch-back and static source inspection only. No Python tests, builds, imports, parity, formatting, Clippy, Windows/PyO3 or GitHub Actions run.
-- **Status:** Source rollback-recovery implementation added; runtime recovery, native sidecar reconciliation, lossless restart continuity, full rollback and Stage 2–4 acceptance remain unverified. Authority hard block remains active.
+- **Status:** Source continuity-recovery implementation added; runtime crash/restart, native aggregate restoration, full rollback and Stage 2–4 acceptance remain unverified. Authority hard block remains active.
 
 ## 7. Reference map
 
