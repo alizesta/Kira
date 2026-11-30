@@ -558,3 +558,5 @@ Added a regression for the fresh Python-loaded epoch shape (zero timestamp, empt
 - Pending: measure real TTFT and verify configured model availability plus runtime behavior when local tests are re-authorized.
 
 - Follow-up hardening: TTS retry backoff now checks session-generation cancellation through a predicate; regression coverage added for cancellation during wait. This was reviewed statically, not executed.
+
+- Retry/failover audit hardening: HTTP 429 is no longer immediately retried (provider cooldown/Retry-After owns recovery). Provider errors can independently mark same-target retry safety; Google endpoint errors remain eligible for alternate-route failover but are never replayed against the same target because failed requests may consume daily quota. Added regression coverage for 429 and same-target safety. Tests remain unexecuted.
