@@ -1,7 +1,7 @@
 """Unit tests for provider-neutral per-character TTS routing."""
 import unittest
 
-from kira.tts_bridge import CallableTTSBackend, TTSBridge
+from kira.tts_bridge import CallableTTSBackend, LocalSpeakerBackend, TTSBridge
 
 
 class FakeBackend:
@@ -76,6 +76,14 @@ class TTSBridgeTests(unittest.TestCase):
         self.bridge.set_character_profile("ren", {"engine": "local", "voice_id": "custom-fa"})
         self.bridge.speak("سلام", "ren")
         self.assertEqual(self.local.calls[-1], ("سلام", "ren", None, "custom-fa"))
+
+    def test_local_kitten_backend_lists_all_supported_models(self):
+        speaker = type("Speaker", (), {"settings": {}})()
+        backend = LocalSpeakerBackend(speaker, "kitten")
+        self.assertEqual(
+            [item["id"] for item in backend.get_speakers()],
+            ["pico", "nano", "mini"],
+        )
 
     def test_callable_adapter_for_cloud_sdk_callbacks(self):
         calls = []
