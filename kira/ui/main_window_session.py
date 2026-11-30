@@ -1430,7 +1430,7 @@ class SessionController(WindowFeatureController):
                     self.feature_controller("chat").submit(last)
             elif action == "speak":
                 # Speaker.speak() owns cancellation/replacement of the previous session.
-                self.context.services.voice_application_service.speak(text)
+                self.context.services.voice_application_service.speak(text, character_id=self.context.session.cid)
             return
         if url.scheme() in ("http", "https", "mailto"):
             QDesktopServices.openUrl(url)
