@@ -45,7 +45,8 @@ class ReplyMeta:
 
 def parse_reply(reply, library, rules=None, *, keyword_fallback=True):
     """Delegate deterministic tag parsing and vocabulary resolution to native Rust."""
-    raw, user_states = extract_user_states(reply)
+    raw = re.sub(r"<think>.*?(</think>|$)", "", str(reply or ""), flags=re.S)
+    raw, user_states = extract_user_states(raw)
     raw, body_cmds = _body.extract(raw)
 
     extension = importlib.import_module("kira_emotional_engine")
