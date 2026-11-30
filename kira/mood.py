@@ -357,6 +357,7 @@ def set_rust_authority_enabled(
     acceptance=None,
     *,
     owner_approved_unverified=False,
+    clear_rollback_disable=False,
 ):
     """Enable verified authority or use the explicitly owner-approved unverified cutover."""
     from .emotion.rust_runtime_integration import integration
@@ -374,6 +375,7 @@ def set_rust_authority_enabled(
         acceptance,
         runtime=runtime,
         owner_approved_unverified=owner_approved_unverified,
+        clear_rollback_disable=clear_rollback_disable,
     )
 
 
@@ -420,6 +422,8 @@ def _rust_authoritative_snapshot(now=None, query=None, character_id=None):
 
     manager = integration()
     if not manager.is_authoritative(owner):
+        if manager.is_authority_rollback_disabled(owner):
+            return None
         raise RuntimeError(f"Rust emotion authority is not active for character {owner}")
     timestamp = time.time() if now is None else float(now)
     # Once cut over, Rust read failures propagate. Never conceal them with Python fallback.
@@ -556,17 +560,20 @@ def _ensure_runtime_migration(*, strict=False):
 
 
 def _ensure_rust_authority(character_id=None):
-    """Perform the owner-approved one-time cutover for this character, then fail closed."""
+    """Perform the owner-approved cutover unless this character was explicitly rolled back."""
     owner = _safe_character_id(character_id) if character_id is not None else _current_character_id()
     if rust_authority_enabled(owner):
         return True
+    from .emotion.rust_runtime_integration import integration
+
+    manager = integration()
+    if manager.is_authority_rollback_disabled(owner):
+        return False
     token = _ACTIVE_CHARACTER_CONTEXT.set(owner)
     try:
         _ensure_runtime_migration(strict=True)
         runtime = _runtime_for(owner)
-        from .emotion.rust_runtime_integration import integration
-
-        integration().set_authority_enabled(
+        manager.set_authority_enabled(
             owner,
             True,
             runtime=runtime,
