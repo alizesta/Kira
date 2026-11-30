@@ -5,7 +5,7 @@
 //! explicit time and returns typed projections. Characters share implementation, never state.
 use crate::aggregate_snapshot::AggregateSnapshotError;
 use crate::events::{
-    EmotionEvent, EmotionEventPayload, EventApplyOutcome, FeedbackCategory, RuntimeEventEffects, UserSignal,
+    EmotionEvent, EmotionEventPayload, EventApplyOutcome, EventProvenance, FeedbackCategory, RuntimeEventEffects, UserSignal,
 };
 use crate::identity::{CharacterId, CharacterProfile};
 use crate::introspection::{EvidenceStatus, ReflectionHint, SelfModel, SelfModelError};
@@ -532,6 +532,37 @@ mod model_signal_tests {
             identity_version: 1,
             baseline_traits: Default::default(),
         }
+    }
+
+    #[test]
+    fn memory_event_preparation_builds_and_reinforces_records_in_rust() {
+        let id = CharacterId::new("kira").unwrap();
+        let mut runtime = SelfAwarenessRuntime::new();
+        runtime.register(profile("kira"), 0.0).unwrap();
+
+        let first = runtime.prepare_memory_event(
+            &id, "interaction", "A meaningful user interaction", 16.0, 1.0, Some("down"),
+        ).unwrap().unwrap();
+        assert!(matches!(first, EmotionEventPayload::MemoryCreated { .. }));
+        runtime.apply_event(&EmotionEvent {
+            event_id: "memory-create-1".into(),
+            character_id: "kira".into(),
+            occurred_at: 1.0,
+            confidence: 1.0,
+            provenance: EventProvenance::System,
+            payload: first,
+        }).unwrap();
+
+        let second = runtime.prepare_memory_event(
+            &id, "interaction", "A meaningful user interaction", 16.0, 2.0, Some("down"),
+        ).unwrap().unwrap();
+        assert!(matches!(
+            second,
+            EmotionEventPayload::MemoryReinforced { impact_delta: 4.0, .. }
+        ));
+        assert!(runtime.prepare_memory_event(
+            &id, "interaction", "   ", 16.0, 2.0, Some("down"),
+        ).unwrap().is_none());
     }
 
     #[test]
