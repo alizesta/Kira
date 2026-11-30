@@ -1,8 +1,8 @@
 """Per-character Rust authority integration for the production mood lifecycle.
 
 The native Rust aggregate owns emotional mutations, semantic reads, memories,
-relationships, learning and restart recovery. Python supplies raw legacy files once
-and persists validated aggregate envelopes; no Python emotion runtime remains.
+relationships, learning, durable persistence and restart recovery. Python supplies
+application lifecycle inputs and retains only a thin platform-facing adapter.
 """
 from __future__ import annotations
 
