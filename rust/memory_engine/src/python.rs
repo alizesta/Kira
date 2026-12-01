@@ -10,7 +10,7 @@ use pyo3::{create_exception, exceptions::{PyException, PyTimeoutError, PyValueEr
 use serde_json::{json, Value};
 use std::{
     path::Path,
-    sync::{atomic::{AtomicUsize, Ordering}, mpsc, Arc},
+    sync::{atomic::{AtomicUsize, Ordering}, mpsc, Arc, Mutex, OnceLock},
     thread,
     time::Duration,
 };
@@ -39,16 +39,57 @@ fn parse_json(value: &str, label: &str) -> PyResult<Value> {
     serde_json::from_str(value).map_err(|error| PyValueError::new_err(format!("{label}: {error}")))
 }
 
-/// Reads execute on a detached worker so a slow SQLite read cannot hold the GIL.
-/// The worker owns an Arc and can safely finish after the caller's read deadline.
+/// Reads use a bounded, process-wide worker pool so native SQLite work never holds
+/// the GIL and a Python call does not create a fresh operating-system thread.
 const MAX_PENDING_MEMORY_READS: usize = 8;
+const MEMORY_READ_WORKERS: usize = 4;
 static ACTIVE_MEMORY_READS: AtomicUsize = AtomicUsize::new(0);
+type ReadJob = Box<dyn FnOnce() + Send + 'static>;
+
+struct ReadPool {
+    sender: mpsc::SyncSender<ReadJob>,
+}
+static READ_POOL: OnceLock<Result<ReadPool, String>> = OnceLock::new();
 
 struct ActiveMemoryRead;
 
 impl Drop for ActiveMemoryRead {
     fn drop(&mut self) {
         ACTIVE_MEMORY_READS.fetch_sub(1, Ordering::AcqRel);
+    }
+}
+
+fn read_pool() -> Result<&'static ReadPool, PyErr> {
+    match READ_POOL.get_or_init(|| {
+        let (sender, receiver) = mpsc::sync_channel::<ReadJob>(MAX_PENDING_MEMORY_READS);
+        let receiver = Arc::new(Mutex::new(receiver));
+        let mut started = 0usize;
+        for index in 0..MEMORY_READ_WORKERS {
+            let receiver = Arc::clone(&receiver);
+            let result = thread::Builder::new()
+                .name(format!("kira-memory-reader-{index}"))
+                .spawn(move || loop {
+                    let job = match receiver.lock() {
+                        Ok(queue) => queue.recv(),
+                        Err(_) => return,
+                    };
+                    match job {
+                        Ok(job) => job(),
+                        Err(_) => return,
+                    }
+                });
+            if result.is_ok() {
+                started += 1;
+            }
+        }
+        if started == 0 {
+            Err("could not start any native memory read workers".to_owned())
+        } else {
+            Ok(ReadPool { sender })
+        }
+    }) {
+        Ok(pool) => Ok(pool),
+        Err(message) => Err(MemoryEngineError::new_err(message.clone())),
     }
 }
 
@@ -61,22 +102,25 @@ where
     T: Send + 'static,
     F: FnOnce(Arc<MemoryStore>) -> Result<T, MemoryError> + Send + 'static,
 {
+    let pool = read_pool()?;
     let active = ACTIVE_MEMORY_READS.fetch_add(1, Ordering::AcqRel);
     if active >= MAX_PENDING_MEMORY_READS {
         ACTIVE_MEMORY_READS.fetch_sub(1, Ordering::AcqRel);
         return Err(MemoryEngineError::new_err("too many pending native memory reads"));
     }
     let (sender, receiver) = mpsc::sync_channel(1);
-    let worker = thread::Builder::new()
-        .name("kira-memory-read".to_owned())
-        .spawn(move || {
-            let _active_guard = ActiveMemoryRead;
-            let result = operation(store);
-            let _ = sender.send(result);
-        });
-    if let Err(error) = worker {
+    let job: ReadJob = Box::new(move || {
+        let _active_guard = ActiveMemoryRead;
+        let result = operation(store);
+        let _ = sender.send(result);
+    });
+    if let Err(error) = pool.sender.try_send(job) {
         ACTIVE_MEMORY_READS.fetch_sub(1, Ordering::AcqRel);
-        return Err(MemoryEngineError::new_err(format!("could not start memory read worker: {error}")));
+        let message = match error {
+            mpsc::TrySendError::Full(_) => "native memory read queue is full".to_owned(),
+            mpsc::TrySendError::Disconnected(_) => "native memory read workers are unavailable".to_owned(),
+        };
+        return Err(MemoryEngineError::new_err(message));
     }
     match receiver.recv_timeout(Duration::from_millis(timeout_ms.max(1))) {
         Ok(result) => result.map_err(map_error),
