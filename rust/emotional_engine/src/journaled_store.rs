@@ -87,11 +87,12 @@ pub fn save_checkpoint(
     }
     let payload: Value = serde_json::from_str(aggregate_json)
         .map_err(|error| format!("emotion aggregate JSON is invalid: {error}"))?;
-    if payload.get("character_id").and_then(Value::as_str) != Some(id.as_str())
+    if payload.get("schema_version").and_then(Value::as_u64) != Some(u64::from(crate::AGGREGATE_SNAPSHOT_SCHEMA))
+        || payload.get("character_id").and_then(Value::as_str) != Some(id.as_str())
         || payload.get("captured_at").and_then(Value::as_f64)
             .is_none_or(|value| (value - captured_at).abs() > 1e-6)
     {
-        return Err("emotion checkpoint failed character or timestamp validation".to_owned());
+        return Err("emotion checkpoint must contain a canonical schema-v5 aggregate for this character and timestamp".to_owned());
     }
     fs::create_dir_all(directory).map_err(|error| format!("cannot create emotion store directory: {error}"))?;
     let path = db_path(directory, id);
