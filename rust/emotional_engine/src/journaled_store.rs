@@ -157,8 +157,19 @@ pub fn load_checkpoint(
     if !path.exists() {
         return Ok(None);
     }
-    let connection = open_read_only(&path)
-        .map_err(|error| format!("cannot open emotion database read-only: {error}"))?;
+    let connection = match open_read_only(&path) {
+        Ok(connection) => connection,
+        Err(open_error) => {
+            kira_core::sqlite::preserve_corrupt_file(&path)
+                .map_err(|error| format!("emotion database open failed ({open_error}); preservation failed: {error}"))?;
+            let prefix = backup_prefix(id);
+            kira_core::sqlite::restore_latest_backup(
+                directory, &path, &prefix, ".sqlite3",
+                |backup| validate(backup, id),
+            ).map_err(|error| format!("unreadable emotion database was preserved; verified backup restore failed: {error}"))?;
+            return load_checkpoint(directory, id);
+        }
+    };
     if let Err(validation_error) = validate(&connection, id) {
         drop(connection);
         // Preserve the damaged primary and WAL/SHM bytes before attempting a
