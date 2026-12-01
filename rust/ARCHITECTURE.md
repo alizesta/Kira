@@ -79,3 +79,20 @@ The long-term memory engine is a separate Rust domain in `rust/memory_engine`, w
 Source implementation does not establish build or runtime correctness. The owner must run the supported Windows release build and PyO3 import, Rust format/check/Clippy/tests, Python integration tests, Kira/Ren/Mika isolation and restart checks, legacy migration against copied real data, corruption/recovery checks, and behavioral-naturalness scenarios.
 
 Profile values and behavioral scenario outcomes are recorded only after owner approval and actual execution.
+
+## Core Kernel status and migration boundary — 2026-12-01
+
+The current `kira-core` crate is the shared Rust foundation for the Emotion and Memory domains. It provides validated character identity, shared time/error primitives, policy versioning, cross-domain contracts, SQLite/recovery primitives and bounded native telemetry. It is **not yet the complete application Kernel**.
+
+The application-level lifecycle currently remains in Python:
+- `kira/ui/bootstrap.py` is the production composition root.
+- `kira/app/dependency_container.py` owns dependency registration/resolution.
+- `kira/app/module_manager.py` owns application feature registration, dependency-aware startup/shutdown and module states.
+- The Python EventBus carries notifications; it is not a general-purpose service-call router.
+- Feature factories and Qt/window-scoped controllers retain their current lifecycle responsibilities.
+
+The target Rust Kernel may eventually own stable lifecycle contracts, module and capability registries, contract/version registration and core configuration. A future Rust Runtime may own bounded task scheduling, cancellation, deadlines and orchestration. Neither subsystem should be treated as implemented until source APIs and their Python compatibility adapters exist.
+
+**Migration rule:** do not duplicate or remove the current Python ModuleManager, DependencyContainer or EventBus as a preliminary step. Introduce typed Rust contracts, adapt one boundary at a time, preserve existing startup/shutdown semantics, and require owner-run build/import/tests and Windows runtime acceptance before cutover.
+
+The ordered implementation work is tracked in [PROJECT_TRACKER.md — Part D](PROJECT_TRACKER.md#part-d--core-kernel--runtime-architecture). The current baseline audit is source-only; Kernel and Runtime implementation tasks have not started.
