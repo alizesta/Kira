@@ -468,72 +468,75 @@ impl PySelfAwarenessRuntime {
     }
 
     /// Classify raw user text into typed emotion inputs in Rust.
-    pub fn classify_user_message_json(&self, text: &str) -> PyResult<String> {
-        let signals: Vec<&str> = crate::classifier::classify_user_message(text)
-            .iter()
-            .map(|signal| signal.as_str())
-            .collect();
-        serde_json::to_string(&signals).map_err(|error| PyValueError::new_err(error.to_string()))
+    pub fn classify_user_message_json(&self, py: Python<'_>, text: &str) -> PyResult<String> {
+        py.detach(move || {
+            let signals: Vec<&str> = crate::classifier::classify_user_message(text)
+                .iter()
+                .map(|signal| signal.as_str())
+                .collect();
+            serde_json::to_string(&signals).map_err(|error| PyValueError::new_err(error.to_string()))
+        })
     }
 
     /// Classify explicit character-style feedback in Rust.
-    pub fn classify_feedback(&self, text: &str) -> Option<String> {
-        crate::classifier::classify_feedback(text).map(|category| category.as_str().to_owned())
+    pub fn classify_feedback(&self, py: Python<'_>, text: &str) -> Option<String> {
+        py.detach(move || crate::classifier::classify_feedback(text)
+            .map(|category| category.as_str().to_owned()))
     }
 
     /// Select high-signal interaction memories using the native memory policy.
-    pub fn interaction_memory_candidates_json(&self, signals_json: &str) -> PyResult<String> {
-        let names: Vec<String> = serde_json::from_str(signals_json)
-            .map_err(|error| PyValueError::new_err(error.to_string()))?;
-        let signals = parse_signals_strict(names)?;
-        let candidates = crate::memory::interaction_memory_candidates(&signals);
-        serde_json::to_string(&candidates).map_err(|error| PyValueError::new_err(error.to_string()))
+    pub fn interaction_memory_candidates_json(&self, py: Python<'_>, signals_json: &str) -> PyResult<String> {
+        py.detach(move || {
+            let names: Vec<String> = serde_json::from_str(signals_json)
+                .map_err(|error| PyValueError::new_err(error.to_string()))?;
+            let signals = parse_signals_strict(names)?;
+            let candidates = crate::memory::interaction_memory_candidates(&signals);
+            serde_json::to_string(&candidates).map_err(|error| PyValueError::new_err(error.to_string()))
+        })
     }
 
     /// Calculate the native impact for a qualifying reply memory.
     pub fn reply_memory_impact_json(
-        &self,
-        emotions_json: &str,
-        intensity: f64,
-        text: &str,
+        &self, py: Python<'_>, emotions_json: &str, intensity: f64, text: &str,
     ) -> PyResult<String> {
-        let emotions: Vec<String> = serde_json::from_str(emotions_json)
-            .map_err(|error| PyValueError::new_err(error.to_string()))?;
-        let impact = crate::memory::reply_memory_impact(&emotions, intensity, text);
-        serde_json::to_string(&impact).map_err(|error| PyValueError::new_err(error.to_string()))
+        py.detach(move || {
+            let emotions: Vec<String> = serde_json::from_str(emotions_json)
+                .map_err(|error| PyValueError::new_err(error.to_string()))?;
+            let impact = crate::memory::reply_memory_impact(&emotions, intensity, text);
+            serde_json::to_string(&impact).map_err(|error| PyValueError::new_err(error.to_string()))
+        })
     }
 
     /// Normalize model reply metadata using the Rust-owned reply vocabulary and bounds.
     pub fn normalize_reply_emotions_json(
-        &self,
-        emotions_json: &str,
-        intensity: f64,
+        &self, py: Python<'_>, emotions_json: &str, intensity: f64,
     ) -> PyResult<String> {
-        let emotions: Vec<String> = serde_json::from_str(emotions_json)
-            .map_err(|error| PyValueError::new_err(error.to_string()))?;
-        let normalized = crate::events::normalize_reply_emotions(emotions, intensity)
-            .map_err(PyValueError::new_err)?;
-        serde_json::to_string(&normalized).map_err(|error| PyValueError::new_err(error.to_string()))
+        py.detach(move || {
+            let emotions: Vec<String> = serde_json::from_str(emotions_json)
+                .map_err(|error| PyValueError::new_err(error.to_string()))?;
+            let normalized = crate::events::normalize_reply_emotions(emotions, intensity)
+                .map_err(PyValueError::new_err)?;
+            serde_json::to_string(&normalized).map_err(|error| PyValueError::new_err(error.to_string()))
+        })
     }
 
     /// Classify weak reply-text emotion hints using the supplied validated library projection.
     pub fn classify_reply_emotion_json(
-        &self,
-        text: &str,
-        emotions_json: &str,
-        config_json: &str,
+        &self, py: Python<'_>, text: &str, emotions_json: &str, config_json: &str,
     ) -> PyResult<String> {
-        let emotions: serde_json::Value = serde_json::from_str(emotions_json)
-            .map_err(|error| PyValueError::new_err(error.to_string()))?;
-        let config: serde_json::Value = serde_json::from_str(config_json)
-            .map_err(|error| PyValueError::new_err(error.to_string()))?;
-        if !emotions.is_array() || !config.is_object() {
-            return Err(PyValueError::new_err(
-                "reply emotion classifier payload has invalid shape",
-            ));
-        }
-        let result = crate::classifier::classify_reply_emotion(text, &emotions, &config);
-        serde_json::to_string(&result).map_err(|error| PyValueError::new_err(error.to_string()))
+        py.detach(move || {
+            let emotions: serde_json::Value = serde_json::from_str(emotions_json)
+                .map_err(|error| PyValueError::new_err(error.to_string()))?;
+            let config: serde_json::Value = serde_json::from_str(config_json)
+                .map_err(|error| PyValueError::new_err(error.to_string()))?;
+            if !emotions.is_array() || !config.is_object() {
+                return Err(PyValueError::new_err(
+                    "reply emotion classifier payload has invalid shape",
+                ));
+            }
+            let result = crate::classifier::classify_reply_emotion(text, &emotions, &config);
+            serde_json::to_string(&result).map_err(|error| PyValueError::new_err(error.to_string()))
+        })
     }
 
     #[new]
