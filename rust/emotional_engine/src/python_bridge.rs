@@ -1185,10 +1185,12 @@ impl PySelfAwarenessRuntime {
 
         for source_directory in [directory, legacy_directory] {
             let source = Path::new(source_directory);
-            let candidates = crate::persistence::load_sidecar_candidates(source, &id, 0.0, now)
-                .map_err(PyValueError::new_err)?;
+            let candidates = py.detach(|| {
+                crate::persistence::load_sidecar_candidates(source, &id, 0.0, now)
+                    .map_err(PyValueError::new_err)
+            })?;
             if candidates.is_empty() {
-                if crate::persistence::has_sidecar_files(source, &id) {
+                if py.detach(|| crate::persistence::has_sidecar_files(source, &id)) {
                     return Err(PyValueError::new_err(
                         "persisted emotion files exist but no valid generation can be restored; preserving files",
                     ));
@@ -1211,8 +1213,9 @@ impl PySelfAwarenessRuntime {
                             runtime.aggregate_snapshot_json(&snapshot_id, now)
                                 .map_err(|error| PyValueError::new_err(error.to_string()))
                         })?;
-                        crate::persistence::save_sidecar(Path::new(directory), &id, now, &aggregate)
-                            .map_err(PyValueError::new_err)?;
+                        py.detach(|| crate::persistence::save_sidecar(
+                            Path::new(directory), &id, now, &aggregate,
+                        ).map_err(PyValueError::new_err))?;
                         return Ok(candidate.captured_at);
                     }
                     Err(error) => failures.push(format!(
@@ -1234,8 +1237,9 @@ impl PySelfAwarenessRuntime {
             runtime.aggregate_snapshot_json(&snapshot_id, now)
                 .map_err(|error| PyValueError::new_err(error.to_string()))
         })?;
-        crate::persistence::save_sidecar(Path::new(directory), &id, now, &aggregate)
-            .map_err(PyValueError::new_err)?;
+        py.detach(|| crate::persistence::save_sidecar(
+            Path::new(directory), &id, now, &aggregate,
+        ).map_err(PyValueError::new_err))?;
         Ok(now)
     }
 
