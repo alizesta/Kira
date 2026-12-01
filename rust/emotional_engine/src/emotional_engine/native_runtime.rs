@@ -3,7 +3,7 @@ use super::*;
 
 impl EmotionalEngine {
 
-    fn with_standalone_relationship<T>(
+    pub(super) fn with_standalone_relationship<T>(
         &mut self,
         operation: impl FnOnce(&mut EmotionalState, &mut RelationshipState, &RuntimeConfig) -> Result<T, String>,
     ) -> Result<T, String> {
@@ -61,6 +61,8 @@ impl EmotionalEngine {
         state::decode(payload).map_err(pyo3::exceptions::PyValueError::new_err)
     }
 
+}
+
 pub(super) fn relationship_from_state_json(payload: &str) -> Result<RelationshipState, String> {
     let value: serde_json::Value = serde_json::from_str(payload)
         .map_err(|error| error.to_string())?;
@@ -78,5 +80,4 @@ pub(super) fn signal_names(signals: &[UserSignal]) -> Vec<String> {
         .iter()
         .map(|signal| signal.as_str().to_string())
         .collect()
-}
 }
