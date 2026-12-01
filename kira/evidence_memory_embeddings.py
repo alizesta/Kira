@@ -124,31 +124,3 @@ class EmbeddingService:
             set_cooldown(current_time() + (QUERY_FAIL_COOLDOWN if query else EMBED_FAIL_COOLDOWN))
             self.report(config, started, False, usage_hook=usage_hook, error=type(exc).__name__)
             return None
-
-def pack_vector(vector) -> bytes:
-    """Serialize a validated float vector without depending on the retired evidence domain model."""
-    import array
-    values = tuple(float(value) for value in vector)
-    if not values or any(not math.isfinite(value) for value in values):
-        raise ValueError("embedding vector must contain finite numeric values")
-    return array.array("f", values).tobytes()
-
-def unpack_vector(blob) -> list[float]:
-    import array
-    raw = bytes(blob)
-    if not raw or len(raw) % array.array("f").itemsize:
-        raise ValueError("packed embedding vector has an invalid byte length")
-    values = array.array("f")
-    values.frombytes(raw)
-    if any(not math.isfinite(value) for value in values):
-        raise ValueError("packed embedding vector contains a non-finite value")
-    return list(values)
-
-def cosine_similarity(left, right) -> float | None:
-    if len(left) != len(right) or not left:
-        return None
-    left_norm = math.sqrt(sum(float(value) * float(value) for value in left))
-    right_norm = math.sqrt(sum(float(value) * float(value) for value in right))
-    if not left_norm or not right_norm:
-        return None
-    return sum(float(a) * float(b) for a, b in zip(left, right)) / (left_norm * right_norm)
