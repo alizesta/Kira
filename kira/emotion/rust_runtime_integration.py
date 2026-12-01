@@ -10,6 +10,7 @@ import json
 import logging
 import math
 import time
+import threading
 from pathlib import Path
 from typing import Any
 
@@ -25,6 +26,10 @@ class RustEmotionIntegration:
 
     def __init__(self, settings_path: str | Path | None = None) -> None:
         del settings_path
+        # This lock protects registry metadata only; it is never held across a native call.
+        # Per-character state synchronization lives in the Rust facade.
+        self._registry_lock = threading.Lock()
+        self._opening: dict[str, threading.Event] = {}
         self._runtimes: dict[str, RustEmotionRuntime] = {}
 
     def _classification_facade(self, character_id: str) -> RustEmotionRuntime:
@@ -256,14 +261,29 @@ class RustEmotionIntegration:
             ) from error
 
     def open_character(self, character_id: str, source: Any) -> None:
-        """Open or restore one character through the native Rust lifecycle API."""
+        """Open one character; the registry lock coordinates creation only."""
         cid = RustEmotionRuntime._id(character_id)
-        if cid in self._runtimes:
-            return
-        if source is None:
-            raise RustEmotionRuntimeError(f"legacy import source is unavailable for {cid}")
-        runtime = RustEmotionRuntime.create(DATA_DIR / "emotion_runtime")
+        with self._registry_lock:
+            if cid in self._runtimes:
+                return
+            ready = self._opening.get(cid)
+            is_opener = ready is None
+            if ready is None:
+                ready = threading.Event()
+                self._opening[cid] = ready
+
+        if not is_opener:
+            ready.wait()
+            if cid in self._runtimes:
+                return
+            raise RustEmotionRuntimeError(
+                f"concurrent Rust character open failed for {cid}"
+            )
+
         try:
+            if source is None:
+                raise RustEmotionRuntimeError(f"legacy import source is unavailable for {cid}")
+            runtime = RustEmotionRuntime.create(DATA_DIR / "emotion_runtime")
             runtime.open(
                 cid,
                 cid,
@@ -274,16 +294,22 @@ class RustEmotionIntegration:
                 str(getattr(source, "legacy_path", "")),
                 DATA_DIR / "rust_feedback_shadow",
             )
+            with self._registry_lock:
+                self._runtimes[cid] = runtime
         except Exception as error:
             raise RustEmotionRuntimeError(
                 f"Rust character lifecycle could not open {cid}; refusing Python fallback"
             ) from error
-        self._runtimes[cid] = runtime
+        finally:
+            with self._registry_lock:
+                self._opening.pop(cid, None)
+                ready.set()
 
     def close_character(self, character_id: str, now: float | None = None) -> None:
         """Flush and close one character through Rust before releasing its adapter."""
         cid = RustEmotionRuntime._id(character_id)
-        runtime = self._runtimes.get(cid)
+        with self._registry_lock:
+            runtime = self._runtimes.get(cid)
         if runtime is None:
             return
         try:
@@ -292,12 +318,16 @@ class RustEmotionIntegration:
             raise RustEmotionRuntimeError(
                 f"Rust character lifecycle could not flush {cid}; runtime remains open"
             ) from error
-        self._runtimes.pop(cid, None)
+        with self._registry_lock:
+            if self._runtimes.get(cid) is runtime:
+                self._runtimes.pop(cid, None)
 
     def shutdown(self) -> None:
         """Flush every opened character before the application exits."""
         failures: list[tuple[str, Exception]] = []
-        for character_id in tuple(self._runtimes):
+        with self._registry_lock:
+            opened_characters = tuple(self._runtimes)
+        for character_id in opened_characters:
             try:
                 self.close_character(character_id)
             except Exception as error:
