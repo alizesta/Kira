@@ -1,7 +1,7 @@
 # KIRA ARCHITECTURE MASTER ROADMAP
 
-**Snapshot date:** 2026-11-19  
-**Current synchronization:** 2026-11-24; upstream baseline `new-main` at `9caa4e6d872bfc6f74e4ae98a465313f8cafcc7d`; the companion/Tray lifecycle follow-up is recorded in section 2.5 on branch `fix/companion-tray-shutdown-escape`. Historical audit dates and counts below remain unchanged.  
+**Historical snapshot date:** 2026-11-19  
+**Current synchronization:** 2026-12-01; reviewed `new-main` HEAD `33d17f440385ce6f3ab9e80b33606d4759abe6ab`. Historical audit dates, counts and branch-specific notes below remain unchanged.  
 **Merged architecture deltas:** PRs #239 (startup deferral), #240 (topic-scoped tool schemas), #243 (inactive Session/service deferral), and #246 (Chat/UI import boundaries, history facade and SQLite schema manager) are merged into `new-main`.  
 **Pending acceptance:** PR #248 (idle avatar/render and worker-import optimization) and PR #250 (lazy voice settings toggle guard) are open at this snapshot. Their tests and Windows runtime/CPU/memory measurements are not yet accepted. Workflow jobs with empty step lists are infrastructure failures, not test passes.
 **Repository:** `alizesta/Kira`  
@@ -291,3 +291,45 @@ This is periodic screen sampling, not a continuous 30/60 FPS video stream. Windo
 The production emotion source of truth is the native Rust aggregate, isolated per character. Rust owns deterministic emotion/behavior decisions, emotional memory and learning policy, validated prompt-state composition, and emotional snapshot persistence/recovery/rollback. Python remains the application and presentation adapter for provider/audio calls, transport metadata, Qt/UI, prompt prose and avatar rendering. Startup recovery is performed before the character is exposed; state-changing events and emotional-memory writes are persisted at their mutation boundary, so durability does not depend on a shutdown-only save. Native failures propagate after cutover; no Python emotion-engine fallback is permitted.
 
 See [Rust Emotion Migration Audit](RUST_EMOTION_MIGRATION_AUDIT.md), [Rust Architecture](../rust/ARCHITECTURE.md) and [Python ↔ Rust Bridge Contract](../rust/PYTHON_BRIDGE.md). The audit is source-level only; Windows build, tests, restart/recovery, concurrency/isolation and rollback remain owner-run acceptance gates.
+
+## Rust Core and Runtime architecture — current state (2026-12-01)
+
+**Reviewed branch:** `new-main`  
+**Reviewed HEAD:** `33d17f440385ce6f3ab9e80b33606d4759abe6ab`  
+**Evidence:** current Rust workspace manifests and architecture/bridge/contract documents, the Rust project tracker, and the current Python composition/lifecycle source inventory. This section records source presence only; it does not claim build or runtime acceptance.
+
+### Implemented ownership today
+
+| Area | Current implementation | Status boundary |
+|---|---|---|
+| Shared Rust foundation | `rust/kira-core`: validated `CharacterId`, shared errors/time validation, `PolicyVersion`, cross-domain DTOs, SQLite/recovery primitives and bounded native telemetry | Implemented shared foundation; not a full application Kernel |
+| Rust domain modules | `emotional_engine` owns per-character emotion/self-awareness state; `memory_engine` owns per-character long-term memory and its bounded ingestion/retrieval lifecycle | Source implementation present; owner build/import/tests/real-data checks pending |
+| Python application runtime | `kira/ui/bootstrap.py`, `kira/app/dependency_container.py`, `kira/app/module_manager.py`, feature factories and the Python EventBus own current application composition and module lifecycle | Existing production architecture; do not duplicate or remove during initial Rust Kernel work |
+| Intelligence and decisions | Context assembly, provider routing, Initiative and response composition remain distributed across Python application/services and domain adapters | Partially consolidated; no single Rust Decision Coordinator is established |
+| External integrations | LLM, TTS/STT, OCR/Vision, Search, Tools/MCP and platform/device adapters remain in Python | Intentional boundary; not a missing Rust port |
+| Persistence | Emotion and long-term Memory domain stores are Rust-owned; chat history, application settings and UI/session integration remain Python-owned | Split by domain ownership; cross-domain writes use explicit contracts |
+| UI/platform adapters | PySide6, desktop capture, audio/device integration and avatar presentation remain Python-owned; PyO3 is the native boundary | Current intended separation |
+
+### Proposed seven-layer target and gap
+
+1. **Core Kernel:** extend the shared Rust foundation with lifecycle contracts, module registry, capability registry, contract/version registry and core configuration. These application-Kernel capabilities are not yet implemented as a unified Rust subsystem.
+2. **Runtime & Orchestration:** define bounded task execution, scheduler, cancellation, deadlines, event delivery and orchestration. The current Python ModuleManager/EventBus are real implementations, but they are not a unified Rust task runtime.
+3. **Internal Modules:** keep Chat, Memory, Emotion, Personality, Voice, Vision, Agents and Learning as independently owned modules behind public contracts. Emotion and Memory already have Rust implementations; other application capabilities remain in Python.
+4. **Intelligence & Decision Services:** consolidate context building, inference gateway, policy, decision coordination and response composition behind explicit service contracts. Current responsibilities are distributed; a single coordinator is not yet established.
+5. **External Integration System:** retain provider/plugin adapters for LLM, speech, OCR/Vision, Search, storage and tools outside the Kernel. Standardize contracts and error/timeout/cancellation behavior rather than moving SDKs into Core.
+6. **Persistence & State Infrastructure:** preserve domain-owned stores and character isolation. Do not create a universal store that erases domain transaction boundaries.
+7. **Interface & Platform Adapters:** keep Qt, Windows, audio, capture, avatar and other platform-specific code at the outer Python boundary; use typed PyO3 contracts for native domains.
+
+### Dependency and migration rules
+
+- Dependency direction: platform/UI and provider adapters → application services/runtime contracts → domain public contracts → shared Core primitives. Core must not import domain implementations, UI, providers or platform APIs.
+- Keep the existing Python composition root, ModuleManager, DependencyContainer and EventBus operational while Rust contracts are introduced. Cut over one boundary at a time only after parity and owner acceptance.
+- Do not rewrite the Emotion or Memory engines to satisfy the Kernel proposal; integrate them through their existing typed contracts.
+- Rust is the preferred implementation language for deterministic core/runtime work and latency-sensitive paths; Python remains the integration layer where its ecosystem and platform APIs are required.
+- Reliability, observability, security, bounded resource use, character isolation and explicit error propagation are cross-cutting requirements.
+
+### Next implementation sequence
+
+The ordered work is tracked in [Rust Project Tracker — Part D](../rust/PROJECT_TRACKER.md#part-d--core-kernel--runtime-architecture): (1) baseline/boundary audit, (2) Kernel lifecycle and registries, (3) bounded Runtime and scheduler, (4) module contracts/orchestration, and (5) Intelligence/provider adapter boundaries.
+
+**Acceptance status:** the baseline audit is complete at source/documentation level. The four implementation tasks are not started. No Cargo build, PyO3 import, Python test, benchmark, CI run or Windows runtime acceptance is claimed here.
