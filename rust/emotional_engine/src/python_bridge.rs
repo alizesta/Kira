@@ -581,10 +581,63 @@ impl PySelfAwarenessRuntime {
         })
     }
 
+    /// Classify raw user text and return a native Python list of signal names.
+    pub fn classify_user_message(&self, py: Python<'_>, text: &str) -> PyResult<Vec<String>> {
+        py.detach(move || Ok(crate::classifier::classify_user_message(text)
+            .into_iter().map(|signal| signal.as_str().to_owned()).collect()))
+    }
+
     /// Classify explicit character-style feedback in Rust.
     pub fn classify_feedback(&self, py: Python<'_>, text: &str) -> Option<String> {
         py.detach(move || crate::classifier::classify_feedback(text)
             .map(|category| category.as_str().to_owned()))
+    }
+
+    /// Select interaction-memory candidates from a typed Python sequence.
+    pub fn interaction_memory_candidates(
+        &self, py: Python<'_>, names: Vec<String>,
+    ) -> PyResult<Vec<(String, f64)>> {
+        py.detach(move || {
+            let signals = parse_signals_strict(names)?;
+            Ok(crate::memory::interaction_memory_candidates(&signals))
+        })
+    }
+
+    /// Calculate the qualifying reply-memory impact from a typed emotion sequence.
+    pub fn reply_memory_impact(
+        &self, py: Python<'_>, emotions: Vec<String>, intensity: f64, text: &str,
+    ) -> Option<f64> {
+        py.detach(move || crate::memory::reply_memory_impact(&emotions, intensity, text))
+    }
+
+    /// Normalize reply metadata and return a native Python tuple/list structure.
+    pub fn normalize_reply_emotions(
+        &self, py: Python<'_>, emotions: Vec<String>, intensity: f64,
+    ) -> PyResult<(Vec<String>, f64)> {
+        py.detach(move || crate::events::normalize_reply_emotions(emotions, intensity)
+            .map_err(PyValueError::new_err))
+    }
+
+    /// Classify reply emotion using typed Python emotion/config containers.
+    pub fn classify_reply_emotion(
+        &self, py: Python<'_>, text: &str,
+        emotions: &Bound<'_, PyAny>, config: &Bound<'_, PyAny>,
+    ) -> PyResult<Option<(String, i64)>> {
+        let json = py.import("json")?;
+        let emotions_json: String = json.call_method1("dumps", (emotions,))?.extract()?;
+        let config_json: String = json.call_method1("dumps", (config,))?.extract()?;
+        py.detach(move || {
+            let emotions: serde_json::Value = serde_json::from_str(&emotions_json)
+                .map_err(|error| PyValueError::new_err(error.to_string()))?;
+            let config: serde_json::Value = serde_json::from_str(&config_json)
+                .map_err(|error| PyValueError::new_err(error.to_string()))?;
+            if !emotions.is_array() || !config.is_object() {
+                return Err(PyValueError::new_err(
+                    "reply emotion classifier payload has invalid shape",
+                ));
+            }
+            Ok(crate::classifier::classify_reply_emotion(text, &emotions, &config))
+        })
     }
 
     /// Select high-signal interaction memories using the native memory policy.
