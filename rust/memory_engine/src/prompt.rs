@@ -160,7 +160,11 @@ fn select_facts(facts: &[FactRecord], query: Option<&str>, limit: usize, now: i6
     pinned.sort_by_key(|f| std::cmp::Reverse(f.updated_at));
     pinned.truncate(3);
     let pinned_ids: std::collections::HashSet<_> = pinned.iter().map(|f| f.id.as_str().to_owned()).collect();
-    let mut remaining: Vec<_> = current.iter().filter(|f| !pinned_ids.contains(f.id.as_str()) && f.status != "retracted").map(|f| (*f).clone()).collect();
+    let mut remaining: Vec<_> = current.iter().filter(|f| {
+        !pinned_ids.contains(f.id.as_str()) && f.status != "retracted"
+            && !matches!(f.predicate.as_str(), "event" | "promise" | "joke" | "moment")
+            && f.category != "event"
+    }).map(|f| (**f).clone()).collect();
     rank_facts(&mut remaining, query);
     pinned.extend(remaining.into_iter().take(limit.saturating_sub(pinned.len())));
     pinned
