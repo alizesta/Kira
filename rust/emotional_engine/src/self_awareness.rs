@@ -750,87 +750,17 @@ impl SelfAwarenessRuntime {
         let view = self.view(id, now)?;
         let state: serde_json::Value = serde_json::from_str(&view.emotional_state_json)
             .map_err(|error| SelfAwarenessError::Emotion(error.to_string()))?;
-        let emotions = state.get("emotions").and_then(serde_json::Value::as_object)
-            .ok_or_else(|| SelfAwarenessError::Emotion("emotion projection is invalid".to_owned()))?;
-        let behaviors = state.get("behaviors").and_then(serde_json::Value::as_object)
-            .ok_or_else(|| SelfAwarenessError::Emotion("behavior projection is invalid".to_owned()))?;
-        let mut ranked_emotions: Vec<(String, f64)> = emotions.iter()
-            .filter_map(|(name, value)| value.as_f64().map(|score| (name.clone(), score)))
-            .collect();
-        ranked_emotions.sort_by(|left, right| right.1.total_cmp(&left.1).then_with(|| left.0.cmp(&right.0)));
-        let active = state.get("active_emotion").and_then(serde_json::Value::as_str);
-        let top = ranked_emotions.iter().find(|item| Some(item.0.as_str()) == active)
-            .cloned().or_else(|| ranked_emotions.first().cloned())
-            .unwrap_or_else(|| ("playful".to_owned(), 16.0));
-        let secondary: Vec<serde_json::Value> = ranked_emotions.iter()
-            .filter(|item| item.0 != top.0 && item.1 >= 20.0)
-            .take(2)
-            .map(|(name, score)| serde_json::json!([name, score.round() as i64]))
-            .collect();
-        let mut ranked_behaviors: Vec<(String, f64)> = behaviors.iter()
-            .filter_map(|(name, value)| value.as_f64().map(|score| (name.clone(), score)))
-            .collect();
-        ranked_behaviors.sort_by(|left, right| right.1.total_cmp(&left.1).then_with(|| left.0.cmp(&right.0)));
-        let active_behaviors: Vec<serde_json::Value> = ranked_behaviors.iter()
-            .filter(|item| item.1 >= 16.0)
-            .take(3)
-            .map(|(name, score)| serde_json::json!([name, score.round() as i64]))
-            .collect();
-        let dominant_behavior = active_behaviors.first()
-            .and_then(|item| item.get(0)).and_then(serde_json::Value::as_str)
-            .unwrap_or("balanced");
-        let energy = state.get("energy").and_then(serde_json::Value::as_f64)
-            .unwrap_or(76.0).round() as i64;
-        let energy_label = if energy <= 15 { "exhausted" }
-            else if energy <= 35 { "tired" }
-            else if energy <= 55 { "low" }
-            else if energy <= 74 { "normal" }
-            else if energy <= 90 { "active" } else { "hyper" };
-        let last_interaction = state.get("last_interaction").and_then(serde_json::Value::as_f64).unwrap_or(0.0);
-        let age = if last_interaction > 0.0 { (now - last_interaction).max(0.0) } else { 1.0e9 };
         let learning: serde_json::Value = serde_json::from_str(&self.learning_json(id)?)
             .map_err(|error| SelfAwarenessError::Emotion(error.to_string()))?;
-        let traits = learning.get("profile").and_then(|value| value.get("traits"))
-            .cloned().unwrap_or_else(|| serde_json::json!({}));
         let memories: serde_json::Value = serde_json::from_str(&self.memories_json(id, now)?)
             .map_err(|_| SelfAwarenessError::Memory(MemoryError::InvalidRecord))?;
         let recalled_records = self.recall_memories(id, query, now.floor() as i64, 4)?;
         let recalled = serde_json::to_value(recalled_records)
             .map_err(|_| SelfAwarenessError::Memory(MemoryError::InvalidRecord))?;
-        let recent_events = state.get("recent_events").cloned().unwrap_or_else(|| serde_json::json!([]));
-        let initiative_event = recent_events.as_array().and_then(|items| items.iter().rev()
-            .find(|item| matches!(item.get("name").and_then(serde_json::Value::as_str),
-                Some("initiative") | Some("proactive_check_in"))))
-            .cloned().unwrap_or_else(|| serde_json::json!({}));
-        let secondary_name = secondary.first().and_then(|item| item.get(0))
-            .and_then(serde_json::Value::as_str).unwrap_or("");
-        let behavior_scores: serde_json::Map<String, serde_json::Value> = behaviors.iter()
-            .filter_map(|(name, value)| value.as_f64()
-                .map(|score| (name.clone(), serde_json::json!(score.round() as i64))))
-            .collect();
-        let updated = state.get("updated_at").and_then(serde_json::Value::as_f64).unwrap_or(now);
-        let result = serde_json::json!({
-            "emotion": top.0.clone(), "intensity": top.1.round() as i64,
-            "secondary": secondary_name, "secondary_emotions": secondary.clone(),
-            "user_states": state.get("last_user_signals").cloned().unwrap_or_else(|| serde_json::json!([])),
-            "away_hours": if age >= 6.0 * 3600.0 { (age / 3600.0 * 10.0).round() / 10.0 } else { 0.0 },
-            "age": age, "energy": energy, "energy_label": energy_label,
-            "behavior": dominant_behavior, "dominant_behavior": dominant_behavior,
-            "behaviors": active_behaviors.clone(), "behavior_scores": behavior_scores,
-            "relationship": state.get("relationship").cloned().unwrap_or_else(|| serde_json::json!({})),
-            "emotional_memories": recalled.clone(), "recalled_memories": recalled,
-            "memories": memories, "emotional_memory_count": view.memory_count,
-            "personality_traits": traits,
-            "emotional_components": state.get("emotion_momentum").cloned().unwrap_or_else(|| serde_json::json!({})),
-            "last_initiative": initiative_event.get("at").and_then(serde_json::Value::as_f64).unwrap_or(0.0),
-            "last_initiative_memory_id": if initiative_event.get("name").and_then(serde_json::Value::as_str) == Some("proactive_check_in") {
-                initiative_event.get("detail").and_then(serde_json::Value::as_str).unwrap_or("").chars().take(64).collect::<String>()
-            } else { String::new() },
-            "updated": updated, "recent_events": recent_events,
-            "runtime_emotion": top.0, "runtime_intensity": top.1.round() as i64,
-            "runtime_behaviors": active_behaviors
-        });
-        serde_json::to_string(&result)
+        let projection = crate::projection::build_production_snapshot(
+            &state, &learning, memories, recalled, view.memory_count, now,
+        ).map_err(SelfAwarenessError::Emotion)?;
+        serde_json::to_string(&projection)
             .map_err(|error| SelfAwarenessError::Emotion(error.to_string()))
     }
 
