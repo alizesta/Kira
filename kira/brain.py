@@ -576,8 +576,6 @@ def _memory_writer(router, settings, character_id: str | None = None) -> None:
     from .services.memory_service import get_default_memory_service
 
     memory = get_default_memory_service()
-    if not memory.writer_enabled(character):
-        return
     now = time.time()
     with _lock:
         state = _load(character)
