@@ -67,11 +67,24 @@ pub const RELATIONSHIP_DISLIKED_TEASING_TRUST: f64 = 0.06;
 pub const RELATIONSHIP_DISLIKED_TEASING_TENSION: f64 = -0.08;
 pub const RELATIONSHIP_ACCURACY_CORRECTION_TRUST: f64 = -0.12;
 
+// Typed event payload validation bounds.
+pub const MAX_CHARACTER_ID_CHARS: usize = 80;
+pub const MAX_EVENT_SIGNALS: usize = 16;
+pub const MAX_MEMORY_ID_CHARS: usize = 96;
+pub const MAX_REPLY_EMOTIONS: usize = 3;
+pub const MAX_LIBRARY_EVENT_NAME_CHARS: usize = 80;
+pub const MAX_LIBRARY_EVENT_DETAIL_CHARS: usize = 180;
+pub const MAX_INITIATIVE_DETAIL_CHARS: usize = 64;
+pub const MAX_RUNTIME_EVENT_EFFECT: f64 = 100.0;
+
 // Event ledger and history bounds.
 pub const MAX_PROCESSED_EVENT_IDS: usize = 256;
 pub const MAX_EVENT_ID_CHARS: usize = 128;
 pub const MAX_EVENT_HISTORY: usize = 80;
 pub const MIN_EVENT_HISTORY: usize = 1;
+
+pub const REPLY_MEMORY_MIN_INTENSITY: f64 = 50.0;
+pub const REPLY_MEMORY_IMPACT_FACTOR: f64 = 0.25;
 
 // Emotional-memory retention, reinforcement and retrieval scoring.
 pub const MAX_MEMORY_RECORDS: usize = 120;
@@ -144,6 +157,16 @@ pub struct EmotionPolicy {
     pub very_long_away_seconds: f64,
     pub max_processed_event_ids: usize,
     pub max_event_id_chars: usize,
+    pub max_character_id_chars: usize,
+    pub max_event_signals: usize,
+    pub max_memory_id_chars: usize,
+    pub max_reply_emotions: usize,
+    pub max_library_event_name_chars: usize,
+    pub max_library_event_detail_chars: usize,
+    pub max_initiative_detail_chars: usize,
+    pub max_runtime_event_effect: f64,
+    pub reply_memory_min_intensity: f64,
+    pub reply_memory_impact_factor: f64,
     pub max_event_history: usize,
     pub min_event_history: usize,
     pub max_memory_records: usize,
@@ -234,6 +257,16 @@ impl Default for EmotionPolicy {
             very_long_away_seconds: DEFAULT_VERY_LONG_AWAY_SECONDS,
             max_processed_event_ids: MAX_PROCESSED_EVENT_IDS,
             max_event_id_chars: MAX_EVENT_ID_CHARS,
+            max_character_id_chars: MAX_CHARACTER_ID_CHARS,
+            max_event_signals: MAX_EVENT_SIGNALS,
+            max_memory_id_chars: MAX_MEMORY_ID_CHARS,
+            max_reply_emotions: MAX_REPLY_EMOTIONS,
+            max_library_event_name_chars: MAX_LIBRARY_EVENT_NAME_CHARS,
+            max_library_event_detail_chars: MAX_LIBRARY_EVENT_DETAIL_CHARS,
+            max_initiative_detail_chars: MAX_INITIATIVE_DETAIL_CHARS,
+            max_runtime_event_effect: MAX_RUNTIME_EVENT_EFFECT,
+            reply_memory_min_intensity: REPLY_MEMORY_MIN_INTENSITY,
+            reply_memory_impact_factor: REPLY_MEMORY_IMPACT_FACTOR,
             max_event_history: MAX_EVENT_HISTORY,
             min_event_history: MIN_EVENT_HISTORY,
             max_memory_records: MAX_MEMORY_RECORDS,
@@ -318,6 +351,8 @@ impl EmotionPolicy {
             self.memory_recall_impact_weight, self.memory_recall_recency_base,
             self.memory_recall_recency_half_life_seconds, self.memory_recall_signal_bonus,
             self.memory_recall_token_overlap_bonus, self.memory_recall_threshold,
+            self.max_runtime_event_effect, self.reply_memory_min_intensity,
+            self.reply_memory_impact_factor,
             self.projection_secondary_emotion_min, self.projection_active_behavior_min,
             self.projection_default_emotion_intensity, self.projection_default_energy,
             self.learning_max_offset, self.learning_max_step_delta, self.learning_min_confidence,
@@ -362,6 +397,11 @@ impl EmotionPolicy {
             || self.energy_low_max > self.energy_normal_max
             || self.energy_normal_max > self.energy_active_max
             || self.max_processed_event_ids == 0 || self.max_event_id_chars == 0
+            || self.max_character_id_chars == 0 || self.max_event_signals == 0
+            || self.max_memory_id_chars == 0 || self.max_reply_emotions == 0
+            || self.max_library_event_name_chars == 0 || self.max_library_event_detail_chars == 0
+            || self.max_initiative_detail_chars == 0 || self.max_runtime_event_effect == 0.0
+            || self.reply_memory_min_intensity > 100.0 || self.reply_memory_impact_factor > 1.0
             || self.max_memory_records == 0 || self.interaction_memory_ttl_seconds <= 0
             || self.character_emotion_memory_ttl_seconds <= 0 || self.memory_text_max_chars == 0
             || self.max_self_model_evidence == 0 || self.max_capability_estimates == 0
