@@ -1258,3 +1258,25 @@ impl PySelfAwarenessRuntime {
         })
     }
 }
+
+#[cfg(test)]
+mod concurrency_tests {
+    use super::*;
+
+    #[test]
+    fn runtime_registry_uses_one_lock_per_character() {
+        let adapter = PySelfAwarenessRuntime {
+            runtimes: Arc::new(RwLock::new(HashMap::new())),
+        };
+        let kira = adapter.runtime_for("kira").expect("Kira runtime");
+        let ren = adapter.runtime_for("ren").expect("Ren runtime");
+        let kira_again = adapter.runtime_for("kira").expect("same Kira runtime");
+
+        assert!(Arc::ptr_eq(&kira, &kira_again));
+        assert!(!Arc::ptr_eq(&kira, &ren));
+
+        let _kira_guard = kira.lock().expect("Kira lock");
+        assert!(kira_again.try_lock().is_err());
+        assert!(ren.try_lock().is_ok());
+    }
+}
