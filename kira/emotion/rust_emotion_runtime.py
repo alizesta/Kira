@@ -27,6 +27,15 @@ class RustEmotionRuntime:
     def __init__(self, runtime: object, directory: str | Path) -> None:
         self._runtime = runtime
         self.directory = Path(directory)
+        self._dirty_since: dict[str, float] = {}
+        self._last_saved_at: dict[str, float] = {}
+
+    def _mark_dirty(self, character_id: str, now: float) -> None:
+        cid = self._id(character_id)
+        timestamp = float(now)
+        if not math.isfinite(timestamp) or timestamp < 0:
+            raise ValueError("dirty-state timestamp must be finite and non-negative")
+        self._dirty_since.setdefault(cid, timestamp)
 
     @classmethod
     def create(cls, directory: str | Path) -> "RustEmotionRuntime":
@@ -124,6 +133,8 @@ class RustEmotionRuntime:
             ) from error
         if not isinstance(saved_path, str) or not saved_path:
             raise RustEmotionRuntimeUnavailable("native character close returned no persistence path")
+        self._dirty_since.pop(cid, None)
+        self._last_saved_at.pop(cid, None)
         return Path(saved_path)
 
     def register(
@@ -278,22 +289,26 @@ class RustEmotionRuntime:
         return result[0], result[1]
 
     def observe_user_turn(self, character_id: str, signals: Sequence[str], model_signals: Sequence[str], weight: float, now: float) -> None:
+        cid = self._id(character_id)
         self._runtime.observe_user_turn(
-            self._id(character_id), list(signals), list(model_signals),
-            float(weight), float(now),
+            cid, list(signals), list(model_signals), float(weight), float(now),
         )
+        self._mark_dirty(cid, now)
 
     def apply_event(self, event: Mapping[str, Any]) -> bool:
         if not isinstance(event, Mapping):
             raise TypeError("event must be a mapping")
         payload = dict(event)
-        self._id(payload.get("character_id"))
-        return bool(self._runtime.apply_event(payload))
+        cid = self._id(payload.get("character_id"))
+        applied = bool(self._runtime.apply_event(payload))
+        if applied:
+            self._mark_dirty(cid, float(payload.get("occurred_at", 0.0)))
+        return applied
 
     def observe_reply(self, character_id: str, emotions: Sequence[str], intensity: float, now: float) -> None:
-        self._runtime.observe_reply(
-            self._id(character_id), list(emotions), float(intensity), float(now),
-        )
+        cid = self._id(character_id)
+        self._runtime.observe_reply(cid, list(emotions), float(intensity), float(now))
+        self._mark_dirty(cid, now)
 
     def observe_feedback(
         self, character_id: str, category: str, now: float, confidence: float = 1.0
@@ -424,6 +439,7 @@ class RustEmotionRuntime:
         cid = self._id(character_id)
         payload = json.dumps(dict(model), allow_nan=False, ensure_ascii=False)
         self._runtime.replace_self_model_json(cid, payload, float(now))
+        self._mark_dirty(cid, now)
 
     def baseline_traits(self, character_id: str) -> dict[str, float]:
         """Read immutable Rust profile traits without advancing emotional runtime time."""
@@ -651,11 +667,24 @@ class RustEmotionRuntime:
         timestamp = float(now)
         if not math.isfinite(timestamp) or timestamp < 0:
             raise ValueError("timestamp must be finite and non-negative")
+        dirty_since = self._dirty_since.get(cid)
+        last_saved = self._last_saved_at.get(cid)
+        # Coalesce bursty writes: persist at most once per second, but never
+        # defer a dirty generation beyond the two-second debounce window.
+        if (
+            dirty_since is not None
+            and last_saved is not None
+            and timestamp - last_saved < 1.0
+            and timestamp - dirty_since < 2.0
+        ):
+            return self.directory / f"{cid}.emotion.sqlite3"
         path = self._runtime.save_persisted_snapshot(
             cid, str(self.directory), timestamp
         )
         if not isinstance(path, str) or not path:
-            raise RustEmotionRuntimeUnavailable("native persistence returned no sidecar path")
+            raise RustEmotionRuntimeUnavailable("native persistence returned no SQLite store path")
+        self._dirty_since.pop(cid, None)
+        self._last_saved_at[cid] = timestamp
         return Path(path)
 
     def restore(self, character_id: str, now: float, library: object | None = None) -> float:
