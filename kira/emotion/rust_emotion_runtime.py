@@ -56,6 +56,7 @@ class RustEmotionRuntime:
             "apply_event_and_save",
             "process_user_message_and_save",
             "process_model_signals_and_save",
+            "observe_memory_and_save",
             "process_reply_and_save",
         )
         missing_methods = [
@@ -457,7 +458,7 @@ class RustEmotionRuntime:
         text: str,
         now: float,
         event_id: str,
-    ) -> tuple[list[str], float]:
+    ) -> dict[str, Any]:
         cid = self._id(character_id)
         timestamp = float(now)
         if not math.isfinite(timestamp) or timestamp < 0:
@@ -490,7 +491,7 @@ class RustEmotionRuntime:
             raise RustEmotionRuntimeUnavailable("Rust reply transaction returned invalid fields")
         self._dirty_since.pop(cid, None)
         self._last_saved_at[cid] = timestamp
-        return normalized, float(level)
+        return self._normalize_production_snapshot(snapshot)
 
     def observe_reply(self, character_id: str, emotions: Sequence[str], intensity: float, now: float) -> None:
         cid = self._id(character_id)
@@ -539,19 +540,28 @@ class RustEmotionRuntime:
                        now: float, signal: str | None = None) -> bool:
         cid = self._id(character_id)
         timestamp = float(now)
-        payload = self.prepare_memory_event(cid, kind, text, impact, timestamp, signal)
-        if payload is None:
-            return False
-        event = {
-            "event_id": f"memory:{uuid.uuid4().hex}",
-            "character_id": cid, "occurred_at": timestamp, "confidence": 1.0,
-            "provenance": "system",
-            "payload": payload,
-        }
-        applied = self.apply_event(event)
-        if applied:
-            self._request_save(cid, timestamp)
-        return applied
+        if not math.isfinite(timestamp) or timestamp < 0:
+            raise ValueError("memory timestamp must be finite and non-negative")
+        try:
+            encoded = self._runtime.observe_memory_and_save(
+                cid, str(kind), str(text or ""), float(impact), signal,
+                f"memory:{uuid.uuid4().hex}", str(self.directory), timestamp,
+            )
+            result = json.loads(encoded)
+        except Exception as error:
+            raise RustEmotionRuntimeUnavailable(
+                "Rust memory preparation, transition and checkpoint failed"
+            ) from error
+        if not isinstance(result, dict) or not isinstance(result.get("applied"), bool):
+            raise RustEmotionRuntimeUnavailable("Rust memory transaction returned an invalid response")
+        if result["applied"]:
+            snapshot = result.get("snapshot")
+            if not isinstance(snapshot, dict):
+                raise RustEmotionRuntimeUnavailable("Rust memory transaction returned no snapshot")
+            self._dirty_since.pop(cid, None)
+            self._last_saved_at[cid] = timestamp
+            return True
+        return False
 
     def snapshot(self, character_id: str, now: float) -> dict[str, Any]:
         view = self.view(character_id, now)

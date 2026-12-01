@@ -67,6 +67,7 @@ REQUIRED_RUNTIME_METHODS = (
     "apply_event_and_save",
     "process_user_message_and_save",
     "process_model_signals_and_save",
+    "observe_memory_and_save",
     "process_reply_and_save",
 )
 missing_runtime_methods = [
@@ -175,6 +176,23 @@ with tempfile.TemporaryDirectory(prefix="kira-emotion-smoke-") as emotion_data_d
         or model_turn.get("applied") is not True
     ):
         raise RuntimeError("Atomic model-signal filtering did not reject duplicate user evidence")
+
+    memory_turn = json.loads(emotion_runtime.observe_memory_and_save(
+        "kira",
+        "interaction",
+        "Atomic memory smoke marker: violet lantern.",
+        8.0,
+        None,
+        "smoke-memory-1",
+        emotion_data_dir,
+        104.75,
+    ))
+    if (
+        not isinstance(memory_turn, dict)
+        or memory_turn.get("applied") is not True
+        or not isinstance(memory_turn.get("snapshot"), dict)
+    ):
+        raise RuntimeError("Atomic standalone memory transition returned an invalid response")
 
     reply_turn = json.loads(emotion_runtime.process_reply_and_save(
         "kira",

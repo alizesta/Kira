@@ -452,7 +452,7 @@ class RustEmotionIntegration:
     def process_reply(
         self, character_id: str, emotions: list[str], intensity: float,
         text: str, now: float, event_id: str,
-    ) -> tuple[list[str], float]:
+    ) -> dict[str, Any]:
         cid = RustEmotionRuntime._id(character_id)
         aggregate = self._runtimes.get(cid)
         if aggregate is None:

@@ -215,6 +215,34 @@ impl SelfAwarenessRuntime {
         Ok(unseen)
     }
 
+    /// Prepare, apply and commit one standalone memory event under one character operation.
+    pub fn observe_memory_event(
+        &mut self,
+        id: &CharacterId,
+        kind: &str,
+        text: &str,
+        impact: f64,
+        now: f64,
+        signal: Option<&str>,
+        event_id: &str,
+    ) -> Result<bool, SelfAwarenessError> {
+        let Some(payload) = self.prepare_memory_event(id, kind, text, impact, now, signal)? else {
+            return Ok(false);
+        };
+        let event = EmotionEvent {
+            event_id: event_id.to_owned(),
+            character_id: id.as_str().to_owned(),
+            occurred_at: now,
+            confidence: 1.0,
+            provenance: EventProvenance::System,
+            payload,
+        };
+        let outcomes = self.apply_event_batch(id, &[event])?;
+        Ok(outcomes
+            .iter()
+            .any(|outcome| matches!(outcome, EventApplyOutcome::Applied)))
+    }
+
     /// Apply reply emotion, relationship effects and its optional emotional-memory
     /// record as one staged character-state transaction.
     pub fn process_reply(

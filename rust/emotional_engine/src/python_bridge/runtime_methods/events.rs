@@ -371,6 +371,61 @@ impl PySelfAwarenessRuntime {
         )
     }
 
+    /// Prepare, apply and durably checkpoint one standalone memory event under one character lock.
+    #[allow(clippy::too_many_arguments)]
+    pub fn observe_memory_and_save(
+        &self,
+        py: Python<'_>,
+        id: &str,
+        kind: &str,
+        text: &str,
+        impact: f64,
+        signal: Option<&str>,
+        event_id: &str,
+        directory: &str,
+        now: f64,
+    ) -> PyResult<String> {
+        let character_id = CharacterId::new(id.to_owned())
+            .map_err(|error| PyValueError::new_err(error.to_string()))?;
+        let runtime_key = character_id.as_str().to_owned();
+        let kind = kind.to_owned();
+        let text = text.to_owned();
+        let signal = signal.map(str::to_owned);
+        let event_id = event_id.to_owned();
+        let directory = directory.to_owned();
+        self.with_runtime(
+            "observe_memory_and_save",
+            py,
+            &runtime_key,
+            move |runtime| {
+                let mut staged = runtime.clone();
+                let applied = staged
+                    .observe_memory_event(
+                        &character_id,
+                        &kind,
+                        &text,
+                        impact,
+                        now,
+                        signal.as_deref(),
+                        &event_id,
+                    )
+                    .map_err(|error| PyValueError::new_err(error.to_string()))?;
+                if !applied {
+                    return serde_json::to_string(&serde_json::json!({"applied": false}))
+                        .map_err(|error| PyValueError::new_err(error.to_string()));
+                }
+                persist_staged_runtime(
+                    runtime,
+                    staged,
+                    &character_id,
+                    &directory,
+                    now,
+                    serde_json::json!({"applied": true}),
+                )
+            },
+        )
+    }
+
     /// Atomically apply reply emotion, relationship effects and optional reply memory,
     /// then checkpoint that exact aggregate generation.
     pub fn process_reply_and_save(

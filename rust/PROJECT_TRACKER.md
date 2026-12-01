@@ -660,7 +660,7 @@ The owner explicitly approved dropping the existing long-term-memory contents in
 **Status:** SOURCE IMPLEMENTATION COMMITTED — OWNER BUILD / TEST / WINDOWS VERIFICATION PENDING.
 
 - Findings 1, 5, 6 and 8 were checked against the current source: production Rust unwrap/expect hits were not found; bounded memory/event/history limits already exist; bridge validation and poisoned-lock error conversion already exist; the cited recent architecture commits are documentation-only.
-- Findings 3, 4 and 7 are addressed by per-character staged Rust transactions for user messages, model-proposed signals, replies and canonical events. The matching aggregate checkpoint is written before the in-memory state is committed; a failed transition or checkpoint leaves the live aggregate unchanged.
+- Findings 3, 4 and 7 are addressed by per-character staged Rust transactions for user messages, model-proposed signals, replies, standalone memory events and canonical events. The matching aggregate checkpoint is written before the in-memory state is committed; a failed transition or checkpoint leaves the live aggregate unchanged.
 - Finding 2: optional telemetry and avatar-projection exception catches now emit diagnostics instead of silently discarding errors.
 - Finding 9: the prior read-only/coalesced avatar projection and dirty-checkpoint correction remains in place; no duplicate persistence rewrite is introduced.
 - Finding 10: added a manual-only Windows native build workflow and extended the build/smoke guards to require the atomic PyO3 APIs.
