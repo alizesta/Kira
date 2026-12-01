@@ -25,13 +25,12 @@ import logging
 from datetime import datetime
 from pathlib import Path
 
-from PySide6.QtCore import QEvent, QObject, QRectF, QSize, QTimer, QUrl, Qt
-from PySide6.QtGui import QColor, QLinearGradient, QPainter, QPainterPath, QPen, QPixmap, QTextDocument, QTextTable
+from PySide6.QtCore import QEvent, QObject, QRectF, QTimer, QUrl, Qt
+from PySide6.QtGui import QLinearGradient, QPainter, QPainterPath, QPen, QPixmap, QTextDocument, QTextTable
 from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QScrollArea, QToolButton, QWidget
 
 from .. import chat_render
 from ..config import ROOT
-from ..ui_icons import make_icon
 from . import dash_theme
 
 _LOG = logging.getLogger("kira.ui")
