@@ -12,12 +12,55 @@ use std::collections::HashMap;
 
 pub const CHARACTER_STATE_SCHEMA: u32 = 1;
 
+const MAX_PROCESSED_EVENT_IDS: usize = 256;
+
+fn validate_event_ledger(ids: &[String]) -> Result<(), SnapshotError> {
+    let mut seen = std::collections::HashSet::new();
+    if ids.len() > MAX_PROCESSED_EVENT_IDS || ids.iter().any(|id| {
+        id.trim().is_empty() || id.chars().count() > 128 || !seen.insert(id)
+    }) {
+        return Err(SnapshotError::InvalidEmotionalState(
+            "invalid processed event ledger".to_owned(),
+        ));
+    }
+    Ok(())
+}
+
+fn snapshot_event_ledger(payload: &str) -> Result<Vec<String>, SnapshotError> {
+    let value: serde_json::Value = serde_json::from_str(payload)
+        .map_err(|error| SnapshotError::Serialization(error.to_string()))?;
+    let ids = value.get("processed_event_ids")
+        .and_then(serde_json::Value::as_array)
+        .map(|items| items.iter().map(|item| item.as_str()
+            .map(str::to_owned)
+            .ok_or_else(|| SnapshotError::InvalidEmotionalState(
+                "processed event IDs must be strings".to_owned(),
+            )))
+            .collect::<Result<Vec<_>, _>>())
+        .transpose()?
+        .unwrap_or_default();
+    validate_event_ledger(&ids)?;
+    Ok(ids)
+}
+
+fn with_snapshot_event_ledger(payload: &str, ids: &[String]) -> Result<String, SnapshotError> {
+    validate_event_ledger(ids)?;
+    let mut value: serde_json::Value = serde_json::from_str(payload)
+        .map_err(|error| SnapshotError::Serialization(error.to_string()))?;
+    let object = value.as_object_mut().ok_or_else(|| SnapshotError::Serialization(
+        "emotional state snapshot must be an object".to_owned(),
+    ))?;
+    object.insert("processed_event_ids".to_owned(), serde_json::json!(ids));
+    serde_json::to_string(&value).map_err(|error| SnapshotError::Serialization(error.to_string()))
+}
+
 pub struct CharacterState {
     profile: CharacterProfile,
     emotional_engine: EmotionalEngine,
     self_model: SelfModel,
     emotional_memories: EmotionalMemoryStore,
     learning: LearningState,
+    processed_event_ids: Vec<String>,
     schema_version: u32,
 }
 
@@ -236,6 +279,8 @@ impl CharacterState {
             emotional_engine,
             self_model: SelfModel::for_character(character_id),
             schema_version: CHARACTER_STATE_SCHEMA,
+            processed_event_ids: snapshot_event_ledger(&snapshot.emotional_engine_json)?,
+            processed_event_ids: Vec::new(),
         })
     }
 
@@ -249,14 +294,12 @@ impl CharacterState {
         if envelope.character_id != character_id.as_str() || &self.profile.id != character_id {
             return Err("event character scope mismatch".to_string());
         }
-        // Apply against a staged engine first: duplicate IDs are detected before learning
-        // timestamps are considered, and any learning rejection discards both staged domains.
-        let mut next_engine = self.emotional_engine.clone();
-        let applied =
-            next_engine.apply_event_with_profile(&envelope, &self.profile.baseline_traits)?;
-        if !applied {
+        // The aggregate owns idempotency; the engine only computes deterministic transitions.
+        if self.processed_event_ids.iter().any(|seen| seen == &envelope.event_id) {
             return Ok(EventApplyOutcome::Duplicate);
         }
+        let mut next_engine = self.emotional_engine.clone();
+        next_engine.apply_event_with_profile(&envelope, &self.profile.baseline_traits)?;
         let mut next_learning = self.learning.clone();
         let mut next_memories = self.emotional_memories.clone();
         let mut next_self_model = self.self_model.clone();
@@ -317,6 +360,11 @@ impl CharacterState {
         self.learning = next_learning;
         self.emotional_memories = next_memories;
         self.self_model = next_self_model;
+        self.processed_event_ids.push(envelope.event_id);
+        if self.processed_event_ids.len() > 256 {
+            let excess = self.processed_event_ids.len() - 256;
+            self.processed_event_ids.drain(0..excess);
+        }
         Ok(EventApplyOutcome::Applied)
     }
 
@@ -358,10 +406,11 @@ impl CharacterState {
         now: f64,
     ) -> Result<CharacterSnapshot, SnapshotError> {
         self.advance(character_id, now)?;
-        let emotional_engine_json = self
-            .emotional_engine
-            .to_state_json()
-            .map_err(SnapshotError::InvalidEmotionalState)?;
+        let emotional_engine_json = with_snapshot_event_ledger(
+            &self.emotional_engine.to_state_json()
+                .map_err(SnapshotError::InvalidEmotionalState)?,
+            &self.processed_event_ids,
+        )?;
         let runtime_config_json = self
             .emotional_engine
             .to_runtime_config_json()
@@ -429,6 +478,7 @@ impl CharacterState {
             // Snapshot schema v3 does not carry learning, so a restore keeps it unchanged.
             learning: self.learning.clone(),
             schema_version: self.schema_version,
+            processed_event_ids: snapshot_event_ledger(&snapshot.emotional_engine_json)?,
         };
         restored.advance(expected_id, now)?;
         *self = restored;
