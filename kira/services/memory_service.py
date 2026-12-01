@@ -133,10 +133,10 @@ class PersonaMemoryService:
             _log.warning("Native memory block unavailable for %s; continuing without memory", character_id, exc_info=True)
             return ""
 
-    def query_from_context(self, context: list[dict[str, Any]] | None) -> str:
+    def query_from_context(self, context: list[dict[str, Any]] | None, character_id: str = "kira") -> str:
         payload = json.dumps(context or [], ensure_ascii=False, separators=(",", ":"))
         # This is deterministic prompt-query shaping, not a Python memory fallback.
-        engine = self._engine("kira")
+        engine = self._engine(character_id)
         return engine.query_from_context(payload)
 
     @staticmethod
