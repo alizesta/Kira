@@ -64,7 +64,15 @@ pub fn build_block(
 
     let selected_facts = select_facts(&facts, query, FACTS_SHOWN, now);
     if !selected_facts.is_empty() {
-        let heading = if character_id.as_str() == "kira" { "What she knows about him:" } else { "What the character knows about the user:" };
+        let heading = match (character_id.as_str(), query.is_some()) {
+            ("kira", true) => "What she knows about him that fits this message (each item comes from something he really wrote; the date is when he said it):".to_owned(),
+            ("kira", false) => "What she knows about him:".to_owned(),
+            ("ren", true) => "What Ren knows about the user that fits this message (each item comes from something the user really wrote; the date is when it was said):".to_owned(),
+            ("mika", true) => "What Mika knows about the user that fits this message (each item comes from something the user really wrote; the date is when it was said):".to_owned(),
+            ("ren", false) => "What Ren knows about the user:".to_owned(),
+            ("mika", false) => "What Mika knows about the user:".to_owned(),
+            _ => "What the character knows about the user:".to_owned(),
+        };
         let mut section = heading.to_owned();
         for fact in selected_facts {
             section.push_str("\n- ");
@@ -125,7 +133,7 @@ pub fn build_block(
         selected.reverse();
         samples = selected;
         if !samples.is_empty() {
-            let name = character_id.as_str().to_ascii_uppercase();
+            let name = match character_id.as_str() { "kira" => "Kira", "ren" => "Ren", "mika" => "Mika", _ => "Character" };
             let mut section = format!("How {name} really sounds (their own recent lines). Match this rhythm, slang, attitude and length in your reply; do not copy the sentences:");
             for sample in samples { section.push_str("\n- "); section.push_str(&sample.text); }
             parts.push(section);
