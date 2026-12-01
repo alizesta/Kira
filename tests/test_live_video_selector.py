@@ -143,6 +143,20 @@ def test_per_minute_cap_limits_a_screen_that_never_stops_changing():
     assert sent == 10
 
 
+def test_disabled_or_interval_only_budget_does_not_accumulate_timestamps():
+    unlimited = LiveFrameSelector(FAST)
+    for index in range(1000):
+        unlimited.commit(flat(index % 255), now=float(index))
+    assert len(unlimited._sent_times) == 0
+
+    interval_only = LiveFrameSelector(
+        SelectorPolicy(min_interval_seconds=5.0, max_frames_per_minute=0)
+    )
+    for index in range(1000):
+        interval_only.commit(flat(index % 255), now=float(index))
+    assert len(interval_only._sent_times) == 1
+
+
 def test_default_policy_is_far_below_one_frame_per_second():
     policy = SelectorPolicy()
     assert policy.min_interval_seconds >= 5.0
