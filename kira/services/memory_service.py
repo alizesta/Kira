@@ -247,6 +247,9 @@ class MemoryServiceAdapter:
                     restart = not pending.empty()
                 if restart:
                     self._schedule_observation_worker(character_id)
+                else:
+                    # Catch rows dropped while a previous backfill worker was active.
+                    self._schedule_backfill_worker(character_id)
 
         try:
             threading.Thread(target=worker, name=f"kira-memory-observe-{character_id}", daemon=True).start()
@@ -510,7 +513,11 @@ class MemoryServiceAdapter:
         payload = []
         for message_id, role, content, created in rows[:500]:
             try:
-                stamp = datetime.fromisoformat(str(created).replace("Z", "+00:00")).astimezone()
+                parsed = datetime.fromisoformat(str(created).replace("Z", "+00:00"))
+                if parsed.tzinfo is None:
+                    # Legacy chat timestamps were written with gmtime() as naive UTC.
+                    parsed = parsed.replace(tzinfo=__import__("datetime").timezone.utc)
+                stamp = parsed.astimezone()
             except (TypeError, ValueError):
                 stamp = datetime.now().astimezone()
             payload.append({
