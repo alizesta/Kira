@@ -30,4 +30,4 @@ jobs:
 
       - name: Build, install and smoke-test both PyO3 extensions
         shell: cmd
-        run: scripts\\build_rust_extension.bat
+        run: scripts/build_rust_extension.bat

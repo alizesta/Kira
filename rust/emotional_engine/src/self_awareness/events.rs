@@ -1,7 +1,6 @@
 //! events operations for the self-awareness runtime facade.
 use super::*;
 
-impl SelfAwarenessRuntime {
 fn derived_event_id(base: &str, suffix: &str) -> Result<String, SelfAwarenessError> {
     let value = format!("{base}:{suffix}");
     if value.trim().is_empty()
@@ -14,6 +13,7 @@ fn derived_event_id(base: &str, suffix: &str) -> Result<String, SelfAwarenessErr
     Ok(value)
 }
 
+impl SelfAwarenessRuntime {
     /// Apply a validated, character-scoped event through the single Rust transition boundary.
     /// Returns false for a previously accepted event ID; duplicates do not mutate state.
     pub fn apply_event(&mut self, event: &EmotionEvent) -> Result<bool, SelfAwarenessError> {
@@ -327,12 +327,12 @@ fn derived_event_id(base: &str, suffix: &str) -> Result<String, SelfAwarenessErr
 #[cfg(test)]
 mod transaction_tests {
     use super::*;
-    use crate::identity::CharacterProfile;
+    use crate::identity::CharacterProfile as TestCharacterProfile;
     use std::collections::BTreeMap;
 
     fn character_runtime() -> (SelfAwarenessRuntime, CharacterId) {
         let id = CharacterId::new("kira").unwrap();
-        let profile = CharacterProfile {
+        let profile = TestCharacterProfile {
             id: id.clone(),
             display_name: "Kira".to_owned(),
             identity_version: 1,
