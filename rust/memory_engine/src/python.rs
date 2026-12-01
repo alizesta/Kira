@@ -507,9 +507,15 @@ impl PyMemoryEngine {
                     predicate: row.get("predicate").and_then(Value::as_str).unwrap_or("note").to_owned(),
                     value: row.get("value").and_then(Value::as_str).unwrap_or_default().to_owned(),
                     text: row.get("text").and_then(Value::as_str).unwrap_or_default().to_owned(),
-                    category: row.get("category").and_then(Value::as_str).unwrap_or("unverified").to_owned(),
-                    status: row.get("status").and_then(Value::as_str).unwrap_or("active").to_owned(),
-                    tier: if row.get("tier").and_then(Value::as_str) == Some("archive") {"archive"} else {"active"}.to_owned(),
+                    category: match row.get("category").and_then(Value::as_str) {
+                        Some("permanent" | "temporary" | "event" | "unverified") => row.get("category").and_then(Value::as_str).unwrap_or("unverified").to_owned(),
+                        _ => "unverified".to_owned(),
+                    },
+                    status: match row.get("status").and_then(Value::as_str) {
+                        Some("active" | "superseded" | "uncertain" | "retracted") => row.get("status").and_then(Value::as_str).unwrap_or("active").to_owned(),
+                        _ => "active".to_owned(),
+                    },
+                    tier: (if row.get("tier").and_then(Value::as_str) == Some("archive") {"archive"} else {"active"}).to_owned(),
                     source_kind: "legacy".to_owned(), valid_from: timestamp("valid_from", created_at), valid_to,
                     supersedes, legacy: true, origin_key: Some(legacy_id.to_owned()),
                 };
