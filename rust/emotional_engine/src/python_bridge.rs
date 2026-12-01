@@ -391,8 +391,8 @@ pub struct PySelfAwarenessRuntime {
 impl PySelfAwarenessRuntime {
     fn with_runtime<T, F>(&self, py: Python<'_>, operation: F) -> PyResult<T>
     where
-        T: Send + 'static,
-        F: FnOnce(&mut SelfAwarenessRuntime) -> PyResult<T> + Send + 'static,
+        T: Send,
+        F: FnOnce(&mut SelfAwarenessRuntime) -> PyResult<T> + Send,
     {
         let runtime = Arc::clone(&self.runtime);
         py.detach(move || {
@@ -836,13 +836,11 @@ impl PySelfAwarenessRuntime {
                 .map_err(|_| PyRuntimeError::new_err("Rust emotion runtime lock is poisoned"))?;
         let id =
             CharacterId::new(id.to_owned()).map_err(|e| PyValueError::new_err(e.to_string()))?;
-        let view = self
-            .runtime
+        let view = runtime
             .view(&id, now)
             .map_err(|e| PyValueError::new_err(e.to_string()))?;
         let learning_projection: serde_json::Value = serde_json::from_str(
-            &self
-                .runtime
+            &runtime
                 .learning_json(&id)
                 .map_err(|e| PyValueError::new_err(e.to_string()))?,
         )
@@ -975,8 +973,7 @@ impl PySelfAwarenessRuntime {
                 .map_err(|_| PyRuntimeError::new_err("Rust emotion runtime lock is poisoned"))?;
         let id =
             CharacterId::new(id.to_owned()).map_err(|e| PyValueError::new_err(e.to_string()))?;
-        let records = self
-            .runtime
+        let records = runtime
             .recall_memories(&id, query, now, limit)
             .map_err(|e| PyValueError::new_err(e.to_string()))?;
         serde_json::to_string(&records).map_err(|e| PyValueError::new_err(e.to_string()))
