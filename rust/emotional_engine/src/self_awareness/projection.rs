@@ -59,7 +59,7 @@ impl SelfAwarenessRuntime {
             .map_err(|error| SelfAwarenessError::Emotion(error.to_string()))?;
         let memories: serde_json::Value = serde_json::from_str(&self.memories_json(id, now)?)
             .map_err(|_| SelfAwarenessError::Memory(MemoryError::InvalidRecord))?;
-        let recalled_records = self.recall_memories(id, query, now.floor() as i64, 4)?;
+        let recalled_records = self.recall_memories(id, query, now.floor() as i64, crate::policy::SELF_AWARENESS_RECALL_RESULT_LIMIT)?;
         let recalled = serde_json::to_value(recalled_records)
             .map_err(|_| SelfAwarenessError::Memory(MemoryError::InvalidRecord))?;
         let projection = crate::projection::build_production_snapshot(
