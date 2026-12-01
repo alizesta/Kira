@@ -3,7 +3,6 @@
 Run after scripts/build_rust_extension.bat with the same Python interpreter.
 The memory exercise uses an isolated temporary directory and never touches user data.
 """
-import importlib
 import json
 import tempfile
 from importlib.machinery import EXTENSION_SUFFIXES
@@ -13,14 +12,12 @@ import kira_emotional_engine as engine_package
 import kira_memory_engine as memory_package
 
 
-NATIVE_MODULE_NAME = f"{engine_package.__name__}.kira_emotional_engine"
-native_module = importlib.import_module(NATIVE_MODULE_NAME)
+# Maturin builds this crate as one top-level extension module, not a Python
+# package containing a second extension submodule.
+native_module = engine_package
 
 REQUIRED_EXPORTS = ("EmotionalEngine", "CharacterState", "SelfAwarenessRuntime")
-for module_label, module in (
-    ("package", engine_package),
-    ("native extension", native_module),
-):
+for module_label, module in (("native extension", native_module),):
     missing = [name for name in REQUIRED_EXPORTS if not hasattr(module, name)]
     if missing:
         raise RuntimeError(
@@ -35,7 +32,7 @@ if not callable(getattr(memory_package.MemoryEngine, "checkpoint_and_backup", No
 native_path = getattr(native_module, "__file__", None)
 if not native_path or not any(native_path.endswith(suffix) for suffix in EXTENSION_SUFFIXES):
     raise RuntimeError(
-        "kira_emotional_engine native submodule did not resolve to a compiled extension: "
+        "kira_emotional_engine did not resolve to a compiled extension: "
         + repr(native_path)
     )
 
