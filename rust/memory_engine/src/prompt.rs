@@ -65,6 +65,17 @@ pub fn build_block(
         parts.push(section);
     }
 
+    let likes = facts.iter().filter(|fact| fact.predicate == "like" && fact.status == "active")
+        .map(|fact| fact.value.clone()).take(5).collect::<Vec<_>>();
+    let dislikes = facts.iter().filter(|fact| fact.predicate == "dislike" && fact.status == "active")
+        .map(|fact| fact.value.clone()).take(5).collect::<Vec<_>>();
+    if !likes.is_empty() || !dislikes.is_empty() {
+        let mut interest = Vec::new();
+        if !likes.is_empty() { interest.push(format!("Likes: {}", likes.join(", "))); }
+        if !dislikes.is_empty() { interest.push(format!("Dislikes: {}", dislikes.join(", "))); }
+        parts.push(format!("Interests (stored preferences): {}", interest.join("; ")));
+    }
+
     let mut moments: Vec<FactRecord> = facts.iter()
         .filter(|f| matches!(f.predicate.as_str(), "event" | "promise" | "joke" | "moment")
             || matches!(f.category.as_str(), "event") && f.status != "retracted")
@@ -100,8 +111,9 @@ pub fn build_block(
 
     if voice_samples {
         let mut samples = store.list_voice_samples(character_id, 10)?;
-        samples.reverse();
-        samples = samples.into_iter().step_by(2).take(VOICE_SHOWN).collect();
+        let mut selected = samples.into_iter().step_by(2).take(VOICE_SHOWN).collect::<Vec<_>>();
+        selected.reverse();
+        samples = selected;
         if !samples.is_empty() {
             let name = character_id.as_str().to_ascii_uppercase();
             let mut section = format!("How {name} really sounds (their own recent lines). Match this rhythm, slang, attitude and length in your reply; do not copy the sentences:");
