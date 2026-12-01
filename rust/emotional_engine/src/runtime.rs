@@ -14,7 +14,7 @@ use std::collections::HashMap;
 
 pub const CHARACTER_STATE_SCHEMA: u32 = 1;
 
-const MAX_PROCESSED_EVENT_IDS: usize = 256;
+const MAX_PROCESSED_EVENT_IDS: usize = crate::policy::MAX_PROCESSED_EVENT_IDS;
 
 fn validate_event_ledger(ids: &[String]) -> Result<(), SnapshotError> {
     let mut seen = std::collections::HashSet::new();
