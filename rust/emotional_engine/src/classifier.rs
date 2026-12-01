@@ -119,7 +119,33 @@ fn negated(text: &str, start: usize, end: usize) -> bool {
     {
         return true;
     }
-    text[..start].ends_with('ن')
+    // Persian negation is the "نمی" verb prefix, not any preceding word
+    // whose final character happens to be "ن".
+    text[..start].trim_end().ends_with("نمی")
+}
+
+fn is_ascii_word_char(ch: Option<char>) -> bool {
+    ch.is_some_and(|c| c.is_ascii_alphanumeric() || c == '_')
+}
+
+fn phrase_has_word_boundaries(text: &str, phrase: &str, start: usize, end: usize) -> bool {
+    // Apply word boundaries to ASCII words only; Persian phrase matching keeps
+    // its whitespace-based behavior and existing negation handling.
+    if phrase.chars().any(|c| c.is_ascii_alphanumeric() || c == '_') {
+        let first = phrase.chars().next();
+        let last = phrase.chars().next_back();
+        if first.is_some_and(|c| c.is_ascii_alphanumeric() || c == '_')
+            && is_ascii_word_char(text[..start].chars().next_back())
+        {
+            return false;
+        }
+        if last.is_some_and(|c| c.is_ascii_alphanumeric() || c == '_')
+            && is_ascii_word_char(text[end..].chars().next())
+        {
+            return false;
+        }
+    }
+    true
 }
 
 fn contains_phrase(text: &str, phrase: &str) -> bool {
@@ -133,7 +159,7 @@ fn contains_phrase(text: &str, phrase: &str) -> bool {
         };
         let start = offset + relative;
         let end = start + phrase.len();
-        if !negated(text, start, end) {
+        if phrase_has_word_boundaries(text, phrase, start, end) && !negated(text, start, end) {
             return true;
         }
         offset = end;
@@ -337,4 +363,24 @@ mod reply_tests {
             Some(("happy".to_owned(), 38))
         );
     }
+    #[test]
+    fn english_classifier_phrases_require_ascii_word_boundaries() {
+        assert!(classify_user_message("that was trash").contains(&UserSignal::Hostile));
+        assert!(!classify_user_message("the trashcan is over there").contains(&UserSignal::Hostile));
+        assert!(classify_user_message("this is annoying").contains(&UserSignal::Hostile));
+        assert!(!classify_user_message("this is annoyingly slow").contains(&UserSignal::Hostile));
+    }
+
+    #[test]
+    fn english_classifier_respects_negation_without_substring_false_positives() {
+        assert!(!classify_user_message("this is not annoying").contains(&UserSignal::Hostile));
+        assert!(classify_user_message("this is annoying").contains(&UserSignal::Hostile));
+    }
+
+    #[test]
+    fn persian_negation_is_not_inferred_from_an_arbitrary_final_noon() {
+        assert!(classify_user_message("من نگرانم").contains(&UserSignal::Stressed));
+        assert!(!classify_user_message("من نگران نیستم").contains(&UserSignal::Stressed));
+    }
+
 }
