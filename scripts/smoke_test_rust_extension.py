@@ -8,24 +8,21 @@ import tempfile
 from importlib.machinery import EXTENSION_SUFFIXES
 from pathlib import Path
 
-import kira_emotional_engine as engine_package
+import kira_emotional_engine as emotion_module
 import kira_memory_engine as memory_package
 
 
 # Maturin builds this crate as one top-level extension module, not a Python
 # package containing a second extension submodule.
-native_module = engine_package
+native_module = emotion_module
 
 REQUIRED_EXPORTS = ("EmotionalEngine", "CharacterState", "SelfAwarenessRuntime")
-for module_label, module in (("native extension", native_module),):
-    missing = [name for name in REQUIRED_EXPORTS if not hasattr(module, name)]
-    if missing:
-        raise RuntimeError(
-            f"{module_label} is missing extension exports: " + ", ".join(missing)
-        )
+missing = [name for name in REQUIRED_EXPORTS if not hasattr(native_module, name)]
+if missing:
+    raise RuntimeError("kira_emotional_engine is missing exports: " + ", ".join(missing))
 
 if not callable(getattr(memory_package, "MemoryEngine", None)):
-    raise RuntimeError("kira_memory_engine package is missing MemoryEngine")
+    raise RuntimeError("kira_memory_engine extension is missing MemoryEngine")
 if not callable(getattr(memory_package.MemoryEngine, "checkpoint_and_backup", None)):
     raise RuntimeError("kira_memory_engine is missing the graceful-shutdown checkpoint API")
 
@@ -180,6 +177,8 @@ print(
     "+ MemoryEngine observe/retrieve/build_block/checkpoint_and_backup/forget_all",
     "from",
     native_path,
-    "(package wrapper:",
-    engine_package.__file__ + ")",
+    "(emotion extension:",
+    native_path,
+    "| memory extension:",
+    memory_path + ")",
 )
