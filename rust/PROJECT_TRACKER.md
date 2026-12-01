@@ -207,7 +207,7 @@
 - Deviations are explicit and approved by the owner before being marked final.
 
 ## Memory Finalization Task 3 — Retrieval Hardening
-**Status:** [ ] TODO
+**Status:** [~] - @Hana (2026-12-01)
 **Depends on:** Task 2 (fixtures protect behavior).
 
 **Scope**
