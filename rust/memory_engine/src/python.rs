@@ -657,12 +657,7 @@ impl PyMemoryEngine {
         }))
     }
 
-    fn checkpoint_and_backup(&self, py: Python<'_>) -> PyResult<String> {
-        let store = Arc::clone(&self.store);
-        let character = self.character_id.clone();
-        py.detach(move || store.checkpoint_and_backup(&character)
-            .map(|path| path.to_string_lossy().into_owned())).map_err(map_error)
-    }
+
 
     fn rebuild_index(&self, py: Python<'_>) -> PyResult<usize> {
         let store = Arc::clone(&self.store);
