@@ -536,7 +536,10 @@ class MemoryServiceAdapter:
 
     def _schedule_backfill_worker(self, character_id: str) -> None:
         with self._lock:
-            if self._stopping or character_id in self._backfill_workers:
+            if self._stopping:
+                return
+            if character_id in self._backfill_workers:
+                self._backfill_requested.add(character_id)
                 return
             self._backfill_workers.add(character_id)
 
@@ -594,6 +597,7 @@ class MemoryServiceAdapter:
 
 # Backwards-compatible service name used by the application composition root.
 MemoryService = MemoryServiceAdapter
+PersonaMemoryService = MemoryServiceAdapter
 
 
 _DEFAULT_MEMORY_SERVICE = None
