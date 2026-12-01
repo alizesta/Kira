@@ -5,7 +5,6 @@ import json
 import logging
 from functools import wraps
 import re
-import threading
 import time
 import uuid
 from contextlib import contextmanager
@@ -21,40 +20,23 @@ _ACTIVE_CHARACTER_ID = "kira"
 _ACTIVE_CHARACTER_CONTEXT: ContextVar[str | None] = ContextVar("mood_active_character", default=None)
 _RUNTIME_CACHE: dict[str, "LegacyEmotionSource"] = {}
 _CHARACTER_BASELINES: dict[str, dict[str, float]] = {"kira": dict(BASE_TRAITS)}
-_RUNTIME_CACHE_LOCK = threading.RLock()
-_RUNTIME_TRANSITION_LOCKS: dict[str, threading.RLock] = {}
-_RUNTIME_TRANSITION_LOCKS_GUARD = threading.Lock()
-
-
-def _runtime_transition_lock(character_id=None):
-    """Serialize one character's authority initialization and emotional transition."""
-    owner = _safe_character_id(character_id) if character_id is not None else _current_character_id()
-    with _RUNTIME_TRANSITION_LOCKS_GUARD:
-        lock = _RUNTIME_TRANSITION_LOCKS.get(owner)
-        if lock is None:
-            lock = threading.RLock()
-            _RUNTIME_TRANSITION_LOCKS[owner] = lock
-        return lock
-
-
 def _serialize_character_transition(function):
-    """Ensure Rust authority before mutation; legacy files are imported natively by Rust."""
+    """Ensure the Rust character runtime is open before a state transition."""
     @wraps(function)
     def wrapped(*args, **kwargs):
         owner = _current_character_id()
-        with _runtime_transition_lock(owner):
-            token = _ACTIVE_CHARACTER_CONTEXT.set(owner)
-            try:
-                _open_rust_runtime(owner)
-                return function(*args, **kwargs)
-            except Exception:
-                _log.exception(
-                    "Rust emotion authority is unavailable for %s; refusing Python fallback",
-                    owner,
-                )
-                raise
-            finally:
-                _ACTIVE_CHARACTER_CONTEXT.reset(token)
+        token = _ACTIVE_CHARACTER_CONTEXT.set(owner)
+        try:
+            _open_rust_runtime(owner)
+            return function(*args, **kwargs)
+        except Exception:
+            _log.exception(
+                "Rust emotion runtime is unavailable for %s; refusing Python fallback",
+                owner,
+            )
+            raise
+        finally:
+            _ACTIVE_CHARACTER_CONTEXT.reset(token)
     return wrapped
 
 FILE_NAME = "kira_mood.json"
@@ -94,7 +76,6 @@ class LegacyEmotionSource:
         self.character_id = character_id
         self.path = _runtime_path(character_id)
         self.legacy_path = _path(character_id)
-        self._lock = threading.RLock()
         self.base_traits = dict(base_traits)
         from .emotion.library import Library
 
@@ -109,16 +90,15 @@ def _normalise_character_traits(values):
 
 def _runtime_for(character_id=None) -> LegacyEmotionSource | None:
     owner = _safe_character_id(character_id) if character_id is not None else _current_character_id()
-    with _RUNTIME_CACHE_LOCK:
-        if is_character_runtime_open(owner):
-            return None
-        source = _RUNTIME_CACHE.get(owner)
-        if source is None:
-            source = LegacyEmotionSource(
-                owner, _CHARACTER_BASELINES.get(owner, dict(BASE_TRAITS)),
-            )
-            _RUNTIME_CACHE[owner] = source
-        return source
+    if is_character_runtime_open(owner):
+        return None
+    source = _RUNTIME_CACHE.get(owner)
+    if source is None:
+        source = LegacyEmotionSource(
+            owner, _CHARACTER_BASELINES.get(owner, dict(BASE_TRAITS)),
+        )
+        _RUNTIME_CACHE[owner] = source
+    return source
 
 
 def _canonical_rust_event(character_id, now, provenance, payload, confidence=1.0):
@@ -162,20 +142,19 @@ def is_character_runtime_open(character_id=None):
 
 def _rust_snapshot(now=None, query=None, character_id=None):
     owner = _safe_character_id(character_id) if character_id is not None else _current_character_id()
-    with _runtime_transition_lock(owner):
-        token = _ACTIVE_CHARACTER_CONTEXT.set(owner)
-        try:
-            _open_rust_runtime(owner)
-        finally:
-            _ACTIVE_CHARACTER_CONTEXT.reset(token)
-        from .emotion.rust_runtime_integration import integration
+    token = _ACTIVE_CHARACTER_CONTEXT.set(owner)
+    try:
+        _open_rust_runtime(owner)
+    finally:
+        _ACTIVE_CHARACTER_CONTEXT.reset(token)
+    from .emotion.rust_runtime_integration import integration
 
-        manager = integration()
-        if not manager.is_open(owner):
-            raise RuntimeError(f"Rust emotion runtime is not open for character {owner}")
-        timestamp = time.time() if now is None else float(now)
-        # Once cut over, Rust read failures propagate. Never conceal them with Python fallback.
-        return manager.authoritative_snapshot(owner, timestamp, query)
+    manager = integration()
+    if not manager.is_open(owner):
+        raise RuntimeError(f"Rust emotion runtime is not open for character {owner}")
+    timestamp = time.time() if now is None else float(now)
+    # Once cut over, Rust read failures propagate. Never conceal them with Python fallback.
+    return manager.authoritative_snapshot(owner, timestamp, query)
 
 def _apply_authoritative_event(now, provenance, payload):
     from .emotion.rust_runtime_integration import integration
@@ -210,10 +189,9 @@ def set_character_traits(character_id, base_traits=None):
     if base_traits is not None:
         baseline = _normalise_character_traits(base_traits)
         _CHARACTER_BASELINES[owner] = baseline
-        with _RUNTIME_CACHE_LOCK:
-            source = _RUNTIME_CACHE.get(owner)
-            if source is not None:
-                source.base_traits = dict(baseline)
+        source = _RUNTIME_CACHE.get(owner)
+        if source is not None:
+            source.base_traits = dict(baseline)
     return dict(baseline)
 
 
@@ -223,10 +201,9 @@ def character_scope(character_id, base_traits=None):
     owner = _safe_character_id(character_id)
     token = _ACTIVE_CHARACTER_CONTEXT.set(owner)
     try:
-        with _runtime_transition_lock(owner):
-            set_character_traits(owner, base_traits)
-            _open_rust_runtime(owner)
-            source = _runtime_for(owner)
+        set_character_traits(owner, base_traits)
+        _open_rust_runtime(owner)
+        source = _runtime_for(owner)
         yield source
     finally:
         _ACTIVE_CHARACTER_CONTEXT.reset(token)
@@ -236,20 +213,18 @@ def set_active_character(character_id, base_traits=None):
     """Select a visible profile and ensure its Rust aggregate is ready before use."""
     global _ACTIVE_CHARACTER_ID
     safe_id = _safe_character_id(character_id)
-    with _runtime_transition_lock(safe_id):
-        _ACTIVE_CHARACTER_ID = safe_id
-        if base_traits is not None:
-            set_character_traits(safe_id, base_traits)
-        _open_rust_runtime(safe_id)
-        return _ACTIVE_CHARACTER_ID
+    _ACTIVE_CHARACTER_ID = safe_id
+    if base_traits is not None:
+        set_character_traits(safe_id, base_traits)
+    _open_rust_runtime(safe_id)
+    return _ACTIVE_CHARACTER_ID
 
 
 def _open_rust_runtime(character_id=None):
     """Open or restore the native Rust character runtime; never fall back to Python."""
     owner = _safe_character_id(character_id) if character_id is not None else _current_character_id()
     if is_character_runtime_open(owner):
-        with _RUNTIME_CACHE_LOCK:
-            _RUNTIME_CACHE.pop(owner, None)
+        _RUNTIME_CACHE.pop(owner, None)
         return True
     from .emotion.rust_runtime_integration import integration
 
@@ -259,8 +234,7 @@ def _open_rust_runtime(character_id=None):
     integration().open_character(owner, source)
     if not is_character_runtime_open(owner):
         raise RuntimeError(f"Rust character runtime did not open for {owner}")
-    with _RUNTIME_CACHE_LOCK:
-        _RUNTIME_CACHE.pop(owner, None)
+    _RUNTIME_CACHE.pop(owner, None)
     return True
 
 
