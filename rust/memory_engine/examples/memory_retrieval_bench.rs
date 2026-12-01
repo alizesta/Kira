@@ -65,7 +65,7 @@ fn run(size: usize, root: &PathBuf) -> Result<(), Box<dyn std::error::Error>> {
                 params![id, topic, text, format!("benchmark:{index}"), index as i64 + 1],
             )?;
             let encoded = QuantizedVector::from_f32(&synthetic_vector(index))
-                .ok_or("synthetic vector unexpectedly quantized to zero")?;
+                .ok_or_else(|| std::io::Error::other("synthetic vector unexpectedly quantized to zero"))?;
             transaction.execute(
                 "INSERT INTO vectors(character_id,fact_id,model_tag,dim,quantized,scale) VALUES('kira',?1,?2,?3,?4,?5)",
                 params![id, MODEL_TAG, DIMENSIONS as i64, encoded.to_bytes(), f64::from(encoded.scale)],
@@ -101,7 +101,8 @@ fn run(size: usize, root: &PathBuf) -> Result<(), Box<dyn std::error::Error>> {
         Ok(())
     })?;
     println!(
-        "facts={size} lexical_p50={:.3}ms lexical_p95={:.3}ms hybrid_cached_p50={:.3}ms hybrid_cached_p95={:.3}ms",
+        "facts={size} hybrid_mode={} lexical_p50={:.3}ms lexical_p95={:.3}ms hybrid_vector_p50={:.3}ms hybrid_vector_p95={:.3}ms",
+        if size <= 20_000 { "flat-cached" } else { "candidate-restricted" },
         lexical_p50.as_secs_f64()*1000.0,
         lexical_p95.as_secs_f64()*1000.0,
         hybrid_p50.as_secs_f64()*1000.0,
