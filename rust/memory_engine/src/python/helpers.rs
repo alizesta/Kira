@@ -1,6 +1,7 @@
 use super::*;
+use crate::prompt;
 
-fn map_error(error: MemoryError) -> PyErr {
+pub(super) fn map_error(error: MemoryError) -> PyErr {
     if matches!(
         &error,
         MemoryError::InvalidCharacterId(_) | MemoryError::InvalidFactId | MemoryError::InvalidInput(_)
@@ -11,7 +12,7 @@ fn map_error(error: MemoryError) -> PyErr {
     }
 }
 
-fn parse_json(value: &str, label: &str) -> PyResult<Value> {
+pub(super) fn parse_json(value: &str, label: &str) -> PyResult<Value> {
     serde_json::from_str(value).map_err(|error| PyValueError::new_err(format!("{label}: {error}")))
 }
 
