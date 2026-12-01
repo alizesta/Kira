@@ -67,7 +67,6 @@ pub(super) fn initialize_or_verify_schema(
                 valid_from INTEGER NOT NULL,
                 valid_to INTEGER,
                 supersedes TEXT NOT NULL DEFAULT '[]',
-                legacy INTEGER NOT NULL DEFAULT 0 CHECK(legacy IN (0,1)),
                 origin_key TEXT,
                 created_at INTEGER NOT NULL,
                 updated_at INTEGER NOT NULL,
@@ -190,63 +189,12 @@ pub(super) fn initialize_or_verify_schema(
             params![character_id.as_str()],
         )?;
         transaction.execute(
-            "INSERT INTO meta(key, value) VALUES('character_id', ?1), ('schema_version', ?2), ('history_watermark', '0'), ('writer_cursor', '0'), ('migrated_from', ''), ('doc_count', '0'), ('total_doc_len', '0'), ('vector_count', '0')",
+            "INSERT INTO meta(key, value) VALUES('character_id', ?1), ('schema_version', ?2), ('history_watermark', '0'), ('writer_cursor', '0'), ('doc_count', '0'), ('total_doc_len', '0'), ('vector_count', '0')",
             params![character_id.as_str(), SCHEMA_VERSION.to_string()],
         )?;
         transaction.pragma_update(None, "user_version", SCHEMA_VERSION)?;
         transaction.commit()?;
-    } else if version == 1 {
-        let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
-        transaction.execute_batch(
-            "CREATE TABLE postings(
-                character_id TEXT NOT NULL, term TEXT NOT NULL, fact_id TEXT NOT NULL,
-                tf INTEGER NOT NULL CHECK(tf>0), PRIMARY KEY(character_id,term,fact_id),
-                FOREIGN KEY(character_id,fact_id) REFERENCES facts(character_id,id) ON DELETE CASCADE
-             );
-             CREATE INDEX postings_lookup ON postings(character_id,term,fact_id);
-             CREATE TABLE doc_stats(
-                character_id TEXT NOT NULL, fact_id TEXT NOT NULL, len INTEGER NOT NULL CHECK(len>0),
-                PRIMARY KEY(character_id,fact_id),
-                FOREIGN KEY(character_id,fact_id) REFERENCES facts(character_id,id) ON DELETE CASCADE
-             );
-             CREATE TABLE term_stats(
-                character_id TEXT NOT NULL, term TEXT NOT NULL, df INTEGER NOT NULL CHECK(df>0),
-                PRIMARY KEY(character_id,term)
-             );
-             CREATE TABLE vectors(
-                character_id TEXT NOT NULL, fact_id TEXT NOT NULL, model_tag TEXT NOT NULL,
-                dim INTEGER NOT NULL CHECK(dim>0), quantized BLOB NOT NULL,
-                scale REAL NOT NULL CHECK(scale>0), PRIMARY KEY(character_id,fact_id),
-                FOREIGN KEY(character_id,fact_id) REFERENCES facts(character_id,id) ON DELETE CASCADE
-             );
-             CREATE INDEX vectors_contract ON vectors(character_id,model_tag,dim);
-             CREATE TABLE embedding_indexes(
-                character_id TEXT PRIMARY KEY NOT NULL, model_tag TEXT NOT NULL,
-                dim INTEGER NOT NULL CHECK(dim>0), version INTEGER NOT NULL
-             );
-             CREATE TABLE pending_vectors(
-                character_id TEXT NOT NULL, fact_id TEXT NOT NULL, queued_at INTEGER NOT NULL,
-                attempts INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(character_id,fact_id),
-                FOREIGN KEY(character_id,fact_id) REFERENCES facts(character_id,id) ON DELETE CASCADE
-             );
-             CREATE INDEX pending_vectors_order ON pending_vectors(character_id,queued_at,fact_id);"
-        )?;
-        transaction.execute(
-            "INSERT OR IGNORE INTO meta(key,value) VALUES
-             ('doc_count','0'),('total_doc_len','0'),('vector_count','0')",
-            [],
-        )?;
-        // Build the derived retrieval index before committing the schema version.
-        // If rebuilding fails, SQLite rolls back both the schema change and metadata,
-        // so the next open can safely retry the complete migration.
-        crate::index::rebuild_index_tx(&transaction, character_id)?;
-        transaction.execute(
-            "UPDATE meta SET value=?1 WHERE key='schema_version'",
-            params![SCHEMA_VERSION.to_string()],
-        )?;
-        transaction.pragma_update(None, "user_version", SCHEMA_VERSION)?;
-        transaction.commit()?;
-    } else if version < SCHEMA_VERSION {
+    } else if version != SCHEMA_VERSION {
         return Err(MemoryError::SchemaVersion { found: version, supported: SCHEMA_VERSION });
     }
     Ok(())
