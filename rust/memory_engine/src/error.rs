@@ -83,6 +83,7 @@ impl From<kira_core::CoreError> for MemoryError {
             kira_core::CoreError::Io(error) => Self::Io(error),
             kira_core::CoreError::Integrity(message) => Self::CorruptDatabase(message),
             kira_core::CoreError::CharacterMismatch { expected, actual } => Self::CharacterMismatch { expected, actual },
+            kira_core::CoreError::JournalMode { expected, actual } => Self::JournalMode { expected, actual },
         }
     }
 }
