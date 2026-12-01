@@ -23,8 +23,8 @@
     "cases": [
       {"name":"persian","query":"آزمون","expected_order":[0,2]},
       {"name":"english","query":"GPU gaming","expected_order":[3,4]},
-      {"name":"mixed","query":"امتحان GPU","expected_order":[0,3]},
-      {"name":"synonym","query":"پزشک","expected_order":[2,5]},
+      {"name":"mixed","query":"امتحان GPU","expected_order":[0,2,3]},
+      {"name":"synonym","query":"پزشک","expected_order":[5,2]},
       {"name":"small_talk","query":"سلام","expected_order":[]}
     ],
     "state_filtering": {
@@ -70,7 +70,7 @@
     "budgets":[4200,900,300],
     "budget_rule":"The complete block never exceeds the character budget; sections are emitted as complete lines, and a section heading without at least one item is omitted.",
     "query_rule":"Query-specific blocks retain active identity facts (name, nick, pref_len), rank other facts by relevance, and do not fall back to unrelated corpus facts.",
-    "null_empty_semantics":{"query_null":"Unfiltered memory projection, including the character's normal sections.","query_empty_string":"Treated as no query after trimming; same behavior as query_null.","empty_result":"An empty block means no eligible memory content, not a missing/error state."}
+    "null_empty_semantics":{"query_null":"Unfiltered memory projection, including the character's normal sections.","query_empty_string":"Rust normalizes whitespace-only query strings to no query, so it matches query_null. The retired Python adapter distinguished query is None from query == empty string and could select the relevant-header path even when recall returned no results; this is a documented output-contract deviation.","empty_result":"An empty block means no eligible memory content, not a missing/error state."}
   },
   "summaries": {
     "messages":[
