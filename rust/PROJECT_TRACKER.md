@@ -553,7 +553,21 @@ The owner explicitly approved dropping the existing long-term-memory contents in
 
 ## Project Integrity Task 1 — Repository-Wide Static Defect Audit
 
-**Status:** [ ] NOT STARTED — AUDIT PENDING.
+**Status:** [~] - @Hana — REPOSITORY-WIDE AUDIT IN PROGRESS (2026-12-02).
+
+**Inventory and coverage to date**
+- Current `new-main` inventory: 1,065 tracked files, including 803 source/config/build candidates; generated assets and vendored/build output are excluded from the detailed code review.
+- Detailed review completed so far: all 14 GitHub workflows; application module lifecycle, dependency container and shared EventBus; chat persistence and emergency spool; legacy memory facade; Rust `kira-core` and the Rust memory-engine source/bridge; selected tool execution and release/build paths. The emotional-engine review and ten owner-reported fixes are recorded above.
+- Remaining: full file-level review of the wider Python/Qt/provider/vision/voice/tool surface, remaining Rust/test/build integration files, and cross-reference checks for dynamic imports, registrations and callbacks. This task is not complete yet.
+
+**Confirmed findings recorded for Task 2**
+- `PI-01` High — `kira-release.yml` read `steps.release-version.outputs.version` from a different job; the publish job had no local output producer. Fixed by adding the version-reading step inside `package-and-release` and a regression guard.
+- `PI-02` High — `EventBus._pending` was an unbounded deque during slow subscriber delivery. Fixed with a 256-publication cap and explicit `EventBusBackpressureError` backpressure.
+- `PI-03` High — the SQLite emergency JSONL spool was intentionally unbounded on disk. Fixed with a 64 MiB cap; the existing 500-entry RAM cache remains bounded and overflow is reported without silently accepting a non-durable message.
+- `PI-04` Medium — chat `message_count` converted SQLite read failures into a false zero. Fixed by raising `PersistenceError` through the legacy facade.
+- `PI-05` Medium — cleanup exceptions after failed module/service startup were suppressed. They are now logged with module/service context; cleanup failure still requires owner runtime observation.
+
+
 
 **Scope**
 - Inspect the complete tracked source tree across Python, Rust, QML/Qt, JavaScript/TypeScript, configuration, build scripts and workflows. Exclude generated assets, vendored dependencies and build output unless a concrete defect points into them.
@@ -571,7 +585,17 @@ The owner explicitly approved dropping the existing long-term-memory contents in
 
 ## Project Integrity Task 2 — Evidence-Based Defect Remediation
 
-**Status:** [ ] BLOCKED — START AFTER TASK 1 FINDINGS ARE REVIEWED.
+**Status:** [~] - @Hana — VERIFIED FINDING REMEDIATION IN PROGRESS; FULL TASK 1 AUDIT STILL OPEN.
+
+**Implemented so far (2026-12-02)**
+- `PI-01`: release workflow version output is now produced in the publishing job; added a regression guard in `tests/test_release_package.py`.
+- `PI-02`: bounded the shared EventBus pending queue and added a concurrent backpressure regression case in `tests/test_chat_events.py`.
+- `PI-03`: bounded the durable chat emergency spool to 64 MiB while preserving the existing 500-entry in-memory fallback; added a persistence regression case.
+- `PI-04`: database count failures now raise `PersistenceError` rather than looking like an empty history; added a regression case.
+- `PI-05`: module and unpublished-service cleanup failures are logged instead of discarded.
+- All changes are source-only commits ending in `[skip ci]`. No tests, builds or Actions were run. Remaining findings will be remediated after the wider audit identifies and verifies them.
+
+
 
 **Depends on:** Project Integrity Task 1.
 
