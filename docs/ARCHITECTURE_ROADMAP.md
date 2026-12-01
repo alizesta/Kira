@@ -1,7 +1,7 @@
 # KIRA ARCHITECTURE ROADMAP
 
 **Historical audit snapshot:** 2026-11-19  
-**Current synchronization:** 2026-11-23; `new-main` source baseline `91d5cdad7359da1d8bb626064fa84d676c160c02`.  
+**Current synchronization:** 2026-12-01; Rust architecture source baseline reviewed at `new-main` HEAD `33d17f440385ce6f3ab9e80b33606d4759abe6ab`. Historical TASK 015 evidence and audit counts remain unchanged.  
 **Base branch:** `new-main`  
 **Source baseline SHA:** `0a84bbdc3d47afb1728ff314a056b49e6e56848b`  
 **Input:** TASK 015 historical audit, merged TASK 013+014 integration PR #48, TASK 017–020 implementation delta, and merged Chat event test/CI correction PR #98.  
@@ -338,3 +338,29 @@ Open follow-ups at this snapshot:
 
 No broad refactor or Rust port is currently justified by the static architecture evidence. Further extraction should be driven by a demonstrated ownership boundary or a measured profile hotspot.
 
+## 5. Rust Core Kernel and Runtime evolution — 2026-12-01
+
+**Current source baseline:** `new-main` at `33d17f440385ce6f3ab9e80b33606d4759abe6ab`.  
+**Canonical implementation tracker:** [Rust Project Tracker, Part D](../rust/PROJECT_TRACKER.md#part-d--core-kernel--runtime-architecture).
+
+The existing Rust workspace is a three-crate domain foundation: `kira-core`, `emotional_engine` and `memory_engine`. The shared crate owns identity, validation, time, versioned DTOs, SQLite/recovery primitives and native telemetry. It is not yet a complete application Kernel.
+
+The current Python application runtime is implemented through the production Composition Root (`kira/ui/bootstrap.py`), DependencyContainer, ModuleManager, feature factories and EventBus. These are existing production owners, not roadmap placeholders. The Rust Kernel must introduce contracts and adapters incrementally; it must not create a competing lifecycle or event system and must not remove Python ownership before compatibility and runtime acceptance.
+
+### Ordered work
+
+| Order | Work | Current status | Exit condition |
+|---|---|---|---|
+| 1 | Current-state inventory and boundary decisions | **Complete — source audit only** | Ownership and migration constraints recorded; no implementation or runtime claim |
+| 2 | Rust Kernel lifecycle, module registry, capability registry, contract registry and core configuration | **Not started** | Typed, versioned, domain-neutral APIs with a compatibility adapter for Python composition |
+| 3 | Bounded Rust Runtime: task lifecycle, scheduler, cancellation, deadlines, shutdown drain and error propagation | **Not started** | Bounded and deterministic task execution without duplicating existing service lifecycles |
+| 4 | Cross-language module contracts and orchestration | **Not started** | One public contract per module; validated DTO/event semantics; Emotion/Memory remain independently owned |
+| 5 | Intelligence and external adapter boundaries | **Not started** | Explicit owners for context/inference/policy/decision/response and stable provider/plugin contracts |
+
+### Guardrails
+
+- Keep Emotion and long-term Memory domain internals independent; integrate only through public contracts.
+- Do not move Qt/UI, audio/device APIs, provider SDKs or platform-specific integration into `kira-core`.
+- Preserve Python composition until a specific Rust contract and adapter pass owner-run acceptance.
+- Do not equate static presence, authored tests, or a merged documentation change with a passing build or runtime test.
+- Owner-managed Cargo, PyO3, Python, Windows and performance checks remain pending for the existing Rust implementation and for each new task.
