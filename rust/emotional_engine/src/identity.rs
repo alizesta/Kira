@@ -41,7 +41,7 @@ impl<'de> Deserialize<'de> for CharacterProfile {
 impl CharacterProfile {
     pub fn validate(&self) -> Result<(), IdentityError> {
         if self.display_name.trim().is_empty()
-            || self.display_name.chars().count() > 80
+            || self.display_name.chars().count() > crate::policy::MAX_CHARACTER_DISPLAY_NAME_CHARS
             || self.identity_version == 0
         {
             return Err(IdentityError::InvalidProfile);
