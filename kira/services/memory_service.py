@@ -494,16 +494,11 @@ class MemoryServiceAdapter:
         config, settings = self._embedding_config(character_id)
         vector_json = None
         if config is not None:
-            from ..evidence_memory_embeddings import EmbeddingService
-            service = EmbeddingService()
-            result = service.embed(
-                [str(query)], config=config, settings=settings, query=True,
-                cooldown_until=self._cooldowns.get(character_id, 0.0),
-                set_cooldown=lambda value: self._cooldowns.__setitem__(character_id, float(value)),
-                usage_hook=self._usage_hooks.get(character_id),
-            )
-            if result:
-                vector_json = json.dumps(result[0], separators=(",", ":"))
+            # Keep provider latency outside the chat path's native read budget.
+            # Lexical retrieval remains available when embedding is slow or busy.
+            vector = self._query_embedding_bounded(character_id, str(query), config, settings)
+            if vector:
+                vector_json = json.dumps(vector, separators=(",", ":"))
         raw = self._engine(character_id).retrieve(
             str(query), vector_json, config["tag"] if config else None,
             int(config["index_version"]) if config else 1,
