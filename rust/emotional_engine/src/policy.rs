@@ -51,6 +51,22 @@ pub const LEARNING_MAX_ALLOWED_HISTORY_VERSIONS: usize = 64;
 pub const DEFAULT_MODEL_SIGNAL_WEIGHT: f64 = 0.6;
 pub const DEFAULT_REPLY_INTENSITY: f64 = 35.0;
 
+// Default relationship impulses applied by typed user/reply/feedback signals.
+pub const RELATIONSHIP_THANKS_CLOSENESS: f64 = 0.12;
+pub const RELATIONSHIP_THANKS_COMFORT: f64 = 0.10;
+pub const RELATIONSHIP_APOLOGY_TENSION: f64 = -0.8;
+pub const RELATIONSHIP_APOLOGY_TRUST: f64 = 0.08;
+pub const RELATIONSHIP_HOSTILE_TENSION: f64 = 0.5;
+pub const RELATIONSHIP_HOSTILE_COMFORT: f64 = -0.12;
+pub const RELATIONSHIP_FAMILIARITY_PER_MESSAGE: f64 = 0.025;
+pub const RELATIONSHIP_REPLY_CLOSENESS: f64 = 0.025;
+pub const RELATIONSHIP_LIKED_FEEDBACK_COMFORT: f64 = 0.08;
+pub const RELATIONSHIP_LIKED_FEEDBACK_TRUST: f64 = 0.04;
+pub const RELATIONSHIP_DISLIKED_TEASING_COMFORT: f64 = 0.10;
+pub const RELATIONSHIP_DISLIKED_TEASING_TRUST: f64 = 0.06;
+pub const RELATIONSHIP_DISLIKED_TEASING_TENSION: f64 = -0.08;
+pub const RELATIONSHIP_ACCURACY_CORRECTION_TRUST: f64 = -0.12;
+
 // Event ledger and history bounds.
 pub const MAX_PROCESSED_EVENT_IDS: usize = 256;
 pub const MAX_EVENT_ID_CHARS: usize = 128;
@@ -179,6 +195,20 @@ pub struct EmotionPolicy {
     pub learning_min_confidence: f64,
     pub learning_cooldown_seconds: f64,
     pub learning_max_history_versions: usize,
+    pub relationship_thanks_closeness: f64,
+    pub relationship_thanks_comfort: f64,
+    pub relationship_apology_tension: f64,
+    pub relationship_apology_trust: f64,
+    pub relationship_hostile_tension: f64,
+    pub relationship_hostile_comfort: f64,
+    pub relationship_familiarity_per_message: f64,
+    pub relationship_reply_closeness: f64,
+    pub relationship_liked_feedback_comfort: f64,
+    pub relationship_liked_feedback_trust: f64,
+    pub relationship_disliked_teasing_comfort: f64,
+    pub relationship_disliked_teasing_trust: f64,
+    pub relationship_disliked_teasing_tension: f64,
+    pub relationship_accuracy_correction_trust: f64,
 }
 
 impl Default for EmotionPolicy {
@@ -255,6 +285,20 @@ impl Default for EmotionPolicy {
             learning_min_confidence: LEARNING_MIN_CONFIDENCE,
             learning_cooldown_seconds: LEARNING_COOLDOWN_SECONDS,
             learning_max_history_versions: LEARNING_MAX_HISTORY_VERSIONS,
+            relationship_thanks_closeness: RELATIONSHIP_THANKS_CLOSENESS,
+            relationship_thanks_comfort: RELATIONSHIP_THANKS_COMFORT,
+            relationship_apology_tension: RELATIONSHIP_APOLOGY_TENSION,
+            relationship_apology_trust: RELATIONSHIP_APOLOGY_TRUST,
+            relationship_hostile_tension: RELATIONSHIP_HOSTILE_TENSION,
+            relationship_hostile_comfort: RELATIONSHIP_HOSTILE_COMFORT,
+            relationship_familiarity_per_message: RELATIONSHIP_FAMILIARITY_PER_MESSAGE,
+            relationship_reply_closeness: RELATIONSHIP_REPLY_CLOSENESS,
+            relationship_liked_feedback_comfort: RELATIONSHIP_LIKED_FEEDBACK_COMFORT,
+            relationship_liked_feedback_trust: RELATIONSHIP_LIKED_FEEDBACK_TRUST,
+            relationship_disliked_teasing_comfort: RELATIONSHIP_DISLIKED_TEASING_COMFORT,
+            relationship_disliked_teasing_trust: RELATIONSHIP_DISLIKED_TEASING_TRUST,
+            relationship_disliked_teasing_tension: RELATIONSHIP_DISLIKED_TEASING_TENSION,
+            relationship_accuracy_correction_trust: RELATIONSHIP_ACCURACY_CORRECTION_TRUST,
         }
     }
 }
@@ -278,6 +322,13 @@ impl EmotionPolicy {
             self.projection_default_emotion_intensity, self.projection_default_energy,
             self.learning_max_offset, self.learning_max_step_delta, self.learning_min_confidence,
             self.learning_cooldown_seconds,
+            self.relationship_thanks_closeness, self.relationship_thanks_comfort,
+            self.relationship_apology_tension, self.relationship_apology_trust,
+            self.relationship_hostile_tension, self.relationship_hostile_comfort,
+            self.relationship_familiarity_per_message, self.relationship_reply_closeness,
+            self.relationship_liked_feedback_comfort, self.relationship_liked_feedback_trust,
+            self.relationship_disliked_teasing_comfort, self.relationship_disliked_teasing_trust,
+            self.relationship_disliked_teasing_tension, self.relationship_accuracy_correction_trust,
             self.away_hours_threshold_seconds, self.unknown_interaction_age_seconds,
         ];
         if numeric_values.iter().any(|value| !value.is_finite() || *value < 0.0)
