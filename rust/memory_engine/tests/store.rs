@@ -22,8 +22,7 @@ fn draft(text: &str) -> FactDraft {
         source_kind: "conversation".to_owned(),
         valid_from: 0,
         valid_to: None,
-        supersedes: None,
-        legacy: false,
+        supersedes: Vec::new(),
         origin_key: None,
     }
 }
@@ -35,26 +34,27 @@ fn character_ids_are_closed_and_fact_ids_are_opaque() {
     assert!(CharacterId::new("mika").is_ok());
     assert!(CharacterId::new("other").is_err());
 
-    let first = FactId::generate();
-    let second = FactId::generate();
+    let character = CharacterId::new("kira").unwrap();
+    let first = FactId::generate(&character);
+    let second = FactId::generate(&character);
     assert_ne!(first, second);
-    assert!(FactId::parse(first.as_str()).is_ok());
+    assert!(FactId::parse(&character, first.as_str()).is_ok());
 }
 
 #[test]
-fn fact_identity_survives_edits_and_origin_import_is_idempotent() {
+fn fact_identity_survives_edits_and_native_origin_is_idempotent() {
     let root = test_directory("crud");
     let character = CharacterId::new("kira").unwrap();
     let store = MemoryStore::open(&root, &character).unwrap();
 
     let mut initial = draft("The user prefers concise answers.");
-    initial.origin_key = Some("legacy:persona:fact-1".to_owned());
+    initial.origin_key = Some("fact:persona:stable-1".to_owned());
     let saved = store.create_fact(&character, &initial, 100).unwrap();
     let repeated = store.create_fact(&character, &initial, 101).unwrap();
     assert_eq!(saved.id, repeated.id);
 
-    let mut edited = initial.clone();
-    edited.text = "The user prefers short answers.".to_owned();
+    let mut edited = draft("The user prefers short answers.");
+    edited.origin_key = initial.origin_key.clone();
     let updated = store.update_fact(&character, &saved.id, &edited, 102).unwrap();
     assert_eq!(updated.id, saved.id);
     assert_eq!(updated.text, "The user prefers short answers.");
