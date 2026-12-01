@@ -9,7 +9,7 @@ use crate::events::{
     UserSignal,
 };
 use crate::identity::{CharacterId, CharacterProfile};
-use crate::introspection::{EvidenceStatus, ReflectionHint, SelfModel, SelfModelError};
+use crate::introspection::{EvidenceStatus, ReflectionHint, SelfModel, SelfModelError, MAX_TOOL_OBSERVATIONS};
 use crate::learning::LearningError;
 use crate::memory::{EmotionalMemory, MemoryError, MemoryKind, MemoryProvenance};
 use crate::runtime::{CharacterRegistry, CharacterState};
@@ -357,7 +357,7 @@ impl SelfAwarenessRuntime {
         };
         let tools: Vec<crate::introspection::ToolEvidenceInput> = tools_array.iter()
             .filter_map(|item| item.as_object())
-            .take(8)
+            .take(MAX_TOOL_OBSERVATIONS)
             .map(|tool| crate::introspection::ToolEvidenceInput {
                 status: tool.get("status").and_then(serde_json::Value::as_str).unwrap_or("").to_owned(),
                 tool: tool.get("tool").and_then(serde_json::Value::as_str).unwrap_or("x").to_owned(),
