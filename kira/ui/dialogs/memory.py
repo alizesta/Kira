@@ -97,11 +97,11 @@ class MemoryDialog(QDialog):
         return item.data(Qt.UserRole) if item else None
 
     def _report_partial_memory_operation(self):
-        _log.exception("Memory operation failed; persona store and evidence index may be out of sync")
+        _log.exception("Memory operation failed; native memory state could not be confirmed")
         QMessageBox.warning(
             self,
             "عملیات حافظه کامل نشد",
-            "عملیات حافظه کامل نشد؛ ممکن است بخشی از اطلاعات ذخیره یا حذف شده باشد. جزئیات خطا در گزارش برنامه ثبت شده است.",
+            "عملیات حافظه کامل نشد و تغییر آن تأیید نشد. جزئیات خطا در گزارش برنامه ثبت شده است.",
         )
         try:
             self.refresh()
