@@ -5,29 +5,7 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 
-#[derive(Clone, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
-pub struct CharacterId(String);
-
-impl CharacterId {
-    pub fn new(value: impl Into<String>) -> Result<Self, crate::MemoryError> {
-        let value = value.into();
-        let valid = matches!(value.as_str(), "kira" | "ren" | "mika");
-        if !valid {
-            return Err(crate::MemoryError::InvalidCharacterId(value));
-        }
-        Ok(Self(value))
-    }
-
-    pub fn as_str(&self) -> &str {
-        &self.0
-    }
-}
-
-impl fmt::Display for CharacterId {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(&self.0)
-    }
-}
+use kira_core::CharacterId;
 
 #[derive(Clone, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub struct FactId(String);
