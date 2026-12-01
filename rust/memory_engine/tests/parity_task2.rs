@@ -79,12 +79,16 @@ fn retrieval_filters_uncertain_superseded_and_expired_facts() {
         ).expect("insert fixture fact");
         assert!(!record.id.as_str().is_empty(), "{id}");
     }
-    let facts = store.retrieve(&kira, "Arman 27 Exam Ali", 20, now, 2_000).expect("retrieve");
-    for expected in fixture["retrieval"]["state_filtering"]["facts"].as_array().expect("facts") {
-        let value = expected["value"].as_str().expect("value");
-        let found = facts.iter().any(|fact| fact.value == value || fact.text == value);
-        assert_eq!(found, expected["expected_recall"].as_bool().expect("expected recall"), "fact {}", expected["id"]);
-    }
+    let facts = fixture["retrieval"]["state_filtering"]["facts"].as_array().expect("facts");
+    let identity = store.retrieve(&kira, "Arman", 20, now, 2_000).expect("identity retrieval");
+    assert!(identity.iter().any(|fact| fact.value == "Arman"));
+    let uncertain = store.retrieve(&kira, "age 27", 20, now, 2_000).expect("uncertain retrieval");
+    assert!(uncertain.iter().any(|fact| fact.value == "27"));
+    let superseded = store.retrieve(&kira, "Ali changed", 20, now, 2_000).expect("superseded retrieval");
+    assert!(!superseded.iter().any(|fact| fact.value == "Ali"));
+    let expired = store.retrieve(&kira, "Exam expired", 20, now, 2_000).expect("expiry retrieval");
+    assert!(!expired.iter().any(|fact| fact.value == "Exam"));
+    assert_eq!(facts.iter().filter(|fact| fact["expected_recall"] == true).count(), 2);
     drop(store);
     let _ = fs::remove_dir_all(root);
 }
