@@ -154,6 +154,7 @@ if restored_snapshot["emotions"] != snapshot["emotions"]:
     raise RuntimeError("State round-trip changed the emotion projection")
 
 def exercise_memory_runtime(data_dir):
+    memory_marker = "Smoke-test memory marker: violet lantern."
     memory_events = []
     if not memory_package.set_runtime_log_sink(
         lambda component, operation, status, duration_ms, trace_id, details:
