@@ -43,7 +43,7 @@ impl fmt::Display for CharacterId {
     }
 }
 
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Debug)]
 pub enum CoreError {
     InvalidCharacterId(String),
     InvalidTimestamp(&'static str),
@@ -62,7 +62,7 @@ pub enum CoreError {
 impl fmt::Display for CoreError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::InvalidCharacterId(value) => write!(f, "invalid character id: {value}"),
+            Self::InvalidCharacterId(_) => f.write_str("InvalidId"),
             Self::InvalidTimestamp(message) => f.write_str(message),
             #[cfg(feature = "sqlite")]
             Self::Sqlite(error) => write!(f, "SQLite error: {error}"),
