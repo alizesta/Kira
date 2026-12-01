@@ -422,8 +422,7 @@ impl PyMemoryEngine {
         py.detach(move || {
             store.checkpoint_and_backup(&character)
                 .map(|path| path.to_string_lossy().into_owned())
-                .map_err(map_error)
-        })
+        }).map_err(map_error)
     }
 
     fn import_legacy_bundle_json(&self, py: Python<'_>, bundle_json: &str, now: i64) -> PyResult<String> {
