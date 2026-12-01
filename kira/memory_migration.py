@@ -221,6 +221,22 @@ def build_legacy_bundle(data_dir: Path, character_id: str) -> tuple[dict, dict]:
             merged[key] = item
         else:
             current["evidence"].extend(item.get("evidence", []))
+            current["legacy_aliases"] = list(dict.fromkeys(
+                list(current.get("legacy_aliases", [])) + list(item.get("legacy_aliases", []))
+            ))
+            old_links = current.get("supersedes", "[]")
+            new_links = item.get("supersedes", "[]")
+            try:
+                old_values = json.loads(old_links) if isinstance(old_links, str) else old_links
+            except json.JSONDecodeError:
+                old_values = []
+            try:
+                new_values = json.loads(new_links) if isinstance(new_links, str) else new_links
+            except json.JSONDecodeError:
+                new_values = []
+            current["supersedes"] = list(dict.fromkeys(
+                [str(value) for value in (old_values or []) + (new_values or [])]
+            ))
     for item in bundle["facts"]:
         merged.setdefault(item["legacy_id"], item)
     bundle["facts"] = list(merged.values())
