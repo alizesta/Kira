@@ -113,6 +113,8 @@ class MemoryServiceAdapter:
     def _engine(self, character_id: str):
         character_id = self._character(character_id)
         with self._lock:
+            if self._stopping:
+                raise RuntimeError("Memory service is stopping")
             engine = self._engines.get(character_id)
             if engine is not None:
                 return engine
