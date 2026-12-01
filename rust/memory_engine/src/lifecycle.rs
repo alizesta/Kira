@@ -158,7 +158,7 @@ pub fn list_items(store: &MemoryStore, character_id: &CharacterId, include_archi
         let is_moment = matches!(fact.predicate.as_str(), "event" | "promise" | "joke" | "moment") || fact.category == "event";
         if is_moment && fact.valid_to.is_some_and(|expiry| expiry <= now) { continue; }
         items.push(MemoryItem {
-            id: fact.id.to_string(),
+            id: if fact.legacy { fact.origin_key.clone().unwrap_or_else(|| fact.id.to_string()) } else { fact.id.to_string() },
             group: if is_moment { "moment" } else { "fact" }.to_owned(),
             kind: fact.predicate.clone(), text: fact.text.clone(),
             ts: fact.created_at, archived: fact.tier == "archive",
@@ -181,7 +181,7 @@ pub fn update_item(store: &MemoryStore, character_id: &CharacterId, item_id: &st
     if text.chars().count() < 2 || text.chars().count() > 200 {
         return Err(MemoryError::InvalidInput("edited memory text is outside the supported range"));
     }
-    if let Some(fact) = store.list_facts(character_id, true, 10_000)?.into_iter().find(|fact| fact.id.as_str() == item_id) {
+    if let Some(fact) = store.list_facts(character_id, true, 10_000)? .into_iter().find(|fact| fact.id.as_str() == item_id || (fact.legacy && fact.origin_key.as_deref() == Some(item_id))) {
         store.edit_fact_text(character_id, &fact.id, &text, now)?;
         return Ok(true);
     }
@@ -195,7 +195,7 @@ pub fn update_item(store: &MemoryStore, character_id: &CharacterId, item_id: &st
 }
 
 pub fn delete_item(store: &MemoryStore, character_id: &CharacterId, item_id: &str) -> Result<bool, MemoryError> {
-    if let Some(fact) = store.list_facts(character_id, true, 10_000)?.into_iter().find(|fact| fact.id.as_str() == item_id) {
+    if let Some(fact) = store.list_facts(character_id, true, 10_000)? .into_iter().find(|fact| fact.id.as_str() == item_id || (fact.legacy && fact.origin_key.as_deref() == Some(item_id))) {
         return store.delete_fact(character_id, &fact.id);
     }
     if store.list_summaries(character_id, 10_000)?.iter().any(|summary| summary.id == item_id) {
