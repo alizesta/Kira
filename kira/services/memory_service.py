@@ -399,10 +399,26 @@ class MemoryServiceAdapter:
         return bool(self._engine(character_id).needs_summary(max(0, int(total)), max(0, int(window))))
 
     def maintain(self, character_id: str, rows: list[dict[str, Any]], window: int) -> bool:
+        character_id = self._character(character_id)
         if not self.is_ready(character_id):
             self.warm_up(character_id)
             return False
-        payload = json.dumps(rows or [], ensure_ascii=False, separators=(",", ":"))
+        normalized_rows = []
+        from ..core.contracts import MessageAffect
+        for row in rows or []:
+            if not isinstance(row, dict):
+                raise ValueError("summary history rows must be objects")
+            normalized = dict(row)
+            raw_affect = normalized.get("affect")
+            if raw_affect is not None:
+                if not isinstance(raw_affect, dict):
+                    raise ValueError("message affect must be an object")
+                affect = MessageAffect.from_mapping(raw_affect)
+                if affect.character_id != character_id or affect.message_id != str(normalized.get("id") or ""):
+                    raise ValueError("message affect scope or message ID does not match its history row")
+                normalized["affect"] = affect.to_mapping()
+            normalized_rows.append(normalized)
+        payload = json.dumps(normalized_rows, ensure_ascii=False, separators=(",", ":"))
         return bool(self._engine(character_id).maintain(payload, max(0, int(window)), self._now()))
 
     def writer_cursor(self, character_id: str = "kira") -> int:
