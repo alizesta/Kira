@@ -87,7 +87,7 @@ class MainWindowFeatureDependencyTests(unittest.TestCase):
 
         window = QObject()
         controller = WindowFeatureController(window)
-        registry = FeatureControllerRegistry({"test_controller": controller})
+        registry = FeatureControllerRegistry({"runtime": controller})
         window.presentation_context = WindowPresentationContext(window, registry)
 
         window.presentation_context.state._closing = False
