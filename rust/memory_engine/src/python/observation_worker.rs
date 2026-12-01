@@ -8,7 +8,7 @@ const MAX_BACKFILL_BATCH: usize = 500;
 const MAX_DIAGNOSTICS: usize = 64;
 
 #[derive(Clone)]
-struct ObservationRow {
+pub(super) struct ObservationRow {
     message_id: String,
     role: String,
     content: String,
@@ -79,16 +79,8 @@ impl ObservationWorker {
         })
     }
 
-    pub(super) fn backfill(&self, rows_json: String, now: i64) -> Result<String, String> {
-        backfill(self.sender.clone(), rows_json, now)
-    }
-
     pub(super) fn sender(&self) -> SyncSender<ObservationJob> {
         self.sender.clone()
-    }
-
-    pub(super) fn flush(&self) -> Result<Vec<String>, String> {
-        flush(self.sender.clone())
     }
 
     pub(super) fn shutdown(mut self) -> Result<Vec<String>, String> {
