@@ -158,6 +158,17 @@ impl PySelfAwarenessRuntime {
             let (captured_at, payload) = checkpoint.ok_or_else(|| PyValueError::new_err(
                 "emotion SQLite database exists without a recoverable checkpoint; file preserved",
             ))?;
+            let stored_aggregate: serde_json::Value = serde_json::from_str(&payload)
+                .map_err(|error| PyValueError::new_err(error.to_string()))?;
+            let stored_schema = stored_aggregate.get("schema_version")
+                .and_then(serde_json::Value::as_u64);
+            let configured_runtime = runtime_config_json
+                .map(serde_json::from_str::<serde_json::Value>)
+                .transpose()
+                .map_err(|error| PyValueError::new_err(format!("runtime config JSON is invalid: {error}")))?;
+            let runtime_config_changed = configured_runtime.as_ref().is_some_and(|configured| {
+                stored_aggregate.get("runtime_config") != Some(configured)
+            });
             let candidate = crate::persistence::StoredEnvelope {
                 schema_version: crate::persistence::SIDECAR_SCHEMA_VERSION,
                 captured_at,
@@ -165,8 +176,7 @@ impl PySelfAwarenessRuntime {
                     "schema_version": crate::persistence::SIDECAR_SCHEMA_VERSION,
                     "character_id": id.as_str(),
                     "captured_at": captured_at,
-                    "aggregate": serde_json::from_str::<serde_json::Value>(&payload)
-                        .map_err(|error| PyValueError::new_err(error.to_string()))?
+                    "aggregate": stored_aggregate
                 }),
             };
             let restore_id = id.clone();
@@ -174,6 +184,18 @@ impl PySelfAwarenessRuntime {
                 restore_stored_envelope(runtime, &restore_id, &candidate, now, runtime_config_json)
                     .map_err(PyValueError::new_err)
             })?;
+            if stored_schema != Some(u64::from(crate::AGGREGATE_SNAPSHOT_SCHEMA))
+                || runtime_config_changed
+            {
+                let snapshot_id = id.clone();
+                let migrated = self.with_runtime(py, snapshot_id.as_str(), move |runtime| {
+                    runtime.aggregate_snapshot_json(&snapshot_id, now)
+                        .map_err(|error| PyValueError::new_err(error.to_string()))
+                })?;
+                py.detach(|| crate::journaled_store::save_checkpoint(
+                    Path::new(directory), &id, now, &migrated,
+                ).map_err(PyValueError::new_err))?;
+            }
             return Ok(captured_at);
         }
 
