@@ -79,6 +79,38 @@ pub fn maintain(
         })?;
     }
     store.set_meta(character_id, "summarized", &end.to_string())?;
+    consolidate_summaries(store, character_id)?;
+    Ok(true)
+}
+
+/// Merge the oldest summaries once the active set grows beyond the display horizon.
+/// The merged record retains the union of every source message id.
+pub fn consolidate_summaries(store: &MemoryStore, character_id: &CharacterId) -> Result<bool, MemoryError> {
+    let mut summaries = store.list_summaries(character_id, 10_000)?;
+    if summaries.len() <= 12 { return Ok(false); }
+    summaries.sort_by_key(|summary| summary.ts);
+    let merge_count = summaries.len().saturating_sub(11).max(2).min(4);
+    let merging = &summaries[..merge_count];
+    let mut source_ids = Vec::<String>::new();
+    let mut text_parts = Vec::<String>::new();
+    let mut count = 0i64;
+    let mut ts = 0i64;
+    for summary in merging {
+        let ids: Vec<String> = serde_json::from_str(&summary.source_ids)?;
+        for id in ids { if !source_ids.contains(&id) { source_ids.push(id); } }
+        if !summary.text.trim().is_empty() { text_parts.push(summary.text.clone()); }
+        count = count.saturating_add(summary.count);
+        ts = ts.max(summary.ts);
+    }
+    let encoded = serde_json::to_string(&source_ids)?;
+    let id = format!("summary-{:016x}", stable_hash(&encoded));
+    store.put_summary(character_id, &SummaryRecord {
+        id: id.clone(), text: text_parts.join(" | ").chars().take(700).collect(),
+        ts, count, source_ids: encoded,
+    })?;
+    for summary in merging {
+        if summary.id != id { store.delete_summary(character_id, &summary.id)?; }
+    }
     Ok(true)
 }
 
@@ -126,13 +158,12 @@ pub fn delete_item(store: &MemoryStore, character_id: &CharacterId, fact_id: &Fa
 
 /// Conversation forget intentionally preserves facts, moments and observed habits.
 pub fn forget_conversation(store: &MemoryStore, character_id: &CharacterId) -> Result<usize, MemoryError> {
-    let summaries = store.list_summaries(character_id, 10_000)?;
-    let voices = store.list_voice_samples(character_id, 10_000)?;
-    let mut removed = 0;
-    for summary in summaries { removed += usize::from(store.delete_summary(character_id, &summary.id)?); }
-    for voice in voices { removed += usize::from(store.delete_voice_sample(character_id, &voice.id)?); }
-    store.set_meta(character_id, "summarized", "0")?;
-    Ok(removed)
+    store.clear_conversation_memory(character_id)
+}
+
+/// Add a manually authored note with optional verifiable source text; both fact and evidence commit together.
+pub fn add_note(store: &MemoryStore, character_id: &CharacterId, text: &str, quote: Option<&str>, now: i64) -> Result<FactRecord, MemoryError> {
+    store.add_note(character_id, text, quote, now)
 }
 
 /// Forget-all is implemented by the store as one transaction and advances the backfill watermark.
