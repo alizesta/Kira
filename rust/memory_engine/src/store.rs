@@ -13,6 +13,7 @@ use std::{
         Mutex,
     },
     ops::Deref,
+    mem::ManuallyDrop,
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
@@ -118,24 +119,23 @@ pub struct MemoryStore {
 }
 
 struct ReaderConnection<'a> {
-    connection: Option<Connection>,
+    connection: ManuallyDrop<Connection>,
     pool: &'a Mutex<Vec<Connection>>,
 }
 
 impl Deref for ReaderConnection<'_> {
     type Target = Connection;
     fn deref(&self) -> &Self::Target {
-        self.connection.as_ref().expect("reader lease always owns a connection")
+        &self.connection
     }
 }
 
 impl Drop for ReaderConnection<'_> {
     fn drop(&mut self) {
-        if let Some(connection) = self.connection.take() {
-            if let Ok(mut pool) = self.pool.lock() {
-                if pool.len() < READ_CONNECTION_POOL_CAPACITY {
-                    pool.push(connection);
-                }
+        let connection = unsafe { ManuallyDrop::take(&mut self.connection) };
+        if let Ok(mut pool) = self.pool.lock() {
+            if pool.len() < READ_CONNECTION_POOL_CAPACITY {
+                pool.push(connection);
             }
         }
     }
@@ -1242,7 +1242,7 @@ impl MemoryStore {
                 connection
             }
         };
-        Ok(ReaderConnection { connection: Some(connection), pool: &self.readers })
+        Ok(ReaderConnection { connection: ManuallyDrop::new(connection), pool: &self.readers })
     }
 }
 
