@@ -251,6 +251,21 @@ def build_legacy_bundle(data_dir: Path, character_id: str) -> tuple[dict, dict]:
             ))
     for item in bundle["facts"]:
         merged.setdefault(item["legacy_id"], item)
+
+    # Multiple evidence rows can point at the same persona fact. Deduplicate only
+    # after merging those rows, because SQLite's native identity is (fact, quote),
+    # not (legacy evidence row, quote).
+    for item in merged.values():
+        unique_evidence = []
+        seen_quotes: set[str] = set()
+        for proof in item.get("evidence", []):
+            quote = str(proof.get("quote") or "")
+            if not quote.strip() or quote in seen_quotes:
+                continue
+            seen_quotes.add(quote)
+            unique_evidence.append(proof)
+        item["evidence"] = unique_evidence
+
     bundle["facts"] = list(merged.values())
 
     bundle["metadata"].update({
