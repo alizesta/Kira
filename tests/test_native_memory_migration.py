@@ -140,6 +140,32 @@ class NativeMemoryMigrationTests(unittest.TestCase):
             self.assertIsNone(bundle["habits"])
             self.assertFalse(counts["habits"])
 
+    def test_conflicting_persona_fact_ids_fail_closed(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            _write_json(root / "kira_persona_memory.json", {
+                "facts": [
+                    {"id": "same-id", "text": "Tea"},
+                    {"id": "same-id", "text": "Coffee"},
+                ],
+            })
+
+            with self.assertRaisesRegex(RuntimeError, "Conflicting persona facts"):
+                build_legacy_bundle(root, "kira")
+
+    def test_malformed_legacy_supersedes_json_fails_closed(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            db = root / "kira_evidence.sqlite3"
+            _make_evidence_db(db)
+            with sqlite3.connect(db) as connection:
+                connection.execute(
+                    "UPDATE facts SET supersedes='not-json' WHERE id='fact-db-1'"
+                )
+
+            with self.assertRaisesRegex(RuntimeError, "malformed supersedes"):
+                build_legacy_bundle(root, "kira")
+
     def test_conflicting_evidence_facts_with_same_persona_id_fail_closed(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
