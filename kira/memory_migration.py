@@ -167,12 +167,17 @@ def _persona_bundle(data_dir: Path, character_id: str) -> tuple[dict, dict]:
         if not isinstance(days, list):
             days = []
         bundle["habits"] = {
-            "hours": [_stamp(value) for value in hours],
-            "messages": _stamp(habits.get("messages")),
-            "chars": _stamp(habits.get("chars")),
-            "first_seen": _stamp(habits.get("first_seen")),
-            "days": list(dict.fromkeys(str(day)[:10] for day in days if isinstance(day, (str, int, float))))[-400:],
+            "hours": [min(1_000_000_000, _stamp(value)) for value in hours],
+            "messages": min(1_000_000_000, _stamp(habits.get("messages"))),
+            "chars": min(1_000_000_000, _stamp(habits.get("chars"))),
+            "first_seen": min(4_102_444_800, _stamp(habits.get("first_seen"))),
+            "days": list(dict.fromkeys(
+                str(day)[:10] for day in days
+                if isinstance(day, (str, int, float)) and len(str(day)[:10]) == 10
+                and str(day)[:10][4:5] == "-" and str(day)[:10][7:8] == "-"
+            ))[-400:],
         }
+    bundle["voice"] = list(dict.fromkeys(bundle["voice"]))
     bundle["metadata"]["summarized"] = str(_stamp(persona.get("summarized")))
     return bundle, persona
 
