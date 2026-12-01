@@ -188,7 +188,7 @@ pub fn normalize_reply_emotions(
         .filter(|name| name != "neutral" && is_allowed_reply_emotion(name))
         .take(crate::policy::MAX_REPLY_EMOTIONS)
         .collect();
-    Ok((selected, intensity.clamp(0.0, 100.0)))
+    Ok((selected, intensity.clamp(0.0, crate::policy::ENERGY_MAX)))
 }
 
 fn is_allowed_reply_emotion(name: &str) -> bool {
@@ -362,7 +362,7 @@ impl EmotionEvent {
                     | "curiosity_prompt"
                     | "protect"
             ) || !intensity.is_finite()
-                || !(0.0..=100.0).contains(intensity)
+                || !(0.0..=crate::policy::ENERGY_MAX).contains(intensity)
                 || detail
                     .as_ref()
                     .is_some_and(|value| value.chars().count() > crate::policy::MAX_INITIATIVE_DETAIL_CHARS) =>
