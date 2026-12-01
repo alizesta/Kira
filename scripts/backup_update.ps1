@@ -4,24 +4,29 @@ $RepoRoot=[IO.Path]::GetFullPath($RepoRoot); $BackupRoot=[IO.Path]::GetFullPath(
 $stamp=Get-Date -Format 'yyyyMMdd_HHmmss_fff'; $destination=Join-Path $BackupRoot $stamp
 New-Item -ItemType Directory -Path $destination -Force | Out-Null
 try {
-  $head=''; $branch=''; $tracked=@()
+  $head=''; $branch=''; $tracked=@(); $hasGitHead=$false
   if (Test-Path (Join-Path $RepoRoot '.git')) {
     $head=(& git -C $RepoRoot rev-parse HEAD 2>$null | Select-Object -First 1)
-    if ($LASTEXITCODE -eq 0) {
+    if ($LASTEXITCODE -eq 0 -and $head) {
+      $hasGitHead=$true
       $branch=(& git -C $RepoRoot branch --show-current 2>$null | Select-Object -First 1)
       $tracked=@(& git -C $RepoRoot ls-files)
       if ($LASTEXITCODE -ne 0) { throw 'Could not enumerate tracked files.' }
     }
   }
-  if ($tracked.Count -eq 0) {
+  # Without a committed Git baseline, config-only backup is not a rollback.
+  # Snapshot the complete source tree so a first-time ZIP checkout is recoverable.
+  $snapshotAllFiles = -not $hasGitHead
+  if ($snapshotAllFiles -or $tracked.Count -eq 0) {
     $tracked=@(Get-ChildItem -LiteralPath $RepoRoot -File -Recurse -Force |
-      Where-Object { $_.FullName -notmatch '[\\/](\.git|\.venv|\.uvboot|backup_prev|data|cache|models)[\\/]' } |
+      Where-Object { $_.FullName -notmatch '[\\/](\.git|\.venv|\.uvboot|backup_prev|data|cache|models|target|dist|build|__pycache__)[\\/]' } |
       ForEach-Object { $_.FullName.Substring($RepoRoot.Length).TrimStart([char[]]@('\','/')) })
+    $snapshotAllFiles=$true
   }
   $extensions=@('.exe','.dll','.pyd','.bat','.ps1','.json','.toml','.yaml','.yml','.ini','.cfg','.conf')
   $candidates=@($tracked | ForEach-Object {
     $source=Join-Path $RepoRoot $_
-    if ((Test-Path -LiteralPath $source -PathType Leaf) -and ($extensions -contains [IO.Path]::GetExtension($source).ToLowerInvariant())) { Get-Item -LiteralPath $source }
+    if ((Test-Path -LiteralPath $source -PathType Leaf) -and ($snapshotAllFiles -or ($extensions -contains [IO.Path]::GetExtension($source).ToLowerInvariant()))) { Get-Item -LiteralPath $source }
   })
   $backupBytes=($candidates | Measure-Object -Property Length -Sum).Sum
   if ($null -eq $backupBytes) { $backupBytes=0 }
@@ -32,7 +37,7 @@ try {
   foreach($relative in $tracked) {
     $source=Join-Path $RepoRoot $relative
     if (-not (Test-Path -LiteralPath $source -PathType Leaf)) { continue }
-    if ($extensions -notcontains [IO.Path]::GetExtension($source).ToLowerInvariant()) { continue }
+    if (-not $snapshotAllFiles -and $extensions -notcontains [IO.Path]::GetExtension($source).ToLowerInvariant()) { continue }
     $target=Join-Path $destination $relative; $parent=Split-Path -Parent $target
     if (-not (Test-Path -LiteralPath $parent)) { New-Item -ItemType Directory -Path $parent -Force | Out-Null }
     Copy-Item -LiteralPath $source -Destination $target -Force; $saved++
@@ -43,6 +48,8 @@ try {
   [IO.File]::WriteAllText((Join-Path $destination 'BACKUP_FILE_COUNT.txt'),[string]$saved)
   [IO.File]::WriteAllText((Join-Path $destination 'UPDATED_COMMIT.txt'),'')
   [IO.File]::WriteAllText((Join-Path $destination 'PRE_UPDATE_STASH.txt'),'')
+  [IO.File]::WriteAllText((Join-Path $destination 'UPDATED_BRANCH.txt'),'')
+  [IO.File]::WriteAllText((Join-Path $destination 'FULL_SOURCE_SNAPSHOT.txt'),$(if($snapshotAllFiles){'1'}else{'0'}))
   if (-not (Test-Path $BackupRoot)) { New-Item -ItemType Directory -Path $BackupRoot -Force | Out-Null }
   $temp=Join-Path $BackupRoot 'LATEST.tmp'; [IO.File]::WriteAllText($temp,$stamp)
   Move-Item -LiteralPath $temp -Destination (Join-Path $BackupRoot 'LATEST.txt') -Force
