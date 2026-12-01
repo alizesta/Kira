@@ -7,6 +7,7 @@ use kira_core::PolicyVersion;
 pub const POLICY_VERSION: PolicyVersion = PolicyVersion::INITIAL;
 
 // Temporal decay and energy dynamics.
+pub const DEFAULT_DECAY_RATE: f64 = 1.0;
 pub const EMOTION_HALF_LIFE_SECONDS: f64 = 22.0 * 60.0;
 pub const BEHAVIOR_HALF_LIFE_SECONDS: f64 = 55.0 * 60.0;
 pub const ENERGY_RECOVERY_PER_SECOND: f64 = 0.0032;
@@ -222,6 +223,7 @@ pub struct EmotionPolicy {
     pub mika_decay_rate: f64,
     pub min_decay_rate: f64,
     pub max_decay_rate: f64,
+    pub default_decay_rate: f64,
     pub default_user_message_energy_cost: f64,
     pub default_reply_energy_cost: f64,
     pub relationship_tension_recovery_per_day: f64,
@@ -387,6 +389,7 @@ impl Default for EmotionPolicy {
             mika_decay_rate: MIKA_DECAY_RATE,
             min_decay_rate: MIN_DECAY_RATE,
             max_decay_rate: MAX_DECAY_RATE,
+            default_decay_rate: DEFAULT_DECAY_RATE,
             default_user_message_energy_cost: DEFAULT_USER_MESSAGE_ENERGY_COST,
             default_reply_energy_cost: DEFAULT_REPLY_ENERGY_COST,
             relationship_tension_recovery_per_day: DEFAULT_RELATIONSHIP_TENSION_RECOVERY_PER_DAY,
@@ -546,7 +549,7 @@ impl EmotionPolicy {
             self.emotion_half_life_seconds, self.behavior_half_life_seconds,
             self.energy_recovery_per_second, self.model_signal_weight, self.reply_intensity,
             self.active_emotion_hysteresis, self.kira_decay_rate, self.ren_decay_rate,
-            self.mika_decay_rate, self.min_decay_rate, self.max_decay_rate,
+            self.mika_decay_rate, self.min_decay_rate, self.max_decay_rate, self.default_decay_rate,
             self.default_user_message_energy_cost, self.default_reply_energy_cost,
             self.relationship_tension_recovery_per_day, self.wait_after_seconds,
             self.away_after_seconds, self.very_long_away_seconds,
@@ -623,6 +626,7 @@ impl EmotionPolicy {
             || self.model_signal_weight > 1.0
             || self.reply_intensity > 100.0
             || self.min_decay_rate == 0.0
+            || self.default_decay_rate < self.min_decay_rate || self.default_decay_rate > self.max_decay_rate
             || self.min_decay_rate > self.max_decay_rate
             || [self.kira_decay_rate, self.ren_decay_rate, self.mika_decay_rate]
                 .iter().any(|rate| *rate < self.min_decay_rate || *rate > self.max_decay_rate)
