@@ -35,7 +35,7 @@ pub fn interaction_memory_candidates(signals: &[UserSignal]) -> Vec<(&'static st
 /// Decide whether a completed character reply is important enough for emotional memory.
 pub fn should_store_reply_memory(emotions: &[String], intensity: f64) -> bool {
     intensity.is_finite()
-        && intensity >= 50.0
+        && intensity >= crate::policy::REPLY_MEMORY_MIN_INTENSITY
         && emotions.iter().any(|emotion| {
             matches!(emotion.as_str(), "sad" | "angry" | "fearful" | "disappointed")
         })
@@ -46,7 +46,7 @@ pub fn reply_memory_impact(emotions: &[String], intensity: f64, text: &str) -> O
     if text.trim().is_empty() || !should_store_reply_memory(emotions, intensity) {
         return None;
     }
-    Some(intensity * 0.25)
+    Some(intensity * crate::policy::REPLY_MEMORY_IMPACT_FACTOR)
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
@@ -102,7 +102,7 @@ impl EmotionalMemory {
         if created_at < 0 {
             return Err(MemoryError::InvalidTimestamp);
         }
-        if !impact.is_finite() || !(0.0..=100.0).contains(&impact) {
+        if !impact.is_finite() || !(0.0..=crate::policy::MAX_RUNTIME_EVENT_EFFECT).contains(&impact) {
             return Err(MemoryError::InvalidImpact);
         }
         if kind == MemoryKind::CharacterEmotion && signal.is_some() {
@@ -117,7 +117,7 @@ impl EmotionalMemory {
                 MemoryKind::Interaction => MemoryProvenance::UserInteraction { signal },
                 MemoryKind::CharacterEmotion => MemoryProvenance::CharacterReply,
             },
-            text: text.trim().chars().take(280).collect(),
+            text: text.trim().chars().take(crate::policy::MEMORY_TEXT_MAX_CHARS).collect(),
             created_at,
             reinforced_at: created_at,
             last_recalled_at: 0,
@@ -144,9 +144,9 @@ impl EmotionalMemory {
 
     pub fn validate(&self) -> bool {
         !self.id.trim().is_empty()
-            && self.id.len() <= 96
+            && self.id.len() <= crate::policy::MAX_MEMORY_ID_CHARS
             && !self.text.trim().is_empty()
-            && self.text.chars().count() <= 280
+            && self.text.chars().count() <= crate::policy::MEMORY_TEXT_MAX_CHARS
             && self.created_at >= 0
             && self.reinforced_at >= self.created_at
             && self.last_recalled_at >= 0
