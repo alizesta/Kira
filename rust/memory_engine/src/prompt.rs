@@ -1,14 +1,13 @@
 //! Prompt projection for the Rust-owned long-term memory store.
-use crate::{CharacterId, MemoryError, MemoryStore};
 use crate::store::FactRecord;
+use crate::{CharacterId, MemoryError, MemoryStore};
 
-mod render;
 mod digest;
+mod render;
 #[cfg(test)]
 mod tests;
-pub(super) use render::*;
 pub(super) use digest::*;
-
+pub(super) use render::*;
 
 pub const DEFAULT_BLOCK_BUDGET: usize = 4_200;
 pub const FACTS_SHOWN: usize = 14;

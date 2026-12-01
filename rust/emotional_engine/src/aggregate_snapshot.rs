@@ -6,10 +6,10 @@
 //! migration against real Kira, Ren and Mika data.
 use crate::events::FeedbackCategory;
 use crate::identity::CharacterId;
+use crate::identity::CharacterProfile;
+use crate::introspection::SelfModel;
 use crate::learning::{LearningError, LearningPolicy, LearningState, LEARNING_SCHEMA};
 use crate::memory::EmotionalMemory;
-use crate::introspection::SelfModel;
-use crate::identity::CharacterProfile;
 use crate::runtime::{CharacterRegistry, CharacterState};
 use crate::snapshot::{CharacterSnapshot, SnapshotError, CHARACTER_SNAPSHOT_SCHEMA};
 use serde::{Deserialize, Serialize};
@@ -19,9 +19,12 @@ use std::fmt;
 pub const AGGREGATE_SNAPSHOT_SCHEMA: u32 = 5;
 const LEGACY_AGGREGATE_SNAPSHOT_SCHEMA: u32 = 4;
 const FEEDBACK_CATEGORIES: [FeedbackCategory; 6] = [
-    FeedbackCategory::DislikedTeasing, FeedbackCategory::LikedTeasing,
-    FeedbackCategory::LikedSupport, FeedbackCategory::DislikedFormality,
-    FeedbackCategory::LikedCuriosity, FeedbackCategory::AccuracyCorrection,
+    FeedbackCategory::DislikedTeasing,
+    FeedbackCategory::LikedTeasing,
+    FeedbackCategory::LikedSupport,
+    FeedbackCategory::DislikedFormality,
+    FeedbackCategory::LikedCuriosity,
+    FeedbackCategory::AccuracyCorrection,
 ];
 
 /// One complete character aggregate. All payload members are JSON values/objects, not encoded JSON.
@@ -57,49 +60,73 @@ pub struct DecodedAggregate {
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum AggregateSnapshotError {
-    UnsupportedSchema, ScopeMismatch, InvalidTimestamp, Snapshot(SnapshotError),
-    Learning(LearningError), Serialization(String),
+    UnsupportedSchema,
+    ScopeMismatch,
+    InvalidTimestamp,
+    Snapshot(SnapshotError),
+    Learning(LearningError),
+    Serialization(String),
 }
 impl fmt::Display for AggregateSnapshotError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::UnsupportedSchema => f.write_str("unsupported aggregate snapshot schema"),
             Self::ScopeMismatch => f.write_str("aggregate snapshot belongs to another character"),
-            Self::InvalidTimestamp => f.write_str("invalid, inconsistent or backwards aggregate snapshot timestamp"),
+            Self::InvalidTimestamp => {
+                f.write_str("invalid, inconsistent or backwards aggregate snapshot timestamp")
+            }
             Self::Snapshot(error) => write!(f, "{error}"),
             Self::Learning(error) => write!(f, "{error}"),
-            Self::Serialization(error) => write!(f, "aggregate snapshot serialization failed: {error}"),
+            Self::Serialization(error) => {
+                write!(f, "aggregate snapshot serialization failed: {error}")
+            }
         }
     }
 }
 impl std::error::Error for AggregateSnapshotError {}
 impl From<SnapshotError> for AggregateSnapshotError {
-    fn from(error: SnapshotError) -> Self { Self::Snapshot(error) }
+    fn from(error: SnapshotError) -> Self {
+        Self::Snapshot(error)
+    }
 }
 impl From<LearningError> for AggregateSnapshotError {
-    fn from(error: LearningError) -> Self { Self::Learning(error) }
+    fn from(error: LearningError) -> Self {
+        Self::Learning(error)
+    }
 }
 
-fn progression_reference(state: &CharacterState, character_id: &CharacterId) -> Result<f64, AggregateSnapshotError> {
+fn progression_reference(
+    state: &CharacterState,
+    character_id: &CharacterId,
+) -> Result<f64, AggregateSnapshotError> {
     let engine_at = state.emotional_engine(character_id)?.state_updated_at();
     let learning = state.learning(character_id)?;
-    let learned_at = FEEDBACK_CATEGORIES.iter()
+    let learned_at = FEEDBACK_CATEGORIES
+        .iter()
         .filter_map(|category| learning.evidence(*category))
         .filter_map(|record| record.last_at)
         .fold(learning.revision().created_at, f64::max);
     Ok(engine_at.max(learned_at))
 }
 fn check_not_backwards(now: f64, reference: f64) -> Result<(), AggregateSnapshotError> {
-    if !now.is_finite() || now < 0.0 || now < reference { return Err(AggregateSnapshotError::InvalidTimestamp); }
+    if !now.is_finite() || now < 0.0 || now < reference {
+        return Err(AggregateSnapshotError::InvalidTimestamp);
+    }
     Ok(())
 }
 impl AggregateSnapshot {
-    fn flatten_learning_payload(payload: &str, expected_id: &CharacterId) -> Result<Value, AggregateSnapshotError> {
+    fn flatten_learning_payload(
+        payload: &str,
+        expected_id: &CharacterId,
+    ) -> Result<Value, AggregateSnapshotError> {
         let mut value: Value = serde_json::from_str(payload)
             .map_err(|error| AggregateSnapshotError::Serialization(error.to_string()))?;
-        let object = value.as_object_mut()
-            .ok_or_else(|| AggregateSnapshotError::Serialization("learning payload must be an object".to_owned()))?;
-        if object.remove("schema_version").and_then(|version| version.as_u64())
+        let object = value.as_object_mut().ok_or_else(|| {
+            AggregateSnapshotError::Serialization("learning payload must be an object".to_owned())
+        })?;
+        if object
+            .remove("schema_version")
+            .and_then(|version| version.as_u64())
             != Some(u64::from(LEARNING_SCHEMA))
         {
             return Err(AggregateSnapshotError::UnsupportedSchema);
@@ -113,18 +140,27 @@ impl AggregateSnapshot {
 
     fn expand_learning_payload(&self) -> Result<String, AggregateSnapshotError> {
         let mut value = self.learning.clone();
-        let object = value.as_object_mut()
-            .ok_or_else(|| AggregateSnapshotError::Serialization("aggregate learning member must be an object".to_owned()))?;
+        let object = value.as_object_mut().ok_or_else(|| {
+            AggregateSnapshotError::Serialization(
+                "aggregate learning member must be an object".to_owned(),
+            )
+        })?;
         if object.contains_key("schema_version") || object.contains_key("character_id") {
             return Err(AggregateSnapshotError::UnsupportedSchema);
         }
         object.insert("schema_version".to_owned(), Value::from(LEARNING_SCHEMA));
-        object.insert("character_id".to_owned(), Value::from(self.character_id.as_str()));
+        object.insert(
+            "character_id".to_owned(),
+            Value::from(self.character_id.as_str()),
+        );
         serde_json::to_string(&value)
             .map_err(|error| AggregateSnapshotError::Serialization(error.to_string()))
     }
 
-    fn from_legacy_parts(snapshot: CharacterSnapshot, learning: Value) -> Result<Self, AggregateSnapshotError> {
+    fn from_legacy_parts(
+        snapshot: CharacterSnapshot,
+        learning: Value,
+    ) -> Result<Self, AggregateSnapshotError> {
         let emotional_state: Value = serde_json::from_str(&snapshot.emotional_engine_json)
             .map_err(|error| AggregateSnapshotError::Serialization(error.to_string()))?;
         let runtime_config: Value = serde_json::from_str(&snapshot.runtime_config_json)
@@ -159,28 +195,43 @@ impl AggregateSnapshot {
         Ok(snapshot)
     }
 
-    pub fn capture(state: &mut CharacterState, character_id: &CharacterId, now: f64) -> Result<Self, AggregateSnapshotError> {
+    pub fn capture(
+        state: &mut CharacterState,
+        character_id: &CharacterId,
+        now: f64,
+    ) -> Result<Self, AggregateSnapshotError> {
         check_not_backwards(now, progression_reference(state, character_id)?)?;
         let snapshot = state.snapshot(character_id, now)?;
-        let learning = Self::flatten_learning_payload(&state.serialize_learning(character_id)?, character_id)?;
+        let learning =
+            Self::flatten_learning_payload(&state.serialize_learning(character_id)?, character_id)?;
         Self::from_legacy_parts(snapshot, learning)
     }
 
     pub fn to_json(&self) -> Result<String, AggregateSnapshotError> {
-        if self.schema_version != AGGREGATE_SNAPSHOT_SCHEMA { return Err(AggregateSnapshotError::UnsupportedSchema); }
+        if self.schema_version != AGGREGATE_SNAPSHOT_SCHEMA {
+            return Err(AggregateSnapshotError::UnsupportedSchema);
+        }
         self.to_legacy_snapshot()?;
         let learning_json = self.expand_learning_payload()?;
         Self::validate_learning_payload(&self.to_legacy_snapshot()?, &learning_json)?;
-        serde_json::to_string(self).map_err(|error| AggregateSnapshotError::Serialization(error.to_string()))
+        serde_json::to_string(self)
+            .map_err(|error| AggregateSnapshotError::Serialization(error.to_string()))
     }
 
-    pub fn decode(payload: &str, expected_id: &CharacterId, now: f64) -> Result<DecodedAggregate, AggregateSnapshotError> {
+    pub fn decode(
+        payload: &str,
+        expected_id: &CharacterId,
+        now: f64,
+    ) -> Result<DecodedAggregate, AggregateSnapshotError> {
         let value: Value = serde_json::from_str(payload)
             .map_err(|error| AggregateSnapshotError::Serialization(error.to_string()))?;
         match value.get("schema_version").and_then(Value::as_u64) {
             Some(version) if version == u64::from(CHARACTER_SNAPSHOT_SCHEMA) => {
                 let snapshot = CharacterSnapshot::from_json(payload, expected_id, now)?;
-                Ok(DecodedAggregate { snapshot, learning_json: None })
+                Ok(DecodedAggregate {
+                    snapshot,
+                    learning_json: None,
+                })
             }
             Some(version) if version == u64::from(LEGACY_AGGREGATE_SNAPSHOT_SCHEMA) => {
                 Self::decode_legacy_v4(value, expected_id, now)
@@ -192,7 +243,11 @@ impl AggregateSnapshot {
         }
     }
 
-    fn decode_legacy_v4(value: Value, expected_id: &CharacterId, now: f64) -> Result<DecodedAggregate, AggregateSnapshotError> {
+    fn decode_legacy_v4(
+        value: Value,
+        expected_id: &CharacterId,
+        now: f64,
+    ) -> Result<DecodedAggregate, AggregateSnapshotError> {
         let legacy: LegacyAggregateV4 = serde_json::from_value(value)
             .map_err(|error| AggregateSnapshotError::Serialization(error.to_string()))?;
         if &legacy.character_id != expected_id || &legacy.snapshot.character_id != expected_id {
@@ -200,62 +255,117 @@ impl AggregateSnapshot {
         }
         if legacy.snapshot.schema_version != CHARACTER_SNAPSHOT_SCHEMA
             || !legacy.captured_at.is_finite()
-            || (legacy.captured_at - legacy.snapshot.captured_at).abs() > 1e-6 {
+            || (legacy.captured_at - legacy.snapshot.captured_at).abs() > 1e-6
+        {
             return Err(AggregateSnapshotError::InvalidTimestamp);
         }
         legacy.snapshot.validate_for(expected_id, now)?;
         Self::validate_learning_payload(&legacy.snapshot, &legacy.learning_json)?;
-        Ok(DecodedAggregate { snapshot: legacy.snapshot, learning_json: Some(legacy.learning_json) })
+        Ok(DecodedAggregate {
+            snapshot: legacy.snapshot,
+            learning_json: Some(legacy.learning_json),
+        })
     }
 
-    fn decode_v5(value: Value, expected_id: &CharacterId, now: f64) -> Result<DecodedAggregate, AggregateSnapshotError> {
+    fn decode_v5(
+        value: Value,
+        expected_id: &CharacterId,
+        now: f64,
+    ) -> Result<DecodedAggregate, AggregateSnapshotError> {
         let aggregate: Self = serde_json::from_value(value)
             .map_err(|error| AggregateSnapshotError::Serialization(error.to_string()))?;
-        if &aggregate.character_id != expected_id { return Err(AggregateSnapshotError::ScopeMismatch); }
-        if !aggregate.captured_at.is_finite() || aggregate.captured_at < 0.0 || aggregate.captured_at > now {
+        if &aggregate.character_id != expected_id {
+            return Err(AggregateSnapshotError::ScopeMismatch);
+        }
+        if !aggregate.captured_at.is_finite()
+            || aggregate.captured_at < 0.0
+            || aggregate.captured_at > now
+        {
             return Err(AggregateSnapshotError::InvalidTimestamp);
         }
         let snapshot = aggregate.to_legacy_snapshot()?;
         let learning_json = aggregate.expand_learning_payload()?;
         Self::validate_learning_payload(&snapshot, &learning_json)?;
-        Ok(DecodedAggregate { snapshot, learning_json: Some(learning_json) })
+        Ok(DecodedAggregate {
+            snapshot,
+            learning_json: Some(learning_json),
+        })
     }
 
-    fn validate_learning_payload(snapshot: &CharacterSnapshot, payload: &str) -> Result<(), AggregateSnapshotError> {
-        let policy = LearningPolicy { max_offset: 1.0, max_history: 64, ..LearningPolicy::default() };
-        let mut scratch = LearningState::new(snapshot.character_id.clone(), &snapshot.profile.baseline_traits, policy)?;
+    fn validate_learning_payload(
+        snapshot: &CharacterSnapshot,
+        payload: &str,
+    ) -> Result<(), AggregateSnapshotError> {
+        let policy = LearningPolicy {
+            max_offset: 1.0,
+            max_history: 64,
+            ..LearningPolicy::default()
+        };
+        let mut scratch = LearningState::new(
+            snapshot.character_id.clone(),
+            &snapshot.profile.baseline_traits,
+            policy,
+        )?;
         scratch.restore_json(&snapshot.character_id, payload, snapshot.captured_at)?;
         Ok(())
     }
 
-    pub fn restore_into(state: &mut CharacterState, character_id: &CharacterId, decoded: DecodedAggregate, now: f64) -> Result<(), AggregateSnapshotError> {
+    pub fn restore_into(
+        state: &mut CharacterState,
+        character_id: &CharacterId,
+        decoded: DecodedAggregate,
+        now: f64,
+    ) -> Result<(), AggregateSnapshotError> {
         check_not_backwards(now, progression_reference(state, character_id)?)?;
         if let Some(payload) = &decoded.learning_json {
             let mut scratch = state.learning(character_id)?.clone();
             scratch.restore_json(character_id, payload, now)?;
         }
-        let DecodedAggregate { snapshot, learning_json } = decoded;
+        let DecodedAggregate {
+            snapshot,
+            learning_json,
+        } = decoded;
         state.restore_snapshot(character_id, snapshot, now)?;
-        if let Some(payload) = &learning_json { state.restore_learning(character_id, payload, now)?; }
+        if let Some(payload) = &learning_json {
+            state.restore_learning(character_id, payload, now)?;
+        }
         Ok(())
     }
 }
 
 impl CharacterRegistry {
-    pub fn aggregate_snapshot_json(&mut self, id: &CharacterId, now: f64) -> Result<String, AggregateSnapshotError> {
-        let state = self.get_mut(id).ok_or(AggregateSnapshotError::Snapshot(SnapshotError::MissingCharacter))?;
+    pub fn aggregate_snapshot_json(
+        &mut self,
+        id: &CharacterId,
+        now: f64,
+    ) -> Result<String, AggregateSnapshotError> {
+        let state = self.get_mut(id).ok_or(AggregateSnapshotError::Snapshot(
+            SnapshotError::MissingCharacter,
+        ))?;
         AggregateSnapshot::capture(state, id, now)?.to_json()
     }
 
-    pub fn restore_aggregate_json(&mut self, id: &CharacterId, payload: &str, now: f64) -> Result<(), AggregateSnapshotError> {
+    pub fn restore_aggregate_json(
+        &mut self,
+        id: &CharacterId,
+        payload: &str,
+        now: f64,
+    ) -> Result<(), AggregateSnapshotError> {
         let decoded = AggregateSnapshot::decode(payload, id, now)?;
         if self.get(id).is_some() {
-            let state = self.get_mut(id).ok_or(AggregateSnapshotError::Snapshot(SnapshotError::MissingCharacter))?;
+            let state = self.get_mut(id).ok_or(AggregateSnapshotError::Snapshot(
+                SnapshotError::MissingCharacter,
+            ))?;
             return AggregateSnapshot::restore_into(state, id, decoded, now);
         }
-        let DecodedAggregate { snapshot, learning_json } = decoded;
+        let DecodedAggregate {
+            snapshot,
+            learning_json,
+        } = decoded;
         let mut state = CharacterState::from_snapshot(id, snapshot, now)?;
-        if let Some(payload) = &learning_json { state.restore_learning(id, payload, now)?; }
+        if let Some(payload) = &learning_json {
+            state.restore_learning(id, payload, now)?;
+        }
         self.insert(state)?;
         Ok(())
     }
@@ -296,7 +406,8 @@ mod tests {
             display_name: "Kira".to_owned(),
             identity_version: 1,
             baseline_traits: BTreeMap::new(),
-        }).unwrap();
+        })
+        .unwrap();
         AggregateSnapshot::restore_into(&mut restored, &id, decoded, 100.0).unwrap();
         assert_eq!(
             restored.emotional_state_json(&id).unwrap(),

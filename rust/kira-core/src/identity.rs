@@ -55,11 +55,20 @@ pub enum CoreError {
     #[cfg(feature = "sqlite")]
     Integrity(String),
     #[cfg(feature = "sqlite")]
-    SchemaVersion { found: i64, supported: i64 },
+    SchemaVersion {
+        found: i64,
+        supported: i64,
+    },
     #[cfg(feature = "sqlite")]
-    JournalMode { expected: String, actual: String },
+    JournalMode {
+        expected: String,
+        actual: String,
+    },
     #[cfg(feature = "sqlite")]
-    CharacterMismatch { expected: String, actual: String },
+    CharacterMismatch {
+        expected: String,
+        actual: String,
+    },
 }
 
 impl fmt::Display for CoreError {
@@ -75,11 +84,20 @@ impl fmt::Display for CoreError {
             #[cfg(feature = "sqlite")]
             Self::Integrity(message) => write!(f, "SQLite integrity check failed: {message}"),
             #[cfg(feature = "sqlite")]
-            Self::SchemaVersion { found, supported } => write!(f, "database schema version {found} is newer than supported version {supported}"),
+            Self::SchemaVersion { found, supported } => write!(
+                f,
+                "database schema version {found} is newer than supported version {supported}"
+            ),
             #[cfg(feature = "sqlite")]
-            Self::JournalMode { expected, actual } => write!(f, "SQLite journal mode mismatch: expected {expected}, found {actual}"),
+            Self::JournalMode { expected, actual } => write!(
+                f,
+                "SQLite journal mode mismatch: expected {expected}, found {actual}"
+            ),
             #[cfg(feature = "sqlite")]
-            Self::CharacterMismatch { expected, actual } => write!(f, "database character mismatch: expected {expected}, found {actual}"),
+            Self::CharacterMismatch { expected, actual } => write!(
+                f,
+                "database character mismatch: expected {expected}, found {actual}"
+            ),
         }
     }
 }
@@ -88,10 +106,14 @@ impl std::error::Error for CoreError {}
 
 #[cfg(feature = "sqlite")]
 impl From<rusqlite::Error> for CoreError {
-    fn from(value: rusqlite::Error) -> Self { Self::Sqlite(value) }
+    fn from(value: rusqlite::Error) -> Self {
+        Self::Sqlite(value)
+    }
 }
 
 #[cfg(feature = "sqlite")]
 impl From<std::io::Error> for CoreError {
-    fn from(value: std::io::Error) -> Self { Self::Io(value) }
+    fn from(value: std::io::Error) -> Self {
+        Self::Io(value)
+    }
 }

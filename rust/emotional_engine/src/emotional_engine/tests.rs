@@ -42,7 +42,13 @@ fn fresh_python_loaded_epoch_state_does_not_accrue_time_before_first_anchor() {
     let mut relationship = RelationshipState::default();
     state.behaviors.clear();
 
-    transitions::advance(&mut state, &mut relationship, &RuntimeConfig::default(), 86_400.0).unwrap();
+    transitions::advance(
+        &mut state,
+        &mut relationship,
+        &RuntimeConfig::default(),
+        86_400.0,
+    )
+    .unwrap();
 
     assert_eq!(state.energy, 76.0);
     assert_eq!(relationship, Default::default());
@@ -319,7 +325,14 @@ fn decay_is_gradual_and_energy_recovers() {
 #[test]
 fn emotional_decay_is_monotonic_and_returns_to_baselines_over_elapsed_time() {
     let mut engine = EmotionalEngine::new(10_000.0).unwrap();
-    let tracked = ["angry", "shy", "embarrassed", "frustrated", "excited", "fearful"];
+    let tracked = [
+        "angry",
+        "shy",
+        "embarrassed",
+        "frustrated",
+        "excited",
+        "fearful",
+    ];
     for emotion in tracked {
         engine.state.emotions.insert(emotion.to_string(), 96.0);
     }
@@ -334,7 +347,11 @@ fn emotional_decay_is_monotonic_and_returns_to_baselines_over_elapsed_time() {
         for (index, emotion) in tracked.iter().enumerate() {
             let current = engine.state.emotions.get(*emotion).copied().unwrap_or(0.0);
             assert!((0.0..=100.0).contains(&current), "{emotion}: {current}");
-            assert!(current <= previous[index], "{emotion} increased: {} -> {current}", previous[index]);
+            assert!(
+                current <= previous[index],
+                "{emotion} increased: {} -> {current}",
+                previous[index]
+            );
             previous[index] = current;
         }
         let playful = engine.state.behaviors["playful"];
@@ -345,9 +362,9 @@ fn emotional_decay_is_monotonic_and_returns_to_baselines_over_elapsed_time() {
         previous_gentle = gentle;
     }
 
-    assert!(tracked.iter().all(|emotion| {
-        engine.state.emotions.get(*emotion).copied().unwrap_or(0.0) < 0.8
-    }));
+    assert!(tracked
+        .iter()
+        .all(|emotion| { engine.state.emotions.get(*emotion).copied().unwrap_or(0.0) < 0.8 }));
     assert_eq!(engine.state.behaviors["playful"], 15.0);
     assert!(engine.state.behaviors.get("gentle").copied().unwrap_or(0.0) < 0.8);
 }
@@ -370,7 +387,11 @@ fn zero_elapsed_is_stable_and_extreme_elapsed_saturates_without_overflow() {
     assert!(engine.state.energy.is_finite());
     assert!(engine.relationship.as_ref().unwrap().tension.is_finite());
     assert!(engine.state.updated_at.is_finite());
-    assert!(engine.state.emotion_momentum.values().all(|value| value.is_finite()));
+    assert!(engine
+        .state
+        .emotion_momentum
+        .values()
+        .all(|value| value.is_finite()));
 }
 
 #[test]
@@ -495,18 +516,7 @@ fn partial_relationship_delta_json_keeps_python_defaults_and_ignores_unknown_key
 #[test]
 fn invalid_relationship_delta_json_is_rejected_by_both_constructors() {
     assert!(EmotionalEngine::with_config(
-        1_000.0,
-        1_320.0,
-        3_300.0,
-        0.0032,
-        0.7,
-        0.35,
-        2.0,
-        2_700.0,
-        21_600.0,
-        86_400.0,
-        80,
-        1.0,
+        1_000.0, 1_320.0, 3_300.0, 0.0032, 0.7, 0.35, 2.0, 2_700.0, 21_600.0, 86_400.0, 80, 1.0,
         "{",
     )
     .is_err());
@@ -530,18 +540,7 @@ fn invalid_relationship_delta_json_is_rejected_by_both_constructors() {
     let engine = configured_engine_with_relationship_deltas();
     let payload = engine.to_json().unwrap();
     assert!(EmotionalEngine::from_json_with_config(
-        &payload,
-        1_320.0,
-        3_300.0,
-        0.0032,
-        0.7,
-        0.35,
-        2.0,
-        2_700.0,
-        21_600.0,
-        86_400.0,
-        80,
-        1.0,
+        &payload, 1_320.0, 3_300.0, 0.0032, 0.7, 0.35, 2.0, 2_700.0, 21_600.0, 86_400.0, 80, 1.0,
         "{",
     )
     .is_err());
@@ -597,7 +596,10 @@ fn restore_keeps_full_runtime_and_relationship_delta_policy() {
     assert_eq!(restored.relationship.as_ref().unwrap().tension, 3.1);
 
     restored.advance(1_060.0).unwrap();
-    assert!((restored.relationship.as_ref().unwrap().tension - (3.1 - 4.0 * 60.0 / 86_400.0)).abs() < 0.0001);
+    assert!(
+        (restored.relationship.as_ref().unwrap().tension - (3.1 - 4.0 * 60.0 / 86_400.0)).abs()
+            < 0.0001
+    );
     assert!((restored.state.energy - 74.1).abs() < 0.0001);
     restored.observe_user_message(Vec::new(), 1_100.0).unwrap();
     assert_eq!(restored.state.emotions["bored"], 6.0);
@@ -609,19 +611,7 @@ fn restore_keeps_full_runtime_and_relationship_delta_policy() {
 #[test]
 fn configured_policy_and_batched_message_match_python_runtime_rules() {
     let mut engine = EmotionalEngine::with_config(
-        1_000.0,
-        60.0,
-        120.0,
-        0.01,
-        2.5,
-        1.25,
-        4.0,
-        2_700.0,
-        21_600.0,
-        86_400.0,
-        80,
-        1.0,
-        "{}",
+        1_000.0, 60.0, 120.0, 0.01, 2.5, 1.25, 4.0, 2_700.0, 21_600.0, 86_400.0, 80, 1.0, "{}",
     )
     .unwrap();
     engine
@@ -651,11 +641,17 @@ fn configured_policy_and_batched_message_match_python_runtime_rules() {
     engine.advance(1_060.0).unwrap();
     assert!((engine.state.emotions["sad"] - 7.5).abs() < 0.001);
     assert!((engine.state.energy - 72.85).abs() < 0.0001);
-    assert!((engine.relationship.as_ref().unwrap().tension - (8.0 - 4.0 * 60.0 / 86_400.0)).abs() < 0.0001);
+    assert!(
+        (engine.relationship.as_ref().unwrap().tension - (8.0 - 4.0 * 60.0 / 86_400.0)).abs()
+            < 0.0001
+    );
     let tension_after_elapsed = engine.relationship.as_ref().unwrap().tension;
     engine.advance(1_060.0).unwrap();
     assert!(engine.advance(1_000.0).is_err());
-    assert_eq!(engine.relationship.as_ref().unwrap().tension, tension_after_elapsed);
+    assert_eq!(
+        engine.relationship.as_ref().unwrap().tension,
+        tension_after_elapsed
+    );
 }
 
 #[test]
@@ -691,19 +687,7 @@ fn unknown_batched_signals_are_ignored_like_python_without_dropping_the_message(
 #[test]
 fn runtime_config_rejects_invalid_values_and_can_be_restored() {
     assert!(EmotionalEngine::with_config(
-        1_000.0,
-        0.0,
-        3_300.0,
-        0.0032,
-        0.7,
-        0.35,
-        2.0,
-        2_700.0,
-        21_600.0,
-        86_400.0,
-        80,
-        1.0,
-        "{}",
+        1_000.0, 0.0, 3_300.0, 0.0032, 0.7, 0.35, 2.0, 2_700.0, 21_600.0, 86_400.0, 80, 1.0, "{}",
     )
     .is_err());
     assert!(EmotionalEngine::with_config(
@@ -724,37 +708,13 @@ fn runtime_config_rejects_invalid_values_and_can_be_restored() {
     .is_err());
 
     let mut engine = EmotionalEngine::with_config(
-        1_000.0,
-        60.0,
-        120.0,
-        0.01,
-        2.5,
-        1.25,
-        4.0,
-        2_700.0,
-        21_600.0,
-        86_400.0,
-        80,
-        1.0,
-        "{}",
+        1_000.0, 60.0, 120.0, 0.01, 2.5, 1.25, 4.0, 2_700.0, 21_600.0, 86_400.0, 80, 1.0, "{}",
     )
     .unwrap();
     engine.observe_signal("excited", 1_000.0).unwrap();
     let payload = engine.to_json().unwrap();
     let mut restored = EmotionalEngine::from_json_with_config(
-        &payload,
-        60.0,
-        120.0,
-        0.01,
-        2.5,
-        1.25,
-        4.0,
-        2_700.0,
-        21_600.0,
-        86_400.0,
-        80,
-        1.0,
-        "{}",
+        &payload, 60.0, 120.0, 0.01, 2.5, 1.25, 4.0, 2_700.0, 21_600.0, 86_400.0, 80, 1.0, "{}",
     )
     .unwrap();
     restored.advance(1_060.0).unwrap();
@@ -854,7 +814,10 @@ fn repeated_or_unknown_model_signals_do_not_add_events_or_mutate_state() {
 
     assert_eq!(engine.state.emotions, before.emotions);
     assert_eq!(engine.state.behaviors, before.behaviors);
-    assert_eq!(engine.relationship.as_ref().unwrap(), before_relationship.as_ref().unwrap());
+    assert_eq!(
+        engine.relationship.as_ref().unwrap(),
+        before_relationship.as_ref().unwrap()
+    );
     assert_eq!(engine.state.energy, before.energy);
     assert_eq!(engine.state.last_user_signals, before.last_user_signals);
     assert_eq!(engine.state.recent_events.len(), before.recent_events.len());
@@ -975,18 +938,7 @@ fn twenty_four_hour_absence_adds_nostalgia() {
 #[test]
 fn recent_events_obey_configured_capacity_and_restore_defaults() {
     let mut engine = EmotionalEngine::with_config(
-        1_000.0,
-        1_320.0,
-        3_300.0,
-        0.0032,
-        0.7,
-        0.35,
-        2.0,
-        2_700.0,
-        21_600.0,
-        86_400.0,
-        2,
-        1.0,
+        1_000.0, 1_320.0, 3_300.0, 0.0032, 0.7, 0.35, 2.0, 2_700.0, 21_600.0, 86_400.0, 2, 1.0,
         "{}",
     )
     .unwrap();
@@ -1007,18 +959,7 @@ fn recent_events_obey_configured_capacity_and_restore_defaults() {
 #[test]
 fn away_policy_requires_ordered_finite_thresholds() {
     assert!(EmotionalEngine::with_config(
-        1_000.0,
-        1_320.0,
-        3_300.0,
-        0.0032,
-        0.7,
-        0.35,
-        2.0,
-        21_600.0,
-        2_700.0,
-        86_400.0,
-        80,
-        1.0,
+        1_000.0, 1_320.0, 3_300.0, 0.0032, 0.7, 0.35, 2.0, 21_600.0, 2_700.0, 86_400.0, 80, 1.0,
         "{}",
     )
     .is_err());
@@ -1165,8 +1106,8 @@ fn explicit_time_restore_rejects_future_interaction_and_event_timestamps() {
 
 fn configured_engine_with_decay_rate(rate: f64) -> EmotionalEngine {
     EmotionalEngine::with_config(
-        1_000.0, 1_320.0, 3_300.0, 0.0032, 0.7, 0.35, 2.0,
-        2_700.0, 21_600.0, 86_400.0, 80, rate, "{}",
+        1_000.0, 1_320.0, 3_300.0, 0.0032, 0.7, 0.35, 2.0, 2_700.0, 21_600.0, 86_400.0, 80, rate,
+        "{}",
     )
     .unwrap()
 }
@@ -1195,9 +1136,7 @@ fn character_decay_rates_produce_distinct_recovery_and_survive_snapshot_restore(
     let mut restored =
         EmotionalEngine::from_snapshot_parts(&state_json, &config_json, 2_320.0).unwrap();
     restored.advance(3_640.0).unwrap();
-    assert!(
-        (restored.state.emotions["excited"] - slow_value * 0.5_f64.powf(0.8)).abs() < 0.001
-    );
+    assert!((restored.state.emotions["excited"] - slow_value * 0.5_f64.powf(0.8)).abs() < 0.001);
 }
 
 #[test]
@@ -1221,6 +1160,14 @@ fn minimum_positive_half_life_and_max_decay_rate_keep_zero_elapsed_stable() {
     engine.state.emotions.insert("excited".into(), 80.0);
     engine.advance(1_000.0).unwrap();
     assert_eq!(engine.state.emotions["excited"], 80.0);
-    assert!(engine.state.emotions.values().all(|value| value.is_finite()));
-    assert!(engine.state.emotion_momentum.values().all(|value| value.is_finite()));
+    assert!(engine
+        .state
+        .emotions
+        .values()
+        .all(|value| value.is_finite()));
+    assert!(engine
+        .state
+        .emotion_momentum
+        .values()
+        .all(|value| value.is_finite()));
 }

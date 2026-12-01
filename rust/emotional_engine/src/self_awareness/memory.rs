@@ -2,7 +2,6 @@
 use super::*;
 
 impl SelfAwarenessRuntime {
-
     pub fn recall_memories(
         &self,
         id: &CharacterId,
@@ -15,7 +14,6 @@ impl SelfAwarenessRuntime {
             .recall_emotional_memories(id, query, now, limit)?)
     }
 
-
     /// Import validated legacy memory records atomically into this character's aggregate.
     pub fn restore_memories(
         &mut self,
@@ -27,7 +25,6 @@ impl SelfAwarenessRuntime {
             .restore_emotional_memories(id, payload, now)?;
         Ok(())
     }
-
 
     pub fn memories_json(&self, id: &CharacterId, now: i64) -> Result<String, SelfAwarenessError> {
         Ok(self.state(id)?.serialize_emotional_memories(id, now)?)

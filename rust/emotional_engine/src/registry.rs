@@ -57,4 +57,3 @@ impl CharacterRegistry {
         self.states.is_empty()
     }
 }
-

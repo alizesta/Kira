@@ -2,7 +2,6 @@
 use super::*;
 
 impl SelfAwarenessRuntime {
-
     /// Advance to `now` and project one character's current state for adapters.
     pub fn view(
         &mut self,
@@ -43,7 +42,6 @@ impl SelfAwarenessRuntime {
         Ok(view)
     }
 
-
     /// Build the stable production snapshot DTO natively from one character aggregate.
     pub fn production_snapshot_json(
         &mut self,
@@ -57,14 +55,26 @@ impl SelfAwarenessRuntime {
             .map_err(|error| SelfAwarenessError::Emotion(error.to_string()))?;
         let learning: serde_json::Value = serde_json::from_str(&self.learning_json(id)?)
             .map_err(|error| SelfAwarenessError::Emotion(error.to_string()))?;
-        let memories: serde_json::Value = serde_json::from_str(&self.memories_json(id, now)?)
-            .map_err(|_| SelfAwarenessError::Memory(MemoryError::InvalidRecord))?;
-        let recalled_records = self.recall_memories(id, query, now.floor() as i64, crate::policy::SELF_AWARENESS_RECALL_RESULT_LIMIT)?;
+        let memories: serde_json::Value =
+            serde_json::from_str(&self.memories_json(id, now.floor() as i64)?)
+                .map_err(|_| SelfAwarenessError::Memory(MemoryError::InvalidRecord))?;
+        let recalled_records = self.recall_memories(
+            id,
+            query,
+            now.floor() as i64,
+            crate::policy::SELF_AWARENESS_RECALL_RESULT_LIMIT,
+        )?;
         let recalled = serde_json::to_value(recalled_records)
             .map_err(|_| SelfAwarenessError::Memory(MemoryError::InvalidRecord))?;
         let projection = crate::projection::build_production_snapshot(
-            &state, &learning, memories, recalled, view.memory_count, now,
-        ).map_err(SelfAwarenessError::Emotion)?;
+            &state,
+            &learning,
+            memories,
+            recalled,
+            view.memory_count,
+            now,
+        )
+        .map_err(SelfAwarenessError::Emotion)?;
         serde_json::to_string(&projection)
             .map_err(|error| SelfAwarenessError::Emotion(error.to_string()))
     }

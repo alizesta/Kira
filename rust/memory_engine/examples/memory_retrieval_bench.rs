@@ -3,7 +3,10 @@
 //! Run with: cargo run --release -p kira-memory-engine --example memory_retrieval_bench
 use kira_memory_engine::{vectors::QuantizedVector, CharacterId, MemoryStore};
 use rusqlite::{params, Connection, TransactionBehavior};
-use std::{path::PathBuf, time::{Duration, Instant, SystemTime, UNIX_EPOCH}};
+use std::{
+    path::PathBuf,
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
+};
 
 const MODEL_TAG: &str = "kira-memory-bench-v1";
 const DIMENSIONS: usize = 16;
@@ -19,7 +22,9 @@ fn measure<F>(mut operation: F) -> Result<(Duration, Duration), Box<dyn std::err
 where
     F: FnMut() -> Result<(), Box<dyn std::error::Error>>,
 {
-    for _ in 0..10 { operation()?; }
+    for _ in 0..10 {
+        operation()?;
+    }
     let mut samples = Vec::with_capacity(100);
     for _ in 0..100 {
         let started = Instant::now();
@@ -64,14 +69,18 @@ fn run(size: usize, root: &PathBuf) -> Result<(), Box<dyn std::error::Error>> {
                  VALUES(?1,'kira','user','note',?2,?3,'permanent','active','active','benchmark',0,NULL,'[]',0,?4,?5,?5)",
                 params![id, topic, text, format!("benchmark:{index}"), index as i64 + 1],
             )?;
-            let encoded = QuantizedVector::from_f32(&synthetic_vector(index))
-                .ok_or_else(|| std::io::Error::other("synthetic vector unexpectedly quantized to zero"))?;
+            let encoded = QuantizedVector::from_f32(&synthetic_vector(index)).ok_or_else(|| {
+                std::io::Error::other("synthetic vector unexpectedly quantized to zero")
+            })?;
             transaction.execute(
                 "INSERT INTO vectors(character_id,fact_id,model_tag,dim,quantized,scale) VALUES('kira',?1,?2,?3,?4,?5)",
                 params![id, MODEL_TAG, DIMENSIONS as i64, encoded.to_bytes(), f64::from(encoded.scale)],
             )?;
         }
-        transaction.execute("UPDATE meta SET value=?1 WHERE key='vector_count'", params![size.to_string()])?;
+        transaction.execute(
+            "UPDATE meta SET value=?1 WHERE key='vector_count'",
+            params![size.to_string()],
+        )?;
         transaction.commit()?;
     }
     drop(connection);
@@ -80,14 +89,32 @@ fn run(size: usize, root: &PathBuf) -> Result<(), Box<dyn std::error::Error>> {
     let query = "سفر اضطراب";
     let query_vector = synthetic_vector(0);
     let lexical_preflight = store.retrieve(&character, query, 6, NOW, 2_000)?;
-    if lexical_preflight.first().is_none_or(|fact| !fact.text.contains("سفر و اضطراب")) {
-        return Err(format!("lexical retrieval correctness preflight failed at {size} facts").into());
+    if lexical_preflight
+        .first()
+        .is_none_or(|fact| !fact.text.contains("سفر و اضطراب"))
+    {
+        return Err(
+            format!("lexical retrieval correctness preflight failed at {size} facts").into(),
+        );
     }
     let hybrid_preflight = store.retrieve_hybrid(
-        &character, query, Some(&query_vector), Some(MODEL_TAG), 1, 6, NOW, 2_000, 20_000,
+        &character,
+        query,
+        Some(&query_vector),
+        Some(MODEL_TAG),
+        1,
+        6,
+        NOW,
+        2_000,
+        20_000,
     )?;
-    if hybrid_preflight.first().is_none_or(|fact| !fact.text.contains("سفر و اضطراب")) {
-        return Err(format!("hybrid retrieval correctness preflight failed at {size} facts").into());
+    if hybrid_preflight
+        .first()
+        .is_none_or(|fact| !fact.text.contains("سفر و اضطراب"))
+    {
+        return Err(
+            format!("hybrid retrieval correctness preflight failed at {size} facts").into(),
+        );
     }
 
     let (lexical_p50, lexical_p95) = measure(|| {
@@ -96,7 +123,15 @@ fn run(size: usize, root: &PathBuf) -> Result<(), Box<dyn std::error::Error>> {
     })?;
     let (hybrid_p50, hybrid_p95) = measure(|| {
         store.retrieve_hybrid(
-            &character, query, Some(&query_vector), Some(MODEL_TAG), 1, 6, NOW, 2_000, 20_000,
+            &character,
+            query,
+            Some(&query_vector),
+            Some(MODEL_TAG),
+            1,
+            6,
+            NOW,
+            2_000,
+            20_000,
         )?;
         Ok(())
     })?;

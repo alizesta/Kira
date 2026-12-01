@@ -1,8 +1,8 @@
 //! introspection operations for the self-awareness runtime facade.
 use super::*;
+use crate::introspection::SelfModelError;
 
 impl SelfAwarenessRuntime {
-
     /// Record explicit user-confirmed capability evidence atomically in the character's self-model.
     pub fn record_user_confirmed_capability(
         &mut self,
@@ -16,9 +16,17 @@ impl SelfAwarenessRuntime {
     ) -> Result<String, SelfAwarenessError> {
         check_time(now)?;
         let mut model = self.state(id)?.self_model(id)?.clone();
-        let outcome = model.record_user_confirmed_capability(
-            id, capability, evidence_id, now.floor() as i64, confidence, limit, correction,
-        ).map_err(SelfAwarenessError::SelfModel)?;
+        let outcome = model
+            .record_user_confirmed_capability(
+                id,
+                capability,
+                evidence_id,
+                now.floor() as i64,
+                confidence,
+                limit,
+                correction,
+            )
+            .map_err(SelfAwarenessError::SelfModel)?;
         self.state_mut(id)?.replace_self_model(id, model, now)?;
         serde_json::to_string(&serde_json::json!({
             "character_id": id.as_str(),
@@ -27,9 +35,9 @@ impl SelfAwarenessRuntime {
             "verified": true,
             "limit_recorded": outcome.limit_recorded,
             "correction_recorded": outcome.correction_recorded
-        })).map_err(|error| SelfAwarenessError::Emotion(error.to_string()))
+        }))
+        .map_err(|error| SelfAwarenessError::Emotion(error.to_string()))
     }
-
 
     /// Canonicalize tool observations and reflection hints inside Rust for one character.
     /// The complete self-model update is staged and committed only after all evidence validates.
@@ -43,38 +51,66 @@ impl SelfAwarenessRuntime {
         check_time(now)?;
         let tools_value: serde_json::Value = serde_json::from_str(tools_json)
             .map_err(|_| SelfAwarenessError::SelfModel(SelfModelError::InvalidModel))?;
-        let tools_array = tools_value.as_array()
+        let tools_array = tools_value
+            .as_array()
             .ok_or(SelfAwarenessError::SelfModel(SelfModelError::InvalidModel))?;
         let hint_value = match hint_json {
-            Some(payload) => Some(serde_json::from_str::<serde_json::Value>(payload)
-                .map_err(|_| SelfAwarenessError::SelfModel(SelfModelError::InvalidModel))?),
+            Some(payload) => Some(
+                serde_json::from_str::<serde_json::Value>(payload)
+                    .map_err(|_| SelfAwarenessError::SelfModel(SelfModelError::InvalidModel))?,
+            ),
             None => None,
         };
         let read_confidence = |value: Option<&serde_json::Value>| -> Option<f64> {
-            value.and_then(|item| item.as_f64()
-                .or_else(|| item.as_str().and_then(|text| text.parse::<f64>().ok())))
+            value.and_then(|item| {
+                item.as_f64()
+                    .or_else(|| item.as_str().and_then(|text| text.parse::<f64>().ok()))
+            })
         };
-        let tools: Vec<crate::introspection::ToolEvidenceInput> = tools_array.iter()
+        let tools: Vec<crate::introspection::ToolEvidenceInput> = tools_array
+            .iter()
             .filter_map(|item| item.as_object())
             .take(MAX_TOOL_OBSERVATIONS)
             .map(|tool| crate::introspection::ToolEvidenceInput {
-                status: tool.get("status").and_then(serde_json::Value::as_str).unwrap_or("").to_owned(),
-                tool: tool.get("tool").and_then(serde_json::Value::as_str).unwrap_or("x").to_owned(),
-                capability: tool.get("capability").and_then(serde_json::Value::as_str).unwrap_or("").to_owned(),
+                status: tool
+                    .get("status")
+                    .and_then(serde_json::Value::as_str)
+                    .unwrap_or("")
+                    .to_owned(),
+                tool: tool
+                    .get("tool")
+                    .and_then(serde_json::Value::as_str)
+                    .unwrap_or("x")
+                    .to_owned(),
+                capability: tool
+                    .get("capability")
+                    .and_then(serde_json::Value::as_str)
+                    .unwrap_or("")
+                    .to_owned(),
                 confidence: read_confidence(tool.get("confidence")),
-                limit: tool.get("limit").and_then(serde_json::Value::as_str).unwrap_or("").to_owned(),
+                limit: tool
+                    .get("limit")
+                    .and_then(serde_json::Value::as_str)
+                    .unwrap_or("")
+                    .to_owned(),
                 limit_confidence: read_confidence(tool.get("limit_confidence")),
             })
             .collect();
-        let hint_text = hint_value.as_ref().and_then(|value| value.get("text"))
-            .and_then(serde_json::Value::as_str).unwrap_or("");
-        let hint_signature = hint_value.as_ref().and_then(|value| value.get("signature"))
-            .and_then(serde_json::Value::as_str).unwrap_or("reply");
+        let hint_text = hint_value
+            .as_ref()
+            .and_then(|value| value.get("text"))
+            .and_then(serde_json::Value::as_str)
+            .unwrap_or("");
+        let hint_signature = hint_value
+            .as_ref()
+            .and_then(|value| value.get("signature"))
+            .and_then(serde_json::Value::as_str)
+            .unwrap_or("reply");
 
         let mut model = self.state(id)?.self_model(id)?.clone();
-        let outcome = model.observe_tool_evidence(
-            id, &tools, hint_text, hint_signature, now.floor() as i64,
-        ).map_err(SelfAwarenessError::SelfModel)?;
+        let outcome = model
+            .observe_tool_evidence(id, &tools, hint_text, hint_signature, now.floor() as i64)
+            .map_err(SelfAwarenessError::SelfModel)?;
         self.state_mut(id)?.replace_self_model(id, model, now)?;
         serde_json::to_string(&serde_json::json!({
             "evidence": outcome.evidence,
@@ -82,9 +118,9 @@ impl SelfAwarenessRuntime {
             "limits": outcome.limits,
             "errors": outcome.errors,
             "hint": outcome.hint,
-        })).map_err(|error| SelfAwarenessError::Emotion(error.to_string()))
+        }))
+        .map_err(|error| SelfAwarenessError::Emotion(error.to_string()))
     }
-
 
     /// Atomically replace a character's self-model after scope and evidence validation.
     pub fn replace_self_model(
@@ -96,11 +132,9 @@ impl SelfAwarenessRuntime {
         Ok(self.state_mut(id)?.replace_self_model(id, model, now)?)
     }
 
-
     pub fn record_uncertainty(&mut self, id: &CharacterId) -> Result<u64, SelfAwarenessError> {
         Ok(self.state_mut(id)?.record_uncertainty(id)?)
     }
-
 
     pub fn record_error(
         &mut self,
@@ -110,7 +144,6 @@ impl SelfAwarenessRuntime {
     ) -> Result<u64, SelfAwarenessError> {
         Ok(self.state_mut(id)?.record_error(id, evidence_ids, now)?)
     }
-
 
     pub fn record_verified_correction(
         &mut self,
@@ -122,7 +155,6 @@ impl SelfAwarenessRuntime {
             .state_mut(id)?
             .record_verified_correction(id, evidence_ids, now)?)
     }
-
 
     pub fn publish_reflection(
         &mut self,

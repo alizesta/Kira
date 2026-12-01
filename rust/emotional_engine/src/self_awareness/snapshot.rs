@@ -2,7 +2,6 @@
 use super::*;
 
 impl SelfAwarenessRuntime {
-
     /// Capture and restore the complete schema-v5 aggregate, including learning.
     pub fn aggregate_snapshot_json(
         &mut self,
@@ -13,7 +12,6 @@ impl SelfAwarenessRuntime {
             .aggregate_snapshot_json(id, now)
             .map_err(SelfAwarenessError::AggregateSnapshot)
     }
-
 
     pub fn restore_aggregate_json(
         &mut self,
@@ -26,7 +24,6 @@ impl SelfAwarenessRuntime {
             .map_err(SelfAwarenessError::AggregateSnapshot)
     }
 
-
     pub fn snapshot_json(
         &mut self,
         id: &CharacterId,
@@ -34,7 +31,6 @@ impl SelfAwarenessRuntime {
     ) -> Result<String, SelfAwarenessError> {
         self.aggregate_snapshot_json(id, now)
     }
-
 
     /// Restore one character atomically; a snapshot for an unregistered ID installs a new state.
     pub fn restore_snapshot_json(
@@ -67,31 +63,50 @@ mod model_signal_tests {
         let mut runtime = SelfAwarenessRuntime::new();
         runtime.register(profile("kira"), 0.0).unwrap();
 
-        let first = runtime.prepare_memory_event(
-            &id, "interaction", "A meaningful user interaction", 0.0, 1.0, Some("down"),
-        ).unwrap().unwrap();
+        let first = runtime
+            .prepare_memory_event(
+                &id,
+                "interaction",
+                "A meaningful user interaction",
+                0.0,
+                1.0,
+                Some("down"),
+            )
+            .unwrap()
+            .unwrap();
         assert!(matches!(&first, EmotionEventPayload::MemoryCreated { .. }));
-        runtime.apply_event(&EmotionEvent {
-            event_id: "memory-create-1".into(),
-            character_id: "kira".into(),
-            occurred_at: 1.0,
-            confidence: 1.0,
-            provenance: EventProvenance::System,
-            payload: first,
-        }).unwrap();
+        runtime
+            .apply_event(&EmotionEvent {
+                event_id: "memory-create-1".into(),
+                character_id: "kira".into(),
+                occurred_at: 1.0,
+                confidence: 1.0,
+                provenance: EventProvenance::System,
+                payload: first,
+            })
+            .unwrap();
 
-        let second = runtime.prepare_memory_event(
-            &id, "interaction", "A meaningful user interaction", 0.0, 2_592_000.0, Some("down"),
-        ).unwrap().unwrap();
+        let second = runtime
+            .prepare_memory_event(
+                &id,
+                "interaction",
+                "A meaningful user interaction",
+                0.0,
+                2_592_000.0,
+                Some("down"),
+            )
+            .unwrap()
+            .unwrap();
         match second {
             EmotionEventPayload::MemoryReinforced { impact_delta, .. } => {
                 assert_eq!(impact_delta, 4.0);
             }
             _ => panic!("expected a native memory reinforcement event"),
         }
-        assert!(runtime.prepare_memory_event(
-            &id, "interaction", "   ", 16.0, 2.0, Some("down"),
-        ).unwrap().is_none());
+        assert!(runtime
+            .prepare_memory_event(&id, "interaction", "   ", 16.0, 2.0, Some("down"),)
+            .unwrap()
+            .is_none());
     }
 
     #[test]
@@ -111,32 +126,41 @@ mod model_signal_tests {
         let id = CharacterId::new("kira").unwrap();
         let mut runtime = SelfAwarenessRuntime::new();
         runtime.register(profile("kira"), 0.0).unwrap();
-        runtime.observe_user_turn(
-            &id,
-            &UserTurn {
-                signals: vec![UserSignal::Down],
-                model_signals: Vec::new(),
-                model_weight: DEFAULT_MODEL_SIGNAL_WEIGHT,
-            },
-            1.0,
-        ).unwrap();
+        runtime
+            .observe_user_turn(
+                &id,
+                &UserTurn {
+                    signals: vec![UserSignal::Down],
+                    model_signals: Vec::new(),
+                    model_weight: DEFAULT_MODEL_SIGNAL_WEIGHT,
+                },
+                1.0,
+            )
+            .unwrap();
 
-        let result = runtime.unseen_model_signals(
-            &id,
-            &[
-                UserSignal::Down,
-                UserSignal::Stressed,
-                UserSignal::Excited,
-                UserSignal::Apology,
-            ],
-        ).unwrap();
+        let result = runtime
+            .unseen_model_signals(
+                &id,
+                &[
+                    UserSignal::Down,
+                    UserSignal::Stressed,
+                    UserSignal::Excited,
+                    UserSignal::Apology,
+                ],
+            )
+            .unwrap();
         assert_eq!(result, vec![UserSignal::Stressed]);
 
-        let capped = runtime.unseen_model_signals(
-            &id,
-            &[UserSignal::Stressed, UserSignal::Excited, UserSignal::Apology],
-        ).unwrap();
+        let capped = runtime
+            .unseen_model_signals(
+                &id,
+                &[
+                    UserSignal::Stressed,
+                    UserSignal::Excited,
+                    UserSignal::Apology,
+                ],
+            )
+            .unwrap();
         assert_eq!(capped, vec![UserSignal::Stressed, UserSignal::Excited]);
     }
-}
 }

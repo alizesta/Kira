@@ -2,11 +2,10 @@
 use std::collections::{HashMap, HashSet};
 
 const STOP_WORDS: &[&str] = &[
-    "و", "در", "به", "از", "که", "را", "این", "آن", "با", "برای", "من", "تو", "او",
-    "ما", "شما", "هم", "یا", "اما", "اگر", "هست", "است", "بود", "می", "رو", "ها",
-    "های", "یه", "یک", "تا", "بر", "the", "a", "an", "is", "are", "was", "were",
-    "to", "of", "and", "in", "on", "for", "it", "i", "you", "he", "she", "my", "me",
-    "that", "this", "be", "do", "does", "did",
+    "و", "در", "به", "از", "که", "را", "این", "آن", "با", "برای", "من", "تو", "او", "ما", "شما",
+    "هم", "یا", "اما", "اگر", "هست", "است", "بود", "می", "رو", "ها", "های", "یه", "یک", "تا", "بر",
+    "the", "a", "an", "is", "are", "was", "were", "to", "of", "and", "in", "on", "for", "it", "i",
+    "you", "he", "she", "my", "me", "that", "this", "be", "do", "does", "did",
 ];
 
 const BM25_K1: f64 = 1.4;
@@ -14,7 +13,8 @@ const BM25_B: f64 = 0.75;
 pub const MIN_BM25_RATIO: f64 = 0.35;
 
 fn is_mark(character: char) -> bool {
-    matches!(character,
+    matches!(
+        character,
         '\u{0640}' | '\u{0670}' | '\u{200d}' | '\u{200e}' | '\u{200f}'
     ) || ('\u{064b}'..='\u{065f}').contains(&character)
 }
@@ -27,8 +27,12 @@ fn map_character(character: char) -> char {
         'أ' | 'إ' | 'ٱ' => 'ا',
         'ؤ' => 'و',
         'ئ' => 'ی',
-        '۰'..='۹' => char::from_u32('0' as u32 + (character as u32 - '۰' as u32)).unwrap_or(character),
-        '٠'..='٩' => char::from_u32('0' as u32 + (character as u32 - '٠' as u32)).unwrap_or(character),
+        '۰'..='۹' => {
+            char::from_u32('0' as u32 + (character as u32 - '۰' as u32)).unwrap_or(character)
+        }
+        '٠'..='٩' => {
+            char::from_u32('0' as u32 + (character as u32 - '٠' as u32)).unwrap_or(character)
+        }
         _ => character,
     }
 }
@@ -75,7 +79,8 @@ fn base_words(text: &str) -> Vec<String> {
         .into_iter()
         .filter(|word| {
             !is_stop_word(word)
-                && (word.chars().count() >= 2 || word.chars().all(|character| character.is_numeric()))
+                && (word.chars().count() >= 2
+                    || word.chars().all(|character| character.is_numeric()))
         })
         .collect()
 }
@@ -150,18 +155,48 @@ fn is_smalltalk(text: &str) -> bool {
         .to_lowercase()
         .chars()
         .filter(|character| {
-            !character.is_whitespace()
-                && !matches!(*character, '.' | '!' | '?' | '؟' | '،' | ',')
+            !character.is_whitespace() && !matches!(*character, '.' | '!' | '?' | '؟' | '،' | ',')
         })
         .collect();
     matches!(
         compact.as_str(),
-        "سلام" | "درود" | "هی" | "های" | "صبحبخیر" | "شببخیر" | "خوبی"
-            | "چطوری" | "چهخبر" | "ممنون" | "مرسی" | "مچکر" | "باشه" | "اوکی"
-            | "آره" | "اره" | "نه" | "خب" | "خوب" | "عالی" | "بای" | "خداحافظ"
-            | "hi" | "hello" | "hey" | "thanks" | "thankyou" | "ok" | "okay"
-            | "yes" | "yeah" | "no" | "nope" | "bye" | "goodmorning"
-            | "goodnight" | "howareyou"
+        "سلام"
+            | "درود"
+            | "هی"
+            | "های"
+            | "صبحبخیر"
+            | "شببخیر"
+            | "خوبی"
+            | "چطوری"
+            | "چهخبر"
+            | "ممنون"
+            | "مرسی"
+            | "مچکر"
+            | "باشه"
+            | "اوکی"
+            | "آره"
+            | "اره"
+            | "نه"
+            | "خب"
+            | "خوب"
+            | "عالی"
+            | "بای"
+            | "خداحافظ"
+            | "hi"
+            | "hello"
+            | "hey"
+            | "thanks"
+            | "thankyou"
+            | "ok"
+            | "okay"
+            | "yes"
+            | "yeah"
+            | "no"
+            | "nope"
+            | "bye"
+            | "goodmorning"
+            | "goodnight"
+            | "howareyou"
     )
 }
 
@@ -179,16 +214,13 @@ pub fn needs_recall(text: &str) -> bool {
 }
 
 /// BM25 scores for tokenized documents keyed by their stable IDs.
-pub fn bm25(
-    documents: &HashMap<String, Vec<String>>,
-    query: &[String],
-) -> HashMap<String, f64> {
+pub fn bm25(documents: &HashMap<String, Vec<String>>, query: &[String]) -> HashMap<String, f64> {
     let count = documents.len();
     if count == 0 || query.is_empty() {
         return HashMap::new();
     }
-    let average_length = (documents.values().map(Vec::len).sum::<usize>() as f64 / count as f64)
-        .max(1.0);
+    let average_length =
+        (documents.values().map(Vec::len).sum::<usize>() as f64 / count as f64).max(1.0);
     let mut document_frequency: HashMap<&str, usize> = HashMap::new();
     for values in documents.values() {
         let unique: HashSet<&str> = values.iter().map(String::as_str).collect();
@@ -257,7 +289,10 @@ pub fn rank_texts_with_ratio(texts: &[String], query: &str, min_ratio: f64) -> V
         })
         .collect();
     ranked.sort_by(|left, right| {
-        right.1.total_cmp(&left.1).then_with(|| left.0.cmp(&right.0))
+        right
+            .1
+            .total_cmp(&left.1)
+            .then_with(|| left.0.cmp(&right.0))
     });
     ranked.into_iter().map(|(index, _)| index).collect()
 }
@@ -294,13 +329,35 @@ mod tests {
 
     #[test]
     fn python_normalization_and_token_fixture() {
-        assert_eq!(normalize("ي و ك و ۱۲۳ و نیم‌فاصله"), "ی و ک و 123 و نیم فاصله");
+        assert_eq!(
+            normalize("ي و ك و ۱۲۳ و نیم‌فاصله"),
+            "ی و ک و 123 و نیم فاصله"
+        );
         assert_eq!(
             tokens("من فردا آزمون دارم و نگرانم"),
-            vec!["فردا","آزمون","دارم","نگرانم","#فرد","#ردا","#آزم","#زمو","#مون","#دار","#ارم","#نگر","#گرا","#ران","#انم"]
+            vec![
+                "فردا",
+                "آزمون",
+                "دارم",
+                "نگرانم",
+                "#فرد",
+                "#ردا",
+                "#آزم",
+                "#زمو",
+                "#مون",
+                "#دار",
+                "#ارم",
+                "#نگر",
+                "#گرا",
+                "#ران",
+                "#انم"
+            ]
         );
         assert!(!needs_recall("سلام"));
-        assert!(quote_in("اسمم علی است", "اسمم علی است و در تهران زندگی می‌کنم"));
+        assert!(quote_in(
+            "اسمم علی است",
+            "اسمم علی است و در تهران زندگی می‌کنم"
+        ));
         assert!(!quote_in("اسمم رضا است", "اسمم علی است"));
     }
 
@@ -315,19 +372,36 @@ mod tests {
             normalization["expected"].as_str().unwrap()
         );
         let tokenization = &text_fixture["tokenization"];
-        let expected_tokens: Vec<String> = serde_json::from_value(tokenization["expected"].clone()).unwrap();
-        assert_eq!(tokens(tokenization["input"].as_str().unwrap()), expected_tokens);
+        let expected_tokens: Vec<String> =
+            serde_json::from_value(tokenization["expected"].clone()).unwrap();
+        assert_eq!(
+            tokens(tokenization["input"].as_str().unwrap()),
+            expected_tokens
+        );
         let query = &text_fixture["query_expansion"];
         let expected_terms: Vec<String> = serde_json::from_value(query["terms"].clone()).unwrap();
-        let expected_query_tokens: Vec<String> = serde_json::from_value(query["tokens"].clone()).unwrap();
-        assert_eq!(query_terms(query["input"].as_str().unwrap()), expected_terms);
-        assert_eq!(query_tokens(query["input"].as_str().unwrap()), expected_query_tokens);
+        let expected_query_tokens: Vec<String> =
+            serde_json::from_value(query["tokens"].clone()).unwrap();
+        assert_eq!(
+            query_terms(query["input"].as_str().unwrap()),
+            expected_terms
+        );
+        assert_eq!(
+            query_tokens(query["input"].as_str().unwrap()),
+            expected_query_tokens
+        );
         for case in text_fixture["smalltalk"].as_array().unwrap() {
-            assert_eq!(needs_recall(case["input"].as_str().unwrap()), case["expected"].as_bool().unwrap());
+            assert_eq!(
+                needs_recall(case["input"].as_str().unwrap()),
+                case["expected"].as_bool().unwrap()
+            );
         }
         for case in text_fixture["quote_validation"].as_array().unwrap() {
             assert_eq!(
-                quote_in(case["quote"].as_str().unwrap(), case["source"].as_str().unwrap()),
+                quote_in(
+                    case["quote"].as_str().unwrap(),
+                    case["source"].as_str().unwrap()
+                ),
                 case["expected"].as_bool().unwrap()
             );
         }

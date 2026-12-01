@@ -8,17 +8,63 @@ use serde_json::{json, Map, Value};
 use std::collections::{BTreeMap, HashSet};
 
 const ALLOWED_EMOTIONS: &[&str] = &[
-    "neutral", "happy", "sad", "angry", "fearful", "disgusted", "surprised",
-    "curious", "proud", "arrogant", "smug", "playful", "teasing", "tsundere",
-    "bored", "frustrated", "affectionate", "flirty", "shy", "embarrassed",
-    "jealous", "laughing", "annoyed", "protective", "excited", "thinking",
-    "calm", "hopeful", "disappointed", "lonely", "guilty", "grateful",
-    "nostalgic", "confident", "confused", "relieved", "content",
+    "neutral",
+    "happy",
+    "sad",
+    "angry",
+    "fearful",
+    "disgusted",
+    "surprised",
+    "curious",
+    "proud",
+    "arrogant",
+    "smug",
+    "playful",
+    "teasing",
+    "tsundere",
+    "bored",
+    "frustrated",
+    "affectionate",
+    "flirty",
+    "shy",
+    "embarrassed",
+    "jealous",
+    "laughing",
+    "annoyed",
+    "protective",
+    "excited",
+    "thinking",
+    "calm",
+    "hopeful",
+    "disappointed",
+    "lonely",
+    "guilty",
+    "grateful",
+    "nostalgic",
+    "confident",
+    "confused",
+    "relieved",
+    "content",
 ];
 const ALLOWED_BEHAVIORS: &[&str] = &[
-    "playful", "teasing", "tsundere", "sarcastic", "quiet", "affectionate",
-    "clingy", "stubborn", "sulking", "cheerful", "reserved", "protective",
-    "focused", "flirty", "curious", "gentle", "formal", "energetic",
+    "playful",
+    "teasing",
+    "tsundere",
+    "sarcastic",
+    "quiet",
+    "affectionate",
+    "clingy",
+    "stubborn",
+    "sulking",
+    "cheerful",
+    "reserved",
+    "protective",
+    "focused",
+    "flirty",
+    "curious",
+    "gentle",
+    "formal",
+    "energetic",
 ];
 
 fn normalize_scores(raw: Option<&Value>, allowed: &[&str], label: &str) -> Result<Value, String> {
@@ -42,15 +88,24 @@ pub struct LegacyRuntimeImport {
 }
 
 fn number(value: Option<&Value>, fallback: f64, label: &str) -> Result<f64, String> {
-    let Some(value) = value else { return Ok(fallback) };
-    let parsed = value.as_f64().ok_or_else(|| format!("legacy {label} must be numeric"))?;
+    let Some(value) = value else {
+        return Ok(fallback);
+    };
+    let parsed = value
+        .as_f64()
+        .ok_or_else(|| format!("legacy {label} must be numeric"))?;
     if !parsed.is_finite() {
         return Err(format!("legacy {label} must be finite"));
     }
     Ok(parsed)
 }
 
-fn bounded_time(value: Option<&Value>, fallback: f64, now: f64, label: &str) -> Result<f64, String> {
+fn bounded_time(
+    value: Option<&Value>,
+    fallback: f64,
+    now: f64,
+    label: &str,
+) -> Result<f64, String> {
     let parsed = number(value, fallback, label)?;
     if parsed < 0.0 {
         return Err(format!("legacy {label} must be non-negative"));
@@ -59,8 +114,12 @@ fn bounded_time(value: Option<&Value>, fallback: f64, now: f64, label: &str) -> 
 }
 
 fn counter(value: Option<&Value>, fallback: u32, label: &str) -> Result<u32, String> {
-    let Some(value) = value else { return Ok(fallback) };
-    let parsed = value.as_u64().ok_or_else(|| format!("legacy {label} must be a non-negative integer"))?;
+    let Some(value) = value else {
+        return Ok(fallback);
+    };
+    let parsed = value
+        .as_u64()
+        .ok_or_else(|| format!("legacy {label} must be a non-negative integer"))?;
     u32::try_from(parsed).map_err(|_| format!("legacy {label} exceeds u32"))
 }
 
@@ -83,7 +142,10 @@ pub fn memory_id(character_id: &str, kind: &str, signal: Option<&str>, text: &st
         }
         hash
     }
-    let material = format!("{character_id}\u{1f}{kind}\u{1f}{}\u{1f}{text}", signal.unwrap_or(""));
+    let material = format!(
+        "{character_id}\u{1f}{kind}\u{1f}{}\u{1f}{text}",
+        signal.unwrap_or("")
+    );
     let bytes = material.as_bytes();
     format!(
         "legacy-{:016x}{:016x}",
@@ -93,22 +155,37 @@ pub fn memory_id(character_id: &str, kind: &str, signal: Option<&str>, text: &st
 }
 
 fn import_memories(character_id: &str, raw: Option<&Value>, now: f64) -> Result<String, String> {
-    let Some(raw) = raw else { return Ok("[]".to_owned()) };
-    let records = raw.as_array().ok_or_else(|| "legacy memories must be an array".to_owned())?;
+    let Some(raw) = raw else {
+        return Ok("[]".to_owned());
+    };
+    let records = raw
+        .as_array()
+        .ok_or_else(|| "legacy memories must be an array".to_owned())?;
     let mut migrated = Vec::new();
     let mut seen = HashSet::new();
     for (index, item) in records.iter().enumerate() {
-        let Some(item) = item.as_object() else { continue };
-        let kind = item.get("kind").and_then(Value::as_str).unwrap_or("interaction");
+        let Some(item) = item.as_object() else {
+            continue;
+        };
+        let kind = item
+            .get("kind")
+            .and_then(Value::as_str)
+            .unwrap_or("interaction");
         if kind != "interaction" && kind != "kira_emotion" {
             continue;
         }
-        let text = item.get("text").and_then(Value::as_str).unwrap_or("").trim();
+        let text = item
+            .get("text")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .trim();
         if text.is_empty() {
             continue;
         }
         if text.chars().count() > 280 {
-            return Err(format!("legacy memory {index} exceeds the 280-character limit"));
+            return Err(format!(
+                "legacy memory {index} exceeds the 280-character limit"
+            ));
         }
         let impact = number(item.get("impact"), 0.0, "memory impact")?.clamp(0.0, 100.0);
         let created = bounded_time(item.get("created"), 0.0, now, "memory created")?.floor() as i64;
@@ -117,15 +194,20 @@ fn import_memories(character_id: &str, raw: Option<&Value>, now: f64) -> Result<
             created as f64,
             now,
             "memory reinforced_at",
-        )?.floor() as i64).max(created);
-        let recalled = bounded_time(item.get("last_recalled"), 0.0, now, "memory last_recalled")?.floor() as i64;
+        )?
+        .floor() as i64)
+            .max(created);
+        let recalled = bounded_time(item.get("last_recalled"), 0.0, now, "memory last_recalled")?
+            .floor() as i64;
         let recall_count = counter(item.get("recall_count"), 0, "memory recall_count")?;
         let reinforcements = counter(item.get("reinforcements"), 0, "memory reinforcements")?;
         let signal = if kind == "interaction" {
             match item.get("signal").and_then(Value::as_str) {
                 Some(value) if UserSignal::parse(value).is_some() => Some(value),
                 Some(value) if !value.is_empty() => {
-                    return Err(format!("legacy memory {index} has an unsupported user signal"));
+                    return Err(format!(
+                        "legacy memory {index} has an unsupported user signal"
+                    ));
                 }
                 _ => None,
             }
@@ -134,7 +216,9 @@ fn import_memories(character_id: &str, raw: Option<&Value>, now: f64) -> Result<
         };
         let id = memory_id(character_id, kind, signal, text);
         if !seen.insert(id.clone()) {
-            return Err(format!("legacy memory {index} duplicates an earlier record"));
+            return Err(format!(
+                "legacy memory {index} duplicates an earlier record"
+            ));
         }
         let provenance = if kind == "interaction" {
             json!({"user_interaction": {"signal": signal}})
@@ -168,7 +252,9 @@ fn import_learning(
     raw_state: &Map<String, Value>,
     now: f64,
 ) -> Result<String, String> {
-    let raw_traits = raw_state.get("personality_traits").and_then(Value::as_object);
+    let raw_traits = raw_state
+        .get("personality_traits")
+        .and_then(Value::as_object);
     let mut traits = baseline.clone();
     if let Some(raw_traits) = raw_traits {
         for (name, value) in raw_traits {
@@ -189,20 +275,29 @@ fn import_learning(
 
     let raw_evidence = match raw_state.get("feedback_evidence") {
         None | Some(Value::Null) => None,
-        Some(value) => Some(value.as_object().ok_or_else(|| "legacy feedback_evidence must be an object".to_owned())?),
+        Some(value) => Some(
+            value
+                .as_object()
+                .ok_or_else(|| "legacy feedback_evidence must be an object".to_owned())?,
+        ),
     };
     let mut evidence = Map::new();
     let mut latest_evidence_at = 0.0_f64;
     let mut applied_category: Option<FeedbackCategory> = None;
     if let Some(raw_evidence) = raw_evidence {
         for (category, value) in raw_evidence {
-            let category_type = FeedbackCategory::parse(category)
-                .ok_or_else(|| format!("legacy feedback evidence has unsupported category {category}"))?;
-            let record = value.as_object().ok_or_else(|| format!("legacy feedback evidence {category} must be an object"))?;
+            let category_type = FeedbackCategory::parse(category).ok_or_else(|| {
+                format!("legacy feedback evidence has unsupported category {category}")
+            })?;
+            let record = value
+                .as_object()
+                .ok_or_else(|| format!("legacy feedback evidence {category} must be an object"))?;
             let count = counter(record.get("count"), 0, "feedback count")?;
             let applied = counter(record.get("applied"), 0, "feedback applied")?;
             if applied > count {
-                return Err(format!("legacy feedback evidence {category} has applied > count"));
+                return Err(format!(
+                    "legacy feedback evidence {category} has applied > count"
+                ));
             }
             let last_at = match record.get("last_at") {
                 None | Some(Value::Null) => None,
@@ -214,15 +309,20 @@ fn import_learning(
             if applied > 0 && applied_category.is_none() {
                 applied_category = Some(category_type);
             }
-            evidence.insert(category.clone(), json!({
-                "count": count,
-                "applied": applied,
-                "last_at": last_at,
-            }));
+            evidence.insert(
+                category.clone(),
+                json!({
+                    "count": count,
+                    "applied": applied,
+                    "last_at": last_at,
+                }),
+            );
         }
     }
 
-    let changed = traits.iter().any(|(name, value)| (value - baseline[name]).abs() > 1e-9);
+    let changed = traits
+        .iter()
+        .any(|(name, value)| (value - baseline[name]).abs() > 1e-9);
     // Historical Python snapshots can contain learned trait values without the newer
     // feedback_evidence ledger. Never invent provenance for those values: retain the
     // evidence records that do exist, but restore the canonical baseline for unproven drift.
@@ -255,7 +355,8 @@ fn import_learning(
         "revision": revision,
         "profile": {"traits": traits, "evidence": evidence},
         "history": [],
-    })).map_err(|error| error.to_string())
+    }))
+    .map_err(|error| error.to_string())
 }
 
 /// Read the two historical persistence files and perform all parsing and migration in Rust.
@@ -303,18 +404,25 @@ pub fn convert(
     if !now.is_finite() || now < 0.0 || now >= i64::MAX as f64 {
         return Err("legacy import timestamp is invalid".to_owned());
     }
-    let raw: Value = serde_json::from_str(payload).map_err(|error| format!("legacy runtime JSON: {error}"))?;
-    let root = raw.as_object().ok_or_else(|| "legacy runtime import must be an object".to_owned())?;
+    let raw: Value =
+        serde_json::from_str(payload).map_err(|error| format!("legacy runtime JSON: {error}"))?;
+    let root = raw
+        .as_object()
+        .ok_or_else(|| "legacy runtime import must be an object".to_owned())?;
     let state_value = root.get("runtime_state").unwrap_or(&raw);
-    let state = state_value.as_object().ok_or_else(|| "legacy runtime state must be an object".to_owned())?;
+    let state = state_value
+        .as_object()
+        .ok_or_else(|| "legacy runtime state must be an object".to_owned())?;
     let legacy_mood = root.get("legacy_mood").and_then(Value::as_object);
     let character_id = profile.id.as_str();
 
     let mut updated_at = bounded_time(state.get("updated"), 0.0, now, "updated")?;
-    let mut last_interaction = bounded_time(state.get("last_interaction"), 0.0, now, "last_interaction")?;
+    let mut last_interaction =
+        bounded_time(state.get("last_interaction"), 0.0, now, "last_interaction")?;
     let mut energy = number(state.get("energy"), 76.0, "energy")?.clamp(0.0, 100.0);
     let mut emotions = normalize_scores(state.get("emotions"), ALLOWED_EMOTIONS, "emotion score")?;
-    let mut behaviors = normalize_scores(state.get("behaviors"), ALLOWED_BEHAVIORS, "behavior score")?;
+    let mut behaviors =
+        normalize_scores(state.get("behaviors"), ALLOWED_BEHAVIORS, "behavior score")?;
     let raw_relationship = state.get("relationship").and_then(Value::as_object);
     let relationship = json!({
         "trust": number(raw_relationship.and_then(|value| value.get("trust")), 50.0, "relationship trust")?.clamp(0.0, 100.0),
@@ -324,42 +432,75 @@ pub fn convert(
         "tension": number(raw_relationship.and_then(|value| value.get("tension")), 0.0, "relationship tension")?.clamp(0.0, 100.0),
     });
     let has_runtime_history = updated_at > 0.0
-        || emotions.as_object().is_some_and(|values| !values.is_empty())
-        || behaviors.as_object().is_some_and(|values| !values.is_empty());
+        || emotions
+            .as_object()
+            .is_some_and(|values| !values.is_empty())
+        || behaviors
+            .as_object()
+            .is_some_and(|values| !values.is_empty());
     if !has_runtime_history {
         if let Some(legacy) = legacy_mood {
-            emotions = normalize_scores(legacy.get("scores"), ALLOWED_EMOTIONS, "legacy emotion score")?;
-            behaviors = normalize_scores(legacy.get("behavior_scores"), ALLOWED_BEHAVIORS, "legacy behavior score")?;
+            emotions = normalize_scores(
+                legacy.get("scores"),
+                ALLOWED_EMOTIONS,
+                "legacy emotion score",
+            )?;
+            behaviors = normalize_scores(
+                legacy.get("behavior_scores"),
+                ALLOWED_BEHAVIORS,
+                "legacy behavior score",
+            )?;
             energy = number(legacy.get("energy"), energy, "legacy mood energy")?.clamp(0.0, 100.0);
             updated_at = bounded_time(legacy.get("updated"), 0.0, now, "legacy mood updated")?;
-            last_interaction = bounded_time(legacy.get("last_chat"), 0.0, now, "legacy mood last_chat")?;
+            last_interaction =
+                bounded_time(legacy.get("last_chat"), 0.0, now, "legacy mood last_chat")?;
         }
     }
 
     let raw_signals = if !has_runtime_history {
-        legacy_mood.and_then(|legacy| legacy.get("user_states"))
+        legacy_mood
+            .and_then(|legacy| legacy.get("user_states"))
             .or_else(|| state.get("last_user_signals"))
     } else {
         state.get("last_user_signals")
-    }.and_then(Value::as_array).cloned().unwrap_or_default();
-    let signals: Vec<String> = raw_signals.iter()
+    }
+    .and_then(Value::as_array)
+    .cloned()
+    .unwrap_or_default();
+    let signals: Vec<String> = raw_signals
+        .iter()
         .filter_map(Value::as_str)
         .filter(|signal| UserSignal::parse(signal).is_some())
         .map(str::to_owned)
         .collect();
     let last_signal = signals.last().cloned().unwrap_or_default();
 
-    let mut recent_events = state.get("recent_events").and_then(Value::as_array).cloned().unwrap_or_default();
+    let mut recent_events = state
+        .get("recent_events")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
     if !has_runtime_history && legacy_mood.is_some_and(|legacy| !legacy.is_empty()) {
         recent_events.push(json!({"name": "legacy_mood_migrated", "at": now, "detail": ""}));
     }
     let last_initiative = bounded_time(state.get("last_initiative"), 0.0, now, "last_initiative")?;
-    let initiative_id = string(state.get("last_initiative_memory_id"), "", "last_initiative_memory_id")?;
-    if last_initiative > 0.0 && !recent_events.iter().any(|item| {
-        item.get("name").and_then(Value::as_str) == Some("proactive_check_in")
-            && item.get("at").and_then(Value::as_f64).is_some_and(|at| (at - last_initiative).abs() < 1e-6)
-    }) {
-        if recent_events.len() >= 80 { recent_events.remove(0); }
+    let initiative_id = string(
+        state.get("last_initiative_memory_id"),
+        "",
+        "last_initiative_memory_id",
+    )?;
+    if last_initiative > 0.0
+        && !recent_events.iter().any(|item| {
+            item.get("name").and_then(Value::as_str) == Some("proactive_check_in")
+                && item
+                    .get("at")
+                    .and_then(Value::as_f64)
+                    .is_some_and(|at| (at - last_initiative).abs() < 1e-6)
+        })
+    {
+        if recent_events.len() >= 80 {
+            recent_events.remove(0);
+        }
         recent_events.push(json!({
             "name": "proactive_check_in",
             "at": last_initiative,
@@ -370,16 +511,26 @@ pub fn convert(
         recent_events.drain(..recent_events.len() - 80);
     }
     for (index, item) in recent_events.iter_mut().enumerate() {
-        let object = item.as_object_mut().ok_or_else(|| format!("legacy recent event {index} must be an object"))?;
-        let name = object.get("name").and_then(Value::as_str).filter(|value| !value.trim().is_empty())
+        let object = item
+            .as_object_mut()
+            .ok_or_else(|| format!("legacy recent event {index} must be an object"))?;
+        let name = object
+            .get("name")
+            .and_then(Value::as_str)
+            .filter(|value| !value.trim().is_empty())
             .map(str::to_owned)
             .ok_or_else(|| format!("legacy recent event {index} has no name"))?;
-        if name.chars().count() > 80 { return Err(format!("legacy recent event {index} name is too long")); }
+        if name.chars().count() > 80 {
+            return Err(format!("legacy recent event {index} name is too long"));
+        }
         let at = bounded_time(object.get("at"), now, now, "recent event at")?;
         let detail = string(object.get("detail"), "", "recent event detail")?;
         object.insert("name".to_owned(), json!(name));
         object.insert("at".to_owned(), json!(at));
-        object.insert("detail".to_owned(), json!(detail.chars().take(180).collect::<String>()));
+        object.insert(
+            "detail".to_owned(),
+            json!(detail.chars().take(180).collect::<String>()),
+        );
     }
 
     let emotional_state = json!({
@@ -397,12 +548,16 @@ pub fn convert(
         "emotion_momentum": {},
         "active_emotion": Value::Null,
     });
-    let emotional_state_json = serde_json::to_string(&emotional_state).map_err(|error| error.to_string())?;
+    let emotional_state_json =
+        serde_json::to_string(&emotional_state).map_err(|error| error.to_string())?;
     let memories_json = import_memories(character_id, state.get("memories"), now)?;
     let learning_json = import_learning(character_id, &profile.baseline_traits, state, now)?;
-    Ok(LegacyRuntimeImport { emotional_state_json, memories_json, learning_json })
+    Ok(LegacyRuntimeImport {
+        emotional_state_json,
+        memories_json,
+        learning_json,
+    })
 }
-
 
 #[cfg(test)]
 mod tests {
@@ -424,7 +579,8 @@ mod tests {
             .duration_since(UNIX_EPOCH)
             .expect("system clock after epoch")
             .as_nanos();
-        let root = std::env::temp_dir().join(format!("kira-legacy-import-{}-{nonce}", std::process::id()));
+        let root =
+            std::env::temp_dir().join(format!("kira-legacy-import-{}-{nonce}", std::process::id()));
         std::fs::create_dir_all(&root).expect("create temporary test directory");
         (root.join("runtime.json"), root.join("mood.json"))
     }
@@ -441,13 +597,17 @@ mod tests {
             runtime_path.to_str().expect("UTF-8 test path"),
             mood_path.to_str().expect("UTF-8 test path"),
             100.0,
-        ).expect("native migration succeeds");
-        let state: Value = serde_json::from_str(&imported.emotional_state_json)
-            .expect("valid migrated state");
+        )
+        .expect("native migration succeeds");
+        let state: Value =
+            serde_json::from_str(&imported.emotional_state_json).expect("valid migrated state");
 
         assert_eq!(state.get("energy").and_then(Value::as_f64), Some(72.0));
         assert_eq!(
-            state.get("emotions").and_then(|value| value.get("happy")).and_then(Value::as_f64),
+            state
+                .get("emotions")
+                .and_then(|value| value.get("happy"))
+                .and_then(Value::as_f64),
             Some(55.0),
         );
 
@@ -477,7 +637,8 @@ mod tests {
         std::fs::write(
             &runtime_path,
             r#"{"updated":50,"energy":66,"emotions":{"sad":35}}"#,
-        ).expect("write runtime fixture");
+        )
+        .expect("write runtime fixture");
         std::fs::write(&mood_path, r#"{"scores":{"happy":55},"energy":72}"#)
             .expect("write mood fixture");
 
@@ -486,16 +647,23 @@ mod tests {
             runtime_path.to_str().expect("UTF-8 test path"),
             mood_path.to_str().expect("UTF-8 test path"),
             100.0,
-        ).expect("native migration succeeds");
-        let state: Value = serde_json::from_str(&imported.emotional_state_json)
-            .expect("valid migrated state");
+        )
+        .expect("native migration succeeds");
+        let state: Value =
+            serde_json::from_str(&imported.emotional_state_json).expect("valid migrated state");
 
         assert_eq!(state.get("energy").and_then(Value::as_f64), Some(66.0));
         assert_eq!(
-            state.get("emotions").and_then(|value| value.get("sad")).and_then(Value::as_f64),
+            state
+                .get("emotions")
+                .and_then(|value| value.get("sad"))
+                .and_then(Value::as_f64),
             Some(35.0),
         );
-        assert!(state.get("emotions").and_then(|value| value.get("happy")).is_none());
+        assert!(state
+            .get("emotions")
+            .and_then(|value| value.get("happy"))
+            .is_none());
 
         let root = runtime_path.parent().expect("test directory");
         std::fs::remove_dir_all(root).expect("remove temporary test directory");
@@ -532,20 +700,25 @@ mod tests {
             character.id.clone(),
             &character.baseline_traits,
         );
-        learning.restore_json(&character.id, &imported.learning_json, 100.0)
+        learning
+            .restore_json(&character.id, &imported.learning_json, 100.0)
             .expect("fallback learning payload must satisfy native validation");
 
         for (name, baseline) in &character.baseline_traits {
             assert!((learning.trait_value(name).unwrap() - baseline).abs() < 1e-9);
         }
-        let evidence: Value = serde_json::from_str(&imported.learning_json)
-            .expect("valid learning JSON");
+        let evidence: Value =
+            serde_json::from_str(&imported.learning_json).expect("valid learning JSON");
         assert_eq!(
-            evidence.pointer("/profile/evidence/liked_support/count").and_then(Value::as_u64),
+            evidence
+                .pointer("/profile/evidence/liked_support/count")
+                .and_then(Value::as_u64),
             Some(1),
         );
         assert_eq!(
-            evidence.pointer("/profile/evidence/liked_support/applied").and_then(Value::as_u64),
+            evidence
+                .pointer("/profile/evidence/liked_support/applied")
+                .and_then(Value::as_u64),
             Some(0),
         );
     }
@@ -581,11 +754,11 @@ mod tests {
             character.id.clone(),
             &character.baseline_traits,
         );
-        learning.restore_json(&character.id, &imported.learning_json, 100.0)
+        learning
+            .restore_json(&character.id, &imported.learning_json, 100.0)
             .expect("migrated learning payload must satisfy native validation");
 
         assert!((learning.trait_value("assertiveness").unwrap() - 0.74).abs() < 1e-9);
         assert!((learning.trait_value("warmth").unwrap() - 0.64).abs() < 1e-9);
     }
-
 }

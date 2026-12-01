@@ -1,19 +1,24 @@
 //! observations transitions for the emotional runtime.
 use super::*;
 
-
-pub(super) fn observe_user_message(
+pub(in crate::emotional_engine) fn observe_user_message(
     state: &mut EmotionalState,
     relationship: &mut RelationshipState,
     config: &RuntimeConfig,
     signals: Vec<String>,
     now: f64,
 ) -> Result<(), String> {
-    observe_user_message_with_confidence(state, relationship, config, signals, now, crate::policy::DEFAULT_CLASSIFIER_CONFIDENCE)
+    observe_user_message_with_confidence(
+        state,
+        relationship,
+        config,
+        signals,
+        now,
+        crate::policy::DEFAULT_CLASSIFIER_CONFIDENCE,
+    )
 }
 
-
-pub(super) fn observe_user_message_with_confidence(
+pub(in crate::emotional_engine) fn observe_user_message_with_confidence(
     state: &mut EmotionalState,
     relationship: &mut RelationshipState,
     config: &RuntimeConfig,
@@ -65,11 +70,19 @@ pub(super) fn observe_user_message_with_confidence(
         0.0
     };
     if gap >= config.away_after_s {
-        bump_emotion(state, "affectionate", crate::policy::ABSENCE_AFFECTION_BOOST);
+        bump_emotion(
+            state,
+            "affectionate",
+            crate::policy::ABSENCE_AFFECTION_BOOST,
+        );
         bump_emotion(state, "lonely", crate::policy::ABSENCE_LONELY_BOOST);
         bump_behavior(state, "clingy", crate::policy::ABSENCE_CLINGY_BOOST);
         if gap >= config.very_long_away_s {
-            bump_emotion(state, "nostalgic", crate::policy::VERY_LONG_ABSENCE_NOSTALGIC_BOOST);
+            bump_emotion(
+                state,
+                "nostalgic",
+                crate::policy::VERY_LONG_ABSENCE_NOSTALGIC_BOOST,
+            );
         }
         record_event(
             state,
@@ -99,8 +112,7 @@ pub(super) fn observe_user_message_with_confidence(
     Ok(())
 }
 
-
-pub(super) fn on_model_signals(
+pub(in crate::emotional_engine) fn on_model_signals(
     state: &mut EmotionalState,
     relationship: &mut RelationshipState,
     config: &RuntimeConfig,
@@ -165,8 +177,7 @@ pub(super) fn on_model_signals(
     Ok(())
 }
 
-
-pub(super) fn advance_relationship(
+pub(in crate::emotional_engine) fn advance_relationship(
     relationship: &mut RelationshipState,
     config: &RuntimeConfig,
     elapsed_seconds: f64,
@@ -177,8 +188,7 @@ pub(super) fn advance_relationship(
     );
 }
 
-
-pub(super) fn observe_relationship_signals(
+pub(in crate::emotional_engine) fn observe_relationship_signals(
     relationship: &mut RelationshipState,
     config: &RuntimeConfig,
     signals: Vec<String>,
@@ -193,8 +203,7 @@ pub(super) fn observe_relationship_signals(
     Ok(())
 }
 
-
-pub(super) fn observe_relationship_reply(
+pub(in crate::emotional_engine) fn observe_relationship_reply(
     relationship: &mut RelationshipState,
     config: &RuntimeConfig,
     emotions: Vec<String>,
@@ -202,18 +211,22 @@ pub(super) fn observe_relationship_reply(
     relationship.on_reply(&emotions, &config.relationship_deltas);
 }
 
-
-pub(super) fn observe_relationship_feedback(
+pub(in crate::emotional_engine) fn observe_relationship_feedback(
     state: &mut EmotionalState,
     relationship: &mut RelationshipState,
     config: &RuntimeConfig,
     category: &str,
 ) -> Result<(), String> {
-    observe_relationship_feedback_with_confidence(state, relationship, config, category, crate::policy::DEFAULT_CLASSIFIER_CONFIDENCE)
+    observe_relationship_feedback_with_confidence(
+        state,
+        relationship,
+        config,
+        category,
+        crate::policy::DEFAULT_CLASSIFIER_CONFIDENCE,
+    )
 }
 
-
-pub(super) fn observe_relationship_feedback_with_confidence(
+pub(in crate::emotional_engine) fn observe_relationship_feedback_with_confidence(
     state: &mut EmotionalState,
     relationship: &mut RelationshipState,
     config: &RuntimeConfig,

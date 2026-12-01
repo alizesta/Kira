@@ -95,7 +95,9 @@ impl LearningPolicy {
             && self.repetition_threshold >= 1
             && (0.0..=1.0).contains(&self.min_confidence)
             && self.cooldown_seconds >= 0.0
-            && (crate::policy::LEARNING_MIN_HISTORY_VERSIONS..=crate::policy::LEARNING_MAX_ALLOWED_HISTORY_VERSIONS).contains(&self.max_history);
+            && (crate::policy::LEARNING_MIN_HISTORY_VERSIONS
+                ..=crate::policy::LEARNING_MAX_ALLOWED_HISTORY_VERSIONS)
+                .contains(&self.max_history);
         if valid {
             Ok(())
         } else {

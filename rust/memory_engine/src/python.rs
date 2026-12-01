@@ -6,22 +6,28 @@ use crate::{
     store::MemoryStore,
     CharacterId, FactId, MemoryError,
 };
-use pyo3::{create_exception, exceptions::{PyException, PyValueError}, prelude::*};
+use pyo3::{
+    create_exception,
+    exceptions::{PyException, PyValueError},
+    prelude::*,
+};
 use serde_json::{json, Value};
 use std::{path::Path, sync::Arc};
 
 create_exception!(kira_memory_engine, MemoryEngineError, PyException);
 
-mod helpers;
-mod read_pool;
 mod api;
+mod helpers;
 mod ingestion;
 mod maintenance;
 mod observation_worker;
+mod read_pool;
 
-pub(super) use helpers::{map_error, normalize_text, parse_json, query_from_context};
-pub(super) use read_pool::bounded_read;
-pub(super) use observation_worker::{backfill as enqueue_backfill, flush as flush_observations, ObservationJob, ObservationWorker};
+use helpers::{map_error, normalize_text, parse_json, query_from_context};
+use observation_worker::{
+    backfill as enqueue_backfill, flush as flush_observations, ObservationJob, ObservationWorker,
+};
+use read_pool::bounded_read;
 
 #[pyclass(name = "MemoryEngine")]
 pub struct PyMemoryEngine {
@@ -36,17 +42,24 @@ fn kira_memory_engine(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_class::<PyMemoryEngine>()?;
     module.add_function(wrap_pyfunction!(query_from_context, module)?)?;
     module.add_function(wrap_pyfunction!(normalize_text, module)?)?;
-    module.add("MemoryEngineError", module.py().get_type::<MemoryEngineError>())?;
+    module.add(
+        "MemoryEngineError",
+        module.py().get_type::<MemoryEngineError>(),
+    )?;
     Ok(())
 }
 
 impl PyMemoryEngine {
-    pub(super) fn observation_sender(&self) -> PyResult<std::sync::mpsc::SyncSender<ObservationJob>> {
-        let mut slot = self.observation_worker.lock()
-            .map_err(|_| MemoryEngineError::new_err("native observation worker lock is poisoned"))?;
+    pub(super) fn observation_sender(
+        &self,
+    ) -> PyResult<std::sync::mpsc::SyncSender<ObservationJob>> {
+        let mut slot = self.observation_worker.lock().map_err(|_| {
+            MemoryEngineError::new_err("native observation worker lock is poisoned")
+        })?;
         if slot.is_none() {
-            let worker = ObservationWorker::start(Arc::clone(&self.store), self.character_id.clone())
-                .map_err(MemoryEngineError::new_err)?;
+            let worker =
+                ObservationWorker::start(Arc::clone(&self.store), self.character_id.clone())
+                    .map_err(MemoryEngineError::new_err)?;
             *slot = Some(worker);
         }
         slot.as_ref()

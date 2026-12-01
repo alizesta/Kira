@@ -9,7 +9,11 @@ impl PolicyVersion {
     pub const INITIAL: Self = Self(1);
 
     pub const fn new(version: u32) -> Option<Self> {
-        if version == 0 { None } else { Some(Self(version)) }
+        if version == 0 {
+            None
+        } else {
+            Some(Self(version))
+        }
     }
 
     pub const fn get(self) -> u32 {

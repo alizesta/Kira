@@ -1,21 +1,23 @@
 use super::*;
 
-pub(super) fn map_fact(row: &rusqlite::Row<'_>) -> rusqlite::Result<FactRecord> {
+pub(in crate::store) fn map_fact(row: &rusqlite::Row<'_>) -> rusqlite::Result<FactRecord> {
     let id: String = row.get(0)?;
     let character_id: String = row.get(1)?;
-    let scoped_character = CharacterId::new(character_id.clone())
-        .map_err(|_| rusqlite::Error::InvalidQuery)?;
+    let scoped_character =
+        CharacterId::new(character_id.clone()).map_err(|_| rusqlite::Error::InvalidQuery)?;
     let encoded_supersedes: String = row.get(12)?;
-    let superseded_ids: Vec<String> = serde_json::from_str(&encoded_supersedes)
-        .map_err(|_| rusqlite::Error::InvalidQuery)?;
-    let supersedes = superseded_ids.into_iter()
-        .map(|value| FactId::parse(&scoped_character, value)
-            .map(|fact_id| fact_id.to_string())
-            .map_err(|_| rusqlite::Error::InvalidQuery))
+    let superseded_ids: Vec<String> =
+        serde_json::from_str(&encoded_supersedes).map_err(|_| rusqlite::Error::InvalidQuery)?;
+    let supersedes = superseded_ids
+        .into_iter()
+        .map(|value| {
+            FactId::parse(&scoped_character, value)
+                .map(|fact_id| fact_id.to_string())
+                .map_err(|_| rusqlite::Error::InvalidQuery)
+        })
         .collect::<rusqlite::Result<Vec<_>>>()?;
     Ok(FactRecord {
-        id: FactId::parse(&scoped_character, id)
-            .map_err(|_| rusqlite::Error::InvalidQuery)?,
+        id: FactId::parse(&scoped_character, id).map_err(|_| rusqlite::Error::InvalidQuery)?,
         character_id,
         subject: row.get(2)?,
         predicate: row.get(3)?,
@@ -34,18 +36,20 @@ pub(super) fn map_fact(row: &rusqlite::Row<'_>) -> rusqlite::Result<FactRecord> 
     })
 }
 
-pub(super) const FACT_SELECT: &str = "SELECT id, character_id, subject, predicate, value, text, category, status, tier, source_kind, valid_from, valid_to, supersedes, origin_key, created_at, updated_at FROM facts";
+pub(in crate::store) const FACT_SELECT: &str = "SELECT id, character_id, subject, predicate, value, text, category, status, tier, source_kind, valid_from, valid_to, supersedes, origin_key, created_at, updated_at FROM facts";
 
 pub(crate) fn query_fact(
     connection: &Connection,
     character_id: &CharacterId,
     fact_id: &FactId,
 ) -> Result<Option<FactRecord>, MemoryError> {
-    Ok(connection.query_row(
-        &format!("{FACT_SELECT} WHERE character_id=?1 AND id=?2"),
-        params![character_id.as_str(), fact_id.as_str()],
-        map_fact,
-    ).optional()?)
+    Ok(connection
+        .query_row(
+            &format!("{FACT_SELECT} WHERE character_id=?1 AND id=?2"),
+            params![character_id.as_str(), fact_id.as_str()],
+            map_fact,
+        )
+        .optional()?)
 }
 
 pub(crate) fn query_fact_by_origin(
@@ -53,11 +57,13 @@ pub(crate) fn query_fact_by_origin(
     character_id: &CharacterId,
     origin_key: &str,
 ) -> Result<Option<FactRecord>, MemoryError> {
-    Ok(connection.query_row(
-        &format!("{FACT_SELECT} WHERE character_id=?1 AND origin_key=?2"),
-        params![character_id.as_str(), origin_key],
-        map_fact,
-    ).optional()?)
+    Ok(connection
+        .query_row(
+            &format!("{FACT_SELECT} WHERE character_id=?1 AND origin_key=?2"),
+            params![character_id.as_str(), origin_key],
+            map_fact,
+        )
+        .optional()?)
 }
 
 pub(crate) fn insert_fact(
@@ -93,7 +99,9 @@ pub(crate) fn validate_supersedes(
         if current_fact.is_some_and(|current| current == superseded)
             || !seen.insert(superseded.as_str())
         {
-            return Err(MemoryError::InvalidInput("supersession references must be unique and non-self"));
+            return Err(MemoryError::InvalidInput(
+                "supersession references must be unique and non-self",
+            ));
         }
         let exists: bool = connection.query_row(
             "SELECT EXISTS(SELECT 1 FROM facts WHERE character_id=?1 AND id=?2)",
@@ -107,17 +115,18 @@ pub(crate) fn validate_supersedes(
     Ok(())
 }
 
-pub(super) fn valid_day_key(value: &str) -> bool {
+pub(in crate::store) fn valid_day_key(value: &str) -> bool {
     let bytes = value.as_bytes();
     bytes.len() == 10
         && bytes[4] == b'-'
         && bytes[7] == b'-'
-        && bytes.iter().enumerate().all(|(index, byte)| {
-            index == 4 || index == 7 || byte.is_ascii_digit()
-        })
+        && bytes
+            .iter()
+            .enumerate()
+            .all(|(index, byte)| index == 4 || index == 7 || byte.is_ascii_digit())
 }
 
-pub(super) fn validate_fact_draft(draft: &FactDraft) -> Result<(), MemoryError> {
+pub(in crate::store) fn validate_fact_draft(draft: &FactDraft) -> Result<(), MemoryError> {
     if draft.subject.trim().is_empty()
         || draft.predicate.trim().is_empty()
         || draft.value.trim().is_empty()
@@ -126,20 +135,34 @@ pub(super) fn validate_fact_draft(draft: &FactDraft) -> Result<(), MemoryError> 
     {
         return Err(MemoryError::InvalidInput("fact fields must be non-empty"));
     }
-    if !matches!(draft.category.as_str(), "permanent" | "temporary" | "event" | "unverified") {
+    if !matches!(
+        draft.category.as_str(),
+        "permanent" | "temporary" | "event" | "unverified"
+    ) {
         return Err(MemoryError::InvalidInput("unsupported fact category"));
     }
-    if !matches!(draft.status.as_str(), "active" | "superseded" | "uncertain" | "retracted") {
+    if !matches!(
+        draft.status.as_str(),
+        "active" | "superseded" | "uncertain" | "retracted"
+    ) {
         return Err(MemoryError::InvalidInput("unsupported fact status"));
     }
     if !matches!(draft.tier.as_str(), "active" | "archive") {
         return Err(MemoryError::InvalidInput("unsupported fact tier"));
     }
     if draft.valid_from < 0 || draft.valid_to.is_some_and(|end| end < 0) {
-        return Err(MemoryError::InvalidInput("fact validity timestamps must be non-negative"));
+        return Err(MemoryError::InvalidInput(
+            "fact validity timestamps must be non-negative",
+        ));
     }
-    if draft.origin_key.as_ref().is_some_and(|key| key.trim().is_empty()) {
-        return Err(MemoryError::InvalidInput("origin key must be non-empty when supplied"));
+    if draft
+        .origin_key
+        .as_ref()
+        .is_some_and(|key| key.trim().is_empty())
+    {
+        return Err(MemoryError::InvalidInput(
+            "origin key must be non-empty when supplied",
+        ));
     }
     Ok(())
 }

@@ -2,7 +2,6 @@
 use super::*;
 
 impl CharacterState {
-
     pub fn observe_typed_user_message(
         &mut self,
         character_id: &CharacterId,
@@ -16,7 +15,6 @@ impl CharacterState {
             .observe_typed_user_message_with_relationship(signals, now, &mut self.relationship)
     }
 
-
     pub fn observe_typed_turn(
         &mut self,
         character_id: &CharacterId,
@@ -29,10 +27,13 @@ impl CharacterState {
             return Err("event character scope mismatch".to_string());
         }
         self.emotional_engine.observe_typed_turn_with_relationship(
-            signals, model_signals, model_weight, now, &mut self.relationship,
+            signals,
+            model_signals,
+            model_weight,
+            now,
+            &mut self.relationship,
         )
     }
-
 
     pub fn observe_typed_reply(
         &mut self,
@@ -45,10 +46,12 @@ impl CharacterState {
             return Err("event character scope mismatch".to_string());
         }
         self.emotional_engine.observe_typed_reply_with_relationship(
-            emotions, intensity, now, &mut self.relationship,
+            emotions,
+            intensity,
+            now,
+            &mut self.relationship,
         )
     }
-
 
     pub fn observe_relationship_signals(
         &mut self,
@@ -59,11 +62,13 @@ impl CharacterState {
         if &self.profile.id != character_id {
             return Err("event character scope mismatch".to_string());
         }
-        self.emotional_engine.observe_relationship_signals_with_relationship(
-            signals, count_message, &mut self.relationship,
-        )
+        self.emotional_engine
+            .observe_relationship_signals_with_relationship(
+                signals,
+                count_message,
+                &mut self.relationship,
+            )
     }
-
 
     pub fn trigger_typed_event(
         &mut self,
@@ -77,10 +82,13 @@ impl CharacterState {
             return Err("event character scope mismatch".to_string());
         }
         self.emotional_engine.trigger_typed_event_with_relationship(
-            event, detail, effects, now, &mut self.relationship,
+            event,
+            detail,
+            effects,
+            now,
+            &mut self.relationship,
         )
     }
-
 
     /// Validate and apply one canonical event through the sole persisted engine ledger.
     pub fn apply_event(
@@ -93,13 +101,19 @@ impl CharacterState {
             return Err("event character scope mismatch".to_string());
         }
         // The aggregate owns idempotency; the engine only computes deterministic transitions.
-        if self.processed_event_ids.iter().any(|seen| seen == &envelope.event_id) {
+        if self
+            .processed_event_ids
+            .iter()
+            .any(|seen| seen == &envelope.event_id)
+        {
             return Ok(EventApplyOutcome::Duplicate);
         }
         let mut next_engine = self.emotional_engine.clone();
         let mut next_relationship = self.relationship.clone();
         next_engine.apply_event_with_profile_and_relationship(
-            &envelope, &self.profile.baseline_traits, &mut next_relationship,
+            &envelope,
+            &self.profile.baseline_traits,
+            &mut next_relationship,
         )?;
         let mut next_learning = self.learning.clone();
         let mut next_memories = self.emotional_memories.clone();
@@ -169,7 +183,6 @@ impl CharacterState {
         }
         Ok(EventApplyOutcome::Applied)
     }
-
 
     /// Advance this character's complete supported state using an explicit Unix timestamp.
     pub fn advance(&mut self, character_id: &CharacterId, now: f64) -> Result<(), SnapshotError> {

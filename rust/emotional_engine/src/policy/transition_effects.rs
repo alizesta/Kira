@@ -1,5 +1,7 @@
 //! Feedback and reply transition effect tables for the versioned emotion policy.
-pub fn feedback_emotion_effects(category: crate::events::FeedbackCategory) -> &'static [(&'static str, f64)] {
+pub fn feedback_emotion_effects(
+    category: crate::events::FeedbackCategory,
+) -> &'static [(&'static str, f64)] {
     use crate::events::FeedbackCategory;
     match category {
         FeedbackCategory::DislikedTeasing => &[("guilty", 12.0), ("disappointed", 6.0)],

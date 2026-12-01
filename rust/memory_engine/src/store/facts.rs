@@ -1,6 +1,8 @@
 use super::*;
 
 impl MemoryStore {
+    /// Insert a fact in one IMMEDIATE transaction. A repeated origin_key is
+    /// idempotent and returns the already-imported row without changing its ID.
     pub fn create_fact(
         &self,
         character_id: &CharacterId,
@@ -21,8 +23,9 @@ impl MemoryStore {
         let id = FactId::generate(character_id);
         validate_supersedes(&transaction, character_id, &draft.supersedes, None)?;
         insert_fact(&transaction, character_id, &id, draft, now)?;
-        let record = query_fact(&transaction, character_id, &id)?
-            .ok_or_else(|| MemoryError::CorruptDatabase("inserted fact could not be read back".to_owned()))?;
+        let record = query_fact(&transaction, character_id, &id)?.ok_or_else(|| {
+            MemoryError::CorruptDatabase("inserted fact could not be read back".to_owned())
+        })?;
         transaction.commit()?;
         Ok(record)
     }
@@ -48,7 +51,9 @@ impl MemoryStore {
     ) -> Result<Option<String>, MemoryError> {
         self.ensure_scope(character_id)?;
         if now < 0 || subject.trim().is_empty() || predicate.trim().is_empty() {
-            return Err(MemoryError::InvalidInput("current-value lookup arguments are invalid"));
+            return Err(MemoryError::InvalidInput(
+                "current-value lookup arguments are invalid",
+            ));
         }
         let connection = self.open_reader(character_id)?;
         Ok(connection.query_row(
@@ -115,19 +120,40 @@ impl MemoryStore {
             let connection = self.open_reader(character_id)?;
             let mut unused_cache = None;
             return crate::retrieve::retrieve_hybrid_cached(
-                &connection, character_id, query, query_vector, model_tag, index_version,
-                limit, now, term_df_cap, flat_index_cap, &mut unused_cache,
+                &connection,
+                character_id,
+                query,
+                query_vector,
+                model_tag,
+                index_version,
+                limit,
+                now,
+                term_df_cap,
+                flat_index_cap,
+                &mut unused_cache,
             );
         }
-        let mut cached = self.vector_index.lock().map_err(|_| MemoryError::LockPoisoned)?;
+        let mut cached = self
+            .vector_index
+            .lock()
+            .map_err(|_| MemoryError::LockPoisoned)?;
         let connection = self.open_reader(character_id)?;
         crate::retrieve::retrieve_hybrid_cached(
-            &connection, character_id, query, query_vector, model_tag, index_version,
-            limit, now, term_df_cap, flat_index_cap, &mut cached,
+            &connection,
+            character_id,
+            query,
+            query_vector,
+            model_tag,
+            index_version,
+            limit,
+            now,
+            term_df_cap,
+            flat_index_cap,
+            &mut cached,
         )
     }
 
-    /// Rebuild disposable lexical postings from authoritative facts in one transaction.
+    /// Update mutable fact content while retaining the caller-supplied stable ID.
     pub fn update_fact(
         &self,
         character_id: &CharacterId,
@@ -138,7 +164,9 @@ impl MemoryStore {
         self.ensure_scope(character_id)?;
         validate_fact_draft(draft)?;
         if now < 0 {
-            return Err(MemoryError::InvalidInput("fact timestamp must be non-negative"));
+            return Err(MemoryError::InvalidInput(
+                "fact timestamp must be non-negative",
+            ));
         }
         let mut connection = self.lock_writer()?;
         let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
@@ -161,7 +189,10 @@ impl MemoryStore {
             .ok_or_else(|| MemoryError::FactNotFound(fact_id.to_string()))?;
         crate::index::refresh_fact(&transaction, character_id, fact_id.as_str())?;
         transaction.commit()?;
-        *self.vector_index.lock().map_err(|_| MemoryError::LockPoisoned)? = None;
+        *self
+            .vector_index
+            .lock()
+            .map_err(|_| MemoryError::LockPoisoned)? = None;
         Ok(record)
     }
 
@@ -177,7 +208,9 @@ impl MemoryStore {
         self.ensure_scope(character_id)?;
         let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
         if text.chars().count() < 2 || text.chars().count() > 200 || now < 0 {
-            return Err(MemoryError::InvalidInput("edited memory text or timestamp is invalid"));
+            return Err(MemoryError::InvalidInput(
+                "edited memory text or timestamp is invalid",
+            ));
         }
         let mut connection = self.lock_writer()?;
         let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
@@ -185,7 +218,9 @@ impl MemoryStore {
             "UPDATE facts SET text=?3,value=?3,source_kind='manual',updated_at=?4 WHERE character_id=?1 AND id=?2",
             params![character_id.as_str(), fact_id.as_str(), text, now],
         )?;
-        if changed == 0 { return Err(MemoryError::FactNotFound(fact_id.to_string())); }
+        if changed == 0 {
+            return Err(MemoryError::FactNotFound(fact_id.to_string()));
+        }
         transaction.execute(
             "DELETE FROM evidence WHERE character_id=?1 AND fact_id=?2",
             params![character_id.as_str(), fact_id.as_str()],
@@ -194,7 +229,10 @@ impl MemoryStore {
         let record = query_fact(&transaction, character_id, fact_id)?
             .ok_or_else(|| MemoryError::FactNotFound(fact_id.to_string()))?;
         transaction.commit()?;
-        *self.vector_index.lock().map_err(|_| MemoryError::LockPoisoned)? = None;
+        *self
+            .vector_index
+            .lock()
+            .map_err(|_| MemoryError::LockPoisoned)? = None;
         Ok(record)
     }
 
@@ -206,13 +244,12 @@ impl MemoryStore {
         self.ensure_scope(character_id)?;
         let mut connection = self.lock_writer()?;
         let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
-        let mut statement = transaction.prepare(
-            "SELECT id, supersedes FROM facts WHERE character_id=?1 AND id<>?2",
-        )?;
-        let rows = statement.query_map(
-            params![character_id.as_str(), fact_id.as_str()],
-            |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)),
-        )?;
+        let mut statement = transaction
+            .prepare("SELECT id, supersedes FROM facts WHERE character_id=?1 AND id<>?2")?;
+        let rows = statement
+            .query_map(params![character_id.as_str(), fact_id.as_str()], |row| {
+                Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+            })?;
         let mut replacements = Vec::new();
         for row in rows {
             let (id, encoded) = row?;
@@ -236,12 +273,14 @@ impl MemoryStore {
             params![character_id.as_str(), fact_id.as_str()],
         )?;
         transaction.commit()?;
-        *self.vector_index.lock().map_err(|_| MemoryError::LockPoisoned)? = None;
+        *self
+            .vector_index
+            .lock()
+            .map_err(|_| MemoryError::LockPoisoned)? = None;
         Ok(changed != 0)
     }
 
-    /// Add evidence for a fact. The caller (Task 2 ingestion policy) is
-    /// responsible for quote-substring validation before invoking this primitive.
+    /// Archive every expired or long-superseded fact in one transaction and refresh its derived index rows.
     pub fn archive_due_facts(
         &self,
         character_id: &CharacterId,
@@ -250,7 +289,9 @@ impl MemoryStore {
     ) -> Result<(usize, usize), MemoryError> {
         self.ensure_scope(character_id)?;
         if now < 0 || superseded_before < 0 {
-            return Err(MemoryError::InvalidInput("archive timestamps must be non-negative"));
+            return Err(MemoryError::InvalidInput(
+                "archive timestamps must be non-negative",
+            ));
         }
         let mut connection = self.lock_writer()?;
         let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
@@ -260,11 +301,14 @@ impl MemoryStore {
              AND ((valid_to IS NOT NULL AND valid_to<=?2) OR (status='superseded' AND updated_at<=?3))
              ORDER BY id",
         )?;
-        let rows = statement.query_map(params![character_id.as_str(), now, superseded_before], |row| {
-            Ok((row.get::<_,String>(0)?,row.get::<_,i64>(1)? != 0))
-        })?;
+        let rows = statement.query_map(
+            params![character_id.as_str(), now, superseded_before],
+            |row| Ok((row.get::<_, String>(0)?, row.get::<_, i64>(1)? != 0)),
+        )?;
         let mut due = Vec::new();
-        for row in rows { due.push(row?); }
+        for row in rows {
+            due.push(row?);
+        }
         drop(statement);
         let mut expired = 0usize;
         let mut superseded = 0usize;
@@ -274,7 +318,11 @@ impl MemoryStore {
                 params![character_id.as_str(), id, now],
             )?;
             crate::index::refresh_fact(&transaction, character_id, &id)?;
-            if is_expired { expired += 1; } else { superseded += 1; }
+            if is_expired {
+                expired += 1;
+            } else {
+                superseded += 1;
+            }
         }
         transaction.execute(
             "INSERT INTO meta(key,value) VALUES('last_archive_sweep',?1),('last_archive_count',?2)
@@ -283,7 +331,10 @@ impl MemoryStore {
         )?;
         transaction.commit()?;
         if expired + superseded > 0 {
-            *self.vector_index.lock().map_err(|_| MemoryError::LockPoisoned)? = None;
+            *self
+                .vector_index
+                .lock()
+                .map_err(|_| MemoryError::LockPoisoned)? = None;
         }
         Ok((expired, superseded))
     }
@@ -299,19 +350,31 @@ impl MemoryStore {
         self.ensure_scope(character_id)?;
         let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
         if text.chars().count() < 3 || text.chars().count() > 200 || now < 0 {
-            return Err(MemoryError::InvalidInput("note text or timestamp is invalid"));
+            return Err(MemoryError::InvalidInput(
+                "note text or timestamp is invalid",
+            ));
         }
         if let Some(source) = quote {
             if !crate::text::quote_in(source, &text) {
-                return Err(MemoryError::InvalidInput("note quote must occur in the supplied source text"));
+                return Err(MemoryError::InvalidInput(
+                    "note quote must occur in the supplied source text",
+                ));
             }
         }
         let label = format!("He asked her to remember: {text}");
         let draft = FactDraft {
-            subject: "user".to_owned(), predicate: "note".to_owned(), value: text,
-            text: label, category: "permanent".to_owned(), status: "active".to_owned(),
-            tier: "active".to_owned(), source_kind: "manual".to_owned(), valid_from: now,
-            valid_to: None, supersedes: Vec::new(), origin_key: None,
+            subject: "user".to_owned(),
+            predicate: "note".to_owned(),
+            value: text,
+            text: label,
+            category: "permanent".to_owned(),
+            status: "active".to_owned(),
+            tier: "active".to_owned(),
+            source_kind: "manual".to_owned(),
+            valid_from: now,
+            valid_to: None,
+            supersedes: Vec::new(),
+            origin_key: None,
         };
         let mut connection = self.lock_writer()?;
         let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
@@ -324,11 +387,10 @@ impl MemoryStore {
             )?;
         }
         crate::index::refresh_fact(&transaction, character_id, id.as_str())?;
-        let record = query_fact(&transaction, character_id, &id)?
-            .ok_or_else(|| MemoryError::CorruptDatabase("note insert could not be read back".to_owned()))?;
+        let record = query_fact(&transaction, character_id, &id)?.ok_or_else(|| {
+            MemoryError::CorruptDatabase("note insert could not be read back".to_owned())
+        })?;
         transaction.commit()?;
         Ok(record)
     }
-
-    /// Reset summaries and their cursor after chat-history replacement, without touching voice or facts.
 }

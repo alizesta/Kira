@@ -394,7 +394,6 @@ fn capture_of_an_unknown_character_is_a_typed_error() {
     ));
 }
 
-
 #[test]
 fn corrupt_nested_state_and_memory_payloads_are_rejected_before_restore_mutates() {
     let kira = id("kira");
@@ -455,7 +454,6 @@ fn corrupt_nested_state_and_memory_payloads_are_rejected_before_restore_mutates(
         before_memories
     );
 }
-
 
 #[test]
 fn aggregate_restart_restores_emotion_memory_self_model_and_learning_together() {

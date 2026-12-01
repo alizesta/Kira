@@ -5,8 +5,8 @@ use crate::identity::CharacterId;
 use crate::introspection::{ReflectionHint, SelfModelError};
 use crate::learning::LearningError;
 use crate::memory::MemoryError;
-use crate::snapshot::SnapshotError;
 use crate::policy::DEFAULT_MODEL_SIGNAL_WEIGHT;
+use crate::snapshot::SnapshotError;
 use std::fmt;
 
 /// Mirrors the Python-visible defaults of `on_model_signals` and `observe_reply`.
@@ -110,4 +110,3 @@ pub struct SelfAwarenessView {
     pub active_reflection: Option<ReflectionHint>,
     pub memory_count: usize,
 }
-

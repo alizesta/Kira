@@ -1,8 +1,7 @@
 //! lifecycle transitions for the emotional runtime.
 use super::*;
 
-
-pub(super) fn advance(
+pub(in crate::emotional_engine) fn advance(
     state: &mut EmotionalState,
     relationship: &mut RelationshipState,
     config: &RuntimeConfig,
@@ -57,9 +56,8 @@ pub(super) fn advance(
         state.energy = clamp(state.energy + elapsed * recovery_rate);
     }
     relationship.advance_with_recovery(elapsed, config.relationship_tension_recovery_per_day);
-    let momentum_decay_factor = 0.5_f64.powf(
-        (elapsed / config.emotion_half_life_s) * config.decay_rate,
-    );
+    let momentum_decay_factor =
+        0.5_f64.powf((elapsed / config.emotion_half_life_s) * config.decay_rate);
     for momentum in state.emotion_momentum.values_mut() {
         *momentum = round_three(*momentum * momentum_decay_factor);
     }
@@ -71,8 +69,7 @@ pub(super) fn advance(
     Ok(())
 }
 
-
-pub(super) fn observe_absence(
+pub(in crate::emotional_engine) fn observe_absence(
     state: &mut EmotionalState,
     relationship: &mut RelationshipState,
     config: &RuntimeConfig,
@@ -92,13 +89,15 @@ pub(super) fn observe_absence(
         config,
         "absence",
         now,
-        format!("{:.1}", elapsed_seconds / crate::policy::PROJECTION_SECONDS_PER_HOUR),
+        format!(
+            "{:.1}",
+            elapsed_seconds / crate::policy::PROJECTION_SECONDS_PER_HOUR
+        ),
     );
     Ok(())
 }
 
-
-pub(super) fn observe_return(
+pub(in crate::emotional_engine) fn observe_return(
     state: &mut EmotionalState,
     relationship: &mut RelationshipState,
     config: &RuntimeConfig,
@@ -122,8 +121,7 @@ pub(super) fn observe_return(
     Ok(())
 }
 
-
-pub(super) fn observe_initiative(
+pub(in crate::emotional_engine) fn observe_initiative(
     state: &mut EmotionalState,
     relationship: &mut RelationshipState,
     config: &RuntimeConfig,
@@ -163,7 +161,11 @@ pub(super) fn observe_initiative(
     let impulse = intensity * crate::policy::INITIATIVE_INTENSITY_FACTOR * trait_factor;
     if intensity > 0.0 {
         bump_emotion(state, emotion, impulse);
-        bump_behavior(state, behavior, impulse * crate::policy::INITIATIVE_BEHAVIOR_FACTOR);
+        bump_behavior(
+            state,
+            behavior,
+            impulse * crate::policy::INITIATIVE_BEHAVIOR_FACTOR,
+        );
     }
     if kind == "check_in" && intensity == 0.0 {
         record_event(
@@ -185,22 +187,28 @@ pub(super) fn observe_initiative(
     Ok(())
 }
 
-
 fn apply_absence_effects(state: &mut EmotionalState, config: &RuntimeConfig, gap: f64, _now: f64) {
     if gap >= config.away_after_s {
-        bump_emotion(state, "affectionate", crate::policy::ABSENCE_AFFECTION_BOOST);
+        bump_emotion(
+            state,
+            "affectionate",
+            crate::policy::ABSENCE_AFFECTION_BOOST,
+        );
         bump_emotion(state, "lonely", crate::policy::ABSENCE_LONELY_BOOST);
         bump_behavior(state, "clingy", crate::policy::ABSENCE_CLINGY_BOOST);
         if gap >= config.very_long_away_s {
-            bump_emotion(state, "nostalgic", crate::policy::VERY_LONG_ABSENCE_NOSTALGIC_BOOST);
+            bump_emotion(
+                state,
+                "nostalgic",
+                crate::policy::VERY_LONG_ABSENCE_NOSTALGIC_BOOST,
+            );
         }
     } else if gap >= config.wait_after_s {
         bump_emotion(state, "bored", crate::policy::WAITING_BORED_BOOST);
     }
 }
 
-
-pub(super) fn reset(
+pub(in crate::emotional_engine) fn reset(
     state: &mut EmotionalState,
     relationship: &mut RelationshipState,
     now: f64,
@@ -216,17 +224,22 @@ pub(super) fn reset(
     Ok(())
 }
 
-
-pub(super) fn record_event(
+pub(in crate::emotional_engine) fn record_event(
     state: &mut EmotionalState,
     config: &RuntimeConfig,
     name: &str,
     at: f64,
     detail: String,
 ) {
-    let detail: String = detail.chars().take(crate::policy::MAX_LIBRARY_EVENT_DETAIL_CHARS).collect();
+    let detail: String = detail
+        .chars()
+        .take(crate::policy::MAX_LIBRARY_EVENT_DETAIL_CHARS)
+        .collect();
     state.recent_events.push(RecentEvent {
-        name: name.chars().take(crate::policy::MAX_LIBRARY_EVENT_NAME_CHARS).collect(),
+        name: name
+            .chars()
+            .take(crate::policy::MAX_LIBRARY_EVENT_NAME_CHARS)
+            .collect(),
         at,
         detail,
     });
@@ -236,8 +249,11 @@ pub(super) fn record_event(
     }
 }
 
-
-pub(super) fn bump_emotion(state: &mut EmotionalState, name: &str, amount: f64) {
+pub(in crate::emotional_engine) fn bump_emotion(
+    state: &mut EmotionalState,
+    name: &str,
+    amount: f64,
+) {
     if !EMOTIONS.contains(&name) {
         return;
     }
@@ -248,7 +264,11 @@ pub(super) fn bump_emotion(state: &mut EmotionalState, name: &str, amount: f64) 
             .emotion_momentum
             .entry(name.to_string())
             .or_insert(0.0);
-        *momentum = round_three((*momentum * crate::policy::MOMENTUM_PREVIOUS_WEIGHT + amount * crate::policy::MOMENTUM_NEW_WEIGHT).clamp(-crate::policy::ENERGY_MAX, crate::policy::ENERGY_MAX));
+        *momentum = round_three(
+            (*momentum * crate::policy::MOMENTUM_PREVIOUS_WEIGHT
+                + amount * crate::policy::MOMENTUM_NEW_WEIGHT)
+                .clamp(-crate::policy::ENERGY_MAX, crate::policy::ENERGY_MAX),
+        );
         momentum.abs() < crate::policy::MIN_EMOTION_MOMENTUM
     };
     if remove_momentum {
@@ -256,7 +276,6 @@ pub(super) fn bump_emotion(state: &mut EmotionalState, name: &str, amount: f64) 
     }
     refresh_active_emotion(state);
 }
-
 
 /// Select a semantic lead emotion without oscillating on near-ties.
 /// A challenger must exceed the current leader by the registered switch margin;
@@ -272,9 +291,12 @@ fn refresh_active_emotion(state: &mut EmotionalState) {
         return;
     };
     match state.active_emotion.clone() {
-        None if candidate_score >= crate::policy::ACTIVE_EMOTION_MIN_SCORE => state.active_emotion = Some(candidate),
+        None if candidate_score >= crate::policy::ACTIVE_EMOTION_MIN_SCORE => {
+            state.active_emotion = Some(candidate)
+        }
         Some(current) if !state.emotions.contains_key(&current) => {
-            state.active_emotion = (candidate_score >= crate::policy::ACTIVE_EMOTION_MIN_SCORE).then_some(candidate);
+            state.active_emotion =
+                (candidate_score >= crate::policy::ACTIVE_EMOTION_MIN_SCORE).then_some(candidate);
         }
         Some(current) if current == candidate => {}
         Some(current) => {
@@ -287,8 +309,11 @@ fn refresh_active_emotion(state: &mut EmotionalState) {
     }
 }
 
-
-pub(super) fn bump_behavior(state: &mut EmotionalState, name: &str, amount: f64) {
+pub(in crate::emotional_engine) fn bump_behavior(
+    state: &mut EmotionalState,
+    name: &str,
+    amount: f64,
+) {
     if !BEHAVIORS.contains(&name) {
         return;
     }
@@ -296,8 +321,11 @@ pub(super) fn bump_behavior(state: &mut EmotionalState, name: &str, amount: f64)
     *value = round_three(clamp(*value + amount));
 }
 
-
-pub(super) fn adjust_behavior(state: &mut EmotionalState, name: &str, amount: f64) {
+pub(in crate::emotional_engine) fn adjust_behavior(
+    state: &mut EmotionalState,
+    name: &str,
+    amount: f64,
+) {
     if !BEHAVIORS.contains(&name) {
         return;
     }

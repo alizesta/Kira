@@ -1,8 +1,14 @@
 //! Runtime policy configuration for the deterministic emotional engine.
-use crate::relationship::RelationshipDeltas;
-use crate::policy::{BEHAVIOR_HALF_LIFE_SECONDS, DEFAULT_AWAY_AFTER_SECONDS, DEFAULT_RELATIONSHIP_TENSION_RECOVERY_PER_DAY, DEFAULT_REPLY_ENERGY_COST, DEFAULT_USER_MESSAGE_ENERGY_COST, DEFAULT_VERY_LONG_AWAY_SECONDS, DEFAULT_WAIT_AFTER_SECONDS, EMOTION_HALF_LIFE_SECONDS, ENERGY_RECOVERY_PER_SECOND, MAX_DECAY_RATE, MAX_EVENT_HISTORY, MIN_DECAY_RATE, MIN_EVENT_HISTORY, POLICY_VERSION};
-use kira_core::PolicyVersion;
 use crate::policy::EmotionPolicy;
+use crate::policy::{
+    BEHAVIOR_HALF_LIFE_SECONDS, DEFAULT_AWAY_AFTER_SECONDS,
+    DEFAULT_RELATIONSHIP_TENSION_RECOVERY_PER_DAY, DEFAULT_REPLY_ENERGY_COST,
+    DEFAULT_USER_MESSAGE_ENERGY_COST, DEFAULT_VERY_LONG_AWAY_SECONDS, DEFAULT_WAIT_AFTER_SECONDS,
+    EMOTION_HALF_LIFE_SECONDS, ENERGY_RECOVERY_PER_SECOND, MAX_DECAY_RATE, MAX_EVENT_HISTORY,
+    MIN_DECAY_RATE, MIN_EVENT_HISTORY, POLICY_VERSION,
+};
+use crate::relationship::RelationshipDeltas;
+use kira_core::PolicyVersion;
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Copy, Debug, Serialize, Deserialize)]
@@ -24,7 +30,9 @@ pub(super) struct RuntimeConfig {
     pub(super) decay_rate: f64,
 }
 
-fn default_policy_version() -> PolicyVersion { POLICY_VERSION }
+fn default_policy_version() -> PolicyVersion {
+    POLICY_VERSION
+}
 
 impl Default for RuntimeConfig {
     fn default() -> Self {
@@ -97,7 +105,9 @@ impl RuntimeConfig {
     pub(super) fn validate(self) -> Result<Self, String> {
         EmotionPolicy::default().validate().map_err(str::to_owned)?;
         self.relationship_deltas.validate()?;
-        if !self.decay_rate.is_finite() || !(MIN_DECAY_RATE..=MAX_DECAY_RATE).contains(&self.decay_rate) {
+        if !self.decay_rate.is_finite()
+            || !(MIN_DECAY_RATE..=MAX_DECAY_RATE).contains(&self.decay_rate)
+        {
             return Err("decay_rate must be finite and within [0.1, 4.0]".into());
         }
         let positive = [

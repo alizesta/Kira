@@ -2,14 +2,12 @@
 use super::*;
 
 impl CharacterState {
-
     pub fn self_model(&self, character_id: &CharacterId) -> Result<&SelfModel, SelfModelError> {
         if &self.profile.id != character_id {
             return Err(SelfModelError::ScopeMismatch);
         }
         Ok(&self.self_model)
     }
-
 
     /// Atomically replace self-model data after validating ownership and all evidence references.
     pub fn replace_self_model(
@@ -31,7 +29,6 @@ impl CharacterState {
         Ok(())
     }
 
-
     /// Record verified capability evidence for this character only.
     pub fn record_evidence(
         &mut self,
@@ -45,7 +42,6 @@ impl CharacterState {
         self.self_model.record_evidence(evidence, now)
     }
 
-
     pub fn record_uncertainty(
         &mut self,
         character_id: &CharacterId,
@@ -55,7 +51,6 @@ impl CharacterState {
         }
         self.self_model.record_uncertainty(character_id)
     }
-
 
     pub fn record_error(
         &mut self,
@@ -70,7 +65,6 @@ impl CharacterState {
             .record_error(character_id, evidence_ids, now)
     }
 
-
     pub fn record_verified_correction(
         &mut self,
         character_id: &CharacterId,
@@ -83,7 +77,6 @@ impl CharacterState {
         self.self_model
             .record_verified_correction(character_id, evidence_ids, now)
     }
-
 
     pub fn publish_reflection(
         &mut self,

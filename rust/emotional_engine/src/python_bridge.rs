@@ -17,9 +17,13 @@ mod character_state;
 pub use character_state::PyCharacterState;
 
 mod functions;
-pub use functions::{resolve_emotion_reaction_json, load_emotion_library_json, parse_reply_tags_json, build_emotional_prompt_json, validate_emotion_library_document_json, resolve_emotion_name_json};
-pub(super) use functions::{parse_signals_strict, parse_supported_model_signals};
-pub(super) use functions::restore_stored_envelope;
+use functions::restore_stored_envelope;
+pub use functions::{
+    build_emotional_prompt_json, load_emotion_library_json, parse_reply_tags_json,
+    resolve_emotion_name_json, resolve_emotion_reaction_json,
+    validate_emotion_library_document_json,
+};
+use functions::{parse_signals_strict, parse_supported_model_signals};
 
 #[pyclass(name = "SelfAwarenessRuntime")]
 pub struct PySelfAwarenessRuntime {
@@ -35,7 +39,8 @@ impl PySelfAwarenessRuntime {
         let id = CharacterId::new(character_id.to_owned())
             .map_err(|error| PyValueError::new_err(error.to_string()))?;
         let key = id.as_str();
-        if let Some(runtime) = self.runtimes
+        if let Some(runtime) = self
+            .runtimes
             .read()
             .map_err(|_| PyRuntimeError::new_err("Rust runtime registry lock is poisoned"))?
             .get(key)
@@ -43,7 +48,8 @@ impl PySelfAwarenessRuntime {
         {
             return Ok(runtime);
         }
-        let mut registry = self.runtimes
+        let mut registry = self
+            .runtimes
             .write()
             .map_err(|_| PyRuntimeError::new_err("Rust runtime registry lock is poisoned"))?;
         Ok(registry
@@ -52,9 +58,7 @@ impl PySelfAwarenessRuntime {
             .clone())
     }
 
-    fn with_runtime<T, F>(
-        &self, py: Python<'_>, character_id: &str, operation: F,
-    ) -> PyResult<T>
+    fn with_runtime<T, F>(&self, py: Python<'_>, character_id: &str, operation: F) -> PyResult<T>
     where
         T: Send,
         F: FnOnce(&mut SelfAwarenessRuntime) -> PyResult<T> + Send,
@@ -72,8 +76,8 @@ impl PySelfAwarenessRuntime {
 mod runtime_methods {
     mod classification;
     mod events;
-    mod projection;
     mod persistence;
+    mod projection;
 }
 #[cfg(test)]
 mod concurrency_tests {

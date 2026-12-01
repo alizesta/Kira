@@ -12,15 +12,16 @@ mod observations;
 mod replies;
 
 pub(super) use lifecycle::{
-    advance, observe_absence, observe_return, observe_initiative, reset,
-    record_event, bump_emotion, bump_behavior, adjust_behavior,
+    adjust_behavior, advance, bump_behavior, bump_emotion, observe_absence, observe_initiative,
+    observe_return, record_event, reset,
 };
 pub(super) use observations::{
-    observe_user_message, observe_user_message_with_confidence, on_model_signals,
-    advance_relationship, observe_relationship_signals, observe_relationship_reply,
-    observe_relationship_feedback, observe_relationship_feedback_with_confidence,
+    advance_relationship, observe_relationship_feedback,
+    observe_relationship_feedback_with_confidence, observe_relationship_reply,
+    observe_relationship_signals, observe_user_message, observe_user_message_with_confidence,
+    on_model_signals,
 };
-pub(super) use replies::{trigger_event, observe_reply};
+pub(super) use replies::{observe_reply, trigger_event};
 
 #[cfg(test)]
 mod tests {
@@ -44,8 +45,17 @@ mod tests {
             behaviors: BTreeMap::from([("playful".to_owned(), 100.0)]),
             ..EmotionalState::default()
         };
-        let config = RuntimeConfig { decay_rate: 2.0, ..RuntimeConfig::default() };
-        advance(&mut state, &config, 1_320.0).unwrap();
+        let config = RuntimeConfig {
+            decay_rate: 2.0,
+            ..RuntimeConfig::default()
+        };
+        advance(
+            &mut state,
+            &mut RelationshipState::default(),
+            &config,
+            1_320.0,
+        )
+        .unwrap();
         assert_eq!(state.emotions.get("happy"), Some(&25.0));
         assert_eq!(state.behaviors.get("playful"), Some(&36.25));
     }
@@ -67,7 +77,14 @@ mod tests {
 
         for (signal, behavior, expected) in cases {
             let mut state = python_like_state();
-            observe_user_message(&mut state, &config, vec![signal.to_string()], now).unwrap();
+            observe_user_message(
+                &mut state,
+                &mut RelationshipState::default(),
+                &config,
+                vec![signal.to_string()],
+                now,
+            )
+            .unwrap();
             assert_eq!(
                 state.behaviors[behavior].round(),
                 expected,
@@ -92,7 +109,15 @@ mod tests {
 
         for (emotion, behavior, expected) in cases {
             let mut state = python_like_state();
-            observe_reply(&mut state, &config, vec![emotion.to_string()], 60.0, now).unwrap();
+            observe_reply(
+                &mut state,
+                &mut RelationshipState::default(),
+                &config,
+                vec![emotion.to_string()],
+                60.0,
+                now,
+            )
+            .unwrap();
             assert_eq!(
                 state.behaviors[behavior].round(),
                 expected,
@@ -118,7 +143,16 @@ mod tests {
         };
         let mut state = python_like_state();
 
-        trigger_event(&mut state, &config, "game_funny", None, now, &effects).unwrap();
+        trigger_event(
+            &mut state,
+            &mut RelationshipState::default(),
+            &config,
+            "game_funny",
+            None,
+            now,
+            &effects,
+        )
+        .unwrap();
 
         assert_eq!(state.behaviors["playful"], 29.0);
         assert_eq!(state.behaviors["teasing"], 16.0);
@@ -134,6 +168,7 @@ mod tests {
 
         observe_user_message(
             &mut batch,
+            &mut RelationshipState::default(),
             &config,
             vec![
                 "thanks".to_string(),
@@ -148,7 +183,15 @@ mod tests {
         assert_eq!(batch.behaviors["playful"], 23.0);
 
         let mut model = python_like_state();
-        on_model_signals(&mut model, &config, vec!["flirt".to_string()], now, 0.6).unwrap();
+        on_model_signals(
+            &mut model,
+            &mut RelationshipState::default(),
+            &config,
+            vec!["flirt".to_string()],
+            now,
+            0.6,
+        )
+        .unwrap();
 
         assert_eq!(model.behaviors["affectionate"], 21.2);
         assert_eq!(model.behaviors["playful"], 15.0);
@@ -163,6 +206,7 @@ mod tests {
 
         observe_user_message(
             &mut state,
+            &mut RelationshipState::default(),
             &config,
             vec!["not_a_real_signal".to_string()],
             now,

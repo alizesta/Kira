@@ -7,12 +7,18 @@ impl MemoryStore {
         summary: &SummaryRecord,
     ) -> Result<(), MemoryError> {
         self.ensure_scope(character_id)?;
-        if summary.id.trim().is_empty() || summary.text.trim().is_empty() || summary.count < 0 || summary.ts < 0 {
+        if summary.id.trim().is_empty()
+            || summary.text.trim().is_empty()
+            || summary.count < 0
+            || summary.ts < 0
+        {
             return Err(MemoryError::InvalidInput("summary fields are invalid"));
         }
         let source_ids: serde_json::Value = serde_json::from_str(&summary.source_ids)?;
         if !source_ids.is_array() {
-            return Err(MemoryError::InvalidInput("summary source_ids must be a JSON array"));
+            return Err(MemoryError::InvalidInput(
+                "summary source_ids must be a JSON array",
+            ));
         }
         let mut connection = self.lock_writer()?;
         let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
@@ -21,7 +27,9 @@ impl MemoryStore {
             params![summary.id, character_id.as_str(), summary.text, summary.ts, summary.count, summary.source_ids],
         )?;
         if changed == 0 {
-            return Err(MemoryError::InvalidInput("summary ID belongs to another character"));
+            return Err(MemoryError::InvalidInput(
+                "summary ID belongs to another character",
+            ));
         }
         transaction.commit()?;
         Ok(())
@@ -57,17 +65,22 @@ impl MemoryStore {
         let mut statement = connection.prepare(
             "SELECT id, text, ts, count, source_ids FROM summaries WHERE character_id=?1 ORDER BY ts DESC, id LIMIT ?2",
         )?;
-        let rows = statement.query_map(params![character_id.as_str(), limit.clamp(1, 100_000) as i64], |row| {
-            Ok(SummaryRecord {
-                id: row.get(0)?,
-                text: row.get(1)?,
-                ts: row.get(2)?,
-                count: row.get(3)?,
-                source_ids: row.get(4)?,
-            })
-        })?;
+        let rows = statement.query_map(
+            params![character_id.as_str(), limit.clamp(1, 100_000) as i64],
+            |row| {
+                Ok(SummaryRecord {
+                    id: row.get(0)?,
+                    text: row.get(1)?,
+                    ts: row.get(2)?,
+                    count: row.get(3)?,
+                    source_ids: row.get(4)?,
+                })
+            },
+        )?;
         let mut items = Vec::new();
-        for row in rows { items.push(row?); }
+        for row in rows {
+            items.push(row?);
+        }
         Ok(items)
     }
 
@@ -75,12 +88,15 @@ impl MemoryStore {
     pub fn list_summary_ids(&self, character_id: &CharacterId) -> Result<Vec<String>, MemoryError> {
         self.ensure_scope(character_id)?;
         let connection = self.open_reader(character_id)?;
-        let mut statement = connection.prepare(
-            "SELECT id FROM summaries WHERE character_id=?1 ORDER BY id",
-        )?;
-        let rows = statement.query_map(params![character_id.as_str()], |row| row.get::<_, String>(0))?;
+        let mut statement =
+            connection.prepare("SELECT id FROM summaries WHERE character_id=?1 ORDER BY id")?;
+        let rows = statement.query_map(params![character_id.as_str()], |row| {
+            row.get::<_, String>(0)
+        })?;
         let mut ids = Vec::new();
-        for row in rows { ids.push(row?); }
+        for row in rows {
+            ids.push(row?);
+        }
         Ok(ids)
     }
 
@@ -107,7 +123,9 @@ impl MemoryStore {
     ) -> Result<(), MemoryError> {
         self.ensure_scope(character_id)?;
         if sample.id.trim().is_empty() || sample.text.trim().is_empty() || sample.ts < 0 {
-            return Err(MemoryError::InvalidInput("voice sample fields are required"));
+            return Err(MemoryError::InvalidInput(
+                "voice sample fields are required",
+            ));
         }
         let mut connection = self.lock_writer()?;
         let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
@@ -116,7 +134,9 @@ impl MemoryStore {
             params![sample.id, character_id.as_str(), sample.text, sample.ts],
         )?;
         if changed == 0 {
-            return Err(MemoryError::InvalidInput("voice sample ID belongs to another character"));
+            return Err(MemoryError::InvalidInput(
+                "voice sample ID belongs to another character",
+            ));
         }
         transaction.commit()?;
         Ok(())
@@ -132,24 +152,39 @@ impl MemoryStore {
         let mut statement = connection.prepare(
             "SELECT id, text, ts FROM voice_samples WHERE character_id=?1 ORDER BY ts DESC, id LIMIT ?2",
         )?;
-        let rows = statement.query_map(params![character_id.as_str(), limit.clamp(1, 100_000) as i64], |row| {
-            Ok(VoiceSampleRecord { id: row.get(0)?, text: row.get(1)?, ts: row.get(2)? })
-        })?;
+        let rows = statement.query_map(
+            params![character_id.as_str(), limit.clamp(1, 100_000) as i64],
+            |row| {
+                Ok(VoiceSampleRecord {
+                    id: row.get(0)?,
+                    text: row.get(1)?,
+                    ts: row.get(2)?,
+                })
+            },
+        )?;
         let mut items = Vec::new();
-        for row in rows { items.push(row?); }
+        for row in rows {
+            items.push(row?);
+        }
         Ok(items)
     }
 
     /// Return all voice sample IDs for migration verification without a display limit.
-    pub fn list_voice_sample_ids(&self, character_id: &CharacterId) -> Result<Vec<String>, MemoryError> {
+    pub fn list_voice_sample_ids(
+        &self,
+        character_id: &CharacterId,
+    ) -> Result<Vec<String>, MemoryError> {
         self.ensure_scope(character_id)?;
         let connection = self.open_reader(character_id)?;
-        let mut statement = connection.prepare(
-            "SELECT id FROM voice_samples WHERE character_id=?1 ORDER BY id",
-        )?;
-        let rows = statement.query_map(params![character_id.as_str()], |row| row.get::<_, String>(0))?;
+        let mut statement =
+            connection.prepare("SELECT id FROM voice_samples WHERE character_id=?1 ORDER BY id")?;
+        let rows = statement.query_map(params![character_id.as_str()], |row| {
+            row.get::<_, String>(0)
+        })?;
         let mut ids = Vec::new();
-        for row in rows { ids.push(row?); }
+        for row in rows {
+            ids.push(row?);
+        }
         Ok(ids)
     }
 
@@ -180,11 +215,16 @@ impl MemoryStore {
             || habits.chars > i64::MAX as u64
             || habits.days.len() > 400
             || habits.first_seen.is_some_and(|timestamp| timestamp < 0)
-            || habits.first_seen_date.as_ref().is_some_and(|day| !valid_day_key(day))
+            || habits
+                .first_seen_date
+                .as_ref()
+                .is_some_and(|day| !valid_day_key(day))
             || habits.days.iter().any(|day| !valid_day_key(day))
             || habits.days.iter().collect::<HashSet<_>>().len() != habits.days.len()
         {
-            return Err(MemoryError::InvalidInput("habit counters or day keys are outside the supported range"));
+            return Err(MemoryError::InvalidInput(
+                "habit counters or day keys are outside the supported range",
+            ));
         }
         let encoded_hours = serde_json::to_string(&habits.hour_counts)?;
         let encoded_days = serde_json::to_string(&habits.days)?;
@@ -212,25 +252,35 @@ impl MemoryStore {
             params![character_id.as_str()],
             |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?, row.get(4)?, row.get(5)?)),
         ).optional()?;
-        row.map(|(encoded_hours, messages, chars, first_seen, first_seen_date, encoded_days)| {
-            let hour_counts: Vec<u64> = serde_json::from_str(&encoded_hours)?;
-            let days: Vec<String> = serde_json::from_str(&encoded_days)?;
-            if hour_counts.len() != 24 || days.len() > 400 || messages < 0 || chars < 0
-                || days.iter().any(|day| !valid_day_key(day))
-                || days.iter().collect::<HashSet<_>>().len() != days.len()
-                || first_seen_date.as_ref().is_some_and(|day| !valid_day_key(day))
-            {
-                return Err(MemoryError::CorruptDatabase("stored habit counters are invalid".to_owned()));
-            }
-            Ok(HabitRecord {
-                hour_counts,
-                messages: messages as u64,
-                chars: chars as u64,
-                first_seen,
-                first_seen_date,
-                days,
-            })
-        }).transpose()
+        row.map(
+            |(encoded_hours, messages, chars, first_seen, first_seen_date, encoded_days)| {
+                let hour_counts: Vec<u64> = serde_json::from_str(&encoded_hours)?;
+                let days: Vec<String> = serde_json::from_str(&encoded_days)?;
+                if hour_counts.len() != 24
+                    || days.len() > 400
+                    || messages < 0
+                    || chars < 0
+                    || days.iter().any(|day| !valid_day_key(day))
+                    || days.iter().collect::<HashSet<_>>().len() != days.len()
+                    || first_seen_date
+                        .as_ref()
+                        .is_some_and(|day| !valid_day_key(day))
+                {
+                    return Err(MemoryError::CorruptDatabase(
+                        "stored habit counters are invalid".to_owned(),
+                    ));
+                }
+                Ok(HabitRecord {
+                    hour_counts,
+                    messages: messages as u64,
+                    chars: chars as u64,
+                    first_seen,
+                    first_seen_date,
+                    days,
+                })
+            },
+        )
+        .transpose()
     }
 
     /// Quarantine payloads are retained for inspection; callers must avoid
@@ -244,7 +294,9 @@ impl MemoryStore {
     ) -> Result<i64, MemoryError> {
         self.ensure_scope(character_id)?;
         if reason.trim().is_empty() || payload.is_empty() || created_at < 0 {
-            return Err(MemoryError::InvalidInput("quarantine reason, payload, and timestamp must be valid"));
+            return Err(MemoryError::InvalidInput(
+                "quarantine reason, payload, and timestamp must be valid",
+            ));
         }
         let mut connection = self.lock_writer()?;
         let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
@@ -257,11 +309,12 @@ impl MemoryStore {
              )",
             params![character_id.as_str(), reason, payload, created_at],
         )?;
-        let id = if inserted > 0 { transaction.last_insert_rowid() } else { 0 };
+        let id = if inserted > 0 {
+            transaction.last_insert_rowid()
+        } else {
+            0
+        };
         transaction.commit()?;
         Ok(id)
     }
-
-    /// Run a caller-supplied write and mark its message processed in the same
-    /// transaction. A replay returns None and never invokes the closure.
 }

@@ -1,11 +1,17 @@
 use super::*;
 
-pub(super) fn open_writer(path: &Path, character_id: &CharacterId) -> Result<Connection, MemoryError> {
+pub(in crate::store) fn open_writer(
+    path: &Path,
+    character_id: &CharacterId,
+) -> Result<Connection, MemoryError> {
     let mut connection = kira_core::sqlite::open_read_write_create(path)?;
 
     let version: i64 = connection.query_row("PRAGMA user_version", [], |row| row.get(0))?;
     if version > SCHEMA_VERSION {
-        return Err(MemoryError::SchemaVersion { found: version, supported: SCHEMA_VERSION });
+        return Err(MemoryError::SchemaVersion {
+            found: version,
+            supported: SCHEMA_VERSION,
+        });
     }
     if version > 0 {
         // Verify identity before changing journal mode or otherwise mutating an
@@ -19,7 +25,9 @@ pub(super) fn open_writer(path: &Path, character_id: &CharacterId) -> Result<Con
             |row| row.get(0),
         )?;
         if existing_tables != 0 {
-            return Err(MemoryError::CorruptDatabase("unversioned database contains application tables".to_owned()));
+            return Err(MemoryError::CorruptDatabase(
+                "unversioned database contains application tables".to_owned(),
+            ));
         }
     }
 
@@ -32,13 +40,16 @@ pub(super) fn open_writer(path: &Path, character_id: &CharacterId) -> Result<Con
     Ok(connection)
 }
 
-pub(super) fn initialize_or_verify_schema(
+pub(in crate::store) fn initialize_or_verify_schema(
     connection: &mut Connection,
     character_id: &CharacterId,
 ) -> Result<(), MemoryError> {
     let version: i64 = connection.query_row("PRAGMA user_version", [], |row| row.get(0))?;
     if version > SCHEMA_VERSION {
-        return Err(MemoryError::SchemaVersion { found: version, supported: SCHEMA_VERSION });
+        return Err(MemoryError::SchemaVersion {
+            found: version,
+            supported: SCHEMA_VERSION,
+        });
     }
     if version == 0 {
         let existing_tables: i64 = connection.query_row(
@@ -47,7 +58,9 @@ pub(super) fn initialize_or_verify_schema(
             |row| row.get(0),
         )?;
         if existing_tables != 0 {
-            return Err(MemoryError::CorruptDatabase("unversioned database contains application tables".to_owned()));
+            return Err(MemoryError::CorruptDatabase(
+                "unversioned database contains application tables".to_owned(),
+            ));
         }
         let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
         transaction.execute_batch(
@@ -195,7 +208,10 @@ pub(super) fn initialize_or_verify_schema(
         transaction.pragma_update(None, "user_version", SCHEMA_VERSION)?;
         transaction.commit()?;
     } else if version != SCHEMA_VERSION {
-        return Err(MemoryError::SchemaVersion { found: version, supported: SCHEMA_VERSION });
+        return Err(MemoryError::SchemaVersion {
+            found: version,
+            supported: SCHEMA_VERSION,
+        });
     }
     Ok(())
 }

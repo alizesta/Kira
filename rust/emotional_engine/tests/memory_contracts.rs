@@ -502,7 +502,6 @@ fn reset_event_clears_only_the_owning_characters_emotional_memories() {
     assert_eq!(ren.emotional_memory_count(&ren_id, 110).unwrap(), 1);
 }
 
-
 #[test]
 fn python_memory_recall_scoring_and_both_retention_boundaries_match() {
     let kira_id = CharacterId::new("kira").unwrap();
@@ -549,7 +548,10 @@ fn python_memory_recall_scoring_and_both_retention_boundaries_match() {
         .recall_emotional_memories(&kira_id, Some("exam"), now, 4)
         .unwrap();
     assert_eq!(
-        recalled.iter().map(|item| item.id.as_str()).collect::<Vec<_>>(),
+        recalled
+            .iter()
+            .map(|item| item.id.as_str())
+            .collect::<Vec<_>>(),
         vec!["recent-stress", "older-exam"],
         "Python score includes impact, 14-day recency decay, signal bonus and token overlap"
     );
@@ -586,12 +588,22 @@ fn python_memory_recall_scoring_and_both_retention_boundaries_match() {
         .unwrap();
 
     assert!(kira
-        .recall_emotional_memories(&kira_id, Some("boundary"), interaction_expiry + 45 * 86_400, 8)
+        .recall_emotional_memories(
+            &kira_id,
+            Some("boundary"),
+            interaction_expiry + 45 * 86_400,
+            8
+        )
         .unwrap()
         .iter()
         .any(|item| item.id == "interaction-expiry"));
     assert!(!kira
-        .recall_emotional_memories(&kira_id, Some("boundary"), interaction_expiry + 45 * 86_400 + 1, 8)
+        .recall_emotional_memories(
+            &kira_id,
+            Some("boundary"),
+            interaction_expiry + 45 * 86_400 + 1,
+            8
+        )
         .unwrap()
         .iter()
         .any(|item| item.id == "interaction-expiry"));
@@ -601,7 +613,12 @@ fn python_memory_recall_scoring_and_both_retention_boundaries_match() {
         .iter()
         .any(|item| item.id == "emotion-expiry"));
     assert!(!kira
-        .recall_emotional_memories(&kira_id, Some("boundary"), emotion_expiry + 90 * 86_400 + 1, 8)
+        .recall_emotional_memories(
+            &kira_id,
+            Some("boundary"),
+            emotion_expiry + 90 * 86_400 + 1,
+            8
+        )
         .unwrap()
         .iter()
         .any(|item| item.id == "emotion-expiry"));

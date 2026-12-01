@@ -1,11 +1,7 @@
 //! Shared SQLite connection, integrity, and online-backup primitives.
 use crate::{CharacterId, CoreError};
 use rusqlite::{backup::Backup, params, Connection, OpenFlags, OptionalExtension};
-use std::{
-    fs::File,
-    path::Path,
-    time::Duration,
-};
+use std::{fs::File, path::Path, time::Duration};
 
 const BUSY_TIMEOUT: Duration = Duration::from_secs(5);
 
@@ -30,8 +26,7 @@ pub fn open_read_write_create(path: &Path) -> Result<Connection, CoreError> {
 }
 
 pub fn verify_integrity(connection: &Connection) -> Result<(), CoreError> {
-    let result: String =
-        connection.query_row("PRAGMA integrity_check", [], |row| row.get(0))?;
+    let result: String = connection.query_row("PRAGMA integrity_check", [], |row| row.get(0))?;
     if result != "ok" {
         return Err(CoreError::Integrity(result));
     }
@@ -47,10 +42,7 @@ pub fn verify_integrity(connection: &Connection) -> Result<(), CoreError> {
 
 /// Create a consistent SQLite online backup, verify it, and flush it to disk.
 /// Domain-specific character/schema checks remain caller-owned.
-pub fn create_online_backup(
-    source: &Connection,
-    destination: &Path,
-) -> Result<(), CoreError> {
+pub fn create_online_backup(source: &Connection, destination: &Path) -> Result<(), CoreError> {
     let mut target = Connection::open(destination)?;
     target.busy_timeout(BUSY_TIMEOUT)?;
     {
@@ -58,8 +50,7 @@ pub fn create_online_backup(
         backup.run_to_completion(16, Duration::from_millis(10), None)?;
     }
     target.execute_batch("PRAGMA journal_mode=DELETE;")?;
-    let journal_mode: String =
-        target.query_row("PRAGMA journal_mode", [], |row| row.get(0))?;
+    let journal_mode: String = target.query_row("PRAGMA journal_mode", [], |row| row.get(0))?;
     if !journal_mode.eq_ignore_ascii_case("delete") {
         return Err(CoreError::Integrity(format!(
             "backup journal mode must be delete, found {journal_mode}"
@@ -86,14 +77,15 @@ pub fn verify_character_scope(
             "required identity tables are missing".to_owned(),
         ));
     }
-    let actual: Option<String> = connection.query_row(
-        "SELECT value FROM meta WHERE key='character_id'",
-        [],
-        |row| row.get(0),
-    ).optional()?;
-    let actual = actual.ok_or_else(|| {
-        CoreError::Integrity("database character identity is missing".to_owned())
-    })?;
+    let actual: Option<String> = connection
+        .query_row(
+            "SELECT value FROM meta WHERE key='character_id'",
+            [],
+            |row| row.get(0),
+        )
+        .optional()?;
+    let actual = actual
+        .ok_or_else(|| CoreError::Integrity("database character identity is missing".to_owned()))?;
     if actual != character_id.as_str() {
         return Err(CoreError::CharacterMismatch {
             expected: character_id.to_string(),
@@ -132,16 +124,14 @@ pub fn configure_wal(connection: &Connection) -> Result<(), CoreError> {
     connection.execute_batch(
         "PRAGMA foreign_keys=ON; PRAGMA synchronous=NORMAL; PRAGMA journal_mode=WAL;",
     )?;
-    let journal_mode: String =
-        connection.query_row("PRAGMA journal_mode", [], |row| row.get(0))?;
+    let journal_mode: String = connection.query_row("PRAGMA journal_mode", [], |row| row.get(0))?;
     if !journal_mode.eq_ignore_ascii_case("wal") {
         return Err(CoreError::JournalMode {
             expected: "wal".to_owned(),
             actual: journal_mode,
         });
     }
-    let foreign_keys: i64 =
-        connection.query_row("PRAGMA foreign_keys", [], |row| row.get(0))?;
+    let foreign_keys: i64 = connection.query_row("PRAGMA foreign_keys", [], |row| row.get(0))?;
     if foreign_keys != 1 {
         return Err(CoreError::Integrity(
             "SQLite foreign-key enforcement is unavailable".to_owned(),
@@ -233,8 +223,7 @@ pub fn verify_schema_contract(
     connection: &Connection,
     contract: &SchemaContract<'_>,
 ) -> Result<i64, CoreError> {
-    let version: i64 =
-        connection.query_row("PRAGMA user_version", [], |row| row.get(0))?;
+    let version: i64 = connection.query_row("PRAGMA user_version", [], |row| row.get(0))?;
     if version > contract.supported_version {
         return Err(CoreError::SchemaVersion {
             found: version,
@@ -269,11 +258,9 @@ pub fn verify_schema_contract(
         }
         for key in contract.non_negative_meta_keys_at_current {
             let raw: String = connection
-                .query_row(
-                    "SELECT value FROM meta WHERE key=?1",
-                    params![key],
-                    |row| row.get(0),
-                )
+                .query_row("SELECT value FROM meta WHERE key=?1", params![key], |row| {
+                    row.get(0)
+                })
                 .optional()?
                 .ok_or_else(|| {
                     CoreError::Integrity(format!("required metadata key '{key}' is missing"))
@@ -353,10 +340,13 @@ pub fn restore_latest_backup<F>(
 where
     F: Fn(&Connection) -> Result<(), CoreError>,
 {
-    let parent = database_path.parent().filter(|path| !path.as_os_str().is_empty())
+    let parent = database_path
+        .parent()
+        .filter(|path| !path.as_os_str().is_empty())
         .unwrap_or_else(|| Path::new("."));
     std::fs::create_dir_all(parent)?;
-    let file_name = database_path.file_name()
+    let file_name = database_path
+        .file_name()
         .and_then(|name| name.to_str())
         .ok_or_else(|| CoreError::Integrity("database filename is invalid".to_owned()))?;
 
@@ -382,7 +372,8 @@ where
                 }
                 File::open(&temporary)?.sync_all()?;
 
-                let mut preserved_sidecars: Vec<(std::path::PathBuf, std::path::PathBuf)> = Vec::new();
+                let mut preserved_sidecars: Vec<(std::path::PathBuf, std::path::PathBuf)> =
+                    Vec::new();
                 for sidecar_suffix in ["-wal", "-shm"] {
                     let mut sidecar = database_path.as_os_str().to_os_string();
                     sidecar.push(sidecar_suffix);
@@ -430,21 +421,31 @@ fn replace_database_file(source: &Path, destination: &Path) -> std::io::Result<(
     }
 
     let source_wide: Vec<u16> = source.as_os_str().encode_wide().chain(Some(0)).collect();
-    let destination_wide: Vec<u16> = destination.as_os_str().encode_wide().chain(Some(0)).collect();
+    let destination_wide: Vec<u16> = destination
+        .as_os_str()
+        .encode_wide()
+        .chain(Some(0))
+        .collect();
     const MOVEFILE_REPLACE_EXISTING: u32 = 0x1;
     const MOVEFILE_WRITE_THROUGH: u32 = 0x8;
     let result = unsafe {
-        MoveFileExW(source_wide.as_ptr(), destination_wide.as_ptr(),
-            MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)
+        MoveFileExW(
+            source_wide.as_ptr(),
+            destination_wide.as_ptr(),
+            MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH,
+        )
     };
-    if result == 0 { Err(std::io::Error::last_os_error()) } else { Ok(()) }
+    if result == 0 {
+        Err(std::io::Error::last_os_error())
+    } else {
+        Ok(())
+    }
 }
 
 #[cfg(not(windows))]
 fn replace_database_file(source: &Path, destination: &Path) -> std::io::Result<()> {
     std::fs::rename(source, destination)
 }
-
 
 #[cfg(test)]
 mod tests {
@@ -453,7 +454,10 @@ mod tests {
 
     #[test]
     fn restore_replaces_existing_database_and_preserves_stale_sidecars() {
-        let nonce = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
+        let nonce = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
         let directory = std::env::temp_dir().join(format!("kira-core-restore-{nonce}"));
         std::fs::create_dir_all(&directory).unwrap();
         let backup = directory.join("memory.backup.001.sqlite3");
@@ -466,9 +470,11 @@ mod tests {
         drop(source);
 
         let existing = Connection::open(&database).unwrap();
-        existing.execute_batch(
-            "CREATE TABLE payload(value TEXT NOT NULL); INSERT INTO payload VALUES('old');",
-        ).unwrap();
+        existing
+            .execute_batch(
+                "CREATE TABLE payload(value TEXT NOT NULL); INSERT INTO payload VALUES('old');",
+            )
+            .unwrap();
         drop(existing);
 
         let wal = std::path::PathBuf::from(format!("{}-wal", database.display()));
@@ -480,25 +486,23 @@ mod tests {
             "memory.backup.",
             ".sqlite3",
             |connection| {
-                let _: String = connection.query_row(
-                    "SELECT value FROM payload",
-                    [],
-                    |row| row.get(0),
-                )?;
+                let _: String =
+                    connection.query_row("SELECT value FROM payload", [], |row| row.get(0))?;
                 Ok(())
             },
-        ).unwrap();
+        )
+        .unwrap();
 
         assert_eq!(restored, backup);
         let connection = Connection::open(&database).unwrap();
-        let value: String = connection.query_row(
-            "SELECT value FROM payload",
-            [],
-            |row| row.get(0),
-        ).unwrap();
+        let value: String = connection
+            .query_row("SELECT value FROM payload", [], |row| row.get(0))
+            .unwrap();
         assert_eq!(value, "restored");
         assert!(!wal.exists());
-        assert!(std::fs::read_dir(&directory).unwrap().filter_map(Result::ok)
+        assert!(std::fs::read_dir(&directory)
+            .unwrap()
+            .filter_map(Result::ok)
             .any(|entry| {
                 let name = entry.file_name();
                 let name = name.to_string_lossy();

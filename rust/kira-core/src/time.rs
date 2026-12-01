@@ -3,7 +3,9 @@ use crate::CoreError;
 /// Validate a Unix timestamp represented as seconds since the epoch.
 pub fn validate_unix_timestamp(value: i64) -> Result<i64, CoreError> {
     if value < 0 {
-        return Err(CoreError::InvalidTimestamp("timestamp must be non-negative"));
+        return Err(CoreError::InvalidTimestamp(
+            "timestamp must be non-negative",
+        ));
     }
     Ok(value)
 }

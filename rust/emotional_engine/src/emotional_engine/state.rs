@@ -40,10 +40,30 @@ impl Default for EmotionalState {
             updated_at: 0.0,
             emotions: BTreeMap::new(),
             behaviors: BTreeMap::from([
-                (crate::policy::DEFAULT_INITIAL_EMOTIONAL_BEHAVIORS[0].0.to_string(), crate::policy::DEFAULT_INITIAL_EMOTIONAL_BEHAVIORS[0].1),
-                (crate::policy::DEFAULT_INITIAL_EMOTIONAL_BEHAVIORS[1].0.to_string(), crate::policy::DEFAULT_INITIAL_EMOTIONAL_BEHAVIORS[1].1),
-                (crate::policy::DEFAULT_INITIAL_EMOTIONAL_BEHAVIORS[2].0.to_string(), crate::policy::DEFAULT_INITIAL_EMOTIONAL_BEHAVIORS[2].1),
-                (crate::policy::DEFAULT_INITIAL_EMOTIONAL_BEHAVIORS[3].0.to_string(), crate::policy::DEFAULT_INITIAL_EMOTIONAL_BEHAVIORS[3].1),
+                (
+                    crate::policy::DEFAULT_INITIAL_EMOTIONAL_BEHAVIORS[0]
+                        .0
+                        .to_string(),
+                    crate::policy::DEFAULT_INITIAL_EMOTIONAL_BEHAVIORS[0].1,
+                ),
+                (
+                    crate::policy::DEFAULT_INITIAL_EMOTIONAL_BEHAVIORS[1]
+                        .0
+                        .to_string(),
+                    crate::policy::DEFAULT_INITIAL_EMOTIONAL_BEHAVIORS[1].1,
+                ),
+                (
+                    crate::policy::DEFAULT_INITIAL_EMOTIONAL_BEHAVIORS[2]
+                        .0
+                        .to_string(),
+                    crate::policy::DEFAULT_INITIAL_EMOTIONAL_BEHAVIORS[2].1,
+                ),
+                (
+                    crate::policy::DEFAULT_INITIAL_EMOTIONAL_BEHAVIORS[3]
+                        .0
+                        .to_string(),
+                    crate::policy::DEFAULT_INITIAL_EMOTIONAL_BEHAVIORS[3].1,
+                ),
             ]),
             energy: crate::policy::DEFAULT_INITIAL_ENERGY,
             last_signal: String::new(),
@@ -126,13 +146,19 @@ pub(super) fn decode(payload: &str) -> Result<EmotionalState, String> {
         state.last_user_signals.drain(0..excess);
     }
     let invalid_emotions = state.emotions.iter().any(|(key, value)| {
-        !EMOTIONS.contains(&key.as_str()) || !value.is_finite() || !(0.0..=crate::policy::ENERGY_MAX).contains(value)
+        !EMOTIONS.contains(&key.as_str())
+            || !value.is_finite()
+            || !(0.0..=crate::policy::ENERGY_MAX).contains(value)
     });
     let invalid_behaviors = state.behaviors.iter().any(|(key, value)| {
-        !BEHAVIORS.contains(&key.as_str()) || !value.is_finite() || !(0.0..=crate::policy::ENERGY_MAX).contains(value)
+        !BEHAVIORS.contains(&key.as_str())
+            || !value.is_finite()
+            || !(0.0..=crate::policy::ENERGY_MAX).contains(value)
     });
     let invalid_momentum = state.emotion_momentum.iter().any(|(key, value)| {
-        !EMOTIONS.contains(&key.as_str()) || !value.is_finite() || !(-crate::policy::ENERGY_MAX..=crate::policy::ENERGY_MAX).contains(value)
+        !EMOTIONS.contains(&key.as_str())
+            || !value.is_finite()
+            || !(-crate::policy::ENERGY_MAX..=crate::policy::ENERGY_MAX).contains(value)
     }) || state.active_emotion.as_ref().is_some_and(|name| {
         !EMOTIONS.contains(&name.as_str()) || !state.emotions.contains_key(name)
     });

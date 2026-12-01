@@ -1,6 +1,8 @@
 use super::*;
 
 impl MemoryStore {
+    /// Add evidence for a fact. The caller (Task 2 ingestion policy) is
+    /// responsible for quote-substring validation before invoking this primitive.
     pub fn add_evidence(
         &self,
         character_id: &CharacterId,
@@ -16,7 +18,9 @@ impl MemoryStore {
             || quote.trim().is_empty()
             || created_at < 0
         {
-            return Err(MemoryError::InvalidInput("evidence fields and timestamp must be valid"));
+            return Err(MemoryError::InvalidInput(
+                "evidence fields and timestamp must be valid",
+            ));
         }
         let mut connection = self.lock_writer()?;
         let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
@@ -40,7 +44,9 @@ impl MemoryStore {
             |row| row.get(0),
         )?;
         if count < 0 {
-            return Err(MemoryError::CorruptDatabase("negative evidence count".to_owned()));
+            return Err(MemoryError::CorruptDatabase(
+                "negative evidence count".to_owned(),
+            ));
         }
         Ok(count as usize)
     }
@@ -55,21 +61,21 @@ impl MemoryStore {
         let mut statement = connection.prepare(
             "SELECT id, fact_id, message_id, speaker, quote, created_at FROM evidence WHERE character_id=?1 AND fact_id=?2 ORDER BY id",
         )?;
-        let rows = statement.query_map(params![character_id.as_str(), fact_id.as_str()], |row| {
-            Ok(EvidenceRecord {
-                id: row.get(0)?,
-                fact_id: row.get(1)?,
-                message_id: row.get(2)?,
-                speaker: row.get(3)?,
-                quote: row.get(4)?,
-                created_at: row.get(5)?,
-            })
-        })?;
+        let rows =
+            statement.query_map(params![character_id.as_str(), fact_id.as_str()], |row| {
+                Ok(EvidenceRecord {
+                    id: row.get(0)?,
+                    fact_id: row.get(1)?,
+                    message_id: row.get(2)?,
+                    speaker: row.get(3)?,
+                    quote: row.get(4)?,
+                    created_at: row.get(5)?,
+                })
+            })?;
         let mut records = Vec::new();
         for row in rows {
             records.push(row?);
         }
         Ok(records)
     }
-
 }

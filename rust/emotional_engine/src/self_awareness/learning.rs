@@ -2,12 +2,10 @@
 use super::*;
 
 impl SelfAwarenessRuntime {
-
     /// Read the one authoritative learning profile owned by CharacterState.
     pub fn learning_json(&self, id: &CharacterId) -> Result<String, SelfAwarenessError> {
         Ok(self.state(id)?.serialize_learning(id)?)
     }
-
 
     pub fn rollback_learning(
         &mut self,
@@ -17,7 +15,6 @@ impl SelfAwarenessRuntime {
     ) -> Result<u64, SelfAwarenessError> {
         Ok(self.state_mut(id)?.rollback_learning(id, version, now)?)
     }
-
 
     pub fn restore_learning_json(
         &mut self,

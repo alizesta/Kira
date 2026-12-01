@@ -42,16 +42,11 @@ fn number(value: &Value, key: &str) -> Option<f64> {
 fn aggregate_matches(value: &Value, id: &CharacterId, captured_at: f64) -> bool {
     value.get("schema_version").and_then(Value::as_u64) == Some(AGGREGATE_SCHEMA)
         && value.get("character_id").and_then(Value::as_str) == Some(id.as_str())
-        && number(value, "captured_at").is_some_and(|stored| {
-            (stored - captured_at).abs() <= TIMESTAMP_TOLERANCE
-        })
+        && number(value, "captured_at")
+            .is_some_and(|stored| (stored - captured_at).abs() <= TIMESTAMP_TOLERANCE)
 }
 
-fn validate_envelope(
-    value: &Value,
-    id: &CharacterId,
-    now: f64,
-) -> Result<StoredEnvelope, String> {
+fn validate_envelope(value: &Value, id: &CharacterId, now: f64) -> Result<StoredEnvelope, String> {
     let schema = value
         .get("schema_version")
         .and_then(Value::as_u64)
@@ -64,7 +59,9 @@ fn validate_envelope(
         }
         let captured_at = finite_timestamp(number(value, "captured_at"))
             .ok_or_else(|| "aggregate capture timestamp is invalid".to_owned())?;
-        if captured_at > now { return Err("aggregate snapshot is from the future".to_owned()); }
+        if captured_at > now {
+            return Err("aggregate snapshot is from the future".to_owned());
+        }
         // Normalize to the in-memory restore adapter shape. The wrapper is never written;
         // it only keeps the existing restore coordinator independent of the on-disk schema.
         return Ok(StoredEnvelope {
@@ -91,7 +88,13 @@ fn validate_envelope(
         1 => {
             if !exact_keys(
                 value,
-                &["schema_version", "character_id", "captured_at", "snapshot", "learning"],
+                &[
+                    "schema_version",
+                    "character_id",
+                    "captured_at",
+                    "snapshot",
+                    "learning",
+                ],
             ) {
                 return Err("legacy sidecar envelope has unexpected fields".to_owned());
             }
@@ -103,13 +106,14 @@ fn validate_envelope(
                 .ok_or_else(|| "legacy sidecar learning payload is missing".to_owned())?;
             if !snapshot.is_object()
                 || snapshot.get("character_id").and_then(Value::as_str) != Some(id.as_str())
-                || number(snapshot, "captured_at").is_none_or(|stored| {
-                    (stored - captured_at).abs() > TIMESTAMP_TOLERANCE
-                })
+                || number(snapshot, "captured_at")
+                    .is_none_or(|stored| (stored - captured_at).abs() > TIMESTAMP_TOLERANCE)
                 || !learning.is_object()
                 || learning.get("character_id").and_then(Value::as_str) != Some(id.as_str())
             {
-                return Err("legacy sidecar payload failed character or timestamp validation".to_owned());
+                return Err(
+                    "legacy sidecar payload failed character or timestamp validation".to_owned(),
+                );
             }
         }
         SIDECAR_SCHEMA_VERSION => {
@@ -123,10 +127,16 @@ fn validate_envelope(
                 .get("aggregate")
                 .ok_or_else(|| "aggregate sidecar body is missing".to_owned())?;
             let aggregate_schema = aggregate.get("schema_version").and_then(Value::as_u64);
-            if !matches!(aggregate_schema, Some(LEGACY_AGGREGATE_SCHEMA) | Some(AGGREGATE_SCHEMA))
-                || aggregate.get("character_id").and_then(Value::as_str) != Some(id.as_str())
-                || number(aggregate, "captured_at").is_none_or(|stored| (stored - captured_at).abs() > TIMESTAMP_TOLERANCE) {
-                return Err("legacy aggregate sidecar body failed scope or timestamp validation".to_owned());
+            if !matches!(
+                aggregate_schema,
+                Some(LEGACY_AGGREGATE_SCHEMA) | Some(AGGREGATE_SCHEMA)
+            ) || aggregate.get("character_id").and_then(Value::as_str) != Some(id.as_str())
+                || number(aggregate, "captured_at")
+                    .is_none_or(|stored| (stored - captured_at).abs() > TIMESTAMP_TOLERANCE)
+            {
+                return Err(
+                    "legacy aggregate sidecar body failed scope or timestamp validation".to_owned(),
+                );
             }
         }
         _ => return Err(format!("unsupported sidecar schema version: {schema}")),
@@ -159,11 +169,7 @@ fn read_json(path: &Path) -> Result<Option<Value>, String> {
     Ok(Some(value))
 }
 
-fn read_envelope(
-    path: &Path,
-    id: &CharacterId,
-    now: f64,
-) -> Option<StoredEnvelope> {
+fn read_envelope(path: &Path, id: &CharacterId, now: f64) -> Option<StoredEnvelope> {
     let value = read_json(path).ok()??;
     validate_envelope(&value, id, now).ok()
 }
@@ -268,9 +274,16 @@ fn atomic_write(path: &Path, encoded: &str) -> Result<(), String> {
             std::process::id(),
             sequence
         ));
-        match OpenOptions::new().write(true).create_new(true).open(&candidate) {
+        match OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&candidate)
+        {
             Ok(mut file) => {
-                if let Err(error) = file.write_all(encoded.as_bytes()).and_then(|_| file.sync_all()) {
+                if let Err(error) = file
+                    .write_all(encoded.as_bytes())
+                    .and_then(|_| file.sync_all())
+                {
                     let _ = fs::remove_file(&candidate);
                     return Err(io_error("cannot flush temporary persistence file", error));
                 }
@@ -301,7 +314,8 @@ fn atomic_write(path: &Path, encoded: &str) -> Result<(), String> {
 }
 
 fn encode(value: &Value) -> Result<String, String> {
-    serde_json::to_string(value).map_err(|error| format!("persistence serialization failed: {error}"))
+    serde_json::to_string(value)
+        .map_err(|error| format!("persistence serialization failed: {error}"))
 }
 
 pub fn load_sidecar_candidates(
@@ -364,15 +378,25 @@ pub fn save_sidecar(
     let backup = backup_path(directory, id);
     let candidates = load_sidecar_candidates(directory, id, 0.0, f64::MAX)?;
     if (primary.exists() || backup.exists()) && candidates.is_empty() {
-        return Err("existing sidecar and recovery copy are invalid; refusing overwrite".to_owned());
+        return Err(
+            "existing sidecar and recovery copy are invalid; refusing overwrite".to_owned(),
+        );
     }
-    if candidates.iter().any(|candidate| candidate.captured_at > now) {
+    if candidates
+        .iter()
+        .any(|candidate| candidate.captured_at > now)
+    {
         return Err("refusing to overwrite a newer persisted character generation".to_owned());
     }
     if let Some(previous) = candidates.first() {
         let previous_aggregate = previous.value.get("aggregate");
         let backup_value = match previous_aggregate {
-            Some(aggregate) if aggregate.get("schema_version").and_then(Value::as_u64) == Some(AGGREGATE_SCHEMA) => aggregate,
+            Some(aggregate)
+                if aggregate.get("schema_version").and_then(Value::as_u64)
+                    == Some(AGGREGATE_SCHEMA) =>
+            {
+                aggregate
+            }
             _ => &previous.value,
         };
         atomic_write(&backup, &encode(backup_value)?)?;
@@ -426,7 +450,12 @@ pub fn seal_recovery_generation(directory: &Path, id: &CharacterId) -> Result<Pa
     let backup = backup_path(directory, id);
     let aggregate = candidate.value.get("aggregate");
     let backup_value = match aggregate {
-        Some(aggregate) if aggregate.get("schema_version").and_then(Value::as_u64) == Some(AGGREGATE_SCHEMA) => aggregate,
+        Some(aggregate)
+            if aggregate.get("schema_version").and_then(Value::as_u64)
+                == Some(AGGREGATE_SCHEMA) =>
+        {
+            aggregate
+        }
         _ => &candidate.value,
     };
     atomic_write(&backup, &encode(backup_value)?)?;
@@ -450,13 +479,17 @@ pub fn load_rollback_point(
         let captured_at = finite_timestamp(number(&value, "captured_at"))
             .ok_or_else(|| "Rust rollback checkpoint timestamp is invalid".to_owned())?;
         if captured_at > now || !aggregate_matches(&value, id, captured_at) {
-            return Err("canonical Rust rollback aggregate failed scope or timestamp validation".to_owned());
+            return Err(
+                "canonical Rust rollback aggregate failed scope or timestamp validation".to_owned(),
+            );
         }
         return Ok((captured_at, encode(&value)?));
     }
     // Read-only compatibility for rollback envelopes written before schema v5.
-    if !exact_keys(&value, &["schema_version", "character_id", "captured_at", "aggregate"])
-        || value.get("schema_version").and_then(Value::as_u64) != Some(2)
+    if !exact_keys(
+        &value,
+        &["schema_version", "character_id", "captured_at", "aggregate"],
+    ) || value.get("schema_version").and_then(Value::as_u64) != Some(2)
         || value.get("character_id").and_then(Value::as_str) != Some(id.as_str())
     {
         return Err("Rust rollback checkpoint failed schema or character validation".to_owned());
@@ -466,18 +499,23 @@ pub fn load_rollback_point(
     if captured_at > now {
         return Err("Rust rollback checkpoint is from the future".to_owned());
     }
-    let aggregate = value.get("aggregate")
+    let aggregate = value
+        .get("aggregate")
         .ok_or_else(|| "Rust rollback aggregate is missing".to_owned())?;
     let schema = aggregate.get("schema_version").and_then(Value::as_u64);
-    if !matches!(schema, Some(LEGACY_AGGREGATE_SCHEMA) | Some(AGGREGATE_SCHEMA))
-        || aggregate.get("character_id").and_then(Value::as_str) != Some(id.as_str())
-        || number(aggregate, "captured_at").is_none_or(|stored| (stored - captured_at).abs() > TIMESTAMP_TOLERANCE)
+    if !matches!(
+        schema,
+        Some(LEGACY_AGGREGATE_SCHEMA) | Some(AGGREGATE_SCHEMA)
+    ) || aggregate.get("character_id").and_then(Value::as_str) != Some(id.as_str())
+        || number(aggregate, "captured_at")
+            .is_none_or(|stored| (stored - captured_at).abs() > TIMESTAMP_TOLERANCE)
     {
-        return Err("legacy Rust rollback aggregate failed scope or timestamp validation".to_owned());
+        return Err(
+            "legacy Rust rollback aggregate failed scope or timestamp validation".to_owned(),
+        );
     }
     Ok((captured_at, encode(aggregate)?))
 }
-
 
 #[cfg(test)]
 mod tests {
@@ -516,8 +554,13 @@ mod tests {
         let ren = character("ren");
 
         save_sidecar(&directory, &kira, 10.0, &aggregate(&kira, 10.0)).unwrap();
-        let first_generation = read_json(&sidecar_path(&directory, &kira)).unwrap().unwrap();
-        assert_eq!(first_generation["schema_version"].as_u64(), Some(AGGREGATE_SCHEMA));
+        let first_generation = read_json(&sidecar_path(&directory, &kira))
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            first_generation["schema_version"].as_u64(),
+            Some(AGGREGATE_SCHEMA)
+        );
         assert!(first_generation.get("aggregate").is_none());
         save_sidecar(&directory, &kira, 11.0, &aggregate(&kira, 11.0)).unwrap();
         let backup = read_json(&backup_path(&directory, &kira)).unwrap().unwrap();
@@ -609,7 +652,10 @@ mod tests {
         let candidates = load_sidecar_candidates(&directory, &kira, 0.0, 30.0).unwrap();
         assert_eq!(candidates.len(), 1);
         assert_eq!(candidates[0].schema_version, SIDECAR_SCHEMA_VERSION);
-        assert_eq!(candidates[0].value["aggregate"]["schema_version"].as_u64(), Some(LEGACY_AGGREGATE_SCHEMA));
+        assert_eq!(
+            candidates[0].value["aggregate"]["schema_version"].as_u64(),
+            Some(LEGACY_AGGREGATE_SCHEMA)
+        );
         assert_eq!(read_json(&path).unwrap().unwrap(), envelope);
 
         fs::remove_dir_all(directory).unwrap();
@@ -642,5 +688,4 @@ mod tests {
 
         fs::remove_dir_all(directory).unwrap();
     }
-
 }

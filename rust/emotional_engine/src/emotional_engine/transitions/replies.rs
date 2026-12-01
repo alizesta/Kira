@@ -1,9 +1,8 @@
 //! replies transitions for the emotional runtime.
 use super::*;
 
-
 /// Apply data-driven emotion/behavior impulses from a validated emotion-library event.
-pub(super) fn trigger_event(
+pub(in crate::emotional_engine) fn trigger_event(
     state: &mut EmotionalState,
     relationship: &mut RelationshipState,
     config: &RuntimeConfig,
@@ -30,8 +29,7 @@ pub(super) fn trigger_event(
     Ok(())
 }
 
-
-pub(super) fn observe_reply(
+pub(in crate::emotional_engine) fn observe_reply(
     state: &mut EmotionalState,
     relationship: &mut RelationshipState,
     config: &RuntimeConfig,
@@ -64,7 +62,11 @@ pub(super) fn observe_reply(
         }
         let behaviors = crate::policy::reply_behavior_effects(emotion);
         for (name, amount) in behaviors {
-            bump_behavior(state, name, amount * (level / crate::policy::REPLY_BEHAVIOR_INTENSITY_DIVISOR));
+            bump_behavior(
+                state,
+                name,
+                amount * (level / crate::policy::REPLY_BEHAVIOR_INTENSITY_DIVISOR),
+            );
         }
     }
     state.energy = clamp(state.energy - config.reply_energy_cost);

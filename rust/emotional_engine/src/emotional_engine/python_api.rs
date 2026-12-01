@@ -59,7 +59,8 @@ impl EmotionalEngine {
     pub fn advance(&mut self, now: f64) -> PyResult<()> {
         self.with_standalone_relationship(|state, relationship, config| {
             transitions::advance(state, relationship, config, now)
-        }).map_err(pyo3::exceptions::PyValueError::new_err)
+        })
+        .map_err(pyo3::exceptions::PyValueError::new_err)
     }
 
     /// Apply a single classified signal using the message-level compatibility path.
@@ -114,7 +115,8 @@ impl EmotionalEngine {
     pub fn observe_user_message(&mut self, signals: Vec<String>, now: f64) -> PyResult<()> {
         self.with_standalone_relationship(|state, relationship, config| {
             transitions::observe_user_message(state, relationship, config, signals, now)
-        }).map_err(pyo3::exceptions::PyValueError::new_err)
+        })
+        .map_err(pyo3::exceptions::PyValueError::new_err)
     }
 
     /// Apply additional user signals inferred by the language model.
@@ -130,7 +132,8 @@ impl EmotionalEngine {
     ) -> PyResult<()> {
         self.with_standalone_relationship(|state, relationship, config| {
             transitions::on_model_signals(state, relationship, config, signals, now, weight)
-        }).map_err(pyo3::exceptions::PyValueError::new_err)
+        })
+        .map_err(pyo3::exceptions::PyValueError::new_err)
     }
 
     /// Manually advance relationship time only when `advance(now)` has not already
@@ -139,7 +142,8 @@ impl EmotionalEngine {
         self.with_standalone_relationship(|_state, relationship, config| {
             transitions::advance_relationship(relationship, config, elapsed_seconds);
             Ok(())
-        }).map_err(pyo3::exceptions::PyValueError::new_err)
+        })
+        .map_err(pyo3::exceptions::PyValueError::new_err)
     }
 
     /// Apply already-classified relationship signals. Unknown values are rejected.
@@ -150,20 +154,23 @@ impl EmotionalEngine {
     ) -> PyResult<()> {
         self.with_standalone_relationship(|_state, relationship, config| {
             transitions::observe_relationship_signals(relationship, config, signals, count_message)
-        }).map_err(pyo3::exceptions::PyValueError::new_err)
+        })
+        .map_err(pyo3::exceptions::PyValueError::new_err)
     }
 
     pub fn observe_relationship_reply(&mut self, emotions: Vec<String>) -> PyResult<()> {
         self.with_standalone_relationship(|_state, relationship, config| {
             transitions::observe_relationship_reply(relationship, config, emotions);
             Ok(())
-        }).map_err(pyo3::exceptions::PyValueError::new_err)
+        })
+        .map_err(pyo3::exceptions::PyValueError::new_err)
     }
 
     pub fn observe_relationship_feedback(&mut self, category: &str) -> PyResult<()> {
         self.with_standalone_relationship(|state, relationship, config| {
             transitions::observe_relationship_feedback(state, relationship, config, category)
-        }).map_err(pyo3::exceptions::PyValueError::new_err)
+        })
+        .map_err(pyo3::exceptions::PyValueError::new_err)
     }
 
     /// Apply a configured emotion-library event through its numeric runtime effects.
@@ -180,7 +187,8 @@ impl EmotionalEngine {
             .map_err(pyo3::exceptions::PyValueError::new_err)?;
         self.with_standalone_relationship(|state, relationship, config| {
             transitions::trigger_event(state, relationship, config, event, detail, now, &effects)
-        }).map_err(pyo3::exceptions::PyValueError::new_err)
+        })
+        .map_err(pyo3::exceptions::PyValueError::new_err)
     }
 
     /// Carry forward emotions selected for the character's last reply.
@@ -193,7 +201,8 @@ impl EmotionalEngine {
     ) -> PyResult<()> {
         self.with_standalone_relationship(|state, relationship, config| {
             transitions::observe_reply(state, relationship, config, emotions, intensity, now)
-        }).map_err(pyo3::exceptions::PyValueError::new_err)
+        })
+        .map_err(pyo3::exceptions::PyValueError::new_err)
     }
 
     fn snapshot(&mut self, py: Python<'_>, now: f64) -> PyResult<Py<PyDict>> {
@@ -206,10 +215,9 @@ impl EmotionalEngine {
         for (key, value) in &self.state.behaviors {
             behaviors.set_item(key, value)?;
         }
-        let relationship_state = self.relationship.as_ref()
-            .ok_or_else(|| pyo3::exceptions::PyValueError::new_err(
-                "relationship state is owned by CharacterState",
-            ))?;
+        let relationship_state = self.relationship.as_ref().ok_or_else(|| {
+            pyo3::exceptions::PyValueError::new_err("relationship state is owned by CharacterState")
+        })?;
         let relationship = PyDict::new(py);
         relationship.set_item("trust", relationship_state.trust)?;
         relationship.set_item("closeness", relationship_state.closeness)?;
@@ -245,11 +253,12 @@ impl EmotionalEngine {
     }
 
     pub fn to_json(&self) -> PyResult<String> {
-        self.to_state_json().map_err(pyo3::exceptions::PyValueError::new_err)
+        self.to_state_json()
+            .map_err(pyo3::exceptions::PyValueError::new_err)
     }
 
     #[staticmethod]
-    fn from_json(payload: &str) -> PyResult<Self> {
+    pub(in crate::emotional_engine) fn from_json(payload: &str) -> PyResult<Self> {
         let state = Self::decode_state(payload)?;
         let relationship = relationship_from_state_json(payload)
             .map_err(pyo3::exceptions::PyValueError::new_err)?;

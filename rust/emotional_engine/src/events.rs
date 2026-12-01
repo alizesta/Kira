@@ -235,7 +235,9 @@ fn is_allowed_reply_emotion(name: &str) -> bool {
 
 impl EmotionEvent {
     pub fn validate(&self) -> Result<(), String> {
-        if self.event_id.trim().is_empty() || self.event_id.chars().count() > crate::policy::MAX_EVENT_ID_CHARS {
+        if self.event_id.trim().is_empty()
+            || self.event_id.chars().count() > crate::policy::MAX_EVENT_ID_CHARS
+        {
             return Err("event_id must contain 1..=128 non-whitespace characters".into());
         }
         if self.character_id.is_empty()
@@ -284,11 +286,15 @@ impl EmotionEvent {
             return Err("event provenance does not match its payload kind".into());
         }
         match &self.payload {
-            EmotionEventPayload::UserMessage { signals } if signals.len() > crate::policy::MAX_EVENT_SIGNALS => {
+            EmotionEventPayload::UserMessage { signals }
+                if signals.len() > crate::policy::MAX_EVENT_SIGNALS =>
+            {
                 Err("user message may contain at most 16 typed signals".into())
             }
             EmotionEventPayload::ModelSignals { signals, weight }
-                if signals.len() > crate::policy::MAX_EVENT_SIGNALS || !weight.is_finite() || !(0.0..=1.0).contains(weight) =>
+                if signals.len() > crate::policy::MAX_EVENT_SIGNALS
+                    || !weight.is_finite()
+                    || !(0.0..=1.0).contains(weight) =>
             {
                 Err("model signals must be <=16 and weight must be within [0, 1]".into())
             }
@@ -333,13 +339,14 @@ impl EmotionEvent {
                 detail,
                 effects,
             } => {
-                if name.trim().is_empty() || name.chars().count() > crate::policy::MAX_LIBRARY_EVENT_NAME_CHARS {
+                if name.trim().is_empty()
+                    || name.chars().count() > crate::policy::MAX_LIBRARY_EVENT_NAME_CHARS
+                {
                     return Err("library event name must contain 1..=80 characters".into());
                 }
-                if detail
-                    .as_ref()
-                    .is_some_and(|value| value.chars().count() > crate::policy::MAX_LIBRARY_EVENT_DETAIL_CHARS)
-                {
+                if detail.as_ref().is_some_and(|value| {
+                    value.chars().count() > crate::policy::MAX_LIBRARY_EVENT_DETAIL_CHARS
+                }) {
                     return Err("library event detail must not exceed 180 characters".into());
                 }
                 effects.validate()
@@ -363,9 +370,9 @@ impl EmotionEvent {
                     | "protect"
             ) || !intensity.is_finite()
                 || !(0.0..=crate::policy::ENERGY_MAX).contains(intensity)
-                || detail
-                    .as_ref()
-                    .is_some_and(|value| value.chars().count() > crate::policy::MAX_INITIATIVE_DETAIL_CHARS) =>
+                || detail.as_ref().is_some_and(|value| {
+                    value.chars().count() > crate::policy::MAX_INITIATIVE_DETAIL_CHARS
+                }) =>
             {
                 Err("initiative kind or intensity is invalid".into())
             }
@@ -407,7 +414,10 @@ where
 }
 
 fn validate_effect(name: &str, value: f64) -> Result<(), String> {
-    if !value.is_finite() || !(-crate::policy::MAX_RUNTIME_EVENT_EFFECT..=crate::policy::MAX_RUNTIME_EVENT_EFFECT).contains(&value) {
+    if !value.is_finite()
+        || !(-crate::policy::MAX_RUNTIME_EVENT_EFFECT..=crate::policy::MAX_RUNTIME_EVENT_EFFECT)
+            .contains(&value)
+    {
         return Err(format!(
             "runtime event effect '{name}' must be finite and within [-100, 100]"
         ));
@@ -416,23 +426,71 @@ fn validate_effect(name: &str, value: f64) -> Result<(), String> {
 }
 
 const RUNTIME_EMOTIONS: &[&str] = &[
-    "neutral", "happy", "sad", "angry", "fearful", "disgusted", "surprised", "curious",
-    "proud", "arrogant", "smug", "playful", "teasing", "tsundere", "bored", "frustrated",
-    "affectionate", "flirty", "shy", "embarrassed", "jealous", "laughing", "annoyed",
-    "protective", "excited", "thinking", "calm", "hopeful", "disappointed", "lonely",
-    "guilty", "grateful", "nostalgic", "confident", "confused", "relieved", "content",
+    "neutral",
+    "happy",
+    "sad",
+    "angry",
+    "fearful",
+    "disgusted",
+    "surprised",
+    "curious",
+    "proud",
+    "arrogant",
+    "smug",
+    "playful",
+    "teasing",
+    "tsundere",
+    "bored",
+    "frustrated",
+    "affectionate",
+    "flirty",
+    "shy",
+    "embarrassed",
+    "jealous",
+    "laughing",
+    "annoyed",
+    "protective",
+    "excited",
+    "thinking",
+    "calm",
+    "hopeful",
+    "disappointed",
+    "lonely",
+    "guilty",
+    "grateful",
+    "nostalgic",
+    "confident",
+    "confused",
+    "relieved",
+    "content",
 ];
 const RUNTIME_BEHAVIORS: &[&str] = &[
-    "playful", "teasing", "tsundere", "sarcastic", "quiet", "affectionate", "clingy",
-    "stubborn", "sulking", "cheerful", "reserved", "protective", "focused", "flirty",
-    "curious", "gentle", "formal", "energetic",
+    "playful",
+    "teasing",
+    "tsundere",
+    "sarcastic",
+    "quiet",
+    "affectionate",
+    "clingy",
+    "stubborn",
+    "sulking",
+    "cheerful",
+    "reserved",
+    "protective",
+    "focused",
+    "flirty",
+    "curious",
+    "gentle",
+    "formal",
+    "energetic",
 ];
 
 impl RuntimeEventEffects {
     pub fn from_json(payload: &str) -> Result<Self, String> {
         let raw: serde_json::Value = serde_json::from_str(payload)
             .map_err(|error| format!("invalid runtime event effects JSON: {error}"))?;
-        let object = raw.as_object()
+        let object = raw
+            .as_object()
             .ok_or_else(|| "runtime event effects must be a JSON object".to_string())?;
         let parse_map = |field: &str, allowed: &[&str]| -> Result<BTreeMap<String, f64>, String> {
             let Some(value) = object.get(field) else {
@@ -441,14 +499,16 @@ impl RuntimeEventEffects {
             if value.is_null() {
                 return Ok(BTreeMap::new());
             }
-            let values = value.as_object()
+            let values = value
+                .as_object()
                 .ok_or_else(|| format!("{field} must be a mapping"))?;
             let mut parsed = BTreeMap::new();
             for (name, amount) in values {
                 if !allowed.contains(&name.as_str()) {
                     continue;
                 }
-                let number = amount.as_f64()
+                let number = amount
+                    .as_f64()
                     .ok_or_else(|| format!("{field}.{name} must be numeric"))?;
                 validate_effect(name, number)?;
                 parsed.insert(name.clone(), number);

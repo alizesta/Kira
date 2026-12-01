@@ -1,3 +1,4 @@
+/// Preserve only complete sections/items; later sections can still fit if an earlier one is oversized.
 pub fn fit_memory_block(header: &str, parts: &[String], budget: usize) -> String {
     if budget == 0 || header.is_empty() || header.chars().count() > budget { return String::new(); }
     let mut selected = vec![header.to_owned()];

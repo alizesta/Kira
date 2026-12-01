@@ -7,7 +7,7 @@ use std::{
 
 use kira_core::CharacterId;
 
-#[derive(Clone, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
+#[derive(Clone, Debug, Eq, Hash, Ord, PartialEq, PartialOrd, serde::Serialize)]
 pub struct FactId(String);
 
 impl FactId {
@@ -33,9 +33,9 @@ impl FactId {
         let prefix = format!("f_{}_", character_id.as_str());
         if value.len() > 96
             || !value.starts_with(&prefix)
-            || !value.bytes().all(|byte| {
-                byte.is_ascii_alphanumeric() || byte == b'_' || byte == b'-'
-            })
+            || !value
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_' || byte == b'-')
         {
             return Err(crate::MemoryError::InvalidFactId);
         }

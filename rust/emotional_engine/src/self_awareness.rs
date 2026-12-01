@@ -11,13 +11,13 @@ use crate::events::{
 use crate::identity::{CharacterId, CharacterProfile};
 use crate::introspection::{EvidenceStatus, ReflectionHint, SelfModel, MAX_TOOL_OBSERVATIONS};
 use crate::memory::{EmotionalMemory, MemoryError, MemoryKind, MemoryProvenance};
+pub use crate::policy::{DEFAULT_MODEL_SIGNAL_WEIGHT, DEFAULT_REPLY_INTENSITY};
 use crate::runtime::{CharacterRegistry, CharacterState};
 use crate::snapshot::SnapshotError;
 use crate::EmotionalEngine;
-pub use crate::policy::{DEFAULT_MODEL_SIGNAL_WEIGHT, DEFAULT_REPLY_INTENSITY};
 mod types;
-pub use types::{ReplyObservation, SelfAwarenessError, SelfAwarenessView, UserTurn};
 use crate::policy::MEMORY_TEXT_MAX_CHARS;
+pub use types::{ReplyObservation, SelfAwarenessError, SelfAwarenessView, UserTurn};
 
 #[derive(Default)]
 pub struct SelfAwarenessRuntime {

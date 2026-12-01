@@ -7,12 +7,10 @@ impl CharacterState {
         &self.profile
     }
 
-
     /// Read the aggregate schema version without allowing external mutation.
     pub fn schema_version(&self) -> u32 {
         self.schema_version
     }
-
 
     /// Access this character's emotional engine only after validating its identity scope.
     pub fn emotional_engine(
@@ -25,7 +23,6 @@ impl CharacterState {
         Ok(&self.emotional_engine)
     }
 
-
     /// Mutably access this character's emotional engine only after validating its identity scope.
     pub fn emotional_engine_mut(
         &mut self,
@@ -37,20 +34,24 @@ impl CharacterState {
         Ok(&mut self.emotional_engine)
     }
 
-
     /// Access this character's self-model only after checking the caller's character scope.
     /// Read the aggregate-owned relationship state after verifying character scope.
-    pub fn relationship(&self, character_id: &CharacterId) -> Result<&RelationshipState, SnapshotError> {
+    pub fn relationship(
+        &self,
+        character_id: &CharacterId,
+    ) -> Result<&RelationshipState, SnapshotError> {
         if &self.profile.id != character_id {
             return Err(SnapshotError::ScopeMismatch);
         }
         Ok(&self.relationship)
     }
 
-
     /// Serialize the historical emotional-state DTO without moving relationship ownership back
     /// into EmotionalEngine or changing the persisted schema-v3 JSON shape.
-    pub fn emotional_state_json(&self, character_id: &CharacterId) -> Result<String, SnapshotError> {
+    pub fn emotional_state_json(
+        &self,
+        character_id: &CharacterId,
+    ) -> Result<String, SnapshotError> {
         if &self.profile.id != character_id {
             return Err(SnapshotError::ScopeMismatch);
         }
@@ -59,12 +60,10 @@ impl CharacterState {
             .map_err(SnapshotError::InvalidEmotionalState)
     }
 
-
     pub fn new(profile: CharacterProfile) -> Result<Self, &'static str> {
         let engine = EmotionalEngine::new(0.0).map_err(|_| "invalid default engine timestamp")?;
         Self::new_with_engine(profile, engine)
     }
-
 
     pub fn new_with_engine(
         profile: CharacterProfile,

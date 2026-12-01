@@ -3,8 +3,14 @@
 //! This module contains presentation thresholds and field mapping only. It does not
 //! mutate character state or own emotion/self-model policy.
 
+use crate::policy::{
+    AWAY_HOURS_THRESHOLD_SECONDS, ENERGY_ACTIVE_MAX, ENERGY_EXHAUSTED_MAX, ENERGY_LOW_MAX,
+    ENERGY_NORMAL_MAX, ENERGY_TIRED_MAX, PROJECTION_ACTIVE_BEHAVIOR_MIN,
+    PROJECTION_DEFAULT_EMOTION_INTENSITY, PROJECTION_DEFAULT_ENERGY,
+    PROJECTION_MEMORY_ID_MAX_CHARS, PROJECTION_RECENT_EVENT_COUNT,
+    PROJECTION_SECONDARY_EMOTION_MIN, UNKNOWN_INTERACTION_AGE_SECONDS,
+};
 use serde_json::{Map, Value};
-use crate::policy::{AWAY_HOURS_THRESHOLD_SECONDS, ENERGY_ACTIVE_MAX, ENERGY_EXHAUSTED_MAX, ENERGY_LOW_MAX, ENERGY_NORMAL_MAX, ENERGY_TIRED_MAX, PROJECTION_ACTIVE_BEHAVIOR_MIN, PROJECTION_DEFAULT_EMOTION_INTENSITY, PROJECTION_DEFAULT_ENERGY, PROJECTION_MEMORY_ID_MAX_CHARS, PROJECTION_RECENT_EVENT_COUNT, PROJECTION_SECONDARY_EMOTION_MIN, UNKNOWN_INTERACTION_AGE_SECONDS};
 
 pub(crate) fn build_production_snapshot(
     state: &Value,
@@ -14,75 +20,128 @@ pub(crate) fn build_production_snapshot(
     memory_count: usize,
     now: f64,
 ) -> Result<Value, String> {
-    let emotions = state.get("emotions").and_then(Value::as_object)
+    let emotions = state
+        .get("emotions")
+        .and_then(Value::as_object)
         .ok_or_else(|| "emotion projection is invalid".to_owned())?;
-    let behaviors = state.get("behaviors").and_then(Value::as_object)
+    let behaviors = state
+        .get("behaviors")
+        .and_then(Value::as_object)
         .ok_or_else(|| "behavior projection is invalid".to_owned())?;
 
-    let mut ranked_emotions: Vec<(String, f64)> = emotions.iter()
+    let mut ranked_emotions: Vec<(String, f64)> = emotions
+        .iter()
         .filter_map(|(name, value)| value.as_f64().map(|score| (name.clone(), score)))
         .collect();
     ranked_emotions.sort_by(|left, right| {
-        right.1.total_cmp(&left.1).then_with(|| left.0.cmp(&right.0))
+        right
+            .1
+            .total_cmp(&left.1)
+            .then_with(|| left.0.cmp(&right.0))
     });
     let active = state.get("active_emotion").and_then(Value::as_str);
-    let top = ranked_emotions.iter()
+    let top = ranked_emotions
+        .iter()
         .find(|item| Some(item.0.as_str()) == active)
         .cloned()
         .or_else(|| ranked_emotions.first().cloned())
         .unwrap_or_else(|| ("playful".to_owned(), PROJECTION_DEFAULT_EMOTION_INTENSITY));
 
-    let secondary: Vec<Value> = ranked_emotions.iter()
+    let secondary: Vec<Value> = ranked_emotions
+        .iter()
         .filter(|item| item.0 != top.0 && item.1 >= PROJECTION_SECONDARY_EMOTION_MIN)
         .take(crate::policy::PROJECTION_SECONDARY_OUTPUT_COUNT)
         .map(|(name, score)| serde_json::json!([name, score.round() as i64]))
         .collect();
 
-    let mut ranked_behaviors: Vec<(String, f64)> = behaviors.iter()
+    let mut ranked_behaviors: Vec<(String, f64)> = behaviors
+        .iter()
         .filter_map(|(name, value)| value.as_f64().map(|score| (name.clone(), score)))
         .collect();
     ranked_behaviors.sort_by(|left, right| {
-        right.1.total_cmp(&left.1).then_with(|| left.0.cmp(&right.0))
+        right
+            .1
+            .total_cmp(&left.1)
+            .then_with(|| left.0.cmp(&right.0))
     });
-    let active_behaviors: Vec<Value> = ranked_behaviors.iter()
+    let active_behaviors: Vec<Value> = ranked_behaviors
+        .iter()
         .filter(|item| item.1 >= PROJECTION_ACTIVE_BEHAVIOR_MIN)
         .take(crate::policy::PROJECTION_ACTIVE_BEHAVIOR_OUTPUT_COUNT)
         .map(|(name, score)| serde_json::json!([name, score.round() as i64]))
         .collect();
-    let dominant_behavior = active_behaviors.first()
-        .and_then(|item| item.get(0)).and_then(Value::as_str)
+    let dominant_behavior = active_behaviors
+        .first()
+        .and_then(|item| item.get(0))
+        .and_then(Value::as_str)
         .unwrap_or("balanced");
 
-    let energy = state.get("energy").and_then(Value::as_f64)
-        .unwrap_or(PROJECTION_DEFAULT_ENERGY).round() as i64;
-    let energy_label = if energy <= ENERGY_EXHAUSTED_MAX { "exhausted" }
-        else if energy <= ENERGY_TIRED_MAX { "tired" }
-        else if energy <= ENERGY_LOW_MAX { "low" }
-        else if energy <= ENERGY_NORMAL_MAX { "normal" }
-        else if energy <= ENERGY_ACTIVE_MAX { "active" } else { "hyper" };
+    let energy = state
+        .get("energy")
+        .and_then(Value::as_f64)
+        .unwrap_or(PROJECTION_DEFAULT_ENERGY)
+        .round() as i64;
+    let energy_label = if energy <= ENERGY_EXHAUSTED_MAX {
+        "exhausted"
+    } else if energy <= ENERGY_TIRED_MAX {
+        "tired"
+    } else if energy <= ENERGY_LOW_MAX {
+        "low"
+    } else if energy <= ENERGY_NORMAL_MAX {
+        "normal"
+    } else if energy <= ENERGY_ACTIVE_MAX {
+        "active"
+    } else {
+        "hyper"
+    };
 
-    let last_interaction = state.get("last_interaction")
-        .and_then(Value::as_f64).unwrap_or(0.0);
+    let last_interaction = state
+        .get("last_interaction")
+        .and_then(Value::as_f64)
+        .unwrap_or(0.0);
     let age = if last_interaction > 0.0 {
         (now - last_interaction).max(0.0)
     } else {
         UNKNOWN_INTERACTION_AGE_SECONDS
     };
-    let traits = learning.get("profile").and_then(|value| value.get("traits"))
-        .cloned().unwrap_or_else(|| serde_json::json!({}));
-    let recent_events = state.get("recent_events").cloned()
+    let traits = learning
+        .get("profile")
+        .and_then(|value| value.get("traits"))
+        .cloned()
+        .unwrap_or_else(|| serde_json::json!({}));
+    let recent_events = state
+        .get("recent_events")
+        .cloned()
         .unwrap_or_else(|| serde_json::json!([]));
-    let initiative_event = recent_events.as_array().and_then(|items| items.iter().rev()
-        .find(|item| matches!(item.get("name").and_then(Value::as_str),
-            Some("initiative") | Some("proactive_check_in"))))
-        .cloned().unwrap_or_else(|| serde_json::json!({}));
-    let secondary_name = secondary.first().and_then(|item| item.get(0))
-        .and_then(Value::as_str).unwrap_or("");
-    let behavior_scores: Map<String, Value> = behaviors.iter()
-        .filter_map(|(name, value)| value.as_f64()
-            .map(|score| (name.clone(), serde_json::json!(score.round() as i64))))
+    let initiative_event = recent_events
+        .as_array()
+        .and_then(|items| {
+            items.iter().rev().find(|item| {
+                matches!(
+                    item.get("name").and_then(Value::as_str),
+                    Some("initiative") | Some("proactive_check_in")
+                )
+            })
+        })
+        .cloned()
+        .unwrap_or_else(|| serde_json::json!({}));
+    let secondary_name = secondary
+        .first()
+        .and_then(|item| item.get(0))
+        .and_then(Value::as_str)
+        .unwrap_or("");
+    let behavior_scores: Map<String, Value> = behaviors
+        .iter()
+        .filter_map(|(name, value)| {
+            value
+                .as_f64()
+                .map(|score| (name.clone(), serde_json::json!(score.round() as i64)))
+        })
         .collect();
-    let updated = state.get("updated_at").and_then(Value::as_f64).unwrap_or(now);
+    let updated = state
+        .get("updated_at")
+        .and_then(Value::as_f64)
+        .unwrap_or(now);
 
     Ok(serde_json::json!({
         "emotion": top.0.clone(), "intensity": top.1.round() as i64,
@@ -123,9 +182,14 @@ mod tests {
             "recent_events": []
         });
         let result = build_production_snapshot(
-            &state, &serde_json::json!({"profile":{"traits":{"kind":0.8}}}),
-            serde_json::json!([]), serde_json::json!([]), 0, 200.0,
-        ).expect("projection");
+            &state,
+            &serde_json::json!({"profile":{"traits":{"kind":0.8}}}),
+            serde_json::json!([]),
+            serde_json::json!([]),
+            0,
+            200.0,
+        )
+        .expect("projection");
         assert_eq!(result["emotion"], "calm");
         assert_eq!(result["energy_label"], "active");
         assert_eq!(result["behavior"], "warm");

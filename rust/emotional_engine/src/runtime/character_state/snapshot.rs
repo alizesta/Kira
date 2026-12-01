@@ -2,7 +2,6 @@
 use super::*;
 
 impl CharacterState {
-
     /// Capture a consistent, versioned snapshot after applying elapsed-time transitions.
     pub fn snapshot(
         &mut self,
@@ -11,7 +10,9 @@ impl CharacterState {
     ) -> Result<CharacterSnapshot, SnapshotError> {
         self.advance(character_id, now)?;
         let emotional_engine_json = with_snapshot_event_ledger(
-            &self.emotional_engine.to_state_json_with_relationship(&self.relationship)
+            &self
+                .emotional_engine
+                .to_state_json_with_relationship(&self.relationship)
                 .map_err(SnapshotError::InvalidEmotionalState)?,
             &self.processed_event_ids,
         )?;
@@ -35,7 +36,6 @@ impl CharacterState {
         })
     }
 
-
     pub fn snapshot_json(
         &mut self,
         character_id: &CharacterId,
@@ -43,7 +43,6 @@ impl CharacterState {
     ) -> Result<String, SnapshotError> {
         self.snapshot(character_id, now)?.to_json()
     }
-
 
     /// Atomically restore a snapshot without permitting identity replacement.
     pub fn restore_snapshot(
@@ -60,14 +59,15 @@ impl CharacterState {
         if !self_model.bind_to(expected_id) {
             return Err(SnapshotError::InvalidSelfModel);
         }
-        let (emotional_engine, relationship) =
-            EmotionalEngine::from_snapshot_parts_for_aggregate(
-                &snapshot.emotional_engine_json,
-                &snapshot.runtime_config_json,
-                snapshot.captured_at,
-            )
+        let (emotional_engine, relationship) = EmotionalEngine::from_snapshot_parts_for_aggregate(
+            &snapshot.emotional_engine_json,
+            &snapshot.runtime_config_json,
+            snapshot.captured_at,
+        )
+        .map_err(SnapshotError::InvalidEmotionalState)?;
+        relationship
+            .validate()
             .map_err(SnapshotError::InvalidEmotionalState)?;
-        relationship.validate().map_err(SnapshotError::InvalidEmotionalState)?;
         let mut emotional_memories = EmotionalMemoryStore::new(expected_id.clone());
         let memories_json = serde_json::to_string(&snapshot.emotional_memories)
             .map_err(|error| SnapshotError::Serialization(error.to_string()))?;
@@ -94,7 +94,6 @@ impl CharacterState {
         Ok(())
     }
 
-
     /// Parse, validate and atomically restore one scoped snapshot payload.
     pub fn restore_snapshot_json(
         &mut self,
@@ -106,7 +105,6 @@ impl CharacterState {
         self.restore_snapshot(expected_id, snapshot, now)
     }
 
-
     pub fn from_snapshot(
         expected_id: &CharacterId,
         snapshot: CharacterSnapshot,
@@ -117,14 +115,15 @@ impl CharacterState {
         if !self_model.bind_to(expected_id) {
             return Err(SnapshotError::InvalidSelfModel);
         }
-        let (emotional_engine, relationship) =
-            EmotionalEngine::from_snapshot_parts_for_aggregate(
-                &snapshot.emotional_engine_json,
-                &snapshot.runtime_config_json,
-                snapshot.captured_at,
-            )
+        let (emotional_engine, relationship) = EmotionalEngine::from_snapshot_parts_for_aggregate(
+            &snapshot.emotional_engine_json,
+            &snapshot.runtime_config_json,
+            snapshot.captured_at,
+        )
+        .map_err(SnapshotError::InvalidEmotionalState)?;
+        relationship
+            .validate()
             .map_err(SnapshotError::InvalidEmotionalState)?;
-        relationship.validate().map_err(SnapshotError::InvalidEmotionalState)?;
         let mut emotional_memories = EmotionalMemoryStore::new(expected_id.clone());
         let memories_json = serde_json::to_string(&snapshot.emotional_memories)
             .map_err(|error| SnapshotError::Serialization(error.to_string()))?;

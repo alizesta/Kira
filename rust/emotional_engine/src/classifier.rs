@@ -20,14 +20,20 @@ pub fn classify_reply_emotion(
         if id == "neutral" {
             continue;
         }
-        let priority = entry.get("priority").and_then(serde_json::Value::as_i64).unwrap_or(crate::policy::DEFAULT_EMOTION_PRIORITY);
+        let priority = entry
+            .get("priority")
+            .and_then(serde_json::Value::as_i64)
+            .unwrap_or(crate::policy::DEFAULT_EMOTION_PRIORITY);
         let keywords = entry.get("keywords").and_then(serde_json::Value::as_array);
         let hits = keywords.map_or(0, |items| {
-            items.iter().filter(|item| {
-                item.as_str().is_some_and(|keyword| {
-                    !keyword.is_empty() && text.contains(&keyword.to_lowercase())
+            items
+                .iter()
+                .filter(|item| {
+                    item.as_str().is_some_and(|keyword| {
+                        !keyword.is_empty() && text.contains(&keyword.to_lowercase())
+                    })
                 })
-            }).count()
+                .count()
         });
         if hits == 0 {
             continue;
@@ -41,19 +47,23 @@ pub fn classify_reply_emotion(
     }
 
     let (id, hits, _) = best?;
-    let integer = |key: &str, default: i64| {
-        match config.get(key) {
-            Some(serde_json::Value::Number(number)) => number
-                .as_i64()
-                .or_else(|| number.as_f64().map(|value| value.trunc() as i64))
-                .unwrap_or(default),
-            Some(serde_json::Value::String(value)) => value
-                .parse::<i64>()
-                .or_else(|_| value.parse::<f64>().map(|number| number.trunc() as i64))
-                .unwrap_or(default),
-            Some(serde_json::Value::Bool(value)) => if *value { 1 } else { 0 },
-            _ => default,
+    let integer = |key: &str, default: i64| match config.get(key) {
+        Some(serde_json::Value::Number(number)) => number
+            .as_i64()
+            .or_else(|| number.as_f64().map(|value| value.trunc() as i64))
+            .unwrap_or(default),
+        Some(serde_json::Value::String(value)) => value
+            .parse::<i64>()
+            .or_else(|_| value.parse::<f64>().map(|number| number.trunc() as i64))
+            .unwrap_or(default),
+        Some(serde_json::Value::Bool(value)) => {
+            if *value {
+                1
+            } else {
+                0
+            }
         }
+        _ => default,
     };
     let min_hits = integer("min_hits", crate::policy::CLASSIFIER_MIN_KEYWORD_HITS);
     if (hits as i64) < min_hits {
@@ -101,18 +111,35 @@ fn clause_start(text: &str, start: usize) -> usize {
 fn negated(text: &str, start: usize, end: usize) -> bool {
     let clause = clause_start(text, start);
     let before = text[clause..start].trim_end();
-    if ["بدون", "نه", "بی", "not", "never", "no", "don't", "dont", "doesn't", "isn't", "aren't"]
-        .iter()
-        .any(|marker| before.ends_with(marker))
+    if [
+        "بدون", "نه", "بی", "not", "never", "no", "don't", "dont", "doesn't", "isn't", "aren't",
+    ]
+    .iter()
+    .any(|marker| before.ends_with(marker))
     {
         return true;
     }
     let after_end = text.len().min(end.saturating_add(32));
     let after = text[end..after_end].trim_start();
     if [
-        "نیستم", "نیستی", "نیست", "نیستیم", "ندارم", "نداره", "نداریم",
-        "نکن", "نباش", "نمی شم", "نمی شه", "not ", "never ", "no longer",
-        "isn't", "aren't", "don't", "doesn't",
+        "نیستم",
+        "نیستی",
+        "نیست",
+        "نیستیم",
+        "ندارم",
+        "نداره",
+        "نداریم",
+        "نکن",
+        "نباش",
+        "نمی شم",
+        "نمی شه",
+        "not ",
+        "never ",
+        "no longer",
+        "isn't",
+        "aren't",
+        "don't",
+        "doesn't",
     ]
     .iter()
     .any(|marker| after.starts_with(marker))
@@ -131,7 +158,10 @@ fn is_ascii_word_char(ch: Option<char>) -> bool {
 fn phrase_has_word_boundaries(text: &str, phrase: &str, start: usize, end: usize) -> bool {
     // Apply word boundaries to ASCII words only; Persian phrase matching keeps
     // its whitespace-based behavior and existing negation handling.
-    if phrase.chars().any(|c| c.is_ascii_alphanumeric() || c == '_') {
+    if phrase
+        .chars()
+        .any(|c| c.is_ascii_alphanumeric() || c == '_')
+    {
         let first = phrase.chars().next();
         let last = phrase.chars().next_back();
         if first.is_some_and(|c| c.is_ascii_alphanumeric() || c == '_')
@@ -187,125 +217,390 @@ pub fn classify_user_message(value: &str) -> Vec<UserSignal> {
         }
     };
 
-    add(UserSignal::Down, any_phrase(&text, &[
-        "خسته ام", "خسته م", "ناراحتم", "ناراحت ام", "دلم گرفته", "حالم بده",
-        "حالم خوب نیست", "افسرده", "تنها ام", "تنها م", "گریه", "دپرس",
-        "بی حوصله ام", "داغونم", "دیگه بریدم", "طاقتم تموم شده",
-        "هیچ امیدی ندارم", "نمی تونم ادامه بدم", "از پسش برنمیام",
-        "دلم می خواد غیبم بزنه", "i'm tired", "im tired", "i'm sad", "im sad",
-        "lonely", "depressed", "feel down", "feeling down", "exhausted",
-    ]));
-    add(UserSignal::Stressed, any_phrase(&text, &[
-        "استرس", "نگرانم", "نگران ام", "اضطراب", "می ترسم", "میترسم",
-        "فردا امتحان", "فردا مصاحبه", "stressed", "anxious", "worried",
-        "nervous", "زیر فشارم", "زیر فشار هستم", "نگرانی ولم نمی کنه",
-        "دارم از نگرانی می میرم",
-    ]));
-    add(UserSignal::Hostile, any_phrase(&text, &[
-        "بی شعور", "احمق", "خنگ", "مزخرف", "بی مصرف", "به درد نخور",
-        "ازت متنفرم", "خفه شو", "گمشو", "useless", "stupid", "dumb",
-        "trash", "annoying", "shut up",
-    ]));
-    add(UserSignal::Frustrated, any_phrase(&text, &[
-        "عصبی ام", "عصبی م", "عصبانی ام", "عصبانی م", "کلافه", "حرصم",
-        "angry", "mad", "pissed", "frustrated",
-    ]));
-    add(UserSignal::Praise, any_phrase(&text, &[
-        "دمت گرم", "آفرین", "بی نظیری", "باهوشی", "خوشگلی", "نازی",
-        "ناز هستی", "حرف نداری", "amazing", "smart", "awesome", "beautiful",
-        "great", "good job",
-    ]));
-    add(UserSignal::Flirt, any_phrase(&text, &[
-        "عشقم", "جیگر", "قربونت", "دوستت دارم", "بوس", "ماچ",
-        "دلم برات تنگ", "love you", "miss you", "babe",
-    ]));
-    add(UserSignal::Thanks, any_phrase(&text, &[
-        "مرسی", "ممنون", "تشکر", "دستت درد نکنه", "thanks", "thank you",
-    ]));
-    add(UserSignal::Excited, any_phrase(&text, &[
-        "هورا", "بالاخره شد", "بالاخره تموم", "بالاخره رسید", "قبول شدم",
-        "برنده شدم", "یاهو", "yay", "finally",
-    ]));
-    add(UserSignal::Joke, any_phrase(&text, &[
-        "😂", "🤣", "هاها", "ههه", "هه هه", "lol", "lmao",
-    ]));
-    add(UserSignal::Apology, any_phrase(&text, &[
-        "ببخشید", "ببخشین", "معذرت", "شرمنده", "sorry",
-    ]));
-    add(UserSignal::Goodbye, any_phrase(&text, &[
-        "شب بخیر", "خداحافظ", "bye", "good night", "برم بخوابم",
-    ]));
-    add(UserSignal::Jealous, pair(
-        &text,
-        &["chatgpt", "چت جی پی تی", "جمینای", "gemini", "alexa", "siri", "الکسا", "سیری", "دختر دیگه", "دوست دختر"],
-        &["بهتر", "قشنگ", "خوشگل", "ناز", "دوست دارم", "عاشق"],
-    ) || pair(
-        &text,
-        &["بهتر", "قشنگ", "خوشگل", "ناز"],
-        &["chatgpt", "جمینای", "gemini", "alexa", "siri", "دختر دیگه"],
-    ));
-    add(UserSignal::Bored, any_phrase(&text, &[
-        "حوصله ام سر", "حوصلم سر", "کسل ام", "کسل م", "خسته کننده",
-        "i'm bored", "im bored", "so boring",
-    ]));
-    add(UserSignal::Achievement, any_phrase(&text, &[
-        "تمومش کردم", "بالاخره تمومش", "بالاخره تموم شد", "موفق شدم",
-        "پیروز شدم", "رکورد", "باس رو زدم", "باس را زدم", "i won",
-        "finally won", "beat the", "finished", "did it", "made it",
-        "high score", "new record",
-    ]));
-    add(UserSignal::Hurt, any_phrase(&text, &[
-        "ازت ناراحتم", "ازت دلخورم", "ازت دلگیرم", "دلخورم", "دلگیرم",
-        "دلم ازت گرفت", "دلم ازت شکست", "منو نمی فهمی", "منو درک نمی کنی",
-        "i'm upset with you", "im upset with you", "i'm hurt by you",
-        "i'm disappointed in you", "you hurt me",
-    ]));
-    add(UserSignal::Gaming, any_phrase(&text, &[
-        "می خوام بازی", "میخوام بازی", "بریم بازی", "بیا بازی", "بیایم بازی",
-        "داریم بازی", "دارم بازی", "بازی رو شروع", "بازی را شروع",
-        "let's play", "lets play", "let's game", "lets game",
-        "going to play", "about to play",
-    ]));
+    add(
+        UserSignal::Down,
+        any_phrase(
+            &text,
+            &[
+                "خسته ام",
+                "خسته م",
+                "ناراحتم",
+                "ناراحت ام",
+                "دلم گرفته",
+                "حالم بده",
+                "حالم خوب نیست",
+                "افسرده",
+                "تنها ام",
+                "تنها م",
+                "گریه",
+                "دپرس",
+                "بی حوصله ام",
+                "داغونم",
+                "دیگه بریدم",
+                "طاقتم تموم شده",
+                "هیچ امیدی ندارم",
+                "نمی تونم ادامه بدم",
+                "از پسش برنمیام",
+                "دلم می خواد غیبم بزنه",
+                "i'm tired",
+                "im tired",
+                "i'm sad",
+                "im sad",
+                "lonely",
+                "depressed",
+                "feel down",
+                "feeling down",
+                "exhausted",
+            ],
+        ),
+    );
+    add(
+        UserSignal::Stressed,
+        any_phrase(
+            &text,
+            &[
+                "استرس",
+                "نگرانم",
+                "نگران ام",
+                "اضطراب",
+                "می ترسم",
+                "میترسم",
+                "فردا امتحان",
+                "فردا مصاحبه",
+                "stressed",
+                "anxious",
+                "worried",
+                "nervous",
+                "زیر فشارم",
+                "زیر فشار هستم",
+                "نگرانی ولم نمی کنه",
+                "دارم از نگرانی می میرم",
+            ],
+        ),
+    );
+    add(
+        UserSignal::Hostile,
+        any_phrase(
+            &text,
+            &[
+                "بی شعور",
+                "احمق",
+                "خنگ",
+                "مزخرف",
+                "بی مصرف",
+                "به درد نخور",
+                "ازت متنفرم",
+                "خفه شو",
+                "گمشو",
+                "useless",
+                "stupid",
+                "dumb",
+                "trash",
+                "annoying",
+                "shut up",
+            ],
+        ),
+    );
+    add(
+        UserSignal::Frustrated,
+        any_phrase(
+            &text,
+            &[
+                "عصبی ام",
+                "عصبی م",
+                "عصبانی ام",
+                "عصبانی م",
+                "کلافه",
+                "حرصم",
+                "angry",
+                "mad",
+                "pissed",
+                "frustrated",
+            ],
+        ),
+    );
+    add(
+        UserSignal::Praise,
+        any_phrase(
+            &text,
+            &[
+                "دمت گرم",
+                "آفرین",
+                "بی نظیری",
+                "باهوشی",
+                "خوشگلی",
+                "نازی",
+                "ناز هستی",
+                "حرف نداری",
+                "amazing",
+                "smart",
+                "awesome",
+                "beautiful",
+                "great",
+                "good job",
+            ],
+        ),
+    );
+    add(
+        UserSignal::Flirt,
+        any_phrase(
+            &text,
+            &[
+                "عشقم",
+                "جیگر",
+                "قربونت",
+                "دوستت دارم",
+                "بوس",
+                "ماچ",
+                "دلم برات تنگ",
+                "love you",
+                "miss you",
+                "babe",
+            ],
+        ),
+    );
+    add(
+        UserSignal::Thanks,
+        any_phrase(
+            &text,
+            &[
+                "مرسی",
+                "ممنون",
+                "تشکر",
+                "دستت درد نکنه",
+                "thanks",
+                "thank you",
+            ],
+        ),
+    );
+    add(
+        UserSignal::Excited,
+        any_phrase(
+            &text,
+            &[
+                "هورا",
+                "بالاخره شد",
+                "بالاخره تموم",
+                "بالاخره رسید",
+                "قبول شدم",
+                "برنده شدم",
+                "یاهو",
+                "yay",
+                "finally",
+            ],
+        ),
+    );
+    add(
+        UserSignal::Joke,
+        any_phrase(&text, &["😂", "🤣", "هاها", "ههه", "هه هه", "lol", "lmao"]),
+    );
+    add(
+        UserSignal::Apology,
+        any_phrase(&text, &["ببخشید", "ببخشین", "معذرت", "شرمنده", "sorry"]),
+    );
+    add(
+        UserSignal::Goodbye,
+        any_phrase(
+            &text,
+            &["شب بخیر", "خداحافظ", "bye", "good night", "برم بخوابم"],
+        ),
+    );
+    add(
+        UserSignal::Jealous,
+        pair(
+            &text,
+            &[
+                "chatgpt",
+                "چت جی پی تی",
+                "جمینای",
+                "gemini",
+                "alexa",
+                "siri",
+                "الکسا",
+                "سیری",
+                "دختر دیگه",
+                "دوست دختر",
+            ],
+            &["بهتر", "قشنگ", "خوشگل", "ناز", "دوست دارم", "عاشق"],
+        ) || pair(
+            &text,
+            &["بهتر", "قشنگ", "خوشگل", "ناز"],
+            &["chatgpt", "جمینای", "gemini", "alexa", "siri", "دختر دیگه"],
+        ),
+    );
+    add(
+        UserSignal::Bored,
+        any_phrase(
+            &text,
+            &[
+                "حوصله ام سر",
+                "حوصلم سر",
+                "کسل ام",
+                "کسل م",
+                "خسته کننده",
+                "i'm bored",
+                "im bored",
+                "so boring",
+            ],
+        ),
+    );
+    add(
+        UserSignal::Achievement,
+        any_phrase(
+            &text,
+            &[
+                "تمومش کردم",
+                "بالاخره تمومش",
+                "بالاخره تموم شد",
+                "موفق شدم",
+                "پیروز شدم",
+                "رکورد",
+                "باس رو زدم",
+                "باس را زدم",
+                "i won",
+                "finally won",
+                "beat the",
+                "finished",
+                "did it",
+                "made it",
+                "high score",
+                "new record",
+            ],
+        ),
+    );
+    add(
+        UserSignal::Hurt,
+        any_phrase(
+            &text,
+            &[
+                "ازت ناراحتم",
+                "ازت دلخورم",
+                "ازت دلگیرم",
+                "دلخورم",
+                "دلگیرم",
+                "دلم ازت گرفت",
+                "دلم ازت شکست",
+                "منو نمی فهمی",
+                "منو درک نمی کنی",
+                "i'm upset with you",
+                "im upset with you",
+                "i'm hurt by you",
+                "i'm disappointed in you",
+                "you hurt me",
+            ],
+        ),
+    );
+    add(
+        UserSignal::Gaming,
+        any_phrase(
+            &text,
+            &[
+                "می خوام بازی",
+                "میخوام بازی",
+                "بریم بازی",
+                "بیا بازی",
+                "بیایم بازی",
+                "داریم بازی",
+                "دارم بازی",
+                "بازی رو شروع",
+                "بازی را شروع",
+                "let's play",
+                "lets play",
+                "let's game",
+                "lets game",
+                "going to play",
+                "about to play",
+            ],
+        ),
+    );
     found
 }
 
 pub fn classify_feedback(value: &str) -> Option<FeedbackCategory> {
     let text = normalize(value);
-    if any_phrase(&text, &[
-        "شوخی نکن", "این شوخی رو دوست ندارم", "این شوخی را دوست ندارم",
-        "زیادی شوخی", "مسخره نکن", "کل کل نکن", "stop joking", "don't joke",
-    ]) {
+    if any_phrase(
+        &text,
+        &[
+            "شوخی نکن",
+            "این شوخی رو دوست ندارم",
+            "این شوخی را دوست ندارم",
+            "زیادی شوخی",
+            "مسخره نکن",
+            "کل کل نکن",
+            "stop joking",
+            "don't joke",
+        ],
+    ) {
         return Some(FeedbackCategory::DislikedTeasing);
     }
-    if any_phrase(&text, &[
-        "این شوخی خوب", "این شوخی باحال", "خوب کل کل کردی", "همین طوری باش",
-        "همینطوری باش", "این لحن رو دوست دارم", "این لحن را دوست دارم",
-        "همین لحن رو دوست دارم", "good joke", "keep that playful tone",
-    ]) {
+    if any_phrase(
+        &text,
+        &[
+            "این شوخی خوب",
+            "این شوخی باحال",
+            "خوب کل کل کردی",
+            "همین طوری باش",
+            "همینطوری باش",
+            "این لحن رو دوست دارم",
+            "این لحن را دوست دارم",
+            "همین لحن رو دوست دارم",
+            "good joke",
+            "keep that playful tone",
+        ],
+    ) {
         return Some(FeedbackCategory::LikedTeasing);
     }
-    if any_phrase(&text, &[
-        "خوب درکم کردی", "ممنون که گوش دادی", "خوب حمایتم کردی",
-        "کمکم کردی و درکم", "that helped", "thanks for understanding",
-    ]) {
+    if any_phrase(
+        &text,
+        &[
+            "خوب درکم کردی",
+            "ممنون که گوش دادی",
+            "خوب حمایتم کردی",
+            "کمکم کردی و درکم",
+            "that helped",
+            "thanks for understanding",
+        ],
+    ) {
         return Some(FeedbackCategory::LikedSupport);
     }
-    if any_phrase(&text, &[
-        "زیادی رسمی", "اینقدر رسمی نباش", "خشک جواب نده",
-        "مثل ربات جواب نده", "too formal", "don't sound so formal",
-    ]) {
+    if any_phrase(
+        &text,
+        &[
+            "زیادی رسمی",
+            "اینقدر رسمی نباش",
+            "خشک جواب نده",
+            "مثل ربات جواب نده",
+            "too formal",
+            "don't sound so formal",
+        ],
+    ) {
         return Some(FeedbackCategory::DislikedFormality);
     }
-    if any_phrase(&text, &[
-        "سوالت خوب", "سوالات خوب", "سوالت جالب", "خوب پرسیدی",
-        "خوشم میاد سوال می پرسی", "good question",
-    ]) {
+    if any_phrase(
+        &text,
+        &[
+            "سوالت خوب",
+            "سوالات خوب",
+            "سوالت جالب",
+            "خوب پرسیدی",
+            "خوشم میاد سوال می پرسی",
+            "good question",
+        ],
+    ) {
         return Some(FeedbackCategory::LikedCuriosity);
     }
-    if any_phrase(&text, &[
-        "اشتباه گفتی", "این جواب غلطه", "این اطلاعات غلطه", "دوباره اشتباه",
-        "اطلاعاتت درست نیست", "that's incorrect", "you got that wrong",
-    ]) {
+    if any_phrase(
+        &text,
+        &[
+            "اشتباه گفتی",
+            "این جواب غلطه",
+            "این اطلاعات غلطه",
+            "دوباره اشتباه",
+            "اطلاعاتت درست نیست",
+            "that's incorrect",
+            "you got that wrong",
+        ],
+    ) {
         return Some(FeedbackCategory::AccuracyCorrection);
     }
     None
@@ -382,5 +677,4 @@ mod reply_tests {
         assert!(classify_user_message("من نگرانم").contains(&UserSignal::Stressed));
         assert!(!classify_user_message("من نگران نیستم").contains(&UserSignal::Stressed));
     }
-
 }

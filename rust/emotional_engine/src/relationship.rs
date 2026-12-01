@@ -104,8 +104,17 @@ impl Default for RelationshipState {
 impl RelationshipState {
     /// Validate persisted relationship values before they enter the character aggregate.
     pub fn validate(&self) -> Result<(), String> {
-        let values = [self.trust, self.closeness, self.familiarity, self.comfort, self.tension];
-        if values.iter().any(|value| !value.is_finite() || !(0.0..=crate::policy::ENERGY_MAX).contains(value)) {
+        let values = [
+            self.trust,
+            self.closeness,
+            self.familiarity,
+            self.comfort,
+            self.tension,
+        ];
+        if values
+            .iter()
+            .any(|value| !value.is_finite() || !(0.0..=crate::policy::ENERGY_MAX).contains(value))
+        {
             return Err("relationship values must be finite and within [0, 100]".to_string());
         }
         Ok(())
@@ -119,7 +128,10 @@ impl RelationshipState {
         }
     }
     pub fn advance(&mut self, elapsed_seconds: f64) {
-        self.advance_with_recovery(elapsed_seconds, crate::policy::DEFAULT_RELATIONSHIP_TENSION_RECOVERY_PER_DAY);
+        self.advance_with_recovery(
+            elapsed_seconds,
+            crate::policy::DEFAULT_RELATIONSHIP_TENSION_RECOVERY_PER_DAY,
+        );
     }
 
     pub fn advance_with_recovery(&mut self, elapsed_seconds: f64, recovery_per_day: f64) {
@@ -133,7 +145,8 @@ impl RelationshipState {
         } else {
             0.0
         };
-        self.tension = Self::clamp(self.tension - elapsed * recovery / crate::policy::SECONDS_PER_DAY);
+        self.tension =
+            Self::clamp(self.tension - elapsed * recovery / crate::policy::SECONDS_PER_DAY);
     }
 
     pub fn on_user_signals(

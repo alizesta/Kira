@@ -1,6 +1,6 @@
 use super::*;
 
-pub(super) fn is_corruption(error: &MemoryError) -> bool {
+pub(in crate::store) fn is_corruption(error: &MemoryError) -> bool {
     match error {
         MemoryError::CorruptDatabase(_) => true,
         MemoryError::Sqlite(rusqlite::Error::SqliteFailure(code, _)) => {
@@ -13,12 +13,12 @@ pub(super) fn is_corruption(error: &MemoryError) -> bool {
     }
 }
 
-pub(super) fn preserve_damaged_database(path: &Path) -> Result<(), MemoryError> {
+pub(in crate::store) fn preserve_damaged_database(path: &Path) -> Result<(), MemoryError> {
     kira_core::sqlite::preserve_corrupt_file(path)?;
     Ok(())
 }
 
-pub(super) fn memory_error_to_core(error: MemoryError) -> kira_core::CoreError {
+pub(in crate::store) fn memory_error_to_core(error: MemoryError) -> kira_core::CoreError {
     match error {
         MemoryError::CharacterMismatch { expected, actual } => {
             kira_core::CoreError::CharacterMismatch { expected, actual }
@@ -33,7 +33,7 @@ pub(super) fn memory_error_to_core(error: MemoryError) -> kira_core::CoreError {
     }
 }
 
-pub(super) fn validate_memory_database(
+pub(in crate::store) fn validate_memory_database(
     connection: &Connection,
     character_id: &CharacterId,
 ) -> Result<(), kira_core::CoreError> {
@@ -41,7 +41,7 @@ pub(super) fn validate_memory_database(
     verify_identity(connection, character_id).map_err(memory_error_to_core)
 }
 
-pub(super) fn restore_backup_file(
+pub(in crate::store) fn restore_backup_file(
     directory: &Path,
     database_path: &Path,
     character_id: &CharacterId,
@@ -64,7 +64,7 @@ pub(super) fn restore_backup_file(
     })
 }
 
-pub(super) fn create_verified_backup(
+pub(in crate::store) fn create_verified_backup(
     source: &Connection,
     directory: &Path,
     character_id: &CharacterId,
@@ -79,17 +79,16 @@ pub(super) fn create_verified_backup(
     )?)
 }
 
-
-pub(super) fn backup_candidates(directory: &Path) -> Result<Vec<PathBuf>, MemoryError> {
+pub(in crate::store) fn backup_candidates(directory: &Path) -> Result<Vec<PathBuf>, MemoryError> {
     kira_core::sqlite::backup_candidates(directory, "memory.backup.", ".sqlite3")
         .map_err(MemoryError::from)
 }
 
-pub(super) fn open_read_only_file(path: &Path) -> Result<Connection, MemoryError> {
+pub(in crate::store) fn open_read_only_file(path: &Path) -> Result<Connection, MemoryError> {
     Ok(kira_core::sqlite::open_read_only(path)?)
 }
 
-pub(super) fn open_verified_backup(
+pub(in crate::store) fn open_verified_backup(
     path: &Path,
     character_id: &CharacterId,
 ) -> Result<Connection, MemoryError> {
@@ -98,7 +97,7 @@ pub(super) fn open_verified_backup(
     Ok(connection)
 }
 
-pub(super) fn latest_valid_backup(
+pub(in crate::store) fn latest_valid_backup(
     directory: &Path,
     character_id: &CharacterId,
 ) -> Result<Option<PathBuf>, MemoryError> {

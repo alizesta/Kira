@@ -1,12 +1,17 @@
-use std::{fs, path::PathBuf, time::{SystemTime, UNIX_EPOCH}};
-
-use kira_memory_engine::{
-    CharacterId, FactDraft, FactId, MemoryError, MemoryStore,
+use std::{
+    fs,
+    path::PathBuf,
+    time::{SystemTime, UNIX_EPOCH},
 };
+
+use kira_memory_engine::{CharacterId, FactDraft, FactId, MemoryError, MemoryStore};
 use rusqlite::Connection;
 
 fn test_directory(label: &str) -> PathBuf {
-    let nonce = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
+    let nonce = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
     std::env::temp_dir().join(format!("kira-memory-{label}-{nonce}"))
 }
 
@@ -55,7 +60,9 @@ fn fact_identity_survives_edits_and_native_origin_is_idempotent() {
 
     let mut edited = draft("The user prefers short answers.");
     edited.origin_key = initial.origin_key.clone();
-    let updated = store.update_fact(&character, &saved.id, &edited, 102).unwrap();
+    let updated = store
+        .update_fact(&character, &saved.id, &edited, 102)
+        .unwrap();
     assert_eq!(updated.id, saved.id);
     assert_eq!(updated.text, "The user prefers short answers.");
 
@@ -70,7 +77,9 @@ fn each_character_has_an_independent_database() {
     let ren_id = CharacterId::new("ren").unwrap();
     let kira = MemoryStore::open(&root, &kira_id).unwrap();
     let ren = MemoryStore::open(&root, &ren_id).unwrap();
-    let fact = kira.create_fact(&kira_id, &draft("Kira-only fact."), 100).unwrap();
+    let fact = kira
+        .create_fact(&kira_id, &draft("Kira-only fact."), 100)
+        .unwrap();
 
     assert!(kira.get_fact(&kira_id, &fact.id).unwrap().is_some());
     assert!(ren.get_fact(&ren_id, &fact.id).unwrap().is_none());
@@ -85,7 +94,9 @@ fn corrupt_database_is_preserved_and_restored_from_verified_backup() {
     let root = test_directory("recovery");
     let character = CharacterId::new("mika").unwrap();
     let store = MemoryStore::open(&root, &character).unwrap();
-    let fact = store.create_fact(&character, &draft("A recoverable fact."), 200).unwrap();
+    let fact = store
+        .create_fact(&character, &draft("A recoverable fact."), 200)
+        .unwrap();
     store.checkpoint_and_backup(&character).unwrap();
     let database = store.database_path(&character).unwrap().to_path_buf();
     drop(store);
@@ -95,7 +106,11 @@ fn corrupt_database_is_preserved_and_restored_from_verified_backup() {
     assert!(recovered.get_fact(&character, &fact.id).unwrap().is_some());
     let character_dir = database.parent().unwrap();
     assert!(fs::read_dir(character_dir).unwrap().any(|entry| {
-        entry.unwrap().file_name().to_string_lossy().contains(".corrupt.")
+        entry
+            .unwrap()
+            .file_name()
+            .to_string_lossy()
+            .contains(".corrupt.")
     }));
 
     drop(recovered);
@@ -112,29 +127,34 @@ fn database_identity_mismatch_is_refused_even_when_a_valid_backup_exists() {
     drop(store);
 
     let connection = Connection::open(&database).unwrap();
-    connection.execute(
-        "UPDATE meta SET value='ren' WHERE key='character_id'",
-        [],
-    ).unwrap();
+    connection
+        .execute("UPDATE meta SET value='ren' WHERE key='character_id'", [])
+        .unwrap();
     drop(connection);
 
     let reopened = MemoryStore::open(&root, &character);
-    assert!(matches!(reopened, Err(MemoryError::CharacterMismatch { .. })));
+    assert!(matches!(
+        reopened,
+        Err(MemoryError::CharacterMismatch { .. })
+    ));
     fs::remove_dir_all(root).unwrap();
 }
-
 
 #[test]
 fn explicit_restore_reverts_to_latest_verified_snapshot() {
     let root = test_directory("explicit-restore");
     let character = CharacterId::new("ren").unwrap();
     let store = MemoryStore::open(&root, &character).unwrap();
-    let original = store.create_fact(&character, &draft("Original snapshot."), 300).unwrap();
+    let original = store
+        .create_fact(&character, &draft("Original snapshot."), 300)
+        .unwrap();
     store.checkpoint_and_backup(&character).unwrap();
 
     let mut changed = draft("Uncheckpointed replacement.");
     changed.origin_key = None;
-    store.update_fact(&character, &original.id, &changed, 301).unwrap();
+    store
+        .update_fact(&character, &original.id, &changed, 301)
+        .unwrap();
     store.restore_latest_backup(&character).unwrap();
 
     let restored = store.get_fact(&character, &original.id).unwrap().unwrap();

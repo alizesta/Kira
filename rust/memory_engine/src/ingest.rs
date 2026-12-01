@@ -43,10 +43,11 @@ pub struct ModelIngestReport {
 }
 
 mod common;
-mod observation;
 mod model;
+mod observation;
 #[cfg(test)]
 mod tests;
 pub(super) use common::*;
-pub use observation::{habit_lines, habit_lines_from_record, observe_message, reset_last_reply};
 pub use model::ingest_model_facts;
+use model::valid_local_date;
+pub use observation::{habit_lines, habit_lines_from_record, observe_message, reset_last_reply};

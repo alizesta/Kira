@@ -1,7 +1,7 @@
 //! Character runtime module: the hard isolation boundary for Kira, Ren and Mika.
 mod character_state;
-pub use character_state::{CharacterState, CHARACTER_STATE_SCHEMA};
 pub use crate::registry::CharacterRegistry;
+pub use character_state::{CharacterState, CHARACTER_STATE_SCHEMA};
 
 #[cfg(test)]
 mod tests {
@@ -164,25 +164,25 @@ mod tests {
             100.0,
         )
         .unwrap();
-        kira.create_emotional_memory(&kira_id, kira_memory, 100).unwrap();
-        kira.observe_typed_user_message(
-            &kira_id, &[UserSignal::Praise], 100.0,
-        ).unwrap();
+        kira.create_emotional_memory(&kira_id, kira_memory, 100)
+            .unwrap();
+        kira.observe_typed_user_message(&kira_id, &[UserSignal::Praise], 100.0)
+            .unwrap();
 
         let ren = registry.get_mut(&ren_id).unwrap();
         for _ in 0..3 {
             ren.record_uncertainty(&ren_id).unwrap();
         }
-        ren.create_emotional_memory(&ren_id, ren_memory, 100).unwrap();
+        ren.create_emotional_memory(&ren_id, ren_memory, 100)
+            .unwrap();
         ren.observe_feedback_and_learn(
             &ren_id,
             crate::events::FeedbackCategory::LikedSupport,
             100.0,
         )
         .unwrap();
-        ren.observe_relationship_signals(
-            &ren_id, vec!["thanks".into()], true,
-        ).unwrap();
+        ren.observe_relationship_signals(&ren_id, vec!["thanks".into()], true)
+            .unwrap();
 
         let reset = EmotionEvent {
             event_id: "kira-reset-only".into(),
@@ -199,7 +199,10 @@ mod tests {
             .unwrap();
 
         let kira_after = registry.get(&kira_id).unwrap();
-        assert_eq!(kira_after.self_model(&kira_id).unwrap().uncertainty_count, 0);
+        assert_eq!(
+            kira_after.self_model(&kira_id).unwrap().uncertainty_count,
+            0
+        );
         assert_eq!(kira_after.emotional_memory_count(&kira_id, 101).unwrap(), 0);
         assert!(kira_after
             .learning(&kira_id)
@@ -217,14 +220,13 @@ mod tests {
             .evidence(crate::events::FeedbackCategory::LikedSupport)
             .is_some());
         assert_eq!(ren_after.profile().display_name, "Ren");
-        let ren_emotions: serde_json::Value = serde_json::from_str(
-            &ren_after.emotional_state_json(&ren_id).unwrap(),
-        )
-        .unwrap();
+        let ren_emotions: serde_json::Value =
+            serde_json::from_str(&ren_after.emotional_state_json(&ren_id).unwrap()).unwrap();
         assert!(
             ren_emotions["relationship"]["closeness"]
                 .as_f64()
-                .unwrap_or_default() > 28.0
+                .unwrap_or_default()
+                > 28.0
         );
     }
 
@@ -251,10 +253,7 @@ mod tests {
             state.apply_event(&id, event).unwrap(),
             EventApplyOutcome::Duplicate
         );
-        assert_eq!(
-            state.emotional_state_json(&id).unwrap(),
-            after_first
-        );
+        assert_eq!(state.emotional_state_json(&id).unwrap(), after_first);
 
         let stale = EmotionEvent {
             event_id: "stale-event".into(),
@@ -267,10 +266,7 @@ mod tests {
             },
         };
         assert!(state.apply_event(&id, stale).is_err());
-        assert_eq!(
-            state.emotional_state_json(&id).unwrap(),
-            after_first
-        );
+        assert_eq!(state.emotional_state_json(&id).unwrap(), after_first);
 
         let foreign = EmotionEvent {
             event_id: "foreign-event".into(),
@@ -283,10 +279,7 @@ mod tests {
             },
         };
         assert!(state.apply_event(&id, foreign).is_err());
-        assert_eq!(
-            state.emotional_state_json(&id).unwrap(),
-            after_first
-        );
+        assert_eq!(state.emotional_state_json(&id).unwrap(), after_first);
     }
 
     #[test]
@@ -319,4 +312,3 @@ mod tests {
         );
     }
 }
-

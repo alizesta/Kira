@@ -1,9 +1,11 @@
 //! Character-owned emotional memories. Shared evidence memory remains outside this crate.
 use crate::events::UserSignal;
 use crate::identity::CharacterId;
+use crate::policy::{
+    CHARACTER_EMOTION_MEMORY_TTL_SECONDS, INTERACTION_MEMORY_TTL_SECONDS, MAX_MEMORY_RECORDS,
+};
 use serde::{Deserialize, Serialize};
 use std::fmt;
-use crate::policy::{CHARACTER_EMOTION_MEMORY_TTL_SECONDS, INTERACTION_MEMORY_TTL_SECONDS, MAX_MEMORY_RECORDS};
 
 mod recall;
 mod store;
@@ -23,8 +25,12 @@ pub fn interaction_memory_candidates(signals: &[UserSignal]) -> Vec<(&'static st
         }
         seen.push(*signal);
         let impact = match signal {
-            UserSignal::Down | UserSignal::Stressed => crate::policy::MEMORY_CANDIDATE_DOWN_STRESSED_IMPACT,
-            UserSignal::Excited | UserSignal::Apology | UserSignal::Goodbye => crate::policy::MEMORY_CANDIDATE_EXCITED_APOLOGY_GOODBYE_IMPACT,
+            UserSignal::Down | UserSignal::Stressed => {
+                crate::policy::MEMORY_CANDIDATE_DOWN_STRESSED_IMPACT
+            }
+            UserSignal::Excited | UserSignal::Apology | UserSignal::Goodbye => {
+                crate::policy::MEMORY_CANDIDATE_EXCITED_APOLOGY_GOODBYE_IMPACT
+            }
             _ => continue,
         };
         candidates.push((signal.as_str(), impact));
@@ -37,7 +43,10 @@ pub fn should_store_reply_memory(emotions: &[String], intensity: f64) -> bool {
     intensity.is_finite()
         && intensity >= crate::policy::REPLY_MEMORY_MIN_INTENSITY
         && emotions.iter().any(|emotion| {
-            matches!(emotion.as_str(), "sad" | "angry" | "fearful" | "disappointed")
+            matches!(
+                emotion.as_str(),
+                "sad" | "angry" | "fearful" | "disappointed"
+            )
         })
 }
 
@@ -102,7 +111,8 @@ impl EmotionalMemory {
         if created_at < 0 {
             return Err(MemoryError::InvalidTimestamp);
         }
-        if !impact.is_finite() || !(0.0..=crate::policy::MAX_RUNTIME_EVENT_EFFECT).contains(&impact) {
+        if !impact.is_finite() || !(0.0..=crate::policy::MAX_RUNTIME_EVENT_EFFECT).contains(&impact)
+        {
             return Err(MemoryError::InvalidImpact);
         }
         if kind == MemoryKind::CharacterEmotion && signal.is_some() {
@@ -117,7 +127,11 @@ impl EmotionalMemory {
                 MemoryKind::Interaction => MemoryProvenance::UserInteraction { signal },
                 MemoryKind::CharacterEmotion => MemoryProvenance::CharacterReply,
             },
-            text: text.trim().chars().take(crate::policy::MEMORY_TEXT_MAX_CHARS).collect(),
+            text: text
+                .trim()
+                .chars()
+                .take(crate::policy::MEMORY_TEXT_MAX_CHARS)
+                .collect(),
             created_at,
             reinforced_at: created_at,
             last_recalled_at: 0,
@@ -237,9 +251,15 @@ mod tests {
         assert!(should_store_reply_memory(&emotions, 50.0));
         assert!(!should_store_reply_memory(&["happy".to_owned()], 90.0));
         assert!(!should_store_reply_memory(&emotions, f64::NAN));
-        assert_eq!(reply_memory_impact(&emotions, 50.0, "a meaningful reply"), Some(12.5));
+        assert_eq!(
+            reply_memory_impact(&emotions, 50.0, "a meaningful reply"),
+            Some(12.5)
+        );
         assert_eq!(reply_memory_impact(&emotions, 50.0, "  "), None);
-        assert_eq!(reply_memory_impact(&emotions, 49.9, "a meaningful reply"), None);
+        assert_eq!(
+            reply_memory_impact(&emotions, 49.9, "a meaningful reply"),
+            None
+        );
     }
 
     fn id(value: &str) -> CharacterId {

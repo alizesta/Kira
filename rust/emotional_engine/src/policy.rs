@@ -5,13 +5,15 @@
 //! compatibility contract: change it only with an explicit owner-approved policy version.
 use kira_core::PolicyVersion;
 
+mod behavior_scoring;
 mod signal_effects;
 mod transition_effects;
-mod behavior_scoring;
 
+pub use behavior_scoring::{
+    behavior_base_score, behavior_transition_bias, emotion_bias, memory_signal_bias,
+};
 pub use signal_effects::{signal_effects, SignalEffects, SignalValues};
 pub use transition_effects::{feedback_emotion_effects, reply_behavior_effects};
-pub use behavior_scoring::{emotion_bias, behavior_transition_bias, memory_signal_bias, behavior_base_score};
 
 mod constants;
 pub use constants::*;
@@ -370,7 +372,8 @@ impl Default for EmotionPolicy {
             behavior_intensity_max: BEHAVIOR_INTENSITY_MAX,
             max_unseen_model_signals_per_turn: MAX_UNSEEN_MODEL_SIGNALS_PER_TURN,
             memory_candidate_down_stressed_impact: MEMORY_CANDIDATE_DOWN_STRESSED_IMPACT,
-            memory_candidate_excited_apology_goodbye_impact: MEMORY_CANDIDATE_EXCITED_APOLOGY_GOODBYE_IMPACT,
+            memory_candidate_excited_apology_goodbye_impact:
+                MEMORY_CANDIDATE_EXCITED_APOLOGY_GOODBYE_IMPACT,
             default_relationship_trust: DEFAULT_RELATIONSHIP_TRUST,
             default_relationship_closeness: DEFAULT_RELATIONSHIP_CLOSENESS,
             default_relationship_familiarity: DEFAULT_RELATIONSHIP_FAMILIARITY,
@@ -405,7 +408,8 @@ impl Default for EmotionPolicy {
             behavior_relationship_closeness_weight: BEHAVIOR_RELATIONSHIP_CLOSENESS_WEIGHT,
             behavior_relationship_trust_threshold: BEHAVIOR_RELATIONSHIP_TRUST_THRESHOLD,
             behavior_relationship_trust_weight: BEHAVIOR_RELATIONSHIP_TRUST_WEIGHT,
-            behavior_relationship_score_tension_threshold: BEHAVIOR_RELATIONSHIP_SCORE_TENSION_THRESHOLD,
+            behavior_relationship_score_tension_threshold:
+                BEHAVIOR_RELATIONSHIP_SCORE_TENSION_THRESHOLD,
             behavior_relationship_tension_cap: BEHAVIOR_RELATIONSHIP_TENSION_CAP,
             behavior_relationship_tension_weight: BEHAVIOR_RELATIONSHIP_TENSION_WEIGHT,
             behavior_components_max_count: BEHAVIOR_COMPONENTS_MAX_COUNT,

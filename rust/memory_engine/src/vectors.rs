@@ -32,13 +32,21 @@ impl QuantizedVector {
         if values.is_empty() || values.iter().any(|value| !value.is_finite()) {
             return None;
         }
-        let max_abs = values.iter().fold(0.0_f32, |max, value| max.max(value.abs()));
-        if max_abs <= f32::EPSILON { return None; }
+        let max_abs = values
+            .iter()
+            .fold(0.0_f32, |max, value| max.max(value.abs()));
+        if max_abs <= f32::EPSILON {
+            return None;
+        }
         let scale = max_abs / 127.0;
-        let quantized = values.iter()
+        let quantized = values
+            .iter()
             .map(|value| (value / scale).round().clamp(-127.0, 127.0) as i8)
             .collect();
-        Some(Self { values: quantized, scale })
+        Some(Self {
+            values: quantized,
+            scale,
+        })
     }
 
     pub fn to_bytes(&self) -> Vec<u8> {
@@ -49,7 +57,10 @@ impl QuantizedVector {
         if !scale.is_finite() || scale <= 0.0 || bytes.is_empty() {
             return None;
         }
-        Some(Self { values: bytes.iter().map(|value| *value as i8).collect(), scale })
+        Some(Self {
+            values: bytes.iter().map(|value| *value as i8).collect(),
+            scale,
+        })
     }
 
     pub fn cosine(&self, query: &[f32]) -> Option<f32> {
@@ -72,17 +83,25 @@ impl QuantizedVector {
             right_norm += right * right;
         }
         let denominator = left_norm.sqrt() * right_norm.sqrt();
-        if denominator <= f64::EPSILON { return None; }
+        if denominator <= f64::EPSILON {
+            return None;
+        }
         Some((dot / denominator).clamp(-1.0, 1.0) as f32)
     }
 }
 
 impl FlatVectorIndex {
     pub fn new(contract: VectorContract, capacity: usize) -> Self {
-        Self { contract, capacity: capacity.max(1), entries: HashMap::new() }
+        Self {
+            contract,
+            capacity: capacity.max(1),
+            entries: HashMap::new(),
+        }
     }
 
-    pub fn contract(&self) -> &VectorContract { &self.contract }
+    pub fn contract(&self) -> &VectorContract {
+        &self.contract
+    }
 
     pub fn insert(&mut self, fact_id: String, vector: QuantizedVector) -> bool {
         if vector.values.len() != self.contract.dimensions
@@ -99,7 +118,9 @@ impl FlatVectorIndex {
         true
     }
 
-    pub fn remove(&mut self, fact_id: &str) { self.entries.remove(fact_id); }
+    pub fn remove(&mut self, fact_id: &str) {
+        self.entries.remove(fact_id);
+    }
 
     pub fn search(
         &self,
@@ -107,18 +128,31 @@ impl FlatVectorIndex {
         candidates: Option<&HashSet<String>>,
         limit: usize,
     ) -> Vec<(String, f32)> {
-        if query.len() != self.contract.dimensions { return Vec::new(); }
-        let mut scores: Vec<(String, f32)> = self.entries.iter()
+        if query.len() != self.contract.dimensions {
+            return Vec::new();
+        }
+        let mut scores: Vec<(String, f32)> = self
+            .entries
+            .iter()
             .filter(|(id, _)| candidates.is_none_or(|allowed| allowed.contains(*id)))
             .filter_map(|(id, vector)| vector.cosine(query).map(|score| (id.clone(), score)))
             .collect();
-        scores.sort_by(|left, right| right.1.total_cmp(&left.1).then_with(|| left.0.cmp(&right.0)));
+        scores.sort_by(|left, right| {
+            right
+                .1
+                .total_cmp(&left.1)
+                .then_with(|| left.0.cmp(&right.0))
+        });
         scores.truncate(limit);
         scores
     }
 
-    pub fn len(&self) -> usize { self.entries.len() }
-    pub fn is_empty(&self) -> bool { self.entries.is_empty() }
+    pub fn len(&self) -> usize {
+        self.entries.len()
+    }
+    pub fn is_empty(&self) -> bool {
+        self.entries.is_empty()
+    }
 }
 
 #[cfg(test)]
@@ -128,7 +162,7 @@ mod tests {
     #[test]
     fn quantized_vectors_preserve_similarity_and_dimensions() {
         let source = [0.2_f32, 0.4, 0.8, -0.1];
-        assert!(QuantizedVector::from_f32(&[0.0,0.0,0.0]).is_none());
+        assert!(QuantizedVector::from_f32(&[0.0, 0.0, 0.0]).is_none());
         let encoded = QuantizedVector::from_f32(&source).unwrap();
         assert!(encoded.cosine(&source).unwrap() > 0.999);
         assert!(encoded.cosine(&[1.0, 0.0]).is_none());
@@ -138,12 +172,22 @@ mod tests {
 
     #[test]
     fn flat_index_restricts_candidates_and_orders_by_cosine() {
-        let contract = VectorContract { model_tag: "test-model".to_owned(), dimensions: 3, index_version: 1 };
+        let contract = VectorContract {
+            model_tag: "test-model".to_owned(),
+            dimensions: 3,
+            index_version: 1,
+        };
         let mut index = FlatVectorIndex::new(contract, 4);
-        assert!(index.insert("a".to_owned(),QuantizedVector::from_f32(&[1.0,0.0,0.0]).unwrap()));
-        assert!(index.insert("b".to_owned(),QuantizedVector::from_f32(&[0.0,1.0,0.0]).unwrap()));
+        assert!(index.insert(
+            "a".to_owned(),
+            QuantizedVector::from_f32(&[1.0, 0.0, 0.0]).unwrap()
+        ));
+        assert!(index.insert(
+            "b".to_owned(),
+            QuantizedVector::from_f32(&[0.0, 1.0, 0.0]).unwrap()
+        ));
         let allowed = HashSet::from(["b".to_owned()]);
-        let results = index.search(&[1.0,0.0,0.0],Some(&allowed),10);
+        let results = index.search(&[1.0, 0.0, 0.0], Some(&allowed), 10);
         assert!(results.iter().all(|(id, _)| id == "b"));
     }
 }

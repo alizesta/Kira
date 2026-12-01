@@ -84,26 +84,28 @@ fn canonical_classifier_confidence_scales_impulses_but_not_message_accounting() 
 #[test]
 fn hysteresis_holds_near_ties_then_switches_at_the_eight_point_margin() {
     let mut engine = EmotionalEngine::new(T0).unwrap();
-    assert!(engine.apply_event(&impulse_event("sad-lead", "sad", 20.0)).unwrap());
+    assert!(engine
+        .apply_event(&impulse_event("sad-lead", "sad", 20.0))
+        .unwrap());
     assert_eq!(state(&engine)["active_emotion"], "sad");
 
-    assert!(engine.apply_event(&impulse_event("happy-near-tie", "happy", 27.0)).unwrap());
+    assert!(engine
+        .apply_event(&impulse_event("happy-near-tie", "happy", 27.0))
+        .unwrap());
     assert_eq!(state(&engine)["active_emotion"], "sad");
 
-    assert!(engine.apply_event(&impulse_event("happy-crosses-margin", "happy", 1.0)).unwrap());
+    assert!(engine
+        .apply_event(&impulse_event("happy-crosses-margin", "happy", 1.0))
+        .unwrap());
     let after_switch = state(&engine);
     assert_eq!(after_switch["active_emotion"], "happy");
     assert_eq!(after_switch["emotions"]["happy"], 28.0);
-    assert!(
-        (after_switch["emotion_momentum"]["happy"].as_f64().unwrap() - 5.3125).abs() < 0.001
-    );
+    assert!((after_switch["emotion_momentum"]["happy"].as_f64().unwrap() - 5.3125).abs() < 0.001);
 
     engine.advance_native(T0 + 1_320.0).unwrap();
     let after_decay = state(&engine);
     assert_eq!(after_decay["active_emotion"], "happy");
-    assert!(
-        (after_decay["emotion_momentum"]["happy"].as_f64().unwrap() - 2.65625).abs() < 0.001
-    );
+    assert!((after_decay["emotion_momentum"]["happy"].as_f64().unwrap() - 2.65625).abs() < 0.001);
 }
 
 #[test]
@@ -130,18 +132,20 @@ fn initiative_uses_profile_specific_traits_and_event_confidence() {
     .unwrap();
 
     let mut reserved = EmotionalEngine::new(T0).unwrap();
-    reserved.apply_event_with_profile(
-        &initiative("reserved-check-in", 1.0),
-        &BTreeMap::from([("warmth".to_owned(), 0.0)]),
-    )
-    .unwrap();
+    reserved
+        .apply_event_with_profile(
+            &initiative("reserved-check-in", 1.0),
+            &BTreeMap::from([("warmth".to_owned(), 0.0)]),
+        )
+        .unwrap();
 
     let mut uncertain = EmotionalEngine::new(T0).unwrap();
-    uncertain.apply_event_with_profile(
-        &initiative("uncertain-check-in", 0.5),
-        &BTreeMap::from([("warmth".to_owned(), 1.0)]),
-    )
-    .unwrap();
+    uncertain
+        .apply_event_with_profile(
+            &initiative("uncertain-check-in", 0.5),
+            &BTreeMap::from([("warmth".to_owned(), 1.0)]),
+        )
+        .unwrap();
 
     assert_eq!(state(&warm)["emotions"]["affectionate"], 15.0);
     assert_eq!(state(&reserved)["emotions"]["affectionate"], 5.0);
@@ -154,7 +158,9 @@ fn initiative_uses_profile_specific_traits_and_event_confidence() {
 #[test]
 fn stale_and_non_finite_event_timestamps_are_rejected_atomically() {
     let mut engine = EmotionalEngine::new(T0).unwrap();
-    engine.apply_event(&impulse_event("seed-time", "sad", 12.0)).unwrap();
+    engine
+        .apply_event(&impulse_event("seed-time", "sad", 12.0))
+        .unwrap();
     let before = engine.to_json().unwrap();
 
     let stale = event(

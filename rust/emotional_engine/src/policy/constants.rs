@@ -22,35 +22,35 @@ pub const DEFAULT_AWAY_AFTER_SECONDS: f64 = 21_600.0;
 pub const DEFAULT_VERY_LONG_AWAY_SECONDS: f64 = 86_400.0;
 
 // Behavior-selection thresholds and context score modifiers.
-pub const BEHAVIOR_RELATIONSHIP_CLOSENESS_THRESHOLD: f64 = 35;
+pub const BEHAVIOR_RELATIONSHIP_CLOSENESS_THRESHOLD: f64 = 35.0;
 pub const BEHAVIOR_RELATIONSHIP_CLOSENESS_WEIGHT: f64 = 0.12;
-pub const BEHAVIOR_RELATIONSHIP_TRUST_THRESHOLD: f64 = 30;
+pub const BEHAVIOR_RELATIONSHIP_TRUST_THRESHOLD: f64 = 30.0;
 pub const BEHAVIOR_RELATIONSHIP_TRUST_WEIGHT: f64 = 0.18;
 pub const BEHAVIOR_RELATIONSHIP_SCORE_TENSION_THRESHOLD: f64 = 40.0;
-pub const BEHAVIOR_RELATIONSHIP_TENSION_CAP: f64 = 12;
+pub const BEHAVIOR_RELATIONSHIP_TENSION_CAP: f64 = 12.0;
 pub const BEHAVIOR_RELATIONSHIP_TENSION_WEIGHT: f64 = 0.22;
 pub const BEHAVIOR_COMPONENTS_MAX_COUNT: usize = 3;
 pub const BEHAVIOR_INPUT_HISTORY_MAX_COUNT: usize = 5;
 pub const BEHAVIOR_MEMORY_CONTEXT_MAX_COUNT: usize = 8;
-pub const BEHAVIOR_SERIOUS_GENTLE_BOOST: f64 = 100;
-pub const BEHAVIOR_SERIOUS_PROTECTIVE_BOOST: f64 = 75;
-pub const BEHAVIOR_SERIOUS_QUIET_BOOST: f64 = 35;
-pub const BEHAVIOR_SERIOUS_SUPPRESS_SCORE: f64 = -100;
-pub const BEHAVIOR_SERIOUS_DEPRIORITIZE_SCORE: f64 = -20;
-pub const BEHAVIOR_TASK_FOCUSED_BOOST: f64 = 24;
-pub const BEHAVIOR_TASK_TEASING_PENALTY: f64 = -8;
-pub const BEHAVIOR_TASK_PLAYFUL_PENALTY: f64 = -6;
-pub const BEHAVIOR_TASK_FLIRTY_PENALTY: f64 = -10;
-pub const BEHAVIOR_TASK_SARCASTIC_PENALTY: f64 = -6;
-pub const BEHAVIOR_LOW_ENERGY_QUIET_BOOST: f64 = 28;
-pub const BEHAVIOR_LOW_ENERGY_FOCUSED_BOOST: f64 = 8;
-pub const BEHAVIOR_LOW_ENERGY_PLAYFUL_PENALTY: f64 = -12;
-pub const BEHAVIOR_LOW_ENERGY_ENERGETIC_PENALTY: f64 = -18;
-pub const BEHAVIOR_LOW_ENERGY_FLIRTY_PENALTY: f64 = -8;
-pub const BEHAVIOR_TENSION_GENTLE_BOOST: f64 = 12;
-pub const BEHAVIOR_TENSION_ASSERTIVE_BOOST: f64 = 8;
-pub const BEHAVIOR_TENSION_TEASING_PENALTY: f64 = -12;
-pub const BEHAVIOR_TENSION_CLINGY_PENALTY: f64 = -8;
+pub const BEHAVIOR_SERIOUS_GENTLE_BOOST: f64 = 100.0;
+pub const BEHAVIOR_SERIOUS_PROTECTIVE_BOOST: f64 = 75.0;
+pub const BEHAVIOR_SERIOUS_QUIET_BOOST: f64 = 35.0;
+pub const BEHAVIOR_SERIOUS_SUPPRESS_SCORE: f64 = -100.0;
+pub const BEHAVIOR_SERIOUS_DEPRIORITIZE_SCORE: f64 = -20.0;
+pub const BEHAVIOR_TASK_FOCUSED_BOOST: f64 = 24.0;
+pub const BEHAVIOR_TASK_TEASING_PENALTY: f64 = -8.0;
+pub const BEHAVIOR_TASK_PLAYFUL_PENALTY: f64 = -6.0;
+pub const BEHAVIOR_TASK_FLIRTY_PENALTY: f64 = -10.0;
+pub const BEHAVIOR_TASK_SARCASTIC_PENALTY: f64 = -6.0;
+pub const BEHAVIOR_LOW_ENERGY_QUIET_BOOST: f64 = 28.0;
+pub const BEHAVIOR_LOW_ENERGY_FOCUSED_BOOST: f64 = 8.0;
+pub const BEHAVIOR_LOW_ENERGY_PLAYFUL_PENALTY: f64 = -12.0;
+pub const BEHAVIOR_LOW_ENERGY_ENERGETIC_PENALTY: f64 = -18.0;
+pub const BEHAVIOR_LOW_ENERGY_FLIRTY_PENALTY: f64 = -8.0;
+pub const BEHAVIOR_TENSION_GENTLE_BOOST: f64 = 12.0;
+pub const BEHAVIOR_TENSION_ASSERTIVE_BOOST: f64 = 8.0;
+pub const BEHAVIOR_TENSION_TEASING_PENALTY: f64 = -12.0;
+pub const BEHAVIOR_TENSION_CLINGY_PENALTY: f64 = -8.0;
 pub const BEHAVIOR_LOW_ENERGY_THRESHOLD: f64 = 25.0;
 pub const BEHAVIOR_RELATIONSHIP_TENSION_THRESHOLD: f64 = 55.0;
 pub const BEHAVIOR_SECONDARY_MIN_SCORE: f64 = 8.0;
@@ -94,7 +94,10 @@ pub const DEFAULT_RELATIONSHIP_COMFORT: f64 = 45.0;
 pub const DEFAULT_RELATIONSHIP_TENSION: f64 = 0.0;
 pub const SECONDS_PER_DAY: f64 = 86_400.0;
 pub const DEFAULT_INITIAL_EMOTIONAL_BEHAVIORS: [(&str, f64); 4] = [
-    ("playful", 15.0), ("affectionate", 14.0), ("teasing", 8.0), ("sarcastic", 6.0),
+    ("playful", 15.0),
+    ("affectionate", 14.0),
+    ("teasing", 8.0),
+    ("sarcastic", 6.0),
 ];
 pub const DEFAULT_INITIAL_ENERGY: f64 = 76.0;
 pub const PROJECTION_SECONDARY_OUTPUT_COUNT: usize = 2;
@@ -132,19 +135,29 @@ pub const MAX_CHARACTER_DISPLAY_NAME_CHARS: usize = 80;
 
 // Character trait baseline and explicit-feedback learning defaults.
 pub const DEFAULT_BASELINE_TRAITS: [(&str, f64); 10] = [
-    ("playfulness", 0.78), ("warmth", 0.76), ("curiosity", 0.72),
-    ("confidence", 0.78), ("assertiveness", 0.62), ("teasing", 0.68),
-    ("empathy", 0.84), ("independence", 0.58), ("patience", 0.70),
+    ("playfulness", 0.78),
+    ("warmth", 0.76),
+    ("curiosity", 0.72),
+    ("confidence", 0.78),
+    ("assertiveness", 0.62),
+    ("teasing", 0.68),
+    ("empathy", 0.84),
+    ("independence", 0.58),
+    ("patience", 0.70),
     ("carefulness", 0.76),
 ];
 pub const LEARNING_LIKED_TEASING: [(&str, f64); 2] = [("teasing", 0.010), ("playfulness", 0.006)];
 pub const LEARNING_DISLIKED_TEASING: [(&str, f64); 3] = [
-    ("teasing", -0.012), ("playfulness", -0.006), ("patience", 0.004),
+    ("teasing", -0.012),
+    ("playfulness", -0.006),
+    ("patience", 0.004),
 ];
 pub const LEARNING_LIKED_SUPPORT: [(&str, f64); 2] = [("warmth", 0.008), ("empathy", 0.010)];
-pub const LEARNING_DISLIKED_FORMALITY: [(&str, f64); 2] = [("warmth", 0.004), ("playfulness", 0.004)];
+pub const LEARNING_DISLIKED_FORMALITY: [(&str, f64); 2] =
+    [("warmth", 0.004), ("playfulness", 0.004)];
 pub const LEARNING_LIKED_CURIOSITY: [(&str, f64); 1] = [("curiosity", 0.010)];
-pub const LEARNING_ACCURACY_CORRECTION: [(&str, f64); 2] = [("carefulness", 0.012), ("confidence", -0.004)];
+pub const LEARNING_ACCURACY_CORRECTION: [(&str, f64); 2] =
+    [("carefulness", 0.012), ("confidence", -0.004)];
 pub const LEARNING_MAX_OFFSET: f64 = 0.12;
 pub const LEARNING_MAX_STEP_DELTA: f64 = 0.012;
 pub const LEARNING_REPETITION_THRESHOLD: u32 = 2;

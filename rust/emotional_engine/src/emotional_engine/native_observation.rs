@@ -2,12 +2,10 @@
 use super::*;
 
 impl EmotionalEngine {
-
     /// Expose the latest accepted user-signal names for native duplicate suppression.
     pub fn last_user_signals(&self) -> &[String] {
         &self.state.last_user_signals
     }
-
 
     /// Apply validated typed signals from native Rust orchestration without string reparsing.
     pub fn observe_typed_user_message(
@@ -15,14 +13,14 @@ impl EmotionalEngine {
         signals: &[UserSignal],
         now: f64,
     ) -> Result<(), String> {
-        let mut relationship = self.relationship.clone().ok_or_else(|| {
-            "relationship state is owned by CharacterState".to_string()
-        })?;
+        let mut relationship = self
+            .relationship
+            .clone()
+            .ok_or_else(|| "relationship state is owned by CharacterState".to_string())?;
         self.observe_typed_user_message_with_relationship(signals, now, &mut relationship)?;
         self.relationship = Some(relationship);
         Ok(())
     }
-
 
     pub(crate) fn observe_typed_user_message_with_relationship(
         &mut self,
@@ -35,21 +33,25 @@ impl EmotionalEngine {
         })
     }
 
-
     pub fn observe_typed_model_signals(
         &mut self,
         signals: &[UserSignal],
         now: f64,
         weight: f64,
     ) -> Result<(), String> {
-        let mut relationship = self.relationship.clone().ok_or_else(|| {
-            "relationship state is owned by CharacterState".to_string()
-        })?;
-        self.observe_typed_model_signals_with_relationship(signals, now, weight, &mut relationship)?;
+        let mut relationship = self
+            .relationship
+            .clone()
+            .ok_or_else(|| "relationship state is owned by CharacterState".to_string())?;
+        self.observe_typed_model_signals_with_relationship(
+            signals,
+            now,
+            weight,
+            &mut relationship,
+        )?;
         self.relationship = Some(relationship);
         Ok(())
     }
-
 
     pub(crate) fn observe_typed_model_signals_with_relationship(
         &mut self,
@@ -59,10 +61,16 @@ impl EmotionalEngine {
         relationship: &mut RelationshipState,
     ) -> Result<(), String> {
         self.with_relationship(relationship, |state, relation, config| {
-            transitions::on_model_signals(state, relation, config, signal_names(signals), now, weight)
+            transitions::on_model_signals(
+                state,
+                relation,
+                config,
+                signal_names(signals),
+                now,
+                weight,
+            )
         })
     }
-
 
     pub fn observe_typed_turn(
         &mut self,
@@ -71,16 +79,20 @@ impl EmotionalEngine {
         model_weight: f64,
         now: f64,
     ) -> Result<(), String> {
-        let mut relationship = self.relationship.clone().ok_or_else(|| {
-            "relationship state is owned by CharacterState".to_string()
-        })?;
+        let mut relationship = self
+            .relationship
+            .clone()
+            .ok_or_else(|| "relationship state is owned by CharacterState".to_string())?;
         self.observe_typed_turn_with_relationship(
-            signals, model_signals, model_weight, now, &mut relationship,
+            signals,
+            model_signals,
+            model_weight,
+            now,
+            &mut relationship,
         )?;
         self.relationship = Some(relationship);
         Ok(())
     }
-
 
     pub(crate) fn observe_typed_turn_with_relationship(
         &mut self,
@@ -94,13 +106,17 @@ impl EmotionalEngine {
             transitions::observe_user_message(state, relation, config, signal_names(signals), now)?;
             if !model_signals.is_empty() {
                 transitions::on_model_signals(
-                    state, relation, config, signal_names(model_signals), now, model_weight,
+                    state,
+                    relation,
+                    config,
+                    signal_names(model_signals),
+                    now,
+                    model_weight,
                 )?;
             }
             Ok(())
         })
     }
-
 
     pub fn observe_typed_reply(
         &mut self,
@@ -108,14 +124,14 @@ impl EmotionalEngine {
         intensity: f64,
         now: f64,
     ) -> Result<(), String> {
-        let mut relationship = self.relationship.clone().ok_or_else(|| {
-            "relationship state is owned by CharacterState".to_string()
-        })?;
+        let mut relationship = self
+            .relationship
+            .clone()
+            .ok_or_else(|| "relationship state is owned by CharacterState".to_string())?;
         self.observe_typed_reply_with_relationship(emotions, intensity, now, &mut relationship)?;
         self.relationship = Some(relationship);
         Ok(())
     }
-
 
     pub(crate) fn observe_typed_reply_with_relationship(
         &mut self,
@@ -131,21 +147,25 @@ impl EmotionalEngine {
         })
     }
 
-
     pub fn observe_typed_feedback(
         &mut self,
         category: FeedbackCategory,
         now: f64,
         confidence: f64,
     ) -> Result<(), String> {
-        let mut relationship = self.relationship.clone().ok_or_else(|| {
-            "relationship state is owned by CharacterState".to_string()
-        })?;
-        self.observe_typed_feedback_with_relationship(category, now, confidence, &mut relationship)?;
+        let mut relationship = self
+            .relationship
+            .clone()
+            .ok_or_else(|| "relationship state is owned by CharacterState".to_string())?;
+        self.observe_typed_feedback_with_relationship(
+            category,
+            now,
+            confidence,
+            &mut relationship,
+        )?;
         self.relationship = Some(relationship);
         Ok(())
     }
-
 
     pub(crate) fn observe_typed_feedback_with_relationship(
         &mut self,
@@ -157,11 +177,14 @@ impl EmotionalEngine {
         self.with_relationship(relationship, |state, relation, config| {
             transitions::advance(state, relation, config, now)?;
             transitions::observe_relationship_feedback_with_confidence(
-                state, relation, config, category.as_str(), confidence,
+                state,
+                relation,
+                config,
+                category.as_str(),
+                confidence,
             )
         })
     }
-
 
     pub fn trigger_typed_event(
         &mut self,
@@ -170,14 +193,14 @@ impl EmotionalEngine {
         effects: &RuntimeEventEffects,
         now: f64,
     ) -> Result<(), String> {
-        let mut relationship = self.relationship.clone().ok_or_else(|| {
-            "relationship state is owned by CharacterState".to_string()
-        })?;
+        let mut relationship = self
+            .relationship
+            .clone()
+            .ok_or_else(|| "relationship state is owned by CharacterState".to_string())?;
         self.trigger_typed_event_with_relationship(event, detail, effects, now, &mut relationship)?;
         self.relationship = Some(relationship);
         Ok(())
     }
-
 
     pub(crate) fn trigger_typed_event_with_relationship(
         &mut self,

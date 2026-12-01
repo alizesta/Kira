@@ -24,7 +24,8 @@ pub const MAX_EVIDENCE_REFERENCES: usize = crate::policy::MAX_EVIDENCE_REFERENCE
 pub const REFLECTION_COOLDOWN_SECONDS: i64 = crate::policy::REFLECTION_COOLDOWN_SECONDS;
 pub const REFLECTION_WINDOW_SECONDS: i64 = crate::policy::REFLECTION_WINDOW_SECONDS;
 pub const MAX_REFLECTIONS_PER_WINDOW: u32 = crate::policy::MAX_REFLECTIONS_PER_WINDOW;
-pub const MAX_REFLECTION_EVIDENCE_REFERENCES: usize = crate::policy::MAX_REFLECTION_EVIDENCE_REFERENCES;
+pub const MAX_REFLECTION_EVIDENCE_REFERENCES: usize =
+    crate::policy::MAX_REFLECTION_EVIDENCE_REFERENCES;
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
 #[serde(deny_unknown_fields)]
@@ -436,8 +437,13 @@ impl SelfModel {
         hint_signature: &str,
         now: i64,
     ) -> Result<ToolEvidenceOutcome, SelfModelError> {
-        let hint_text: String = hint_text.split_whitespace().collect::<Vec<_>>().join(" ")
-            .chars().take(MAX_REFLECTION_HINT_CHARS).collect();
+        let hint_text: String = hint_text
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ")
+            .chars()
+            .take(MAX_REFLECTION_HINT_CHARS)
+            .collect();
         let tools = tools.iter().take(MAX_TOOL_OBSERVATIONS).collect::<Vec<_>>();
         if tools.is_empty() && hint_text.is_empty() {
             return Ok(ToolEvidenceOutcome::default());
@@ -451,10 +457,24 @@ impl SelfModel {
         let mut limit_updates: Vec<CapabilityLimit> = Vec::new();
 
         let make_id = |kind: &str, index: usize, label: &str, taken: &mut HashSet<String>| {
-            let clean: String = label.chars()
-                .map(|ch| if ch.is_ascii_alphanumeric() || matches!(ch, '_' | '.' | ':' | '-') { ch } else { '-' })
-                .take(40).collect::<String>().trim_matches('-').to_owned();
-            let clean = if clean.is_empty() { "x".to_owned() } else { clean };
+            let clean: String = label
+                .chars()
+                .map(|ch| {
+                    if ch.is_ascii_alphanumeric() || matches!(ch, '_' | '.' | ':' | '-') {
+                        ch
+                    } else {
+                        '-'
+                    }
+                })
+                .take(40)
+                .collect::<String>()
+                .trim_matches('-')
+                .to_owned();
+            let clean = if clean.is_empty() {
+                "x".to_owned()
+            } else {
+                clean
+            };
             let base = format!("{kind}:{now}:{index}:{clean}");
             let mut candidate = base.clone();
             let mut counter = 1usize;
@@ -467,13 +487,24 @@ impl SelfModel {
         };
         let read_confidence = |value: Option<f64>, default: f64| -> f64 {
             let parsed = value.unwrap_or(default);
-            if parsed.is_finite() && parsed > 0.0 && parsed <= 1.0 { parsed } else { 0.0 }
+            if parsed.is_finite() && parsed > 0.0 && parsed <= 1.0 {
+                parsed
+            } else {
+                0.0
+            }
         };
 
         for (index, tool) in tools.iter().enumerate() {
             let status = tool.status.to_lowercase();
-            let failed = matches!(status.as_str(), "error" | "denied" | "bad_args" | "unknown_tool");
-            let label = if tool.tool.is_empty() { "x" } else { tool.tool.as_str() };
+            let failed = matches!(
+                status.as_str(),
+                "error" | "denied" | "bad_args" | "unknown_tool"
+            );
+            let label = if tool.tool.is_empty() {
+                "x"
+            } else {
+                tool.tool.as_str()
+            };
             let evidence_id = make_id("tool", index, label, &mut taken);
             added.push(CapabilityEvidence {
                 id: evidence_id.clone(),
@@ -486,16 +517,30 @@ impl SelfModel {
                 reflection_ids.push(evidence_id.clone());
             }
 
-            let capability: String = tool.capability.split_whitespace()
-                .collect::<Vec<_>>().join(" ").chars().take(64).collect();
+            let capability: String = tool
+                .capability
+                .split_whitespace()
+                .collect::<Vec<_>>()
+                .join(" ")
+                .chars()
+                .take(64)
+                .collect();
             if !capability.is_empty() && !failed {
                 let confidence = read_confidence(tool.confidence, 0.5);
                 if confidence > 0.0 {
-                    let previous = self.capabilities.iter()
+                    let previous = self
+                        .capabilities
+                        .iter()
                         .find(|item| item.capability.eq_ignore_ascii_case(&capability));
-                    if !previous.is_some_and(|item| item.evidence_status == EvidenceStatus::Verified) {
-                        let mut ids = previous.map(|item| item.evidence_ids.clone()).unwrap_or_default();
-                        if !ids.contains(&evidence_id) { ids.push(evidence_id.clone()); }
+                    if !previous
+                        .is_some_and(|item| item.evidence_status == EvidenceStatus::Verified)
+                    {
+                        let mut ids = previous
+                            .map(|item| item.evidence_ids.clone())
+                            .unwrap_or_default();
+                        if !ids.contains(&evidence_id) {
+                            ids.push(evidence_id.clone());
+                        }
                         if ids.len() > MAX_EVIDENCE_REFERENCES {
                             let excess = ids.len() - MAX_EVIDENCE_REFERENCES;
                             ids.drain(0..excess);
@@ -512,18 +557,30 @@ impl SelfModel {
                 }
             }
 
-            let limit_description: String = tool.limit.split_whitespace()
-                .collect::<Vec<_>>().join(" ").chars().take(180).collect();
+            let limit_description: String = tool
+                .limit
+                .split_whitespace()
+                .collect::<Vec<_>>()
+                .join(" ")
+                .chars()
+                .take(180)
+                .collect();
             if !capability.is_empty() && !limit_description.is_empty() {
                 let confidence = read_confidence(tool.limit_confidence, 0.5);
                 if confidence > 0.0 {
-                    let previous = self.limits.iter().find(|item|
+                    let previous = self.limits.iter().find(|item| {
                         item.capability.eq_ignore_ascii_case(&capability)
-                        && item.description.eq_ignore_ascii_case(&limit_description)
-                    );
-                    if !previous.is_some_and(|item| item.evidence_status == EvidenceStatus::Verified) {
-                        let mut ids = previous.map(|item| item.evidence_ids.clone()).unwrap_or_default();
-                        if !ids.contains(&evidence_id) { ids.push(evidence_id.clone()); }
+                            && item.description.eq_ignore_ascii_case(&limit_description)
+                    });
+                    if !previous
+                        .is_some_and(|item| item.evidence_status == EvidenceStatus::Verified)
+                    {
+                        let mut ids = previous
+                            .map(|item| item.evidence_ids.clone())
+                            .unwrap_or_default();
+                        if !ids.contains(&evidence_id) {
+                            ids.push(evidence_id.clone());
+                        }
                         if ids.len() > MAX_EVIDENCE_REFERENCES {
                             let excess = ids.len() - MAX_EVIDENCE_REFERENCES;
                             ids.drain(0..excess);
@@ -542,7 +599,11 @@ impl SelfModel {
         }
 
         if !hint_text.is_empty() && reflection_ids.is_empty() {
-            let signature = if hint_signature.is_empty() { "reply" } else { hint_signature };
+            let signature = if hint_signature.is_empty() {
+                "reply"
+            } else {
+                hint_signature
+            };
             let evidence_id = make_id("reply", now as usize, signature, &mut taken);
             added.push(CapabilityEvidence {
                 id: evidence_id.clone(),
@@ -552,13 +613,22 @@ impl SelfModel {
             reflection_ids.push(evidence_id);
         }
 
-        let overflow = self.evidence.len().saturating_add(added.len())
+        let overflow = self
+            .evidence
+            .len()
+            .saturating_add(added.len())
             .saturating_sub(MAX_SELF_MODEL_EVIDENCE);
         if overflow > 0 {
             let mut referenced = HashSet::<String>::new();
-            for item in &self.capabilities { referenced.extend(item.evidence_ids.iter().cloned()); }
-            for item in &self.limits { referenced.extend(item.evidence_ids.iter().cloned()); }
-            if let Some(hint) = &self.active_hint { referenced.extend(hint.evidence_ids.iter().cloned()); }
+            for item in &self.capabilities {
+                referenced.extend(item.evidence_ids.iter().cloned());
+            }
+            for item in &self.limits {
+                referenced.extend(item.evidence_ids.iter().cloned());
+            }
+            if let Some(hint) = &self.active_hint {
+                referenced.extend(hint.evidence_ids.iter().cloned());
+            }
             referenced.extend(self.last_reflection_evidence_ids.iter().cloned());
             for group in &self.reflection_evidence_history {
                 referenced.extend(group.iter().cloned());
@@ -577,12 +647,25 @@ impl SelfModel {
             }
         }
 
-        for evidence in added.iter().cloned() { self.record_evidence(evidence, now)?; }
-        for estimate in capability_updates.iter().cloned() { self.set_capability(estimate, now as f64)?; }
-        for limit in limit_updates.iter().cloned() { self.set_limit(limit, now as f64)?; }
+        for evidence in added.iter().cloned() {
+            self.record_evidence(evidence, now)?;
+        }
+        for estimate in capability_updates.iter().cloned() {
+            self.set_capability(estimate, now as f64)?;
+        }
+        for limit in limit_updates.iter().cloned() {
+            self.set_limit(limit, now as f64)?;
+        }
         if !failed_ids.is_empty() {
-            self.record_error(character_id, &failed_ids.iter().take(MAX_EVIDENCE_REFERENCES)
-                .cloned().collect::<Vec<_>>(), now)?;
+            self.record_error(
+                character_id,
+                &failed_ids
+                    .iter()
+                    .take(MAX_EVIDENCE_REFERENCES)
+                    .cloned()
+                    .collect::<Vec<_>>(),
+                now,
+            )?;
         }
 
         let mut hint_outcome = None;
@@ -626,14 +709,18 @@ mod tool_evidence_tests {
             limit_confidence: Some(0.6),
         };
 
-        let outcome = model.observe_tool_evidence(&id, &[tool], "", "", 100)
+        let outcome = model
+            .observe_tool_evidence(&id, &[tool], "", "", 100)
             .expect("tool evidence should be accepted");
 
         assert_eq!(outcome.evidence, 1);
         assert_eq!(outcome.capabilities, 1);
         assert_eq!(outcome.limits, 1);
         assert_eq!(outcome.errors, 0);
-        assert_eq!(model.capabilities[0].evidence_status, EvidenceStatus::Inferred);
+        assert_eq!(
+            model.capabilities[0].evidence_status,
+            EvidenceStatus::Inferred
+        );
         assert_eq!(model.limits[0].evidence_status, EvidenceStatus::Inferred);
     }
 
@@ -642,10 +729,17 @@ mod tool_evidence_tests {
         let id = CharacterId::new("mika".to_owned()).expect("valid character id");
         let mut model = SelfModel::for_character(id.clone());
 
-        let outcome = model.record_user_confirmed_capability(
-            &id, "calendar management", "user:confirmation:1", 200,
-            0.95, Some("cannot edit external calendars"), true,
-        ).expect("confirmed evidence should be accepted");
+        let outcome = model
+            .record_user_confirmed_capability(
+                &id,
+                "calendar management",
+                "user:confirmation:1",
+                200,
+                0.95,
+                Some("cannot edit external calendars"),
+                true,
+            )
+            .expect("confirmed evidence should be accepted");
 
         assert_eq!(outcome.capability, "calendar management");
         assert!(outcome.limit_recorded);
@@ -667,7 +761,8 @@ mod tool_evidence_tests {
             limit_confidence: None,
         };
 
-        let outcome = model.observe_tool_evidence(&id, &[tool], "", "", 100)
+        let outcome = model
+            .observe_tool_evidence(&id, &[tool], "", "", 100)
             .expect("failed tool evidence should be recorded");
 
         assert_eq!(outcome.evidence, 1);
@@ -705,26 +800,43 @@ impl SelfModel {
         if !confidence.is_finite() || !(0.0..=1.0).contains(&confidence) || confidence == 0.0 {
             return Err(SelfModelError::InvalidCapability);
         }
-        let name: String = capability.split_whitespace().collect::<Vec<_>>().join(" ")
-            .chars().take(MAX_CAPABILITY_NAME_CHARS).collect();
+        let name: String = capability
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ")
+            .chars()
+            .take(MAX_CAPABILITY_NAME_CHARS)
+            .collect();
         let key = evidence_id.trim();
-        let description: String = limit.unwrap_or("").split_whitespace()
-            .collect::<Vec<_>>().join(" ").chars().take(MAX_LIMIT_DESCRIPTION_CHARS).collect();
+        let description: String = limit
+            .unwrap_or("")
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ")
+            .chars()
+            .take(MAX_LIMIT_DESCRIPTION_CHARS)
+            .collect();
         if name.is_empty() || key.is_empty() || key.len() > MAX_EVIDENCE_ID_CHARS {
             return Err(SelfModelError::InvalidEvidence);
         }
         if self.evidence.iter().any(|item| item.id == key) {
             return Err(SelfModelError::DuplicateEvidence);
         }
-        self.record_evidence(CapabilityEvidence {
-            id: key.to_owned(),
-            source: EvidenceSource::UserConfirmation,
-            observed_at: now,
-        }, now)?;
+        self.record_evidence(
+            CapabilityEvidence {
+                id: key.to_owned(),
+                source: EvidenceSource::UserConfirmation,
+                observed_at: now,
+            },
+            now,
+        )?;
 
-        let mut evidence_ids = self.capabilities.iter()
+        let mut evidence_ids = self
+            .capabilities
+            .iter()
             .find(|item| item.capability.eq_ignore_ascii_case(&name))
-            .map(|item| item.evidence_ids.clone()).unwrap_or_default();
+            .map(|item| item.evidence_ids.clone())
+            .unwrap_or_default();
         if !evidence_ids.iter().any(|saved| saved == key) {
             evidence_ids.push(key.to_owned());
         }
@@ -732,20 +844,28 @@ impl SelfModel {
             let excess = evidence_ids.len() - MAX_EVIDENCE_REFERENCES;
             evidence_ids.drain(0..excess);
         }
-        self.set_capability(CapabilityEstimate {
-            capability: name.clone(),
-            confidence,
-            evidence_count: evidence_ids.len() as u32,
-            evidence_status: EvidenceStatus::Verified,
-            evidence_ids,
-            last_verified_at: now,
-        }, now as f64)?;
+        self.set_capability(
+            CapabilityEstimate {
+                capability: name.clone(),
+                confidence,
+                evidence_count: evidence_ids.len() as u32,
+                evidence_status: EvidenceStatus::Verified,
+                evidence_ids,
+                last_verified_at: now,
+            },
+            now as f64,
+        )?;
 
         if !description.is_empty() {
-            let mut limit_ids = self.limits.iter()
-                .find(|item| item.capability.eq_ignore_ascii_case(&name)
-                    && item.description.eq_ignore_ascii_case(&description))
-                .map(|item| item.evidence_ids.clone()).unwrap_or_default();
+            let mut limit_ids = self
+                .limits
+                .iter()
+                .find(|item| {
+                    item.capability.eq_ignore_ascii_case(&name)
+                        && item.description.eq_ignore_ascii_case(&description)
+                })
+                .map(|item| item.evidence_ids.clone())
+                .unwrap_or_default();
             if !limit_ids.iter().any(|saved| saved == key) {
                 limit_ids.push(key.to_owned());
             }
@@ -753,14 +873,17 @@ impl SelfModel {
                 let excess = limit_ids.len() - MAX_EVIDENCE_REFERENCES;
                 limit_ids.drain(0..excess);
             }
-            self.set_limit(CapabilityLimit {
-                capability: name.clone(),
-                description: description.clone(),
-                confidence,
-                evidence_status: EvidenceStatus::Verified,
-                evidence_ids: limit_ids,
-                last_verified_at: now,
-            }, now as f64)?;
+            self.set_limit(
+                CapabilityLimit {
+                    capability: name.clone(),
+                    description: description.clone(),
+                    confidence,
+                    evidence_status: EvidenceStatus::Verified,
+                    evidence_ids: limit_ids,
+                    last_verified_at: now,
+                },
+                now as f64,
+            )?;
         }
         if correction {
             self.record_verified_correction(character_id, &[key.to_owned()], now)?;
@@ -774,4 +897,3 @@ impl SelfModel {
         })
     }
 }
-

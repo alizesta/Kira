@@ -1,7 +1,10 @@
 use super::*;
 use pyo3::exceptions::PyTimeoutError;
 use std::{
-    sync::{atomic::{AtomicUsize, Ordering}, mpsc, Mutex, OnceLock},
+    sync::{
+        atomic::{AtomicUsize, Ordering},
+        mpsc, Mutex, OnceLock,
+    },
     thread,
     time::Duration,
 };
@@ -71,7 +74,9 @@ where
     let active = ACTIVE_MEMORY_READS.fetch_add(1, Ordering::AcqRel);
     if active >= MAX_PENDING_MEMORY_READS {
         ACTIVE_MEMORY_READS.fetch_sub(1, Ordering::AcqRel);
-        return Err(MemoryEngineError::new_err("too many pending native memory reads"));
+        return Err(MemoryEngineError::new_err(
+            "too many pending native memory reads",
+        ));
     }
     let (sender, receiver) = mpsc::sync_channel(1);
     let job: ReadJob = Box::new(move || {
@@ -83,15 +88,18 @@ where
         ACTIVE_MEMORY_READS.fetch_sub(1, Ordering::AcqRel);
         let message = match error {
             mpsc::TrySendError::Full(_) => "native memory read queue is full".to_owned(),
-            mpsc::TrySendError::Disconnected(_) => "native memory read workers are unavailable".to_owned(),
+            mpsc::TrySendError::Disconnected(_) => {
+                "native memory read workers are unavailable".to_owned()
+            }
         };
         return Err(MemoryEngineError::new_err(message));
     }
     match receiver.recv_timeout(Duration::from_millis(timeout_ms.max(1))) {
         Ok(result) => result.map_err(map_error),
-        Err(mpsc::RecvTimeoutError::Timeout) => Err(PyTimeoutError::new_err(
-            format!("memory read exceeded its {} ms budget", timeout_ms.max(1)),
-        )),
+        Err(mpsc::RecvTimeoutError::Timeout) => Err(PyTimeoutError::new_err(format!(
+            "memory read exceeded its {} ms budget",
+            timeout_ms.max(1)
+        ))),
         Err(mpsc::RecvTimeoutError::Disconnected) => Err(MemoryEngineError::new_err(
             "memory read worker terminated without a result",
         )),

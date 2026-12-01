@@ -26,7 +26,9 @@ fn json_scalar_string(value: &Value) -> Option<String> {
 }
 
 fn json_source_id(value: &Value) -> Option<i64> {
-    value.as_i64().or_else(|| value.as_str().and_then(|value| value.parse::<i64>().ok()))
+    value
+        .as_i64()
+        .or_else(|| value.as_str().and_then(|value| value.parse::<i64>().ok()))
 }
 
 fn sanitize_predicate(value: &str) -> String {
@@ -43,14 +45,21 @@ fn sanitize_predicate(value: &str) -> String {
     }
     let trimmed = output.trim_matches('_');
     let value: String = trimmed.chars().take(40).collect();
-    if value.is_empty() { "note".to_owned() } else { value }
+    if value.is_empty() {
+        "note".to_owned()
+    } else {
+        value
+    }
 }
 
 fn strip_json_fence(raw: &str) -> &str {
     let mut value = raw.trim();
     if let Some(rest) = value.strip_prefix("\x60\x60\x60") {
         value = rest.trim_start();
-        if value.get(..4).is_some_and(|prefix| prefix.eq_ignore_ascii_case("json")) {
+        if value
+            .get(..4)
+            .is_some_and(|prefix| prefix.eq_ignore_ascii_case("json"))
+        {
             value = value[4..].trim_start();
         }
         if let Some(rest) = value.strip_suffix("\x60\x60\x60") {
@@ -65,26 +74,42 @@ fn validate_model_fact(
     sources: &HashMap<i64, &ModelSource>,
     now: i64,
 ) -> Result<ValidatedModelFact, String> {
-    let object = item.as_object().ok_or_else(|| "fact item is not an object".to_owned())?;
-    let raw_quotes = object.get("quotes").and_then(Value::as_array)
+    let object = item
+        .as_object()
+        .ok_or_else(|| "fact item is not an object".to_owned())?;
+    let raw_quotes = object
+        .get("quotes")
+        .and_then(Value::as_array)
         .ok_or_else(|| "fact has no quotes array".to_owned())?;
     if raw_quotes.is_empty() {
         return Err("fact has no quotes".to_owned());
     }
-    let subject = object.get("subject").and_then(json_scalar_string)
-        .filter(|value| !value.trim().is_empty()).unwrap_or_else(|| "user".to_owned())
+    let subject = object
+        .get("subject")
+        .and_then(json_scalar_string)
+        .filter(|value| !value.trim().is_empty())
+        .unwrap_or_else(|| "user".to_owned())
         .to_lowercase();
     let subject: String = subject.chars().take(30).collect();
     let mut quotes = Vec::with_capacity(raw_quotes.len());
     for quote in raw_quotes {
-        let quote_object = quote.as_object().ok_or_else(|| "quote item is not an object".to_owned())?;
-        let source_id = quote_object.get("source_id").and_then(json_source_id)
+        let quote_object = quote
+            .as_object()
+            .ok_or_else(|| "quote item is not an object".to_owned())?;
+        let source_id = quote_object
+            .get("source_id")
+            .and_then(json_source_id)
             .ok_or_else(|| "quote source_id is invalid".to_owned())?;
-        let speaker = quote_object.get("speaker").and_then(Value::as_str)
+        let speaker = quote_object
+            .get("speaker")
+            .and_then(Value::as_str)
             .ok_or_else(|| "quote speaker is missing".to_owned())?;
-        let quote_text = quote_object.get("quote").and_then(Value::as_str)
+        let quote_text = quote_object
+            .get("quote")
+            .and_then(Value::as_str)
             .ok_or_else(|| "quote text is missing".to_owned())?;
-        let source = sources.get(&source_id)
+        let source = sources
+            .get(&source_id)
             .ok_or_else(|| "quote source message was not supplied".to_owned())?;
         if speaker != source.speaker {
             return Err("quote speaker does not match its cited message".to_owned());
@@ -104,13 +129,21 @@ fn validate_model_fact(
     }
 
     let predicate = sanitize_predicate(
-        object.get("predicate").and_then(json_scalar_string).as_deref().unwrap_or("note"),
+        object
+            .get("predicate")
+            .and_then(json_scalar_string)
+            .as_deref()
+            .unwrap_or("note"),
     );
-    let value = object.get("value").and_then(json_scalar_string)
+    let value = object
+        .get("value")
+        .and_then(json_scalar_string)
         .map(|value| collapse_spaces(value.trim()))
         .filter(|value| !value.is_empty())
         .ok_or_else(|| "fact value is empty or missing".to_owned())?;
-    let display = object.get("text").and_then(json_scalar_string)
+    let display = object
+        .get("text")
+        .and_then(json_scalar_string)
         .map(|value| collapse_spaces(value.trim()))
         .filter(|value| !value.is_empty())
         .ok_or_else(|| "fact text is empty or missing".to_owned())?;
@@ -129,9 +162,10 @@ fn validate_model_fact(
     let valid_to = match object.get("valid_to") {
         None | Some(Value::Null) => None,
         Some(Value::String(value)) if value.trim().is_empty() => None,
-        Some(Value::String(value)) => {
-            Some(parse_date_epoch(value).map_err(|_| "valid_to must be a valid YYYY-MM-DD calendar date".to_owned())?)
-        }
+        Some(Value::String(value)) => Some(
+            parse_date_epoch(value)
+                .map_err(|_| "valid_to must be a valid YYYY-MM-DD calendar date".to_owned())?,
+        ),
         _ => return Err("valid_to must be an ISO date string".to_owned()),
     };
     if valid_to.is_some_and(|value| value < 0) {
@@ -217,7 +251,8 @@ pub fn ingest_model_facts(
         if items.len() > MAX_MODEL_FACTS {
             let reason = format!(
                 "model fact batch contains {} facts; maximum is {}",
-                items.len(), MAX_MODEL_FACTS
+                items.len(),
+                MAX_MODEL_FACTS
             );
             quarantine_tx(transaction, character_id, &reason, raw_json, now)?;
             report.rejected.push(truncate_chars(&reason, 120));
@@ -240,20 +275,37 @@ pub fn ingest_model_facts(
                 }
             };
             let ValidatedModelFact { draft, quotes } = validated;
-            let origin = draft.origin_key.clone()
-                .ok_or(MemoryError::InvalidInput("model fact origin key is missing"))?;
+            let origin = draft.origin_key.clone().ok_or(MemoryError::InvalidInput(
+                "model fact origin key is missing",
+            ))?;
             let first = &quotes[0];
             let _inserted = ingest_fact_tx(
-                transaction, character_id, draft, Some(&first.source_id.to_string()),
-                &first.speaker, &first.quote, &first.source_text, false, now,
+                transaction,
+                character_id,
+                draft,
+                Some(&first.source_id.to_string()),
+                &first.speaker,
+                &first.quote,
+                &first.source_text,
+                false,
+                now,
             )?;
             let fact_id = query_fact_by_origin(transaction, character_id, &origin)?
-                .ok_or_else(|| MemoryError::CorruptDatabase("ingested model fact could not be read back".to_owned()))?
+                .ok_or_else(|| {
+                    MemoryError::CorruptDatabase(
+                        "ingested model fact could not be read back".to_owned(),
+                    )
+                })?
                 .id;
             for quote in quotes.iter().skip(1) {
                 add_evidence_tx(
-                    transaction, character_id, &fact_id, Some(&quote.source_id.to_string()),
-                    &quote.speaker, &quote.quote, now,
+                    transaction,
+                    character_id,
+                    &fact_id,
+                    Some(&quote.source_id.to_string()),
+                    &quote.speaker,
+                    &quote.quote,
+                    now,
                 )?;
             }
             report.accepted += 1;
@@ -269,35 +321,61 @@ fn parse_date_epoch(value: &str) -> Result<i64, MemoryError> {
         return Err(MemoryError::InvalidInput("date must use YYYY-MM-DD"));
     }
     let bytes = value.as_bytes();
-    if bytes[4] != b'-' || bytes[7] != b'-'
-        || bytes.iter().enumerate().any(|(index, byte)| {
-            index != 4 && index != 7 && !byte.is_ascii_digit()
-        })
+    if bytes[4] != b'-'
+        || bytes[7] != b'-'
+        || bytes
+            .iter()
+            .enumerate()
+            .any(|(index, byte)| index != 4 && index != 7 && !byte.is_ascii_digit())
     {
         return Err(MemoryError::InvalidInput("date must use YYYY-MM-DD"));
     }
-    let year = value[0..4].parse::<i64>().map_err(|_| MemoryError::InvalidInput("invalid date year"))?;
-    let month = value[5..7].parse::<i64>().map_err(|_| MemoryError::InvalidInput("invalid date month"))?;
-    let day = value[8..10].parse::<i64>().map_err(|_| MemoryError::InvalidInput("invalid date day"))?;
+    let year = value[0..4]
+        .parse::<i64>()
+        .map_err(|_| MemoryError::InvalidInput("invalid date year"))?;
+    let month = value[5..7]
+        .parse::<i64>()
+        .map_err(|_| MemoryError::InvalidInput("invalid date month"))?;
+    let day = value[8..10]
+        .parse::<i64>()
+        .map_err(|_| MemoryError::InvalidInput("invalid date day"))?;
     if year < 1 || !(1..=12).contains(&month) {
         return Err(MemoryError::InvalidInput("invalid calendar date"));
     }
     let leap = year % 4 == 0 && (year % 100 != 0 || year % 400 == 0);
-    let month_days: [i64; 12] = [31, if leap { 29 } else { 28 }, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+    let month_days: [i64; 12] = [
+        31,
+        if leap { 29 } else { 28 },
+        31,
+        30,
+        31,
+        30,
+        31,
+        31,
+        30,
+        31,
+        30,
+        31,
+    ];
     if day < 1 || day > month_days[(month - 1) as usize] {
         return Err(MemoryError::InvalidInput("invalid calendar day"));
     }
     let adjusted_year = year - if month <= 2 { 1 } else { 0 };
-    let era = if adjusted_year >= 0 { adjusted_year } else { adjusted_year - 399 } / 400;
+    let era = if adjusted_year >= 0 {
+        adjusted_year
+    } else {
+        adjusted_year - 399
+    } / 400;
     let year_of_era = adjusted_year - era * 400;
     let adjusted_month = month + if month > 2 { -3 } else { 9 };
     let day_of_year = (153 * adjusted_month + 2) / 5 + day - 1;
     let day_of_era = year_of_era * 365 + year_of_era / 4 - year_of_era / 100 + day_of_year;
     let days_since_epoch = era * 146_097 + day_of_era - 719_468;
-    days_since_epoch.checked_mul(86_400)
+    days_since_epoch
+        .checked_mul(86_400)
         .ok_or(MemoryError::InvalidInput("date timestamp overflow"))
 }
 
-fn valid_local_date(value: &str) -> bool {
+pub(super) fn valid_local_date(value: &str) -> bool {
     parse_date_epoch(value).is_ok()
 }
