@@ -1,3 +1,6 @@
+## 2026-12-01 06:00 Iran — Mood wave: soft single-colour neon bloom
+- `kira/ui/chat_shell.py` `_Sparkline`: one violet (character colour) tube with a thin bright core and a wide, smooth bloom (22 additive passes), like the reference picture; the hard drop-shadow effect is gone and the widget is 56 px high so the bloom is not clipped.
+
 ## 2026-12-01 05:40 Iran — Mood wave: cyberpunk neon tube
 - `kira/ui/chat_shell.py` `_Sparkline`: the wave is a thin neon tube that blends hot pink -> the character colour -> electric cyan, drawn with additive light passes and a magenta bloom (checked in an offscreen render).
 

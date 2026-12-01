@@ -199,16 +199,11 @@ class _Sparkline(QWidget):
         super().__init__(parent)
         self.setMinimumSize(120, 34)
         self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
-        self.setFixedHeight(40)
+        self.setFixedHeight(56)
         self._shape = wave_shape("calm", 40)
         self._amp = self._shape[0]
         self._freq = self._shape[1]
         self._phase = 0.0
-        glow = QGraphicsDropShadowEffect(self)               # real bloom around the whole line, not only the painted halo passes
-        glow.setOffset(0, 0)
-        glow.setBlurRadius(20)
-        glow.setColor(QColor("#c026d3"))
-        self.setGraphicsEffect(glow)
         self._timer = QTimer(self)
         self._timer.setInterval(40)
         self._timer.timeout.connect(self._tick)
@@ -244,29 +239,22 @@ class _Sparkline(QWidget):
             y = h / 2 + math.sin(t * self._freq * 2 * math.pi + self._phase) * amp * (h / 2 - 9) * envelope
             y += math.sin(t * self._freq * 3.1 * math.pi - self._phase * 1.3) * amp * 3 * envelope
             path.moveTo(x + inset, y) if x == 0 else path.lineTo(x + inset, y)
-        base = QColor(dash_theme.second("#a78bfa"))          # cyberpunk neon tube: character colour -> electric cyan -> hot pink
-        hot = QColor("#ff2bd6")
-        cyan = QColor("#19f0ff")
-        ramp = QLinearGradient(inset, 0, inset + w, 0)
-        ramp.setColorAt(0.0, hot)
-        ramp.setColorAt(0.5, base.lighter(115))
-        ramp.setColorAt(1.0, cyan)
-
-        def tinted(alpha: int, lift: int = 100) -> QLinearGradient:
-            tube = QLinearGradient(inset, 0, inset + w, 0)
-            for at in (0.0, 0.5, 1.0):
-                colour = QColor(ramp.stops()[int(at * 2)][1])
-                colour = colour.lighter(lift) if lift != 100 else colour
-                colour.setAlpha(alpha)
-                tube.setColorAt(at, colour)
-            return tube
-
-        painter.setCompositionMode(QPainter.CompositionMode_Plus)    # light adds up like a real neon tube
-        for width, alpha in ((9.0, 26), (6.0, 52), (3.6, 100), (2.2, 190)):
-            painter.setPen(QPen(QBrush(tinted(alpha)), width, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
+        base = QColor(dash_theme.second("#a78bfa"))          # one soft neon tube: a thin bright core inside a wide, smooth bloom
+        painter.setCompositionMode(QPainter.CompositionMode_Plus)    # light adds up, so the bloom fades smoothly into the dark
+        steps = 22
+        for index in range(steps):
+            fall = index / (steps - 1)                       # 0 = widest/faintest, 1 = tightest/strongest
+            width = 28.0 - 25.0 * fall
+            glow = QColor(base)
+            glow.setAlpha(int(5 + 20 * fall ** 1.8))
+            painter.setPen(QPen(glow, width, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
             painter.drawPath(path)
         painter.setCompositionMode(QPainter.CompositionMode_SourceOver)
-        painter.setPen(QPen(QBrush(tinted(255, 165)), 1.2, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
+        halo = QColor(base).lighter(118)
+        halo.setAlpha(170)
+        painter.setPen(QPen(halo, 2.0, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
+        painter.drawPath(path)
+        painter.setPen(QPen(QColor(base).lighter(165), 0.9, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
         painter.drawPath(path)
 
 
