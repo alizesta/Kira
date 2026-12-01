@@ -195,9 +195,9 @@ pub fn retrieve_lexical(
             character_id.as_str().into(),
             now.saturating_sub(EARLIER_VALUE_WINDOW_SECONDS).into(),
         ];
-        for (subject, predicate) in chunk {
-            values.push(subject.as_str().into());
-            values.push(predicate.as_str().into());
+        for pair in chunk {
+            values.push(pair.0.as_str().into());
+            values.push(pair.1.as_str().into());
         }
         let mut statement = connection.prepare(&sql)?;
         let rows = statement.query_map(rusqlite::params_from_iter(values), |row| {
