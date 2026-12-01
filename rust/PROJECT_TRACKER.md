@@ -162,7 +162,7 @@
 **Implementation completed**
 - Expanded `policy.rs` into a validated, versioned `EmotionPolicy` covering decay, energy, learning defaults/rules, relationship impulses, memory retention/scoring, event validation, self-model/reflection bounds, behavior-selection thresholds and production projection. Validation checks numeric ranges, capacities and ordered thresholds.
 - Runtime configuration serializes the shared `kira_core::PolicyVersion` (older configurations default to version 1); this configuration is included in persisted character snapshots.
-- Routed runtime defaults, learning baselines/rules, relationship defaults, memory limits/scoring, event validation bounds, persisted-state limits, introspection capacities, projection thresholds and behavior-selection thresholds through the policy registry. No intentional tuning changes or new dependencies.
+- Routed runtime defaults, learning baselines/rules, relationship defaults, memory limits/scoring, event validation bounds, persisted-state limits, introspection capacities, projection thresholds and primary behavior-selection thresholds through the policy registry. No intentional tuning changes or new dependencies.
 - Split `PyCharacterState` and stateless PyO3 helpers into `python_bridge/character_state.rs` and `python_bridge/functions.rs`.
 - Split `PySelfAwarenessRuntime` registration methods into four responsibility modules under `python_bridge/runtime_methods/`; enabled PyO3's existing `multiple-pymethods` feature, preserving the single Python class and method names.
 - Extracted `CharacterRegistry` to `registry.rs`; decomposed `CharacterState` operations into core, events, introspection, learning, memories and snapshot modules under `runtime/character_state/`.
