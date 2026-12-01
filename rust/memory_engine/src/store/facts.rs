@@ -70,7 +70,7 @@ impl MemoryStore {
         let connection = self.open_reader(character_id)?;
         let limit = limit.clamp(1, 100_000) as i64;
         let sql = if include_archived {
-            "SELECT id, character_id, subject, predicate, value, text, category, status, tier, source_kind, valid_from, valid_to, supersedes, legacy, origin_key, created_at, updated_at FROM facts WHERE character_id=?1 ORDER BY updated_at DESC, id LIMIT ?2"
+            "SELECT id, character_id, subject, predicate, value, text, category, status, tier, source_kind, valid_from, valid_to, supersedes, origin_key, created_at, updated_at FROM facts WHERE character_id=?1 ORDER BY updated_at DESC, id LIMIT ?2"
         } else {
             "SELECT id, character_id, subject, predicate, value, text, category, status, tier, source_kind, valid_from, valid_to, supersedes, legacy, origin_key, created_at, updated_at FROM facts WHERE character_id=?1 AND tier='active' ORDER BY updated_at DESC, id LIMIT ?2"
         };
@@ -81,26 +81,6 @@ impl MemoryStore {
             facts.push(row?);
         }
         Ok(facts)
-    }
-
-    /// Return every legacy origin key for migration verification without a display limit.
-    pub fn list_legacy_fact_origins(
-        &self,
-        character_id: &CharacterId,
-    ) -> Result<Vec<String>, MemoryError> {
-        self.ensure_scope(character_id)?;
-        let connection = self.open_reader(character_id)?;
-        let mut statement = connection.prepare(
-            "SELECT origin_key FROM facts
-             WHERE character_id=?1 AND legacy=1 AND origin_key IS NOT NULL
-             ORDER BY origin_key",
-        )?;
-        let rows = statement.query_map(params![character_id.as_str()], |row| row.get::<_, String>(0))?;
-        let mut origins = Vec::new();
-        for row in rows {
-            origins.push(row?);
-        }
-        Ok(origins)
     }
 
     /// Retrieve current facts using the persistent inverted index. No corpus scan occurs.
@@ -165,13 +145,13 @@ impl MemoryStore {
         validate_supersedes(&transaction, character_id, &draft.supersedes, Some(fact_id))?;
         let supersedes = serde_json::to_string(&draft.supersedes)?;
         let changed = transaction.execute(
-            "UPDATE facts SET subject=?3, predicate=?4, value=?5, text=?6, category=?7, status=?8, tier=?9, source_kind=?10, valid_from=?11, valid_to=?12, supersedes=?13, legacy=?14, origin_key=?15, updated_at=?16 WHERE character_id=?1 AND id=?2",
+            "UPDATE facts SET subject=?3, predicate=?4, value=?5, text=?6, category=?7, status=?8, tier=?9, source_kind=?10, valid_from=?11, valid_to=?12, supersedes=?13, origin_key=?14, updated_at=?15 WHERE character_id=?1 AND id=?2",
             params![
                 character_id.as_str(), fact_id.as_str(), draft.subject, draft.predicate,
                 draft.value, draft.text, draft.category, draft.status, draft.tier,
                 draft.source_kind, draft.valid_from, draft.valid_to,
                 supersedes,
-                if draft.legacy { 1_i64 } else { 0_i64 }, draft.origin_key, now
+                draft.origin_key, now
             ],
         )?;
         if changed == 0 {
