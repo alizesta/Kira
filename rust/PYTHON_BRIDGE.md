@@ -24,7 +24,7 @@ Python retains UI/Qt and avatar presentation, LLM/provider calls, audio/TTS, cha
 
 The complete aggregate API (`snapshot_json` / `restore_snapshot_json`) uses canonical **schema v5**. The top-level document contains `schema_version`, `character_id`, `captured_at`, `profile`, `emotional_state`, `runtime_config`, `self_model`, `emotional_memories` and `learning`.
 
-Domain members are JSON objects/arrays, not JSON-encoded strings. There is no nested snapshot envelope. The SQLite checkpoint and journal store the same complete schema-v5 document.
+Domain members are JSON objects/arrays, not JSON-encoded strings. The learning member contains its revision/profile/history fields without a second schema-version or character wrapper. There is no nested snapshot envelope. The SQLite checkpoint and journal store the same complete schema-v5 document.
 
 The decoder currently retains bounded compatibility readers for bare schema v3 and aggregate schema v4. The sidecar reader retains schema-1/2 wrappers and the native importer retains the former Python runtime format. These are migration-only paths; they must not be removed until the owner verifies migration against copied real Kira/Ren/Mika data. Current writes emit schema v5 only.
 
