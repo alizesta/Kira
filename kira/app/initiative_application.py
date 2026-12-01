@@ -100,14 +100,17 @@ class InitiativeApplicationService:
             return None
 
         try:
-            age = float(emotional.get("age", 0.0))
+            character_traits = dict(traits_by_character.get(character_id, {}))
+            with self.mood_service.character_scope(character_id, character_traits):
+                projection_data = self.mood_service.initiative_projection(now=current)
             emotion_projection = EmotionProjection(
-                character_id=character_id,
-                observed_at=current,
-                dominant_state=str(emotional.get("emotion") or "calm"),
-                intensity=float(emotional.get("intensity", 0.0)),
-                energy=float(emotional.get("energy", 0.0)),
-                last_interaction_at=(current - age) if age < 1e8 else None,
+                contract_version=int(projection_data.get("contract_version", 0)),
+                character_id=str(projection_data.get("character_id") or ""),
+                observed_at=float(projection_data.get("observed_at")),
+                dominant_state=str(projection_data.get("dominant_state") or ""),
+                intensity=float(projection_data.get("intensity")),
+                energy=float(projection_data.get("energy")),
+                last_interaction_at=projection_data.get("last_interaction_at"),
             )
             emotion_projection.validate()
             raw_candidates = self.memory_service.initiative_candidates(character_id, now=current)
