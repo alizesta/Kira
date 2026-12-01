@@ -188,14 +188,14 @@ fn select_facts(facts: &[FactRecord], query: Option<&str>, limit: usize, now: i6
     }).cloned().collect();
     if query.is_none() {
         let mut recent = current;
-        recent.sort_by_key(|fact| fact.updated_at);
+        recent.sort_by_key(|fact| fact.created_at);
         if recent.len() > limit { recent.drain(..recent.len() - limit); }
         return recent;
     }
     let mut pinned: Vec<_> = current.iter()
         .filter(|fact| matches!(fact.predicate.as_str(), "name" | "nick" | "pref_len") && fact.status == "active")
         .cloned().collect();
-    pinned.sort_by_key(|fact| std::cmp::Reverse(fact.updated_at));
+    pinned.sort_by_key(|fact| std::cmp::Reverse(fact.created_at));
     pinned.truncate(3);
     let pinned_ids: std::collections::HashSet<_> = pinned.iter().map(|fact| fact.id.as_str().to_owned()).collect();
     let remaining: Vec<_> = current.into_iter().filter(|fact| {
@@ -211,10 +211,10 @@ fn select_facts(facts: &[FactRecord], query: Option<&str>, limit: usize, now: i6
 fn rank_facts(facts: Vec<FactRecord>, query: Option<&str>) -> Vec<FactRecord> {
     let Some(query) = query else {
         let mut ordered = facts;
-        ordered.sort_by_key(|fact| fact.updated_at);
+        ordered.sort_by_key(|fact| fact.created_at);
         return ordered;
     };
-    let texts = facts.iter().map(|fact| format!("{} {}", fact.text, fact.value)).collect::<Vec<_>>();
+    let texts = facts.iter().map(|fact| fact.text.clone()).collect::<Vec<_>>();
     crate::index::rank_texts(&texts, query).into_iter()
         .filter_map(|index| facts.get(index).cloned()).collect()
 }
