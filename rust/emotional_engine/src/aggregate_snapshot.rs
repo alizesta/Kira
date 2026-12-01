@@ -305,6 +305,23 @@ mod tests {
     }
 
     #[test]
+    fn legacy_v3_snapshot_is_readable_during_migration_window() {
+        let id = CharacterId::new("mika").unwrap();
+        let profile = CharacterProfile {
+            id: id.clone(),
+            display_name: "Mika".to_owned(),
+            identity_version: 1,
+            baseline_traits: BTreeMap::new(),
+        };
+        let mut state = CharacterState::new(profile).unwrap();
+        let snapshot = state.snapshot(&id, 40.0).unwrap();
+        let payload = serde_json::to_string(&snapshot).unwrap();
+        let decoded = AggregateSnapshot::decode(&payload, &id, 40.0).unwrap();
+        assert_eq!(decoded.snapshot.character_id, id);
+        assert!(decoded.learning_json.is_none());
+    }
+
+    #[test]
     fn legacy_v4_envelope_is_readable_during_migration_window() {
         let id = CharacterId::new("ren").unwrap();
         let profile = CharacterProfile {
