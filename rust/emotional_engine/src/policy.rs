@@ -64,6 +64,17 @@ pub const BEHAVIOR_INTENSITY_MULTIPLIER: f64 = 1.35;
 pub const BEHAVIOR_INTENSITY_MIN: f64 = 20.0;
 pub const BEHAVIOR_INTENSITY_MAX: f64 = 100.0;
 
+// Deterministic transition and reply-expression weights.
+pub const ENERGY_MAX: f64 = 100.0;
+pub const MIN_EMOTION_MOMENTUM: f64 = 0.05;
+pub const ABSENCE_AFFECTION_BOOST: f64 = 12.0;
+pub const ABSENCE_LONELY_BOOST: f64 = 5.0;
+pub const ABSENCE_CLINGY_BOOST: f64 = 5.0;
+pub const VERY_LONG_ABSENCE_NOSTALGIC_BOOST: f64 = 10.0;
+pub const WAITING_BORED_BOOST: f64 = 6.0;
+pub const REPLY_EMOTION_WEIGHTS: [f64; 3] = [0.88, 0.58, 0.40];
+pub const DEFAULT_CLASSIFIER_CONFIDENCE: f64 = 1.0;
+
 // Cross-module state defaults and bounded projection output.
 pub const MAX_UNSEEN_MODEL_SIGNALS_PER_TURN: usize = 2;
 pub const MEMORY_CANDIDATE_DOWN_STRESSED_IMPACT: f64 = 16.0;
@@ -319,6 +330,15 @@ pub struct EmotionPolicy {
     pub projection_active_behavior_output_count: usize,
     pub projection_seconds_per_hour: f64,
     pub projection_away_hours_precision: f64,
+    pub energy_max: f64,
+    pub min_emotion_momentum: f64,
+    pub absence_affection_boost: f64,
+    pub absence_lonely_boost: f64,
+    pub absence_clingy_boost: f64,
+    pub very_long_absence_nostalgic_boost: f64,
+    pub waiting_bored_boost: f64,
+    pub reply_emotion_weights: [f64; 3],
+    pub default_classifier_confidence: f64,
     pub behavior_relationship_closeness_threshold: f64,
     pub behavior_relationship_closeness_weight: f64,
     pub behavior_relationship_trust_threshold: f64,
@@ -474,6 +494,15 @@ impl Default for EmotionPolicy {
             projection_active_behavior_output_count: PROJECTION_ACTIVE_BEHAVIOR_OUTPUT_COUNT,
             projection_seconds_per_hour: PROJECTION_SECONDS_PER_HOUR,
             projection_away_hours_precision: PROJECTION_AWAY_HOURS_PRECISION,
+            energy_max: ENERGY_MAX,
+            min_emotion_momentum: MIN_EMOTION_MOMENTUM,
+            absence_affection_boost: ABSENCE_AFFECTION_BOOST,
+            absence_lonely_boost: ABSENCE_LONELY_BOOST,
+            absence_clingy_boost: ABSENCE_CLINGY_BOOST,
+            very_long_absence_nostalgic_boost: VERY_LONG_ABSENCE_NOSTALGIC_BOOST,
+            waiting_bored_boost: WAITING_BORED_BOOST,
+            reply_emotion_weights: REPLY_EMOTION_WEIGHTS,
+            default_classifier_confidence: DEFAULT_CLASSIFIER_CONFIDENCE,
             behavior_relationship_closeness_threshold: BEHAVIOR_RELATIONSHIP_CLOSENESS_THRESHOLD,
             behavior_relationship_closeness_weight: BEHAVIOR_RELATIONSHIP_CLOSENESS_WEIGHT,
             behavior_relationship_trust_threshold: BEHAVIOR_RELATIONSHIP_TRUST_THRESHOLD,
@@ -551,6 +580,11 @@ impl EmotionPolicy {
             self.default_relationship_tension, self.seconds_per_day,
             self.default_initial_energy, self.projection_seconds_per_hour,
             self.projection_away_hours_precision,
+            self.energy_max, self.min_emotion_momentum,
+            self.absence_affection_boost, self.absence_lonely_boost,
+            self.absence_clingy_boost, self.very_long_absence_nostalgic_boost,
+            self.waiting_bored_boost, self.default_classifier_confidence,
+            self.reply_emotion_weights[0], self.reply_emotion_weights[1], self.reply_emotion_weights[2],
         ];
         let behavior_score_modifiers = [
             self.behavior_serious_gentle_boost,
@@ -649,6 +683,8 @@ impl EmotionPolicy {
             || self.default_relationship_familiarity > 100.0
             || self.default_relationship_comfort > 100.0
             || self.default_relationship_tension > 100.0
+            || self.energy_max != 100.0
+            || self.reply_emotion_weights.iter().any(|weight| *weight > 1.0)
             || self.learning_max_offset <= 0.0 || self.learning_max_offset > 1.0
             || self.learning_max_step_delta <= 0.0 || self.learning_max_step_delta > self.learning_max_offset
             || self.learning_repetition_threshold == 0
@@ -866,6 +902,7 @@ mod tests {
         assert_eq!(policy.max_self_model_evidence, 128);
         assert_eq!(policy.default_initial_emotional_behaviors, DEFAULT_INITIAL_EMOTIONAL_BEHAVIORS);
         assert_eq!(policy.max_unseen_model_signals_per_turn, 2);
+        assert_eq!(policy.reply_emotion_weights, REPLY_EMOTION_WEIGHTS);
     }
 
     #[test]
