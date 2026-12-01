@@ -234,9 +234,24 @@ impl EmotionPolicy {
             || self.memory_recall_recency_half_life_seconds == 0.0
             || self.model_signal_weight > 1.0
             || self.reply_intensity > 100.0
+            || self.min_decay_rate == 0.0
             || self.min_decay_rate > self.max_decay_rate
             || [self.kira_decay_rate, self.ren_decay_rate, self.mika_decay_rate]
                 .iter().any(|rate| *rate < self.min_decay_rate || *rate > self.max_decay_rate)
+            || self.wait_after_seconds > self.away_after_seconds
+            || self.away_after_seconds > self.very_long_away_seconds
+            || self.active_emotion_hysteresis > 100.0
+            || self.default_user_message_energy_cost > 100.0
+            || self.default_reply_energy_cost > 100.0
+            || self.memory_max_impact == 0.0
+            || self.memory_reinforcement_impact > self.memory_max_impact
+            || self.projection_secondary_emotion_min > 100.0
+            || self.projection_active_behavior_min > 100.0
+            || self.projection_default_emotion_intensity > 100.0
+            || self.projection_default_energy > 100.0
+            || [self.energy_exhausted_max, self.energy_tired_max, self.energy_low_max,
+                self.energy_normal_max, self.energy_active_max]
+                .iter().any(|bound| *bound < 0 || *bound > 100)
             || self.min_event_history == 0
             || self.max_event_history < self.min_event_history
             || self.energy_exhausted_max > self.energy_tired_max
