@@ -56,7 +56,7 @@ rust/memory_engine/src/
 
 One SQLite database per character (WAL mode, `synchronous=NORMAL`, foreign keys on):
 
-`{DATA_DIR}/memory_v3/<character_id>/memory.sqlite3` — the same layout for kira, ren and mika (no special-cased legacy path).
+`{DATA_DIR}/memory_v3/<character_id>/memory.sqlite3` — the same directory layout for Kira, Ren and Mika.
 
 - `meta(key, value)`: `schema_version`, `character_id` (verified on every open; a mismatch refuses to open), `history_watermark`, `writer_cursor`, corpus statistics (`doc_count`, `total_doc_len`).
 - `facts`: `id` (stable, generated, independent of text), `character_id` (CHECK), `subject`, `predicate`, `value`, `text`, `category` (permanent|temporary|event|unverified), `status` (active|superseded|uncertain|retracted), `tier` (active|archive), `source_kind`, `valid_from`, `valid_to`, `supersedes`, `origin_key` (stable native idempotency key derived from fact identity), `created_at`, `updated_at`.
