@@ -1745,34 +1745,27 @@ fn preserve_damaged_database(path: &Path) -> Result<(), MemoryError> {
     Ok(())
 }
 
-fn backup_candidates(directory: &Path) -> Result<Vec<PathBuf>, MemoryError> {
-    Ok(kira_core::sqlite::backup_candidates(directory, "memory.backup.", ".sqlite3")?)
-}
-
-fn latest_valid_backup(
-    directory: &Path,
-    character_id: &CharacterId,
-) -> Result<Option<PathBuf>, MemoryError> {
-    for path in backup_candidates(directory)? {
-        match open_verified_backup(&path, character_id) {
-            Ok(_) => return Ok(Some(path)),
-            Err(error @ MemoryError::CharacterMismatch { .. }) => return Err(error),
-            Err(error @ MemoryError::SchemaVersion { .. }) => return Err(error),
-            Err(_) => continue,
+fn memory_error_to_core(error: MemoryError) -> kira_core::CoreError {
+    match error {
+        MemoryError::CharacterMismatch { expected, actual } => {
+            kira_core::CoreError::CharacterMismatch { expected, actual }
         }
+        MemoryError::SchemaVersion { found, supported } => {
+            kira_core::CoreError::SchemaVersion { found, supported }
+        }
+        MemoryError::CorruptDatabase(message) => kira_core::CoreError::Integrity(message),
+        MemoryError::Sqlite(error) => kira_core::CoreError::Sqlite(error),
+        MemoryError::Io(error) => kira_core::CoreError::Io(error),
+        other => kira_core::CoreError::Integrity(other.to_string()),
     }
-    Ok(None)
 }
 
-fn open_verified_backup(path: &Path, character_id: &CharacterId) -> Result<Connection, MemoryError> {
-    let connection = open_read_only_file(path)?;
-    verify_integrity(&connection)?;
-    verify_identity(&connection, character_id)?;
-    Ok(connection)
-}
-
-fn open_read_only_file(path: &Path) -> Result<Connection, MemoryError> {
-    Ok(kira_core::sqlite::open_read_only(path)?)
+fn validate_memory_database(
+    connection: &Connection,
+    character_id: &CharacterId,
+) -> Result<(), kira_core::CoreError> {
+    verify_integrity(connection).map_err(memory_error_to_core)?;
+    verify_identity(connection, character_id).map_err(memory_error_to_core)
 }
 
 fn restore_backup_file(
@@ -1780,18 +1773,22 @@ fn restore_backup_file(
     database_path: &Path,
     character_id: &CharacterId,
 ) -> Result<(), MemoryError> {
-    let backup_path = latest_valid_backup(directory, character_id)?
-        .ok_or_else(|| MemoryError::RecoveryUnavailable("no verified backup is available".to_owned()))?;
-    let temporary = directory.join(format!("memory.restore.{}.tmp", unique_stamp()));
-    fs::copy(&backup_path, &temporary)?;
-    {
-        let restored = open_read_only_file(&temporary)?;
-        verify_integrity(&restored)?;
-        verify_identity(&restored, character_id)?;
-    }
-    File::open(&temporary)?.sync_all()?;
-    fs::rename(&temporary, database_path)?;
-    Ok(())
+    kira_core::sqlite::restore_latest_backup(
+        directory,
+        database_path,
+        "memory.backup.",
+        ".sqlite3",
+        |connection| validate_memory_database(connection, character_id),
+    )
+    .map(|_| ())
+    .map_err(|error| match error {
+        kira_core::CoreError::Integrity(message)
+            if message == "no verified backup is available" =>
+        {
+            MemoryError::RecoveryUnavailable(message)
+        }
+        other => MemoryError::from(other),
+    })
 }
 
 fn create_verified_backup(
@@ -1799,33 +1796,14 @@ fn create_verified_backup(
     directory: &Path,
     character_id: &CharacterId,
 ) -> Result<PathBuf, MemoryError> {
-    let stamp = unique_stamp();
-    let temporary = directory.join(format!("memory.backup.{stamp}.tmp"));
-    let destination_path = directory.join(format!("memory.backup.{stamp}.sqlite3"));
-    if temporary.exists() {
-        fs::remove_file(&temporary)?;
-    }
-    kira_core::sqlite::create_online_backup(source, &temporary)?;
-    {
-        let destination = open_read_only_file(&temporary)?;
-        verify_identity(&destination, character_id)?;
-    }
-    File::open(&temporary)?.sync_all()?;
-    fs::rename(&temporary, &destination_path)?;
-    let candidates = backup_candidates(directory)?;
-    let mut verified = Vec::new();
-    for candidate in candidates {
-        match open_verified_backup(&candidate, character_id) {
-            Ok(_) => verified.push(candidate),
-            Err(error @ MemoryError::CharacterMismatch { .. }) => return Err(error),
-            Err(error @ MemoryError::SchemaVersion { .. }) => return Err(error),
-            Err(_) => continue,
-        }
-    }
-    for old in verified.into_iter().skip(BACKUP_RETENTION) {
-        fs::remove_file(old)?;
-    }
-    Ok(destination_path)
+    Ok(kira_core::sqlite::create_rotating_backup(
+        source,
+        directory,
+        "memory.backup.",
+        ".sqlite3",
+        BACKUP_RETENTION,
+        |connection| validate_memory_database(connection, character_id),
+    )?)
 }
 
 fn unique_stamp() -> String {
