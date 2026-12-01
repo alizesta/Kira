@@ -92,3 +92,7 @@ Intentional Task 4 safety/retention decisions:
 - Archive is reversible and does not delete data. No archive-size pruning policy is enabled.
 
 - Prompt date labels and summary-written dates currently use UTC conversion for deterministic Rust rendering. The legacy Python code uses host-local time; this is a documented deviation until the Python bridge supplies an explicit local-calendar projection.
+- Query recall never falls back to ranking the entire fact corpus when the retrieval engine returns no non-pinned match; this prevents unrelated memories from entering the prompt.
+- Ren and Mika prompt annotations use user-relative wording rather than Kira-specific third-person pronouns. Moment entries receive the same date, uncertainty, change and expiry annotations as ordinary facts.
+- Expired moment/event rows remain visible when the memory window explicitly requests archived items; active-window listing continues to omit expired moments until the archive sweep runs.
+- Frozen fixed-store Python prompt fixtures are not yet present. The current Rust regression tests are implementation checks, not a substitute for Python/Rust output parity.
