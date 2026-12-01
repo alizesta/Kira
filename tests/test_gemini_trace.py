@@ -1,4 +1,4 @@
-"""The dedicated Gemini log (logs/gemini_trace.jsonl) shows where a request goes and how it ended."""
+"""The dedicated Gemini log remains available as an asynchronous compatibility sidecar."""
 import json
 import tempfile
 import unittest
@@ -7,6 +7,7 @@ from unittest import mock
 
 from kira import config
 from kira.hybrid_providers import OpenAICompatibleProvider, ProviderError
+from kira.runtime_logging import get_runtime_log_writer
 from tests.helpers import Resp
 
 MESSAGES = [{"role": "user", "content": "سلام SECRET-PROMPT"}]
@@ -17,6 +18,7 @@ def make(model="gemini-3.8-flash", base="https://generativelanguage.googleapis.c
 
 
 def events(folder):
+    get_runtime_log_writer(Path(folder) / "logs").flush()
     path = Path(folder) / "logs" / "gemini_trace.jsonl"
     if not path.exists():
         return []

@@ -1,23 +1,17 @@
-"""Structured, secret-safe lifecycle tracing for outbound model requests.
-
-Writes JSONL records to DATA_DIR/logs/request_trace.jsonl and mirrors concise
-records to the normal Python logger (therefore the in-app Runtime Log).
-No prompts, response bodies, API keys, or authorization headers are recorded.
-"""
+"""Secret-safe request lifecycle tracing through the shared asynchronous log writer."""
 from __future__ import annotations
 
 import contextvars
 import json
 import logging
-import threading
 import time
 from datetime import datetime, timezone
 from pathlib import Path
 
+from .runtime_logging import get_runtime_log_writer
+
 _request_id = contextvars.ContextVar("kira_request_trace_id", default="")
-_lock = threading.Lock()
 _logger = logging.getLogger("kira.request_trace")
-_MAX_BYTES = 5 * 1024 * 1024
 _SENSITIVE_FIELDS = frozenset({
     "key", "api_key", "secret", "token", "authorization", "headers",
     "prompt", "messages", "message", "content", "completion", "response",
@@ -39,29 +33,20 @@ def reset_request_id(token):
 
 
 def _log_path(filename: str = "request_trace.jsonl") -> Path:
-    # Lazy import avoids config/provider import cycles.
+    """Return a compatibility sidecar path without touching the filesystem."""
     from . import config
-    folder = Path(config.DATA_DIR) / "logs"
-    folder.mkdir(parents=True, exist_ok=True)
-    return folder / filename
+    return Path(config.DATA_DIR) / "logs" / Path(filename).name
 
 
 def trace(phase: str, **fields):
-    """Write one bounded, secret-safe JSONL event. Logging must never break chat."""
     _write(phase, fields, "request_trace.jsonl")
 
 
 def gemini_trace(phase: str, **fields):
-    """Same as trace(), but into DATA_DIR/logs/gemini_trace.jsonl: only requests sent to Google's Gemini endpoint."""
     _write(phase, fields, "gemini_trace.jsonl")
 
 
 def vision_trace(phase: str, **fields):
-    """Game Mode vision diagnostics into DATA_DIR/logs/vision_trace.jsonl.
-
-    Records what the capture/attachment path did (window found, frame size, whether the frame
-    reached the model request). It never records pixels or prompts.
-    """
     _write(phase, fields, "vision_trace.jsonl")
 
 
@@ -88,23 +73,14 @@ def _write(phase: str, fields: dict, filename: str):
         if value is None or isinstance(value, (str, int, float, bool)):
             record[field_name] = value[:240] if isinstance(value, str) else value
     try:
-        path = _log_path(filename)
-        line = json.dumps(record, ensure_ascii=False, separators=(",", ":")) + "\n"
-        with _lock:
-            if path.exists() and path.stat().st_size + len(line.encode("utf-8")) > _MAX_BYTES:
-                backup = path.with_suffix(".jsonl.1")
-                try:
-                    backup.unlink(missing_ok=True)
-                except OSError:
-                    pass
-                try:
-                    path.replace(backup)
-                except OSError:
-                    pass
-            with path.open("a", encoding="utf-8") as stream:
-                stream.write(line)
+        from . import config
+        directory = Path(config.DATA_DIR) / "logs"
+        line = json.dumps(record, ensure_ascii=False, separators=(",", ":"))
+        writer = get_runtime_log_writer(directory)
+        writer.write_line(line, source=Path(filename).stem, sidecar=filename)
         prefix = "[gemini] " if filename.startswith("gemini") else "[vision] " if filename.startswith("vision") else ""
-        _logger.info("%s%s", prefix, json.dumps(record, ensure_ascii=False, separators=(",", ":")))
+        # ConsoleLogCapture displays this record but skips its second file write.
+        _logger.info("%s%s", prefix, line)
     except Exception:
-        # Diagnostics are best-effort and must never interrupt provider traffic.
+        # Diagnostic failures must never interrupt provider traffic.
         pass

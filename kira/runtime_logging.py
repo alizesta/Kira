@@ -1,0 +1,156 @@
+"""Process-wide non-blocking runtime log writer; deliberately independent of Qt/UI."""
+from __future__ import annotations
+
+import json
+import queue
+import re
+import threading
+import time
+from datetime import datetime
+from pathlib import Path
+
+_CAPACITY = 8192
+_SIDECAR_LIMIT = 5 * 1024 * 1024
+_REDACTORS = (
+    re.compile(r'(?i)(api[_-]?key|access[_-]?token|refresh[_-]?token|client[_-]?secret|password|passwd|secret)(\s*[=:]\s*|\s*:\s*["\'])([^\s,"\']+)'),
+    re.compile(r"(?i)(authorization\s*:\s*bearer\s+)[A-Za-z0-9._~+/-]+=*"),
+    re.compile(r"\b(?:sk-[A-Za-z0-9_-]{12,}|gh[pousr]_[A-Za-z0-9_]{20,}|xox[baprs]-[A-Za-z0-9-]{10,})\b"),
+)
+
+
+def redact_diagnostic(value: str) -> str:
+    result = str(value)
+    for pattern in _REDACTORS:
+        result = pattern.sub(r"\1\2[REDACTED]" if pattern.groups >= 3 else r"\1[REDACTED]" if pattern.groups else "[REDACTED]", result)
+    return result
+
+
+def weekly_log_path(directory: Path, moment: datetime | None = None) -> Path:
+    moment = moment or datetime.now().astimezone()
+    year, week, _ = moment.isocalendar()
+    return Path(directory) / f"runtime-{year}-W{week:02d}.log"
+
+
+class RuntimeLogWriter:
+    """Bounded queue + one daemon writer. Producers never wait for disk I/O."""
+
+    def __init__(self):
+        self._queue: queue.Queue = queue.Queue(maxsize=_CAPACITY)
+        self._lock = threading.Lock()
+        self._directory: Path | None = None
+        self._thread: threading.Thread | None = None
+        self._stop = threading.Event()
+        self._dropped = 0
+
+    @property
+    def log_directory(self) -> Path | None:
+        with self._lock:
+            return self._directory
+
+    def set_log_directory(self, directory: Path) -> None:
+        with self._lock:
+            self._directory = Path(directory)
+            if self._thread is None or not self._thread.is_alive():
+                self._stop.clear()
+                self._thread = threading.Thread(target=self._run, name="KiraRuntimeLogWriter", daemon=True)
+                self._thread.start()
+
+    def write_line(self, line: str, *, source: str = "runtime",
+                   recorded_at: datetime | None = None, sidecar: str | None = None,
+                   persist: bool = True) -> str:
+        moment = recorded_at or datetime.now().astimezone()
+        stamp = moment.astimezone().isoformat(timespec="milliseconds")
+        thread_id = threading.get_ident()
+        safe = redact_diagnostic(str(line).rstrip("\r\n"))
+        rendered = f"{stamp} [{source}] [thread={thread_id}] {safe}"
+        if not persist:
+            return rendered
+        with self._lock:
+            directory, thread, dropped = self._directory, self._thread, self._dropped
+            self._dropped = 0
+        if directory is None or thread is None:
+            return rendered
+        entries = [(weekly_log_path(directory, moment), rendered, None)]
+        if sidecar:
+            name = Path(sidecar).name
+            if name:
+                entries.append((directory / name, safe, _SIDECAR_LIMIT))
+        if dropped:
+            entries.insert(0, (weekly_log_path(directory, moment),
+                f"{stamp} [logger] [thread={thread_id}] Dropped {dropped} diagnostic records (queue full)", None))
+        try:
+            self._queue.put_nowait(entries)
+        except queue.Full:
+            with self._lock:
+                self._dropped += 1
+        return rendered
+
+    def record_event(self, component: str, operation: str, *, status: str = "info",
+                     duration_ms: float | None = None, trace_id: str | None = None,
+                     details: dict | None = None) -> str:
+        event = {"event": "runtime_operation", "component": str(component),
+                 "operation": str(operation), "status": str(status),
+                 "duration_ms": duration_ms, "trace_id": trace_id, "details": details or {}}
+        try:
+            payload = json.dumps(event, ensure_ascii=False, separators=(",", ":"), default=str)
+        except (TypeError, ValueError):
+            payload = json.dumps({"event": "runtime_operation", "component": str(component),
+                                  "operation": str(operation), "status": str(status)})
+        return self.write_line(payload, source="event")
+
+    def _run(self):
+        while not self._stop.is_set() or not self._queue.empty():
+            try:
+                entries = self._queue.get(timeout=0.1)
+            except queue.Empty:
+                continue
+            try:
+                for path, line, limit in entries:
+                    try:
+                        path.parent.mkdir(parents=True, exist_ok=True)
+                        if limit and path.exists() and path.stat().st_size + len((line + "\n").encode("utf-8")) > limit:
+                            backup = path.with_suffix(path.suffix + ".1")
+                            try:
+                                backup.unlink(missing_ok=True)
+                            except OSError:
+                                pass
+                            try:
+                                path.replace(backup)
+                            except OSError:
+                                pass
+                        with path.open("a", encoding="utf-8", newline="\n") as stream:
+                            stream.write(line + "\n")
+                    except OSError:
+                        continue
+            finally:
+                self._queue.task_done()
+
+    def flush(self, timeout: float = 2.0) -> bool:
+        deadline = time.monotonic() + max(0.0, float(timeout))
+        while self._queue.unfinished_tasks:
+            if time.monotonic() >= deadline:
+                return False
+            time.sleep(0.005)
+        return True
+
+
+_WRITER: RuntimeLogWriter | None = None
+_WRITER_LOCK = threading.Lock()
+
+
+def get_runtime_log_writer(log_directory: Path | None = None) -> RuntimeLogWriter:
+    global _WRITER
+    with _WRITER_LOCK:
+        if _WRITER is None:
+            _WRITER = RuntimeLogWriter()
+        writer = _WRITER
+    target = Path(log_directory) if log_directory is not None else None
+    if target is None:
+        try:
+            from .config import DATA_DIR
+            target = Path(DATA_DIR) / "logs"
+        except Exception:
+            pass
+    if target is not None and (writer.log_directory != target or writer._thread is None):
+        writer.set_log_directory(target)
+    return writer
