@@ -24,7 +24,7 @@ pub fn import_legacy_bundle(
     let mut evidence_count = 0usize;
     let mut rejected = 0usize;
 
-    for item in facts.iter().take(10_000) {
+    for item in facts.iter().take(100_000) {
         let Some(row) = item.as_object() else { rejected += 1; continue; };
         let legacy_id = row.get("legacy_id").and_then(Value::as_str).unwrap_or_default().trim();
         let subject = row.get("subject").and_then(Value::as_str).unwrap_or("user").to_owned();
@@ -84,7 +84,7 @@ pub fn import_legacy_bundle(
     }
 
     // Resolve legacy supersedes IDs only after every fact has a stable native ID.
-    for item in facts.iter().take(10_000) {
+    for item in facts.iter().take(100_000) {
         let Some(row) = item.as_object() else { continue; };
         let legacy_id = row.get("legacy_id").and_then(Value::as_str).unwrap_or_default();
         let Some(fact_id) = fact_ids.get(legacy_id).cloned() else { continue; };
@@ -129,7 +129,7 @@ pub fn import_legacy_bundle(
     }
 
     let mut summary_count = 0usize;
-    for item in summaries.iter().take(10_000) {
+    for item in summaries.iter().take(100_000) {
         let Some(row) = item.as_object() else { rejected += 1; continue; };
         let id = row.get("id").and_then(Value::as_str).unwrap_or_default();
         let text = row.get("text").and_then(Value::as_str).unwrap_or_default();
@@ -173,7 +173,7 @@ pub fn import_legacy_bundle(
         }
     }
     let mut quarantine_count = 0usize;
-    for item in quarantine.iter().take(10_000) {
+    for item in quarantine.iter().take(100_000) {
         let Some(row) = item.as_object() else { rejected += 1; continue; };
         let reason = row.get("reason").and_then(Value::as_str).unwrap_or("legacy quarantine");
         let payload = row.get("payload").and_then(Value::as_str).unwrap_or("{}");
@@ -191,17 +191,17 @@ pub fn import_legacy_bundle(
 }
 
 pub fn verification(store: &MemoryStore, character: &CharacterId) -> Result<String, MemoryError> {
-    let fact_records = store.list_facts(&character, true, 10_000)?;
+    let fact_records = store.list_facts(&character, true, 100_000)?;
     let fact_origins: Vec<String> = fact_records.iter()
         .filter(|fact| fact.legacy)
         .filter_map(|fact| fact.origin_key.clone())
         .collect();
     let facts = fact_records.len();
     let evidence = store.evidence_count(&character)?;
-    let summary_records = store.list_summaries(&character, 10_000)?;
+    let summary_records = store.list_summaries(&character, 100_000)?;
     let summary_ids: Vec<String> = summary_records.iter().map(|item| item.id.clone()).collect();
     let summaries = summary_records.len();
-    let voice_records = store.list_voice_samples(&character, 10_000)?;
+    let voice_records = store.list_voice_samples(&character, 100_000)?;
     let voice_ids: Vec<String> = voice_records.iter().map(|item| item.id.clone()).collect();
     let voice = voice_records.len();
     let habits = store.get_habits(&character)?.is_some();
