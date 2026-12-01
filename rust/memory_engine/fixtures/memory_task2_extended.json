@@ -94,7 +94,7 @@
       {"kind":"name","text":"His name is Arman","id":"f9d4aaab","algorithm":"sha1(kind + '|' + text), first 8 lowercase hex digits"},
       {"kind":"event","text":"2026-01-01: he said \"Exam tomorrow\"","id":"0d243d3f","algorithm":"sha1(kind + '|' + text), first 8 lowercase hex digits"}
     ],
-    "legacy_evidence_id":{"example":"ev:0123456789abcdef","meaning":"Evidence-layer editable-list item identifier in the retired Python implementation."},
+    "legacy_evidence_id":{"example":"ev:7376e5af93e1","meaning":"Evidence-layer editable-list identifier: ev: plus the first 12 lowercase SHA-1 hex digits of subject|predicate|normalized(value); this example is user|like|robotics."},
     "rust_contract":{"fact_id":"Opaque character-scoped f_<character>_... identifier; remains stable across edit.","legacy_mapping":"Legacy persona ids are retained as origin_key during import where applicable; ev: identifiers are not emitted by the Rust-native memory window."}
   }
 }
