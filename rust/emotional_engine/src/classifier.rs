@@ -648,6 +648,25 @@ mod reply_tests {
     use super::*;
 
     #[test]
+    fn reply_english_keywords_require_ascii_word_boundaries() {
+        let emotions = serde_json::json!([
+            {"id":"happy","priority":10,"keywords":["great","nice"]}
+        ]);
+        assert_eq!(
+            classify_reply_emotion("that was great!", &emotions, &serde_json::Value::Null),
+            Some(("happy".to_owned(), 30))
+        );
+        assert_eq!(
+            classify_reply_emotion("the greatness of this result", &emotions, &serde_json::Value::Null),
+            None
+        );
+        assert_eq!(
+            classify_reply_emotion("a nice result", &emotions, &serde_json::Value::Null),
+            Some(("happy".to_owned(), 30))
+        );
+    }
+
+    #[test]
     fn reply_keyword_fallback_uses_hit_count_and_priority() {
         let emotions = serde_json::json!([
             {"id":"happy","priority":10,"keywords":["great","nice"]},
