@@ -464,6 +464,38 @@ impl MemoryStore {
         Ok(record)
     }
 
+    /// Edit a memory-window fact without changing its stable ID. Old citations are
+    /// cleared because an edited claim must not retain provenance it no longer has.
+    pub fn edit_fact_text(
+        &self,
+        character_id: &CharacterId,
+        fact_id: &FactId,
+        text: &str,
+        now: i64,
+    ) -> Result<FactRecord, MemoryError> {
+        self.ensure_scope(character_id)?;
+        let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
+        if text.chars().count() < 2 || text.chars().count() > 2_000 || now < 0 {
+            return Err(MemoryError::InvalidInput("edited memory text or timestamp is invalid"));
+        }
+        let mut connection = self.lock_writer()?;
+        let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let changed = transaction.execute(
+            "UPDATE facts SET text=?3,value=?3,source_kind='manual',updated_at=?4 WHERE character_id=?1 AND id=?2",
+            params![character_id.as_str(), fact_id.as_str(), text, now],
+        )?;
+        if changed == 0 { return Err(MemoryError::FactNotFound(fact_id.to_string())); }
+        transaction.execute(
+            "DELETE FROM evidence WHERE character_id=?1 AND fact_id=?2",
+            params![character_id.as_str(), fact_id.as_str()],
+        )?;
+        crate::index::refresh_fact(&transaction, character_id, fact_id.as_str())?;
+        let record = query_fact(&transaction, character_id, fact_id)?
+            .ok_or_else(|| MemoryError::FactNotFound(fact_id.to_string()))?;
+        transaction.commit()?;
+        Ok(record)
+    }
+
     pub fn delete_fact(
         &self,
         character_id: &CharacterId,
