@@ -6,9 +6,7 @@ application inputs and retains only a platform-facing adapter.
 """
 from __future__ import annotations
 
-import json
 import logging
-import math
 import time
 import threading
 from pathlib import Path
