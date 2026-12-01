@@ -1103,6 +1103,25 @@ impl MemoryStore {
             params![watermark.to_string()],
         )?;
         transaction.commit()?;
+
+        // The user explicitly requested a full forget: compact deleted pages and
+        // remove every recovery snapshot that could otherwise restore old memory.
+        connection.execute_batch("PRAGMA wal_checkpoint(TRUNCATE); VACUUM;")?;
+        for entry in fs::read_dir(&self.directory)? {
+            let entry = entry?;
+            let name = entry.file_name();
+            let name = name.to_string_lossy();
+            let is_memory_backup = name.starts_with("memory.backup.") && name.ends_with(".sqlite3");
+            let is_corrupt_snapshot = name.starts_with("memory.sqlite3.corrupt.")
+                || (name.starts_with("memory.sqlite3-") && name.ends_with(".corrupt"));
+            if is_memory_backup || is_corrupt_snapshot {
+                match fs::remove_file(entry.path()) {
+                    Ok(()) => {}
+                    Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+                    Err(error) => return Err(error.into()),
+                }
+            }
+        }
         Ok(())
     }
 
