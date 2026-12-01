@@ -4,6 +4,43 @@
 //! consumed by the Rust emotional engine; Python never classifies emotional input.
 use crate::events::{FeedbackCategory, UserSignal};
 
+fn is_ascii_word_char(ch: Option<char>) -> bool {
+    ch.is_some_and(|c| c.is_ascii_alphanumeric() || c == '_')
+}
+
+fn contains_reply_keyword(text: &str, keyword: &str) -> bool {
+    if keyword.is_empty() {
+        return false;
+    }
+    let ascii_keyword = keyword
+        .chars()
+        .any(|c| c.is_ascii_alphanumeric() || c == '_');
+    let starts_ascii_word = keyword
+        .chars()
+        .next()
+        .is_some_and(|c| c.is_ascii_alphanumeric() || c == '_');
+    let ends_ascii_word = keyword
+        .chars()
+        .next_back()
+        .is_some_and(|c| c.is_ascii_alphanumeric() || c == '_');
+    let mut offset = 0;
+    while offset <= text.len() {
+        let Some(relative) = text[offset..].find(keyword) else {
+            return false;
+        };
+        let start = offset + relative;
+        let end = start + keyword.len();
+        if !ascii_keyword
+            || ((!starts_ascii_word || !is_ascii_word_char(text[..start].chars().next_back()))
+                && (!ends_ascii_word || !is_ascii_word_char(text[end..].chars().next())))
+        {
+            return true;
+        }
+        offset = end;
+    }
+    false
+}
+
 /// Classify weak reply-text emotion hints from the validated, data-driven emotion library.
 /// Iteration order is significant: equal hit counts and priorities retain the first emotion.
 pub fn classify_reply_emotion(
@@ -30,7 +67,7 @@ pub fn classify_reply_emotion(
                 .iter()
                 .filter(|item| {
                     item.as_str().is_some_and(|keyword| {
-                        !keyword.is_empty() && text.contains(&keyword.to_lowercase())
+                        contains_reply_keyword(&text, &keyword.to_lowercase())
                     })
                 })
                 .count()
