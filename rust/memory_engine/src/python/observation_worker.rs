@@ -79,7 +79,11 @@ impl ObservationWorker {
         })
     }
 
-    pub(super) fn backfill_sender(&self) -> SyncSender<ObservationJob> {
+    pub(super) fn backfill(&self, rows_json: String, now: i64) -> Result<String, String> {
+        backfill(self.sender.clone(), rows_json, now)
+    }
+
+    pub(super) fn sender(&self) -> SyncSender<ObservationJob> {
         self.sender.clone()
     }
 
@@ -112,7 +116,7 @@ pub(super) fn backfill(
     receiver.recv().map_err(|_| "native backfill worker did not return a result".to_owned())?
 }
 
-fn process_backfill(
+pub(super) fn process_backfill(
     store: &MemoryStore, character: &CharacterId, rows_json: &str, now: i64,
 ) -> Result<String, String> {
     let value: Value = serde_json::from_str(rows_json).map_err(|error| error.to_string())?;
