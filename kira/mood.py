@@ -157,7 +157,7 @@ def is_character_runtime_open(character_id=None):
     from .emotion.rust_runtime_integration import integration
 
     owner = _safe_character_id(character_id) if character_id is not None else _current_character_id()
-    return integration().is_authoritative(owner)
+    return integration().is_open(owner)
 
 
 def _rust_snapshot(now=None, query=None, character_id=None):
@@ -171,7 +171,7 @@ def _rust_snapshot(now=None, query=None, character_id=None):
         from .emotion.rust_runtime_integration import integration
 
         manager = integration()
-        if not manager.is_authoritative(owner):
+        if not manager.is_open(owner):
             raise RuntimeError(f"Rust emotion runtime is not open for character {owner}")
         timestamp = time.time() if now is None else float(now)
         # Once cut over, Rust read failures propagate. Never conceal them with Python fallback.
