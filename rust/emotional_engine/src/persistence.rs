@@ -370,8 +370,12 @@ pub fn save_sidecar(
         return Err("refusing to overwrite a newer persisted character generation".to_owned());
     }
     if let Some(previous) = candidates.first() {
-        let previous_aggregate = previous.value.get("aggregate").unwrap_or(&previous.value);
-        atomic_write(&backup, &encode(previous_aggregate)?)?;
+        let previous_aggregate = previous.value.get("aggregate");
+        let backup_value = match previous_aggregate {
+            Some(aggregate) if aggregate.get("schema_version").and_then(Value::as_u64) == Some(AGGREGATE_SCHEMA) => aggregate,
+            _ => &previous.value,
+        };
+        atomic_write(&backup, &encode(backup_value)?)?;
     }
     atomic_write(&primary, &encoded)?;
 
@@ -420,8 +424,12 @@ pub fn seal_recovery_generation(directory: &Path, id: &CharacterId) -> Result<Pa
         return Err("cannot seal a legacy sidecar generation".to_owned());
     }
     let backup = backup_path(directory, id);
-    let aggregate = candidate.value.get("aggregate").unwrap_or(&candidate.value);
-    atomic_write(&backup, &encode(aggregate)?)?;
+    let aggregate = candidate.value.get("aggregate");
+    let backup_value = match aggregate {
+        Some(aggregate) if aggregate.get("schema_version").and_then(Value::as_u64) == Some(AGGREGATE_SCHEMA) => aggregate,
+        _ => &candidate.value,
+    };
+    atomic_write(&backup, &encode(backup_value)?)?;
     Ok(backup)
 }
 
