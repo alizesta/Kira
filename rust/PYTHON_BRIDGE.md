@@ -18,6 +18,7 @@ Python retains UI/Qt and avatar presentation, LLM/provider calls, audio/TTS, cha
 - Python passes each operation's character ID and timestamp. Rust validates scope and time before changing state.
 - The PyO3 adapter resolves one runtime handle per character, releases the registry lock, then acquires only that character's mutex. Native calls release the GIL.
 - Closing a character flushes its current complete aggregate to the journaled SQLite store.
+- Production reads that require immediate durability use `production_snapshot_and_save`: Rust builds the production projection, captures the matching aggregate, and writes that exact checkpoint while holding the same per-character runtime mutex. Keep this as one native operation; separate projection and save calls can interleave with another state mutation and persist a different generation from the one returned to the caller.
 - Shutdown errors and native operation failures must remain visible; Python must not silently switch to a retired emotion implementation.
 
 ## Serialization contract
