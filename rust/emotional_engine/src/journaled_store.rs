@@ -69,13 +69,19 @@ fn initialize(connection: &Connection, id: &CharacterId) -> Result<(), CoreError
              event_kind TEXT NOT NULL,
              payload TEXT NOT NULL
          );
-         INSERT OR IGNORE INTO characters(character_id) VALUES (?1);
-         INSERT OR IGNORE INTO meta(key,value) VALUES ('character_id', ?1);
          INSERT OR IGNORE INTO meta(key,value) VALUES ('schema_version', '1');
          INSERT OR IGNORE INTO meta(key,value) VALUES ('generation', '0');
-         PRAGMA user_version=1;
-         COMMIT;",
+         PRAGMA user_version=1;",
     )?;
+    connection.execute(
+        "INSERT OR IGNORE INTO characters(character_id) VALUES (?1)",
+        params![id.as_str()],
+    )?;
+    connection.execute(
+        "INSERT OR IGNORE INTO meta(key,value) VALUES ('character_id', ?1)",
+        params![id.as_str()],
+    )?;
+    connection.execute_batch("COMMIT;")?;
     verify_character_scope(connection, id)?;
     verify_schema_contract(connection, &contract())?;
     Ok(())
