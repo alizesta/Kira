@@ -734,10 +734,10 @@ class SqliteChatRepository:
     def message_id_for(self, role, content, character_id=None):
         with self._db() as con:
             if character_id is None:
-                row = con.execute("SELECT id FROM messages WHERE role=? AND content=? ORDER BY COALESCE(created_at, '') DESC, id DESC LIMIT 1",
+                row = con.execute("SELECT id FROM messages WHERE role=? AND content=? AND (role='user' OR status='complete') ORDER BY COALESCE(created_at, '') DESC, id DESC LIMIT 1",
                                   (str(role), str(content))).fetchone()
             else:
-                row = con.execute("SELECT id FROM messages WHERE role=? AND content=? AND character_id=? ORDER BY COALESCE(created_at, '') DESC, id DESC LIMIT 1",
+                row = con.execute("SELECT id FROM messages WHERE role=? AND content=? AND character_id=? AND (role='user' OR status='complete') ORDER BY COALESCE(created_at, '') DESC, id DESC LIMIT 1",
                                   (str(role), str(content), _character_id(character_id))).fetchone()
         return int(row[0]) if row else None
 
@@ -750,13 +750,15 @@ class SqliteChatRepository:
                     if character_id is None:
                         rows = con.execute(
                             "SELECT id, role, content, created_at FROM messages "
-                            "WHERE id > ? ORDER BY id ASC LIMIT ?",
+                            "WHERE id > ? AND role IN ('user','assistant') "
+                            "AND (role='user' OR status='complete') ORDER BY id ASC LIMIT ?",
                             (int(after_id), max(0, int(limit))),
                         ).fetchall()
                     else:
                         rows = con.execute(
                             "SELECT id, role, content, created_at FROM messages "
-                            "WHERE id > ? AND character_id=? ORDER BY id ASC LIMIT ?",
+                            "WHERE id > ? AND character_id=? AND role IN ('user','assistant') "
+                            "AND (role='user' OR status='complete') ORDER BY id ASC LIMIT ?",
                             (int(after_id), _character_id(character_id), max(0, int(limit))),
                         ).fetchall()
             return [(int(row[0]), str(row[1]), str(row[2]), str(row[3] or "")) for row in rows]
