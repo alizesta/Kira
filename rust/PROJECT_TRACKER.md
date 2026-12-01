@@ -188,14 +188,14 @@
 
 **Implemented**
 - Introduced canonical aggregate schema v5: one top-level versioned document with profile, emotional state, runtime config, self-model, emotional memories and learning. Domain payloads are JSON objects/arrays, not JSON-encoded strings; the learning member is flattened without a second schema/character wrapper, and no nested snapshot envelope is emitted.
-- Aggregate capture/restore validates character scope, timestamps, self-model, emotional engine/configuration and learning before mutation. Added a schema-v5 flat-document round-trip regression test (authored; not executed).
+- Aggregate capture/restore validates character scope, timestamps, self-model, emotional engine/configuration and learning before mutation. Added regression coverage for schema-v5 flat-document round-trip, schema-v3 snapshot reading, schema-v4 aggregate reading, and direct schema-v5 recovery-backup shape (authored; not executed).
 - SQLite checkpoint/journal payload remains the complete aggregate document; opening an older v3/v4 SQLite checkpoint restores it and immediately writes a schema-v5 generation. If the library's runtime configuration differs from the persisted schema-v5 configuration, the updated configuration is persisted on open rather than being lost on restart. New sidecar and rollback writes use the direct schema-v5 document; the in-memory restore adapter normalizes sidecar data only for the existing restore coordinator.
 - Kept bounded schema-v3/v4 and sidecar schema-1/2 readers as migration-only compatibility paths. They are intentionally retained until the owner verifies migration against copied real Kira/Ren/Mika data; legacy files are not deleted.
 - Rewrote `rust/ARCHITECTURE.md` and `rust/PYTHON_BRIDGE.md` as current-state documents. Replaced the emotion section of `rust/PARITY_MATRIX.md` while preserving the long-term-memory parity section.
 
 **Owner-gated — not completed**
 - Confirm repeatable migration on copies of real Kira, Ren and Mika data; compare state/evidence/memory identities and counts and verify source files remain byte-for-byte unchanged. Only then authorize removal of schema-v3/v4, sidecar schema-1/2 and `legacy_import` compatibility readers.
-- Approve per-character reaction tempo, absence/return sensitivity, ambiguity handling, momentum/recovery and hysteresis values. No values were invented.
+- Existing `emotion_library/reactions.json` decay multipliers are recorded as source-controlled values: Kira `0.8`, Ren `1.0`, Mika `1.4` (the documented shared-half-life multiplier; below 1.0 slows recovery and above 1.0 accelerates it). These do not settle the expanded profile table. Approve reaction tempo, absence/return sensitivity, ambiguity handling, momentum/recovery and hysteresis values; no unconfigured values were invented.
 - Run and approve low-confidence input, short absence, noisy-signal hysteresis, continuous-time and interleaved-character naturalness scenarios.
 
 **Verification**
