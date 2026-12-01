@@ -6,7 +6,7 @@
 //! migration against real Kira, Ren and Mika data.
 use crate::events::FeedbackCategory;
 use crate::identity::CharacterId;
-use crate::learning::{LearningError, LearningPolicy, LearningState};
+use crate::learning::{LearningError, LearningPolicy, LearningState, LEARNING_SCHEMA};
 use crate::memory::EmotionalMemory;
 use crate::introspection::SelfModel;
 use crate::identity::CharacterProfile;
@@ -94,6 +94,33 @@ fn check_not_backwards(now: f64, reference: f64) -> Result<(), AggregateSnapshot
     Ok(())
 }
 impl AggregateSnapshot {
+    fn flatten_learning_payload(payload: &str) -> Result<Value, AggregateSnapshotError> {
+        let mut value: Value = serde_json::from_str(payload)
+            .map_err(|error| AggregateSnapshotError::Serialization(error.to_string()))?;
+        let object = value.as_object_mut()
+            .ok_or_else(|| AggregateSnapshotError::Serialization("learning payload must be an object".to_owned()))?;
+        if object.remove("schema_version").and_then(|version| version.as_u64())
+            != Some(u64::from(LEARNING_SCHEMA))
+        {
+            return Err(AggregateSnapshotError::UnsupportedSchema);
+        }
+        object.remove("character_id");
+        Ok(value)
+    }
+
+    fn expand_learning_payload(&self) -> Result<String, AggregateSnapshotError> {
+        let mut value = self.learning.clone();
+        let object = value.as_object_mut()
+            .ok_or_else(|| AggregateSnapshotError::Serialization("aggregate learning member must be an object".to_owned()))?;
+        if object.contains_key("schema_version") || object.contains_key("character_id") {
+            return Err(AggregateSnapshotError::UnsupportedSchema);
+        }
+        object.insert("schema_version".to_owned(), Value::from(LEARNING_SCHEMA));
+        object.insert("character_id".to_owned(), Value::from(self.character_id.as_str()));
+        serde_json::to_string(&value)
+            .map_err(|error| AggregateSnapshotError::Serialization(error.to_string()))
+    }
+
     fn from_legacy_parts(snapshot: CharacterSnapshot, learning: Value) -> Result<Self, AggregateSnapshotError> {
         let emotional_state: Value = serde_json::from_str(&snapshot.emotional_engine_json)
             .map_err(|error| AggregateSnapshotError::Serialization(error.to_string()))?;
@@ -132,16 +159,14 @@ impl AggregateSnapshot {
     pub fn capture(state: &mut CharacterState, character_id: &CharacterId, now: f64) -> Result<Self, AggregateSnapshotError> {
         check_not_backwards(now, progression_reference(state, character_id)?)?;
         let snapshot = state.snapshot(character_id, now)?;
-        let learning: Value = serde_json::from_str(&state.serialize_learning(character_id)?)
-            .map_err(|error| AggregateSnapshotError::Serialization(error.to_string()))?;
+        let learning = Self::flatten_learning_payload(&state.serialize_learning(character_id)?)?;
         Self::from_legacy_parts(snapshot, learning)
     }
 
     pub fn to_json(&self) -> Result<String, AggregateSnapshotError> {
         if self.schema_version != AGGREGATE_SNAPSHOT_SCHEMA { return Err(AggregateSnapshotError::UnsupportedSchema); }
         self.to_legacy_snapshot()?;
-        let learning_json = serde_json::to_string(&self.learning)
-            .map_err(|error| AggregateSnapshotError::Serialization(error.to_string()))?;
+        let learning_json = self.expand_learning_payload()?;
         Self::validate_learning_payload(&self.to_legacy_snapshot()?, &learning_json)?;
         serde_json::to_string(self).map_err(|error| AggregateSnapshotError::Serialization(error.to_string()))
     }
@@ -188,8 +213,7 @@ impl AggregateSnapshot {
             return Err(AggregateSnapshotError::InvalidTimestamp);
         }
         let snapshot = aggregate.to_legacy_snapshot()?;
-        let learning_json = serde_json::to_string(&aggregate.learning)
-            .map_err(|error| AggregateSnapshotError::Serialization(error.to_string()))?;
+        let learning_json = aggregate.expand_learning_payload()?;
         Self::validate_learning_payload(&snapshot, &learning_json)?;
         Ok(DecodedAggregate { snapshot, learning_json: Some(learning_json) })
     }
@@ -258,6 +282,8 @@ mod tests {
         assert!(value["emotional_state"].is_object());
         assert!(value["runtime_config"].is_object());
         assert!(value["learning"].is_object());
+        assert!(value["learning"].get("schema_version").is_none());
+        assert!(value["learning"].get("character_id").is_none());
         assert!(value.get("snapshot").is_none());
         assert!(value.get("learning_json").is_none());
 
