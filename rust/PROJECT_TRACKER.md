@@ -255,7 +255,7 @@
 - The benchmark reports numbers; the agent does not claim any.
 
 ## Memory Finalization Task 4 — Split Oversized Modules
-**Status:** [ ] TODO
+**Status:** [~] — @ChatGPT (2026-12-01)
 **Depends on:** Task 2 and Structure Task 1 (shared primitives move out of `store.rs` first, then the remainder is split).
 
 **Scope**
