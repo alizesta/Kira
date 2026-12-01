@@ -91,14 +91,15 @@ Vector generation stays in Python; Rust stores, validates dimension/model contra
 
 ## 7. Prompt block
 
-Rust builds the memory section of the system prompt (facts, moments, summaries, older-topic digest, voice samples, habits) under an integer character budget supplied by Python, with per-character headers and complete-line fitting. The general system prompt, persona prose and LLM orchestration stay in Python.
+`prompt.rs` builds the memory section of the system prompt (facts, moments, summaries, older-topic digest, voice samples, habits and compact interests) under an integer character budget, with per-character headers and complete-line fitting. It applies query relevance, date/status annotations, a bounded excerpt around digest matches, and short anaphoric follow-up composition. The general system prompt, persona prose and LLM orchestration stay in Python. Fixed-store Python parity fixtures and owner verification remain acceptance gates.
 
 ## 8. Lifecycle and growth
 
+- `lifecycle.rs` implements extractive summaries, message-cursor maintenance, source-id-preserving consolidation, TTL/age archive sweeps, archive restore, memory-window list/edit/delete, notes, forget operations, and retention statistics.
 - Storage caps no longer exist; former caps (40 facts, 30 moments, 12 summaries) become *prompt-display budgets* only.
-- Expired events/promises and long-superseded facts move to `tier=archive`: removed from the postings index and from default recall, still listable and restorable. Nothing is deleted except by an explicit user action (`forget_*`) or an explicit archive size policy that is reported in `stats()`.
+- Expired events/promises and long-superseded facts move to `tier=archive`: removed from the postings index and from default recall, still listable and restorable. Nothing is automatically deleted; archive actions are counted in `stats()`.
 - Old summaries are merged with their source ids preserved.
-- `forget_all` also advances the history watermark so forgotten messages are not re-imported.
+- `forget_all` clears all memory-owned rows in one transaction and advances the history watermark so forgotten messages are not re-imported. `forget_conversation` clears summaries and voice samples only.
 
 ## 9. Failure and isolation model
 
