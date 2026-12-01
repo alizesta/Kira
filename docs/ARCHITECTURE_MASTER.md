@@ -2,12 +2,12 @@
 
 **Historical snapshot date:** 2026-11-19  
 **Current synchronization:** 2026-12-01; reviewed `new-main` HEAD `33d17f440385ce6f3ab9e80b33606d4759abe6ab`. Historical audit dates, counts and branch-specific notes below remain unchanged.  
-**Merged architecture deltas:** PRs #239 (startup deferral), #240 (topic-scoped tool schemas), #243 (inactive Session/service deferral), and #246 (Chat/UI import boundaries, history facade and SQLite schema manager) are merged into `new-main`.  
-**Pending acceptance:** PR #248 (idle avatar/render and worker-import optimization) and PR #250 (lazy voice settings toggle guard) are open at this snapshot. Their tests and Windows runtime/CPU/memory measurements are not yet accepted. Workflow jobs with empty step lists are infrastructure failures, not test passes.
+**Merged application-architecture deltas (2026-11-24 snapshot):** PRs #239 (startup deferral), #240 (topic-scoped tool schemas), #243 (inactive Session/service deferral), and #246 (Chat/UI import boundaries, history facade and SQLite schema manager) were recorded as merged at that snapshot.  
+**Historical pending-acceptance note (2026-11-24):** PR #248 (idle avatar/render and worker-import optimization) and PR #250 (lazy voice settings toggle guard) were open at that snapshot. This is not a statement of their current PR status. Their tests and Windows runtime/CPU/memory measurements were not accepted in that historical record. Workflow jobs with empty step lists are infrastructure failures, not test passes.
 **Repository:** `alizesta/Kira`  
 **Base branch:** `new-main`  
-**Source baseline SHA:** `0a84bbdc3d47afb1728ff314a056b49e6e56848b`  
-**Evidence:** TASK 015 historical static audit; merged TASK 013+014 integration PR #48; TASK 017–020 source work and handoff; current `new-main` source at the baseline SHA; and merged PR #98 (merge commit `0a84bbdc3d47afb1728ff314a056b49e6e56848b`) correcting stale Chat event test contracts and CI path filters.  
+**Historical source baseline SHA:** `0a84bbdc3d47afb1728ff314a056b49e6e56848b`  
+**Historical evidence:** TASK 015 static audit; TASK 013+014 integration PR #48; TASK 017–020 source work and handoff; source at the historical baseline SHA; and PR #98 (merge commit `0a84bbdc3d47afb1728ff314a056b49e6e56848b`) correcting stale Chat event test contracts and CI path filters.  
 **Verification boundary:** Source and documentation were statically inspected. PR #98 merged the stale Chat event test-path/assertion fixes and added the test file to the lifecycle workflow path filter. Its GitHub Actions jobs still completed without an assigned runner (`runner_id=0`, `steps=[]`) and logs were unavailable (`BlobNotFound`). No Python test, import, compile or desktop runtime pass is claimed from those jobs.
 
 > This is the canonical detailed architecture reference, linked from the root `ARCHITECTURE.md` index. It distinguishes the repository state observed at this snapshot from the desired migration direction. A planned boundary is not evidence that the boundary is already implemented.
