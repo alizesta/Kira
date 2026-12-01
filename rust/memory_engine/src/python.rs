@@ -150,11 +150,11 @@ impl PyMemoryEngine {
         Ok(prompt::query_from_context(previous, current))
     }
 
-    #[pyo3(signature = (older_json, voice_samples, now, query, budget, query_vector_json=None, model_tag=None, index_version=1))]
+    #[pyo3(signature = (older_json, voice_samples, now, query, budget, query_vector_json=None, model_tag=None, index_version=1, top_k=6))]
     fn build_block(
         &self, py: Python<'_>, older_json: &str, voice_samples: bool,
         now: i64, query: Option<String>, budget: usize,
-        query_vector_json: Option<String>, model_tag: Option<String>, index_version: u32,
+        query_vector_json: Option<String>, model_tag: Option<String>, index_version: u32, top_k: usize,
     ) -> PyResult<String> {
         let query_vector = match query_vector_json {
             Some(raw) => Some(serde_json::from_str::<Vec<f32>>(&raw)
@@ -177,7 +177,7 @@ impl PyMemoryEngine {
         py.detach(move || bounded_read(store, timeout, move |store| {
             prompt::build_block_hybrid(
                 &store, &character, &older, voice_samples, now, query.as_deref(),
-                query_vector.as_deref(), model_tag.as_deref(), index_version, budget,
+                query_vector.as_deref(), model_tag.as_deref(), index_version, top_k, budget,
             )
         })).map_err(|error| error)
     }
