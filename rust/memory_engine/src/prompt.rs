@@ -486,31 +486,16 @@ mod tests {
 
     #[test]
     fn ren_rendering_uses_user_perspective_not_kira_pronouns() {
-        let character = CharacterId::new("ren").unwrap();
-        let mut record = crate::store::FactRecord {
-            id: crate::FactId::new_for_test(),
-            character_id: "ren".to_owned(),
-            subject: "user".to_owned(),
-            predicate: "note".to_owned(),
-            value: "detail".to_owned(),
-            text: "The user prefers concise answers".to_owned(),
-            category: "permanent".to_owned(),
-            status: "uncertain".to_owned(),
-            tier: "active".to_owned(),
-            source_kind: "user".to_owned(),
-            valid_from: 1,
-            valid_to: None,
-            supersedes: Vec::new(),
-            legacy: false,
-            origin_key: None,
-            created_at: 1,
-            updated_at: 1,
-        };
+        let (root, store, character) = test_store("ren");
+        let mut fact = draft("note", "The user prefers concise answers", 1);
+        fact.status = "uncertain".to_owned();
+        let record = store.create_fact(&character, &fact, 1).unwrap();
         let rendered = render_fact(&character, &record, 2, Some("older preference"), true);
         assert!(rendered.contains("the user sounded unsure"));
         assert!(rendered.contains("the user changed this"));
         assert!(!rendered.contains("he sounded"));
-        record.status = "active".to_owned();
+        drop(store);
+        let _ = fs::remove_dir_all(root);
     }
 
     #[test]
