@@ -44,10 +44,14 @@ fn validate_bundle_limits(
     validate_collection_limit(quarantine.len(), MAX_MIGRATION_ITEMS, "legacy quarantine count exceeds migration limit")?;
     let mut total_evidence = 0usize;
     for fact in facts {
-        if let Some(evidence) = fact.get("evidence").and_then(Value::as_array) {
-            validate_collection_limit(evidence.len(), MAX_EVIDENCE_PER_FACT, "legacy evidence count exceeds per-fact migration limit")?;
-            total_evidence = total_evidence.checked_add(evidence.len())
-                .ok_or(MemoryError::InvalidInput("legacy evidence count overflow"))?;
+        match fact.get("evidence") {
+            None | Some(Value::Null) => {}
+            Some(Value::Array(evidence)) => {
+                validate_collection_limit(evidence.len(), MAX_EVIDENCE_PER_FACT, "legacy evidence count exceeds per-fact migration limit")?;
+                total_evidence = total_evidence.checked_add(evidence.len())
+                    .ok_or(MemoryError::InvalidInput("legacy evidence count overflow"))?;
+            }
+            Some(_) => return Err(MemoryError::InvalidInput("legacy fact evidence must be an array")),
         }
     }
     validate_collection_limit(total_evidence, MAX_TOTAL_EVIDENCE, "legacy evidence count exceeds total migration limit")?;
@@ -278,5 +282,17 @@ mod tests {
     fn evidence_limit_is_checked_before_import() {
         let facts = vec![json!({"legacy_id": "fact-1", "evidence": vec![Value::Null; MAX_EVIDENCE_PER_FACT + 1]})];
         assert!(validate_bundle_limits(&facts, &[], &[], &[]).is_err());
+    }
+
+    #[test]
+    fn malformed_evidence_collection_is_rejected() {
+        let facts = vec![json!({"legacy_id": "fact-1", "evidence": "not-an-array"})];
+        assert!(validate_bundle_limits(&facts, &[], &[], &[]).is_err());
+    }
+
+    #[test]
+    fn malformed_top_level_collection_is_rejected() {
+        let object = json!({"facts": "not-an-array"});
+        assert!(read_bundle_array(object.as_object().expect("test object"), "facts").is_err());
     }
 }
