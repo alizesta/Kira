@@ -931,12 +931,27 @@ impl MemoryStore {
         if key.trim().is_empty() || key == "character_id" || key == "schema_version" {
             return Err(MemoryError::InvalidInput("reserved or empty metadata key"));
         }
+        if key == "history_watermark" {
+            let watermark = value.parse::<i64>()
+                .map_err(|_| MemoryError::InvalidInput("history watermark must be a non-negative integer"))?;
+            if watermark < 0 {
+                return Err(MemoryError::InvalidInput("history watermark must be a non-negative integer"));
+            }
+        }
         let mut connection = self.lock_writer()?;
         let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
-        transaction.execute(
-            "INSERT INTO meta(key, value) VALUES(?1, ?2) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
-            params![key, value],
-        )?;
+        if key == "history_watermark" {
+            transaction.execute(
+                "INSERT INTO meta(key, value) VALUES(?1, ?2)
+                 ON CONFLICT(key) DO UPDATE SET value=CAST(MAX(CAST(meta.value AS INTEGER), CAST(excluded.value AS INTEGER)) AS TEXT)",
+                params![key, value],
+            )?;
+        } else {
+            transaction.execute(
+                "INSERT INTO meta(key, value) VALUES(?1, ?2) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+                params![key, value],
+            )?;
+        }
         transaction.commit()?;
         Ok(())
     }
