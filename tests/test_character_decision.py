@@ -61,9 +61,10 @@ class CharacterDecisionTests(unittest.TestCase):
         expected = {"kira": "playful", "ren": "curious", "mika": "affectionate"}
         for character_id, behaviour in expected.items():
             with self.subTest(character=character_id):
-                decision = DecisionEngine(CHARACTERS[character_id]["traits"]).decide(
-                    "سلام", {"emotion": "neutral", "energy": 76}
-                )
+                with mood.character_scope(character_id, CHARACTERS[character_id]["traits"]):
+                    decision = DecisionEngine(CHARACTERS[character_id]["traits"]).decide(
+                        "سلام", {"character_id": character_id, "emotion": "neutral", "energy": 76}
+                    )
                 self.assertEqual(decision.behaviour, behaviour)
 
     def test_mood_prompt_uses_the_active_profile_decision(self):
@@ -143,9 +144,10 @@ class CharacterDecisionTests(unittest.TestCase):
             self.assertIn(decision.behaviour, ("gentle", "protective", "quiet"))
 
     def test_compatible_secondary_behaviours_preserve_compound_traits(self):
-        decision = DecisionEngine(CHARACTERS["mika"]["traits"]).decide(
-            "سلام", {"emotion": "neutral", "energy": 76}
-        )
+        with mood.character_scope("mika", CHARACTERS["mika"]["traits"]):
+            decision = DecisionEngine(CHARACTERS["mika"]["traits"]).decide(
+                "سلام", {"character_id": "mika", "emotion": "neutral", "energy": 76}
+            )
         self.assertEqual(decision.behaviour, "affectionate")
         self.assertIn("gentle", decision.secondary_behaviours)
         self.assertIn("focused", decision.secondary_behaviours)
