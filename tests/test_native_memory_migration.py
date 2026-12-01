@@ -44,7 +44,7 @@ def _make_evidence_db(path: Path) -> None:
             );
             INSERT INTO facts VALUES (
                 'fact-db-2', 'persona-1', '[]', 'user', 'likes', 'tea',
-                'User likes tea (duplicate evidence source)', 'permanent', 'active', 'active',
+                'User likes tea', 'permanent', 'active', 'active',
                 100, NULL, 100, 110
             );
             INSERT INTO evidence VALUES (1, 'fact-db-1', 'msg-7', 'user', 'I like tea', 105);
@@ -129,6 +129,29 @@ class NativeMemoryMigrationTests(unittest.TestCase):
             self.assertEqual(bundle["habits"]["first_seen"], 1000)
             self.assertEqual(bundle["habits"]["first_seen_date"], "2025-01-02")
             self.assertEqual(db.read_bytes(), before)  # source DB remains untouched
+
+    def test_missing_habits_remain_absent_in_the_bundle(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            _write_json(root / "kira_persona_memory.json", {"facts": []})
+
+            bundle, counts = build_legacy_bundle(root, "kira")
+
+            self.assertIsNone(bundle["habits"])
+            self.assertFalse(counts["habits"])
+
+    def test_conflicting_evidence_facts_with_same_persona_id_fail_closed(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            db = root / "kira_evidence.sqlite3"
+            _make_evidence_db(db)
+            with sqlite3.connect(db) as connection:
+                connection.execute(
+                    "UPDATE facts SET value='coffee' WHERE id='fact-db-2'"
+                )
+
+            with self.assertRaisesRegex(RuntimeError, "Conflicting legacy evidence facts"):
+                build_legacy_bundle(root, "kira")
 
     def test_voice_samples_are_not_silently_truncated(self):
         with tempfile.TemporaryDirectory() as temp:
