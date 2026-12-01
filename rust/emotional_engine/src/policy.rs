@@ -65,6 +65,17 @@ pub const BEHAVIOR_INTENSITY_MULTIPLIER: f64 = 1.35;
 pub const BEHAVIOR_INTENSITY_MIN: f64 = 20.0;
 pub const BEHAVIOR_INTENSITY_MAX: f64 = 100.0;
 
+// Initiative, momentum and active-emotion stabilization.
+pub const INITIATIVE_NEUTRAL_TRAIT_FACTOR: f64 = 0.5;
+pub const INITIATIVE_INTENSITY_FACTOR: f64 = 0.25;
+pub const INITIATIVE_BEHAVIOR_FACTOR: f64 = 0.6;
+pub const MAX_EVENT_DETAIL_CHARS: usize = 180;
+pub const MAX_EVENT_NAME_CHARS: usize = 80;
+pub const MOMENTUM_PREVIOUS_WEIGHT: f64 = 0.75;
+pub const MOMENTUM_NEW_WEIGHT: f64 = 0.25;
+pub const ACTIVE_EMOTION_MIN_SCORE: f64 = 8.0;
+pub const ACTIVE_EMOTION_SWITCH_MARGIN: f64 = 8.0;
+
 // Deterministic transition and reply-expression weights.
 pub const ENERGY_MAX: f64 = 100.0;
 pub const MIN_EMOTION_MOMENTUM: f64 = 0.05;
@@ -343,6 +354,15 @@ pub struct EmotionPolicy {
     pub reply_emotion_weights: [f64; 3],
     pub default_classifier_confidence: f64,
     pub reply_behavior_intensity_divisor: f64,
+    pub initiative_neutral_trait_factor: f64,
+    pub initiative_intensity_factor: f64,
+    pub initiative_behavior_factor: f64,
+    pub max_event_detail_chars: usize,
+    pub max_event_name_chars: usize,
+    pub momentum_previous_weight: f64,
+    pub momentum_new_weight: f64,
+    pub active_emotion_min_score: f64,
+    pub active_emotion_switch_margin: f64,
     pub behavior_relationship_closeness_threshold: f64,
     pub behavior_relationship_closeness_weight: f64,
     pub behavior_relationship_trust_threshold: f64,
@@ -509,6 +529,15 @@ impl Default for EmotionPolicy {
             reply_emotion_weights: REPLY_EMOTION_WEIGHTS,
             default_classifier_confidence: DEFAULT_CLASSIFIER_CONFIDENCE,
             reply_behavior_intensity_divisor: REPLY_BEHAVIOR_INTENSITY_DIVISOR,
+            initiative_neutral_trait_factor: INITIATIVE_NEUTRAL_TRAIT_FACTOR,
+            initiative_intensity_factor: INITIATIVE_INTENSITY_FACTOR,
+            initiative_behavior_factor: INITIATIVE_BEHAVIOR_FACTOR,
+            max_event_detail_chars: MAX_EVENT_DETAIL_CHARS,
+            max_event_name_chars: MAX_EVENT_NAME_CHARS,
+            momentum_previous_weight: MOMENTUM_PREVIOUS_WEIGHT,
+            momentum_new_weight: MOMENTUM_NEW_WEIGHT,
+            active_emotion_min_score: ACTIVE_EMOTION_MIN_SCORE,
+            active_emotion_switch_margin: ACTIVE_EMOTION_SWITCH_MARGIN,
             behavior_relationship_closeness_threshold: BEHAVIOR_RELATIONSHIP_CLOSENESS_THRESHOLD,
             behavior_relationship_closeness_weight: BEHAVIOR_RELATIONSHIP_CLOSENESS_WEIGHT,
             behavior_relationship_trust_threshold: BEHAVIOR_RELATIONSHIP_TRUST_THRESHOLD,
@@ -591,6 +620,10 @@ impl EmotionPolicy {
             self.absence_clingy_boost, self.very_long_absence_nostalgic_boost,
             self.waiting_bored_boost, self.default_classifier_confidence,
             self.reply_behavior_intensity_divisor,
+            self.initiative_neutral_trait_factor, self.initiative_intensity_factor,
+            self.initiative_behavior_factor, self.momentum_previous_weight,
+            self.momentum_new_weight, self.active_emotion_min_score,
+            self.active_emotion_switch_margin,
             self.reply_emotion_weights[0], self.reply_emotion_weights[1], self.reply_emotion_weights[2],
         ];
         let behavior_score_modifiers = [
@@ -693,6 +726,10 @@ impl EmotionPolicy {
             || self.default_relationship_tension > 100.0
             || self.energy_max != 100.0
             || self.reply_behavior_intensity_divisor <= 0.0
+            || self.max_event_detail_chars == 0 || self.max_event_name_chars == 0
+            || self.momentum_previous_weight + self.momentum_new_weight != 1.0
+            || self.active_emotion_min_score > self.energy_max
+            || self.active_emotion_switch_margin > self.energy_max
             || self.reply_emotion_weights.iter().any(|weight| *weight > 1.0)
             || self.learning_max_offset <= 0.0 || self.learning_max_offset > 1.0
             || self.learning_max_step_delta <= 0.0 || self.learning_max_step_delta > self.learning_max_offset
