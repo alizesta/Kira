@@ -178,7 +178,7 @@ Order: Memory Task 1 → 2 → 3 → 4 → 5 → 6 → 7. Tasks 2 and 3 may proc
 
 ### Memory Task 3 — Retrieval Index, Ranking & Vectors
 **Status:** [x] DONE — IMPLEMENTATION COMPLETE; OWNER TESTING PENDING (@Hana)
-**Progress:** Schema v2 migration, transactional postings/statistics, candidate-only BM25, hybrid RRF retrieval, quantized vector storage/batching, contract invalidation, and the 1k/10k/100k benchmark harness are implemented. Static review found and corrected duplicate index creation in fresh-schema initialization; owner tests, legacy-database migration verification, and benchmark remain pending.
+**Progress:** Schema v2 migration, transactional postings/statistics, candidate-only BM25, hybrid RRF retrieval, quantized vector storage/batching, contract invalidation, and the 1k/10k/100k benchmark harness are implemented. Static review corrected duplicate fresh-schema index creation and added a benchmark ranking preflight; owner tests, legacy-database migration verification, and benchmark execution remain pending.
 
 **Scope**
 - Add schema migration for the derived inverted index (postings, doc/term statistics) maintained inside the same transactions as fact writes, plus `rebuild_index`.
