@@ -14,7 +14,8 @@ pub mod python;
 
 
 pub use error::MemoryError;
-pub use ids::{CharacterId, FactId};
+pub use kira_core::CharacterId;
+pub use ids::FactId;
 pub use store::{
     EvidenceRecord, FactDraft, FactRecord, HabitRecord, MemoryStore, SummaryRecord,
     VoiceSampleRecord, MemoryCounts, SCHEMA_VERSION,
