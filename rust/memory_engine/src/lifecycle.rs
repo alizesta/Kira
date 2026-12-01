@@ -1,6 +1,6 @@
 //! Lifecycle, extractive summary maintenance, retention and memory-window operations.
 use crate::{CharacterId, FactId, MemoryError, MemoryStore};
-use crate::store::{FactDraft, FactRecord, SummaryRecord, VoiceSampleRecord, HabitRecord};
+use crate::store::{FactDraft, FactRecord, SummaryRecord, VoiceSampleRecord};
 
 pub const SUMMARY_CHUNK: usize = 30;
 pub const SUMMARY_KEEP: usize = 40;
