@@ -36,5 +36,3 @@ pub fn reply_behavior_effects(emotion: &str) -> &'static [(&'static str, f64)] {
         _ => &[],
     }
 }
-
-/// Emotion-to-delivery score adjustments. Kept in the policy module so tuning has one owner.
