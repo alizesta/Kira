@@ -1,5 +1,6 @@
 use super::*;
 use serde_json::{json, Value};
+use rusqlite::{params, Connection};
 use std::{
     fs,
     time::{SystemTime, UNIX_EPOCH},
@@ -14,6 +15,48 @@ fn test_store(label: &str, character_name: &str) -> (std::path::PathBuf, Charact
     let character = CharacterId::new(character_name).unwrap();
     let store = MemoryStore::open(&root, &character).unwrap();
     (root, character, store)
+}
+
+#[test]
+fn quarantine_history_is_bounded_per_character() {
+    let (root, character, store) = test_store("quarantine-cap", "kira");
+    let database = store.database_path(&character).unwrap().to_path_buf();
+    let mut connection = Connection::open(database).unwrap();
+
+    for index in 0..(common::MAX_QUARANTINE_ITEMS_PER_CHARACTER + 7) {
+        let transaction = connection.transaction().unwrap();
+        common::quarantine_tx(
+            &transaction,
+            &character,
+            "invalid source quote",
+            &format!("payload-{index}"),
+            index,
+        )
+        .unwrap();
+        transaction.commit().unwrap();
+    }
+
+    let count: i64 = connection
+        .query_row(
+            "SELECT COUNT(*) FROM quarantine WHERE character_id=?1",
+            params![character.as_str()],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(count, common::MAX_QUARANTINE_ITEMS_PER_CHARACTER);
+
+    let oldest: String = connection
+        .query_row(
+            "SELECT payload FROM quarantine WHERE character_id=?1 ORDER BY created_at ASC, id ASC LIMIT 1",
+            params![character.as_str()],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(oldest, "payload-7");
+
+    drop(connection);
+    drop(store);
+    fs::remove_dir_all(root).unwrap();
 }
 
 #[test]
