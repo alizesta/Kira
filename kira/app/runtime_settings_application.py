@@ -18,7 +18,9 @@ class RuntimeSettingsApplicationService:
         """Initialize all character-scoped native memory adapters during composition."""
         usage.install(settings)
         for character_id in ("kira", "ren", "mika"):
-            self._memory_service.configure(settings, character_id=character_id)
+            self._memory_service.configure(
+                settings, character_id=character_id, usage_hook=usage.record
+            )
 
     def apply(self, settings: dict[str, Any], tool_agent=None) -> None:
         """Update embedding/provider settings after the settings dialog saves."""
