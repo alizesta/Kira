@@ -281,19 +281,18 @@
 7. **Business logic in a bridge file.** `import_legacy_bundle_json` and `verification_json` are implemented inside `memory_engine/src/python.rs`.
 
 ## Structure Task 1 — Shared Core Crate
-**Status:** [~] — @Hana (2026-12-01)
+**Status:** [x] DONE — IMPLEMENTATION COMPLETE; OWNER LOCKFILE GENERATION / TESTING PENDING (2026-12-01)
 
-**Implementation progress**
-- Added workspace crate `kira-core`; both engines now use its shared `CharacterId`. Preserved emotion's safe-ASCII 1–80 contract and retained memory's `kira`/`ren`/`mika` allowlist at `MemoryStore::open`.
+**Implementation**
+- Added workspace crate `kira-core`; both engines use its shared `CharacterId`. Emotion accepts safe ASCII IDs of 1–80 characters; memory retains its existing `kira`/`ren`/`mika` allowlist at `MemoryStore::open`.
 - Added shared timestamp validation and `PolicyVersion`; emotion persistence and memory fact creation use the shared validators.
-- Memory delegates SQLite connection setup, WAL/foreign-key configuration, integrity and character-scope checks, online backup/restore, corrupt-file preservation, backup discovery/stamps, and truncate checkpoint to `kira-core`.
-- No new third-party dependencies; `rusqlite` is reused behind the core `sqlite` feature.
-- Source tests were added but not run. No build, local tests, CI, or GitHub Actions were run.
+- Centralized SQLite connection setup, WAL/foreign-key configuration, integrity and character-scope checks, schema-contract verification, online backup/restore, corrupt-file preservation, backup discovery/rotation, filename stamps, and checkpoint primitives.
+- Memory retains only retrieval-index-specific derived-counter validation; backup selection, verification orchestration, rotation, and restore are delegated to `kira-core`.
+- No new third-party dependencies; existing `rusqlite` is reused behind the core `sqlite` feature.
 
-**Remaining before completion**
-- Finish extracting the remaining schema/version verification and recovery/rotation orchestration into shared primitives without changing memory's schema-specific validation or recovery guarantees.
-- Regenerate `rust/Cargo.lock` with Cargo; the current lockfile is already stale from Memory Finalization Task 1 and must not be hand-edited.
-- Final source review; owner testing remains pending by policy.
+**Owner pending**
+- Regenerate `rust/Cargo.lock` with Cargo; it was not hand-edited.
+- Run build/tests and runtime verification. No build, local tests, CI, or GitHub Actions were run by this agent.
 
 **Scope**
 - Create workspace crate `kira-core` containing: the validated `CharacterId` newtype, common error conventions, timestamp validation helpers, a policy-version type, and (behind a cargo feature) the SQLite store primitives now living in `memory_engine/src/store.rs`: open with WAL, identity/schema verification, integrity check, corrupt-file preservation, verified rotating online backup, restore, and checkpoint.
