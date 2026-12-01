@@ -27,6 +27,7 @@ DEFAULT_CHARACTER = "kira"
 SCHEMA_VERSION = 2
 SNAPSHOTS_KEEP = 5
 MAX_PENDING_MESSAGES = 500
+MAX_PENDING_SPOOL_BYTES = 64 * 1024 * 1024
 # Connection timeout policy is owned by sqlite_connection.SqliteConnectionManager.
 
 
@@ -101,6 +102,7 @@ class SqliteChatRepository:
             set_error=lambda message: setattr(self, "last_error", message),
             note_error=self._note_error,
             max_pending=MAX_PENDING_MESSAGES,
+            max_spool_bytes=MAX_PENDING_SPOOL_BYTES,
             persistence_error=PersistenceError,
         )
         self._schema_manager = SqliteSchemaManager(
