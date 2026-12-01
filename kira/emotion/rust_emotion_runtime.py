@@ -300,9 +300,17 @@ class RustEmotionRuntime:
             raise TypeError("event must be a mapping")
         payload = dict(event)
         cid = self._id(payload.get("character_id"))
+        occurred_at = payload.get("occurred_at")
+        if (
+            isinstance(occurred_at, bool)
+            or not isinstance(occurred_at, (int, float))
+            or not math.isfinite(float(occurred_at))
+            or float(occurred_at) < 0
+        ):
+            raise ValueError("event timestamp must be finite and non-negative")
         applied = bool(self._runtime.apply_event(payload))
         if applied:
-            self._mark_dirty(cid, float(payload.get("occurred_at", 0.0)))
+            self._mark_dirty(cid, float(occurred_at))
         return applied
 
     def observe_reply(self, character_id: str, emotions: Sequence[str], intensity: float, now: float) -> None:
@@ -691,8 +699,8 @@ class RustEmotionRuntime:
             raise ValueError("timestamp must be finite and non-negative")
         dirty_since = self._dirty_since.get(cid)
         last_saved = self._last_saved_at.get(cid)
-        # Coalesce bursty writes: persist at most once per second, but never
-        # defer a dirty generation beyond the two-second debounce window.
+        # Coalesce bursty save requests: defer at most two seconds when another
+        # save request arrives; orderly close always flushes any remaining dirty state.
         if (
             dirty_since is not None
             and last_saved is not None
