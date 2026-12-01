@@ -68,7 +68,7 @@ class RustEmotionIntegration:
                 f"Rust feedback classification failed for {character_id}"
             ) from error
 
-    def is_authoritative(self, character_id: str) -> bool:
+    def is_open(self, character_id: str) -> bool:
         with self._lock_for(character_id):
             return character_id in self._runtimes
 
