@@ -1307,6 +1307,33 @@ impl PySelfAwarenessRuntime {
             .map_err(|error| PyValueError::new_err(error.to_string()))?;
         let id = profile.id.clone();
 
+        // SQLite is the authoritative store. Opening it is read-only; a corrupt
+        // database is reported and preserved rather than silently replaced.
+        if py.detach(|| crate::journaled_store::has_database(Path::new(directory), &id)) {
+            let checkpoint = py.detach(|| crate::journaled_store::load_checkpoint(
+                Path::new(directory), &id,
+            ).map_err(PyValueError::new_err))?;
+            let (captured_at, payload) = checkpoint.ok_or_else(|| PyValueError::new_err(
+                "emotion SQLite database exists without a recoverable checkpoint; file preserved",
+            ))?;
+            let candidate = crate::persistence::StoredEnvelope {
+                schema_version: crate::persistence::SIDECAR_SCHEMA_VERSION,
+                captured_at,
+                value: serde_json::json!({
+                    "schema_version": crate::persistence::SIDECAR_SCHEMA_VERSION,
+                    "character_id": id.as_str(),
+                    "captured_at": captured_at,
+                    "aggregate": serde_json::from_str::<serde_json::Value>(&payload)
+                        .map_err(|error| PyValueError::new_err(error.to_string()))?
+                }),
+            };
+            self.with_runtime(py, id.as_str(), move |runtime| {
+                restore_stored_envelope(runtime, &id, &candidate, now, runtime_config_json)
+                    .map_err(PyValueError::new_err)
+            })?;
+            return Ok(captured_at);
+        }
+
         for source_directory in [directory, legacy_directory] {
             let source = Path::new(source_directory);
             let candidates = py.detach(|| {
@@ -1337,7 +1364,7 @@ impl PySelfAwarenessRuntime {
                             runtime.aggregate_snapshot_json(&snapshot_id, now)
                                 .map_err(|error| PyValueError::new_err(error.to_string()))
                         })?;
-                        py.detach(|| crate::persistence::save_sidecar(
+                        py.detach(|| crate::journaled_store::save_checkpoint(
                             Path::new(directory), &id, now, &aggregate,
                         ).map_err(PyValueError::new_err))?;
                         return Ok(candidate.captured_at);
@@ -1361,7 +1388,7 @@ impl PySelfAwarenessRuntime {
             runtime.aggregate_snapshot_json(&snapshot_id, now)
                 .map_err(|error| PyValueError::new_err(error.to_string()))
         })?;
-        py.detach(|| crate::persistence::save_sidecar(
+        py.detach(|| crate::journaled_store::save_checkpoint(
             Path::new(directory), &id, now, &aggregate,
         ).map_err(PyValueError::new_err))?;
         Ok(now)
