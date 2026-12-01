@@ -139,21 +139,34 @@ class VisionFrameOrchestrator:
         with self._lock:
             if session_id is None:
                 self.max_frames_per_minute, self.min_interval_seconds = budget
+                for key in tuple(self._sent_at):
+                    if key not in self._session_budgets and not any(budget):
+                        self._sent_at.pop(key, None)
             else:
-                self._session_budgets[str(session_id or "")] = budget
+                key = str(session_id or "")
+                self._session_budgets[key] = budget
+                if not any(budget):
+                    self._sent_at.pop(key, None)
 
     def _over_budget(self, session_id: str, now: float) -> bool:
-        sent = self._sent_at.setdefault(session_id, deque())
-        while sent and now - sent[0] >= 60.0:
-            sent.popleft()
         max_frames_per_minute, min_interval_seconds = self._session_budgets.get(
             session_id, (self.max_frames_per_minute, self.min_interval_seconds)
         )
+        if not max_frames_per_minute and not min_interval_seconds:
+            self._sent_at.pop(session_id, None)
+            return False
+        sent = self._sent_at.get(session_id)
+        if not sent:
+            return False
+        while sent and now - sent[0] >= 60.0:
+            sent.popleft()
+        if not sent:
+            self._sent_at.pop(session_id, None)
+            return False
         if max_frames_per_minute and len(sent) >= max_frames_per_minute:
             return True
         return bool(
-            min_interval_seconds and sent
-            and now - sent[-1] < min_interval_seconds
+            min_interval_seconds and now - sent[-1] < min_interval_seconds
         )
 
     def decide(
@@ -185,7 +198,13 @@ class VisionFrameOrchestrator:
             else:
                 decision = FrameRoute(context.frame_id, self.DROP, "no_eligible_route")
             if decision.route != self.DROP:
-                self._sent_at.setdefault(context.session_id, deque()).append(moment)
+                max_frames_per_minute, min_interval_seconds = self._session_budgets.get(
+                    context.session_id, (self.max_frames_per_minute, self.min_interval_seconds)
+                )
+                if max_frames_per_minute or min_interval_seconds:
+                    self._sent_at.setdefault(context.session_id, deque()).append(moment)
+                else:
+                    self._sent_at.pop(context.session_id, None)
                 self._budget_decisions[context.frame_id] = (context.session_id, moment)
             self._remember(decision)
             return decision
