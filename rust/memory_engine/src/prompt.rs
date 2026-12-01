@@ -178,7 +178,11 @@ pub fn build_block(
 }
 
 fn select_facts(facts: &[FactRecord], query: Option<&str>, limit: usize, now: i64) -> Vec<FactRecord> {
-    let current: Vec<_> = facts.iter().filter(|fact| fact.valid_to.is_none_or(|expiry| expiry > now)).cloned().collect();
+    let current: Vec<_> = facts.iter().filter(|fact| {
+        fact.valid_to.is_none_or(|expiry| expiry > now)
+            && !matches!(fact.predicate.as_str(), "event" | "promise" | "joke" | "moment")
+            && fact.category != "event"
+    }).cloned().collect();
     if query.is_none() {
         let mut recent = current;
         recent.sort_by_key(|fact| fact.updated_at);
