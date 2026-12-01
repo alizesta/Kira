@@ -15,6 +15,7 @@ pub use evidence::{
 pub use reflection::ReflectionHint;
 
 pub const MAX_REFLECTION_HINT_CHARS: usize = 220;
+pub const MAX_TOOL_OBSERVATIONS: usize = 8;
 pub const MAX_REFLECTION_TTL_SECONDS: i64 = 3_600;
 pub const MAX_SELF_MODEL_EVIDENCE: usize = 128;
 pub const MAX_CAPABILITY_ESTIMATES: usize = 64;
@@ -437,7 +438,7 @@ impl SelfModel {
     ) -> Result<ToolEvidenceOutcome, SelfModelError> {
         let hint_text: String = hint_text.split_whitespace().collect::<Vec<_>>().join(" ")
             .chars().take(MAX_REFLECTION_HINT_CHARS).collect();
-        let tools = tools.iter().take(8).collect::<Vec<_>>();
+        let tools = tools.iter().take(MAX_TOOL_OBSERVATIONS).collect::<Vec<_>>();
         if tools.is_empty() && hint_text.is_empty() {
             return Ok(ToolEvidenceOutcome::default());
         }
