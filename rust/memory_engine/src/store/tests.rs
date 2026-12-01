@@ -186,8 +186,8 @@ use std::time::{SystemTime, UNIX_EPOCH};
         assert_eq!(voices.len(), 1);
         assert_eq!(voices[0].text, "updated voice");
 
-        assert_ne!(store.quarantine(&character, "rejected input", "{\\"id\\":1}", 20).unwrap(), 0);
-        assert_eq!(store.quarantine(&character, "rejected input", "{\\"id\\":1}", 20).unwrap(), 0);
+        assert_ne!(store.quarantine(&character, r#"{"id":1}"#, 20).unwrap(), 0);
+        assert_eq!(store.quarantine(&character, r#"{"id":1}"#, 20).unwrap(), 0);
         assert_eq!(store.memory_counts(&character).unwrap().quarantine_items, 1);
 
         drop(store);
