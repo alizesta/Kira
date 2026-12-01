@@ -8,6 +8,15 @@ from typing import Any
 CONTRACT_VERSION = 1
 
 
+def _character_id(value: Any) -> str:
+    result = str(value or "")
+    if not (1 <= len(result) <= 80) or not result.isascii() or not all(
+        char.isalnum() or char in "_-" for char in result
+    ):
+        raise ValueError("character_id must be a safe ASCII ID of 1..=80 characters")
+    return result
+
+
 def _timestamp(value: Any, field: str) -> float:
     if isinstance(value, bool):
         raise ValueError(f"{field} must be a finite non-negative timestamp")
@@ -21,6 +30,46 @@ def _timestamp(value: Any, field: str) -> float:
 
 
 @dataclass(frozen=True)
+class MessageAffect:
+    character_id: str
+    message_id: str
+    occurred_at: float
+    state_labels: tuple[str, ...]
+    confidence: float
+    contract_version: int = CONTRACT_VERSION
+
+    @classmethod
+    def from_mapping(cls, value: dict[str, Any]) -> "MessageAffect":
+        affect = cls(
+            contract_version=int(value.get("contract_version", 0)),
+            character_id=_character_id(value.get("character_id")),
+            message_id=str(value.get("message_id") or ""),
+            occurred_at=_timestamp(value.get("occurred_at"), "occurred_at"),
+            state_labels=tuple(str(label) for label in value.get("state_labels", ())),
+            confidence=float(value.get("confidence")),
+        )
+        affect.validate()
+        return affect
+
+    def validate(self) -> None:
+        if self.contract_version != CONTRACT_VERSION or not self.message_id.strip() or len(self.message_id) > 128:
+            raise ValueError("invalid message affect version or message ID")
+        _character_id(self.character_id)
+        _timestamp(self.occurred_at, "occurred_at")
+        if len(self.state_labels) > 16 or any(not label.strip() or len(label) > 48 for label in self.state_labels):
+            raise ValueError("message affect state labels are outside supported bounds")
+        if not math.isfinite(self.confidence) or not 0 <= self.confidence <= 1:
+            raise ValueError("message affect confidence must be within [0, 1]")
+
+    def to_mapping(self) -> dict[str, Any]:
+        return {
+            "contract_version": self.contract_version, "character_id": self.character_id,
+            "message_id": self.message_id, "occurred_at": self.occurred_at,
+            "state_labels": list(self.state_labels), "confidence": self.confidence,
+        }
+
+
+@dataclass(frozen=True)
 class EmotionProjection:
     character_id: str
     observed_at: float
@@ -31,7 +80,10 @@ class EmotionProjection:
     contract_version: int = CONTRACT_VERSION
 
     def validate(self) -> None:
-        if self.contract_version != CONTRACT_VERSION or not self.character_id.strip():
+        if self.contract_version != CONTRACT_VERSION:
+            raise ValueError("invalid emotion projection version")
+        _character_id(self.character_id)
+        if not self.character_id.strip():
             raise ValueError("invalid emotion projection version or character scope")
         _timestamp(self.observed_at, "observed_at")
         if not self.dominant_state.strip() or len(self.dominant_state) > 48:
@@ -69,7 +121,10 @@ class MemoryCandidate:
         return candidate
 
     def validate(self) -> None:
-        if self.contract_version != CONTRACT_VERSION or not self.character_id.strip():
+        if self.contract_version != CONTRACT_VERSION:
+            raise ValueError("invalid memory candidate version")
+        _character_id(self.character_id)
+        if not self.character_id.strip():
             raise ValueError("invalid memory candidate version or character scope")
         if not self.candidate_id.strip() or len(self.candidate_id) > 128:
             raise ValueError("invalid memory candidate ID")
@@ -98,7 +153,10 @@ class InitiativeContext:
     contract_version: int = CONTRACT_VERSION
 
     def validate(self) -> None:
-        if self.contract_version != CONTRACT_VERSION or not self.character_id.strip():
+        if self.contract_version != CONTRACT_VERSION:
+            raise ValueError("invalid Initiative context version")
+        _character_id(self.character_id)
+        if not self.character_id.strip():
             raise ValueError("invalid Initiative context version or character scope")
         evaluated_at = _timestamp(self.evaluated_at, "evaluated_at")
         self.emotion.validate()
