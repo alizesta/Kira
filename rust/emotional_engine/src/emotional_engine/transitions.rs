@@ -545,7 +545,7 @@ fn bump_emotion(state: &mut EmotionalState, name: &str, amount: f64) {
             .emotion_momentum
             .entry(name.to_string())
             .or_insert(0.0);
-        *momentum = round_three((*momentum * crate::policy::MOMENTUM_PREVIOUS_WEIGHT + amount * crate::policy::MOMENTUM_NEW_WEIGHT).clamp(-100.0, 100.0));
+        *momentum = round_three((*momentum * crate::policy::MOMENTUM_PREVIOUS_WEIGHT + amount * crate::policy::MOMENTUM_NEW_WEIGHT).clamp(-crate::policy::ENERGY_MAX, crate::policy::ENERGY_MAX));
         momentum.abs() < crate::policy::MIN_EMOTION_MOMENTUM
     };
     if remove_momentum {
