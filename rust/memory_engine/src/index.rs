@@ -374,9 +374,25 @@ mod tests {
         let created = kira_store.create_fact(
             &kira, &draft("کاربر درباره سفر و اضطراب صحبت کرد","سفر و اضطراب"), 1
         ).unwrap();
+        let mut future_lexical = draft("کاربر درباره سفر آینده صحبت کرد","سفر آینده");
+        future_lexical.valid_from = 100;
+        let future_lexical = kira_store.create_fact(&kira, &future_lexical, 2).unwrap();
+        let mut future_pinned = draft("نام کاربر Future Name است","Future Name");
+        future_pinned.predicate = "name".to_owned();
+        future_pinned.valid_from = 100;
+        let future_pinned = kira_store.create_fact(&kira, &future_pinned, 2).unwrap();
         let first = kira_store.retrieve(&kira,"سفر اضطراب",6,2,crate::retrieve::DEFAULT_TERM_DF_CAP).unwrap();
         assert!(first.iter().any(|item| item.id == created.id.as_str()));
+        let before_start = kira_store.retrieve(
+            &kira, "سفر آینده", 6, 50, crate::retrieve::DEFAULT_TERM_DF_CAP,
+        ).unwrap();
+        assert!(before_start.iter().all(|item| item.id != future_lexical.id.as_str()));
+        let pinned_before_start = kira_store.retrieve(
+            &kira, "", 6, 50, crate::retrieve::DEFAULT_TERM_DF_CAP,
+        ).unwrap();
+        assert!(pinned_before_start.iter().all(|item| item.id != future_pinned.id.as_str()));
         kira_store.save_vector(&kira,&created.id,"test-embedding",1,&[1.0,0.0,0.0],2).unwrap();
+        kira_store.save_vector(&kira,&future_lexical.id,"test-embedding",1,&[1.0,0.0,0.0],2).unwrap();
         assert_eq!(kira_store.rebuild_index(&kira).unwrap(),1);
         let semantic = kira_store.semantic_search(
             &kira,"test-embedding",1,&[1.0,0.0,0.0],&[created.id.to_string()],10,3
@@ -389,6 +405,13 @@ mod tests {
         ).unwrap();
         assert!(hybrid.iter().any(|item| item.id == created.id.as_str()),
             "semantic-only candidates must be hydrated into hybrid results");
+        let before_start_hybrid = kira_store.retrieve_hybrid(
+            &kira, "an unrelated semantic query", Some(&[1.0,0.0,0.0]),
+            Some("test-embedding"), 1, 6, 50,
+            crate::retrieve::DEFAULT_TERM_DF_CAP, 10,
+        ).unwrap();
+        assert!(before_start_hybrid.iter().all(|item| item.id != future_lexical.id.as_str()),
+            "future-dated facts must not leak through semantic retrieval");
         assert!(ren_store.retrieve(&ren,"سفر اضطراب",6,2,crate::retrieve::DEFAULT_TERM_DF_CAP).unwrap().is_empty());
 
         let changed = draft("کاربر درباره گرافیک و بازی صحبت کرد","گرافیک و بازی");
