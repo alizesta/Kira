@@ -1,7 +1,6 @@
 """Provider settings feature controller."""
 import copy
 import logging
-import re
 import time
 
 from PySide6.QtCore import Slot
