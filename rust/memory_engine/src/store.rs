@@ -1078,8 +1078,10 @@ impl MemoryStore {
     /// Clear all memory-owned data atomically and advance the backfill watermark.
     pub fn clear_all_memory(&self, character_id: &CharacterId, history_watermark: &str) -> Result<(), MemoryError> {
         self.ensure_scope(character_id)?;
-        if history_watermark.trim().is_empty() || history_watermark.len() > 256 {
-            return Err(MemoryError::InvalidInput("history watermark is required"));
+        let watermark = history_watermark.trim().parse::<i64>()
+            .map_err(|_| MemoryError::InvalidInput("history watermark must be a non-negative chat message ID"))?;
+        if watermark < 0 {
+            return Err(MemoryError::InvalidInput("history watermark must be a non-negative chat message ID"));
         }
         let mut connection = self.lock_writer()?;
         let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
@@ -1096,9 +1098,9 @@ impl MemoryStore {
             [],
         )?;
         transaction.execute(
-            "INSERT INTO meta(key,value) VALUES('history_watermark',?1),('writer_cursor','0'),('summarized','0'),('last_archive_count','0'),('last_reply','')
+            "INSERT INTO meta(key,value) VALUES('history_watermark',?1),('writer_cursor',?1),('summarized','0'),('last_archive_count','0'),('last_reply','')
              ON CONFLICT(key) DO UPDATE SET value=excluded.value",
-            params![history_watermark],
+            params![watermark.to_string()],
         )?;
         transaction.commit()?;
         Ok(())
