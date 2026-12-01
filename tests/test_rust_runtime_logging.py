@@ -86,3 +86,31 @@ def test_forward_rust_event_is_written_to_the_shared_archive_without_secrets(
     assert '"character_id":"mika"' in content
     assert "[REDACTED]" in content
     assert "sk-abcdefghijklmnopqrstuvwxyz" not in content
+
+
+
+def test_runtime_success_events_are_captured_for_30_seconds_every_five_minutes(
+    tmp_path, monkeypatch
+):
+    clock = {"now": 1_000.0}
+    monkeypatch.setattr(runtime_logging.time, "monotonic", lambda: clock["now"])
+
+    writer = runtime_logging.RuntimeLogWriter()
+    seen = []
+    writer.add_listener(seen.append)
+    writer.set_log_directory(tmp_path)
+
+    writer.record_event("emotion_engine", "snapshot", status="success")
+    clock["now"] = 1_031.0
+    writer.record_event("emotion_engine", "snapshot", status="success")
+    writer.record_event("emotion_engine", "snapshot", status="error")
+    clock["now"] = 1_299.0
+    writer.record_event("emotion_engine", "snapshot", status="success")
+    clock["now"] = 1_300.0
+    writer.record_event("emotion_engine", "snapshot", status="success")
+
+    assert writer.flush(1.0)
+    assert len(seen) == 3
+    assert sum('"status":"success"' in line for line in seen) == 2
+    assert sum('"status":"error"' in line for line in seen) == 1
+    assert any('"suppressed_success_events_since_last_window":2' in line for line in seen)
