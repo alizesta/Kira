@@ -206,7 +206,10 @@ class MemoryServiceAdapter:
             content = str(content or "")
             message_id = chat_memory.message_id_for(role, content, character_id)
             if message_id is None:
-                message_id = f"live:{uuid.uuid4().hex}"
+                # Never persist an unwatermarked transient ID. The durable chat
+                # history backfill will pick this message up once it is committed.
+                self._schedule_backfill_worker(character_id)
+                return
             local_now = datetime.now().astimezone()
             item = (str(message_id), role, content, int(local_now.timestamp()), local_now.date().isoformat(),
                     local_now.hour, role != "assistant" or not classify(content, mode="chat"))
