@@ -43,6 +43,7 @@ def _make_evidence_db(path: Path) -> None:
                 100, NULL, 100, 110
             );
             INSERT INTO evidence VALUES (1, 'fact-db-1', 'msg-7', 'user', 'I like tea', 105);
+            INSERT INTO evidence VALUES (2, 'fact-db-1', 'msg-8', 'user', 'I like tea', 106);
             INSERT INTO meta VALUES ('seen_upto', '77');
             INSERT INTO meta VALUES ('writer_upto', '88');
             INSERT INTO quarantine VALUES (1, 'bad source', '{"x":1}', 120);
