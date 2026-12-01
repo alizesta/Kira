@@ -327,7 +327,7 @@ where
         })();
         match result {
             Ok(()) => verified.push(candidate),
-            Err(CoreError::Integrity(_)) => continue,
+            Err(CoreError::Integrity(_)) | Err(CoreError::Sqlite(_)) => continue,
             Err(error) => return Err(error),
         }
     }
@@ -370,7 +370,7 @@ where
                 std::fs::rename(&temporary, database_path)?;
                 return Ok(backup);
             }
-            Err(CoreError::Integrity(_)) => continue,
+            Err(CoreError::Integrity(_)) | Err(CoreError::Sqlite(_)) => continue,
             Err(error) => return Err(error),
         }
     }
