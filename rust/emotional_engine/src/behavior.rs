@@ -100,8 +100,8 @@ fn components(mood: &Value) -> Vec<(String,f64)> {
         for item in items.iter().take(crate::policy::BEHAVIOR_COMPONENTS_MAX_COUNT) {
             if let Some(pair)=item.as_array() {
                 let name=pair.first().and_then(Value::as_str).unwrap_or("neutral").to_owned();
-                let strength=number(pair.get(1),100.0);
-                out.push((name,clamp(strength,0.0,100.0)/100.0));
+                let strength=number(pair.get(1),crate::policy::ENERGY_MAX);
+                out.push((name,clamp(strength,0.0,crate::policy::ENERGY_MAX)/crate::policy::ENERGY_MAX));
             } else if let Some(name)=item.as_str() { out.push((name.to_owned(),1.0)); }
         }
     } else if let Some(momentum)=mood.get("emotional_components").and_then(Value::as_object).filter(|map| map.values().any(|value| number(Some(value),0.0).abs() > f64::EPSILON)) {
@@ -111,7 +111,7 @@ fn components(mood: &Value) -> Vec<(String,f64)> {
                 .then_with(|| name_a.cmp(name_b))
         });
         for (name,value) in ranked.into_iter().take(crate::policy::BEHAVIOR_COMPONENTS_MAX_COUNT) {
-            out.push((name.clone(),clamp(number(Some(value),0.0),-100.0,100.0)/100.0));
+            out.push((name.clone(),clamp(number(Some(value),0.0),-crate::policy::ENERGY_MAX,crate::policy::ENERGY_MAX)/crate::policy::ENERGY_MAX));
         }
     } else {
         let name=mood.get("emotion").and_then(Value::as_str).unwrap_or("neutral").to_owned();
@@ -120,7 +120,7 @@ fn components(mood: &Value) -> Vec<(String,f64)> {
             for item in items.iter().take(crate::policy::BEHAVIOR_COMPONENTS_MAX_COUNT) {
                 if let Some(pair)=item.as_array() {
                     out.push((pair.first().and_then(Value::as_str).unwrap_or("neutral").to_owned(),
-                        clamp(number(pair.get(1),100.0),0.0,100.0)/100.0));
+                        clamp(number(pair.get(1),crate::policy::ENERGY_MAX),0.0,crate::policy::ENERGY_MAX)/crate::policy::ENERGY_MAX));
                 }
             }
         }
@@ -176,7 +176,7 @@ pub fn decide(user_text: &str, mood: &Value, mode_name: &str, initiative: &str) 
         }
         let rel=mood.get("relationship").unwrap_or(&Value::Null);
         let closeness=number(rel.get("closeness"),0.0);
-        let trust=number(rel.get("trust"),50.0);
+        let trust=number(rel.get("trust"),crate::policy::DEFAULT_RELATIONSHIP_TRUST);
         let tension=number(rel.get("tension"),0.0);
         if *name=="affectionate" { score += (closeness-crate::policy::BEHAVIOR_RELATIONSHIP_CLOSENESS_THRESHOLD).max(0.0)*crate::policy::BEHAVIOR_RELATIONSHIP_CLOSENESS_WEIGHT; }
         if (*name=="gentle"||*name=="balanced") && trust<crate::policy::BEHAVIOR_RELATIONSHIP_TRUST_THRESHOLD { score += (crate::policy::BEHAVIOR_RELATIONSHIP_TRUST_THRESHOLD-trust)*crate::policy::BEHAVIOR_RELATIONSHIP_TRUST_WEIGHT; }
@@ -187,8 +187,8 @@ pub fn decide(user_text: &str, mood: &Value, mode_name: &str, initiative: &str) 
                     .or_else(|| memory.get("provenance").and_then(|p| p.get("user_interaction"))
                         .and_then(|p| p.get("signal")).and_then(Value::as_str))
                     .unwrap_or("");
-                let impact=clamp(number(memory.get("impact"),0.0),0.0,100.0);
-                score += crate::policy::memory_signal_bias(signal,name)*impact/100.0;
+                let impact=clamp(number(memory.get("impact"),0.0),0.0,crate::policy::ENERGY_MAX);
+                score += crate::policy::memory_signal_bias(signal,name)*impact/crate::policy::ENERGY_MAX;
             }
         }
         scores.insert((*name).to_owned(),score);
