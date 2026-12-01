@@ -68,11 +68,18 @@ class _QtLogHandler(logging.Handler):
 
     def emit(self, record):
         try:
+            message = self.format(record)
+            request_trace_record = (
+                record.name == "kira.request_trace"
+                and (record.getMessage().startswith("{")
+                     or record.getMessage().startswith("[gemini] {")
+                     or record.getMessage().startswith("[vision] {"))
+            )
             self._capture.write_line(
-                self.format(record),
+                message,
                 source="python-logging",
                 recorded_at=datetime.fromtimestamp(record.created).astimezone(),
-                persist=record.name != "kira.request_trace",
+                persist=not request_trace_record,
             )
         except Exception:
             self.handleError(record)
