@@ -247,16 +247,22 @@ def _persona_bundle(data_dir: Path, character_id: str) -> tuple[dict, dict]:
         hour_counts = [_stamp(value) for value in hours]
         messages = _stamp(habits.get("messages"))
         chars = _stamp(habits.get("chars"))
-        first_seen = _stamp(habits.get("first_seen"))
+        first_seen_raw = habits.get("first_seen")
+        first_seen = _stamp(first_seen_raw) if first_seen_raw is not None else None
+        first_seen_date = habits.get("first_seen_date")
+        if first_seen_date is not None:
+            if not isinstance(first_seen_date, str) or len(first_seen_date) != 10 or first_seen_date[4:5] != "-" or first_seen_date[7:8] != "-":
+                raise RuntimeError(f"Legacy first_seen_date in {persona_path.name} is malformed")
         if any(value > 1_000_000_000 for value in hour_counts + [messages, chars]):
             raise RuntimeError(f"Legacy habit counters in {persona_path.name} exceed the Rust storage limit")
-        if first_seen > 4_102_444_800:
+        if first_seen is not None and first_seen > 4_102_444_800:
             raise RuntimeError(f"Legacy first_seen in {persona_path.name} exceeds the supported timestamp range")
         bundle["habits"] = {
             "hours": hour_counts,
             "messages": messages,
             "chars": chars,
             "first_seen": first_seen,
+            "first_seen_date": first_seen_date,
             "days": unique_days,
         }
     bundle["metadata"]["summarized"] = str(_stamp(persona.get("summarized")))
