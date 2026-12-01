@@ -132,6 +132,8 @@ impl Deref for ReaderConnection<'_> {
 
 impl Drop for ReaderConnection<'_> {
     fn drop(&mut self) {
+        // SAFETY: the lease owns exactly one initialized connection; ManuallyDrop
+        // prevents automatic destruction, and Drop takes that ownership once.
         let connection = unsafe { ManuallyDrop::take(&mut self.connection) };
         if let Ok(mut pool) = self.pool.lock() {
             if pool.len() < READ_CONNECTION_POOL_CAPACITY {
