@@ -171,15 +171,7 @@ pub fn has_sidecar_files(directory: &Path, id: &CharacterId) -> bool {
 }
 
 fn rollback_path(directory: &Path, id: &CharacterId) -> PathBuf {
-    directory.join(format!("{}.authority.rollback.json", id.as_str()))
-}
-
-fn active_marker_path(directory: &Path, id: &CharacterId) -> PathBuf {
-    directory.join(format!("{}.authority.active.json", id.as_str()))
-}
-
-fn disabled_marker_path(directory: &Path, id: &CharacterId) -> PathBuf {
-    directory.join(format!("{}.authority.disabled.json", id.as_str()))
+    directory.join(format!("{}.emotion.previous.json", id.as_str()))
 }
 
 #[cfg(windows)]
@@ -280,19 +272,6 @@ fn atomic_write(path: &Path, encoded: &str) -> Result<(), String> {
         return Err(io_error("atomic persistence replacement failed", error));
     }
     sync_directory(parent).map_err(|error| io_error("cannot sync persistence directory", error))
-}
-
-fn durable_remove(path: &Path) -> Result<(), String> {
-    match fs::remove_file(path) {
-        Ok(()) => {}
-        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(()),
-        Err(error) => return Err(io_error("cannot remove persistence marker", error)),
-    }
-    if let Some(parent) = path.parent() {
-        sync_directory(parent)
-            .map_err(|error| io_error("cannot sync persistence directory after removal", error))?;
-    }
-    Ok(())
 }
 
 fn encode(value: &Value) -> Result<String, String> {
@@ -422,128 +401,6 @@ pub fn seal_recovery_generation(directory: &Path, id: &CharacterId) -> Result<Pa
     Ok(backup)
 }
 
-pub fn read_active_marker(
-    directory: &Path,
-    id: &CharacterId,
-) -> Result<Option<(u32, f64, bool)>, String> {
-    let path = active_marker_path(directory, id);
-    let Some(value) = read_json(&path)? else {
-        return Ok(None);
-    };
-    let schema = value
-        .get("schema_version")
-        .and_then(Value::as_u64)
-        .and_then(|version| u32::try_from(version).ok())
-        .ok_or_else(|| "authority marker schema is invalid".to_owned())?;
-    let expected_keys: &[&str] = if schema == 1 {
-        &["schema_version", "character_id", "captured_at", "rollback_journal"]
-    } else if schema == 2 {
-        &[
-            "schema_version",
-            "character_id",
-            "captured_at",
-            "rollback_journal",
-            "owner_approved_unverified",
-        ]
-    } else {
-        return Err("authority marker schema is unsupported".to_owned());
-    };
-    let expected_journal = format!("{}.authority.rollback.json", id.as_str());
-    if !exact_keys(&value, expected_keys)
-        || value.get("character_id").and_then(Value::as_str) != Some(id.as_str())
-        || value.get("rollback_journal").and_then(Value::as_str) != Some(expected_journal.as_str())
-    {
-        return Err("authority marker failed character or field validation".to_owned());
-    }
-    let captured_at = finite_timestamp(number(&value, "captured_at"))
-        .ok_or_else(|| "authority marker timestamp is invalid".to_owned())?;
-    let owner_approved = if schema == 2 {
-        value
-            .get("owner_approved_unverified")
-            .and_then(Value::as_bool)
-            .ok_or_else(|| "authority marker approval flag is invalid".to_owned())?
-    } else {
-        false
-    };
-    Ok(Some((schema, captured_at, owner_approved)))
-}
-
-pub fn write_active_marker(
-    directory: &Path,
-    id: &CharacterId,
-    captured_at: f64,
-    owner_approved_unverified: bool,
-) -> Result<(), String> {
-    if !captured_at.is_finite() || captured_at < 0.0 {
-        return Err("authority marker timestamp is invalid".to_owned());
-    }
-    let marker = json!({
-        "schema_version": 2,
-        "character_id": id.as_str(),
-        "captured_at": captured_at,
-        "rollback_journal": format!("{}.authority.rollback.json", id.as_str()),
-        "owner_approved_unverified": owner_approved_unverified,
-    });
-    let path = active_marker_path(directory, id);
-    atomic_write(&path, &encode(&marker)?)?;
-    if read_active_marker(directory, id)?.is_none() {
-        return Err("authority marker could not be read back".to_owned());
-    }
-    let saved = read_json(&path)?.ok_or_else(|| "authority marker disappeared after write".to_owned())?;
-    if saved != marker {
-        return Err("authority marker read-back did not match the written marker".to_owned());
-    }
-    Ok(())
-}
-
-pub fn clear_active_marker(directory: &Path, id: &CharacterId) -> Result<(), String> {
-    durable_remove(&active_marker_path(directory, id))
-}
-
-pub fn is_rollback_disabled(directory: &Path, id: &CharacterId) -> Result<bool, String> {
-    let path = disabled_marker_path(directory, id);
-    let Some(value) = read_json(&path)? else {
-        return Ok(false);
-    };
-    if !exact_keys(&value, &["schema_version", "character_id", "disabled_at"])
-        || value.get("schema_version").and_then(Value::as_u64) != Some(1)
-        || value.get("character_id").and_then(Value::as_str) != Some(id.as_str())
-        || finite_timestamp(number(&value, "disabled_at")).is_none()
-    {
-        return Err("authority rollback marker failed validation".to_owned());
-    }
-    Ok(true)
-}
-
-pub fn write_rollback_disabled_marker(
-    directory: &Path,
-    id: &CharacterId,
-    disabled_at: f64,
-) -> Result<(), String> {
-    if !disabled_at.is_finite() || disabled_at < 0.0 {
-        return Err("authority rollback marker timestamp is invalid".to_owned());
-    }
-    let marker = json!({
-        "schema_version": 1,
-        "character_id": id.as_str(),
-        "disabled_at": disabled_at,
-    });
-    let path = disabled_marker_path(directory, id);
-    atomic_write(&path, &encode(&marker)?)?;
-    if !is_rollback_disabled(directory, id)? {
-        return Err("authority rollback marker could not be read back".to_owned());
-    }
-    let saved = read_json(&path)?.ok_or_else(|| "authority rollback marker disappeared after write".to_owned())?;
-    if saved != marker {
-        return Err("authority rollback marker read-back did not match the written marker".to_owned());
-    }
-    Ok(())
-}
-
-pub fn clear_rollback_disabled_marker(directory: &Path, id: &CharacterId) -> Result<(), String> {
-    durable_remove(&disabled_marker_path(directory, id))
-}
-
 pub fn load_rollback_point(
     directory: &Path,
     id: &CharacterId,
@@ -553,8 +410,10 @@ pub fn load_rollback_point(
         return Err("rollback restore timestamp is invalid".to_owned());
     }
     let path = rollback_path(directory, id);
+    let legacy_path = directory.join(format!("{}.authority.rollback.json", id.as_str()));
     let value = read_json(&path)?
-        .ok_or_else(|| "Rust rollback checkpoint is missing".to_owned())?;
+        .or(read_json(&legacy_path)?)
+        .ok_or_else(|| "Rust previous-generation checkpoint is missing".to_owned())?;
     if !exact_keys(&value, &["schema_version", "character_id", "captured_at", "aggregate"])
         || value.get("schema_version").and_then(Value::as_u64) != Some(2)
         || value.get("character_id").and_then(Value::as_str) != Some(id.as_str())
@@ -662,7 +521,7 @@ mod tests {
     }
 
     #[test]
-    fn rollback_checkpoint_and_authority_markers_are_character_scoped() {
+    fn previous_generation_checkpoint_is_character_scoped() {
         let directory = directory();
         let kira = character("kira");
         let ren = character("ren");
@@ -673,21 +532,6 @@ mod tests {
         let restored: Value = serde_json::from_str(&restored).unwrap();
         assert!(aggregate_matches(&restored, &kira, 10.0));
         assert!(load_rollback_point(&directory, &ren, 20.0).is_err());
-
-        write_active_marker(&directory, &kira, 10.0, true).unwrap();
-        assert_eq!(
-            read_active_marker(&directory, &kira).unwrap(),
-            Some((2, 10.0, true))
-        );
-        assert_eq!(read_active_marker(&directory, &ren).unwrap(), None);
-        write_rollback_disabled_marker(&directory, &kira, 12.0).unwrap();
-        assert!(is_rollback_disabled(&directory, &kira).unwrap());
-        assert!(!is_rollback_disabled(&directory, &ren).unwrap());
-
-        clear_active_marker(&directory, &kira).unwrap();
-        clear_rollback_disabled_marker(&directory, &kira).unwrap();
-        assert_eq!(read_active_marker(&directory, &kira).unwrap(), None);
-        assert!(!is_rollback_disabled(&directory, &kira).unwrap());
 
         fs::remove_dir_all(directory).unwrap();
     }
