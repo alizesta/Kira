@@ -58,7 +58,7 @@ impl Default for EmotionalState {
 
 pub(super) fn clamp(value: f64) -> f64 {
     if value.is_finite() {
-        value.clamp(0.0, 100.0)
+        value.clamp(0.0, crate::policy::ENERGY_MAX)
     } else {
         0.0
     }
@@ -126,13 +126,13 @@ pub(super) fn decode(payload: &str) -> Result<EmotionalState, String> {
         state.last_user_signals.drain(0..excess);
     }
     let invalid_emotions = state.emotions.iter().any(|(key, value)| {
-        !EMOTIONS.contains(&key.as_str()) || !value.is_finite() || !(0.0..=100.0).contains(value)
+        !EMOTIONS.contains(&key.as_str()) || !value.is_finite() || !(0.0..=crate::policy::ENERGY_MAX).contains(value)
     });
     let invalid_behaviors = state.behaviors.iter().any(|(key, value)| {
         !BEHAVIORS.contains(&key.as_str()) || !value.is_finite() || !(0.0..=100.0).contains(value)
     });
     let invalid_momentum = state.emotion_momentum.iter().any(|(key, value)| {
-        !EMOTIONS.contains(&key.as_str()) || !value.is_finite() || !(-100.0..=100.0).contains(value)
+        !EMOTIONS.contains(&key.as_str()) || !value.is_finite() || !(-crate::policy::ENERGY_MAX..=crate::policy::ENERGY_MAX).contains(value)
     }) || state.active_emotion.as_ref().is_some_and(|name| {
         !EMOTIONS.contains(&name.as_str()) || !state.emotions.contains_key(name)
     });
@@ -150,7 +150,7 @@ pub(super) fn decode(payload: &str) -> Result<EmotionalState, String> {
         || !state.last_interaction.is_finite()
         || state.last_interaction < 0.0
         || !state.energy.is_finite()
-        || !(0.0..=100.0).contains(&state.energy)
+        || !(0.0..=crate::policy::ENERGY_MAX).contains(&state.energy)
         || invalid_emotions
         || invalid_behaviors
         || invalid_recent_events
