@@ -370,14 +370,18 @@ pub fn save_sidecar(
         return Err("refusing to overwrite a newer persisted character generation".to_owned());
     }
     if let Some(previous) = candidates.first() {
-        atomic_write(&backup, &encode(&previous.value)?)?;
+        let previous_aggregate = previous.value.get("aggregate").unwrap_or(&previous.value);
+        atomic_write(&backup, &encode(previous_aggregate)?)?;
     }
     atomic_write(&primary, &encoded)?;
 
     let written = read_json(&primary)?
         .ok_or_else(|| "persisted aggregate disappeared after atomic write".to_owned())?;
     let validated = validate_envelope(&written, id, now)?;
-    if validated.schema_version != SIDECAR_SCHEMA_VERSION || written != envelope {
+    if validated.schema_version != SIDECAR_SCHEMA_VERSION
+        || !aggregate_matches(&written, id, now)
+        || written != aggregate
+    {
         return Err("persisted aggregate read-back did not match the saved generation".to_owned());
     }
     Ok(primary)
@@ -397,17 +401,12 @@ pub fn save_rollback_point(
     if !aggregate_matches(&aggregate, id, captured_at) {
         return Err("rollback checkpoint has an invalid character scope or timestamp".to_owned());
     }
-    let checkpoint = json!({
-        "schema_version": 2,
-        "character_id": id.as_str(),
-        "captured_at": captured_at,
-        "aggregate": aggregate,
-    });
+    // Rollback points use the same canonical aggregate document; no second envelope schema.
     let path = rollback_path(directory, id);
-    atomic_write(&path, &encode(&checkpoint)?)?;
+    atomic_write(&path, &encode(&aggregate)?)?;
     let read_back = read_json(&path)?
         .ok_or_else(|| "rollback checkpoint disappeared after write".to_owned())?;
-    if read_back != checkpoint {
+    if read_back != aggregate {
         return Err("rollback checkpoint read-back did not match captured state".to_owned());
     }
     Ok(path)
@@ -421,7 +420,8 @@ pub fn seal_recovery_generation(directory: &Path, id: &CharacterId) -> Result<Pa
         return Err("cannot seal a legacy sidecar generation".to_owned());
     }
     let backup = backup_path(directory, id);
-    atomic_write(&backup, &encode(&candidate.value)?)?;
+    let aggregate = candidate.value.get("aggregate").unwrap_or(&candidate.value);
+    atomic_write(&backup, &encode(aggregate)?)?;
     Ok(backup)
 }
 
@@ -438,6 +438,15 @@ pub fn load_rollback_point(
     let value = read_json(&path)?
         .or(read_json(&legacy_path)?)
         .ok_or_else(|| "Rust previous-generation checkpoint is missing".to_owned())?;
+    if value.get("schema_version").and_then(Value::as_u64) == Some(AGGREGATE_SCHEMA) {
+        let captured_at = finite_timestamp(number(&value, "captured_at"))
+            .ok_or_else(|| "Rust rollback checkpoint timestamp is invalid".to_owned())?;
+        if captured_at > now || !aggregate_matches(&value, id, captured_at) {
+            return Err("canonical Rust rollback aggregate failed scope or timestamp validation".to_owned());
+        }
+        return Ok((captured_at, encode(&value)?));
+    }
+    // Read-only compatibility for rollback envelopes written before schema v5.
     if !exact_keys(&value, &["schema_version", "character_id", "captured_at", "aggregate"])
         || value.get("schema_version").and_then(Value::as_u64) != Some(2)
         || value.get("character_id").and_then(Value::as_str) != Some(id.as_str())
@@ -449,11 +458,14 @@ pub fn load_rollback_point(
     if captured_at > now {
         return Err("Rust rollback checkpoint is from the future".to_owned());
     }
-    let aggregate = value
-        .get("aggregate")
+    let aggregate = value.get("aggregate")
         .ok_or_else(|| "Rust rollback aggregate is missing".to_owned())?;
-    if !aggregate_matches(aggregate, id, captured_at) {
-        return Err("Rust rollback aggregate failed scope or timestamp validation".to_owned());
+    let schema = aggregate.get("schema_version").and_then(Value::as_u64);
+    if !matches!(schema, Some(LEGACY_AGGREGATE_SCHEMA) | Some(AGGREGATE_SCHEMA))
+        || aggregate.get("character_id").and_then(Value::as_str) != Some(id.as_str())
+        || number(aggregate, "captured_at").is_none_or(|stored| (stored - captured_at).abs() > TIMESTAMP_TOLERANCE)
+    {
+        return Err("legacy Rust rollback aggregate failed scope or timestamp validation".to_owned());
     }
     Ok((captured_at, encode(aggregate)?))
 }
