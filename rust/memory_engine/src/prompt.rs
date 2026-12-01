@@ -355,7 +355,7 @@ pub fn fit_memory_block(header: &str, parts: &[String], budget: usize) -> String
 
 /// Join short anaphoric follow-ups to the preceding user turn; never join small talk.
 pub fn query_from_context(previous_user: &str, current: &str) -> String {
-    let query = current.split_whitespace().collect::<Vec<_>>().join(" ");
+    let query = current.chars().take(500).collect::<String>().split_whitespace().collect::<Vec<_>>().join(" ");
     let previous = previous_user.split_whitespace().collect::<Vec<_>>().join(" ");
     if query.is_empty() || query.chars().count() >= 25 || previous.is_empty() || !crate::text::needs_recall(&query) {
         return query;
