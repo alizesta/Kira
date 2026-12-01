@@ -64,6 +64,25 @@ pub const BEHAVIOR_INTENSITY_MULTIPLIER: f64 = 1.35;
 pub const BEHAVIOR_INTENSITY_MIN: f64 = 20.0;
 pub const BEHAVIOR_INTENSITY_MAX: f64 = 100.0;
 
+// Cross-module state defaults and bounded projection output.
+pub const MAX_UNSEEN_MODEL_SIGNALS_PER_TURN: usize = 2;
+pub const MEMORY_CANDIDATE_DOWN_STRESSED_IMPACT: f64 = 16.0;
+pub const MEMORY_CANDIDATE_EXCITED_APOLOGY_GOODBYE_IMPACT: f64 = 9.0;
+pub const DEFAULT_RELATIONSHIP_TRUST: f64 = 50.0;
+pub const DEFAULT_RELATIONSHIP_CLOSENESS: f64 = 28.0;
+pub const DEFAULT_RELATIONSHIP_FAMILIARITY: f64 = 12.0;
+pub const DEFAULT_RELATIONSHIP_COMFORT: f64 = 45.0;
+pub const DEFAULT_RELATIONSHIP_TENSION: f64 = 0.0;
+pub const SECONDS_PER_DAY: f64 = 86_400.0;
+pub const DEFAULT_INITIAL_EMOTIONAL_BEHAVIORS: [(&str, f64); 4] = [
+    ("playful", 15.0), ("affectionate", 14.0), ("teasing", 8.0), ("sarcastic", 6.0),
+];
+pub const DEFAULT_INITIAL_ENERGY: f64 = 76.0;
+pub const PROJECTION_SECONDARY_OUTPUT_COUNT: usize = 2;
+pub const PROJECTION_ACTIVE_BEHAVIOR_OUTPUT_COUNT: usize = 3;
+pub const PROJECTION_SECONDS_PER_HOUR: f64 = 3_600.0;
+pub const PROJECTION_AWAY_HOURS_PRECISION: f64 = 10.0;
+
 // Character trait baseline and explicit-feedback learning defaults.
 pub const DEFAULT_BASELINE_TRAITS: [(&str, f64); 10] = [
     ("playfulness", 0.78), ("warmth", 0.76), ("curiosity", 0.72),
@@ -285,6 +304,21 @@ pub struct EmotionPolicy {
     pub behavior_intensity_multiplier: f64,
     pub behavior_intensity_min: f64,
     pub behavior_intensity_max: f64,
+    pub max_unseen_model_signals_per_turn: usize,
+    pub memory_candidate_down_stressed_impact: f64,
+    pub memory_candidate_excited_apology_goodbye_impact: f64,
+    pub default_relationship_trust: f64,
+    pub default_relationship_closeness: f64,
+    pub default_relationship_familiarity: f64,
+    pub default_relationship_comfort: f64,
+    pub default_relationship_tension: f64,
+    pub seconds_per_day: f64,
+    pub default_initial_emotional_behaviors: [(&'static str, f64); 4],
+    pub default_initial_energy: f64,
+    pub projection_secondary_output_count: usize,
+    pub projection_active_behavior_output_count: usize,
+    pub projection_seconds_per_hour: f64,
+    pub projection_away_hours_precision: f64,
     pub behavior_relationship_closeness_threshold: f64,
     pub behavior_relationship_closeness_weight: f64,
     pub behavior_relationship_trust_threshold: f64,
@@ -425,6 +459,21 @@ impl Default for EmotionPolicy {
             behavior_intensity_multiplier: BEHAVIOR_INTENSITY_MULTIPLIER,
             behavior_intensity_min: BEHAVIOR_INTENSITY_MIN,
             behavior_intensity_max: BEHAVIOR_INTENSITY_MAX,
+            max_unseen_model_signals_per_turn: MAX_UNSEEN_MODEL_SIGNALS_PER_TURN,
+            memory_candidate_down_stressed_impact: MEMORY_CANDIDATE_DOWN_STRESSED_IMPACT,
+            memory_candidate_excited_apology_goodbye_impact: MEMORY_CANDIDATE_EXCITED_APOLOGY_GOODBYE_IMPACT,
+            default_relationship_trust: DEFAULT_RELATIONSHIP_TRUST,
+            default_relationship_closeness: DEFAULT_RELATIONSHIP_CLOSENESS,
+            default_relationship_familiarity: DEFAULT_RELATIONSHIP_FAMILIARITY,
+            default_relationship_comfort: DEFAULT_RELATIONSHIP_COMFORT,
+            default_relationship_tension: DEFAULT_RELATIONSHIP_TENSION,
+            seconds_per_day: SECONDS_PER_DAY,
+            default_initial_emotional_behaviors: DEFAULT_INITIAL_EMOTIONAL_BEHAVIORS,
+            default_initial_energy: DEFAULT_INITIAL_ENERGY,
+            projection_secondary_output_count: PROJECTION_SECONDARY_OUTPUT_COUNT,
+            projection_active_behavior_output_count: PROJECTION_ACTIVE_BEHAVIOR_OUTPUT_COUNT,
+            projection_seconds_per_hour: PROJECTION_SECONDS_PER_HOUR,
+            projection_away_hours_precision: PROJECTION_AWAY_HOURS_PRECISION,
             behavior_relationship_closeness_threshold: BEHAVIOR_RELATIONSHIP_CLOSENESS_THRESHOLD,
             behavior_relationship_closeness_weight: BEHAVIOR_RELATIONSHIP_CLOSENESS_WEIGHT,
             behavior_relationship_trust_threshold: BEHAVIOR_RELATIONSHIP_TRUST_THRESHOLD,
@@ -495,6 +544,13 @@ impl EmotionPolicy {
             self.behavior_relationship_trust_weight,
             self.behavior_relationship_tension_weight,
             self.away_hours_threshold_seconds, self.unknown_interaction_age_seconds,
+            self.memory_candidate_down_stressed_impact,
+            self.memory_candidate_excited_apology_goodbye_impact,
+            self.default_relationship_trust, self.default_relationship_closeness,
+            self.default_relationship_familiarity, self.default_relationship_comfort,
+            self.default_relationship_tension, self.seconds_per_day,
+            self.default_initial_energy, self.projection_seconds_per_hour,
+            self.projection_away_hours_precision,
         ];
         let behavior_score_modifiers = [
             self.behavior_serious_gentle_boost,
@@ -579,6 +635,16 @@ impl EmotionPolicy {
             || self.behavior_intensity_min > self.behavior_intensity_max
             || self.behavior_intensity_max > 100.0
             || self.projection_recent_event_count == 0 || self.projection_memory_id_max_chars == 0
+            || self.max_unseen_model_signals_per_turn == 0
+            || self.projection_secondary_output_count == 0
+            || self.projection_active_behavior_output_count == 0
+            || self.seconds_per_day == 0.0 || self.projection_seconds_per_hour == 0.0
+            || self.projection_away_hours_precision == 0.0
+            || self.default_relationship_trust > 100.0
+            || self.default_relationship_closeness > 100.0
+            || self.default_relationship_familiarity > 100.0
+            || self.default_relationship_comfort > 100.0
+            || self.default_relationship_tension > 100.0
             || self.learning_max_offset <= 0.0 || self.learning_max_offset > 1.0
             || self.learning_max_step_delta <= 0.0 || self.learning_max_step_delta > self.learning_max_offset
             || self.learning_repetition_threshold == 0
