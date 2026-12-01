@@ -97,6 +97,12 @@ if errorlevel 1 (
     if /I "%%F"=="pyproject.toml" set "NEEDS_INSTALL=1"
     echo %%F| findstr /I /B /C:"rust/" >nul && set "NEEDS_RUST=1"
     echo %%F| findstr /I /B /C:"scripts/build_rust_extension.bat" >nul && set "NEEDS_RUST=1"
+    if /I "%%F"=="kira/services/memory_service.py" set "NEEDS_RUST=1"
+    if /I "%%F"=="kira/memory_migration.py" set "NEEDS_RUST=1"
+    if /I "%%F"=="kira/evidence_memory_embeddings.py" set "NEEDS_RUST=1"
+    if /I "%%F"=="kira/chat/sqlite_repository.py" set "NEEDS_RUST=1"
+    if /I "%%F"=="kira/chat/persistence.py" set "NEEDS_RUST=1"
+    if /I "%%F"=="kira/memory.py" set "NEEDS_RUST=1"
   )
 )
 
@@ -154,12 +160,8 @@ if "%NEEDS_RUST%"=="1" (
   echo.
   echo [RUST] Rust engine sources changed. Rebuilding and installing the Rust extension...
   call scripts\build_rust_extension.bat
-  if errorlevel 1 (
-    echo [WARN] Rust extension build failed. Kira keeps using the Python engine, which stays authoritative.
-    echo [WARN] Needs Rust 1.85+ ^(cargo/rustc on PATH^) and Visual Studio C++ Build Tools with Windows SDK. Maturin auto-installs in .venv.
-  ) else (
-    echo [RUST] Rust extension installed and smoke-tested.
-  )
+  if errorlevel 1 goto :rust_fail
+  echo [RUST] Emotion and memory extensions installed and import-checked.
 )
 
 echo.
@@ -182,6 +184,15 @@ exit /b 1
 echo.
 echo [ERROR] Local branch %BRANCH% contains commits not present on GitHub.
 echo No local commits were overwritten. Back up or push those commits, then retry.
+pause
+exit /b 1
+
+:rust_fail
+echo.
+echo [ERROR] Native Rust extensions could not be built or installed.
+echo The updater will not report success or silently fall back to Python memory.
+echo Install Rust 1.85+ and Visual Studio C++ Build Tools with a Windows SDK, then retry.
+if "%KIRA_BACKUP_READY%"=="1" echo [RECOVERY] Run rollback.bat to restore the pre-update revision.
 pause
 exit /b 1
 
