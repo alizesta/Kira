@@ -428,3 +428,11 @@ def _build_block(mode_name="chat", now=None, query=None) -> str:
     decision = decision_engine.decide(query or "", cur, mode_name)
     decision_block = DecisionEngine.build_prompt(decision)
     return "\n".join(part for part in (emotional_block, decision_block) if part)
+
+
+
+def shutdown():
+    """Flush every opened Rust character runtime before application exit."""
+    from .emotion.rust_runtime_integration import integration
+
+    integration().shutdown()
