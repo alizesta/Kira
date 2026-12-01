@@ -430,9 +430,10 @@ class MemoryServiceAdapter:
         observation_errors = json.loads(engine.flush_observations())
         if observation_errors:
             _log.warning(
-                "Rust observation queue reported %d errors for %s; durable history backfill will retry",
+                "Rust observation queue reported %d errors for %s; scheduling durable history recovery",
                 len(observation_errors), character_id,
             )
+            self._schedule_backfill_worker(character_id)
         batch = json.loads(engine.pending_vector_batch(max(1, min(int(limit), 64))))
         if not batch:
             return 0
