@@ -3,6 +3,8 @@
 mod identity;
 mod policy;
 mod time;
+#[cfg(feature = "sqlite")]
+pub mod sqlite;
 
 pub use identity::{CharacterId, CoreError};
 pub use policy::PolicyVersion;
