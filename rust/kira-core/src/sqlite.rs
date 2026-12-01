@@ -218,3 +218,72 @@ pub fn unique_file_stamp() -> String {
     let sequence = SEQUENCE.fetch_add(1, Ordering::Relaxed);
     format!("{nanos:032x}-{sequence:08x}")
 }
+
+/// Domain-provided schema invariants checked by the shared persistence layer.
+#[derive(Clone, Copy, Debug)]
+pub struct SchemaContract<'a> {
+    pub supported_version: i64,
+    pub required_tables_at_current: &'a [&'a str],
+    pub non_negative_meta_keys_at_current: &'a [&'a str],
+}
+
+pub fn verify_schema_contract(
+    connection: &Connection,
+    contract: &SchemaContract<'_>,
+) -> Result<i64, CoreError> {
+    let version: i64 =
+        connection.query_row("PRAGMA user_version", [], |row| row.get(0))?;
+    if version > contract.supported_version {
+        return Err(CoreError::SchemaVersion {
+            found: version,
+            supported: contract.supported_version,
+        });
+    }
+    let metadata_version: Option<String> = connection
+        .query_row(
+            "SELECT value FROM meta WHERE key='schema_version'",
+            [],
+            |row| row.get(0),
+        )
+        .optional()?;
+    if metadata_version.as_deref() != Some(version.to_string().as_str()) {
+        return Err(CoreError::Integrity(
+            "schema metadata does not match SQLite user_version".to_owned(),
+        ));
+    }
+    if version == contract.supported_version {
+        for table in contract.required_tables_at_current {
+            let exists: bool = connection.query_row(
+                "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name=?1)",
+                params![table],
+                |row| row.get(0),
+            )?;
+            if !exists {
+                return Err(CoreError::Integrity(format!(
+                    "required schema table '{table}' is missing"
+                )));
+            }
+        }
+        for key in contract.non_negative_meta_keys_at_current {
+            let raw: String = connection
+                .query_row(
+                    "SELECT value FROM meta WHERE key=?1",
+                    params![key],
+                    |row| row.get(0),
+                )
+                .optional()?
+                .ok_or_else(|| {
+                    CoreError::Integrity(format!("required metadata key '{key}' is missing"))
+                })?;
+            let value = raw.parse::<i64>().map_err(|_| {
+                CoreError::Integrity(format!("metadata key '{key}' is not an integer"))
+            })?;
+            if value < 0 {
+                return Err(CoreError::Integrity(format!(
+                    "metadata key '{key}' is negative"
+                )));
+            }
+        }
+    }
+    Ok(version)
+}
