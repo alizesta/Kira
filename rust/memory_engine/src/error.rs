@@ -73,3 +73,12 @@ impl From<serde_json::Error> for MemoryError {
         Self::Json(value)
     }
 }
+
+impl From<kira_core::CoreError> for MemoryError {
+    fn from(value: kira_core::CoreError) -> Self {
+        match value {
+            kira_core::CoreError::InvalidCharacterId(id) => Self::InvalidCharacterId(id),
+            kira_core::CoreError::InvalidTimestamp(message) => Self::InvalidInput(message),
+        }
+    }
+}
