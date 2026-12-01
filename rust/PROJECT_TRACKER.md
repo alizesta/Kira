@@ -362,16 +362,17 @@
 - No domain imports another domain's internals; the rename is complete or explicitly deferred by the owner.
 
 ## Structure Task 3 — Orchestration and State Ownership
-**Status:** [~] — @Hana (2026-12-01); orchestration/bridge parts implemented; aggregate relationship and event-ledger ownership remains.
+**Status:** [~] — @Hana (2026-12-01); orchestration/bridge and aggregate event-ledger ownership implemented; relationship ownership remains.
 
 **Implementation**
 - (a) Moved the bounded 5,000-entry observation queue, observation worker, backfill-batch execution, flush barrier and shutdown drain into the per-character Rust memory engine. Python no longer owns an observation queue or observation worker.
 - The Python adapter now only reads durable chat-history rows, supplies local-time/style metadata, submits bounded batches to Rust, and retains embedding-provider calls, route budgeting and chat-database access.
 - (c) Legacy bundle import and verification business logic live in `memory_engine/src/migrate.rs`; the PyO3 bridge only parses/dispatches and maps results.
+- (b, partial) Moved the canonical processed-event ledger to `CharacterState`, with bounded/deduplicated IDs and schema-v3 snapshot read/write compatibility. Fixed aggregate construction and restore so new characters start with an empty ledger and restored characters recover it from the snapshot.
 - No new Cargo dependency was added.
 
 **Remaining scope**
-- (b) Move `RelationshipState` and the processed-event ledger from the engine's private state into `CharacterState` as their sole owners. Keep engine transitions pure and preserve schema-v3 snapshot compatibility with an explicit migration. This persistence-visible refactor has not yet been implemented.
+- (b) Move `RelationshipState` out of `EmotionalState` and into `CharacterState` as its sole owner. Update transition boundaries to receive the aggregate-owned relationship state, preserve schema-v3 snapshot compatibility, and keep rejected events atomic. This part is still open; do not mark Structure Task 3 complete until the engine and adapter call paths no longer own relationship state.
 
 **Verification**
 - Static source review only: Rust queue is bounded and character-scoped; worker processes observations/backfill serially; flush precedes vector reads; shutdown drains and joins before checkpoint; Python observation queue/thread code is removed.
