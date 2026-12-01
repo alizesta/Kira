@@ -157,20 +157,20 @@
 - Python receives typed results for all hot-path calls; no behavior or output-contract change (same keys/values).
 
 ## Emotion Hardening Task 5 — Policy Registry and Module Split
-**Status:** [~] - @Tina (2026-12-01); policy registry and initial responsibility splits implemented; final module decomposition/source audit remains.
+**Status:** [~] - @Tina (2026-12-01); responsibility-based module splits and complete versioned policy structure implemented; final tuning-constant audit remains.
 
 **Implementation completed**
-- Added `policy.rs` using shared `kira_core::PolicyVersion`, validated `EmotionPolicy`, and centralized defaults/limits for decay, energy, memory retention/scoring, self-model bounds, reflection, and production projection.
-- Runtime configuration serializes the policy version (older configurations default to version 1); this configuration is included in the persisted character snapshot payload. Existing public defaults remain re-exported.
-- Routed runtime defaults, memory limits, recall scoring, introspection capacities, projection thresholds, and the aggregate event-ledger bound through the policy registry. No tuning values were intentionally changed and no dependency was added.
-- Split `PyCharacterState` and stateless PyO3 functions into `python_bridge/character_state.rs` and `python_bridge/functions.rs`, preserving re-exports.
-- Extracted `CharacterRegistry` into `registry.rs` and the per-character aggregate implementation into `runtime/character_state.rs`; `runtime.rs` retains the compatibility re-exports and regression tests.
-- Extracted self-awareness error/DTO types into `self_awareness/types.rs` while preserving the original public re-exports.
-- Added policy validation regression tests for default compatibility values and invalid numeric bounds. Tests were added but not executed.
+- Expanded `policy.rs` into a complete `EmotionPolicy` view covering registered decay, energy, memory, self-model, reflection, projection, event-ledger and event-history defaults/bounds; validation checks numeric ranges, capacities and ordered thresholds.
+- Runtime configuration serializes the shared `kira_core::PolicyVersion` (older configurations default to version 1); the configuration is part of the persisted character snapshot payload.
+- Routed runtime defaults, memory limits/scoring, introspection capacities, projection thresholds and event-ledger limits through the registry. No intentional tuning changes or new dependencies.
+- Split `PyCharacterState` and stateless PyO3 helpers into `python_bridge/character_state.rs` and `python_bridge/functions.rs`.
+- Split `PySelfAwarenessRuntime` registration methods into four responsibility modules under `python_bridge/runtime_methods/`; enabled PyO3's existing `multiple-pymethods` feature, preserving the single Python class and method names.
+- Extracted `CharacterRegistry` to `registry.rs`; decomposed `CharacterState` operations into core, events, introspection, learning, memories and snapshot modules under `runtime/character_state/`.
+- Extracted self-awareness DTO/error types and decomposed facade operations into registry, events, introspection, learning, memory, projection and snapshot modules under `self_awareness/`.
+- Added policy validation regression tests for default compatibility values and invalid numeric/inconsistent bounds. Tests were added but not executed.
 
 **Remaining**
-- Finish the responsibility-based decomposition of `runtime/character_state.rs` (still above the target module size), `self_awareness.rs`, and the remaining `PySelfAwarenessRuntime` facade in `python_bridge.rs`; preserve all public Rust/Python names.
-- Complete the source-wide audit of remaining inline tuning values and confirm policy version persistence through the actual aggregate storage path.
+- Finish the source-wide tuning audit. Static review found additional inline values still present in behavior scoring, relationship default deltas, learning defaults/rules, and event/memory validation limits; centralize these without changing behavior.
 - Owner build/import/tests remain pending and were not run.
 
 **Depends on:** Task 4 and Structure Task 3 part (b) (relationship/ledger ownership).
