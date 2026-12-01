@@ -562,10 +562,10 @@ class RustEmotionRuntime:
         cid = self._id(character_id)
         if not isinstance(mood, Mapping):
             raise TypeError("behavior mood must be a mapping")
-        payload = json.dumps(dict(mood), allow_nan=False, ensure_ascii=False, separators=(",", ":"))
-        result = json.loads(self._runtime.decide_behavior_json(
-            cid, str(user_text or ""), payload, str(mode_name or "chat"), str(initiative or "wait")
-        ))
+        result = self._runtime.decide_behavior(
+            cid, str(user_text or ""), dict(mood),
+            str(mode_name or "chat"), str(initiative or "wait"),
+        )
         if (
             not isinstance(result, dict)
             or result.get("behaviour") not in {
