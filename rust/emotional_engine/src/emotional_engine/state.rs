@@ -86,7 +86,7 @@ pub(super) fn decay(
             .map(|(_, floor)| *floor)
             .unwrap_or(0.0);
         let decayed = (*value * factor).max(floor);
-        let remains_visible = decayed >= 0.8;
+        let remains_visible = decayed >= crate::policy::MIN_VISIBLE_EMOTION_INTENSITY;
         *value = round_three(decayed);
         remains_visible
     });
@@ -121,8 +121,8 @@ pub(super) fn decode(payload: &str) -> Result<EmotionalState, String> {
     state
         .last_user_signals
         .retain(|signal| crate::events::UserSignal::parse(signal).is_some());
-    if state.last_user_signals.len() > 16 {
-        let excess = state.last_user_signals.len() - 16;
+    if state.last_user_signals.len() > crate::policy::MAX_EVENT_SIGNALS {
+        let excess = state.last_user_signals.len() - crate::policy::MAX_EVENT_SIGNALS;
         state.last_user_signals.drain(0..excess);
     }
     let invalid_emotions = state.emotions.iter().any(|(key, value)| {
@@ -136,12 +136,12 @@ pub(super) fn decode(payload: &str) -> Result<EmotionalState, String> {
     }) || state.active_emotion.as_ref().is_some_and(|name| {
         !EMOTIONS.contains(&name.as_str()) || !state.emotions.contains_key(name)
     });
-    let invalid_recent_events = state.recent_events.len() > 80
+    let invalid_recent_events = state.recent_events.len() > crate::policy::MAX_EVENT_HISTORY
         || state.recent_events.iter().any(|event| {
             !event.at.is_finite()
                 || event.at < 0.0
-                || event.name.chars().count() > 80
-                || event.detail.chars().count() > 180
+                || event.name.chars().count() > crate::policy::MAX_LIBRARY_EVENT_NAME_CHARS
+                || event.detail.chars().count() > crate::policy::MAX_LIBRARY_EVENT_DETAIL_CHARS
         });
 
     if state.schema != 1
