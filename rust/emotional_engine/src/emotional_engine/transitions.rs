@@ -49,10 +49,7 @@ pub(super) fn advance(
         elapsed,
         config.behavior_half_life_s,
         config.decay_rate,
-        &[
-            // Reuse the canonical initial behavior profile from the policy registry.
-            &crate::policy::DEFAULT_INITIAL_EMOTIONAL_BEHAVIORS
-        ],
+        &crate::policy::DEFAULT_INITIAL_EMOTIONAL_BEHAVIORS,
     );
     // Saturate before multiplication: elapsed * recovery_rate can overflow even
     // when both inputs are finite, and clamp() treats non-finite values as zero.
@@ -398,7 +395,7 @@ pub(super) fn observe_absence(
         config,
         "absence",
         now,
-        format!("{:.1}", elapsed_seconds / 3_600.0),
+        format!("{:.1}", elapsed_seconds / crate::policy::PROJECTION_SECONDS_PER_HOUR),
     );
     Ok(())
 }
@@ -422,7 +419,7 @@ pub(super) fn observe_return(
         config,
         "return",
         now,
-        format!("{:.1}", gap / 3_600.0),
+        format!("{:.1}", gap / crate::policy::PROJECTION_SECONDS_PER_HOUR),
     );
     Ok(())
 }
@@ -441,7 +438,7 @@ pub(super) fn observe_initiative(
         kind,
         "check_in" | "comfort" | "celebrate" | "playful_prompt" | "curiosity_prompt" | "protect"
     ) || !intensity.is_finite()
-        || !(0.0..=100.0).contains(&intensity)
+        || !(0.0..=crate::policy::ENERGY_MAX).contains(&intensity)
     {
         return Err("initiative kind or intensity is invalid".to_string());
     }
@@ -463,11 +460,11 @@ pub(super) fn observe_initiative(
             "initiative profile trait {trait_name} must be finite and within [0, 1]"
         ));
     }
-    let trait_factor = 0.5 + trait_value;
-    let impulse = intensity * 0.25 * trait_factor;
+    let trait_factor = crate::policy::INITIATIVE_NEUTRAL_TRAIT_FACTOR + trait_value;
+    let impulse = intensity * crate::policy::INITIATIVE_INTENSITY_FACTOR * trait_factor;
     if intensity > 0.0 {
         bump_emotion(state, emotion, impulse);
-        bump_behavior(state, behavior, impulse * 0.6);
+        bump_behavior(state, behavior, impulse * crate::policy::INITIATIVE_BEHAVIOR_FACTOR);
     }
     if kind == "check_in" && intensity == 0.0 {
         record_event(
@@ -525,9 +522,9 @@ fn record_event(
     at: f64,
     detail: String,
 ) {
-    let detail: String = detail.chars().take(180).collect();
+    let detail: String = detail.chars().take(crate::policy::MAX_EVENT_DETAIL_CHARS).collect();
     state.recent_events.push(RecentEvent {
-        name: name.chars().take(80).collect(),
+        name: name.chars().take(crate::policy::MAX_EVENT_NAME_CHARS).collect(),
         at,
         detail,
     });
@@ -548,8 +545,8 @@ fn bump_emotion(state: &mut EmotionalState, name: &str, amount: f64) {
             .emotion_momentum
             .entry(name.to_string())
             .or_insert(0.0);
-        *momentum = round_three((*momentum * 0.75 + amount * 0.25).clamp(-100.0, 100.0));
-        momentum.abs() < 0.05
+        *momentum = round_three((*momentum * crate::policy::MOMENTUM_PREVIOUS_WEIGHT + amount * crate::policy::MOMENTUM_NEW_WEIGHT).clamp(-100.0, 100.0));
+        momentum.abs() < crate::policy::MIN_EMOTION_MOMENTUM
     };
     if remove_momentum {
         state.emotion_momentum.remove(name);
@@ -571,14 +568,14 @@ fn refresh_active_emotion(state: &mut EmotionalState) {
         return;
     };
     match state.active_emotion.clone() {
-        None if candidate_score >= 8.0 => state.active_emotion = Some(candidate),
+        None if candidate_score >= crate::policy::ACTIVE_EMOTION_MIN_SCORE => state.active_emotion = Some(candidate),
         Some(current) if !state.emotions.contains_key(&current) => {
-            state.active_emotion = (candidate_score >= 8.0).then_some(candidate);
+            state.active_emotion = (candidate_score >= crate::policy::ACTIVE_EMOTION_MIN_SCORE).then_some(candidate);
         }
         Some(current) if current == candidate => {}
         Some(current) => {
             let current_score = state.emotions.get(&current).copied().unwrap_or(0.0);
-            if candidate_score >= current_score + 8.0 {
+            if candidate_score >= current_score + crate::policy::ACTIVE_EMOTION_SWITCH_MARGIN {
                 state.active_emotion = Some(candidate);
             }
         }
