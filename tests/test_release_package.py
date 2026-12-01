@@ -258,6 +258,14 @@ class ReleasePackageTests(unittest.TestCase):
                     build_release.main()
             self.assertEqual(archive.read_bytes(), b"previous release remains intact")
 
+    def test_release_workflow_reads_version_inside_publish_job(self):
+        workflow = (build_release.ROOT / ".github" / "workflows" / "kira-release.yml").read_text(encoding="utf-8")
+        package_job = workflow.split("  package-and-release:", 1)[1]
+        self.assertIn("id: release-version", package_job)
+        self.assertIn("tag_name: v${{ steps.release-version.outputs.version }}", package_job)
+        self.assertIn("name: Kira ${{ steps.release-version.outputs.version }}", package_job)
+
+
 
 if __name__ == "__main__":
     unittest.main()
