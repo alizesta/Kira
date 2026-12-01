@@ -1,6 +1,7 @@
 """Qt-free regression tests for the shared EventBus and typed Chat events."""
 import threading
 import unittest
+from unittest import mock
 from datetime import datetime
 from types import SimpleNamespace
 
@@ -337,6 +338,50 @@ class SharedEventBusTests(unittest.TestCase):
         first.join(timeout=3)
         self.assertFalse(first.is_alive(), "dispatcher failed to drain queued publication")
         self.assertEqual(delivered, [1, 2])
+
+    def test_pending_publication_queue_is_bounded_and_reports_backpressure(self):
+        entered = threading.Event()
+        release = threading.Event()
+        delivered = []
+        queued_reports = []
+
+        def slow_subscriber(event):
+            index = event.payload["index"]
+            delivered.append(index)
+            if index == 0:
+                entered.set()
+                self.assertTrue(release.wait(timeout=3), "test did not release slow subscriber")
+
+        self.publisher.subscribe("stream_chunk_received", slow_subscriber)
+
+        with mock.patch("kira.app.event_bus.MAX_PENDING_PUBLICATIONS", 1):
+            first = threading.Thread(target=lambda: self.publisher.publish(
+                "stream_chunk_received", session_id="kira", request_id="r0",
+                payload={"index": 0},
+            ))
+            first.start()
+            self.assertTrue(entered.wait(timeout=2), "first subscriber did not start")
+
+            second = threading.Thread(target=lambda: queued_reports.append(self.publisher.publish(
+                "stream_chunk_received", session_id="ren", request_id="r1",
+                payload={"index": 1},
+            ).report))
+            second.start()
+            second.join(timeout=1)
+            self.assertFalse(second.is_alive(), "concurrent publisher blocked behind active callback")
+            self.assertTrue(queued_reports[0].queued)
+
+            with self.assertRaisesRegex(RuntimeError, "pending queue is full"):
+                self.publisher.publish(
+                    "stream_chunk_received", session_id="mika", request_id="r2",
+                    payload={"index": 2},
+                )
+
+            release.set()
+            first.join(timeout=3)
+            self.assertFalse(first.is_alive(), "dispatcher failed to drain queued publication")
+
+        self.assertEqual(delivered, [0, 1])
 
     def test_concurrent_publications_are_delivered_once_in_fifo_sequence_order(self):
         received = []
