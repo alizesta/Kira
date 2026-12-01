@@ -1,5 +1,6 @@
 //! Character-scoped SQLite store, transactional primitives, and verified recovery.
 use crate::{CharacterId, FactId, MemoryError};
+use kira_core::validate_unix_timestamp;
 use rusqlite::{
     backup::Backup,
     params, Connection, OpenFlags, OptionalExtension, Transaction, TransactionBehavior,
@@ -204,9 +205,7 @@ impl MemoryStore {
     ) -> Result<FactRecord, MemoryError> {
         self.ensure_scope(character_id)?;
         validate_fact_draft(draft)?;
-        if now < 0 {
-            return Err(MemoryError::InvalidInput("fact timestamp must be non-negative"));
-        }
+        validate_unix_timestamp(now)?;
         let mut connection = self.lock_writer()?;
         let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
         if let Some(origin_key) = draft.origin_key.as_deref() {
