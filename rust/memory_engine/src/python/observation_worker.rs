@@ -16,7 +16,7 @@ struct ObservationRow {
     flags: ObservationFlags,
 }
 
-enum ObservationJob {
+pub(super) enum ObservationJob {
     Observe(ObservationRow),
     Backfill {
         rows_json: String,
@@ -88,10 +88,7 @@ impl ObservationWorker {
     }
 
     pub(super) fn flush(&self) -> Result<Vec<String>, String> {
-        let (reply, receiver) = mpsc::sync_channel(1);
-        self.sender.send(ObservationJob::Flush(reply))
-            .map_err(|_| "native observation worker has stopped".to_owned())?;
-        receiver.recv().map_err(|_| "native observation worker did not acknowledge flush".to_owned())
+        flush(self.sender.clone())
     }
 
     pub(super) fn shutdown(mut self) -> Result<Vec<String>, String> {
@@ -105,6 +102,13 @@ impl ObservationWorker {
         }
         Ok(diagnostics)
     }
+}
+
+pub(super) fn flush(sender: SyncSender<ObservationJob>) -> Result<Vec<String>, String> {
+    let (reply, receiver) = mpsc::sync_channel(1);
+    sender.send(ObservationJob::Flush(reply))
+        .map_err(|_| "native observation worker has stopped".to_owned())?;
+    receiver.recv().map_err(|_| "native observation worker did not acknowledge flush".to_owned())
 }
 
 pub(super) fn backfill(
