@@ -24,7 +24,7 @@ pub(super) fn advance(
     let fresh_unanchored_state = state.updated_at == 0.0
         && state.emotions.is_empty()
         && state.behaviors.is_empty()
-        && state.energy == 76.0
+        && state.energy == crate::policy::DEFAULT_INITIAL_ENERGY
         && *relationship == Default::default()
         && state.last_signal.is_empty()
         && state.last_interaction == 0.0
@@ -50,18 +50,16 @@ pub(super) fn advance(
         config.behavior_half_life_s,
         config.decay_rate,
         &[
-            ("playful", 15.0),
-            ("affectionate", 14.0),
-            ("teasing", 8.0),
-            ("sarcastic", 6.0),
+            // Reuse the canonical initial behavior profile from the policy registry.
+            crate::policy::DEFAULT_INITIAL_EMOTIONAL_BEHAVIORS
         ],
     );
     // Saturate before multiplication: elapsed * recovery_rate can overflow even
     // when both inputs are finite, and clamp() treats non-finite values as zero.
-    let energy_room = (100.0 - state.energy).max(0.0);
+    let energy_room = (crate::policy::ENERGY_MAX - state.energy).max(0.0);
     let recovery_rate = config.energy_recovery_per_second;
     if recovery_rate > 0.0 && elapsed >= energy_room / recovery_rate {
-        state.energy = 100.0;
+        state.energy = crate::policy::ENERGY_MAX;
     } else {
         state.energy = clamp(state.energy + elapsed * recovery_rate);
     }
@@ -74,7 +72,7 @@ pub(super) fn advance(
     }
     state
         .emotion_momentum
-        .retain(|_, value| value.abs() >= 0.05);
+        .retain(|_, value| value.abs() >= crate::policy::MIN_EMOTION_MOMENTUM);
     refresh_active_emotion(state);
     state.updated_at = now;
     Ok(())
@@ -87,7 +85,7 @@ pub(super) fn observe_user_message(
     signals: Vec<String>,
     now: f64,
 ) -> Result<(), String> {
-    observe_user_message_with_confidence(state, relationship, config, signals, now, 1.0)
+    observe_user_message_with_confidence(state, relationship, config, signals, now, crate::policy::DEFAULT_CLASSIFIER_CONFIDENCE)
 }
 
 pub(super) fn observe_user_message_with_confidence(
@@ -142,21 +140,21 @@ pub(super) fn observe_user_message_with_confidence(
         0.0
     };
     if gap >= config.away_after_s {
-        bump_emotion(state, "affectionate", 12.0);
-        bump_emotion(state, "lonely", 5.0);
-        bump_behavior(state, "clingy", 5.0);
+        bump_emotion(state, "affectionate", crate::policy::ABSENCE_AFFECTION_BOOST);
+        bump_emotion(state, "lonely", crate::policy::ABSENCE_LONELY_BOOST);
+        bump_behavior(state, "clingy", crate::policy::ABSENCE_CLINGY_BOOST);
         if gap >= config.very_long_away_s {
-            bump_emotion(state, "nostalgic", 10.0);
+            bump_emotion(state, "nostalgic", crate::policy::VERY_LONG_ABSENCE_NOSTALGIC_BOOST);
         }
         record_event(
             state,
             config,
             "reunion_after_absence",
             now,
-            format!("{:.1}", gap / 3_600.0),
+            format!("{:.1}", gap / crate::policy::PROJECTION_SECONDS_PER_HOUR),
         );
     } else if gap >= config.wait_after_s {
-        bump_emotion(state, "bored", 6.0);
+        bump_emotion(state, "bored", crate::policy::WAITING_BORED_BOOST);
     }
 
     state.last_interaction = now;
@@ -281,7 +279,7 @@ pub(super) fn observe_relationship_feedback(
     config: &RuntimeConfig,
     category: &str,
 ) -> Result<(), String> {
-    observe_relationship_feedback_with_confidence(state, relationship, config, category, 1.0)
+    observe_relationship_feedback_with_confidence(state, relationship, config, category, crate::policy::DEFAULT_CLASSIFIER_CONFIDENCE)
 }
 
 pub(super) fn observe_relationship_feedback_with_confidence(
@@ -296,14 +294,7 @@ pub(super) fn observe_relationship_feedback_with_confidence(
     }
     let parsed = FeedbackCategory::parse(category)
         .ok_or_else(|| "unsupported feedback category".to_string())?;
-    let effects: &[(&str, f64)] = match parsed {
-        FeedbackCategory::DislikedTeasing => &[("guilty", 12.0), ("disappointed", 6.0)],
-        FeedbackCategory::LikedTeasing => &[("smug", 14.0), ("teasing", 10.0)],
-        FeedbackCategory::LikedSupport => &[("content", 14.0), ("affectionate", 6.0)],
-        FeedbackCategory::DislikedFormality => &[("playful", 8.0), ("embarrassed", 6.0)],
-        FeedbackCategory::LikedCuriosity => &[("curious", 12.0), ("hopeful", 6.0)],
-        FeedbackCategory::AccuracyCorrection => &[("embarrassed", 14.0), ("guilty", 8.0)],
-    };
+    let effects = crate::policy::feedback_emotion_effects(parsed);
     for (emotion, amount) in effects {
         bump_emotion(state, emotion, *amount * confidence);
     }
@@ -354,12 +345,12 @@ pub(super) fn observe_reply(
     intensity: f64,
     now: f64,
 ) -> Result<(), String> {
-    if !intensity.is_finite() || !(0.0..=100.0).contains(&intensity) {
+    if !intensity.is_finite() || !(0.0..=crate::policy::ENERGY_MAX).contains(&intensity) {
         return Err("reply intensity must be finite and within [0, 100]".to_string());
     }
     advance(state, relationship, config, now)?;
     let level = intensity;
-    let weights = [0.88, 0.58, 0.40];
+    let weights = crate::policy::REPLY_EMOTION_WEIGHTS;
     let mut seen_emotions = HashSet::new();
     let valid: Vec<String> = emotions
         .into_iter()
@@ -368,7 +359,7 @@ pub(super) fn observe_reply(
                 && emotion.as_str() != "neutral"
                 && seen_emotions.insert(emotion.clone())
         })
-        .take(3)
+        .take(crate::policy::MAX_REPLY_EMOTIONS)
         .collect();
 
     for (index, emotion) in valid.iter().enumerate() {
@@ -377,7 +368,7 @@ pub(super) fn observe_reply(
         if value > current {
             bump_emotion(state, emotion, value - current);
         }
-        let behaviors: &[(&str, f64)] = match emotion.as_str() {
+        let behaviors = crate::policy::reply_behavior_effects(emotion);
             "happy" => &[("cheerful", 8.0)],
             "sad" => &[("quiet", 8.0), ("gentle", 10.0)],
             "angry" => &[("stubborn", 6.0)],
@@ -400,7 +391,7 @@ pub(super) fn observe_reply(
             _ => &[],
         };
         for (name, amount) in behaviors {
-            bump_behavior(state, name, amount * (level / 60.0));
+            bump_behavior(state, name, amount * (level / crate::policy::REPLY_BEHAVIOR_INTENSITY_DIVISOR));
         }
     }
     state.energy = clamp(state.energy - config.reply_energy_cost);
