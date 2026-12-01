@@ -64,7 +64,7 @@ The atomic JSON sidecar reader remains only as a migration compatibility path. N
 
 `EmotionPolicy` is versioned through the shared `kira_core::PolicyVersion`. Registered scoring, learning, memory, classifier, event, projection and prompt bounds are validated centrally. The runtime config persists the policy version.
 
-The per-character tuning table remains owner-gated. Reaction tempo, absence/return sensitivity, ambiguity handling, momentum/recovery and hysteresis values must not be inferred or filled in by an agent. The currently registered shared defaults are not a substitute for owner approval of Kira/Ren/Mika profile differences.
+The currently configured decay multipliers in `emotion_library/reactions.json` are Kira `0.8`, Ren `1.0`, and Mika `1.4` (the library contract defines `1.0` as shared half-lives; below 1.0 slows recovery and above 1.0 accelerates it). These are existing source-controlled values, not newly inferred tuning. The expanded per-character table—reaction tempo, absence/return sensitivity, ambiguity handling, momentum/recovery and hysteresis—remains owner-gated; agents must not infer or fill in those values. Shared defaults are not a substitute for approval of character-specific differences.
 
 ## Python application boundary
 
