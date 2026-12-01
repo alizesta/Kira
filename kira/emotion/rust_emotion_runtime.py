@@ -640,7 +640,7 @@ class RustEmotionRuntime:
         return self._decode_memory_records(payload, "emotional-memory recall")
 
     def view(self, character_id: str, now: float) -> dict[str, Any]:
-        result = json.loads(self._runtime.view_json(self._id(character_id), float(now)))
+        result = self._runtime.view(self._id(character_id), float(now))
         if not isinstance(result, dict):
             raise TypeError("facade view is not a JSON object")
         return result
