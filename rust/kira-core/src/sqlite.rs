@@ -380,7 +380,7 @@ where
                 }
                 File::open(&temporary)?.sync_all()?;
 
-                let mut preserved_sidecars = Vec::new();
+                let mut preserved_sidecars: Vec<(std::path::PathBuf, std::path::PathBuf)> = Vec::new();
                 for sidecar_suffix in ["-wal", "-shm"] {
                     let mut sidecar = database_path.as_os_str().to_os_string();
                     sidecar.push(sidecar_suffix);
@@ -496,15 +496,12 @@ mod tests {
         ).unwrap();
         assert_eq!(value, "restored");
         assert!(!wal.exists());
-        assert!(directory.join(format!(
-            "memory.sqlite3.restore-old.{}-wal",
-            // The unique stamp is intentionally opaque; find the preserved sidecar.
-            std::fs::read_dir(&directory).unwrap().filter_map(Result::ok)
-                .find(|entry| entry.file_name().to_string_lossy().contains(".restore-old."))
-                .map(|entry| entry.file_name().to_string_lossy().split(".restore-old.").nth(1).unwrap_or("").trim_end_matches("-wal").to_owned())
-                .unwrap_or_default()
-        )).exists() || std::fs::read_dir(&directory).unwrap().filter_map(Result::ok)
-            .any(|entry| entry.file_name().to_string_lossy().starts_with("memory.sqlite3.restore-old.")));
+        assert!(std::fs::read_dir(&directory).unwrap().filter_map(Result::ok)
+            .any(|entry| {
+                let name = entry.file_name();
+                let name = name.to_string_lossy();
+                name.starts_with("memory.sqlite3.restore-old.") && name.ends_with("-wal")
+            }));
 
         drop(connection);
         std::fs::remove_dir_all(directory).unwrap();
