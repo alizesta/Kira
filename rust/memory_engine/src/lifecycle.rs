@@ -60,6 +60,10 @@ pub fn maintain(
     let mut summarized = store.get_meta(character_id, "summarized")?.unwrap_or_else(|| "0".to_owned()).parse::<usize>()
         .map_err(|_| MemoryError::CorruptDatabase("invalid summary cursor".to_owned()))?;
     if summarized > rows.len() { summarized = 0; }
+    let cursor_value = summarized.to_string();
+    if store.get_meta(character_id, "summarized")?.as_deref() != Some(cursor_value.as_str()) {
+        store.set_meta(character_id, "summarized", &cursor_value)?;
+    }
     let eligible = rows.len().saturating_sub(window).saturating_sub(SUMMARY_KEEP);
     if eligible.saturating_sub(summarized) < SUMMARY_CHUNK {
         if store.get_meta(character_id, "summarized")?.as_deref() != Some(&summarized.to_string()) {
