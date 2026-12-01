@@ -1,5 +1,18 @@
 use super::*;
+use std::{
+    sync::{atomic::{AtomicUsize, Ordering}, mpsc, Arc, Mutex, OnceLock},
+    thread,
+    time::Duration,
+};
 
+const MAX_PENDING_MEMORY_READS: usize = 8;
+const MEMORY_READ_WORKERS: usize = 4;
+static ACTIVE_MEMORY_READS: AtomicUsize = AtomicUsize::new(0);
+type ReadJob = Box<dyn FnOnce() + Send + 'static>;
+
+struct ReadPool {
+    sender: mpsc::SyncSender<ReadJob>,
+}
 static READ_POOL: OnceLock<Result<ReadPool, String>> = OnceLock::new();
 
 struct ActiveMemoryRead;
@@ -44,7 +57,7 @@ fn read_pool() -> Result<&'static ReadPool, PyErr> {
     }
 }
 
-fn bounded_read<T, F>(
+pub(super) fn bounded_read<T, F>(
     store: Arc<MemoryStore>,
     timeout_ms: u64,
     operation: F,
@@ -83,13 +96,3 @@ where
         )),
     }
 }
-
-#[pyfunction]
-fn normalize_text(value: &str) -> String {
-    crate::text::normalize(value)
-}
-
-#[pyfunction]
-fn query_from_context(context_json: &str) -> PyResult<String> {
-    let value = parse_json(context_json, "query context")?;
-    let rows = value.as_array().ok_or_else(|| PyValueError::new_err("query context must be an array"))?;
