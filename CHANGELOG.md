@@ -1,3 +1,6 @@
+## 2026-12-01 05:40 Iran — Mood wave: cyberpunk neon tube
+- `kira/ui/chat_shell.py` `_Sparkline`: the wave is a thin neon tube that blends hot pink -> the character colour -> electric cyan, drawn with additive light passes and a magenta bloom (checked in an offscreen render).
+
 ## 2026-12-01 05:25 Iran — Thinner emblem lines with more detail; thinner neon mood wave
 - `assets/icons/cat.svg`, `bull.svg`, `snake.svg`: new `<!--finer-->` marker (hairline strokes, `k=0.4` in `kira/ui_icons.py`) plus extra detail (fur ticks, horn ridges, nostril rings, snake scales/brows/eye rims).
 - `kira/ui/chat_shell.py` `_Sparkline`: Kira's mood wave has a 1 px bright core with a soft coloured bloom (narrower, lower-alpha passes and a lighter drop-shadow) instead of the thick opaque line.

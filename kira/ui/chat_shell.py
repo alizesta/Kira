@@ -26,7 +26,7 @@ from datetime import datetime
 import math
 
 from PySide6.QtCore import QEvent, QObject, QPoint, QRectF, QSize, Qt, QTimer
-from PySide6.QtGui import QColor, QIcon, QLinearGradient, QPainter, QPainterPath, QPen, QPixmap
+from PySide6.QtGui import QBrush, QColor, QIcon, QLinearGradient, QPainter, QPainterPath, QPen, QPixmap
 from PySide6.QtWidgets import (
     QGraphicsDropShadowEffect, QSizePolicy,
     QBoxLayout, QButtonGroup, QFrame, QHBoxLayout, QLabel, QPushButton, QScrollArea, QToolButton, QVBoxLayout, QWidget,
@@ -206,8 +206,8 @@ class _Sparkline(QWidget):
         self._phase = 0.0
         glow = QGraphicsDropShadowEffect(self)               # real bloom around the whole line, not only the painted halo passes
         glow.setOffset(0, 0)
-        glow.setBlurRadius(18)
-        glow.setColor(QColor(dash_theme.second("#a78bfa")).lighter(120))
+        glow.setBlurRadius(20)
+        glow.setColor(QColor("#c026d3"))
         self.setGraphicsEffect(glow)
         self._timer = QTimer(self)
         self._timer.setInterval(40)
@@ -244,14 +244,29 @@ class _Sparkline(QWidget):
             y = h / 2 + math.sin(t * self._freq * 2 * math.pi + self._phase) * amp * (h / 2 - 9) * envelope
             y += math.sin(t * self._freq * 3.1 * math.pi - self._phase * 1.3) * amp * 3 * envelope
             path.moveTo(x + inset, y) if x == 0 else path.lineTo(x + inset, y)
-        base = dash_theme.second("#a78bfa")                  # neon heartbeat line: thin bright core, soft coloured bloom around it
-        for width, alpha in ((7.0, 22), (4.6, 44), (2.8, 90), (1.7, 150)):
-            glow = QColor(base)
-            glow.setAlpha(alpha)
-            painter.setPen(QPen(glow, width, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
+        base = QColor(dash_theme.second("#a78bfa"))          # cyberpunk neon tube: character colour -> electric cyan -> hot pink
+        hot = QColor("#ff2bd6")
+        cyan = QColor("#19f0ff")
+        ramp = QLinearGradient(inset, 0, inset + w, 0)
+        ramp.setColorAt(0.0, hot)
+        ramp.setColorAt(0.5, base.lighter(115))
+        ramp.setColorAt(1.0, cyan)
+
+        def tinted(alpha: int, lift: int = 100) -> QLinearGradient:
+            tube = QLinearGradient(inset, 0, inset + w, 0)
+            for at in (0.0, 0.5, 1.0):
+                colour = QColor(ramp.stops()[int(at * 2)][1])
+                colour = colour.lighter(lift) if lift != 100 else colour
+                colour.setAlpha(alpha)
+                tube.setColorAt(at, colour)
+            return tube
+
+        painter.setCompositionMode(QPainter.CompositionMode_Plus)    # light adds up like a real neon tube
+        for width, alpha in ((9.0, 26), (6.0, 52), (3.6, 100), (2.2, 190)):
+            painter.setPen(QPen(QBrush(tinted(alpha)), width, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
             painter.drawPath(path)
-        core = QColor(base).lighter(210)
-        painter.setPen(QPen(core, 1.0, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
+        painter.setCompositionMode(QPainter.CompositionMode_SourceOver)
+        painter.setPen(QPen(QBrush(tinted(255, 165)), 1.2, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
         painter.drawPath(path)
 
 
