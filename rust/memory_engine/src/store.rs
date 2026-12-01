@@ -1525,19 +1525,19 @@ fn verify_integrity(connection: &Connection) -> Result<(), MemoryError> {
 
 fn verify_identity(connection: &Connection, character_id: &CharacterId) -> Result<(), MemoryError> {
     kira_core::sqlite::verify_character_scope(connection, character_id)?;
-    let version: i64 = connection.query_row("PRAGMA user_version", [], |row| row.get(0))?;
-    if version > SCHEMA_VERSION {
-        return Err(MemoryError::SchemaVersion { found: version, supported: SCHEMA_VERSION });
-    }
-    let metadata_version: Option<String> = connection.query_row(
-        "SELECT value FROM meta WHERE key='schema_version'",
-        [],
-        |row| row.get(0),
-    ).optional()?;
-    let expected_metadata_version = version.to_string();
-    if metadata_version.as_deref() != Some(expected_metadata_version.as_str()) {
-        return Err(MemoryError::CorruptDatabase("schema metadata does not match SQLite user_version".to_owned()));
-    }
+    let contract = kira_core::sqlite::SchemaContract {
+        supported_version: SCHEMA_VERSION,
+        required_tables_at_current: &[
+            "postings",
+            "doc_stats",
+            "term_stats",
+            "vectors",
+            "embedding_indexes",
+            "pending_vectors",
+        ],
+        non_negative_meta_keys_at_current: &["doc_count", "total_doc_len", "vector_count"],
+    };
+    let version = kira_core::sqlite::verify_schema_contract(connection, &contract)?;
     if version == SCHEMA_VERSION {
         let retrieval_tables: i64 = connection.query_row(
             "SELECT COUNT(*) FROM sqlite_master WHERE type='table'
