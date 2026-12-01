@@ -462,7 +462,8 @@ class RuntimeController(RuntimeVoiceMixin, WindowFeatureController):
             ok = True
         should_observe = should_observe_message(role, status, observe=observe)
         if should_observe:
-            self.context.services.memory_service.observe(self.context.state.cur.cid, role, content)
+            if persist and ok:
+                self.context.services.memory_service.observe(self.context.state.cur.cid, role, content)
             try:
                 self.feature_controller("session")._sync_mood_character()
                 if role == "user":
