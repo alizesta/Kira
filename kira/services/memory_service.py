@@ -17,8 +17,8 @@ _log = logging.getLogger(__name__)
 _VALID_CHARACTERS = frozenset({"kira", "ren", "mika"})
 
 
-class PersonaMemoryService:
-    """Keep the established Python service contract while Rust owns memory decisions and storage."""
+class MemoryServiceAdapter:
+    """Application adapter; Rust exclusively owns long-term memory policy and persistence."""
 
     def __init__(self) -> None:
         self._engines: dict[str, Any] = {}
@@ -125,8 +125,7 @@ class PersonaMemoryService:
             payload = json.dumps(older or [], ensure_ascii=False, separators=(",", ":"))
             config, settings = self._embedding_config(character_id)
             query_vector_json = None
-            memory_enabled = str(settings.get("evidence_memory", "auto")).strip().lower() != "off"
-            if query and config is not None and memory_enabled:
+            if query and config is not None:
                 from ..evidence_memory_embeddings import EmbeddingService
                 vectors = EmbeddingService().embed(
                     [str(query)], config=config, settings=settings, query=True,
@@ -139,8 +138,8 @@ class PersonaMemoryService:
             return self._engine(character_id).build_block(
                 payload, bool(voice_samples), self._now(), query,
                 max(0, int(budget if budget is not None else 4200)),
-                query_vector_json, config["tag"] if config and memory_enabled else None,
-                int(config["index_version"]) if config and memory_enabled else 1,
+                query_vector_json, config["tag"] if config else None,
+                int(config["index_version"]) if config else 1,
                 max(1, min(int(settings.get("memory_top_k", 6)), 50)),
             )
         except TimeoutError:
@@ -223,7 +222,7 @@ class PersonaMemoryService:
     def process_vector_batch(self, character_id: str, limit: int = 16) -> int:
         character_id = self._character(character_id)
         config, settings = self._embedding_config(character_id)
-        if config is None or str(settings.get("evidence_memory", "auto")).strip().lower() == "off":
+        if config is None:
             return 0
         from ..evidence_memory_embeddings import EmbeddingService
 
@@ -278,9 +277,6 @@ class PersonaMemoryService:
         self, character_id: str, query: str, limit: int = 6, now: float | None = None,
     ) -> list[dict[str, Any]]:
         config, settings = self._embedding_config(self._character(character_id))
-        memory_enabled = str(settings.get("evidence_memory", "auto")).strip().lower() != "off"
-        if not memory_enabled:
-            config = None
         vector_json = None
         if config is not None:
             from ..evidence_memory_embeddings import EmbeddingService
@@ -356,12 +352,6 @@ class PersonaMemoryService:
         rows = chat_memory.rows_with_ids(limit=max(1, min(int(limit), 500)), after_id=cursor, character_id=character_id)
         return self.backfill_history_batch(character_id, rows)
 
-    def writer_enabled(self, character_id: str) -> bool:
-        character_id = self._character(character_id)
-        with self._lock:
-            settings = self._settings.get(character_id, {})
-        return str(settings.get("evidence_memory", "auto")).strip().lower() != "off"
-
     def current_value(self, character_id: str, predicate: str, subject: str = "user") -> str | None:
         return self._engine(character_id).current_value(
             str(predicate), str(subject), self._now(),
@@ -375,17 +365,17 @@ class PersonaMemoryService:
 
 
 # Backwards-compatible service name used by the application composition root.
-MemoryService = PersonaMemoryService
+MemoryService = MemoryServiceAdapter
 
 
 _DEFAULT_MEMORY_SERVICE = None
 _DEFAULT_MEMORY_SERVICE_LOCK = threading.Lock()
 
 
-def get_default_memory_service() -> PersonaMemoryService:
+def get_default_memory_service() -> MemoryServiceAdapter:
     """Return the one application-owned memory service shared by DI and background brain jobs."""
     global _DEFAULT_MEMORY_SERVICE
     with _DEFAULT_MEMORY_SERVICE_LOCK:
         if _DEFAULT_MEMORY_SERVICE is None:
-            _DEFAULT_MEMORY_SERVICE = PersonaMemoryService()
+            _DEFAULT_MEMORY_SERVICE = MemoryServiceAdapter()
         return _DEFAULT_MEMORY_SERVICE
