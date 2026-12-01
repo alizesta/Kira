@@ -23,6 +23,7 @@ class SqlitePendingMessageQueue:
         set_error: Callable[[str | None], None],
         note_error: Callable[[BaseException], None],
         max_pending: int,
+        max_pending_bytes: int,
         max_spool_bytes: int,
         persistence_error: type[Exception],
     ):
@@ -35,6 +36,8 @@ class SqlitePendingMessageQueue:
         self._set_error = set_error
         self._note_error = note_error
         self._max_pending = max(1, int(max_pending))
+        self._max_pending_bytes = max(1, int(max_pending_bytes))
+        self._pending_bytes = 0
         self._max_spool_bytes = max(1, int(max_spool_bytes))
         self._persistence_error = persistence_error
 
@@ -84,18 +87,31 @@ class SqlitePendingMessageQueue:
                 rows.setdefault(str(row[6]), row)
         return list(rows.values())
 
+    def recalculate_pending_bytes(self) -> None:
+        """Refresh the bounded RAM-cache accounting after repository-side filtering."""
+        total = 0
+        for row in self._pending():
+            payload = json.dumps(list(row), ensure_ascii=False, separators=(",", ":")) + "\n"
+            total += len(payload.encode("utf-8"))
+        self._pending_bytes = total
+
+    def reset_pending_bytes(self) -> None:
+        self._pending_bytes = 0
+
     def enqueue_locked(self, row) -> bool:
         spool = self.spool_path()
         pending = self._pending()
         # Bound both the in-memory cache and durable overflow file so a prolonged
         # database outage cannot consume unbounded disk space.
         original_size = 0
+        payload_bytes = self._max_pending_bytes + 1
         spool_limit_reached = False
         try:
             spool.parent.mkdir(parents=True, exist_ok=True)
             original_size = spool.stat().st_size if spool.exists() else 0
             payload = json.dumps(list(row), ensure_ascii=False, separators=(",", ":")) + "\n"
-            if original_size + len(payload.encode("utf-8")) > self._max_spool_bytes:
+            payload_bytes = len(payload.encode("utf-8"))
+            if original_size + payload_bytes > self._max_spool_bytes:
                 persisted = False
                 spool_limit_reached = True
             else:
@@ -116,9 +132,13 @@ class SqlitePendingMessageQueue:
             except OSError as rollback_exc:
                 self._note_error(rollback_exc)
 
-        cached = len(pending) < self._max_pending
+        cached = (
+            len(pending) < self._max_pending
+            and self._pending_bytes + payload_bytes <= self._max_pending_bytes
+        )
         if cached:
             pending.append(row)
+            self._pending_bytes += payload_bytes
         if persisted:
             self._set_error(
                 "SQLite در دسترس نیست؛ پیام در صف اضطراری دیسک ذخیره شد و پس از بازیابی دیتابیس منتقل می‌شود."
@@ -138,13 +158,13 @@ class SqlitePendingMessageQueue:
             return True
         if spool_limit_reached:
             self._set_error(
-                f"صف اضطراری دیسک به سقف {self._max_spool_bytes} بایت رسیده و صف حافظه هم پر است؛ "
+                f"صف اضطراری دیسک به سقف {self._max_spool_bytes} بایت رسیده و صف حافظه به سقف {self._max_pending} پیام یا {self._max_pending_bytes} بایت رسیده است؛ "
                 "پیام جدید ذخیره یا صف‌بندی نشد."
             )
         else:
             self._set_error(
                 "ذخیره‌سازی ناموفق است و صف اضطراری هم قابل نوشتن نیست؛ پیام جدید ذخیره یا صف‌بندی نشد. "
-                f"صف حافظه به سقف {self._max_pending} پیام رسیده است."
+                f"صف حافظه به سقف {self._max_pending} پیام یا {self._max_pending_bytes} بایت رسیده است."
             )
         return False
 
@@ -168,6 +188,7 @@ class SqlitePendingMessageQueue:
                         (role, body, cid, conv_id, metadata, status),
                     )
         self._clear_pending()
+        self._pending_bytes = 0
         try:
             self.spool_path().unlink(missing_ok=True)
         except OSError as exc:
