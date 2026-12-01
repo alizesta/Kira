@@ -4,7 +4,6 @@ import contextlib
 import math
 import time
 from typing import Protocol
-from .evidence_memory_models import EvidenceVector
 
 INDEX_VERSION = 1
 EMBED_BATCH = 16
@@ -127,12 +126,22 @@ class EmbeddingService:
             return None
 
 def pack_vector(vector) -> bytes:
-    return EvidenceVector.create("packing", "packing", vector).to_blob()
+    """Serialize a validated float vector without depending on the retired evidence domain model."""
+    import array
+    values = tuple(float(value) for value in vector)
+    if not values or any(not math.isfinite(value) for value in values):
+        raise ValueError("embedding vector must contain finite numeric values")
+    return array.array("f", values).tobytes()
 
 def unpack_vector(blob) -> list[float]:
     import array
+    raw = bytes(blob)
+    if not raw or len(raw) % array.array("f").itemsize:
+        raise ValueError("packed embedding vector has an invalid byte length")
     values = array.array("f")
-    values.frombytes(bytes(blob))
+    values.frombytes(raw)
+    if any(not math.isfinite(value) for value in values):
+        raise ValueError("packed embedding vector contains a non-finite value")
     return list(values)
 
 def cosine_similarity(left, right) -> float | None:
