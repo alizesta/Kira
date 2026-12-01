@@ -144,8 +144,10 @@ pub fn archive_expired(store: &MemoryStore, character_id: &CharacterId, now: i64
 }
 
 pub fn restore_fact(store: &MemoryStore, character_id: &CharacterId, fact_id: &FactId, now: i64) -> Result<FactRecord, MemoryError> {
+    if now < 0 { return Err(MemoryError::InvalidInput("restore timestamp must be non-negative")); }
     let fact = store.get_fact(character_id, fact_id)?.ok_or_else(|| MemoryError::FactNotFound(fact_id.to_string()))?;
-    let draft = draft_from(&fact, "active");
+    let mut draft = draft_from(&fact, "active");
+    if draft.valid_to.is_some_and(|expiry| expiry <= now) { draft.valid_to = None; }
     store.update_fact(character_id, fact_id, &draft, now)
 }
 
@@ -295,6 +297,7 @@ mod tests {
         let restored = restore_fact(&store, &character, &created.id, 22).unwrap();
         assert_eq!(restored.id, created.id);
         assert_eq!(restored.tier, "active");
+        assert_eq!(restored.valid_to, None);
         drop(store);
         let _ = fs::remove_dir_all(root);
     }
