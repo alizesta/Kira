@@ -347,7 +347,6 @@ mod tests {
             valid_from: 1,
             valid_to: None,
             supersedes: Vec::new(),
-            legacy: false,
             origin_key: Some("index-test:stable".to_owned()),
         }
     }
