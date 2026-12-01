@@ -74,6 +74,7 @@ pub const VERY_LONG_ABSENCE_NOSTALGIC_BOOST: f64 = 10.0;
 pub const WAITING_BORED_BOOST: f64 = 6.0;
 pub const REPLY_EMOTION_WEIGHTS: [f64; 3] = [0.88, 0.58, 0.40];
 pub const DEFAULT_CLASSIFIER_CONFIDENCE: f64 = 1.0;
+pub const REPLY_BEHAVIOR_INTENSITY_DIVISOR: f64 = 60.0;
 
 // Cross-module state defaults and bounded projection output.
 pub const MAX_UNSEEN_MODEL_SIGNALS_PER_TURN: usize = 2;
@@ -339,6 +340,7 @@ pub struct EmotionPolicy {
     pub waiting_bored_boost: f64,
     pub reply_emotion_weights: [f64; 3],
     pub default_classifier_confidence: f64,
+    pub reply_behavior_intensity_divisor: f64,
     pub behavior_relationship_closeness_threshold: f64,
     pub behavior_relationship_closeness_weight: f64,
     pub behavior_relationship_trust_threshold: f64,
@@ -503,6 +505,7 @@ impl Default for EmotionPolicy {
             waiting_bored_boost: WAITING_BORED_BOOST,
             reply_emotion_weights: REPLY_EMOTION_WEIGHTS,
             default_classifier_confidence: DEFAULT_CLASSIFIER_CONFIDENCE,
+            reply_behavior_intensity_divisor: REPLY_BEHAVIOR_INTENSITY_DIVISOR,
             behavior_relationship_closeness_threshold: BEHAVIOR_RELATIONSHIP_CLOSENESS_THRESHOLD,
             behavior_relationship_closeness_weight: BEHAVIOR_RELATIONSHIP_CLOSENESS_WEIGHT,
             behavior_relationship_trust_threshold: BEHAVIOR_RELATIONSHIP_TRUST_THRESHOLD,
@@ -584,6 +587,7 @@ impl EmotionPolicy {
             self.absence_affection_boost, self.absence_lonely_boost,
             self.absence_clingy_boost, self.very_long_absence_nostalgic_boost,
             self.waiting_bored_boost, self.default_classifier_confidence,
+            self.reply_behavior_intensity_divisor,
             self.reply_emotion_weights[0], self.reply_emotion_weights[1], self.reply_emotion_weights[2],
         ];
         let behavior_score_modifiers = [
@@ -684,6 +688,7 @@ impl EmotionPolicy {
             || self.default_relationship_comfort > 100.0
             || self.default_relationship_tension > 100.0
             || self.energy_max != 100.0
+            || self.reply_behavior_intensity_divisor <= 0.0
             || self.reply_emotion_weights.iter().any(|weight| *weight > 1.0)
             || self.learning_max_offset <= 0.0 || self.learning_max_offset > 1.0
             || self.learning_max_step_delta <= 0.0 || self.learning_max_step_delta > self.learning_max_offset
