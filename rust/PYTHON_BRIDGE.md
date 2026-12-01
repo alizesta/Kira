@@ -76,4 +76,21 @@ The long-term memory engine is a separate PyO3 extension, `kira_memory_engine`, 
 - The first open performs a read-only import of legacy persona JSON, per-character voice JSON, evidence SQLite facts/evidence/summaries/habits/quarantine and legacy cursors. Native writes are idempotent by legacy origin key; evidence and quarantine are deduplicated. The migration marker is written only after native fact/evidence/summary/voice/quarantine/habit counts are verified. Legacy source files and databases are never opened for writing.
 - The optional `scripts/memory_shadow_parity.py` compares the native retrieval result with the frozen retrieval fixture in an isolated temporary database. It is owner-run and is not part of startup.
 
-A slow/failed prompt read is logged and produces an empty memory block for that turn. Management operations deliberately propagate native errors. No Python implementation remains on this production service path; deletion of retired Python memory modules is tracked separately in Memory Task 6.
+A slow/failed prompt read is logged and produces an empty memory block for that turn. Management operations deliberately propagate native errors. No Python implementation remains on this production service path; retired Python persona/evidence implementations are removed under Memory Task 6.
+
+### Startup and graceful shutdown
+
+The Memory application service is registered through `ServiceModule` and started with the application module graph. Each character engine is opened on demand; opening verifies the database identity and integrity and completes the repeatable read-only legacy import before caching the engine. ModuleManager shutdown runs in reverse creation order, so Memory is stopped after the services that consume it.
+
+On stop, `MemoryServiceAdapter` rejects new background scheduling, waits up to 15 seconds for active initialization, observation, history-backfill, vector and query-embedding workers to finish, then calls `MemoryEngine.checkpoint_and_backup()` for every opened character. The PyO3 method releases the GIL and delegates to Rust `MemoryStore.checkpoint_and_backup`, which performs `wal_checkpoint(TRUNCATE)` and creates a verified rotating online backup. A drain timeout or failed backup is surfaced; the service does not claim a successful shutdown checkpoint. Queued observations that could not start are recoverable from durable chat history on the next startup via the native history watermark. Disposal releases the cached native handles.
+
+### Owner acceptance checklist (not agent-executed)
+
+1. Build both release PyO3 wheels on supported Windows Python 3.11/3.12 with Rust 1.85+ and verify native imports.
+2. Compare frozen normalization, extraction, ingestion, retrieval and fixed-store prompt-block fixtures against Rust output; record every intentional deviation in `PARITY_MATRIX.md`.
+3. Run concurrent Kira/Ren/Mika isolation checks for observe, retrieve, prompt, edit, forget, migration and restart.
+4. Run transaction crash-injection, damaged-primary preservation, verified backup restore and shutdown-checkpoint recovery checks.
+5. Run repeatable read-only migration against a copy of real legacy data and verify category/evidence/quarantine counts and unchanged source files.
+6. Run the synthetic 1k/10k/100k retrieval benchmark and record p50/p95 against the architecture targets.
+
+These are owner-run acceptance gates. Source review and the presence of test/benchmark code are not test or runtime passes.
