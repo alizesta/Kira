@@ -808,7 +808,7 @@ class SqliteChatRepository:
                 return int(con.execute(f"SELECT COUNT(*) FROM messages{clause}", args).fetchone()[0])
         except (sqlite3.Error, OSError) as exc:
             self._note_error(exc)
-            return 0
+            raise PersistenceError(f"Could not count chat messages: {exc}") from exc
 
     def pending_count(self):
         with self._lock:
