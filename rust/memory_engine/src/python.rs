@@ -297,6 +297,7 @@ impl PyMemoryEngine {
                 object.get("local_date").and_then(Value::as_str).unwrap_or("1970-01-01").to_owned(),
                 object.get("local_hour").and_then(Value::as_u64).unwrap_or(0).min(23) as u8,
                 object.get("assistant_style_ok").and_then(Value::as_bool).unwrap_or(false),
+                object.get("timestamp").and_then(|v| v.as_i64().or_else(|| v.as_f64().filter(|n| n.is_finite()).map(|n| n as i64))).unwrap_or(now).max(0),
             ));
         }
         let store = Arc::clone(&self.store);
@@ -306,10 +307,10 @@ impl PyMemoryEngine {
                 .map_err(|_| MemoryError::CorruptDatabase("history watermark is not numeric".to_owned()))?;
             let mut processed = 0usize;
             let mut latest = watermark;
-            for (numeric_id, id, role, content, local_date, local_hour, style_ok) in parsed {
+            for (numeric_id, id, role, content, local_date, local_hour, style_ok, message_time) in parsed {
                 if numeric_id <= watermark { continue; }
                 let flags = ObservationFlags { local_date, local_hour, assistant_style_ok: style_ok };
-                ingest::observe_message(&store, &character, &id, &role, &content, now, &flags)?;
+                ingest::observe_message(&store, &character, &id, &role, &content, message_time, &flags)?;
                 processed += 1;
                 latest = latest.max(numeric_id);
             }
