@@ -566,6 +566,8 @@ The owner explicitly approved dropping the existing long-term-memory contents in
 - `PI-03` High — the SQLite emergency JSONL spool was intentionally unbounded on disk. Fixed with a 64 MiB cap; the existing 500-entry RAM cache remains bounded and overflow is reported without silently accepting a non-durable message.
 - `PI-04` Medium — chat `message_count` converted SQLite read failures into a false zero. Fixed by raising `PersistenceError` through the legacy facade.
 - `PI-05` Medium — cleanup exceptions after failed module/service startup were suppressed. They are now logged with module/service context; cleanup failure still requires owner runtime observation.
+- `PI-06` Medium — `TaskStore.clear()` discarded in-memory state even when saving the filtered history or unlinking the full history file failed, allowing cleared tasks to reappear after restart. Fixed with commit-or-rollback behavior and explicit failure return; added regression cases.
+- `PI-07` Medium — chat lifecycle notification adapter swallowed EventBus/backpressure failures. It now logs the event type and request/session context while preserving request execution.
 
 
 
@@ -593,6 +595,8 @@ The owner explicitly approved dropping the existing long-term-memory contents in
 - `PI-03`: bounded the durable chat emergency spool to 64 MiB while preserving the existing 500-entry in-memory fallback; added a persistence regression case.
 - `PI-04`: database count failures now raise `PersistenceError` rather than looking like an empty history; added a regression case.
 - `PI-05`: module and unpublished-service cleanup failures are logged instead of discarded.
+- `PI-06`: task-history clear now commits the disk change before discarding in-memory plans; failed save/unlink preserves the prior state and returns `False`.
+- `PI-07`: chat event publication and UI observer failures are logged instead of silently disappearing.
 - All changes are source-only commits ending in `[skip ci]`. No tests, builds or Actions were run. Remaining findings will be remediated after the wider audit identifies and verifies them.
 
 
