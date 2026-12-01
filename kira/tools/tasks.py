@@ -580,7 +580,7 @@ class TaskStore:
             self.plans = self._trim_history(self.plans)
             return plan
 
-    def clear(self, session_id: str | None = None):
+    def clear(self, session_id: str | None = None) -> bool:
         with self.lock:
             if self._load_failed and session_id is not None:
                 _LOGGER.error(
@@ -588,20 +588,33 @@ class TaskStore:
                     session_id,
                     self.path,
                 )
-                return
+                return False
+
+            previous_plans = self.plans
             if session_id is None:
-                self.plans = []
+                updated_plans = []
             else:
                 owner = str(session_id)
-                self.plans = [plan for plan in self.plans if plan.session_id != owner]
+                updated_plans = [plan for plan in previous_plans if plan.session_id != owner]
+
             if self.path is not None:
-                if self.plans:
-                    self.save()
+                if updated_plans:
+                    self.plans = updated_plans
+                    if not self.save():
+                        self.plans = previous_plans
+                        _LOGGER.error("Task history clear was not committed; keeping the previous in-memory state")
+                        return False
                 else:
                     try:
-                        self.path.unlink()
+                        self.path.unlink(missing_ok=True)
                     except OSError:
-                        pass
+                        _LOGGER.exception("Could not remove task history file %s; keeping the previous in-memory state", self.path)
+                        self.plans = previous_plans
+                        return False
+                    self._load_failed = False
+
+            self.plans = updated_plans
+            return True
 
 
 # ---------------------------------------------------------------------------------------------------- generic result status checks
