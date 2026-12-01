@@ -390,8 +390,12 @@ mod tests {
         assert!(kira_store.retrieve(&kira,"گرافیک بازی",6,4,crate::retrieve::DEFAULT_TERM_DF_CAP).unwrap()
             .iter().any(|item| item.id == created.id.as_str()));
 
+        // Exercise the delete path that removes a persisted vector and updates its counter.
+        kira_store.save_vector(&kira,&created.id,"test-embedding",1,&[1.0,0.0,0.0],5).unwrap();
+        assert_eq!(kira_store.get_meta(&kira,"vector_count").unwrap().as_deref(),Some("1"));
         assert!(kira_store.delete_fact(&kira,&created.id).unwrap());
-        assert!(kira_store.retrieve(&kira,"گرافیک بازی",6,5,crate::retrieve::DEFAULT_TERM_DF_CAP).unwrap().is_empty());
+        assert_eq!(kira_store.get_meta(&kira,"vector_count").unwrap().as_deref(),Some("0"));
+        assert!(kira_store.retrieve(&kira,"گرافیک بازی",6,6,crate::retrieve::DEFAULT_TERM_DF_CAP).unwrap().is_empty());
 
         drop(kira_store);
         drop(ren_store);
