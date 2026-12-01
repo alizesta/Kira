@@ -26,6 +26,7 @@ pub struct MemoryStats {
     pub habits_messages: u64,
     pub archived_this_sweep: usize,
     pub history_watermark: String,
+    pub retention_policy: String,
 }
 
 #[derive(Clone, Debug)]
@@ -66,9 +67,6 @@ pub fn maintain(
     }
     let eligible = rows.len().saturating_sub(window).saturating_sub(SUMMARY_KEEP);
     if eligible.saturating_sub(summarized) < SUMMARY_CHUNK {
-        if store.get_meta(character_id, "summarized")?.as_deref() != Some(&summarized.to_string()) {
-            store.set_meta(character_id, "summarized", &summarized.to_string())?;
-        }
         return Ok(false);
     }
     let end = eligible.min(summarized.saturating_add(SUMMARY_CHUNK));
@@ -189,6 +187,7 @@ pub fn stats(store: &MemoryStore, character_id: &CharacterId) -> Result<MemorySt
     result.habits_messages = habits.map_or(0, |h| h.messages);
     result.archived_this_sweep = store.get_meta(character_id, "last_archive_count")?.unwrap_or_default().parse().unwrap_or(0);
     result.history_watermark = store.get_meta(character_id, "history_watermark")?.unwrap_or_default();
+    result.retention_policy = "No automatic fact deletion; expired events/promises and superseded facts older than 90 days are archived and remain restorable.".to_owned();
     Ok(result)
 }
 
