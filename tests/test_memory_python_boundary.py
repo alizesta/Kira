@@ -47,10 +47,56 @@ class MemoryPythonBoundaryTests(unittest.TestCase):
         self.assertEqual(violations, [])
 
     def test_memory_service_is_the_single_application_adapter(self):
+        from kira.services import memory_service
         from kira.services.memory_service import MemoryService, MemoryServiceAdapter
 
         self.assertIs(MemoryService, MemoryServiceAdapter)
+        self.assertFalse(hasattr(memory_service, "PersonaMemoryService"))
         self.assertFalse(hasattr(MemoryServiceAdapter, "writer_enabled"))
+
+    def test_graceful_stop_checkpoints_every_open_character_once(self):
+        from kira.services.memory_service import MemoryServiceAdapter
+
+        class Engine:
+            def __init__(self, path):
+                self.path = path
+                self.checkpoints = 0
+
+            def checkpoint_and_backup(self):
+                self.checkpoints += 1
+                return self.path
+
+        service = MemoryServiceAdapter()
+        engines = {key: Engine(f"backup-{key}") for key in ("kira", "ren", "mika")}
+        service._engines.update(engines)
+
+        service.stop()
+        service.stop()
+
+        self.assertTrue(service._stopped)
+        self.assertTrue(service._stopping)
+        self.assertEqual({key: value.checkpoints for key, value in engines.items()},
+                         {"kira": 1, "ren": 1, "mika": 1})
+
+    def test_dispose_releases_native_engine_handles_after_checkpoint(self):
+        from kira.services.memory_service import MemoryServiceAdapter
+
+        class Engine:
+            def __init__(self):
+                self.checkpoints = 0
+
+            def checkpoint_and_backup(self):
+                self.checkpoints += 1
+                return "verified-backup"
+
+        service = MemoryServiceAdapter()
+        engine = Engine()
+        service._engines["kira"] = engine
+
+        service.dispose()
+
+        self.assertEqual(engine.checkpoints, 1)
+        self.assertEqual(service._engines, {})
 
     def test_embedding_provider_boundary_has_no_legacy_domain_dependency(self):
         source = (KIRA / "evidence_memory_embeddings.py").read_text(encoding="utf-8")
