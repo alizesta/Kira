@@ -93,12 +93,12 @@ pub fn resolve_name(value: &str, emotions: &Value) -> Option<String> {
 
 fn default_rules() -> Value {
     serde_json::json!({
-        "min_hold_s": 1.6, "preempt_priority_margin": 20,
-        "switch_budget": {"window_s": 10.0, "max_switches": 4},
-        "pending_ttl_s": 4.0, "max_blend": 2, "same_emotion_refresh_mix": 0.6,
-        "default_duration_s": 6.0, "min_visible_intensity": 6, "hold_while_speaking": true,
-        "keyword_intensity": {"base": 30, "per_hit": 8, "max": 55, "min_hits": 1},
-        "speaking_fade_in_s": 0.15
+        "min_hold_s": crate::policy::EMOTION_MIN_HOLD_SECONDS, "preempt_priority_margin": crate::policy::EMOTION_PREEMPT_PRIORITY_MARGIN,
+        "switch_budget": {"window_s": crate::policy::EMOTION_SWITCH_WINDOW_SECONDS, "max_switches": crate::policy::EMOTION_MAX_SWITCHES},
+        "pending_ttl_s": crate::policy::EMOTION_PENDING_TTL_SECONDS, "max_blend": crate::policy::EMOTION_MAX_BLEND, "same_emotion_refresh_mix": crate::policy::EMOTION_REFRESH_MIX,
+        "default_duration_s": crate::policy::DEFAULT_EMOTION_DURATION_SECONDS, "min_visible_intensity": crate::policy::EMOTION_MIN_VISIBLE_INTENSITY, "hold_while_speaking": true,
+        "keyword_intensity": {"base": crate::policy::CLASSIFIER_KEYWORD_BASE_SCORE, "per_hit": crate::policy::CLASSIFIER_KEYWORD_PER_HIT_SCORE, "max": crate::policy::CLASSIFIER_KEYWORD_MAX_SCORE, "min_hits": crate::policy::CLASSIFIER_MIN_KEYWORD_HITS},
+        "speaking_fade_in_s": crate::policy::EMOTION_SPEAKING_FADE_IN_SECONDS
     })
 }
 
@@ -236,25 +236,25 @@ fn normalize_emotion(item: &mut Value) {
         .map(|value| Value::String(value.trim().to_lowercase())).collect()));
     let intensity = object.get("default_intensity").and_then(Value::as_i64)
         .or_else(|| object.get("default_intensity").and_then(Value::as_str).and_then(|value| value.parse::<i64>().ok()))
-        .unwrap_or(50).clamp(0, 100);
+        .unwrap_or(crate::policy::DEFAULT_EMOTION_INTENSITY).clamp(0, crate::policy::ENERGY_MAX as i64);
     object.insert("default_intensity".to_owned(), Value::from(intensity));
     let priority = object.get("priority").and_then(Value::as_i64)
         .or_else(|| object.get("priority").and_then(Value::as_str).and_then(|value| value.parse::<i64>().ok()))
-        .unwrap_or(20);
+        .unwrap_or(crate::policy::DEFAULT_EMOTION_PRIORITY);
     object.insert("priority".to_owned(), Value::from(priority));
     if let Some(duration) = object.get("duration").and_then(Value::as_f64)
         .or_else(|| object.get("duration").and_then(Value::as_str).and_then(|value| value.parse::<f64>().ok())) {
-        object.insert("duration".to_owned(), Value::from(if duration.is_finite() { duration.max(0.2) } else { 6.0 }));
+        object.insert("duration".to_owned(), Value::from(if duration.is_finite() { duration.max(crate::policy::MIN_EMOTION_DURATION_SECONDS) } else { crate::policy::DEFAULT_EMOTION_DURATION_SECONDS }));
     } else {
         object.insert("duration".to_owned(), Value::Null);
     }
     let mut transition = object.get("transition").and_then(Value::as_object).cloned().unwrap_or_default();
     let in_value = transition.get("in").and_then(Value::as_f64)
         .or_else(|| transition.get("in").and_then(Value::as_str).and_then(|value| value.parse::<f64>().ok()))
-        .filter(|value| value.is_finite()).unwrap_or(0.35).max(0.03);
+        .filter(|value| value.is_finite()).unwrap_or(crate::policy::DEFAULT_TRANSITION_IN_SECONDS).max(crate::policy::MIN_TRANSITION_IN_SECONDS);
     let out_value = transition.get("out").and_then(Value::as_f64)
         .or_else(|| transition.get("out").and_then(Value::as_str).and_then(|value| value.parse::<f64>().ok()))
-        .filter(|value| value.is_finite()).unwrap_or(0.8).max(0.05);
+        .filter(|value| value.is_finite()).unwrap_or(crate::policy::DEFAULT_TRANSITION_OUT_SECONDS).max(crate::policy::MIN_TRANSITION_OUT_SECONDS);
     transition.insert("in".to_owned(), Value::from(in_value));
     transition.insert("out".to_owned(), Value::from(out_value));
     object.insert("transition".to_owned(), Value::Object(transition));
