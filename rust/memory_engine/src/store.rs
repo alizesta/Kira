@@ -1774,21 +1774,7 @@ fn preserve_damaged_database(path: &Path) -> Result<(), MemoryError> {
 }
 
 fn backup_candidates(directory: &Path) -> Result<Vec<PathBuf>, MemoryError> {
-    let mut candidates = Vec::new();
-    for entry in fs::read_dir(directory)? {
-        let entry = entry?;
-        let name = entry.file_name();
-        let name = name.to_string_lossy();
-        if name.starts_with("memory.backup.") && name.ends_with(".sqlite3") {
-            candidates.push(entry.path());
-        }
-    }
-    candidates.sort_by_key(|path| {
-        fs::metadata(path).and_then(|metadata| metadata.modified())
-            .unwrap_or(UNIX_EPOCH)
-    });
-    candidates.reverse();
-    Ok(candidates)
+    Ok(kira_core::sqlite::backup_candidates(directory, "memory.backup.", ".sqlite3")?)
 }
 
 fn latest_valid_backup(
