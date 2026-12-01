@@ -42,6 +42,25 @@ from .response_handler import ResponseHandler
 from .history_facade import ChatHistoryFacade
 
 
+def _record_runtime_event(operation: str, *, trace_id: str | None = None,
+                          status: str = "info", details: dict | None = None) -> None:
+    """Best-effort operational telemetry; never inspect message or response content."""
+    try:
+        from ..runtime_logging import peek_runtime_log_writer
+
+        writer = peek_runtime_log_writer()
+        if writer is not None:
+            writer.record_event(
+                "chat",
+                operation,
+                status=status,
+                trace_id=trace_id,
+                details=details or {},
+            )
+    except Exception:
+        pass
+
+
 @dataclass
 class _RequestState:
     request: ChatApplicationRequest
@@ -432,6 +451,16 @@ class ChatApplicationService:
         state = _RequestState(request=request)
         self._requests[request_id] = state
         self._requests.move_to_end(request_id)
+        _record_runtime_event(
+            "request_received",
+            trace_id=request_id,
+            details={
+                "session_id": owner,
+                "character_id": request.character_id,
+                "voice": request.voice,
+                "attachment_count": len(request.attachments),
+            },
+        )
         try:
             self._request_attachment_ids[request_id] = self._register_request_attachments(
                 request_id, owner, request.attachments,
@@ -574,6 +603,15 @@ class ChatApplicationService:
                 metadata={"application_request_id": state.request.request_id, "attempt": state.attempt},
             )
             self._attempt_to_request[attempt_id] = state.request.request_id
+            _record_runtime_event(
+                "provider_attempt_started",
+                trace_id=state.request.request_id,
+                details={
+                    "session_id": owner,
+                    "attempt": state.attempt,
+                    "provider_request_id": attempt_id,
+                },
+            )
             self._publish_event(
                 "stream_started", session_id=owner, request_id=state.request.request_id,
                 payload={"provider_request_id": attempt_id},
@@ -645,7 +683,14 @@ class ChatApplicationService:
         if state is None or state.request.session_id != event.session_id:
             return None
         if normalized.kind is ResponseEventKind.CHUNK:
+            first_chunk = not state.last_content
             state.last_content = normalized.content
+            if first_chunk:
+                _record_runtime_event(
+                    "first_response_chunk",
+                    trace_id=state.request.request_id,
+                    details={"session_id": event.session_id, "attempt": state.attempt},
+                )
             application_event = ChatApplicationEvent(
                 request_id, event.session_id, ApplicationEventKind.PROVIDER_CHUNK,
                 state.status, content=normalized.content, chunk=normalized.chunk,
@@ -1079,6 +1124,18 @@ class ChatApplicationService:
             return
         state.status = status
         owner = state.request.session_id
+        _record_runtime_event(
+            "request_finalized",
+            trace_id=state.request.request_id,
+            status=status.value if hasattr(status, "value") else str(status),
+            details={
+                "session_id": owner,
+                "character_id": state.request.character_id,
+                "attempt": state.attempt,
+                "error_present": bool(error),
+                "persistence_ok": persistence_ok,
+            },
+        )
         if self._active_by_session.get(owner) == state.request.request_id:
             self._active_by_session.pop(owner, None)
         state.worker = None

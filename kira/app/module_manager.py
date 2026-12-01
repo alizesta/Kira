@@ -135,12 +135,12 @@ class ModuleManager:
             record.error = f"{type(exc).__name__}: {exc}"
             if rollback_errors:
                 record.error += "; rollback: " + "; ".join(rollback_errors)
-            if isinstance(exc, ModuleManagerError) and not rollback_errors:
-                raise
             self._record_runtime_event(
                 "module_activation_failed", key, status="error",
                 error_type=type(exc).__name__,
             )
+            if isinstance(exc, ModuleManagerError) and not rollback_errors:
+                raise
             raise ModuleManagerError(
                 f"Could not activate module '{key}': {record.error}"
             ) from exc

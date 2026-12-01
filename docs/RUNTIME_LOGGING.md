@@ -19,7 +19,7 @@ weekly files are retained and are not overwritten.
 - Python `stdout` and `stderr`, tee'd to their original streams.
 - Python logging records propagated to the root handler.
 - Qt diagnostics, while preserving the previous Qt message handler.
-- Structured lifecycle events, including startup completion, module start/stop/activation, and event-bus publication metadata. Event names and counts are recorded; payload contents are never serialized.
+- Structured lifecycle events, including startup completion, module start/stop/activation, event-bus publication metadata, and chat request received/provider-attempt/first-chunk/finalized milestones. Event names, IDs and counts are recorded; chat message/response bodies and event payload contents are never serialized.
 - Provider/request, Gemini and Vision traces. Their existing JSONL sidecars
   remain available for compatibility, but the same worker writes them and
   mirrors each event into the weekly archive.
