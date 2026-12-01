@@ -51,6 +51,19 @@ impl MemoryStore {
         Ok(items)
     }
 
+    /// Return all summary IDs for migration verification without a display limit.
+    pub fn list_summary_ids(&self, character_id: &CharacterId) -> Result<Vec<String>, MemoryError> {
+        self.ensure_scope(character_id)?;
+        let connection = self.open_reader(character_id)?;
+        let mut statement = connection.prepare(
+            "SELECT id FROM summaries WHERE character_id=?1 ORDER BY id",
+        )?;
+        let rows = statement.query_map(params![character_id.as_str()], |row| row.get::<_, String>(0))?;
+        let mut ids = Vec::new();
+        for row in rows { ids.push(row?); }
+        Ok(ids)
+    }
+
     pub fn delete_summary(
         &self,
         character_id: &CharacterId,
@@ -105,6 +118,19 @@ impl MemoryStore {
         let mut items = Vec::new();
         for row in rows { items.push(row?); }
         Ok(items)
+    }
+
+    /// Return all voice sample IDs for migration verification without a display limit.
+    pub fn list_voice_sample_ids(&self, character_id: &CharacterId) -> Result<Vec<String>, MemoryError> {
+        self.ensure_scope(character_id)?;
+        let connection = self.open_reader(character_id)?;
+        let mut statement = connection.prepare(
+            "SELECT id FROM voice_samples WHERE character_id=?1 ORDER BY id",
+        )?;
+        let rows = statement.query_map(params![character_id.as_str()], |row| row.get::<_, String>(0))?;
+        let mut ids = Vec::new();
+        for row in rows { ids.push(row?); }
+        Ok(ids)
     }
 
     pub fn delete_voice_sample(
