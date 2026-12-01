@@ -117,11 +117,15 @@ fn prompt_fixture_covers_kira_ren_mika_and_budget_boundaries() {
         let block = prompt::build_block(&store, &id, &older, false, now, None, 4_200).expect("build block");
         let block_empty_query = prompt::build_block(&store, &id, &older, false, now, Some("  "), 4_200).expect("empty query block");
         assert_eq!(block, block_empty_query, "empty query semantics for {name}");
+        let query = fixed["query"].as_str().expect("fixed-store query");
+        let relevant = prompt::build_block(&store, &id, &older, false, now, Some(query), 4_200).expect("relevant block");
+        assert!(!relevant.contains("robotics engineer"), "unrelated fact leaked into {name}'s query block");
         assert!(block.contains("His name is Arman"));
         assert!(block.contains("robotics engineer"));
         if name == "kira" {
             assert!(block.contains(fixture["prompt_blocks"]["characters"]["kira"]["full_header"].as_str().expect("Kira header")));
             assert!(block.contains("Earlier topics he raised"));
+            assert!(relevant.starts_with(fixture["prompt_blocks"]["characters"]["kira"]["relevant_header"].as_str().expect("Kira relevant header")));
         } else {
             let prefix = fixture["prompt_blocks"]["characters"][name]["header_prefix"].as_str().expect("character header");
             assert!(block.starts_with(prefix), "header for {name}");
