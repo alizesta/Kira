@@ -320,9 +320,9 @@ mod tests {
     fn forget_all_is_atomic_and_advances_history_watermark() {
         let (root, store, character) = test_store();
         store.create_fact(&character, &fact(10, None), 10).unwrap();
-        forget_all(&store, &character, "history-row-900").unwrap();
+        forget_all(&store, &character, "900").unwrap();
         assert!(store.list_facts(&character, true, 100).unwrap().is_empty());
-        assert_eq!(store.get_meta(&character, "history_watermark").unwrap().as_deref(), Some("history-row-900"));
+        assert_eq!(store.get_meta(&character, "history_watermark").unwrap().as_deref(), Some("900"));
         drop(store);
         let _ = fs::remove_dir_all(root);
     }
