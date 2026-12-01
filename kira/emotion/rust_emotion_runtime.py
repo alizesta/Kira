@@ -452,6 +452,20 @@ class RustEmotionRuntime:
         self._last_saved_at[cid] = timestamp
         return self._normalize_production_snapshot(result)
 
+    def production_snapshot_with_checkpoint(self, character_id: str, now: float, query: str | None = None) -> dict[str, Any]:
+        """Project every requested frame, but checkpoint only pending mutations.
+
+        Rendering reads must not force SQLite writes. Explicit mutations mark the
+        character dirty; this method coalesces their checkpoint while shutdown
+        remains a final durability boundary.
+        """
+        cid = self._id(character_id)
+        timestamp = float(now)
+        result = self.production_snapshot(cid, timestamp, query)
+        if cid in self._dirty_since:
+            self._request_save(cid, timestamp)
+        return result
+
     @staticmethod
     def _normalize_production_snapshot(result: Any) -> dict[str, Any]:
         if not isinstance(result, dict):
