@@ -5,6 +5,7 @@ pub mod emotion_prompt;
 pub mod emotion_library;
 mod legacy_import;
 mod persistence;
+mod projection;
 pub mod behavior;
 pub mod classifier;
 pub mod emotional_engine;
