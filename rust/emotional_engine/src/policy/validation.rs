@@ -173,6 +173,3 @@ impl EmotionPolicy {
         Ok(self)
     }
 }
-
-
-/// Static value tables used by canonical signal-to-state policy.
