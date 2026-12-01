@@ -233,3 +233,45 @@ impl CharacterRegistry {
         Ok(())
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::identity::CharacterProfile;
+    use std::collections::BTreeMap;
+
+    #[test]
+    fn canonical_snapshot_is_flat_schema_v5_and_round_trips() {
+        let id = CharacterId::new("kira").unwrap();
+        let profile = CharacterProfile {
+            id: id.clone(),
+            display_name: "Kira".to_owned(),
+            identity_version: 1,
+            baseline_traits: BTreeMap::new(),
+        };
+        let mut state = CharacterState::new(profile).unwrap();
+        let aggregate = AggregateSnapshot::capture(&mut state, &id, 100.0).unwrap();
+        let encoded = aggregate.to_json().unwrap();
+        let value: Value = serde_json::from_str(&encoded).unwrap();
+
+        assert_eq!(value["schema_version"].as_u64(), Some(5));
+        assert!(value["emotional_state"].is_object());
+        assert!(value["runtime_config"].is_object());
+        assert!(value["learning"].is_object());
+        assert!(value.get("snapshot").is_none());
+        assert!(value.get("learning_json").is_none());
+
+        let decoded = AggregateSnapshot::decode(&encoded, &id, 100.0).unwrap();
+        let mut restored = CharacterState::new(CharacterProfile {
+            id: id.clone(),
+            display_name: "Kira".to_owned(),
+            identity_version: 1,
+            baseline_traits: BTreeMap::new(),
+        }).unwrap();
+        AggregateSnapshot::restore_into(&mut restored, &id, decoded, 100.0).unwrap();
+        assert_eq!(
+            restored.emotional_state_json(&id).unwrap(),
+            state.emotional_state_json(&id).unwrap(),
+        );
+    }
+}
