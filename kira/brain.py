@@ -603,7 +603,7 @@ def _memory_writer(router, settings, character_id: str | None = None) -> None:
         state["writer"]["last_run"] = now
         _save(state, character)
     latest_id = max(int(row[0]) for row in rows)
-    batch_id = f"writer:{character}:{cursor}:{latest_id}"
+    batch_id = f"writer:{character}:{cursor}:{latest_id}:{time.time_ns()}"
     try:
         raw = _ask(
             make_aux_router(router), MEMORY, MEMORY_WRITER_PROMPT,
