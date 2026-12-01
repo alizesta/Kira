@@ -157,27 +157,30 @@
 - Python receives typed results for all hot-path calls; no behavior or output-contract change (same keys/values).
 
 ## Emotion Hardening Task 5 — Policy Registry and Module Split
-**Status:** [~] - @Tina (2026-12-01); policy registry and responsibility-based module splits implemented; final behavior-score constant audit remains.
+**Status:** [x] CODE COMPLETE — @Tina (2026-12-01). Owner build/import/regression validation remains intentionally deferred.
 
 **Implementation completed**
-- Expanded `policy.rs` into a validated, versioned `EmotionPolicy` covering decay, energy, learning defaults/rules, relationship impulses, memory retention/scoring, event validation, self-model/reflection bounds, behavior-selection thresholds and production projection. Validation checks numeric ranges, capacities and ordered thresholds.
-- Runtime configuration serializes the shared `kira_core::PolicyVersion` (older configurations default to version 1); this configuration is included in persisted character snapshots.
-- Routed runtime defaults, learning baselines/rules, relationship defaults, memory limits/scoring, event validation bounds, persisted-state limits, introspection capacities, projection thresholds and primary behavior-selection thresholds through the policy registry. No intentional tuning changes or new dependencies.
-- Split `PyCharacterState` and stateless PyO3 helpers into `python_bridge/character_state.rs` and `python_bridge/functions.rs`.
-- Split `PySelfAwarenessRuntime` registration methods into four responsibility modules under `python_bridge/runtime_methods/`; enabled PyO3's existing `multiple-pymethods` feature, preserving the single Python class and method names.
-- Extracted `CharacterRegistry` to `registry.rs`; decomposed `CharacterState` operations into core, events, introspection, learning, memories and snapshot modules under `runtime/character_state/`.
-- Extracted self-awareness DTO/error types and decomposed facade operations into registry, events, introspection, learning, memory, projection and snapshot modules under `self_awareness/`.
-- Added policy validation regression tests for default compatibility values and invalid numeric/inconsistent bounds. Tests were added but not executed.
+- Added the versioned `EmotionPolicy` aggregate backed by the shared `kira_core::PolicyVersion`. The aggregate contains registered defaults, scoring modifiers, retention limits, event bounds, classifier weights, emotion-library rules, prompt thresholds and projection limits; validation covers numeric ranges, signed impulses, learning tables, scoring tables, capacities and ordered thresholds.
+- Split policy implementation into focused modules: `policy/constants.rs`, `policy/validation.rs`, `policy/signal_effects.rs`, `policy/transition_effects.rs`, and `policy/behavior_scoring.rs`. `policy.rs` remains the atomic versioned aggregate and documents why its schema/default construction stays together.
+- Centralized behavior scoring matrices, user-signal effects, reply/feedback effects, contextual score modifiers, relationship impulses, learning baselines/rules, memory scoring and tokenization bounds, event/identity/evidence bounds, energy/decay defaults, emotion-library defaults, classifier weights, prompt output caps, and projection thresholds. Shared scale values use aliases rather than duplicate tuning definitions.
+- Runtime configuration serializes `policy_version`; serialized runtime configuration is stored in `CharacterSnapshot.runtime_config_json`, so the policy version travels with persisted snapshots. Older runtime configurations default to the shared initial policy version.
+- Split `PyCharacterState` and stateless PyO3 functions into dedicated modules. Split `PySelfAwarenessRuntime` method registrations into four responsibility modules while retaining one Python class and existing method names; the existing PyO3 `multiple-pymethods` feature supports this.
+- Extracted `CharacterRegistry`; split `CharacterState` into core, event, introspection, learning, memory and snapshot modules.
+- Split the self-awareness facade into registry, event, introspection, learning, memory, projection and snapshot modules.
+- Reduced `emotional_engine.rs` to its class/module coordinator and split Python API, native configuration, native state, native observation and runtime helpers. Split deterministic transitions into lifecycle, observation and reply/event modules.
+- Added policy regression tests for default compatibility values, registered scoring-table validity, and rejection of invalid/non-finite/inconsistent values.
 
-**Remaining**
-- Finish the behavior-policy audit: per-context score modifiers and several bounded output-list counts in `behavior.rs` remain inline; centralize these without changing decision ordering or score results.
-- Owner build/import/tests remain pending and were not run.
+**Owner validation pending (not run by agent)**
+- `cargo check`, `cargo test`, `cargo clippy`
+- Real PyO3 extension build/import and Python API compatibility checks
+- Existing emotion regression, Rust/Python parity and runtime behavior tests
 
-**Depends on:** Task 4 and Structure Task 3 part (b) (relationship/ledger ownership).
+**Dependencies:** Emotion Task 4 and Structure Task 3 part (b) — satisfied.
 
-**Acceptance criteria**
-- Constants are defined once; a policy version is recorded in persisted runtime configuration/snapshots.
-- No behavior change: existing regression tests compile unchanged apart from module paths.
+**Acceptance status**
+- Policy values and defaults are centralized in the versioned registry; policy version is persisted through runtime configuration/snapshots.
+- Responsibility-based module split is implemented with public Rust/Python surfaces retained.
+- No intentional behavior/tuning changes were made. Compile-time and runtime regression confirmation remains with the owner as requested.
 
 ## Emotion Hardening Task 6 — Schema Unification, Legacy Removal, Documentation, Profile Acceptance
 **Status:** [ ] TODO
