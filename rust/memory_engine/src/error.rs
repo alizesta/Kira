@@ -79,6 +79,12 @@ impl From<kira_core::CoreError> for MemoryError {
         match value {
             kira_core::CoreError::InvalidCharacterId(id) => Self::InvalidCharacterId(id),
             kira_core::CoreError::InvalidTimestamp(message) => Self::InvalidInput(message),
+            #[cfg(feature = "python-extension")]
+            kira_core::CoreError::Sqlite(error) => Self::Sqlite(error),
+            #[cfg(feature = "python-extension")]
+            kira_core::CoreError::Io(error) => Self::Io(error),
+            #[cfg(feature = "python-extension")]
+            kira_core::CoreError::Integrity(message) => Self::CorruptDatabase(message),
         }
     }
 }
