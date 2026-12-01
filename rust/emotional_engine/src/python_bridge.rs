@@ -19,6 +19,7 @@ pub use character_state::PyCharacterState;
 mod functions;
 pub use functions::{resolve_emotion_reaction_json, load_emotion_library_json, parse_reply_tags_json, build_emotional_prompt_json, validate_emotion_library_document_json, resolve_emotion_name_json};
 pub(super) use functions::{parse_signals_strict, parse_supported_model_signals};
+pub(super) use functions::restore_stored_envelope;
 
 #[pyclass(name = "SelfAwarenessRuntime")]
 pub struct PySelfAwarenessRuntime {
