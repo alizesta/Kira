@@ -27,6 +27,26 @@ impl MemoryStore {
         Ok(())
     }
 
+    pub fn get_summary(
+        &self,
+        character_id: &CharacterId,
+        summary_id: &str,
+    ) -> Result<Option<SummaryRecord>, MemoryError> {
+        self.ensure_scope(character_id)?;
+        let connection = self.open_reader(character_id)?;
+        Ok(connection.query_row(
+            "SELECT id, text, ts, count, source_ids FROM summaries WHERE character_id=?1 AND id=?2",
+            params![character_id.as_str(), summary_id],
+            |row| Ok(SummaryRecord {
+                id: row.get(0)?,
+                text: row.get(1)?,
+                ts: row.get(2)?,
+                count: row.get(3)?,
+                source_ids: row.get(4)?,
+            }),
+        ).optional()?)
+    }
+
     pub fn list_summaries(
         &self,
         character_id: &CharacterId,
