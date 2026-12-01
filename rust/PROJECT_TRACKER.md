@@ -327,8 +327,20 @@
 - No on-disk format, error text relied on by Python, or exported name changes.
 
 ## Structure Task 2 — Cross-Domain Contract, Naming and Event Rules
-**Status:** [~] — @Hana (2026-12-01)
+**Status:** [~] — @Hana (2026-12-01); DTOs and call paths implemented, awaiting owner naming decision / build verification.
 **Depends on:** Structure Task 1.
+
+**Implementation**
+- Added versioned, validated `kira_core::contracts` DTOs: `MessageAffect`, `EmotionProjection`, `MemoryCandidate`, and `InitiativeContext`; mirrored the application-facing DTO adapters in `kira/core/contracts.py`.
+- Emotion → memory: the summary bridge accepts `MessageAffect`, validates character/message scope and version, and passes its state labels into the existing summary path; legacy `state_labels` remains readable.
+- Emotion → Initiative: the Rust emotion runtime exposes a versioned `EmotionProjection`; the Python runtime adapter and mood service pass it to Initiative.
+- Memory → Initiative: the Rust memory engine projects scoped event/promise records as `MemoryCandidate`; the service adapter validates them and Initiative validates the joined `InitiativeContext` before policy evaluation.
+- Added `rust/CROSS_DOMAIN_CONTRACT.md` defining field ownership, immutable projection boundaries, explicit time, scope validation, and separate idempotency keys (`event_id` for emotion; `message_id` for memory). Added Rust and Python validation regression tests; tests were not run.
+- Naming proposal: rename emotion-aggregate `EmotionalMemory` records to **AffectiveTrace**; reserve **LongTermMemory** for facts, moments, summaries and voice samples. No Rust type or persisted JSON key was renamed because the task requires owner approval first.
+
+**Owner decision required**
+- Approve the `AffectiveTrace` / `LongTermMemory` naming proposal, or explicitly defer the rename. Existing names and serialized data remain unchanged pending that decision.
+- Build/import and owner-run tests remain pending. No tests, local CI, or GitHub Actions were run.
 
 **Scope**
 - Define a typed contract (documented plus DTOs in `kira-core`) for the data that crosses domains: emotion → memory (per-message state labels used by summaries), emotion/memory → Initiative (emotion projection, memory candidates), and which side owns each field. Replace the ad-hoc Python glue with calls through the contract.
