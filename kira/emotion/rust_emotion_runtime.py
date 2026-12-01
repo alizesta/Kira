@@ -183,7 +183,7 @@ class RustEmotionRuntime:
 
     def classify_user_message(self, text: str) -> list[str]:
         try:
-            result = json.loads(self._runtime.classify_user_message_json(str(text or "")))
+            result = self._runtime.classify_user_message(str(text or ""))
         except Exception as error:
             raise RustEmotionRuntimeUnavailable("Rust user-state classification failed") from error
         if not isinstance(result, list) or any(not isinstance(item, str) for item in result):
@@ -203,15 +203,12 @@ class RustEmotionRuntime:
         self, signals: Sequence[str],
     ) -> list[tuple[str, float]]:
         try:
-            encoded = self._runtime.interaction_memory_candidates_json(
-                json.dumps(list(signals), ensure_ascii=False, separators=(",", ":"))
-            )
-            result = json.loads(encoded)
+            result = self._runtime.interaction_memory_candidates(list(signals))
         except Exception as error:
             raise RustEmotionRuntimeUnavailable("Rust interaction-memory policy failed") from error
         if (
             not isinstance(result, list)
-            or any(not isinstance(item, list) or len(item) != 2
+            or any(not isinstance(item, (list, tuple)) or len(item) != 2
                    or not isinstance(item[0], str) or isinstance(item[1], bool)
                    or not isinstance(item[1], (int, float)) or not math.isfinite(float(item[1]))
                    for item in result)
@@ -223,12 +220,9 @@ class RustEmotionRuntime:
         self, emotions: Sequence[str], intensity: float, text: str,
     ) -> float | None:
         try:
-            encoded = self._runtime.reply_memory_impact_json(
-                json.dumps(list(emotions), ensure_ascii=False, separators=(",", ":")),
-                float(intensity),
-                str(text or ""),
+            result = self._runtime.reply_memory_impact(
+                list(emotions), float(intensity), str(text or ""),
             )
-            result = json.loads(encoded)
         except Exception as error:
             raise RustEmotionRuntimeUnavailable("Rust reply-memory policy failed") from error
         if result is None:
@@ -241,16 +235,14 @@ class RustEmotionRuntime:
         self, emotions: Sequence[str], intensity: float,
     ) -> tuple[list[str], float]:
         try:
-            encoded = self._runtime.normalize_reply_emotions_json(
-                json.dumps(list(emotions), ensure_ascii=False, separators=(",", ":")),
-                float(intensity),
+            result = self._runtime.normalize_reply_emotions(
+                list(emotions), float(intensity),
             )
-            result = json.loads(encoded)
         except Exception as error:
             raise RustEmotionRuntimeUnavailable("Rust reply metadata normalization failed") from error
         if (
-            not isinstance(result, list) or len(result) != 2
-            or not isinstance(result[0], list)
+            not isinstance(result, (list, tuple)) or len(result) != 2
+            or not isinstance(result[0], (list, tuple))
             or any(not isinstance(item, str) for item in result[0])
             or isinstance(result[1], bool) or not isinstance(result[1], (int, float))
             or not math.isfinite(float(result[1]))
@@ -270,18 +262,15 @@ class RustEmotionRuntime:
             for emotion in library.emotions.values()
         ]
         try:
-            encoded = self._runtime.classify_reply_emotion_json(
-                str(text or ""),
-                json.dumps(emotions, ensure_ascii=False, allow_nan=False, separators=(",", ":")),
-                json.dumps(dict(config), ensure_ascii=False, allow_nan=False, separators=(",", ":")),
+            result = self._runtime.classify_reply_emotion(
+                str(text or ""), emotions, dict(config),
             )
-            result = json.loads(encoded)
         except Exception as error:
             raise RustEmotionRuntimeUnavailable("Rust reply emotion classification failed") from error
         if result is None:
             return None
         if (
-            not isinstance(result, list) or len(result) != 2
+            not isinstance(result, (list, tuple)) or len(result) != 2
             or not isinstance(result[0], str) or isinstance(result[1], bool)
             or not isinstance(result[1], int)
         ):
