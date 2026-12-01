@@ -40,13 +40,17 @@ class MessageAffect:
 
     @classmethod
     def from_mapping(cls, value: dict[str, Any]) -> "MessageAffect":
+        raw_labels = value.get("state_labels", ())
+        raw_confidence = value.get("confidence")
+        if not isinstance(raw_labels, (list, tuple)) or isinstance(raw_confidence, bool):
+            raise ValueError("message affect labels or confidence have invalid types")
         affect = cls(
             contract_version=int(value.get("contract_version", 0)),
             character_id=_character_id(value.get("character_id")),
             message_id=str(value.get("message_id") or ""),
             occurred_at=_timestamp(value.get("occurred_at"), "occurred_at"),
-            state_labels=tuple(str(label) for label in value.get("state_labels", ())),
-            confidence=float(value.get("confidence")),
+            state_labels=tuple(str(label) for label in raw_labels),
+            confidence=float(raw_confidence),
         )
         affect.validate()
         return affect
@@ -58,7 +62,7 @@ class MessageAffect:
         _timestamp(self.occurred_at, "occurred_at")
         if len(self.state_labels) > 16 or any(not label.strip() or len(label) > 48 for label in self.state_labels):
             raise ValueError("message affect state labels are outside supported bounds")
-        if not math.isfinite(self.confidence) or not 0 <= self.confidence <= 1:
+        if isinstance(self.confidence, bool) or not math.isfinite(self.confidence) or not 0 <= self.confidence <= 1:
             raise ValueError("message affect confidence must be within [0, 1]")
 
     def to_mapping(self) -> dict[str, Any]:
