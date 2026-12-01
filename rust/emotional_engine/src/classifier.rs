@@ -119,8 +119,10 @@ fn negated(text: &str, start: usize, end: usize) -> bool {
     {
         return true;
     }
-    let after_end = text.len().min(end.saturating_add(32));
-    let after = text[end..after_end].trim_start();
+    // Count Unicode scalar values rather than bytes so the look-ahead end
+    // always lands on a valid UTF-8 character boundary.
+    let after = text[end..].chars().take(32).collect::<String>();
+    let after = after.trim_start();
     if [
         "نیستم",
         "نیستی",
@@ -676,5 +678,11 @@ mod reply_tests {
     fn persian_negation_is_not_inferred_from_an_arbitrary_final_noon() {
         assert!(classify_user_message("من نگرانم").contains(&UserSignal::Stressed));
         assert!(!classify_user_message("من نگران نیستم").contains(&UserSignal::Stressed));
+    }
+
+    #[test]
+    fn persian_negation_lookahead_never_slices_inside_utf8() {
+        assert!(classify_user_message("زیر فشارم و نگرانی ولم نمی‌کنه")
+            .contains(&UserSignal::Stressed));
     }
 }

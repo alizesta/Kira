@@ -1,4 +1,6 @@
+import tempfile
 import unittest
+from pathlib import Path
 from unittest import mock
 
 from kira.character.decision import BEHAVIOUR_GUIDES, DecisionEngine, decide as decide_character
@@ -13,6 +15,34 @@ from kira.character.text import normalize_detection_text
 class CharacterDecisionTests(unittest.TestCase):
     def setUp(self):
         self.engine = DecisionEngine()
+        self._data_dir = tempfile.TemporaryDirectory()
+        self.addCleanup(self._data_dir.cleanup)
+        data_dir = Path(self._data_dir.name)
+        from kira.emotion import rust_runtime_integration
+
+        patchers = (
+            mock.patch.object(mood, "DATA_DIR", data_dir),
+            mock.patch.object(mood, "_RUNTIME_CACHE", {}),
+            mock.patch.object(mood, "_CHARACTER_BASELINES", {"kira": dict(BASE_TRAITS)}),
+            mock.patch.object(mood, "_ACTIVE_CHARACTER_ID", "kira"),
+            mock.patch.object(rust_runtime_integration, "DATA_DIR", data_dir),
+            mock.patch.object(
+                rust_runtime_integration,
+                "_INTEGRATION",
+                rust_runtime_integration.RustEmotionIntegration(),
+            ),
+        )
+        for patcher in patchers:
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        self.addCleanup(self._shutdown_test_runtime, rust_runtime_integration)
+
+    @staticmethod
+    def _shutdown_test_runtime(integration_module):
+        try:
+            integration_module.integration().shutdown()
+        except Exception:
+            pass
 
     def test_stable_traits_do_not_change_with_mood(self):
         first = self.engine.decide("hello", {"emotion": "happy"})

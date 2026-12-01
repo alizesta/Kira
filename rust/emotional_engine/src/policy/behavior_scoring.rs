@@ -112,7 +112,7 @@ pub fn behavior_base_score(name: &str, traits: &std::collections::BTreeMap<Strin
         "teasing" => te * 20.0,
         "gentle" => e * 18.0,
         "protective" => e * 8.0 + w * 4.0,
-        "focused" => pa * 5.0 + ca * 3.0,
+        "focused" => pa * 5.0 + ca * 3.0 + e * crate::policy::BEHAVIOR_FOCUSED_EMPATHY_WEIGHT,
         "assertive" => a * 18.0,
         "affectionate" => w * 20.0,
         "curious" => c * 20.0,
