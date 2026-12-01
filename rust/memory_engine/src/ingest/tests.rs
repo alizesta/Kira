@@ -283,7 +283,7 @@ use super::*;
     #[test]
     fn oversized_model_fact_batch_is_quarantined_without_partial_ingestion() {
         let (root, character, store) = test_store("model-overflow", "kira");
-        let facts = (0..=MAX_MODEL_FACTS).map(|_| json!({})).collect::<Vec<_>>();
+        let facts = (0..=12).map(|_| json!({})).collect::<Vec<_>>();
         let raw = json!({"facts": facts}).to_string();
         let report = ingest_model_facts(
             &store, &character, "model-overflow-batch", &raw, &[], 100,
