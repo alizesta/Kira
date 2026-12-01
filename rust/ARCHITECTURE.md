@@ -46,7 +46,7 @@ The complete character aggregate is serialized as **schema v5** (`AGGREGATE_SNAP
 - `profile`
 - `emotional_state` and `runtime_config` as JSON objects
 - `self_model` and `emotional_memories`
-- `learning` as a JSON object
+- `learning` fields (`revision`, `profile`, `history`) directly under the aggregate member; the old nested learning schema/character wrapper is flattened and inherits aggregate identity
 
 The canonical document does not wrap another snapshot schema and does not encode domain JSON as strings inside JSON. SQLite stores this document as the per-character checkpoint payload and appends the same payload to its bounded journal in the checkpoint transaction. Read-only checkpoint loads do not create or modify files. The store validates database identity, schema and integrity; damaged databases are preserved before verified-backup recovery.
 
