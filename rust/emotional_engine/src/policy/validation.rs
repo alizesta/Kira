@@ -102,6 +102,12 @@ impl EmotionPolicy {
             self.default_relationship_tension, self.seconds_per_day,
             self.default_initial_energy, self.projection_seconds_per_hour,
             self.projection_away_hours_precision,
+            self.default_emotion_duration_seconds, self.min_emotion_duration_seconds,
+            self.default_transition_in_seconds, self.min_transition_in_seconds,
+            self.default_transition_out_seconds, self.min_transition_out_seconds,
+            self.emotion_min_hold_seconds, self.emotion_switch_window_seconds,
+            self.emotion_pending_ttl_seconds, self.emotion_refresh_mix,
+            self.emotion_speaking_fade_in_seconds,
             self.energy_max, self.min_emotion_momentum,
             self.absence_affection_boost, self.absence_lonely_boost,
             self.absence_clingy_boost, self.very_long_absence_nostalgic_boost,
@@ -196,6 +202,23 @@ impl EmotionPolicy {
             || self.max_evidence_id_chars == 0 || self.max_capability_name_chars == 0
             || self.max_capability_description_chars == 0 || self.memory_min_token_chars == 0
             || self.memory_token_ngram_window == 0
+            || self.default_emotion_priority < 0 || !(0..=100).contains(&self.default_emotion_intensity)
+            || self.default_emotion_duration_seconds == 0.0 || self.min_emotion_duration_seconds == 0.0
+            || self.default_transition_in_seconds < self.min_transition_in_seconds
+            || self.min_transition_in_seconds == 0.0
+            || self.default_transition_out_seconds < self.min_transition_out_seconds
+            || self.min_transition_out_seconds == 0.0
+            || self.emotion_min_hold_seconds == 0.0 || self.emotion_preempt_priority_margin < 0
+            || self.emotion_switch_window_seconds == 0.0 || self.emotion_max_switches == 0
+            || self.emotion_pending_ttl_seconds == 0.0 || self.emotion_max_blend == 0
+            || self.emotion_refresh_mix > 1.0
+            || !(0..=100).contains(&self.emotion_min_visible_intensity)
+            || self.classifier_min_keyword_hits <= 0 || self.classifier_keyword_base_score < 0
+            || self.classifier_keyword_per_hit_score < 0
+            || self.classifier_keyword_max_score < self.classifier_keyword_base_score
+            || !(0..=100).contains(&self.prompt_min_emotion_intensity)
+            || self.prompt_max_behavior_items == 0 || self.prompt_max_memory_items == 0
+            || self.max_character_display_name_chars == 0
             || self.max_library_event_name_chars == 0 || self.max_library_event_detail_chars == 0
             || self.max_initiative_detail_chars == 0 || self.max_runtime_event_effect == 0.0
             || self.reply_memory_min_intensity > 100.0 || self.reply_memory_impact_factor > 1.0
