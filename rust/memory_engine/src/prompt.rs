@@ -64,11 +64,10 @@ pub fn build_block_hybrid(
         selected.sort_by_key(|fact| positions.get(fact.id.as_str()).copied().unwrap_or(usize::MAX));
         if !crate::text::needs_recall(q) {
             all_facts.iter().filter(|fact| matches!(fact.predicate.as_str(), "name" | "nick" | "pref_len") && fact.status == "active").cloned().collect()
-        } else if selected.is_empty() || !recalled.iter().any(|item| !item.pinned) {
-            let mut fallback = rank_facts(all_facts.clone(), Some(q));
-            fallback
         } else {
             // Keep identity facts available even when lexical recall is narrow.
+            // Do not fall back to ranking the entire corpus: that can inject
+            // unrelated memories when retrieval intentionally returns no match.
             let mut pinned: Vec<_> = all_facts.iter().cloned()
                 .filter(|fact| matches!(fact.predicate.as_str(), "name" | "nick" | "pref_len") && fact.status == "active")
                 .collect();
@@ -94,14 +93,14 @@ pub fn build_block_hybrid(
         let mut section = heading.to_owned();
         for fact in selected_facts {
             section.push_str("\n- ");
-            section.push_str(&render_fact(&fact, now, earlier_values.get(fact.id.as_str()).map(String::as_str), query.is_some()));
+            section.push_str(&render_fact(character_id, &fact, now, earlier_values.get(fact.id.as_str()).map(String::as_str), query.is_some()));
         }
         parts.push(section);
     }
 
     if let Some(q) = query {
         let max_chars = if budget >= 1_200 { 140 } else { 0 };
-        let line = interest_line(&all_facts, q, max_chars);
+        let line = interest_line(&all_facts, character_id, q, max_chars);
         if !line.is_empty() {
             if let Some(section) = parts.first_mut() {
                 section.push('\n');
@@ -130,7 +129,10 @@ pub fn build_block_hybrid(
     if !moments.is_empty() {
         let heading = if character_id.as_str() == "kira" { "Moments and things he told her (dated; they may be over by now, so ask rather than assume):" } else { "Moments this character remembers (dated; they may be over by now, so ask rather than assume):" };
         let mut section = heading.to_owned();
-        for fact in moments { section.push_str("\n- "); section.push_str(&fact.text); }
+        for fact in moments {
+            section.push_str("\n- ");
+            section.push_str(&render_fact(character_id, &fact, now, earlier_values.get(fact.id.as_str()).map(String::as_str), true));
+        }
         parts.push(section);
     }
 
@@ -237,11 +239,16 @@ fn rank_facts(facts: Vec<FactRecord>, query: Option<&str>) -> Vec<FactRecord> {
         .filter_map(|index| facts.get(index).cloned()).collect()
 }
 
-fn interest_line(facts: &[FactRecord], query: &str, max_chars: usize) -> String {
+fn interest_line(facts: &[FactRecord], character_id: &CharacterId, query: &str, max_chars: usize) -> String {
     if max_chars < 40 || !crate::text::needs_recall(query) { return String::new(); }
     let mut sections = Vec::new();
     let mut used = 0usize;
-    for (predicate, label, limit) in [("like", "He likes:", 4usize), ("dislike", "He dislikes:", 3usize)] {
+    let (likes_label, dislikes_label) = if character_id.as_str() == "kira" {
+        ("He likes:", "He dislikes:")
+    } else {
+        ("The user likes:", "The user dislikes:")
+    };
+    for (predicate, label, limit) in [("like", likes_label, 4usize), ("dislike", dislikes_label, 3usize)] {
         let values = facts.iter().filter(|fact| fact.predicate == predicate && fact.status == "active")
             .map(|fact| fact.value.clone()).collect::<Vec<_>>();
         let indices = crate::index::rank_texts(&values, query);
@@ -261,15 +268,22 @@ fn interest_line(facts: &[FactRecord], query: &str, max_chars: usize) -> String 
     sections.join(" | ")
 }
 
-fn render_fact(fact: &FactRecord, now: i64, earlier: Option<&str>, evidence_render: bool) -> String {
+fn render_fact(character_id: &CharacterId, fact: &FactRecord, now: i64, earlier: Option<&str>, evidence_render: bool) -> String {
     let mut value = fact.text.split_whitespace().collect::<Vec<_>>().join(" ");
     if value.is_empty() { value = format!("{}: {}", fact.subject, fact.value); }
     if !evidence_render { return value; }
     let date = format_date(fact.created_at);
     if !date.is_empty() { value.push_str(&format!(" [{date}]")); }
-    if fact.status == "uncertain" { value.push_str(" (he sounded unsure)"); }
+    if fact.status == "uncertain" {
+        value.push_str(if character_id.as_str() == "kira" {
+            " (he sounded unsure)"
+        } else {
+            " (the user sounded unsure)"
+        });
+    }
     if let Some(previous) = earlier {
-        value.push_str(&format!(" (he changed this; earlier: {})", previous.chars().take(60).collect::<String>()));
+        let changed_by = if character_id.as_str() == "kira" { "he changed this" } else { "the user changed this" };
+        value.push_str(&format!(" ({changed_by}; earlier: {})", previous.chars().take(60).collect::<String>()));
     } else if fact.status == "superseded" {
         value.push_str(" (changed)");
     }
@@ -468,6 +482,35 @@ mod tests {
             tier: "active".to_owned(), source_kind: "user".to_owned(), valid_from: now,
             valid_to: None, supersedes: Vec::new(), legacy: false, origin_key: None,
         }
+    }
+
+    #[test]
+    fn ren_rendering_uses_user_perspective_not_kira_pronouns() {
+        let character = CharacterId::new("ren").unwrap();
+        let mut record = crate::store::FactRecord {
+            id: crate::FactId::new_for_test(),
+            character_id: "ren".to_owned(),
+            subject: "user".to_owned(),
+            predicate: "note".to_owned(),
+            value: "detail".to_owned(),
+            text: "The user prefers concise answers".to_owned(),
+            category: "permanent".to_owned(),
+            status: "uncertain".to_owned(),
+            tier: "active".to_owned(),
+            source_kind: "user".to_owned(),
+            valid_from: 1,
+            valid_to: None,
+            supersedes: Vec::new(),
+            legacy: false,
+            origin_key: None,
+            created_at: 1,
+            updated_at: 1,
+        };
+        let rendered = render_fact(&character, &record, 2, Some("older preference"), true);
+        assert!(rendered.contains("the user sounded unsure"));
+        assert!(rendered.contains("the user changed this"));
+        assert!(!rendered.contains("he sounded"));
+        record.status = "active".to_owned();
     }
 
     #[test]
