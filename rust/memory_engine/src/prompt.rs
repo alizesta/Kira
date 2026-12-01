@@ -1,0 +1,319 @@
+//! Prompt projection for the Rust-owned long-term memory store.
+use crate::{CharacterId, MemoryError, MemoryStore};
+use crate::store::{FactRecord, SummaryRecord};
+
+pub const DEFAULT_BLOCK_BUDGET: usize = 4_200;
+pub const FACTS_SHOWN: usize = 14;
+pub const MOMENTS_SHOWN: usize = 8;
+pub const SUMMARIES_SHOWN: usize = 3;
+pub const VOICE_SHOWN: usize = 5;
+pub const DIGEST_LINES: usize = 8;
+
+const KIRA_HEADER: &str = "Kira's own memory (real, stored on this computer; it stays the same whichever model is writing the reply). Use it naturally and sparingly; never recite it or mention that it is a list. It is everything she knows about him: anything not listed here she does not know, and she must not pretend to.";
+const KIRA_RELEVANT_HEADER: &str = "Kira's own memory (real, stored on this computer; it stays the same whichever model is writing the reply). Use it naturally and sparingly; never recite it or mention that it is a list. The facts below are only the ones that fit this message; if he asks about something that is not listed, she does not remember it and must say so instead of guessing.";
+
+#[derive(Clone, Debug, Default)]
+pub struct OlderMessage {
+    pub role: String,
+    pub content: String,
+}
+
+pub fn build_block(
+    store: &MemoryStore,
+    character_id: &CharacterId,
+    older: &[OlderMessage],
+    voice_samples: bool,
+    now: i64,
+    query: Option<&str>,
+    budget: usize,
+) -> Result<String, MemoryError> {
+    if now < 0 { return Err(MemoryError::InvalidInput("prompt timestamp must be non-negative")); }
+    if budget == 0 { return Ok(String::new()); }
+    let relevant = match query {
+        Some(q) if !q.trim().is_empty() => store.retrieve(character_id, q, FACTS_SHOWN, now, 2_000)?,
+        _ => Vec::new(),
+    };
+    let facts = if query.is_some() {
+        relevant.iter().map(|item| item.id.clone()).collect::<std::collections::HashSet<_>>();
+        relevant.iter().filter_map(|item| {
+            store.list_facts(character_id, false, 10_000).ok()?.into_iter().find(|f| f.id.as_str() == item.id)
+        }).collect::<Vec<_>>()
+    } else {
+        store.list_facts(character_id, false, 10_000)?
+    };
+    let mut parts = Vec::new();
+
+    let selected_facts = select_facts(&facts, query, FACTS_SHOWN);
+    if !selected_facts.is_empty() {
+        let heading = if character_id.as_str() == "kira" { "What she knows about him:" } else { "What the character knows about the user:" };
+        let mut section = heading.to_owned();
+        for fact in selected_facts {
+            section.push_str("\n- ");
+            section.push_str(&render_fact(&fact, now));
+        }
+        parts.push(section);
+    }
+
+    let mut moments: Vec<FactRecord> = facts.iter()
+        .filter(|f| matches!(f.predicate.as_str(), "event" | "promise" | "joke" | "moment")
+            || matches!(f.category.as_str(), "event") && f.status != "retracted")
+        .filter(|f| f.valid_to.is_none_or(|expiry| expiry > now))
+        .cloned().collect();
+    rank_facts(&mut moments, query);
+    moments.truncate(MOMENTS_SHOWN);
+    if !moments.is_empty() {
+        let heading = if character_id.as_str() == "kira" { "Moments and things he told her (dated; they may be over by now, so ask rather than assume):" } else { "Moments this character remembers (dated; they may be over by now, so ask rather than assume):" };
+        let mut section = heading.to_owned();
+        for fact in moments { section.push_str("\n- "); section.push_str(&render_fact(&fact, now)); }
+        parts.push(section);
+    }
+
+    let mut summaries = store.list_summaries(character_id, 10_000)?;
+    if let Some(q) = query { summaries.sort_by_key(|s| (std::cmp::Reverse(overlap(&s.text, q)), std::cmp::Reverse(s.ts))); }
+    summaries.truncate(SUMMARIES_SHOWN);
+    if !summaries.is_empty() {
+        let mut section = "Older conversations (compressed summaries; may be incomplete):".to_owned();
+        for item in summaries { section.push_str("\n- "); section.push_str(&item.text); }
+        parts.push(section);
+    }
+
+    // Chat-history rows do not carry a character id. Never attach them to Ren or Mika.
+    if character_id.as_str() == "kira" {
+        let digest = digest(older, query);
+        if !digest.is_empty() {
+            let mut section = "Earlier topics he raised (older than the messages below):".to_owned();
+            for line in digest { section.push_str("\n- "); section.push_str(&line); }
+            parts.push(section);
+        }
+    }
+
+    if voice_samples {
+        let mut samples = store.list_voice_samples(character_id, 10)?;
+        samples.reverse();
+        samples = samples.into_iter().step_by(2).take(VOICE_SHOWN).collect();
+        if !samples.is_empty() {
+            let name = character_id.as_str().to_ascii_uppercase();
+            let mut section = format!("How {name} really sounds (their own recent lines). Match this rhythm, slang, attitude and length in your reply; do not copy the sentences:");
+            for sample in samples { section.push_str("\n- "); section.push_str(&sample.text); }
+            parts.push(section);
+        }
+    }
+
+    if let Some(habits) = store.get_habits(character_id)? {
+        if habits.messages >= 15 {
+            let lines = habit_lines(&habits);
+            let lines = if let Some(q) = query {
+                lines.into_iter().filter(|line| overlap(line, q) > 0).take(2).collect::<Vec<_>>()
+            } else { lines };
+            if !lines.is_empty() {
+                let heading = if character_id.as_str() == "kira" { "The relationship and his habits:" } else { "The user's observed habits:" };
+                parts.push(format!("{heading}\n- {}", lines.join("\n- ")));
+            }
+        }
+    }
+
+    if parts.is_empty() { return Ok(String::new()); }
+    let header = if character_id.as_str() == "kira" {
+        if query.is_some() { KIRA_RELEVANT_HEADER.to_owned() } else { KIRA_HEADER.to_owned() }
+    } else {
+        let name = match character_id.as_str() { "ren" => "Ren", "mika" => "Mika", _ => "Character" };
+        format!("{name}'s own memory (real, stored on this computer and isolated from other characters). Use it naturally and sparingly; never recite it or mention that it is a list. It contains only what this character knows about the user; anything not listed here is not remembered and must not be guessed.")
+    };
+    Ok(fit_memory_block(&header, &parts, budget))
+}
+
+fn select_facts(facts: &[FactRecord], query: Option<&str>, limit: usize) -> Vec<FactRecord> {
+    let mut pinned: Vec<_> = facts.iter().filter(|f| matches!(f.predicate.as_str(), "name" | "nick" | "pref_len") && f.status == "active").cloned().collect();
+    pinned.sort_by_key(|f| std::cmp::Reverse(f.updated_at));
+    pinned.truncate(3);
+    let pinned_ids: std::collections::HashSet<_> = pinned.iter().map(|f| f.id.as_str().to_owned()).collect();
+    let mut remaining: Vec<_> = facts.iter().filter(|f| !pinned_ids.contains(f.id.as_str()) && f.status != "retracted").cloned().collect();
+    rank_facts(&mut remaining, query);
+    pinned.extend(remaining.into_iter().take(limit.saturating_sub(pinned.len())));
+    pinned
+}
+
+fn rank_facts(facts: &mut [FactRecord], query: Option<&str>) {
+    if let Some(q) = query {
+        facts.sort_by_key(|f| (std::cmp::Reverse(overlap(&format!("{} {} {}", f.text, f.value, f.subject), q)), std::cmp::Reverse(f.updated_at)));
+    } else {
+        facts.sort_by_key(|f| std::cmp::Reverse(f.updated_at));
+    }
+}
+
+fn overlap(text: &str, query: &str) -> usize {
+    let terms = crate::text::query_terms(query);
+    let normalized = crate::text::normalize(text);
+    terms.iter().filter(|term| normalized.contains(term.as_str())).count()
+}
+
+fn render_fact(fact: &FactRecord, now: i64) -> String {
+    let mut value = fact.text.trim().to_owned();
+    if value.is_empty() { value = format!("{}: {}", fact.subject, fact.value); }
+    let date = unix_date(fact.created_at);
+    let mut marks = Vec::new();
+    if fact.status == "uncertain" { marks.push("unsure"); }
+    if fact.status == "superseded" { marks.push("changed"); }
+    if fact.valid_to.is_some_and(|expiry| expiry <= now) { marks.push("may be over"); }
+    if !date.is_empty() { value = format!("{date}: {value}"); }
+    if !marks.is_empty() { value.push_str(&format!(" ({})", marks.join(", "))); }
+    value
+}
+
+fn unix_date(timestamp: i64) -> String {
+    if timestamp < 0 { return String::new(); }
+    let days = timestamp / 86_400;
+    let z = days + 719_468;
+    let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
+    let doe = z - era * 146_097;
+    let yoe = (doe - doe/1_460 + doe/36_524 - doe/146_096) / 365;
+    let mut year = yoe + era * 400;
+    let doy = doe - (365*yoe + yoe/4 - yoe/100);
+    let mp = (5*doy + 2)/153;
+    let day = doy - (153*mp+2)/5 + 1;
+    let month = mp + if mp < 10 { 3 } else { -9 };
+    year += if month <= 2 { 1 } else { 0 };
+    format!("{year:04}-{month:02}-{day:02}")
+}
+
+fn digest(messages: &[OlderMessage], query: Option<&str>) -> Vec<String> {
+    let mut rows: Vec<(usize, String)> = messages.iter().enumerate()
+        .filter(|(_, item)| item.role == "user")
+        .filter_map(|(i, item)| {
+            let text = item.content.split("--- فایل ضمیمه").next().unwrap_or(&item.content)
+                .split_whitespace().collect::<Vec<_>>().join(" ");
+            (text.chars().count() >= 8).then_some((i, text.chars().take(2_000).collect()))
+        }).collect();
+    if let Some(q) = query {
+        rows.sort_by_key(|(i, text)| (std::cmp::Reverse(overlap(text, q)), *i));
+    } else {
+        rows = rows.into_iter().rev().take(DIGEST_LINES).collect();
+        rows.reverse();
+    }
+    rows.into_iter().take(DIGEST_LINES).map(|(_, text)| compact_digest_line(&text, 240, query)).collect()
+}
+
+fn compact_digest_line(text: &str, max_chars: usize, query: Option<&str>) -> String {
+    let chars: Vec<char> = text.chars().collect();
+    if chars.len() <= max_chars { return text.to_owned(); }
+    let mut start = 0usize;
+    if let Some(q) = query {
+        let normalized = crate::text::normalize(text);
+        if let Some(position) = crate::text::query_terms(q).iter()
+            .filter(|term| term.chars().count() >= 3)
+            .filter_map(|term| normalized.find(term).map(|byte| normalized[..byte].chars().count())).min() {
+            start = position.saturating_sub(max_chars / 3).min(chars.len().saturating_sub(max_chars));
+        }
+    }
+    let mut end = (start + max_chars).min(chars.len());
+    let excerpt: String = chars[start..end].iter().collect();
+    if let Some(boundary) = excerpt.rfind(|c: char| matches!(c, '.' | '!' | '?' | '؟' | '。')) {
+        if boundary >= max_chars * 55 / 100 { end = start + excerpt[..=boundary].chars().count(); }
+    } else if let Some(boundary) = excerpt.rfind(' ') {
+        if boundary >= max_chars * 65 / 100 { end = start + excerpt[..boundary].chars().count(); }
+    }
+    format!("{}{}{}", if start > 0 { "…" } else { "" }, chars[start..end].iter().collect::<String>().trim_end(), if end < chars.len() { "…" } else { "" })
+}
+
+fn habit_lines(habits: &crate::store::HabitRecord) -> Vec<String> {
+    let mut lines = Vec::new();
+    if let Some((hour, count)) = habits.hour_counts.iter().enumerate().max_by_key(|(_, count)| *count) {
+        if *count > 0 { lines.push(format!("Usually active around {hour:02}:00 (observed)")); }
+    }
+    if habits.days.len() >= 2 { lines.push(format!("Active on {} distinct days (observed)", habits.days.len())); }
+    lines
+}
+
+/// Preserve only complete sections/items; later sections can still fit if an earlier one is oversized.
+pub fn fit_memory_block(header: &str, parts: &[String], budget: usize) -> String {
+    if budget == 0 || header.is_empty() || header.chars().count() > budget { return String::new(); }
+    let mut selected = vec![header.to_owned()];
+    let mut used = header.chars().count();
+    for part in parts {
+        let part = part.trim();
+        if part.is_empty() { continue; }
+        if used + 2 + part.chars().count() <= budget {
+            selected.push(part.to_owned());
+            used += 2 + part.chars().count();
+            continue;
+        }
+        let mut lines = part.lines();
+        let Some(heading) = lines.next() else { continue; };
+        let mut fitting = vec![heading.to_owned()];
+        for line in lines {
+            let candidate = fitting.join("\n") + "\n" + line;
+            if used + 2 + candidate.chars().count() <= budget { fitting.push(line.to_owned()); }
+        }
+        if fitting.len() > 1 {
+            let fragment = fitting.join("\n");
+            used += 2 + fragment.chars().count();
+            selected.push(fragment);
+        }
+    }
+    selected.join("\n\n")
+}
+
+/// Join short anaphoric follow-ups to the preceding user turn; never join small talk.
+pub fn query_from_context(previous_user: &str, current: &str) -> String {
+    let current = current.split_whitespace().collect::<Vec<_>>().join(" ");
+    let previous = previous_user.split_whitespace().collect::<Vec<_>>().join(" ");
+    if current.is_empty() { return current; }
+    if current.chars().count() >= 25 || previous.is_empty() || !crate::text::needs_recall(&current) { return current; }
+    let normalized = crate::text::normalize(&current);
+    let anaphoric = ["اون", "اونو", "همون", "همین", "این", "اونم", "چطورش", "بیشتر", "ادامه", "پس", "و", "ولی", "it", "that", "those", "them", "more", "why", "how", "what about"]
+        .iter().any(|token| normalized == *token || normalized.starts_with(&format!("{token} ")));
+    if anaphoric { format!("{previous} {current}") } else { current }
+}
+
+pub fn summarize(messages: &[crate::lifecycle::HistoryMessage]) -> String {
+    let users: Vec<String> = messages.iter().filter(|m| m.role == "user")
+        .map(|m| m.content.split("--- فایل ضمیمه").next().unwrap_or(&m.content).split_whitespace().collect::<Vec<_>>().join(" "))
+        .filter(|s| s.chars().count() >= 12).collect();
+    let mut picked: Vec<String> = Vec::new();
+    for text in &users {
+        let words: std::collections::HashSet<_> = crate::text::normalize(text).split_whitespace().map(str::to_owned).collect();
+        let duplicate = picked.iter().any(|existing| {
+            let other: std::collections::HashSet<_> = crate::text::normalize(existing).split_whitespace().map(str::to_owned).collect();
+            let intersection = words.intersection(&other).count();
+            let union = words.union(&other).count().max(1);
+            intersection as f64 / union as f64 > 0.5
+        });
+        if !duplicate { picked.push(text.chars().take(90).collect()); }
+        if picked.len() == 5 { break; }
+    }
+    let mut result = format!("{} of the user's messages. Things they brought up: {}", users.len(), picked.join("; "));
+    let mut states = std::collections::BTreeMap::<String, usize>::new();
+    for message in messages {
+        if message.role == "user" {
+            for state in &message.state_labels {
+                if ["down","stressed","frustrated","excited","praise","flirt"].contains(&state.as_str()) {
+                    *states.entry(state.clone()).or_default() += 1;
+                }
+            }
+        }
+    }
+    if !states.is_empty() {
+        let rendered = states.into_iter().map(|(name,count)| format!("{name} x{count}")).collect::<Vec<_>>().join(", ");
+        result.push_str(&format!(". They sounded: {rendered}"));
+    }
+    result.chars().take(700).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn fitting_keeps_complete_lines_and_never_exceeds_budget() {
+        let header = "H";
+        let parts = vec!["Section\n- first\n- second".to_owned(), "Later\n- item".to_owned()];
+        let result = fit_memory_block(header, &parts, 15);
+        assert!(result.starts_with("H"));
+        assert!(result.chars().count() <= 15);
+        assert!(!result.contains("- second"));
+    }
+    #[test]
+    fn query_followup_only_joins_anaphoric_short_turns() {
+        assert_eq!(query_from_context("I have an exam tomorrow", "what about it"), "I have an exam tomorrow what about it");
+        assert_eq!(query_from_context("I have an exam tomorrow", "hello"), "hello");
+    }
+}
