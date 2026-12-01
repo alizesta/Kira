@@ -349,9 +349,10 @@ def run_application(*, transfer_file_port: ChatTransferFilePort | None = None) -
     from ..services.mood_service import MoodStateService
     mood_service = MoodStateService()
     app.aboutToQuit.connect(mood_service.shutdown)
-    app.aboutToQuit.connect(console_log_capture.restore)
     app.aboutToQuit.connect(module_manager.shutdown)
     app.aboutToQuit.connect(event_bus.close)
+    # Flush only after all application services have emitted their shutdown diagnostics.
+    app.aboutToQuit.connect(console_log_capture.restore)
     if os.environ.pop("KIRA_AUTOSTART", "") == "1" and getattr(window.presentation_context.views, "tray", None) is not None:
         # Launched by Windows at login: stay out of the way (tray + companion only).
         try:
