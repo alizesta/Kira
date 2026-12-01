@@ -526,6 +526,7 @@ impl MemoryStore {
             .ok_or_else(|| MemoryError::FactNotFound(fact_id.to_string()))?;
         crate::index::refresh_fact(&transaction, character_id, fact_id.as_str())?;
         transaction.commit()?;
+        *self.vector_index.lock().map_err(|_| MemoryError::LockPoisoned)? = None;
         Ok(record)
     }
 
@@ -558,6 +559,7 @@ impl MemoryStore {
         let record = query_fact(&transaction, character_id, fact_id)?
             .ok_or_else(|| MemoryError::FactNotFound(fact_id.to_string()))?;
         transaction.commit()?;
+        *self.vector_index.lock().map_err(|_| MemoryError::LockPoisoned)? = None;
         Ok(record)
     }
 
@@ -599,6 +601,7 @@ impl MemoryStore {
             params![character_id.as_str(), fact_id.as_str()],
         )?;
         transaction.commit()?;
+        *self.vector_index.lock().map_err(|_| MemoryError::LockPoisoned)? = None;
         Ok(changed != 0)
     }
 
@@ -1094,6 +1097,9 @@ impl MemoryStore {
             params![now.to_string(), (expired + superseded).to_string()],
         )?;
         transaction.commit()?;
+        if expired + superseded > 0 {
+            *self.vector_index.lock().map_err(|_| MemoryError::LockPoisoned)? = None;
+        }
         Ok((expired, superseded))
     }
 
