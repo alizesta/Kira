@@ -201,7 +201,11 @@ def build_legacy_bundle(data_dir: Path, character_id: str) -> tuple[dict, dict]:
     evidence_path = (data_dir / "kira_evidence.sqlite3" if character_id == "kira"
                      else data_dir / "characters" / character_id / "kira_evidence.sqlite3")
     evidence_facts, meta, quarantine = _read_evidence_database(evidence_path)
-    bundle["quarantine"] = quarantine
+    unique_quarantine = {}
+    for item in quarantine:
+        key = (item["reason"], item["payload"], item["created_at"])
+        unique_quarantine.setdefault(key, item)
+    bundle["quarantine"] = list(unique_quarantine.values())
 
     # Evidence-backed rows are imported first. A persona_id maps them onto the
     # original editable-list ID; unlinked rows retain the legacy ev:<id> key.
