@@ -120,6 +120,32 @@ class CompanionTrayShutdownContractTests(unittest.TestCase):
             _source("kira/ui/main_window_runtime.py"), exit_application
         ))
 
+    def test_overlay_uses_static_profile_portrait_and_compact_controls(self):
+        source = _source("kira/companion.py")
+        self.assertIn("class CompanionPortraitView(AvatarView)", source)
+        self.assertIn('KIRA_OVERLAY_PORTRAIT = Path(__file__).resolve().parent.parent / "assets" / "characters" / "kira_overlay_portrait.jpg"', source)
+        self.assertIn("image_path.addEllipse(photo)", source)
+        self.assertIn("QConicalGradient(photo.center(), -90)", source)
+        self.assertIn("self.chat_button.setFixedSize(28, 28)", source)
+        self.assertIn("if self.view.portrait_mode:", source)
+        self.assertIn("self.chat_button.move(x, y)", source)
+        self.assertIn("self.resize(360, 250)", source)
+        self.assertIn("self.resize(360, 88)", source)
+        self.assertIn("height = 250 if self._composer_open else 88", source)
+
+    def test_overlay_portrait_asset_is_committed(self):
+        asset = ROOT / "assets" / "characters" / "kira_overlay_portrait.jpg"
+        self.assertTrue(asset.is_file(), "Kira overlay portrait must be present in the application assets")
+
+    def test_companion_fall_and_perch_are_paused_without_disabling_drag(self):
+        source = _source("kira/pet.py")
+        self.assertIn("TEMP_DISABLE_COMPANION_PERCH = True", source)
+        on_method = _method("kira/pet.py", "on")
+        on_source = ast.get_source_segment(source, on_method)
+        self.assertIn('key == "companion_perch"', on_source)
+        self.assertIn("return False", on_source)
+        self.assertIn('self.state = "free"', source)
+
     def test_bubble_panel_is_more_transparent(self):
         source = _source("kira/companion.py")
         self.assertIn("background:rgba(24,26,40,88)", source)
