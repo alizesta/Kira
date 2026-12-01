@@ -27,7 +27,7 @@ pub fn build_block(
     query: Option<&str>,
     budget: usize,
 ) -> Result<String, MemoryError> {
-    build_block_hybrid(store, character_id, older, voice_samples, now, query, None, None, 1, budget)
+    build_block_hybrid(store, character_id, older, voice_samples, now, query, None, None, 1, FACTS_SHOWN, budget)
 }
 
 pub fn build_block_hybrid(
@@ -40,17 +40,19 @@ pub fn build_block_hybrid(
     query_vector: Option<&[f32]>,
     model_tag: Option<&str>,
     index_version: u32,
+    top_k: usize,
     budget: usize,
 ) -> Result<String, MemoryError> {
     if now < 0 { return Err(MemoryError::InvalidInput("prompt timestamp must be non-negative")); }
     if budget == 0 { return Ok(String::new()); }
+    let top_k = top_k.clamp(1, 50);
     let all_facts = store.list_facts(character_id, false, 10_000)?;
     let query = query.filter(|value| !value.trim().is_empty());
     let mut earlier_values = std::collections::HashMap::<String, String>::new();
     let facts = if let Some(q) = query {
         let recalled = store.retrieve_hybrid(
             character_id, q, query_vector, model_tag, index_version,
-            FACTS_SHOWN, now, 2_000, 20_000,
+            top_k, now, 2_000, 20_000,
         )?;
         for item in &recalled {
             if let Some(earlier) = item.earlier_value.as_ref() {
@@ -79,7 +81,7 @@ pub fn build_block_hybrid(
     } else { all_facts.clone() };
     let mut parts = Vec::new();
 
-    let selected_facts = select_facts(&facts, query, FACTS_SHOWN, now);
+    let selected_facts = select_facts(&facts, query, top_k, now);
     if !selected_facts.is_empty() {
         let heading = match (character_id.as_str(), query.is_some()) {
             ("kira", true) => "What she knows about him that fits this message (each item comes from something he really wrote; the date is when he said it):".to_owned(),
