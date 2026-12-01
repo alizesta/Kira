@@ -5,6 +5,7 @@ from datetime import datetime
 from types import SimpleNamespace
 
 from kira.app.initiative_application import InitiativeApplicationService
+from kira.core.contracts import CONTRACT_VERSION
 
 
 class _Memory:
@@ -12,9 +13,20 @@ class _Memory:
         self.items = items
         self.calls = []
 
-    def list_items(self, character_id, now=None):
+    def initiative_candidates(self, character_id, now=None):
         self.calls.append((character_id, now))
-        return list(self.items)
+        return [
+            {
+                "contract_version": CONTRACT_VERSION,
+                "character_id": character_id,
+                "candidate_id": item["id"],
+                "kind": item["kind"],
+                "text": item["text"],
+                "created_at": item["ts"],
+                "relevance": 1.0,
+            }
+            for item in self.items
+        ]
 
 
 class _Mood:
@@ -32,6 +44,17 @@ class _Mood:
             "last_initiative": 0,
             "last_initiative_memory_id": "",
             "recent_events": [],
+        }
+
+    def initiative_projection(self, now=None):
+        return {
+            "contract_version": CONTRACT_VERSION,
+            "character_id": "ren",
+            "observed_at": now,
+            "dominant_state": "calm",
+            "intensity": 20.0,
+            "energy": 80.0,
+            "last_interaction_at": now - 7200.0,
         }
 
     def on_character_initiative(self, kind, intensity, now=None):
@@ -52,29 +75,6 @@ class _Chat:
     def persist_message(self, *args, **kwargs):
         self.messages.append((args, kwargs))
         return SimpleNamespace(ok=self.persisted)
-
-
-class PersonaMemoryServiceTimestampTests(unittest.TestCase):
-    def test_list_items_forwards_the_application_timestamp_inside_character_scope(self):
-        from contextlib import nullcontext
-        from unittest.mock import patch
-
-        from kira.services.memory_service import PersonaMemoryService
-
-        expected = [{"id": "memory-1"}]
-        service = PersonaMemoryService()
-        with patch(
-            "kira.services.memory_service.persona_memory.character_scope",
-            return_value=nullcontext(),
-        ) as scope, patch(
-            "kira.services.memory_service.persona_memory.list_items",
-            return_value=expected,
-        ) as list_items:
-            result = service.list_items("ren", now=1234.5)
-
-        scope.assert_called_once_with("ren")
-        list_items.assert_called_once_with(now=1234.5)
-        self.assertEqual(result, expected)
 
 
 class InitiativeApplicationServiceTests(unittest.TestCase):

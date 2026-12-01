@@ -321,76 +321,69 @@ class ModuleManagerTests(unittest.TestCase):
 
 
 class ApplicationServiceBoundaryTests(unittest.TestCase):
-    def test_persona_memory_service_routes_observation_by_character(self):
-        from contextlib import nullcontext
-        from unittest.mock import patch
+    def test_memory_service_routes_observation_to_the_requested_character_engine(self):
+        from unittest.mock import Mock, patch
 
-        from kira.services.memory_service import PersonaMemoryService
+        from kira.services.memory_service import MemoryServiceAdapter
 
-        service = PersonaMemoryService()
-        with patch(
-            "kira.services.memory_service.persona_memory.character_scope",
-            return_value=nullcontext(),
-        ) as scope, patch(
-            "kira.services.memory_service.persona_memory.observe",
-        ) as observe:
+        service = MemoryServiceAdapter()
+        engine = Mock()
+        with patch("kira.memory.message_id_for", return_value=42), patch.object(
+            service, "_engine", return_value=engine
+        ), patch.object(service, "_schedule_vector_worker") as schedule:
             service.observe("mika", "user", "hello")
 
-        scope.assert_called_once_with("mika")
-        observe.assert_called_once_with("user", "hello")
+        service._engine.assert_called_once_with("mika")
+        engine.enqueue_observation.assert_called_once()
+        schedule.assert_called_once_with("mika")
 
-    def test_persona_memory_service_builds_prompt_inside_character_scope(self):
-        from contextlib import nullcontext
-        from unittest.mock import patch
+    def test_memory_service_builds_prompt_with_character_scoped_native_engine(self):
+        from unittest.mock import Mock, patch
 
-        from kira.services.memory_service import PersonaMemoryService
+        from kira.services.memory_service import MemoryServiceAdapter
 
         older = [{"role": "user", "content": "hello"}]
-        service = PersonaMemoryService()
-        with patch(
-            "kira.services.memory_service.persona_memory.character_scope",
-            return_value=nullcontext(),
-        ) as scope, patch(
-            "kira.services.memory_service.persona_memory.build_block",
-            return_value="isolated memory",
-        ) as build:
+        service = MemoryServiceAdapter()
+        engine = Mock()
+        engine.build_block.return_value = "isolated memory"
+        with patch.object(service, "is_ready", return_value=True), patch.object(
+            service, "_embedding_config", return_value=(None, {})
+        ), patch.object(service, "_engine", return_value=engine), patch.object(
+            service, "_now", return_value=1234
+        ):
             result = service.build_block(
-                "ren",
-                older,
-                voice_samples=False,
-                query="current question",
-                budget=900,
+                "ren", older, voice_samples=False, query="current question", budget=900
             )
 
         self.assertEqual(result, "isolated memory")
-        scope.assert_called_once_with("ren")
-        build.assert_called_once_with(
-            older,
-            voice_samples=False,
-            query="current question",
-            budget=900,
+        service._engine.assert_called_once_with("ren")
+        engine.build_block.assert_called_once_with(
+            '[{"role":"user","content":"hello"}]',
+            False,
+            1234,
+            "current question",
+            900,
+            None,
+            None,
+            1,
+            6,
         )
 
+    def test_memory_service_lists_items_with_the_requested_character_and_timestamp(self):
+        import json
+        from unittest.mock import Mock, patch
 
-    def test_persona_memory_service_scopes_operations_by_character(self):
-        from contextlib import nullcontext
-        from unittest.mock import patch
-
-        from kira.services.memory_service import PersonaMemoryService
+        from kira.services.memory_service import MemoryServiceAdapter
 
         expected_items = [{"id": "ren-1", "group": "fact", "text": "prefers concise answers"}]
-        service = PersonaMemoryService()
-        with patch(
-            "kira.services.memory_service.persona_memory.character_scope",
-            return_value=nullcontext(),
-        ) as scope, patch(
-            "kira.services.memory_service.persona_memory.list_items",
-            return_value=expected_items,
-        ) as list_items:
-            self.assertEqual(service.list_items("ren"), expected_items)
+        service = MemoryServiceAdapter()
+        engine = Mock()
+        engine.list_items.return_value = json.dumps(expected_items)
+        with patch.object(service, "_engine", return_value=engine):
+            self.assertEqual(service.list_items("ren", now=1234.5), expected_items)
 
-        scope.assert_called_once_with("ren")
-        list_items.assert_called_once_with(now=None)
+        service._engine.assert_called_once_with("ren")
+        engine.list_items.assert_called_once_with(True, 10_000, 1234)
 
     def test_mood_service_delegates_current_and_reset(self):
         from unittest.mock import patch

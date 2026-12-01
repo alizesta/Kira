@@ -40,6 +40,18 @@ class MoodStateService:
             character_id, traits, lambda: mood.current(now=now, query=query)
         )
 
+    def initiative_projection(
+        self,
+        now: float | None = None,
+        *,
+        character_id: str | None = None,
+        traits: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        """Return the Rust-owned, versioned emotion DTO used by Initiative."""
+        return self._for_character(
+            character_id, traits, lambda: mood.initiative_projection(now=now)
+        )
+
     def build_block(
         self, mode_name: str = "chat", now: float | None = None, query: str | None = None, *,
         character_id: str | None = None, traits: dict[str, Any] | None = None,
