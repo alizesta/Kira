@@ -381,7 +381,7 @@ where
                     let _ = std::fs::remove_file(&temporary);
                     return Err(error);
                 }
-                File::open(&temporary)?.sync_all()?;
+                sync_file(&temporary)?;
 
                 let mut preserved_sidecars: Vec<(std::path::PathBuf, std::path::PathBuf)> =
                     Vec::new();
