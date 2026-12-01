@@ -1,6 +1,6 @@
 # Kira Memory Engine — Target Architecture
 
-> **Status:** design only (no code yet). Implementation is tracked as `Memory Task 1–7` in `PROJECT_TRACKER.md`.
+> **Status:** implementation in progress. Memory Tasks 1 and 3 have Rust implementations; Memory Task 2 is in progress, and Tasks 4–7 remain pending. Static review only; owner-run build, tests, migration checks, and benchmarks are still required. The tracker is the source of truth for task status.
 > **Replaces:** `kira/persona_memory.py` and `kira/evidence_memory*.py` (the whole Memory module, not individual files).
 > **Not in scope:** chat history (`kira/chat/persistence.py`, `kira/memory.py` is only its compatibility shim), emotion engine, avatar/UI, provider transport.
 
