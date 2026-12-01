@@ -28,11 +28,10 @@ class RustEmotionIntegration:
         self._runtimes: dict[str, RustEmotionRuntime] = {}
 
     def _classification_facade(self, character_id: str) -> RustEmotionRuntime:
-        """Resolve the character facade without inverting mood/integration lock order."""
+        """Resolve the already-open character facade without Python-side state locks."""
         facade = self._runtimes.get(character_id)
         if facade is None and self is integration():
-            # mood.character_scope() may register the facade and acquires the mood
-            # transition lock. Never enter it while holding the integration lock.
+            # Open lazily through Mood; the native per-character mutex serializes access.
             from .. import mood
 
             with mood.character_scope(character_id):
@@ -389,14 +388,12 @@ class RustEmotionIntegration:
 
 
 _INTEGRATION: RustEmotionIntegration | None = None
-_INTEGRATION_LOCK = threading.Lock()
 
 
 def integration() -> RustEmotionIntegration:
     global _INTEGRATION
-    with _INTEGRATION_LOCK:
-        if _INTEGRATION is None:
-            _INTEGRATION = RustEmotionIntegration()
-        return _INTEGRATION
+    if _INTEGRATION is None:
+        _INTEGRATION = RustEmotionIntegration()
+    return _INTEGRATION
 
 
