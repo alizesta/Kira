@@ -2,7 +2,7 @@
 use crate::{CharacterId, FactId, MemoryError};
 use kira_core::validate_unix_timestamp;
 use rusqlite::{
-    params, Connection, OpenFlags, OptionalExtension, Transaction, TransactionBehavior,
+    params, Connection, OptionalExtension, Transaction, TransactionBehavior,
 };
 use std::{
     collections::HashSet,
@@ -18,7 +18,6 @@ use std::{
 };
 
 pub const SCHEMA_VERSION: i64 = 2;
-const BUSY_TIMEOUT: Duration = Duration::from_secs(5);
 const BACKUP_RETENTION: usize = 3;
 const READ_CONNECTION_POOL_CAPACITY: usize = 4;
 static FILE_SEQUENCE: AtomicU64 = AtomicU64::new(0);
@@ -1266,12 +1265,7 @@ impl MemoryStore {
         let connection = match pooled {
             Some(connection) => connection,
             None => {
-                let connection = Connection::open_with_flags(
-                    &self.database_path,
-                    OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
-                )?;
-                connection.busy_timeout(BUSY_TIMEOUT)?;
-                connection
+                open_read_only_file(&self.database_path)?
             }
         };
         verify_identity(&connection, character_id)?;
@@ -1280,11 +1274,7 @@ impl MemoryStore {
 }
 
 fn open_writer(path: &Path, character_id: &CharacterId) -> Result<Connection, MemoryError> {
-    let mut connection = Connection::open_with_flags(
-        path,
-        OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_CREATE | OpenFlags::SQLITE_OPEN_NO_MUTEX,
-    )?;
-    connection.busy_timeout(BUSY_TIMEOUT)?;
+    let mut connection = kira_core::sqlite::open_read_write_create(path)?;
 
     let version: i64 = connection.query_row("PRAGMA user_version", [], |row| row.get(0))?;
     if version > SCHEMA_VERSION {
