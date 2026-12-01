@@ -113,7 +113,7 @@ pub enum EventProvenance {
 }
 
 fn default_feedback_confidence() -> f64 {
-    1.0
+    crate::policy::DEFAULT_CLASSIFIER_CONFIDENCE
 }
 
 /// Typed semantic event body. Adapters submit evidence; Rust owns its interpretation.
