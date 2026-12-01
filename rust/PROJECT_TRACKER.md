@@ -544,3 +544,64 @@ The owner explicitly approved dropping the existing long-term-memory contents in
 - The owner remains responsible for Windows builds, PyO3 imports, Rust/Python tests and interactive application acceptance.
 - No GitHub Actions, local tests or runtime checks are claimed by this architecture plan.
 - Implement tasks in order; do not mark design-only work as implementation complete.
+
+# PART E — FULL PROJECT INTEGRITY AUDIT
+
+> **Purpose:** Track the repository-wide defects recently reported by the owner. This audit is separate from the Rust Emotion/Memory migration and Core architecture roadmap. It covers the complete application repository, not only the `rust/` directory.
+>
+> **Rules:** Audit first, preserve current behavior, and make only evidence-backed fixes. Do not delete code merely because a text search labels it unused. Do not run local tests, CI, or GitHub Actions unless the owner explicitly changes the testing rule above.
+
+## Project Integrity Task 1 — Repository-Wide Static Defect Audit
+
+**Status:** [ ] NOT STARTED — AUDIT PENDING.
+
+**Scope**
+- Inspect the complete tracked source tree across Python, Rust, QML/Qt, JavaScript/TypeScript, configuration, build scripts and workflows. Exclude generated assets, vendored dependencies and build output unless a concrete defect points into them.
+- Find unmatched or stray syntax delimiters and symbols (including `}`, `]`, `)`), while distinguishing code from strings, comments, templates and embedded languages.
+- Identify genuinely dead or unreachable code, unused modules/exports, stale compatibility paths, orphaned files and obsolete configuration. Record evidence and references before proposing removal.
+- Trace incomplete or broken connections: imports, module registration, dependency injection, event subscriptions, callbacks, Rust/PyO3 exports, Python adapters, persistence paths and lifecycle/shutdown wiring.
+- Identify incomplete implementations, swallowed exceptions, unsafe fallbacks, invalid error paths, stale references, inconsistent contracts and other reproducible static defects.
+- Record each finding with severity (Critical/High/Medium/Low), affected path and symbol, evidence, impact, confidence, and the smallest safe remediation. Mark uncertain findings as requiring runtime confirmation rather than reporting them as confirmed bugs.
+
+**Acceptance criteria**
+- Every relevant tracked source area is inventoried; exclusions are documented.
+- Findings are deduplicated and prioritized, with file/symbol-level evidence.
+- False positives and runtime-only suspicions are clearly separated from confirmed static defects.
+- No source files are changed as part of the audit-only task.
+
+## Project Integrity Task 2 — Evidence-Based Defect Remediation
+
+**Status:** [ ] BLOCKED — START AFTER TASK 1 FINDINGS ARE REVIEWED.
+
+**Depends on:** Project Integrity Task 1.
+
+**Scope**
+- Fix confirmed Critical and High findings first, then Medium/Low findings in dependency order.
+- Keep each fix minimal and within the affected subsystem; preserve existing public APIs, persisted formats, character isolation and user-visible behavior unless a documented defect requires a compatibility-safe change.
+- Remove dead code only when repository-wide references, dynamic registration, plugin loading, reflection and build/runtime entry points have been checked.
+- Repair incomplete connections end-to-end, including both sides of each interface and error/cleanup paths; do not add placeholder implementations or silent fallbacks.
+- Update or add focused regression coverage for each fix, but follow the owner-managed testing rule: do not execute tests, local CI or GitHub Actions without explicit owner approval.
+- Record changed files, the finding IDs addressed, compatibility risks and any owner verification still required.
+
+**Acceptance criteria**
+- Every addressed finding has a corresponding minimal code change and regression coverage where practical.
+- No unrelated refactor or destructive cleanup is included.
+- Unresolved findings remain explicitly listed with reason and required verification.
+- Task is not marked implementation-complete until static review of the final diff is complete; runtime/build/test status is reported separately and honestly.
+
+## Project Integrity Task 3 — Final Cross-Repository Re-Audit
+
+**Status:** [ ] BLOCKED — AFTER TASK 2.
+
+**Depends on:** Project Integrity Task 2.
+
+**Scope**
+- Re-scan changed areas and their direct integration boundaries for residual syntax defects, stale references, dead paths, broken imports/exports, incomplete wiring and regressions.
+- Verify that every original finding is either fixed, demonstrably not a defect, or retained with an explicit owner-verification requirement.
+- Confirm that the final diff contains only tracker-authorized fixes.
+
+**Acceptance criteria**
+- No unresolved Critical/High static finding remains without an explicit blocker and owner decision.
+- All remaining Medium/Low findings and runtime-only uncertainties are documented.
+- Final report distinguishes static review from builds, tests and Windows runtime verification.
+
