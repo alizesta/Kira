@@ -531,8 +531,8 @@ class ChatController(WindowFeatureController):
                 character_id,
                 older,
                 voice_samples=(mode is None or mode.name == modes.CHAT),
-                query=evidence_memory.query_from_context(history),
-                budget=evidence_memory.budget_for(self.context.services.settings, self.context.session.client),
+                query=self.context.services.memory_service.query_from_context(history, character_id),
+                budget=self.context.services.memory_service.budget_for(self.context.services.settings, self.context.session.client),
             )
             total = self.context.services.chat_application_service.message_count(
                 character_id, conversation_id
