@@ -170,9 +170,9 @@ pub fn retrieve_lexical(
              AND (valid_to IS NULL OR valid_to>?2) AND (subject,predicate) IN ({pairs})"
         );
         let mut values: Vec<rusqlite::types::Value> = vec![character_id.as_str().into(), now.into()];
-        for (subject, predicate) in chunk {
-            values.push(subject.as_str().into());
-            values.push(predicate.as_str().into());
+        for pair in chunk {
+            values.push(pair.0.as_str().into());
+            values.push(pair.1.as_str().into());
         }
         let mut statement = connection.prepare(&sql)?;
         let rows = statement.query_map(rusqlite::params_from_iter(values), |row| {
