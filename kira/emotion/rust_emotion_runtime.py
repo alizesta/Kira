@@ -48,6 +48,18 @@ class RustEmotionRuntime:
         runtime_type = getattr(extension, "SelfAwarenessRuntime", None)
         if runtime_type is None:
             raise RustEmotionRuntimeUnavailable("extension lacks SelfAwarenessRuntime")
+        required_runtime_methods = ("production_snapshot_and_save",)
+        missing_methods = [
+            name for name in required_runtime_methods
+            if not callable(getattr(runtime_type, name, None))
+        ]
+        if missing_methods:
+            raise RustEmotionRuntimeUnavailable(
+                "installed kira_emotional_engine is ABI-incompatible; "
+                "SelfAwarenessRuntime is missing required native API(s): "
+                + ", ".join(missing_methods)
+                + ". Rebuild the Rust extension and restart Kira."
+            )
         runtime = runtime_type()
         try:
             from ..runtime_logging import forward_rust_event
