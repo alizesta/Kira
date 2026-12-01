@@ -15,5 +15,8 @@ pub use error::MemoryError;
 pub use ids::{CharacterId, FactId};
 pub use store::{
     EvidenceRecord, FactDraft, FactRecord, HabitRecord, MemoryStore, SummaryRecord,
-    VoiceSampleRecord, SCHEMA_VERSION,
+    VoiceSampleRecord, MemoryCounts, SCHEMA_VERSION,
 };
+
+pub use lifecycle::{HistoryMessage, MemoryItem, MemoryStats, SweepReport};
+pub use prompt::OlderMessage;
