@@ -1,4 +1,4 @@
-> **Status:** Memory Finalization Tasks 1–4 and Structure Tasks 1–3 have source implementations recorded as complete in the tracker. Memory Finalization Task 5 remains owner acceptance on real data; Task 6 is blocked until that acceptance passes and the owner approves. `rust/Cargo.lock` has been generated, but workspace builds, extension imports, tests, real-data migration, crash recovery and 1k/10k/100k benchmarks remain owner verification gates. No runtime or benchmark result is claimed.
+> **Status:** Memory Finalization Tasks 1–4 and Structure Tasks 1–3 have source implementations recorded as complete. Task 5 was waived by the owner: existing memory data will not be imported. Task 6 removes all legacy memory-file migration code. The engine now opens a fresh schema-v3 store under `memory_v3/<character_id>`. Workspace builds, extension imports, tests, crash recovery and 1k/10k/100k benchmarks remain owner verification gates; no runtime or benchmark result is claimed.
 > **Replaces:** `kira/persona_memory.py` and `kira/evidence_memory*.py` (the whole Memory module, not individual files).
 > **Not in scope:** chat history (`kira/chat/persistence.py`, `kira/memory.py` is only its compatibility shim), emotion engine, avatar/UI, provider transport.
 
@@ -49,7 +49,6 @@ rust/memory_engine/src/
   retrieve/         query planning, fusion (RRF), pinned set, time/supersession filters
   prompt.rs         memory block builder, budget fitting, digest, interest line, follow-up query
   lifecycle.rs      TTL sweep, tiers (active/archive), summaries, consolidation, retention
-  migrate/          read-only import of legacy JSON + SQLite, verification
   python.rs         PyO3 boundary (feature `python-extension`)
 ```
 
@@ -57,9 +56,9 @@ rust/memory_engine/src/
 
 One SQLite database per character (WAL mode, `synchronous=NORMAL`, foreign keys on):
 
-`{DATA_DIR}/memory_v2/<character_id>/memory.sqlite3` — the same layout for kira, ren and mika (no special-cased legacy path).
+`{DATA_DIR}/memory_v3/<character_id>/memory.sqlite3` — the same layout for kira, ren and mika (no special-cased legacy path).
 
-- `meta(key, value)`: `schema_version`, `character_id` (verified on every open; a mismatch refuses to open), `history_watermark`, `writer_cursor`, `migrated_from`, corpus statistics (`doc_count`, `total_doc_len`).
+- `meta(key, value)`: `schema_version`, `character_id` (verified on every open; a mismatch refuses to open), `history_watermark`, `writer_cursor`, corpus statistics (`doc_count`, `total_doc_len`).
 - `facts`: `id` (stable, generated, independent of text), `character_id` (CHECK), `subject`, `predicate`, `value`, `text`, `category` (permanent|temporary|event|unverified), `status` (active|superseded|uncertain|retracted), `tier` (active|archive), `source_kind`, `valid_from`, `valid_to`, `supersedes`, `legacy`, `origin_key` (legacy id / content hash, for idempotent import), `created_at`, `updated_at`.
   Moments (event/promise/joke) are facts with those predicates; the editable "memory window" list is a view over `facts` plus `summaries`.
 - `evidence(fact_id, message_id, speaker, quote, created_at)`: UNIQUE(fact_id, quote); a quote is stored only after the substring check.
@@ -111,9 +110,11 @@ Vector generation stays in Python; Rust stores, validates dimension/model contra
 
 Open/close per character; `observe_message`; `retrieve`; `build_block`; `list_items/update_item/delete_item/add_note`; `forget_conversation/forget_all`; `maintain/needs_summary`; `ingest_model_facts`; `next_vector_batch/save_vectors`; `ingest_history_batch` + watermark/writer cursor; `stats/health/rebuild_index`. Native calls release the GIL. The application-level `MemoryService` stays the only Python consumer-facing contract (Initiative, ContextBuilder, RuntimeSettings, memory window, system-prompt builder); its public signatures do not change.
 
-## 11. Migration
+## 11. Fresh-store initialization and history ingestion
 
-Read-only import from `kira_persona_memory*.json`, `characters/<id>/voice_memory.json`, `kira_evidence.sqlite3` and `characters/<id>/kira_evidence.sqlite3`, per character. Writes are idempotent at the record level (facts by `origin_key`, evidence by fact/quote, summaries and voice samples by ID); the migration marker is written only after category and identity verification. An interrupted import can be retried without duplicating already-written records. The importer rejects malformed or oversized bundles instead of silently truncating them (100,000 facts/summaries/voice/quarantine records, 100,000 evidence rows per fact, 1,000,000 evidence rows total). Duplicate legacy quotes are normalized to the Rust evidence uniqueness constraint. Legacy files are never modified or deleted by the engine; the existing `rollback.bat` path plus the untouched legacy files provide rollback. The owner can run `scripts/audit_native_memory_migration.py` with a copied data directory; the harness migrates disposable copies per character, compares category identities/counts, and checks that original and copied legacy files remain byte-for-byte unchanged.
+The application opens one new schema-v3 database per character at `memory_v3/<character_id>/memory.sqlite3`. Existing `memory_v2` databases and old persona/evidence JSON or SQLite memory files are intentionally not read, imported or migrated. They remain disconnected from the runtime; the new stores begin empty.
+
+Chat history remains a distinct, supported ingestion source. The Python application reads ordered rows through `ChatPersistence` and submits bounded batches to Rust. Rust validates character/message scope, records processed message IDs, and advances the history watermark only after each batch commits. This is normal ingestion into the new memory model, not a compatibility reader for the old memory-file formats.
 
 ## 12. Targets and verification
 
@@ -125,11 +126,9 @@ Evidence: frozen parity fixtures generated from the Python implementations (norm
 `rusqlite` (features `bundled`, `backup`), `regex`, `serde`, `serde_json`, `pyo3` (already used by the emotional engine). No other crates. IDs, time and errors use `std` only.
 
 
-## 12. Python bridge and first-open migration (Memory Task 5)
+## 12. Python bridge and runtime backfill (Memory Task 5)
 
 The application now uses `kira_memory_engine` through the singleton `kira.services.memory_service.MemoryService`. The bridge binds one `CharacterId` per engine instance, releases the GIL for native operations, applies a 250 ms budget to chat-path reads, and maps validation, storage and timeout failures to Python exceptions. The prompt path degrades to an empty memory block on a failed/slow read and logs the diagnostic; management methods do not swallow errors.
-
-Legacy import is read-only and repeatable. It imports Kira/Ren/Mika persona facts and moments, summaries, habits, voice samples, evidence facts and quotes, quarantine records, and the old history/writer cursors. Legacy IDs are retained as `origin_key` aliases so existing memory-window edit/delete IDs continue to work. Old supersession references are remapped to native fact IDs after the first import pass. Fact origins, summary IDs and voice IDs are verified through uncapped identity queries rather than display-list limits. Malformed or oversized SQLite sources are rejected by count preflight before their rows are loaded. Malformed persona collections, conflicting summary IDs, malformed source references and invalid habit data fail closed before any native import writes; Rust independently validates the complete habit object (counter bounds, 24-hour shape, real calendar dates, duplicate days and timestamps) before importing other records. Missing legacy habits remain absent. Conflicting evidence facts sharing one persona ID and duplicate persona records with conflicting content are rejected rather than silently merged. Supersession links and legacy aliases are validated before import; malformed JSON or malformed IDs fail closed instead of being silently dropped. All valid legacy voice samples are imported (rather than silently limiting the import to the last 30), and both optional `first_seen` and `first_seen_date` habit fields are preserved. Record writes are replay-safe, including quarantine deduplication and evidence quote uniqueness after persona/evidence fact merging. A pre-existing native fact that reuses a legacy origin key with different source content is rejected rather than silently accepted. The native migration marker is committed only after per-category counts and identities, including evidence and quarantine, are verified. Derived vectors are regenerated through the existing Python embedding provider; source JSON and SQLite files are never modified.
 
 Chat-history backfill is a background, per-character worker. Python supplies ordered rows in batches of at most 500 with original local date/hour/timestamp and the style-probe result. Rust records processed message IDs and advances the watermark only after a batch succeeds. Runtime settings map `memory_top_k`, embedding backend/model/provider, and usage reporting into the native service; model-writer enablement remains controlled by `brain_memory_writer`. The optional writer still runs as a Python LLM call; Rust validates the returned facts, quote provenance, idempotency, and writer cursor.
 
