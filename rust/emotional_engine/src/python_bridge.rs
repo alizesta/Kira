@@ -446,8 +446,10 @@ fn restore_stored_envelope(
 
 #[pyclass(name = "SelfAwarenessRuntime")]
 pub struct PySelfAwarenessRuntime {
-    // Production creates one facade instance per character. This mutex is therefore
-    // character-scoped; no lock is shared by Kira, Ren or Mika.
+    // The production adapter constructs one instance per character. This mutex is
+    // therefore character-scoped, never shared across Kira, Ren or Mika.
+    // Lock order: this adapter mutex is the only runtime lock; native domain code
+    // never calls back into Python or acquires a second character-runtime lock.
     runtime: Arc<Mutex<SelfAwarenessRuntime>>,
 }
 
