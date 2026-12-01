@@ -186,7 +186,7 @@ pub fn list_items(store: &MemoryStore, character_id: &CharacterId, include_archi
         let is_moment = matches!(fact.predicate.as_str(), "event" | "promise" | "joke" | "moment") || fact.category == "event";
         if !include_archived && is_moment && fact.valid_to.is_some_and(|expiry| expiry <= now) { continue; }
         items.push(MemoryItem {
-            id: if fact.legacy { fact.origin_key.clone().unwrap_or_else(|| fact.id.to_string()) } else { fact.id.to_string() },
+            id: fact.id.to_string(),
             group: if is_moment { "moment" } else { "fact" }.to_owned(),
             kind: fact.predicate.clone(), text: fact.text.clone(),
             ts: fact.created_at, archived: fact.tier == "archive",
@@ -209,7 +209,7 @@ pub fn update_item(store: &MemoryStore, character_id: &CharacterId, item_id: &st
     if text.chars().count() < 2 || text.chars().count() > 200 {
         return Err(MemoryError::InvalidInput("edited memory text is outside the supported range"));
     }
-    if let Some(fact) = store.list_facts(character_id, true, 10_000)?.into_iter().find(|fact| fact.id.as_str() == item_id || (fact.legacy && fact.origin_key.as_deref() == Some(item_id))) {
+    if let Some(fact) = store.list_facts(character_id, true, 10_000)?.into_iter().find(|fact| fact.id.as_str() == item_id) {
         store.edit_fact_text(character_id, &fact.id, &text, now)?;
         return Ok(true);
     }
@@ -279,7 +279,7 @@ fn draft_from(fact: &FactRecord, tier: &str) -> FactDraft {
         subject: fact.subject.clone(), predicate: fact.predicate.clone(), value: fact.value.clone(),
         text: fact.text.clone(), category: fact.category.clone(), status: fact.status.clone(),
         tier: tier.to_owned(), source_kind: fact.source_kind.clone(), valid_from: fact.valid_from,
-        valid_to: fact.valid_to, supersedes, legacy: fact.legacy, origin_key: fact.origin_key.clone(),
+        valid_to: fact.valid_to, supersedes, origin_key: fact.origin_key.clone(),
     }
 }
 
@@ -309,7 +309,7 @@ mod tests {
             value: "exam".to_owned(), text: "The user has an exam".to_owned(),
             category: "event".to_owned(), status: "active".to_owned(), tier: "active".to_owned(),
             source_kind: "user".to_owned(), valid_from: now, valid_to, supersedes: Vec::new(),
-            legacy: false, origin_key: None,
+            origin_key: None,
         }
     }
 
