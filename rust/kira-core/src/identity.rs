@@ -47,6 +47,12 @@ impl fmt::Display for CharacterId {
 pub enum CoreError {
     InvalidCharacterId(String),
     InvalidTimestamp(&'static str),
+    #[cfg(feature = "sqlite")]
+    Sqlite(rusqlite::Error),
+    #[cfg(feature = "sqlite")]
+    Io(std::io::Error),
+    #[cfg(feature = "sqlite")]
+    Integrity(String),
 }
 
 impl fmt::Display for CoreError {
@@ -54,8 +60,24 @@ impl fmt::Display for CoreError {
         match self {
             Self::InvalidCharacterId(value) => write!(f, "invalid character id: {value}"),
             Self::InvalidTimestamp(message) => f.write_str(message),
+            #[cfg(feature = "sqlite")]
+            Self::Sqlite(error) => write!(f, "SQLite error: {error}"),
+            #[cfg(feature = "sqlite")]
+            Self::Io(error) => write!(f, "filesystem error: {error}"),
+            #[cfg(feature = "sqlite")]
+            Self::Integrity(message) => write!(f, "SQLite integrity check failed: {message}"),
         }
     }
 }
 
 impl std::error::Error for CoreError {}
+
+#[cfg(feature = "sqlite")]
+impl From<rusqlite::Error> for CoreError {
+    fn from(value: rusqlite::Error) -> Self { Self::Sqlite(value) }
+}
+
+#[cfg(feature = "sqlite")]
+impl From<std::io::Error> for CoreError {
+    fn from(value: std::io::Error) -> Self { Self::Io(value) }
+}
