@@ -180,7 +180,7 @@ pub fn list_items(store: &MemoryStore, character_id: &CharacterId, include_archi
 /// Stable fact IDs survive edits. Invalidated evidence and index refresh share the edit transaction.
 pub fn update_item(store: &MemoryStore, character_id: &CharacterId, item_id: &str, text: &str, now: i64) -> Result<bool, MemoryError> {
     let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
-    if text.chars().count() < 2 || text.chars().count() > 2_000 {
+    if text.chars().count() < 2 || text.chars().count() > 200 {
         return Err(MemoryError::InvalidInput("edited memory text is outside the supported range"));
     }
     if let Some(fact) = store.list_facts(character_id, true, 10_000)?.into_iter().find(|fact| fact.id.as_str() == item_id) {
