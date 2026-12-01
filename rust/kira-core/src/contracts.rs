@@ -82,7 +82,7 @@ pub struct MemoryCandidate {
     pub kind: String,
     pub text: String,
     pub created_at: f64,
-    pub relevance: f64,
+    pub relevance: Option<f64>,
 }
 
 impl MemoryCandidate {
@@ -94,7 +94,7 @@ impl MemoryCandidate {
         if self.candidate_id.trim().is_empty() || self.candidate_id.chars().count() > 128
             || self.kind.trim().is_empty() || self.kind.chars().count() > 48
             || self.text.trim().is_empty() || self.text.chars().count() > 2_000
-            || !self.relevance.is_finite() || !(0.0..=1.0).contains(&self.relevance)
+            || self.relevance.is_some_and(|score| !score.is_finite() || !(0.0..=1.0).contains(&score))
         {
             return Err(CoreError::InvalidContract("memory candidate fields are outside supported bounds"));
         }
