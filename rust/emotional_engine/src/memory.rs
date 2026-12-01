@@ -151,7 +151,7 @@ impl EmotionalMemory {
             && self.reinforced_at >= self.created_at
             && self.last_recalled_at >= 0
             && self.impact.is_finite()
-            && (0.0..=100.0).contains(&self.impact)
+            && (0.0..=crate::policy::ENERGY_MAX).contains(&self.impact)
             && matches!(
                 (self.kind, self.speaker, self.provenance),
                 (
