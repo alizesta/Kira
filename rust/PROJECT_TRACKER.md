@@ -157,15 +157,23 @@
 - Python receives typed results for all hot-path calls; no behavior or output-contract change (same keys/values).
 
 ## Emotion Hardening Task 5 — Policy Registry and Module Split
-**Status:** [~] - @Tina (2026-12-01); implementation in progress
-**Depends on:** Task 4 and Structure Task 3 part (b) (relationship/ledger ownership), so modules are not split twice.
+**Status:** [~] - @Tina (2026-12-01); policy registry implemented, module split in progress.
 
-**Scope**
-- Centralize every tuning constant in one validated, versioned policy structure with documented meaning/defaults (including the magic numbers listed in the brief); no value changes without owner approval. Use the shared policy-version type from `Structure Task 1`.
-- Split `python_bridge.rs`, `self_awareness.rs`, `runtime.rs`, `emotional_engine.rs` by responsibility (target 150–300 lines per production module; above 400 requires a one-line reason in the file header). Keep public exports in `lib.rs` and Python-visible names/behavior unchanged.
+**Implementation completed so far**
+- Added `policy.rs` with the shared `kira_core::PolicyVersion`, a validated `EmotionPolicy`, and centralized defaults/limits for decay, energy, memory retention/scoring, self-model bounds, reflection, and production projection.
+- Runtime configuration now serializes the policy version (older configurations default to version 1); existing public defaults remain re-exported and unchanged.
+- Routed runtime defaults, memory limits, recall scoring, introspection capacities, projection thresholds, and the aggregate event-ledger bound through the policy registry.
+- No tuning values were changed intentionally; no new dependencies were added.
+
+**Remaining**
+- Complete the responsibility-based splits for `python_bridge.rs`, `self_awareness.rs`, and `runtime.rs`; `emotional_engine.rs` already delegates to config/state/transitions/signal-effects submodules.
+- Finish auditing remaining inline tuning values and add policy validation/regression coverage.
+- Owner build/import/tests remain pending and were not run.
+
+**Depends on:** Task 4 and Structure Task 3 part (b) (relationship/ledger ownership).
 
 **Acceptance criteria**
-- Constants are defined once; a policy version is recorded in snapshots.
+- Constants are defined once; a policy version is recorded in persisted runtime configuration/snapshots.
 - No behavior change: existing regression tests compile unchanged apart from module paths.
 
 ## Emotion Hardening Task 6 — Schema Unification, Legacy Removal, Documentation, Profile Acceptance
