@@ -162,7 +162,7 @@ fn base_score(name: &str, t: &BTreeMap<String,f64>) -> f64 {
 fn components(mood: &Value) -> Vec<(String,f64)> {
     let mut out=Vec::new();
     if let Some(items)=mood.get("emotional_components").and_then(Value::as_array).filter(|items| !items.is_empty()) {
-        for item in items.iter().take(3) {
+        for item in items.iter().take(crate::policy::BEHAVIOR_COMPONENTS_MAX_COUNT) {
             if let Some(pair)=item.as_array() {
                 let name=pair.first().and_then(Value::as_str).unwrap_or("neutral").to_owned();
                 let strength=number(pair.get(1),100.0);
@@ -175,14 +175,14 @@ fn components(mood: &Value) -> Vec<(String,f64)> {
             number(Some(value_b),0.0).abs().total_cmp(&number(Some(value_a),0.0).abs())
                 .then_with(|| name_a.cmp(name_b))
         });
-        for (name,value) in ranked.into_iter().take(3) {
+        for (name,value) in ranked.into_iter().take(crate::policy::BEHAVIOR_COMPONENTS_MAX_COUNT) {
             out.push((name.clone(),clamp(number(Some(value),0.0),-100.0,100.0)/100.0));
         }
     } else {
         let name=mood.get("emotion").and_then(Value::as_str).unwrap_or("neutral").to_owned();
         out.push((name,1.0));
         if let Some(items)=mood.get("secondary_emotions").and_then(Value::as_array) {
-            for item in items.iter().take(3) {
+            for item in items.iter().take(crate::policy::BEHAVIOR_COMPONENTS_MAX_COUNT) {
                 if let Some(pair)=item.as_array() {
                     out.push((pair.first().and_then(Value::as_str).unwrap_or("neutral").to_owned(),
                         clamp(number(pair.get(1),100.0),0.0,100.0)/100.0));
@@ -232,7 +232,7 @@ pub fn decide(user_text: &str, mood: &Value, mode_name: &str, initiative: &str) 
         let mut score=base_score(name,&traits);
         for (emotion,strength) in components(mood) { score += bias(&emotion,name)*strength; }
         if let Some(items)=mood.get("behaviors").and_then(Value::as_array) {
-            for item in items.iter().take(5) {
+            for item in items.iter().take(crate::policy::BEHAVIOR_INPUT_HISTORY_MAX_COUNT) {
                 if let Some(pair)=item.as_array() {
                     let source=pair.first().and_then(Value::as_str).unwrap_or("");
                     score += behaviour_bias(source,name)*clamp(number(pair.get(1),100.0),0.0,100.0)/100.0;
@@ -243,11 +243,11 @@ pub fn decide(user_text: &str, mood: &Value, mode_name: &str, initiative: &str) 
         let closeness=number(rel.get("closeness"),0.0);
         let trust=number(rel.get("trust"),50.0);
         let tension=number(rel.get("tension"),0.0);
-        if *name=="affectionate" { score += (closeness-35.0).max(0.0)*0.12; }
-        if (*name=="gentle"||*name=="balanced") && trust<30.0 { score += (30.0-trust)*0.18; }
-        if (*name=="gentle"||*name=="assertive") && tension>=40.0 { score += 12.0_f64.min((tension-40.0)*0.22); }
+        if *name=="affectionate" { score += (closeness-crate::policy::BEHAVIOR_RELATIONSHIP_CLOSENESS_THRESHOLD).max(0.0)*crate::policy::BEHAVIOR_RELATIONSHIP_CLOSENESS_WEIGHT; }
+        if (*name=="gentle"||*name=="balanced") && trust<crate::policy::BEHAVIOR_RELATIONSHIP_TRUST_THRESHOLD { score += (crate::policy::BEHAVIOR_RELATIONSHIP_TRUST_THRESHOLD-trust)*crate::policy::BEHAVIOR_RELATIONSHIP_TRUST_WEIGHT; }
+        if (*name=="gentle"||*name=="assertive") && tension>=crate::policy::BEHAVIOR_RELATIONSHIP_TENSION_THRESHOLD { score += crate::policy::BEHAVIOR_RELATIONSHIP_TENSION_CAP.min((tension-crate::policy::BEHAVIOR_RELATIONSHIP_TENSION_THRESHOLD)*crate::policy::BEHAVIOR_RELATIONSHIP_TENSION_WEIGHT); }
         if let Some(memories)=mood.get("emotional_memories").and_then(Value::as_array) {
-            for memory in memories.iter().take(8) {
+            for memory in memories.iter().take(crate::policy::BEHAVIOR_MEMORY_CONTEXT_MAX_COUNT) {
                 let signal=memory.get("signal").and_then(Value::as_str)
                     .or_else(|| memory.get("provenance").and_then(|p| p.get("user_interaction"))
                         .and_then(|p| p.get("signal")).and_then(Value::as_str))
@@ -258,38 +258,38 @@ pub fn decide(user_text: &str, mood: &Value, mode_name: &str, initiative: &str) 
         }
         scores.insert((*name).to_owned(),score);
     }
-    let energy=if mood.get("energy").is_some() { number(mood.get("energy"),0.0) as i64 } else { 76 };
+    let energy=if mood.get("energy").is_some() { number(mood.get("energy"),0.0) as i64 } else { crate::policy::PROJECTION_DEFAULT_ENERGY as i64 };
     let tension=number(mood.get("relationship").and_then(|v|v.get("tension")),0.0);
     let mut reasons=Vec::new();
     if serious {
-        adjust(&mut scores, "gentle", 100.0);
-        adjust(&mut scores, "protective", 75.0);
-        adjust(&mut scores, "quiet", 35.0);
-        for name in ["playful","teasing","flirty","sarcastic"] { if let Some(v)=scores.get_mut(name){*v = -100.0;} }
-        for name in ["clingy","sulking"] { if let Some(v)=scores.get_mut(name){*v = -20.0;} }
+        adjust(&mut scores, "gentle", crate::policy::BEHAVIOR_SERIOUS_GENTLE_BOOST);
+        adjust(&mut scores, "protective", crate::policy::BEHAVIOR_SERIOUS_PROTECTIVE_BOOST);
+        adjust(&mut scores, "quiet", crate::policy::BEHAVIOR_SERIOUS_QUIET_BOOST);
+        for name in ["playful","teasing","flirty","sarcastic"] { if let Some(v)=scores.get_mut(name){*v = crate::policy::BEHAVIOR_SERIOUS_SUPPRESS_SCORE;} }
+        for name in ["clingy","sulking"] { if let Some(v)=scores.get_mut(name){*v = crate::policy::BEHAVIOR_SERIOUS_DEPRIORITIZE_SCORE;} }
         reasons.push("serious-topic override".to_owned());
     }
     if mode_name=="task"||mode_name=="strict" {
-        adjust(&mut scores, "focused", 24.0);
-        adjust(&mut scores, "teasing", -8.0);
-        adjust(&mut scores, "playful", -6.0);
-        adjust(&mut scores, "flirty", -10.0);
-        adjust(&mut scores, "sarcastic", -6.0);
+        adjust(&mut scores, "focused", crate::policy::BEHAVIOR_TASK_FOCUSED_BOOST);
+        adjust(&mut scores, "teasing", crate::policy::BEHAVIOR_TASK_TEASING_PENALTY);
+        adjust(&mut scores, "playful", crate::policy::BEHAVIOR_TASK_PLAYFUL_PENALTY);
+        adjust(&mut scores, "flirty", crate::policy::BEHAVIOR_TASK_FLIRTY_PENALTY);
+        adjust(&mut scores, "sarcastic", crate::policy::BEHAVIOR_TASK_SARCASTIC_PENALTY);
         reasons.push("task-mode".to_owned());
     }
     if energy<=crate::policy::BEHAVIOR_LOW_ENERGY_THRESHOLD {
-        adjust(&mut scores, "quiet", 28.0);
-        adjust(&mut scores, "focused", 8.0);
-        adjust(&mut scores, "playful", -12.0);
-        adjust(&mut scores, "energetic", -18.0);
-        adjust(&mut scores, "flirty", -8.0);
+        adjust(&mut scores, "quiet", crate::policy::BEHAVIOR_LOW_ENERGY_QUIET_BOOST);
+        adjust(&mut scores, "focused", crate::policy::BEHAVIOR_LOW_ENERGY_FOCUSED_BOOST);
+        adjust(&mut scores, "playful", crate::policy::BEHAVIOR_LOW_ENERGY_PLAYFUL_PENALTY);
+        adjust(&mut scores, "energetic", crate::policy::BEHAVIOR_LOW_ENERGY_ENERGETIC_PENALTY);
+        adjust(&mut scores, "flirty", crate::policy::BEHAVIOR_LOW_ENERGY_FLIRTY_PENALTY);
         reasons.push("low-energy".to_owned());
     }
     if tension>=crate::policy::BEHAVIOR_RELATIONSHIP_TENSION_THRESHOLD {
-        adjust(&mut scores, "gentle", 12.0);
-        adjust(&mut scores, "assertive", 8.0);
-        adjust(&mut scores, "teasing", -12.0);
-        adjust(&mut scores, "clingy", -8.0);
+        adjust(&mut scores, "gentle", crate::policy::BEHAVIOR_TENSION_GENTLE_BOOST);
+        adjust(&mut scores, "assertive", crate::policy::BEHAVIOR_TENSION_ASSERTIVE_BOOST);
+        adjust(&mut scores, "teasing", crate::policy::BEHAVIOR_TENSION_TEASING_PENALTY);
+        adjust(&mut scores, "clingy", crate::policy::BEHAVIOR_TENSION_CLINGY_PENALTY);
         reasons.push("relationship-tension".to_owned());
     }
     let mut chosen=BEHAVIOURS[0];
