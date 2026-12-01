@@ -31,8 +31,14 @@ pub fn build_block(
     if budget == 0 { return Ok(String::new()); }
     let all_facts = store.list_facts(character_id, false, 10_000)?;
     let query = query.filter(|value| !value.trim().is_empty());
+    let mut earlier_values = std::collections::HashMap::<String, String>::new();
     let facts = if let Some(q) = query {
         let recalled = store.retrieve(character_id, q, FACTS_SHOWN, now, 2_000)?;
+        for item in &recalled {
+            if let Some(earlier) = item.earlier_value.as_ref() {
+                earlier_values.insert(item.id.clone(), earlier.clone());
+            }
+        }
         let positions: std::collections::HashMap<String, usize> = recalled.iter().enumerate()
             .map(|(index, item)| (item.id.clone(), index)).collect();
         let mut selected: Vec<_> = all_facts.iter()
@@ -41,10 +47,7 @@ pub fn build_block(
         if !crate::text::needs_recall(q) {
             all_facts.iter().filter(|fact| matches!(fact.predicate.as_str(), "name" | "nick" | "pref_len") && fact.status == "active").cloned().collect()
         } else if selected.is_empty() || !recalled.iter().any(|item| !item.pinned) {
-            let mut fallback: Vec<_> = all_facts.iter()
-                .filter(|fact| overlap(&format!("{} {} {}", fact.text, fact.value, fact.subject), q) > 0)
-                .cloned().collect();
-            rank_facts(&mut fallback, Some(q));
+            let mut fallback = rank_facts(all_facts.clone(), Some(q));
             fallback
         } else {
             // Keep identity facts available even when lexical recall is narrow.
@@ -65,20 +68,15 @@ pub fn build_block(
         let mut section = heading.to_owned();
         for fact in selected_facts {
             section.push_str("\n- ");
-            section.push_str(&render_fact(&fact, now));
+            section.push_str(&render_fact(&fact, now, earlier_values.get(fact.id.as_str()).map(String::as_str)));
         }
         parts.push(section);
     }
 
-    let likes = all_facts.iter().filter(|fact| fact.predicate == "like" && fact.status == "active")
-        .map(|fact| fact.value.clone()).take(5).collect::<Vec<_>>();
-    let dislikes = all_facts.iter().filter(|fact| fact.predicate == "dislike" && fact.status == "active")
-        .map(|fact| fact.value.clone()).take(5).collect::<Vec<_>>();
-    if !likes.is_empty() || !dislikes.is_empty() {
-        let mut interest = Vec::new();
-        if !likes.is_empty() { interest.push(format!("Likes: {}", likes.join(", "))); }
-        if !dislikes.is_empty() { interest.push(format!("Dislikes: {}", dislikes.join(", "))); }
-        parts.push(format!("Interests (stored preferences): {}", interest.join("; ")));
+    if let Some(q) = query {
+        let max_chars = if budget >= 1_200 { 140 } else { 0 };
+        let line = interest_line(&all_facts, q, max_chars);
+        if !line.is_empty() { parts.push(line); }
     }
 
     let mut moments: Vec<FactRecord> = facts.iter()
@@ -87,19 +85,23 @@ pub fn build_block(
         .filter(|f| f.valid_to.is_none_or(|expiry| expiry > now))
         .filter(|f| query.is_none_or(|q| overlap(&f.text, q) > 0))
         .cloned().collect();
-    rank_facts(&mut moments, query);
-    moments.truncate(MOMENTS_SHOWN);
+    moments = rank_facts(moments, query);
+    if query.is_none() { moments.truncate(MOMENTS_SHOWN); } else { moments.truncate(MOMENTS_SHOWN); }
     if !moments.is_empty() {
         let heading = if character_id.as_str() == "kira" { "Moments and things he told her (dated; they may be over by now, so ask rather than assume):" } else { "Moments this character remembers (dated; they may be over by now, so ask rather than assume):" };
         let mut section = heading.to_owned();
-        for fact in moments { section.push_str("\n- "); section.push_str(&render_fact(&fact, now)); }
+        for fact in moments { section.push_str("\n- "); section.push_str(&render_fact(&fact, now, earlier_values.get(fact.id.as_str()).map(String::as_str))); }
         parts.push(section);
     }
 
     let mut summaries = store.list_summaries(character_id, 10_000)?;
     if let Some(q) = query {
-        summaries.retain(|summary| overlap(&summary.text, q) > 0);
-        summaries.sort_by_key(|s| (std::cmp::Reverse(overlap(&s.text, q)), std::cmp::Reverse(s.ts)));
+        let texts = summaries.iter().map(|summary| summary.text.clone()).collect::<Vec<_>>();
+        let indices = crate::index::rank_texts(&texts, q);
+        summaries = indices.into_iter().filter_map(|index| summaries.get(index).cloned()).collect();
+    } else {
+        summaries.truncate(SUMMARIES_SHOWN);
+        summaries.reverse();
     }
     summaries.truncate(SUMMARIES_SHOWN);
     if !summaries.is_empty() {
@@ -135,7 +137,8 @@ pub fn build_block(
         if habits.messages >= 15 {
             let lines = crate::ingest::habit_lines_from_record(&habits);
             let lines = if let Some(q) = query {
-                lines.into_iter().filter(|line| overlap(line, q) > 0).take(2).collect::<Vec<_>>()
+                let indices = crate::index::rank_texts(&lines, q);
+                indices.into_iter().take(2).filter_map(|index| lines.get(index).cloned()).collect::<Vec<_>>()
             } else { lines };
             if !lines.is_empty() {
                 let heading = if character_id.as_str() == "kira" { "The relationship and his habits:" } else { "The user's observed habits:" };
@@ -155,47 +158,78 @@ pub fn build_block(
 }
 
 fn select_facts(facts: &[FactRecord], query: Option<&str>, limit: usize, now: i64) -> Vec<FactRecord> {
-    let current: Vec<_> = facts.iter().filter(|f| f.valid_to.is_none_or(|expiry| expiry > now)).collect();
-    let mut pinned: Vec<_> = current.iter().filter(|f| matches!(f.predicate.as_str(), "name" | "nick" | "pref_len") && f.status == "active").map(|f| (**f).clone()).collect();
-    pinned.sort_by_key(|f| std::cmp::Reverse(f.updated_at));
+    let current: Vec<_> = facts.iter().filter(|fact| fact.valid_to.is_none_or(|expiry| expiry > now)).cloned().collect();
+    if query.is_none() {
+        let mut recent = current;
+        recent.sort_by_key(|fact| fact.updated_at);
+        if recent.len() > limit { recent.drain(..recent.len() - limit); }
+        return recent;
+    }
+    let mut pinned: Vec<_> = current.iter()
+        .filter(|fact| matches!(fact.predicate.as_str(), "name" | "nick" | "pref_len") && fact.status == "active")
+        .cloned().collect();
+    pinned.sort_by_key(|fact| std::cmp::Reverse(fact.updated_at));
     pinned.truncate(3);
-    let pinned_ids: std::collections::HashSet<_> = pinned.iter().map(|f| f.id.as_str().to_owned()).collect();
-    let mut remaining: Vec<_> = current.iter().filter(|f| {
-        !pinned_ids.contains(f.id.as_str()) && f.status != "retracted"
-            && !matches!(f.predicate.as_str(), "event" | "promise" | "joke" | "moment")
-            && f.category != "event"
-    }).map(|f| (**f).clone()).collect();
-    rank_facts(&mut remaining, query);
-    pinned.extend(remaining.into_iter().take(limit.saturating_sub(pinned.len())));
+    let pinned_ids: std::collections::HashSet<_> = pinned.iter().map(|fact| fact.id.as_str().to_owned()).collect();
+    let remaining: Vec<_> = current.into_iter().filter(|fact| {
+        !pinned_ids.contains(fact.id.as_str()) && fact.status != "retracted"
+            && !matches!(fact.predicate.as_str(), "event" | "promise" | "joke" | "moment")
+            && fact.category != "event"
+    }).collect();
+    let mut ranked = rank_facts(remaining, query);
+    pinned.extend(ranked.drain(..).take(limit.saturating_sub(pinned.len())));
     pinned
 }
 
-fn rank_facts(facts: &mut [FactRecord], query: Option<&str>) {
-    if let Some(q) = query {
-        facts.sort_by_key(|f| (std::cmp::Reverse(overlap(&format!("{} {} {}", f.text, f.value, f.subject), q)), std::cmp::Reverse(f.updated_at)));
-    } else {
-        facts.sort_by_key(|f| std::cmp::Reverse(f.updated_at));
+fn rank_facts(facts: Vec<FactRecord>, query: Option<&str>) -> Vec<FactRecord> {
+    let Some(query) = query else {
+        let mut ordered = facts;
+        ordered.sort_by_key(|fact| fact.updated_at);
+        return ordered;
+    };
+    let texts = facts.iter().map(|fact| format!("{} {}", fact.text, fact.value)).collect::<Vec<_>>();
+    crate::index::rank_texts(&texts, query).into_iter()
+        .filter_map(|index| facts.get(index).cloned()).collect()
+}
+
+fn interest_line(facts: &[FactRecord], query: &str, max_chars: usize) -> String {
+    if max_chars < 40 || !crate::text::needs_recall(query) { return String::new(); }
+    let mut sections = Vec::new();
+    let mut used = 0usize;
+    for (predicate, label, limit) in [("like", "He likes:", 4usize), ("dislike", "He dislikes:", 3usize)] {
+        let values = facts.iter().filter(|fact| fact.predicate == predicate && fact.status == "active")
+            .map(|fact| fact.value.clone()).collect::<Vec<_>>();
+        let indices = crate::index::rank_texts(&values, query);
+        let mut selected = Vec::new();
+        for index in indices.into_iter().take(limit) {
+            let Some(value) = values.get(index) else { continue; };
+            let candidate = format!("{label} {}", selected.iter().chain(std::iter::once(value)).cloned().collect::<Vec<_>>().join("; "));
+            let extra = candidate.chars().count() + if sections.is_empty() { 0 } else { 3 };
+            if used + extra <= max_chars { selected.push(value.clone()); }
+        }
+        if !selected.is_empty() {
+            let section = format!("{label} {}", selected.join("; "));
+            used += section.chars().count() + if sections.is_empty() { 0 } else { 3 };
+            sections.push(section);
+        }
     }
+    sections.join(" | ")
 }
 
-fn overlap(text: &str, query: &str) -> usize {
-    let terms = crate::text::query_terms(query);
-    let normalized = crate::text::normalize(text);
-    terms.iter().filter(|term| normalized.contains(term.as_str())).count()
-}
-
-fn render_fact(fact: &FactRecord, now: i64) -> String {
-    let mut value = fact.text.trim().to_owned();
+fn render_fact(fact: &FactRecord, now: i64, earlier: Option<&str>) -> String {
+    let mut value = fact.text.split_whitespace().collect::<Vec<_>>().join(" ");
     if value.is_empty() { value = format!("{}: {}", fact.subject, fact.value); }
     let date = format_date(fact.created_at);
-    let mut marks = Vec::new();
-    if fact.status == "uncertain" { marks.push("unsure"); }
-    if fact.status == "superseded" { marks.push("changed"); }
-    if fact.valid_to.is_some_and(|expiry| expiry <= now) || matches!(fact.category.as_str(), "event" | "temporary") {
-        marks.push("may be over");
+    if !date.is_empty() { value.push_str(&format!(" [{date}]")); }
+    if fact.status == "uncertain" { value.push_str(" (he sounded unsure)"); }
+    if let Some(previous) = earlier {
+        value.push_str(&format!(" (he changed this; earlier: {})", previous.chars().take(60).collect::<String>()));
+    } else if fact.status == "superseded" {
+        value.push_str(" (changed)");
     }
-    if !date.is_empty() { value = format!("{date}: {value}"); }
-    if !marks.is_empty() { value.push_str(&format!(" ({})", marks.join(", "))); }
+    if fact.valid_to.is_some_and(|expiry| expiry <= now) || matches!(fact.category.as_str(), "event" | "temporary") {
+        value.push_str(" (may be over by now)");
+    }
     value
 }
 
@@ -225,9 +259,11 @@ fn digest(messages: &[OlderMessage], query: Option<&str>) -> Vec<String> {
         }).collect();
     if let Some(q) = query {
         rows.retain(|(_, text)| overlap(text, q) > 0);
-        rows.sort_by_key(|(i, text)| (std::cmp::Reverse(overlap(text, q)), *i));
+        let texts = rows.iter().map(|(_, text)| text.clone()).collect::<Vec<_>>();
+        let indices = crate::index::rank_texts(&texts, q);
+        rows = indices.into_iter().filter_map(|index| rows.get(index).cloned()).collect();
     } else {
-        rows = rows.into_iter().rev().take(DIGEST_LINES).collect();
+        rows.truncate(DIGEST_LINES);
         rows.reverse();
     }
     rows.into_iter().take(DIGEST_LINES).map(|(_, text)| compact_digest_line(&text, 240, query)).collect()
@@ -241,7 +277,7 @@ fn compact_digest_line(text: &str, max_chars: usize, query: Option<&str>) -> Str
         let normalized = crate::text::normalize(text);
         if let Some(position) = crate::text::query_terms(q).iter()
             .filter(|term| term.chars().count() >= 3)
-            .filter_map(|term| normalized.find(term).map(|byte| normalized[..byte].chars().count())).min() {
+            .filter_map(|term| normalized.find(term.as_str()).map(|byte| normalized[..byte].chars().count())).min() {
             start = position.saturating_sub(max_chars / 3).min(chars.len().saturating_sub(max_chars));
         }
     }
