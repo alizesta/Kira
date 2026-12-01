@@ -12,6 +12,7 @@ import gc
 import hashlib
 import json
 import shutil
+import sqlite3
 import sys
 import tempfile
 from pathlib import Path
@@ -54,7 +55,14 @@ def _copy_sources(data_dir: Path, target_dir: Path, character: str) -> list[tupl
             continue
         target = target_dir / source.relative_to(data_dir)
         target.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(source, target)
+        if source.name.endswith(".sqlite3"):
+            source_uri = source.resolve().as_uri() + "?mode=ro"
+            with sqlite3.connect(source_uri, uri=True, timeout=5) as source_connection:
+                with sqlite3.connect(target) as target_connection:
+                    source_connection.backup(target_connection)
+            shutil.copystat(source, target)
+        else:
+            shutil.copy2(source, target)
         copied.append((source, target))
     return copied
 
