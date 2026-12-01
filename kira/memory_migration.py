@@ -239,6 +239,8 @@ def _persona_bundle(data_dir: Path, character_id: str) -> tuple[dict, dict]:
             if not isinstance(day, (str, int, float)):
                 raise RuntimeError(f"Legacy habit day in {persona_path.name} has an unsupported value")
             day_text = str(day)
+            if len(day_text) != 10 or day_text[4:5] != "-" or day_text[7:8] != "-":
+                raise RuntimeError(f"Legacy habit day {day!r} in {persona_path.name} is malformed")
             try:
                 date.fromisoformat(day_text)
             except ValueError as exc:
@@ -255,6 +257,8 @@ def _persona_bundle(data_dir: Path, character_id: str) -> tuple[dict, dict]:
         first_seen_date = habits.get("first_seen_date")
         if first_seen_date is not None:
             if not isinstance(first_seen_date, str):
+                raise RuntimeError(f"Legacy first_seen_date in {persona_path.name} is malformed")
+            if len(first_seen_date) != 10 or first_seen_date[4:5] != "-" or first_seen_date[7:8] != "-":
                 raise RuntimeError(f"Legacy first_seen_date in {persona_path.name} is malformed")
             try:
                 date.fromisoformat(first_seen_date)
