@@ -21,80 +21,256 @@
       "قرار دکتر من هفته آینده است"
     ],
     "cases": [
-      {"name":"persian","query":"آزمون","expected_order":[0,2]},
-      {"name":"english","query":"GPU gaming","expected_order":[3,4]},
-      {"name":"mixed","query":"امتحان GPU","expected_order":[0,2,3]},
-      {"name":"synonym","query":"پزشک","expected_order":[5,2]},
-      {"name":"small_talk","query":"سلام","expected_order":[]}
+      {
+        "name": "persian",
+        "query": "آزمون",
+        "expected_order": [
+          0,
+          2
+        ]
+      },
+      {
+        "name": "english",
+        "query": "GPU gaming",
+        "expected_order": [
+          3,
+          4
+        ]
+      },
+      {
+        "name": "mixed",
+        "query": "امتحان GPU",
+        "expected_order": [
+          0,
+          2,
+          3
+        ]
+      },
+      {
+        "name": "synonym",
+        "query": "پزشک",
+        "expected_order": [
+          5,
+          2
+        ]
+      },
+      {
+        "name": "small_talk",
+        "query": "سلام",
+        "expected_order": []
+      }
     ],
     "state_filtering": {
       "now": 1800000000,
       "facts": [
-        {"id":"certain-name","predicate":"name","value":"Arman","status":"active","valid_to":null,"expected_recall":true},
-        {"id":"uncertain-age","predicate":"age","value":"27","status":"uncertain","valid_to":null,"expected_recall":true},
-        {"id":"old-name","predicate":"name","value":"Ali","status":"superseded","valid_to":null,"expected_recall":false},
-        {"id":"expired-event","predicate":"event","value":"Exam","status":"active","valid_to":1799999999,"expected_recall":false}
+        {
+          "id": "certain-name",
+          "predicate": "name",
+          "value": "Arman",
+          "status": "active",
+          "valid_to": null,
+          "expected_recall": true
+        },
+        {
+          "id": "uncertain-age",
+          "predicate": "age",
+          "value": "27",
+          "status": "uncertain",
+          "valid_to": null,
+          "expected_recall": true
+        },
+        {
+          "id": "old-name",
+          "predicate": "name",
+          "value": "Ali",
+          "status": "superseded",
+          "valid_to": null,
+          "expected_recall": false
+        },
+        {
+          "id": "expired-event",
+          "predicate": "event",
+          "value": "Exam",
+          "status": "active",
+          "valid_to": 1799999999,
+          "expected_recall": false
+        }
       ],
-      "single_value_rule":"An uncertain single-valued fact is suppressed when a certain active value for the same subject/predicate exists."
+      "single_value_rule": "An uncertain single-valued fact is suppressed when a certain active value for the same subject/predicate exists."
     },
-    "df_cap": {"cap":2000,"expected":"Terms with document frequency greater than the cap are skipped; this is a bounded-retrieval deviation from the unbounded Python corpus scan."}
+    "df_cap": {
+      "cap": 2000,
+      "expected": "Terms with document frequency greater than the cap are skipped; this is a bounded-retrieval deviation from the unbounded Python corpus scan."
+    }
   },
   "prompt_blocks": {
     "fixed_store": {
-      "now":1800000000,
-      "facts":[
-        {"predicate":"name","value":"Arman","text":"His name is Arman","created_at":1799900000},
-        {"predicate":"note","value":"robotics engineer","text":"The user is a robotics engineer","created_at":1799900100},
-        {"predicate":"event","value":"exam tomorrow","text":"He has an exam tomorrow","created_at":1799900200}
+      "now": 1800000000,
+      "facts": [
+        {
+          "predicate": "name",
+          "value": "Arman",
+          "text": "His name is Arman",
+          "created_at": 1799900000
+        },
+        {
+          "predicate": "note",
+          "value": "robotics engineer",
+          "text": "The user is a robotics engineer",
+          "created_at": 1799900100
+        },
+        {
+          "predicate": "event",
+          "value": "exam tomorrow",
+          "text": "He has an exam tomorrow",
+          "created_at": 1799900200
+        }
       ],
-      "older_user_messages":[
+      "older_user_messages": [
         "I am learning robotics and building a small robot arm",
         "My exam is tomorrow and I need to revise control systems"
       ]
     },
     "characters": {
       "kira": {
-        "full_header":"Kira's own memory (real, stored on this computer; it stays the same whichever model is writing the reply). Use it naturally and sparingly; never recite it or mention that it is a list. It is everything she knows about him: anything not listed here she does not know, and she must not pretend to.",
-        "relevant_header":"Kira's own memory (real, stored on this computer; it stays the same whichever model is writing the reply). Use it naturally and sparingly; never recite it or mention that it is a list. The facts below are only the ones that fit this message; if he asks about something that is not listed, she does not remember it and must say so instead of guessing.",
-        "legacy_digest_allowed":true
+        "full_header": "Kira's own memory (real, stored on this computer; it stays the same whichever model is writing the reply). Use it naturally and sparingly; never recite it or mention that it is a list. It is everything she knows about him: anything not listed here she does not know, and she must not pretend to.",
+        "relevant_header": "Kira's own memory (real, stored on this computer; it stays the same whichever model is writing the reply). Use it naturally and sparingly; never recite it or mention that it is a list. The facts below are only the ones that fit this message; if he asks about something that is not listed, she does not remember it and must say so instead of guessing.",
+        "legacy_digest_allowed": true
       },
       "ren": {
-        "header_prefix":"Ren's own memory (real, stored on this computer and isolated from other characters).",
-        "legacy_digest_allowed":false
+        "header_prefix": "Ren's own memory (real, stored on this computer and isolated from other characters).",
+        "legacy_digest_allowed": false,
+        "full_header": "Ren's own memory (real, stored on this computer and isolated from other characters). Use it naturally and sparingly; never recite it or mention that it is a list. It contains only what this character knows about the user; anything not listed here is not remembered and must not be guessed."
       },
       "mika": {
-        "header_prefix":"Mika's own memory (real, stored on this computer and isolated from other characters).",
-        "legacy_digest_allowed":false
+        "header_prefix": "Mika's own memory (real, stored on this computer and isolated from other characters).",
+        "legacy_digest_allowed": false,
+        "full_header": "Mika's own memory (real, stored on this computer and isolated from other characters). Use it naturally and sparingly; never recite it or mention that it is a list. It contains only what this character knows about the user; anything not listed here is not remembered and must not be guessed."
       }
     },
-    "budgets":[4200,900,300],
-    "budget_rule":"The complete block never exceeds the character budget; sections are emitted as complete lines, and a section heading without at least one item is omitted.",
-    "query_rule":"Query-specific blocks retain active identity facts (name, nick, pref_len), rank other facts by relevance, and do not fall back to unrelated corpus facts.",
-    "null_empty_semantics":{"query_null":"Unfiltered memory projection, including the character's normal sections.","query_empty_string":"Rust normalizes whitespace-only query strings to no query, so it matches query_null. The retired Python adapter distinguished query is None from query == empty string and could select the relevant-header path even when recall returned no results; this is a documented output-contract deviation.","empty_result":"An empty block means no eligible memory content, not a missing/error state."}
+    "budgets": [
+      4200,
+      900,
+      300
+    ],
+    "budget_rule": "The complete block never exceeds the character budget; sections are emitted as complete lines, and a section heading without at least one item is omitted.",
+    "query_rule": "Query-specific blocks retain active identity facts (name, nick, pref_len), rank other facts by relevance, and do not fall back to unrelated corpus facts.",
+    "null_empty_semantics": {
+      "query_null": "Unfiltered memory projection, including the character's normal sections.",
+      "query_empty_string": "Rust normalizes whitespace-only query strings to no query, so it matches query_null. The retired Python adapter distinguished query is None from query == empty string and could select the relevant-header path even when recall returned no results; this is a documented output-contract deviation.",
+      "empty_result": "An empty block means no eligible memory content, not a missing/error state."
+    },
+    "expected_sections": {
+      "kira": {
+        "300": [],
+        "900": [
+          "What she knows about him:",
+          "Moments and things he told her",
+          "Earlier topics he raised"
+        ],
+        "4200": [
+          "What she knows about him:",
+          "Moments and things he told her",
+          "Earlier topics he raised"
+        ]
+      },
+      "ren": {
+        "300": [],
+        "900": [
+          "What Ren knows about the user:",
+          "Moments this character remembers"
+        ],
+        "4200": [
+          "What Ren knows about the user:",
+          "Moments this character remembers"
+        ]
+      },
+      "mika": {
+        "300": [],
+        "900": [
+          "What Mika knows about the user:",
+          "Moments this character remembers"
+        ],
+        "4200": [
+          "What Mika knows about the user:",
+          "Moments this character remembers"
+        ]
+      }
+    }
   },
   "summaries": {
-    "messages":[
-      {"id":"m1","role":"user","content":"I have an exam tomorrow and need to study","state_labels":["excited"]},
-      {"id":"m2","role":"assistant","content":"You can do it." ,"state_labels":[]},
-      {"id":"m3","role":"user","content":"My GPU is an RX 6600 XT for gaming","state_labels":["stressed"]}
+    "messages": [
+      {
+        "id": "m1",
+        "role": "user",
+        "content": "I have an exam tomorrow and need to study",
+        "state_labels": [
+          "excited"
+        ]
+      },
+      {
+        "id": "m2",
+        "role": "assistant",
+        "content": "You can do it.",
+        "state_labels": []
+      },
+      {
+        "id": "m3",
+        "role": "user",
+        "content": "My GPU is an RX 6600 XT for gaming",
+        "state_labels": [
+          "stressed"
+        ]
+      }
     ],
-    "expected":"2 of his messages. Things he brought up: I have an exam tomorrow and need to study; My GPU is an RX 6600 XT for gaming. He sounded: excited x1, stressed x1",
-    "maintain":{"total_rows":100,"window":30,"summary_keep":40,"summary_chunk":30,"expected_summary_count":1,"expected_cursor":30,"expected_source_ids":30},
-    "source_id_rule":"A summary stores every original message id in order; missing ids use a deterministic row index plus content hash."
+    "expected": "2 of his messages. Things he brought up: I have an exam tomorrow and need to study; My GPU is an RX 6600 XT for gaming. He sounded: excited x1, stressed x1",
+    "maintain": {
+      "total_rows": 100,
+      "window": 30,
+      "summary_keep": 40,
+      "summary_chunk": 30,
+      "expected_summary_count": 1,
+      "expected_cursor": 30,
+      "expected_source_ids": 30
+    },
+    "source_id_rule": "A summary stores every original message id in order; missing ids use a deterministic row index plus content hash."
   },
   "lifecycle": {
-    "now":1800000000,
-    "expired_fact":{"valid_to":1799999999,"expected_tier":"archive"},
-    "superseded_fact":{"updated_at":1792223999,"status":"superseded","expected_tier":"archive"},
-    "superseded_archive_age_seconds":7776000,
-    "restore_rule":"Restoring an archived fact preserves its stable ID and clears valid_to only when that expiry is already due."
+    "now": 1800000000,
+    "expired_fact": {
+      "valid_to": 1799999999,
+      "expected_tier": "archive"
+    },
+    "superseded_fact": {
+      "updated_at": 1792223999,
+      "status": "superseded",
+      "expected_tier": "archive"
+    },
+    "superseded_archive_age_seconds": 7776000,
+    "restore_rule": "Restoring an archived fact preserves its stable ID and clears valid_to only when that expiry is already due."
   },
   "editable_ids": {
-    "legacy_persona_ids":[
-      {"kind":"name","text":"His name is Arman","id":"f9d4aaab","algorithm":"sha1(kind + '|' + text), first 8 lowercase hex digits"},
-      {"kind":"event","text":"2026-01-01: he said \"Exam tomorrow\"","id":"0d243d3f","algorithm":"sha1(kind + '|' + text), first 8 lowercase hex digits"}
+    "legacy_persona_ids": [
+      {
+        "kind": "name",
+        "text": "His name is Arman",
+        "id": "f9d4aaab",
+        "algorithm": "sha1(kind + '|' + text), first 8 lowercase hex digits"
+      },
+      {
+        "kind": "event",
+        "text": "2026-01-01: he said \"Exam tomorrow\"",
+        "id": "0d243d3f",
+        "algorithm": "sha1(kind + '|' + text), first 8 lowercase hex digits"
+      }
     ],
-    "legacy_evidence_id":{"example":"ev:7376e5af93e1","meaning":"Evidence-layer editable-list identifier: ev: plus the first 12 lowercase SHA-1 hex digits of subject|predicate|normalized(value); this example is user|like|robotics."},
-    "rust_contract":{"fact_id":"Opaque character-scoped f_<character>_... identifier; remains stable across edit.","legacy_mapping":"Legacy persona ids are retained as origin_key during import where applicable; ev: identifiers are not emitted by the Rust-native memory window."}
+    "legacy_evidence_id": {
+      "example": "ev:7376e5af93e1",
+      "meaning": "Evidence-layer editable-list identifier: ev: plus the first 12 lowercase SHA-1 hex digits of subject|predicate|normalized(value); this example is user|like|robotics."
+    },
+    "rust_contract": {
+      "fact_id": "Opaque character-scoped f_<character>_... identifier; remains stable across edit.",
+      "legacy_mapping": "Legacy persona ids are retained as origin_key during import where applicable; ev: identifiers are not emitted by the Rust-native memory window."
+    }
   }
 }
