@@ -108,7 +108,7 @@ class NativeMemoryMigrationTests(unittest.TestCase):
 
             bundle, counts = build_legacy_bundle(root, "kira")
 
-            self.assertEqual(counts["facts"], 2)  # evidence row merges with persona-1
+            self.assertEqual(counts["facts"], 2)  # persona fact + distinct moment; evidence row merges with persona-1
             self.assertEqual(counts["evidence"], 1)
             self.assertEqual(counts["summaries"], 1)
             self.assertEqual(counts["voice"], 2)
