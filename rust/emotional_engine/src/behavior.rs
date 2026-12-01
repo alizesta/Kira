@@ -277,7 +277,7 @@ pub fn decide(user_text: &str, mood: &Value, mode_name: &str, initiative: &str) 
         adjust(&mut scores, "sarcastic", -6.0);
         reasons.push("task-mode".to_owned());
     }
-    if energy<=25 {
+    if energy<=crate::policy::BEHAVIOR_LOW_ENERGY_THRESHOLD {
         adjust(&mut scores, "quiet", 28.0);
         adjust(&mut scores, "focused", 8.0);
         adjust(&mut scores, "playful", -12.0);
@@ -285,7 +285,7 @@ pub fn decide(user_text: &str, mood: &Value, mode_name: &str, initiative: &str) 
         adjust(&mut scores, "flirty", -8.0);
         reasons.push("low-energy".to_owned());
     }
-    if tension>=55.0 {
+    if tension>=crate::policy::BEHAVIOR_RELATIONSHIP_TENSION_THRESHOLD {
         adjust(&mut scores, "gentle", 12.0);
         adjust(&mut scores, "assertive", 8.0);
         adjust(&mut scores, "teasing", -12.0);
@@ -297,14 +297,14 @@ pub fn decide(user_text: &str, mood: &Value, mode_name: &str, initiative: &str) 
         if scores[*name] > scores[chosen] { chosen=name; }
     }
     let primary=scores[chosen];
-    let threshold=8.0_f64.max(primary*0.65);
-    let margin=10.0_f64.max(primary.abs()*0.35);
+    let threshold=crate::policy::BEHAVIOR_SECONDARY_MIN_SCORE.max(primary*crate::policy::BEHAVIOR_SECONDARY_SCORE_RATIO);
+    let margin=crate::policy::BEHAVIOR_SECONDARY_MARGIN_MIN.max(primary.abs()*crate::policy::BEHAVIOR_SECONDARY_MARGIN_RATIO);
     let mut ranked:Vec<&str>=BEHAVIOURS.to_vec();
     ranked.sort_by(|a,b| scores[*b].total_cmp(&scores[*a]).then_with(|| {
         BEHAVIOURS.iter().position(|x|x==a).cmp(&BEHAVIOURS.iter().position(|x|x==b))
     }));
     let secondary=ranked.into_iter().filter(|name| *name!=chosen && compatible(chosen,name)
-        && scores[*name]>=threshold && primary-scores[*name]<=margin).take(2).map(str::to_owned).collect();
+        && scores[*name]>=threshold && primary-scores[*name]<=margin).take(crate::policy::BEHAVIOR_MAX_SECONDARY_COUNT).map(str::to_owned).collect();
     let mut initiative=initiative.trim().to_lowercase();
     initiative=match initiative.as_str() {
         "none"|"passive"=>"wait".to_owned(),"suggest"|"propose"=>"offer".to_owned(),
@@ -312,7 +312,7 @@ pub fn decide(user_text: &str, mood: &Value, mode_name: &str, initiative: &str) 
         _=>initiative
     };
     if !matches!(initiative.as_str(),"wait"|"offer"|"ask"|"act") { initiative="wait".to_owned(); }
-    let intensity=clamp((primary*1.35).round_ties_even(),20.0,100.0) as u8;
+    let intensity=clamp((primary*crate::policy::BEHAVIOR_INTENSITY_MULTIPLIER).round_ties_even(),crate::policy::BEHAVIOR_INTENSITY_MIN,crate::policy::BEHAVIOR_INTENSITY_MAX) as u8;
     CharacterDecision { behaviour:chosen.to_owned(), intensity, traits, serious_context:serious, initiative, reasons, secondary_behaviours:secondary }
 }
 
