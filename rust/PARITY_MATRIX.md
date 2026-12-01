@@ -46,7 +46,7 @@ Do not change an owner-test status based on authored code, static inspection or 
 
 ## Memory Engine — Python Parity and Intentional Deviations
 
-Frozen reference cases live in `rust/memory_engine/fixtures/memory_task2_parity.json`. They were generated from the existing Python normalization, extraction, habit, and evidence-ingestion behavior before any Python implementation was removed. Task 2 does not remove Python code; the fixtures are the reference contract for the Rust port.
+Frozen reference cases live in `rust/memory_engine/fixtures/memory_task2_parity.json` and `rust/memory_engine/fixtures/memory_task2_extended.json`. The extended fixture was recovered against parent commit `e482042a6779e6eb6f2c44bbff14d7c03efd3638`, immediately before commit `8778384b29ae09984bb8cc227ba7d77866943450` removed the retired Python long-term-memory implementation. The fixture files are the reference contract; they do not imply that the deleted Python implementation remains available at runtime.
 
 | Area | Python behavior | Rust behavior |
 |---|---|---|
@@ -119,3 +119,23 @@ Intentional Task 4 safety/retention decisions:
 - [ ] 1k/10k/100k synthetic retrieval benchmark with measured p50/p95 compared to the architecture targets.
 
 No item above is marked as passed by source inspection. Build, test, migration, crash-recovery, Windows runtime and benchmark execution are owner-managed.
+
+### Memory Finalization Task 2 — Extended recovered parity contract
+
+The recovered fixture now includes Persian, English and mixed-language lexical ranking; synonym expansion; small-talk gating; uncertain/superseded/expired fact cases; fixed-store prompt projection for Kira/Ren/Mika at multiple budgets; Kira-only older-history digest; extractive summary text and source-id retention; summary cursor/maintenance; expiry/archive/restore; and legacy editable identifier examples. `rust/memory_engine/tests/parity_task2.rs` consumes the fixture and exercises the corresponding Rust APIs. These are authored tests only; owner execution remains pending.
+
+| Area | Recovered Python reference | Rust contract / recorded deviation |
+|---|---|---|
+| Multilingual retrieval | Persian-aware normalization, Persian/English stop words, trigrams, synonym expansion, BM25 with 0.35 relative threshold | Preserved by `text`/`index` and tested against the extended query matrix. The Rust persistent index also applies a per-feature DF cap of 2,000; terms above the cap are skipped to bound work, unlike the unbounded Python corpus scan. |
+| Uncertain / superseded / expired facts | Certain single-valued facts suppress uncertain alternatives; superseded and expired facts are not recalled | Preserved at retrieval; fixture checks all three states. Expiry is represented by explicit `valid_to`, and archival is a separate lifecycle sweep. |
+| Prompt budgets and character headers | Python builds character-specific blocks and fits complete sections/items to a character budget | Rust tests Kira/Ren/Mika headers, whitespace-only query handling, and 4,200/900/300/1-character budgets. Kira's older chat-history digest is included only for Kira because legacy chat rows have no character identity. |
+| `None` versus empty query | Python distinguishes `query is None` from `query == ""` when selecting the relevant-header path, although an empty query does not produce relevant ranked results | Rust trims a whitespace-only query to `None`; therefore `None` and `""` produce the same unfiltered projection/header. This is an intentional output-contract deviation captured in the fixture. |
+| Summary selection | Python extracts user messages, deduplicates overlapping lines, keeps up to five informative excerpts, and asks the mood service to classify state labels | Rust keeps deterministic extraction/deduplication and consumes caller-supplied `state_labels`; state classification remains outside the memory crate. The fixture freezes the expected summary for supplied labels. |
+| Summary maintenance after history replacement | Python resets the cursor and clears its summaries when `summarized > len(rows)` | Rust resets only the cursor and preserves imported summaries, avoiding destructive deletion of independent memory. This intentional retention deviation remains documented. |
+| Summary source IDs | Python summaries retain source message IDs through the persona-memory data model | Rust persists ordered source IDs in each summary; rows without IDs receive deterministic row/hash identifiers. The extended fixture checks the 30-message chunk and cursor. |
+| Event / promise / joke expiry | Python TTLs are event 45 days, promise 30 days, joke 120 days; expired items disappear from the editable list | Rust ingestion assigns explicit expiry timestamps and `archive_expired` moves expired facts into the archive. The lifecycle fixture checks expiry, archive and stable-ID restore. |
+| Editable persona IDs | `sha1(kind + "|" + text)[:8]` (for example `f9d4aaab`) | Rust uses opaque character-scoped `FactId` values that remain stable across edits. Legacy persona IDs are retained as import origin keys where available; they are not regenerated as current Rust IDs. |
+| Evidence editable IDs | Retired evidence list exposed `ev:`-prefixed identifiers | Rust-native editable memory items expose the character-scoped fact ID, not an `ev:` alias. This is a deliberate API identifier change; callers must use the ID returned by the Rust memory window rather than synthesize legacy `ev:` IDs. |
+| Storage caps | Python capped persona facts/moments/voice samples and pruned old evidence rows | Rust does not silently discard authoritative facts/moments; display limits are applied at projection time. This is a documented retention deviation, not an untested parity claim. |
+
+The extended fixtures preserve the historical Python behavior as a comparison point, not as a mandate to reintroduce Python storage or its retention defects. Owner approval is still required for any deviation explicitly marked as approval-gated in the tracker.
