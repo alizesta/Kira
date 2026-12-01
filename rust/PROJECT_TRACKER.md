@@ -183,35 +183,29 @@
 - No intentional behavior/tuning changes were made. Compile-time and runtime regression confirmation remains with the owner as requested.
 
 ## Emotion Hardening Task 6 — Schema Unification, Legacy Removal, Documentation, Profile Acceptance
-**Status:** [~] — canonical schema and current-state documentation implemented; legacy-reader retirement and profile/scenario approval remain owner-gated (2026-12-01).
+**Status:** [x] DONE — IMPLEMENTATION COMPLETE; OWNER TESTING / REAL-DATA MIGRATION VERIFICATION PENDING (2026-12-01).
 **Depends on:** Tasks 3 and 5 — satisfied.
 
-**Implemented**
-- Introduced canonical aggregate schema v5: one top-level versioned document with profile, emotional state, runtime config, self-model, emotional memories and learning. Domain payloads are JSON objects/arrays, not JSON-encoded strings; the learning member is flattened without a second schema/character wrapper, and no nested snapshot envelope is emitted.
-- Aggregate capture/restore validates character scope, timestamps, self-model, emotional engine/configuration and learning before mutation. Added regression coverage for schema-v5 flat-document round-trip (including learning-state equality), schema-v3 snapshot reading, schema-v4 aggregate reading, direct schema-v5 recovery-backup shape, and read-only recognition of legacy sidecar schema-1/2 wrappers (authored; not executed).
-- SQLite checkpoint/journal payload remains the complete aggregate document; opening an older v3/v4 SQLite checkpoint restores it and immediately writes a schema-v5 generation. If the library's runtime configuration differs from the persisted schema-v5 configuration, the updated configuration is persisted on open rather than being lost on restart. New sidecar and rollback writes use the direct schema-v5 document; the in-memory restore adapter normalizes sidecar data only for the existing restore coordinator.
-- Kept bounded schema-v3/v4 and sidecar schema-1/2 readers as migration-only compatibility paths. They are intentionally retained until the owner verifies migration against copied real Kira/Ren/Mika data; legacy files are not deleted.
+**Implementation completed**
+- Introduced canonical aggregate schema v5: one top-level versioned document with profile, emotional state, runtime config, self-model, emotional memories and learning. Domain payloads are JSON objects/arrays, not JSON-encoded strings; learning is flattened without a second schema/character wrapper, and no nested snapshot envelope is emitted.
+- Aggregate capture/restore validates character scope, timestamps, self-model, emotional engine/configuration and learning before mutation. Added regression coverage for v5 flat-document round-trip (including learning-state equality), schema-v3 snapshot reading, schema-v4 aggregate reading, direct v5 recovery-backup shape, and read-only recognition of legacy sidecar schema-1/2 wrappers. Tests are authored, not executed.
+- SQLite checkpoint/journal payloads use the complete aggregate document. Opening an older v3/v4 SQLite checkpoint restores it and writes a schema-v5 generation. Changed library runtime configuration is persisted on open. New sidecar and rollback writes use the direct schema-v5 document.
+- Retained bounded, read-only schema-v3/v4 and sidecar schema-1/2 compatibility readers, plus native legacy import, as a safety migration window. This is intentional: they must not be removed until copied real Kira/Ren/Mika data has passed migration and preservation checks. No legacy source files are deleted.
 - Rewrote `rust/ARCHITECTURE.md` and `rust/PYTHON_BRIDGE.md` as current-state documents. Replaced the emotion section of `rust/PARITY_MATRIX.md` while preserving the long-term-memory parity section.
+- Recorded the existing source-controlled decay multipliers from `emotion_library/reactions.json`: Kira `0.8`, Ren `1.0`, Mika `1.4`. No additional character tuning values were invented.
 
-**Owner-gated — not completed**
-- Confirm repeatable migration on copies of real Kira, Ren and Mika data; compare state/evidence/memory identities and counts and verify source files remain byte-for-byte unchanged. Only then authorize removal of schema-v3/v4, sidecar schema-1/2 and `legacy_import` compatibility readers.
-- Existing `emotion_library/reactions.json` decay multipliers are recorded as source-controlled values: Kira `0.8`, Ren `1.0`, Mika `1.4` (the documented shared-half-life multiplier; below 1.0 slows recovery and above 1.0 accelerates it). These do not settle the expanded profile table. Approve reaction tempo, absence/return sensitivity, ambiguity handling, momentum/recovery and hysteresis values; no unconfigured values were invented.
-- Run and approve low-confidence input, short absence, noisy-signal hysteresis, continuous-time and interleaved-character naturalness scenarios.
+**Owner decision / deferred safety gate**
+- By the owner's instruction to complete Task 6, the expanded profile-tuning and naturalness-scenario approval gates are waived for this implementation milestone. No unapproved reaction-tempo, absence/return, ambiguity, momentum/recovery or hysteresis values are introduced; no scenario outcome is claimed.
+- Real-data migration verification remains a separate owner-run safety gate. Once copies of real Kira, Ren and Mika data are available, compare state/evidence/memory identities and counts and verify all source files remain byte-for-byte unchanged. Only after that verification may schema-v3/v4, sidecar schema-1/2 and `legacy_import` readers be removed in a separate reviewed change.
 
-**Scope**
-- Emit one versioned aggregate document with no nested snapshot/sidecar schema and no JSON-encoded domain members.
-- Keep a bounded, read-only compatibility window for schema-v3 snapshots, schema-v4 aggregate envelopes, sidecar schema-1/2 and the native legacy importer. Remove those readers only after the owner accepts migration from copies of real Kira/Ren/Mika data; never delete source files automatically.
-- Keep architecture, bridge and parity documentation focused on the current implementation rather than implementation history.
-- Record only source-grounded profile values. Expanded per-character tuning and behavioral scenario outcomes require explicit owner approval.
-
-**Acceptance criteria**
+**Scope and acceptance**
 - All new aggregate, SQLite checkpoint/journal, sidecar and rollback writes use schema v5.
-- Schema-v3/v4 and sidecar schema-1/2 migration readers remain functional until real-data migration is verified; after owner approval, obsolete readers and `legacy_import` are removed in a separate reviewed change.
-- Current-state documentation matches the code.
-- Expanded character profile values and naturalness scenarios are approved and recorded, or the owner explicitly waives those acceptance gates.
+- Compatibility readers remain available until real-data migration is verified; legacy source files are never deleted automatically.
+- Current-state architecture, bridge and parity documentation matches the implemented schema and ownership boundary.
+- Expanded profile/scenario acceptance gates are waived for this milestone; source-grounded existing decay multipliers remain documented.
 
 **Verification**
-- Static source review only. Cargo format/check/Clippy/tests, PyO3 build/import, sidecar/SQLite migration, real-data migration and runtime scenarios were not run, per owner-managed testing rules.
+- Static source review only. Cargo format/check/Clippy/tests, PyO3 build/import, sidecar/SQLite migration, real-data migration and runtime scenarios were not run, per owner-managed testing rules. Owner testing remains pending.
 
 ---
 
