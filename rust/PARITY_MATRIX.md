@@ -96,3 +96,26 @@ Intentional Task 4 safety/retention decisions:
 - Ren and Mika prompt annotations use user-relative wording rather than Kira-specific third-person pronouns. Moment entries receive the same date, uncertainty, change and expiry annotations as ordinary facts.
 - Expired moment/event rows remain visible when the memory window explicitly requests archived items; active-window listing continues to omit expired moments until the archive sweep runs.
 - Frozen fixed-store Python prompt fixtures are not yet present. The current Rust regression tests are implementation checks, not a substitute for Python/Rust output parity.
+
+
+## Memory Task 7 — Production Integration and Owner Acceptance
+
+| Integration surface | Source review result | Owner acceptance still required |
+|---|---|---|
+| Production registration | `memory` is a required ModuleManager service, registered by `feature_modules.py` and injected through Bootstrap; it is created before consumers and stopped after them in reverse creation order | Windows startup with the native wheel; verify required-module failure behavior |
+| Startup and migration | Per-character native engines open on demand; store identity/integrity checks and repeatable read-only legacy migration run before the engine is cached | Migrate a copy of real Kira/Ren/Mika legacy files twice; verify counts and unchanged source files |
+| Graceful shutdown | MemoryServiceAdapter blocks new worker scheduling, drains active workers with a 15-second deadline, then invokes PyO3 `checkpoint_and_backup()` for every opened character; Rust truncates WAL and writes a verified rotating backup | Graceful exit/relaunch for all characters; inspect backup generations and verify recovery after interrupted writes |
+| Failure propagation | Prompt reads degrade to an empty block with a diagnostic; management errors and shutdown checkpoint failures remain explicit; no Python long-term-memory fallback | Inject native open/read/write/backup failures and verify chat continuity plus management error visibility |
+| Windows packaging | The updater treats every `rust/` change and the memory adapter/migration/provider files as Rust rebuild triggers; the build script installs and import-checks both independent native wheels | Run the updater on a supported Windows installation and verify both native imports and smoke API |
+| Character isolation | Engine instances are keyed by validated `kira`, `ren`, and `mika` IDs and Rust stores enforce database identity | Run simultaneous observe/retrieve/edit/forget/restart isolation scenarios across all three characters |
+
+### Required owner-run acceptance record
+
+- [ ] Windows release build and import of `kira_memory_engine.MemoryEngine` and `kira_emotional_engine`.
+- [ ] Frozen Persian/English/mixed normalization, extraction, ingestion, retrieval and fixed-store prompt-block parity; document each intentional deviation.
+- [ ] Concurrent Kira/Ren/Mika isolation for reads, writes, vectors, prompt construction, management, migration and restart.
+- [ ] Crash injection during transactional writes, damaged-primary preservation, verified backup restore and shutdown checkpoint recovery.
+- [ ] Repeatable migration against copies of real legacy JSON/SQLite data, with per-category/evidence/quarantine count verification and source-file hashes unchanged.
+- [ ] 1k/10k/100k synthetic retrieval benchmark with measured p50/p95 compared to the architecture targets.
+
+No item above is marked as passed by source inspection. Build, test, migration, crash-recovery, Windows runtime and benchmark execution are owner-managed.
