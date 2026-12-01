@@ -147,6 +147,10 @@ class MemoryServiceAdapter:
             self._schedule_backfill_worker(character_id)
         except Exception:
             _log.warning("Could not queue native memory observation for %s", character_id, exc_info=True)
+            try:
+                self._schedule_backfill_worker(self._character(character_id))
+            except Exception:
+                _log.debug("History recovery could not be scheduled", exc_info=True)
 
     def _schedule_observation_worker(self, character_id: str) -> None:
         with self._lock:
@@ -169,6 +173,7 @@ class MemoryServiceAdapter:
                         self._schedule_vector_worker(character_id)
                     except Exception:
                         _log.warning("Native memory observation failed for %s", character_id, exc_info=True)
+                        self._schedule_backfill_worker(character_id)
                     finally:
                         pending.task_done()
             finally:
@@ -184,6 +189,7 @@ class MemoryServiceAdapter:
             with self._lock:
                 self._observation_workers.discard(character_id)
             _log.warning("Could not start native observation worker for %s", character_id, exc_info=True)
+            self._schedule_backfill_worker(character_id)
     def _query_embedding_bounded(self, character_id: str, query: str, config: dict, settings: dict):
         result_queue: queue.Queue = queue.Queue(maxsize=1)
         with self._lock:
