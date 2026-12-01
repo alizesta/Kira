@@ -24,35 +24,35 @@ pub const DEFAULT_AWAY_AFTER_SECONDS: f64 = 21_600.0;
 pub const DEFAULT_VERY_LONG_AWAY_SECONDS: f64 = 86_400.0;
 
 // Behavior-selection thresholds and context score modifiers.
-pub const BEHAVIOR_RELATIONSHIP_CLOSENESS_THRESHOLD: usize = 35;
+pub const BEHAVIOR_RELATIONSHIP_CLOSENESS_THRESHOLD: f64 = 35;
 pub const BEHAVIOR_RELATIONSHIP_CLOSENESS_WEIGHT: f64 = 0.12;
-pub const BEHAVIOR_RELATIONSHIP_TRUST_THRESHOLD: usize = 30;
+pub const BEHAVIOR_RELATIONSHIP_TRUST_THRESHOLD: f64 = 30;
 pub const BEHAVIOR_RELATIONSHIP_TRUST_WEIGHT: f64 = 0.18;
-pub const BEHAVIOR_RELATIONSHIP_TENSION_THRESHOLD: usize = 40;
-pub const BEHAVIOR_RELATIONSHIP_TENSION_CAP: usize = 12;
+pub const BEHAVIOR_RELATIONSHIP_TENSION_THRESHOLD: f64 = 40;
+pub const BEHAVIOR_RELATIONSHIP_TENSION_CAP: f64 = 12;
 pub const BEHAVIOR_RELATIONSHIP_TENSION_WEIGHT: f64 = 0.22;
 pub const BEHAVIOR_COMPONENTS_MAX_COUNT: usize = 3;
 pub const BEHAVIOR_INPUT_HISTORY_MAX_COUNT: usize = 5;
 pub const BEHAVIOR_MEMORY_CONTEXT_MAX_COUNT: usize = 8;
-pub const BEHAVIOR_SERIOUS_GENTLE_BOOST: usize = 100;
-pub const BEHAVIOR_SERIOUS_PROTECTIVE_BOOST: usize = 75;
-pub const BEHAVIOR_SERIOUS_QUIET_BOOST: usize = 35;
-pub const BEHAVIOR_SERIOUS_SUPPRESS_SCORE: usize = -100;
-pub const BEHAVIOR_SERIOUS_DEPRIORITIZE_SCORE: usize = -20;
-pub const BEHAVIOR_TASK_FOCUSED_BOOST: usize = 24;
-pub const BEHAVIOR_TASK_TEASING_PENALTY: usize = -8;
-pub const BEHAVIOR_TASK_PLAYFUL_PENALTY: usize = -6;
-pub const BEHAVIOR_TASK_FLIRTY_PENALTY: usize = -10;
-pub const BEHAVIOR_TASK_SARCASTIC_PENALTY: usize = -6;
-pub const BEHAVIOR_LOW_ENERGY_QUIET_BOOST: usize = 28;
-pub const BEHAVIOR_LOW_ENERGY_FOCUSED_BOOST: usize = 8;
-pub const BEHAVIOR_LOW_ENERGY_PLAYFUL_PENALTY: usize = -12;
-pub const BEHAVIOR_LOW_ENERGY_ENERGETIC_PENALTY: usize = -18;
-pub const BEHAVIOR_LOW_ENERGY_FLIRTY_PENALTY: usize = -8;
-pub const BEHAVIOR_TENSION_GENTLE_BOOST: usize = 12;
-pub const BEHAVIOR_TENSION_ASSERTIVE_BOOST: usize = 8;
-pub const BEHAVIOR_TENSION_TEASING_PENALTY: usize = -12;
-pub const BEHAVIOR_TENSION_CLINGY_PENALTY: usize = -8;
+pub const BEHAVIOR_SERIOUS_GENTLE_BOOST: f64 = 100;
+pub const BEHAVIOR_SERIOUS_PROTECTIVE_BOOST: f64 = 75;
+pub const BEHAVIOR_SERIOUS_QUIET_BOOST: f64 = 35;
+pub const BEHAVIOR_SERIOUS_SUPPRESS_SCORE: f64 = -100;
+pub const BEHAVIOR_SERIOUS_DEPRIORITIZE_SCORE: f64 = -20;
+pub const BEHAVIOR_TASK_FOCUSED_BOOST: f64 = 24;
+pub const BEHAVIOR_TASK_TEASING_PENALTY: f64 = -8;
+pub const BEHAVIOR_TASK_PLAYFUL_PENALTY: f64 = -6;
+pub const BEHAVIOR_TASK_FLIRTY_PENALTY: f64 = -10;
+pub const BEHAVIOR_TASK_SARCASTIC_PENALTY: f64 = -6;
+pub const BEHAVIOR_LOW_ENERGY_QUIET_BOOST: f64 = 28;
+pub const BEHAVIOR_LOW_ENERGY_FOCUSED_BOOST: f64 = 8;
+pub const BEHAVIOR_LOW_ENERGY_PLAYFUL_PENALTY: f64 = -12;
+pub const BEHAVIOR_LOW_ENERGY_ENERGETIC_PENALTY: f64 = -18;
+pub const BEHAVIOR_LOW_ENERGY_FLIRTY_PENALTY: f64 = -8;
+pub const BEHAVIOR_TENSION_GENTLE_BOOST: f64 = 12;
+pub const BEHAVIOR_TENSION_ASSERTIVE_BOOST: f64 = 8;
+pub const BEHAVIOR_TENSION_TEASING_PENALTY: f64 = -12;
+pub const BEHAVIOR_TENSION_CLINGY_PENALTY: f64 = -8;
 pub const BEHAVIOR_LOW_ENERGY_THRESHOLD: f64 = 25.0;
 pub const BEHAVIOR_RELATIONSHIP_TENSION_THRESHOLD: f64 = 55.0;
 pub const BEHAVIOR_SECONDARY_MIN_SCORE: f64 = 8.0;
@@ -285,35 +285,35 @@ pub struct EmotionPolicy {
     pub behavior_intensity_multiplier: f64,
     pub behavior_intensity_min: f64,
     pub behavior_intensity_max: f64,
-    pub behavior_relationship_closeness_threshold: usize,
+    pub behavior_relationship_closeness_threshold: f64,
     pub behavior_relationship_closeness_weight: f64,
-    pub behavior_relationship_trust_threshold: usize,
+    pub behavior_relationship_trust_threshold: f64,
     pub behavior_relationship_trust_weight: f64,
     pub behavior_relationship_tension_threshold: usize,
-    pub behavior_relationship_tension_cap: usize,
+    pub behavior_relationship_tension_cap: f64,
     pub behavior_relationship_tension_weight: f64,
     pub behavior_components_max_count: usize,
     pub behavior_input_history_max_count: usize,
     pub behavior_memory_context_max_count: usize,
-    pub behavior_serious_gentle_boost: usize,
-    pub behavior_serious_protective_boost: usize,
-    pub behavior_serious_quiet_boost: usize,
-    pub behavior_serious_suppress_score: usize,
-    pub behavior_serious_deprioritize_score: usize,
-    pub behavior_task_focused_boost: usize,
-    pub behavior_task_teasing_penalty: usize,
-    pub behavior_task_playful_penalty: usize,
-    pub behavior_task_flirty_penalty: usize,
-    pub behavior_task_sarcastic_penalty: usize,
-    pub behavior_low_energy_quiet_boost: usize,
-    pub behavior_low_energy_focused_boost: usize,
-    pub behavior_low_energy_playful_penalty: usize,
-    pub behavior_low_energy_energetic_penalty: usize,
-    pub behavior_low_energy_flirty_penalty: usize,
-    pub behavior_tension_gentle_boost: usize,
-    pub behavior_tension_assertive_boost: usize,
-    pub behavior_tension_teasing_penalty: usize,
-    pub behavior_tension_clingy_penalty: usize,
+    pub behavior_serious_gentle_boost: f64,
+    pub behavior_serious_protective_boost: f64,
+    pub behavior_serious_quiet_boost: f64,
+    pub behavior_serious_suppress_score: f64,
+    pub behavior_serious_deprioritize_score: f64,
+    pub behavior_task_focused_boost: f64,
+    pub behavior_task_teasing_penalty: f64,
+    pub behavior_task_playful_penalty: f64,
+    pub behavior_task_flirty_penalty: f64,
+    pub behavior_task_sarcastic_penalty: f64,
+    pub behavior_low_energy_quiet_boost: f64,
+    pub behavior_low_energy_focused_boost: f64,
+    pub behavior_low_energy_playful_penalty: f64,
+    pub behavior_low_energy_energetic_penalty: f64,
+    pub behavior_low_energy_flirty_penalty: f64,
+    pub behavior_tension_gentle_boost: f64,
+    pub behavior_tension_assertive_boost: f64,
+    pub behavior_tension_teasing_penalty: f64,
+    pub behavior_tension_clingy_penalty: f64,
 }
 
 impl Default for EmotionPolicy {
