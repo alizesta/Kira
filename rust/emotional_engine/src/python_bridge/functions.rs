@@ -143,6 +143,12 @@ pub(super) fn restore_stored_envelope(
                         .ok_or_else(|| "legacy runtime config is missing".to_owned())?,
                 ).map_err(|error| format!("legacy runtime config JSON is invalid: {error}"))?,
             };
+            let mut learning = candidate.value.get("learning").cloned()
+                .ok_or_else(|| "legacy sidecar learning payload is missing".to_owned())?;
+            let learning_object = learning.as_object_mut()
+                .ok_or_else(|| "legacy learning payload is not an object".to_owned())?;
+            learning_object.remove("schema_version");
+            learning_object.remove("character_id");
             serde_json::json!({
                 "schema_version": crate::AGGREGATE_SNAPSHOT_SCHEMA,
                 "character_id": id.as_str(),
@@ -155,8 +161,7 @@ pub(super) fn restore_stored_envelope(
                     .ok_or_else(|| "legacy self-model is missing".to_owned())?,
                 "emotional_memories": snapshot_object.get("emotional_memories").cloned()
                     .ok_or_else(|| "legacy emotional memories are missing".to_owned())?,
-                "learning": candidate.value.get("learning").cloned()
-                    .ok_or_else(|| "legacy sidecar learning payload is missing".to_owned())?,
+                "learning": learning,
             })
         }
         crate::persistence::SIDECAR_SCHEMA_VERSION => {
