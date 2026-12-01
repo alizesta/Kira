@@ -255,7 +255,7 @@
 - The benchmark reports numbers; the agent does not claim any.
 
 ## Memory Finalization Task 4 — Split Oversized Modules
-**Status:** [x] DONE — IMPLEMENTATION COMPLETE; OWNER BUILD / TEST VERIFICATION PENDING (2026-12-01)
+**Status:** [x] DONE — IMPLEMENTATION COMPLETE; OWNER LOCKFILE REGENERATION / BUILD / TEST VERIFICATION PENDING (2026-12-01)
 **Depends on:** Task 2 and Structure Task 1.
 
 **Implementation**
@@ -263,10 +263,10 @@
 - Split `ingest.rs` into common, observation and model-ingestion modules.
 - Split `prompt.rs` into block construction, query/budget fitting, summary and existing render/digest modules.
 - Split the PyO3 bridge into focused API, ingestion, maintenance, helper and bounded-read-pool modules; Python-visible class and method names remain unchanged.
-- Static size review: all production files in these module groups are at or below 400 lines (largest: `ingest/common.rs`, 391 lines). No new Cargo dependencies.
+- Static size review: all production files in these module groups are at or below 400 lines (largest: `ingest/common.rs`, 391 lines). Enabled PyO3 `multiple-pymethods` to retain one `MemoryEngine` class across the split method modules; this activates the transitive `inventory` dependency (no new direct crate dependency).
 
 **Verification**
-- Reviewed module declarations, exports, function placement and character-scoped store call paths after the split. No build, import, tests, CI or GitHub Actions were run; owner verification remains required.
+- Reviewed module declarations, exports, function placement and character-scoped store call paths after the split. `rust/Cargo.lock` has not yet been regenerated for PyO3's `inventory` feature. No Cargo build, import, tests, CI or GitHub Actions were run; owner lockfile generation and verification remain required.
 
 **Scope**
 - Split `store.rs`, `ingest.rs`, `python.rs`, `prompt.rs` into focused submodules with no behavior or Python-visible change. Keep exports in `lib.rs`. Backup/recovery/identity primitives live in the shared crate after `Structure Task 1`.
