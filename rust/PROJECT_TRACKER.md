@@ -124,18 +124,18 @@
 - Migration from existing sidecars is repeatable and verified; old files are not modified.
 
 ## Emotion Hardening Task 4 — Typed Boundary, Projection Module, Policy Placement
-**Status:** [~] — @ChatGPT (2026-12-01)
+**Status:** [x] CODE COMPLETE — OWNER BUILD / IMPORT / TEST VERIFICATION PENDING (2026-12-01)
 
-**Implementation progress**
-- Extracted production snapshot assembly into `projection.rs`; `SelfAwarenessRuntime` now gathers state and delegates projection.
-- Moved tool-evidence ID generation, confidence handling, evidence caps, overflow handling and reflection publication policy into `introspection::SelfModel`; the facade now parses inputs, stages a model clone and commits it atomically.
-- Added typed PyO3 boundaries for event dictionaries, user/reply signal lists, unseen model signals and production-snapshot dictionaries; updated `RustEmotionRuntime` to use these methods.
-- Static source checks passed for the changed method boundaries, delegation points and Rust delimiter balance. No Cargo build, import or tests were run.
+**Implementation completed**
+- Extracted production snapshot assembly into `projection.rs`; `SelfAwarenessRuntime` now gathers the aggregate inputs and delegates projection.
+- Moved tool-evidence ID generation, confidence normalization, evidence caps/overflow handling, reflection publication and user-confirmed capability policy into `introspection::SelfModel`. The facade stages a model clone and commits only after the policy operation succeeds.
+- Added typed PyO3 boundaries and updated `RustEmotionRuntime` for event dictionaries, user/reply signal lists, unseen model signals, classification, interaction/reply-memory policy, behavior decisions, baseline traits, memory-event payloads, character views and production-snapshot dictionaries.
+- Kept lifecycle, aggregate snapshot/restore and management APIs on their existing serialization contract; the high-frequency application calls no longer pass JSON strings across the Python boundary.
+- Added Rust regression coverage for projection output, inferred tool evidence, failed tool evidence and user-confirmed verified evidence.
 
-**Remaining**
-- Convert remaining hot-path JSON-string arguments/results in the PyO3 facade and Python adapter to typed values without changing output contracts.
-- Review all projection and introspection behavior against the previous implementation; add focused regression coverage for the moved policy.
-- Final source review; owner build/import and tests remain pending.
+**Verification**
+- Static source review completed: facade delegates projection and introspection policy; Python adapter calls the typed methods; Rust delimiter and method-boundary checks report no structural issues.
+- Cargo build, extension import, Rust/Python tests and application runtime checks were not run, per owner-managed verification rules.
 
 **Scope**
 - Replace JSON-string payloads across PyO3 with typed DTOs/dicts for the hot paths (events, projections, snapshots remain a Rust-internal format).
