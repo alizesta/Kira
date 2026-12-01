@@ -1,0 +1,189 @@
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn fact_draft(value: &str) -> FactDraft {
+        FactDraft {
+            subject: "user".to_owned(),
+            predicate: "pref".to_owned(),
+            value: value.to_owned(),
+            text: value.to_owned(),
+            category: "permanent".to_owned(),
+            status: "active".to_owned(),
+            tier: "active".to_owned(),
+            source_kind: "user_message".to_owned(),
+            valid_from: 1,
+            valid_to: None,
+            supersedes: Vec::new(),
+            legacy: false,
+            origin_key: None,
+        }
+    }
+
+    #[test]
+    fn memory_store_keeps_the_existing_character_allowlist() {
+        let root = std::env::temp_dir().join(format!(
+            "kira-memory-character-allowlist-{}",
+            std::process::id()
+        ));
+        let custom = CharacterId::new("custom-character").unwrap();
+        assert!(matches!(
+            MemoryStore::open(&root, &custom),
+            Err(MemoryError::InvalidCharacterId(_))
+        ));
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn editing_fact_content_keeps_its_stable_character_scoped_id() {
+        let nonce = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
+        let root = std::env::temp_dir().join(format!("kira-memory-fact-id-{nonce}"));
+        let character = CharacterId::new("kira").unwrap();
+        let store = MemoryStore::open(&root, &character).unwrap();
+
+        let created = store.create_fact(&character, &fact_draft("tea"), 10).unwrap();
+        let mut edited = fact_draft("coffee");
+        edited.origin_key = Some("fixture:stable-id".to_owned());
+        let updated = store.update_fact(&character, &created.id, &edited, 11).unwrap();
+
+        assert_eq!(created.id, updated.id);
+        assert_eq!(updated.value, "coffee");
+        drop(store);
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn supersession_tracks_multiple_ids_and_optional_evidence_message_ids() {
+        let nonce = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
+        let root = std::env::temp_dir().join(format!("kira-memory-supersession-{nonce}"));
+        let character = CharacterId::new("ren").unwrap();
+        let store = MemoryStore::open(&root, &character).unwrap();
+
+        let first = store.create_fact(&character, &fact_draft("old"), 10).unwrap();
+        let mut replacement = fact_draft("new");
+        replacement.supersedes.push(first.id.clone());
+        let second = store.create_fact(&character, &replacement, 11).unwrap();
+        assert_eq!(second.supersedes, vec![first.id.to_string()]);
+
+        assert!(store.add_evidence(
+            &character, &second.id, None, "user", "I said the new value", 11
+        ).unwrap());
+        let evidence = store.evidence_for_fact(&character, &second.id).unwrap();
+        assert_eq!(evidence[0].message_id, None);
+
+        assert!(store.delete_fact(&character, &first.id).unwrap());
+        let updated = store.get_fact(&character, &second.id).unwrap().unwrap();
+        assert!(updated.supersedes.is_empty());
+
+        drop(store);
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn opening_a_copied_database_for_another_character_is_refused_without_mutation() {
+        let nonce = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
+        let root = std::env::temp_dir().join(format!("kira-memory-isolation-{nonce}"));
+        let character = CharacterId::new("kira").unwrap();
+        let store = MemoryStore::open(&root, &character).unwrap();
+        let source = store.database_path(&character).unwrap().to_path_buf();
+        drop(store);
+
+        let other_root = root.join("other");
+        let target = other_root.join("memory_v2").join("ren").join("memory.sqlite3");
+        fs::create_dir_all(target.parent().ok_or("missing test parent").unwrap()).unwrap();
+        fs::copy(&source, &target).unwrap();
+        let before = fs::read(&target).unwrap();
+        let other_character = CharacterId::new("ren").unwrap();
+
+        let result = MemoryStore::open(&other_root, &other_character);
+        assert!(matches!(result, Err(MemoryError::CharacterMismatch { .. })));
+        assert_eq!(fs::read(&target).unwrap(), before);
+
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn corrupt_primary_is_preserved_and_restored_from_verified_backup() {
+        let nonce = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
+        let root = std::env::temp_dir().join(format!("kira-memory-recovery-{nonce}"));
+        let character = CharacterId::new("mika").unwrap();
+        let store = MemoryStore::open(&root, &character).unwrap();
+        let fact = store.create_fact(&character, &fact_draft("piano"), 10).unwrap();
+        let database_path = store.database_path(&character).unwrap().to_path_buf();
+        store.checkpoint_and_backup(&character).unwrap();
+        drop(store);
+
+        fs::write(&database_path, b"not a SQLite database").unwrap();
+        let recovered = MemoryStore::open(&root, &character).unwrap();
+        assert_eq!(
+            recovered.get_fact(&character, &fact.id).unwrap().map(|record| record.value),
+            Some("piano".to_owned())
+        );
+        let directory = database_path.parent().ok_or("missing database parent").unwrap();
+        let preserved = fs::read_dir(directory).unwrap().any(|entry| {
+            entry.map(|item| item.file_name().to_string_lossy().contains(".corrupt.")).unwrap_or(false)
+        });
+        assert!(preserved);
+
+        drop(recovered);
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn integrity_check_rejects_retrieval_counter_mismatch() {
+        let nonce = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
+        let root = std::env::temp_dir().join(format!("kira-memory-counter-integrity-{nonce}"));
+        let character = CharacterId::new("kira").unwrap();
+        let store = MemoryStore::open(&root, &character).unwrap();
+
+        store.set_meta(&character, "vector_count", "1").unwrap();
+        assert!(matches!(
+            store.integrity_check(&character),
+            Err(MemoryError::CorruptDatabase(_))
+        ));
+
+        drop(store);
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn idempotent_operation_and_message_marker_share_one_transaction() {
+        let nonce = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
+        let root = std::env::temp_dir().join(format!("kira-memory-idempotent-{nonce}"));
+        let character = CharacterId::new("kira").unwrap();
+        let store = MemoryStore::open(&root, &character).unwrap();
+
+        let first = store.run_idempotent(&character, "message-1", 10, |transaction| {
+            transaction.execute(
+                "INSERT INTO meta(key,value) VALUES('atomic-probe','committed')",
+                [],
+            )?;
+            Ok(())
+        }).unwrap();
+        assert!(first.is_some());
+
+        let mut replay_invoked = false;
+        let replay = store.run_idempotent(&character, "message-1", 11, |_| {
+            replay_invoked = true;
+            Ok(())
+        }).unwrap();
+        assert!(replay.is_none());
+        assert!(!replay_invoked);
+        assert!(store.is_message_processed(&character, "message-1").unwrap());
+
+        let failed = store.run_idempotent(&character, "message-2", 12, |transaction| -> Result<(), MemoryError> {
+            transaction.execute(
+                "INSERT INTO meta(key,value) VALUES('rollback-probe','must-not-persist')",
+                [],
+            )?;
+            Err(MemoryError::InvalidInput("force transaction rollback"))
+        });
+        assert!(failed.is_err());
+        assert!(!store.is_message_processed(&character, "message-2").unwrap());
+        assert!(store.get_meta(&character, "rollback-probe").unwrap().is_none());
+
+        drop(store);
+        fs::remove_dir_all(root).unwrap();
+    }
+}
+
