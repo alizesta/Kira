@@ -341,8 +341,9 @@ class RustEmotionIntegration:
 
     def _discard_character_runtime(self, character_id: str, source: Any | None = None) -> None:
         """Discard only an unopened adapter; never discard an active Rust character."""
-        if character_id not in self._runtimes:
-            self._runtimes.pop(character_id, None)
+        with self._registry_lock:
+            if character_id not in self._runtimes:
+                self._runtimes.pop(character_id, None)
         if source is not None:
             if hasattr(source, "memory_observer"):
                 source.memory_observer = None
