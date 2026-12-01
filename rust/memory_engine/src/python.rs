@@ -512,10 +512,14 @@ impl PyMemoryEngine {
                     Some(Value::String(raw)) => serde_json::from_str::<Vec<String>>(raw).unwrap_or_default(),
                     _ => Vec::new(),
                 };
-                let supersedes: Vec<FactId> = supersedes_rows.iter()
-                    .filter_map(|old_id| fact_ids.get(old_id).cloned())
-                    .filter(|old_id| old_id != &fact_id)
-                    .collect();
+                let mut supersedes = Vec::<FactId>::new();
+                for old_id in &supersedes_rows {
+                    if let Some(native_id) = fact_ids.get(old_id) {
+                        if native_id != &fact_id && !supersedes.contains(native_id) {
+                            supersedes.push(native_id.clone());
+                        }
+                    }
+                }
                 if supersedes.is_empty() { continue; }
                 let timestamp = |key: &str, fallback: i64| -> i64 {
                     row.get(key).and_then(|v| v.as_i64().or_else(|| v.as_f64().filter(|n| n.is_finite()).map(|n| n as i64))).unwrap_or(fallback).max(0)
