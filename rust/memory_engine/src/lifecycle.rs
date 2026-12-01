@@ -159,7 +159,7 @@ pub fn list_items(store: &MemoryStore, character_id: &CharacterId, include_archi
             id: fact.id.to_string(),
             group: if is_moment { "moment" } else { "fact" }.to_owned(),
             kind: fact.predicate.clone(), text: fact.text.clone(),
-            ts: fact.updated_at, archived: fact.tier == "archive",
+            ts: fact.created_at, archived: fact.tier == "archive",
         });
     }
     for summary in store.list_summaries(character_id, limit)? {
