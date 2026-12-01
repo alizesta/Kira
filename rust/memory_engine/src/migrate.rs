@@ -1,7 +1,7 @@
 //! Legacy memory import and post-migration verification; kept outside the PyO3 bridge.
 use crate::{
     lifecycle,
-    store::{FactDraft, HabitRecord, MemoryStore, SummaryRecord, VoiceSampleRecord},
+    store::{FactDraft, FactRecord, HabitRecord, MemoryStore, SummaryRecord, VoiceSampleRecord},
     CharacterId, FactId, MemoryError,
 };
 use serde_json::{json, Value};
@@ -9,6 +9,21 @@ use serde_json::{json, Value};
 const MAX_MIGRATION_ITEMS: usize = 100_000;
 const MAX_EVIDENCE_PER_FACT: usize = 100_000;
 const MAX_TOTAL_EVIDENCE: usize = 1_000_000;
+
+fn legacy_fact_matches(record: &FactRecord, draft: &FactDraft) -> bool {
+    record.subject == draft.subject
+        && record.predicate == draft.predicate
+        && record.value == draft.value
+        && record.text == draft.text
+        && record.category == draft.category
+        && record.status == draft.status
+        && record.tier == draft.tier
+        && record.source_kind == draft.source_kind
+        && record.valid_from == draft.valid_from
+        && record.valid_to == draft.valid_to
+        && record.legacy == draft.legacy
+        && record.origin_key == draft.origin_key
+}
 
 fn read_bundle_array(
     object: &serde_json::Map<String, Value>,
@@ -106,6 +121,9 @@ pub fn import_legacy_bundle(
             supersedes: Vec::new(), legacy: true, origin_key: Some(legacy_id.to_owned()),
         };
         let record = store.create_fact(&character, &draft, timestamp("updated_at", created_at))?;
+        if !legacy_fact_matches(&record, &draft) {
+            return Err(MemoryError::InvalidInput("legacy fact origin conflicts with an existing native fact"));
+        }
         fact_ids.insert(legacy_id.to_owned(), record.id.clone());
         if let Some(aliases) = row.get("legacy_aliases").and_then(Value::as_array) {
             for alias in aliases.iter().filter_map(Value::as_str) {
