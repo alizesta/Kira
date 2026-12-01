@@ -64,9 +64,14 @@ class MemoryServiceAdapter:
         while True:
             with self._lock:
                 active = any(worker_set for worker_set in worker_sets)
-                pending = any(not items.empty() or items.unfinished_tasks for items in self._observation_queues.values())
+                pending = sum(items.qsize() for items in self._observation_queues.values())
                 engines = tuple(self._engines.items())
-            if not active and not pending:
+            if not active:
+                if pending:
+                    _log.warning(
+                        "%d queued memory observations will be recovered from durable chat history on next startup",
+                        pending,
+                    )
                 break
             if time.monotonic() >= deadline:
                 raise RuntimeError(
