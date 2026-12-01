@@ -112,8 +112,6 @@ DEFAULTS = {
     "provider_order": ["groq", "cloudflare", "mistral", "openrouter", "ollama"],
     "route_cooldown": 45,
     "memory_context_limit": 12,
-    # Evidence memory (kira/evidence_memory.py, docs/MEMORY_EVIDENCE_FA.md): facts with their source quote, recalled by relevance.
-    "evidence_memory": "auto",      # auto = on (falls back to the plain fact list on any problem) | off = the earlier behaviour only
     "memory_top_k": 6,              # most facts recalled for one message (besides the pinned name / nickname / answer-length preference)
     "embedding_backend": "off",     # off (default: no embedding request is ever made) | ollama (local) | provider (an OpenAI-compatible API)
     "embedding_model": "",          # e.g. "bge-m3" or "nomic-embed-text" for ollama; the provider's embedding model id for "provider"
@@ -170,7 +168,6 @@ SETTING_CHOICES = {
     "eye_mode_profile": frozenset({"competitive_safe", "story"}),
     "ui_lang": frozenset({"en", "fa"}),
     "window_effect": frozenset({"acrylic", "mica", "off"}),
-    "evidence_memory": frozenset({"auto", "off"}),
     "embedding_backend": frozenset({"off", "ollama", "provider"}),
     "brain_mode": frozenset({"auto", "surface_only", "off"}),
     "brain_reflection": frozenset({"rules", "model", "off"}),
