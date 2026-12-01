@@ -27,9 +27,9 @@ mod tests {
 
     #[test]
     fn timestamps_reject_negative_and_non_finite_values() {
-        assert_eq!(validate_unix_timestamp(0), Ok(0));
+        assert_eq!(validate_unix_timestamp(0).ok(), Some(0));
         assert!(validate_unix_timestamp(-1).is_err());
-        assert_eq!(validate_finite_timestamp(1.5), Ok(1.5));
+        assert_eq!(validate_finite_timestamp(1.5).ok(), Some(1.5));
         assert!(validate_finite_timestamp(f64::NAN).is_err());
         assert!(validate_finite_timestamp(f64::INFINITY).is_err());
         assert!(validate_finite_timestamp(-0.1).is_err());

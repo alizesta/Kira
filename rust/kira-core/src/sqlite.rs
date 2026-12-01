@@ -119,8 +119,10 @@ pub fn restore_online_backup(
     source: &Connection,
     destination: &mut Connection,
 ) -> Result<(), CoreError> {
-    let backup = Backup::new(source, destination)?;
-    backup.run_to_completion(16, Duration::from_millis(10), None)?;
+    {
+        let backup = Backup::new(source, destination)?;
+        backup.run_to_completion(16, Duration::from_millis(10), None)?;
+    }
     verify_integrity(destination)?;
     Ok(())
 }
