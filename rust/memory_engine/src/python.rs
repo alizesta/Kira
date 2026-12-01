@@ -17,11 +17,13 @@ use std::{
 create_exception!(kira_memory_engine, MemoryEngineError, PyException);
 
 fn map_error(error: MemoryError) -> PyErr {
-    match error {
-        MemoryError::InvalidCharacterId(_)
-        | MemoryError::InvalidFactId
-        | MemoryError::InvalidInput(_) => PyValueError::new_err(error.to_string()),
-        _ => MemoryEngineError::new_err(error.to_string()),
+    if matches!(
+        &error,
+        MemoryError::InvalidCharacterId(_) | MemoryError::InvalidFactId | MemoryError::InvalidInput(_)
+    ) {
+        PyValueError::new_err(error.to_string())
+    } else {
+        MemoryEngineError::new_err(error.to_string())
     }
 }
 
@@ -32,10 +34,6 @@ fn now_epoch() -> i64 {
 
 fn parse_json(value: &str, label: &str) -> PyResult<Value> {
     serde_json::from_str(value).map_err(|error| PyValueError::new_err(format!("{label}: {error}")))
-}
-
-fn json_string(value: Value) -> PyResult<String> {
-    serde_json::to_string(&value).map_err(|error| PyValueError::new_err(error.to_string()))
 }
 
 /// Reads execute on a detached worker so a slow SQLite read cannot hold the GIL.
@@ -145,10 +143,10 @@ impl PyMemoryEngine {
         let timeout = self.timeout_ms;
         py.detach(move || bounded_read(store, timeout, move |store| {
             let items = lifecycle::list_items(&store, &character, include_archived, limit.clamp(1, 10_000), now)?;
-            json_string(Value::Array(items.into_iter().map(|item| json!({
+            serde_json::to_string(&Value::Array(items.into_iter().map(|item| json!({
                 "id": item.id, "group": item.group, "kind": item.kind,
                 "text": item.text, "ts": item.ts, "archived": item.archived
-            })).collect())).map_err(|error| MemoryError::InvalidInput(Box::leak(error.to_string().into_boxed_str())))
+            })).collect())).map_err(MemoryError::from)
         })).map_err(|error| error)
     }
 
