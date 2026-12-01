@@ -403,3 +403,208 @@ impl SelfModel {
         })
     }
 }
+
+/// Normalized tool observation supplied by the orchestration facade.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct ToolEvidenceInput {
+    pub status: String,
+    pub tool: String,
+    pub capability: String,
+    pub confidence: Option<f64>,
+    pub limit: String,
+    pub limit_confidence: Option<f64>,
+}
+
+/// Counts and reflection result produced by the self-model evidence policy.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct ToolEvidenceOutcome {
+    pub evidence: usize,
+    pub capabilities: usize,
+    pub limits: usize,
+    pub errors: usize,
+    pub hint: Option<String>,
+}
+
+impl SelfModel {
+    /// Apply bounded tool evidence and optional reflection policy to this staged model.
+    pub fn observe_tool_evidence(
+        &mut self,
+        character_id: &CharacterId,
+        tools: &[ToolEvidenceInput],
+        hint_text: &str,
+        hint_signature: &str,
+        now: i64,
+    ) -> Result<ToolEvidenceOutcome, SelfModelError> {
+        let hint_text: String = hint_text.split_whitespace().collect::<Vec<_>>().join(" ")
+            .chars().take(MAX_REFLECTION_HINT_CHARS).collect();
+        let tools = tools.iter().take(8).collect::<Vec<_>>();
+        if tools.is_empty() && hint_text.is_empty() {
+            return Ok(ToolEvidenceOutcome::default());
+        }
+
+        let mut taken: HashSet<String> = self.evidence.iter().map(|item| item.id.clone()).collect();
+        let mut added: Vec<CapabilityEvidence> = Vec::new();
+        let mut failed_ids: Vec<String> = Vec::new();
+        let mut reflection_ids: Vec<String> = Vec::new();
+        let mut capability_updates: Vec<CapabilityEstimate> = Vec::new();
+        let mut limit_updates: Vec<CapabilityLimit> = Vec::new();
+
+        let make_id = |kind: &str, index: usize, label: &str, taken: &mut HashSet<String>| {
+            let clean: String = label.chars()
+                .map(|ch| if ch.is_ascii_alphanumeric() || matches!(ch, '_' | '.' | ':' | '-') { ch } else { '-' })
+                .take(40).collect::<String>().trim_matches('-').to_owned();
+            let clean = if clean.is_empty() { "x".to_owned() } else { clean };
+            let base = format!("{kind}:{now}:{index}:{clean}");
+            let mut candidate = base.clone();
+            let mut counter = 1usize;
+            while taken.contains(&candidate) {
+                counter += 1;
+                candidate = format!("{base}#{counter}");
+            }
+            taken.insert(candidate.clone());
+            candidate
+        };
+        let read_confidence = |value: Option<f64>, default: f64| -> f64 {
+            let parsed = value.unwrap_or(default);
+            if parsed.is_finite() && parsed > 0.0 && parsed <= 1.0 { parsed } else { 0.0 }
+        };
+
+        for (index, tool) in tools.iter().enumerate() {
+            let status = tool.status.to_lowercase();
+            let failed = matches!(status.as_str(), "error" | "denied" | "bad_args" | "unknown_tool");
+            let label = if tool.tool.is_empty() { "x" } else { tool.tool.as_str() };
+            let evidence_id = make_id("tool", index, label, &mut taken);
+            added.push(CapabilityEvidence {
+                id: evidence_id.clone(),
+                source: EvidenceSource::ToolResult,
+                observed_at: now,
+            });
+            if failed {
+                failed_ids.push(evidence_id.clone());
+            } else if reflection_ids.len() < MAX_REFLECTION_EVIDENCE_REFERENCES {
+                reflection_ids.push(evidence_id.clone());
+            }
+
+            let capability: String = tool.capability.split_whitespace()
+                .collect::<Vec<_>>().join(" ").chars().take(64).collect();
+            if !capability.is_empty() && !failed {
+                let confidence = read_confidence(tool.confidence, 0.5);
+                if confidence > 0.0 {
+                    let previous = self.capabilities.iter()
+                        .find(|item| item.capability.eq_ignore_ascii_case(&capability));
+                    if !previous.is_some_and(|item| item.evidence_status == EvidenceStatus::Verified) {
+                        let mut ids = previous.map(|item| item.evidence_ids.clone()).unwrap_or_default();
+                        if !ids.contains(&evidence_id) { ids.push(evidence_id.clone()); }
+                        if ids.len() > MAX_EVIDENCE_REFERENCES {
+                            let excess = ids.len() - MAX_EVIDENCE_REFERENCES;
+                            ids.drain(0..excess);
+                        }
+                        capability_updates.push(CapabilityEstimate {
+                            capability: capability.clone(),
+                            confidence,
+                            evidence_count: ids.len() as u32,
+                            evidence_status: EvidenceStatus::Inferred,
+                            evidence_ids: ids,
+                            last_verified_at: 0,
+                        });
+                    }
+                }
+            }
+
+            let limit_description: String = tool.limit.split_whitespace()
+                .collect::<Vec<_>>().join(" ").chars().take(180).collect();
+            if !capability.is_empty() && !limit_description.is_empty() {
+                let confidence = read_confidence(tool.limit_confidence, 0.5);
+                if confidence > 0.0 {
+                    let previous = self.limits.iter().find(|item|
+                        item.capability.eq_ignore_ascii_case(&capability)
+                        && item.description.eq_ignore_ascii_case(&limit_description)
+                    );
+                    if !previous.is_some_and(|item| item.evidence_status == EvidenceStatus::Verified) {
+                        let mut ids = previous.map(|item| item.evidence_ids.clone()).unwrap_or_default();
+                        if !ids.contains(&evidence_id) { ids.push(evidence_id.clone()); }
+                        if ids.len() > MAX_EVIDENCE_REFERENCES {
+                            let excess = ids.len() - MAX_EVIDENCE_REFERENCES;
+                            ids.drain(0..excess);
+                        }
+                        limit_updates.push(CapabilityLimit {
+                            capability: capability.clone(),
+                            description: limit_description,
+                            confidence,
+                            evidence_status: EvidenceStatus::Inferred,
+                            evidence_ids: ids,
+                            last_verified_at: 0,
+                        });
+                    }
+                }
+            }
+        }
+
+        if !hint_text.is_empty() && reflection_ids.is_empty() {
+            let signature = if hint_signature.is_empty() { "reply" } else { hint_signature };
+            let evidence_id = make_id("reply", now as usize, signature, &mut taken);
+            added.push(CapabilityEvidence {
+                id: evidence_id.clone(),
+                source: EvidenceSource::DirectObservation,
+                observed_at: now,
+            });
+            reflection_ids.push(evidence_id);
+        }
+
+        let overflow = self.evidence.len().saturating_add(added.len())
+            .saturating_sub(MAX_SELF_MODEL_EVIDENCE);
+        if overflow > 0 {
+            let mut referenced = HashSet::<String>::new();
+            for item in &self.capabilities { referenced.extend(item.evidence_ids.iter().cloned()); }
+            for item in &self.limits { referenced.extend(item.evidence_ids.iter().cloned()); }
+            if let Some(hint) = &self.active_hint { referenced.extend(hint.evidence_ids.iter().cloned()); }
+            referenced.extend(self.last_reflection_evidence_ids.iter().cloned());
+            for group in &self.reflection_evidence_history {
+                referenced.extend(group.iter().cloned());
+            }
+            let mut remaining = overflow;
+            self.evidence.retain(|item| {
+                if remaining > 0 && !referenced.contains(&item.id) {
+                    remaining -= 1;
+                    false
+                } else {
+                    true
+                }
+            });
+            if remaining > 0 {
+                return Err(SelfModelError::CapacityExceeded);
+            }
+        }
+
+        for evidence in added.iter().cloned() { self.record_evidence(evidence, now)?; }
+        for estimate in capability_updates.iter().cloned() { self.set_capability(estimate, now as f64)?; }
+        for limit in limit_updates.iter().cloned() { self.set_limit(limit, now as f64)?; }
+        if !failed_ids.is_empty() {
+            self.record_error(character_id, &failed_ids.iter().take(MAX_EVIDENCE_REFERENCES)
+                .cloned().collect::<Vec<_>>(), now)?;
+        }
+
+        let mut hint_outcome = None;
+        if !hint_text.is_empty() {
+            let hint = ReflectionHint {
+                text: hint_text,
+                evidence_ids: reflection_ids,
+                created_at: now,
+                expires_at: now.saturating_add(MAX_REFLECTION_TTL_SECONDS),
+            };
+            hint_outcome = Some(match self.publish_reflection(character_id, hint, now) {
+                Ok(()) => "published".to_owned(),
+                Err(error) => format!("rejected: {error}"),
+            });
+        }
+
+        Ok(ToolEvidenceOutcome {
+            evidence: added.len(),
+            capabilities: capability_updates.len(),
+            limits: limit_updates.len(),
+            errors: usize::from(!failed_ids.is_empty()),
+            hint: hint_outcome,
+        })
+    }
+}
+
