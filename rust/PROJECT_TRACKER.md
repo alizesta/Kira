@@ -189,7 +189,7 @@
 **Implemented**
 - Introduced canonical aggregate schema v5: one top-level versioned document with profile, emotional state, runtime config, self-model, emotional memories and learning. Domain payloads are JSON objects/arrays, not JSON-encoded strings; the learning member is flattened without a second schema/character wrapper, and no nested snapshot envelope is emitted.
 - Aggregate capture/restore validates character scope, timestamps, self-model, emotional engine/configuration and learning before mutation. Added a schema-v5 flat-document round-trip regression test (authored; not executed).
-- SQLite checkpoint/journal payload remains the complete aggregate document. New sidecar writes use the direct schema-v5 document; the in-memory restore adapter normalizes it for the existing restore coordinator.
+- SQLite checkpoint/journal payload remains the complete aggregate document; opening an older v3/v4 SQLite checkpoint restores it and immediately writes a schema-v5 generation. New sidecar and rollback writes use the direct schema-v5 document; the in-memory restore adapter normalizes sidecar data only for the existing restore coordinator.
 - Kept bounded schema-v3/v4 and sidecar schema-1/2 readers as migration-only compatibility paths. They are intentionally retained until the owner verifies migration against copied real Kira/Ren/Mika data; legacy files are not deleted.
 - Rewrote `rust/ARCHITECTURE.md` and `rust/PYTHON_BRIDGE.md` as current-state documents. Replaced the emotion section of `rust/PARITY_MATRIX.md` while preserving the long-term-memory parity section.
 
