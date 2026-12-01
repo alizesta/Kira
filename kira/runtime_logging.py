@@ -41,6 +41,26 @@ class RuntimeLogWriter:
         self._thread: threading.Thread | None = None
         self._stop = threading.Event()
         self._dropped = 0
+        self._listeners: set = set()
+
+    def add_listener(self, listener) -> None:
+        """Register a non-blocking live-view listener for every rendered record."""
+        with self._lock:
+            self._listeners.add(listener)
+
+    def remove_listener(self, listener) -> None:
+        with self._lock:
+            self._listeners.discard(listener)
+
+    def _notify_listeners(self, rendered: str) -> None:
+        with self._lock:
+            listeners = tuple(self._listeners)
+        for listener in listeners:
+            try:
+                listener(rendered)
+            except Exception:
+                # UI listeners are observational and must never affect producers.
+                continue
 
     @property
     def log_directory(self) -> Path | None:
@@ -63,23 +83,25 @@ class RuntimeLogWriter:
         thread_id = threading.get_ident()
         safe = redact_diagnostic(str(line).rstrip("\r\n"))
         rendered = f"{stamp} [{source}] [thread={thread_id}] {safe}"
-        if not persist:
-            return rendered
         with self._lock:
-            directory, thread, dropped = self._directory, self._thread, self._dropped
-            self._dropped = 0
-        if directory is None or thread is None:
+            directory, thread = self._directory, self._thread
+            dropped = self._dropped if persist else 0
+            if persist:
+                self._dropped = 0
+        if thread is None:
             return rendered
-        entries = [(weekly_log_path(directory, moment), rendered, None)]
-        if sidecar:
-            name = Path(sidecar).name
-            if name:
-                entries.append((directory / name, safe, _SIDECAR_LIMIT))
-        if dropped:
-            entries.insert(0, (weekly_log_path(directory, moment),
-                f"{stamp} [logger] [thread={thread_id}] Dropped {dropped} diagnostic records (queue full)", None))
+        entries = []
+        if persist and directory is not None:
+            entries.append((weekly_log_path(directory, moment), rendered, None))
+            if sidecar:
+                name = Path(sidecar).name
+                if name:
+                    entries.append((directory / name, safe, _SIDECAR_LIMIT))
+            if dropped:
+                entries.insert(0, (weekly_log_path(directory, moment),
+                    f"{stamp} [logger] [thread={thread_id}] Dropped {dropped} diagnostic records (queue full)", None))
         try:
-            self._queue.put_nowait(entries)
+            self._queue.put_nowait((entries, rendered))
         except queue.Full:
             with self._lock:
                 self._dropped += dropped + 1
@@ -101,7 +123,7 @@ class RuntimeLogWriter:
     def _run(self):
         while not self._stop.is_set() or not self._queue.empty():
             try:
-                entries = self._queue.get(timeout=0.1)
+                entries, rendered = self._queue.get(timeout=0.1)
             except queue.Empty:
                 continue
             try:
@@ -122,6 +144,7 @@ class RuntimeLogWriter:
                             stream.write(line + "\n")
                     except OSError:
                         continue
+                self._notify_listeners(rendered)
             finally:
                 self._queue.task_done()
 

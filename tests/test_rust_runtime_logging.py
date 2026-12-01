@@ -40,3 +40,18 @@ def test_forward_rust_event_never_propagates_logging_failures(monkeypatch):
     runtime_logging.forward_rust_event(
         "emotion_engine", "native_call", "error", 1.0, None, {}
     )
+
+
+
+def test_runtime_writer_notifies_live_listeners_even_without_disk_persistence(tmp_path):
+    writer = runtime_logging.RuntimeLogWriter()
+    seen = []
+    listener = seen.append
+    writer.add_listener(listener)
+    writer.set_log_directory(tmp_path)
+
+    rendered = writer.write_line("diagnostic only", persist=False)
+
+    assert writer.flush(1.0)
+    assert seen == [rendered]
+    writer.remove_listener(listener)

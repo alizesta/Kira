@@ -103,6 +103,8 @@ class ConsoleLogCapture(QObject):
         self._installed = False
         self._writer = get_runtime_log_writer(log_directory)
         self.line_ready.connect(self._append_line)
+        self._live_listener = self.line_ready.emit
+        self._writer.add_listener(self._live_listener)
 
     def set_log_directory(self, directory: Path) -> bool:
         try:
@@ -139,7 +141,6 @@ class ConsoleLogCapture(QObject):
         rendered = self._writer.write_line(
             line, source=source, recorded_at=recorded_at, persist=persist
         )
-        self.line_ready.emit(rendered)
         return rendered
 
     def record_event(self, component: str, operation: str, *, status: str = "info",
@@ -149,7 +150,6 @@ class ConsoleLogCapture(QObject):
             component, operation, status=status, duration_ms=duration_ms,
             trace_id=trace_id, details=details
         )
-        self.line_ready.emit(rendered)
         return rendered
 
     def flush_file(self, timeout: float = 2.0) -> bool:
@@ -187,6 +187,7 @@ class ConsoleLogCapture(QObject):
                 self._previous_request_trace_level = None
             qInstallMessageHandler(self._previous_qt_handler)
             self._installed = False
+        self._writer.remove_listener(self._live_listener)
         self._writer.flush(1.5)
 
 
