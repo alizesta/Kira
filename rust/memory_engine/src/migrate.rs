@@ -105,6 +105,7 @@ fn valid_legacy_day_key(value: &str) -> bool {
     let month = value[5..7].parse::<u32>().ok();
     let day = value[8..10].parse::<u32>().ok();
     let (Some(year), Some(month), Some(day)) = (year, month, day) else { return false; };
+    if year == 0 { return false; }
     let leap = year % 4 == 0 && (year % 100 != 0 || year % 400 == 0);
     let days_in_month = match month {
         1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
@@ -451,6 +452,9 @@ mod tests {
 
         let duplicate_days = json!({"hours": vec![0; 24], "days": ["2025-01-01", "2025-01-01"]});
         assert!(parse_legacy_habits(Some(&duplicate_days)).is_err());
+
+        let year_zero = json!({"hours": vec![0; 24], "first_seen_date": "0000-01-01"});
+        assert!(parse_legacy_habits(Some(&year_zero)).is_err());
     }
 
     #[test]
