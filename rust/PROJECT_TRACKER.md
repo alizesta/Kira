@@ -605,3 +605,19 @@ The owner explicitly approved dropping the existing long-term-memory contents in
 - All remaining Medium/Low findings and runtime-only uncertainties are documented.
 - Final report distinguishes static review from builds, tests and Windows runtime verification.
 
+## Owner-reported Emotion snapshot failure — targeted correction (2026-12-01)
+
+**Status:** [x] TARGETED SOURCE FIX IMPLEMENTED — OWNER BUILD / IMPORT / REN RUNTIME VERIFICATION PENDING.
+
+**Evidence and correction**
+- The reported local traceback references the retired `kira.emotion.rust_self_awareness_shadow` and `kira.emotion.rust_authority` modules. Those modules are absent from the current `new-main` source after the Rust-owned lifecycle cutover; the running installation is therefore behind the current source.
+- The current production-read path previously called the Rust projection and its checkpoint save as two separate PyO3 operations. Each operation acquired the per-character Rust mutex independently, allowing a state mutation to interleave between projection and persistence.
+- Added `production_snapshot_and_save` to the native bridge. It builds the production projection, captures the matching aggregate and writes that exact checkpoint during one `with_runtime` call under one character mutex.
+- Updated `RustEmotionRuntime` and `RustEmotionIntegration.authoritative_snapshot` to use the combined API instead of a separate `save`.
+- Kept strict future-timestamp rejection. The validation error now includes `now`, `updated_at`, `last_interaction` and the latest recent-event timestamp so a genuinely future/stale field can be identified rather than silently clamped.
+- Added Rust regression coverage for the combined projection/checkpoint path and for timestamp diagnostics.
+
+**Verification boundary**
+- Source changes and the bridge call chain were statically reviewed. No Cargo build, PyO3 build/import, Rust/Python tests or Windows runtime check was run, per owner-managed testing rules.
+- Owner must update the local source from current `new-main`, rebuild/install both Rust extensions with `scripts\build_rust_extension.bat`, and retry Ren. If it still fails, the expanded error now reports the exact offending timestamps needed for the remaining data-specific correction.
+- This targeted incident fix does not mark Project Integrity Tasks 1–3 complete and does not waive their repository-wide audit/remediation sequence.
