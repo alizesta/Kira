@@ -12,7 +12,7 @@ use std::{
     path::Path,
     sync::{mpsc, Arc},
     thread,
-    time::{Duration, SystemTime, UNIX_EPOCH},
+    time::Duration,
 };
 
 create_exception!(kira_memory_engine, MemoryEngineError, PyException);
@@ -34,10 +34,6 @@ fn stable_voice_id(value: &str) -> String {
     format!("legacy-voice-{hash:016x}")
 }
 
-fn now_epoch() -> i64 {
-    SystemTime::now().duration_since(UNIX_EPOCH)
-        .map_or(0, |duration| duration.as_secs().min(i64::MAX as u64) as i64)
-}
 
 fn parse_json(value: &str, label: &str) -> PyResult<Value> {
     serde_json::from_str(value).map_err(|error| PyValueError::new_err(format!("{label}: {error}")))
@@ -55,10 +51,13 @@ where
     F: FnOnce(Arc<MemoryStore>) -> Result<T, MemoryError> + Send + 'static,
 {
     let (sender, receiver) = mpsc::sync_channel(1);
-    thread::spawn(move || {
-        let result = operation(store);
-        let _ = sender.send(result);
-    });
+    thread::Builder::new()
+        .name("kira-memory-read".to_owned())
+        .spawn(move || {
+            let result = operation(store);
+            let _ = sender.send(result);
+        })
+        .map_err(|error| MemoryEngineError::new_err(format!("could not start memory read worker: {error}")))?;
     match receiver.recv_timeout(Duration::from_millis(timeout_ms.max(1))) {
         Ok(result) => result.map_err(map_error),
         Err(mpsc::RecvTimeoutError::Timeout) => Err(PyTimeoutError::new_err(
