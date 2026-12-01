@@ -13,6 +13,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
 
+from ..core.contracts import EmotionProjection, InitiativeContext, MemoryCandidate
 from ..character.initiative import (
     InitiativeEngine,
     build_casual_message,
@@ -98,7 +99,29 @@ class InitiativeApplicationService:
         if emotional is None or latest_user_age is None:
             return None
 
-        memories = self.memory_service.list_items(character_id, now=current)
+        try:
+            age = float(emotional.get("age", 0.0))
+            emotion_projection = EmotionProjection(
+                character_id=character_id,
+                observed_at=current,
+                dominant_state=str(emotional.get("emotion") or "calm"),
+                intensity=float(emotional.get("intensity", 0.0)),
+                energy=float(emotional.get("energy", 0.0)),
+                last_interaction_at=(current - age) if age < 1e8 else None,
+            )
+            emotion_projection.validate()
+            raw_candidates = self.memory_service.initiative_candidates(character_id, now=current)
+            candidates = tuple(MemoryCandidate.from_mapping(item) for item in raw_candidates)
+            initiative_context = InitiativeContext(
+                character_id=character_id,
+                evaluated_at=current,
+                emotion=emotion_projection,
+                candidates=candidates,
+            )
+            initiative_context.validate()
+        except (AttributeError, KeyError, TypeError, ValueError, OverflowError):
+            _log.warning("Initiative cross-domain contract rejected character %s", character_id, exc_info=True)
+            return None
         history_by_character = settings.get("character_initiative_history")
         if not isinstance(history_by_character, dict):
             history_by_character = {}
@@ -122,7 +145,8 @@ class InitiativeApplicationService:
         engine = InitiativeEngine()
         engine.last_initiative = emotional.get("last_initiative", 0.0)
         candidate = engine.select_candidate(
-            memories, now=current, exclude_ids=history_state["excluded_ids"]
+            [item.to_mapping() for item in initiative_context.candidates],
+            now=current, exclude_ids=history_state["excluded_ids"]
         )
         decision = engine.evaluate(
             now=current,
