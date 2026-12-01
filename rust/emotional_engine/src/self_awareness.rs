@@ -15,7 +15,8 @@ use crate::memory::{EmotionalMemory, MemoryError, MemoryKind, MemoryProvenance};
 use crate::runtime::{CharacterRegistry, CharacterState};
 use crate::snapshot::SnapshotError;
 use crate::EmotionalEngine;
-use crate::policy::{DEFAULT_MODEL_SIGNAL_WEIGHT, DEFAULT_REPLY_INTENSITY, MEMORY_TEXT_MAX_CHARS};
+pub use crate::policy::{DEFAULT_MODEL_SIGNAL_WEIGHT, DEFAULT_REPLY_INTENSITY};
+use crate::policy::MEMORY_TEXT_MAX_CHARS;
 use std::fmt;
 
 /// Mirrors the Python-visible defaults of `on_model_signals` and `observe_reply`.
