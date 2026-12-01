@@ -352,7 +352,7 @@
 - No domain imports another domain's internals; the rename is complete or explicitly deferred by the owner.
 
 ## Structure Task 3 — Orchestration and State Ownership
-**Status:** [ ] TODO
+**Status:** [~] — @Hana (2026-12-01); implementing independent parts (b) and (c); part (a) remains owner-decision gated
 **Depends on:** Structure Task 1. Part (a) needs an owner decision.
 
 **Scope**
