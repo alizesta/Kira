@@ -462,36 +462,52 @@ impl MemoryStore {
         if count < 0 {
             return Err(MemoryError::CorruptDatabase("negative vector count metadata".to_owned()));
         }
-        let mut index = crate::vectors::FlatVectorIndex::new(
-            crate::vectors::VectorContract { model_tag: tag, dimensions: dim as usize, index_version },
-            flat_index_cap.max(1),
-        );
         let allowed: HashSet<String> = candidates.iter().cloned().collect();
         if count as usize <= flat_index_cap.max(1) {
-            let mut statement = connection.prepare(
-                "SELECT fact_id,quantized,scale FROM vectors WHERE character_id=?1 AND model_tag=?2 AND dim=?3",
-            )?;
-            let rows = statement.query_map(params![character_id.as_str(), model_tag, dim], |row| {
+            let contract = crate::vectors::VectorContract {
+                model_tag: tag,
+                dimensions: dim as usize,
+                index_version,
+            };
+            let mut cached = self.vector_index.lock().map_err(|_| MemoryError::LockPoisoned)?;
+            if cached.as_ref().is_none_or(|index| index.contract() != &contract) {
+                let mut index = crate::vectors::FlatVectorIndex::new(contract, flat_index_cap.max(1));
+                let mut statement = connection.prepare(
+                    "SELECT fact_id,quantized,scale FROM vectors WHERE character_id=?1 AND model_tag=?2 AND dim=?3",
+                )?;
+                let rows = statement.query_map(params![character_id.as_str(), model_tag, dim], |row| {
+                    Ok((row.get::<_,String>(0)?,row.get::<_,Vec<u8>>(1)?,row.get::<_,f32>(2)?))
+                })?;
+                for row in rows {
+                    let (id,bytes,scale)=row?;
+                    if let Some(vector)=crate::vectors::QuantizedVector::from_bytes(&bytes,scale) {
+                        let _ = index.insert(id,vector);
+                    }
+                }
+                *cached = Some(index);
+            }
+            return Ok(cached.as_ref().map(|index| index.search(query,Some(&allowed),limit.max(1))).unwrap_or_default());
+        }
+        let mut scores = Vec::new();
+        for chunk in candidates.chunks(400) {
+            let placeholders = (0..chunk.len()).map(|index| format!("?{}", index + 4)).collect::<Vec<_>>().join(",");
+            let sql = format!(
+                "SELECT fact_id,quantized,scale FROM vectors
+                 WHERE character_id=?1 AND model_tag=?2 AND dim=?3 AND fact_id IN ({placeholders})"
+            );
+            let mut values: Vec<rusqlite::types::Value> = Vec::with_capacity(chunk.len() + 3);
+            values.push(character_id.as_str().into());
+            values.push(model_tag.into());
+            values.push(dim.into());
+            values.extend(chunk.iter().cloned().map(Into::into));
+            let mut statement = connection.prepare(&sql)?;
+            let rows = statement.query_map(rusqlite::params_from_iter(values), |row| {
                 Ok((row.get::<_,String>(0)?,row.get::<_,Vec<u8>>(1)?,row.get::<_,f32>(2)?))
             })?;
             for row in rows {
                 let (id,bytes,scale)=row?;
                 if let Some(vector)=crate::vectors::QuantizedVector::from_bytes(&bytes,scale) {
-                    let _ = index.insert(id,vector);
-                }
-            }
-            return Ok(index.search(query,Some(&allowed),limit.max(1)));
-        }
-        let mut scores = Vec::new();
-        for id in candidates {
-            let row: Option<(Vec<u8>,f32)> = connection.query_row(
-                "SELECT quantized,scale FROM vectors WHERE character_id=?1 AND fact_id=?2 AND model_tag=?3 AND dim=?4",
-                params![character_id.as_str(),id,model_tag,dim],
-                |row| Ok((row.get(0)?,row.get(1)?)),
-            ).optional()?;
-            if let Some((bytes,scale))=row {
-                if let Some(vector)=crate::vectors::QuantizedVector::from_bytes(&bytes,scale) {
-                    if let Some(score)=vector.cosine(query) { scores.push((id.clone(),score)); }
+                    if let Some(score)=vector.cosine(query) { scores.push((id,score)); }
                 }
             }
         }
