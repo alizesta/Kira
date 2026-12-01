@@ -348,7 +348,7 @@
 - No on-disk format, error text relied on by Python, or exported name changes.
 
 ## Structure Task 2 — Cross-Domain Contract, Naming and Event Rules
-**Status:** [~] — @Hana (2026-12-01); DTOs and call paths implemented, awaiting owner naming decision / build verification.
+**Status:** [x] DONE — IMPLEMENTATION COMPLETE; OWNER BUILD / IMPORT / TEST VERIFICATION PENDING (2026-12-01)
 **Depends on:** Structure Task 1.
 
 **Implementation**
@@ -359,8 +359,8 @@
 - Added `rust/CROSS_DOMAIN_CONTRACT.md` defining field ownership, immutable projection boundaries, explicit time, scope validation, and separate idempotency keys (`event_id` for emotion; `message_id` for memory). Added Rust and Python validation regression tests; tests were not run.
 - Naming proposal: rename emotion-aggregate `EmotionalMemory` records to **AffectiveTrace**; reserve **LongTermMemory** for facts, moments, summaries and voice samples. No Rust type or persisted JSON key was renamed because the task requires owner approval first.
 
-**Owner decision required**
-- Approve the `AffectiveTrace` / `LongTermMemory` naming proposal, or explicitly defer the rename. Existing names and serialized data remain unchanged pending that decision.
+**Naming decision**
+- Rename is explicitly deferred to a separate, owner-approved compatibility/migration task. Keep the existing `EmotionalMemory` Rust type names and persisted JSON keys unchanged in this migration; do not silently alter snapshot formats.
 - Build/import and owner-run tests remain pending. No tests, local CI, or GitHub Actions were run.
 
 **Scope**
