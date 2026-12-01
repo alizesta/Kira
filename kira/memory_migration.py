@@ -33,6 +33,8 @@ def _require_list(payload: dict, key: str, source: str) -> list:
     value = payload.get(key, [])
     if not isinstance(value, list):
         raise RuntimeError(f"Legacy memory field {key!r} in {source} must be a list")
+    if len(value) > MAX_MIGRATION_ITEMS:
+        raise RuntimeError(f"Legacy memory field {key!r} in {source} exceeds the import limit")
     return value
 
 
@@ -148,8 +150,12 @@ def _persona_bundle(data_dir: Path, character_id: str) -> tuple[dict, dict]:
     persona = _read_json(persona_path)
     bundle: dict[str, Any] = {"facts": [], "summaries": [], "voice": [], "habits": {}, "quarantine": [], "metadata": {}}
 
+    persona_fact_count = 0
     for group, category in (("facts", "permanent"), ("moments", "event")):
         values = _require_list(persona, group, persona_path.name)
+        persona_fact_count += len(values)
+        if persona_fact_count > MAX_MIGRATION_ITEMS:
+            raise RuntimeError(f"Legacy facts and moments in {persona_path.name} exceed the combined import limit")
         for index, item in enumerate(values):
             if not isinstance(item, dict):
                 raise RuntimeError(f"Legacy {group} record {index} in {persona_path.name} is not an object")
@@ -213,7 +219,7 @@ def _persona_bundle(data_dir: Path, character_id: str) -> tuple[dict, dict]:
     bundle["voice"] = [
             {"id": "legacy-voice-" + hashlib.sha1(text.encode("utf-8")).hexdigest()[:16],
              "text": text, "ts": index}
-        for index, text in enumerate(unique_voice[-30:])
+        for index, text in enumerate(unique_voice)
     ]
 
     habits = persona.get("habits")
