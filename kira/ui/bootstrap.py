@@ -56,7 +56,6 @@ def _write_startup_metrics(
     """Append startup timing and process-memory samples without user content."""
     try:
         log_dir = Path(data_dir) / "logs"
-        log_dir.mkdir(parents=True, exist_ok=True)
         record = {
             "schema_version": 2,
             "recorded_at": datetime.now().astimezone().isoformat(timespec="seconds"),
@@ -64,9 +63,14 @@ def _write_startup_metrics(
             "total_ms": max((item["elapsed_ms"] for item in phases.values()), default=0.0),
             "memory_samples": memory_samples or {},
         }
-        with (log_dir / "startup-performance.jsonl").open("a", encoding="utf-8") as stream:
-            stream.write(json.dumps(record, ensure_ascii=False) + "\n")
-    except OSError:
+        from ..runtime_logging import get_runtime_log_writer
+
+        get_runtime_log_writer(log_dir).write_line(
+            json.dumps(record, ensure_ascii=False, separators=(",", ":")),
+            source="startup-performance",
+            sidecar="startup-performance.jsonl",
+        )
+    except Exception:
         # Diagnostics must never prevent the desktop application from starting.
         pass
 
