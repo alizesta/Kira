@@ -31,13 +31,14 @@
 **1. Where things are**
 - Crate `rust/emotional_engine` (`kira-emotional-engine`, lib `kira_emotional_engine`, `pyo3 0.30.1`, `serde`, `serde_json`, rust-version 1.85; extension feature `python-extension`).
 - Source sizes (bytes): `python_bridge.rs` 49k, `self_awareness.rs` 42k, `runtime.rs` 32k, `emotional_engine.rs` 29k, `legacy_import.rs` 26k, `persistence.rs` 25k, `emotion_library.rs` 22k, `events.rs` 22k, `behavior.rs` 20k, `memory.rs` 18k, `classifier.rs` 14k, `introspection.rs` 14k, `aggregate_snapshot.rs` 12k, `relationship.rs` 10k, `emotion_prompt.rs` 9k, `learning.rs` 8k, `emotion_parser.rs` 6k, `identity.rs` 6k, `snapshot.rs` 5k, plus `emotional_engine/`, `introspection/`, `learning/`, `memory/` submodule directories.
-- Python adapter (`kira/emotion/`): `rust_runtime_integration.py` 27k (class `RustMoodShadowIntegration`), `rust_self_awareness_shadow.py` 35k (class `RustSelfAwarenessShadow`), `rust_authority.py` (`RustAuthorityGate`), `rust_director.py`, `rust_policy.py`, `rust_self_model_observer.py`, `lifecycle.py`, `parser.py` (model-tag syntax only), `library.py`, `schema.py`; plus `kira/mood.py` (21k), `kira/character/decision.py` (wording only), `kira/character/traits.py` (baseline constants).
+- Python adapter (`kira/emotion/`): `rust_runtime_integration.py` (`RustEmotionIntegration`) and `rust_emotion_runtime.py` are the application-facing lifecycle/facade adapters; `rust_self_model_observer.py`, `parser.py`, `library.py` and `schema.py` provide focused input/asset helpers. `kira/mood.py` supplies application mood inputs and character scoping; Qt/UI, wording and avatar presentation remain Python-owned.
 - Aggregate: one `CharacterState` per character inside `CharacterRegistry` (profile, emotional engine, self-model, emotional memories, learning). Facade: `SelfAwarenessRuntime` (`self_awareness.rs`), exposed to Python through `python_bridge.rs`.
 
-**2. Persistence today (what Emotion Hardening Tasks replace)**
-- Directory `DATA_DIR/rust_feedback_shadow/`; per character: `<id>.self_awareness.shadow.json` (+ `.bak`), `<id>.authority.rollback.json`, `<id>.authority.active.json`, `<id>.authority.disabled.json`.
-- Layers: sidecar envelope schema 2 → aggregate schema 4 → nested character snapshot v3 whose emotional engine/config are JSON strings inside the JSON. Legacy sidecar schema 1 is still readable. Writes are atomic (temp file, fsync, replace via `MoveFileExW` on Windows), keep one backup generation, refuse to overwrite when both copies are invalid or when a newer generation exists, read back and compare after write; 32 MiB read limit.
-- `authoritative_snapshot()` in Python calls `production_snapshot` and then `save()`; every save loads/parses both files, writes backup and primary, and reads back (a semantic read causes disk writes).
+**2. Persistence today**
+- SQLite is the authoritative per-character store: `<id>.emotion.sqlite3`, with a checkpoint and bounded event journal committed transactionally. Read-only loads do not create or modify files; corrupt databases are preserved before verified-backup recovery.
+- The checkpoint payload is the canonical aggregate schema 5: one versioned document containing profile, emotional state, runtime config, self-model, emotional memories and learning. Domain payloads are JSON objects/arrays, not JSON strings.
+- The JSON sidecar reader remains a migration-only fallback. It accepts old schema-1/2 sidecar envelopes and the older v3/v4 aggregate shapes; current sidecar/rollback writes emit the direct schema-v5 document.
+- Legacy Python runtime files are imported natively only when no Rust generation exists. Source files are read-only and are not deleted automatically.
 
 **3. Guarantees to preserve (do not weaken)**
 - Every API takes a validated `CharacterId`; all accessors check scope; registry never shares state across characters.
@@ -51,12 +52,11 @@
 - Emotional memory: kinds interaction (TTL 45 d) / character-emotion (TTL 90 d), cap 120, reinforcement +4 capped at 100, recall score impact×0.22 + 14-day recency half-life + 5 signal bonus + 24 per token overlap, strict threshold > 8.
 - Model-signal default weight 0.6, default reply intensity 35.0; self-model evidence cap 128, per-estimate evidence ids 16, reflection hint TTL 3600 s.
 
-**5. Problems found in the audit (the tasks below fix them)**
-- Python keeps a vestigial authority/shadow state machine (gates, acceptance dict, active/disabled/rollback markers, `set_authority_enabled(False)` prohibited) and "shadow" names in production paths/files.
-- Concurrency is in Python (per-character `RLock`, `WeakValueDictionary`, lock-order comments); Rust runtime is `&mut self`.
-- Saving on every read, whole-aggregate JSON rewrite, stacked schemas, JSON strings as the PyO3 payload format.
-- `self_awareness.rs` builds the production DTO (energy labels, 16/20 thresholds) and contains self-model evidence policy and magic numbers (3600, 16, 128, 280, 64, 180); files exceed the 150–400-line rule (`python_bridge.rs`, `self_awareness.rs`, `runtime.rs`, `emotional_engine.rs`).
-- Per-character profile table (reaction tempo, absence sensitivity, ambiguity handling, momentum/recovery, hysteresis) is still "TBD — owner approval"; tuning must not be invented.
+**5. Remaining owner-gated emotion acceptance**
+- Confirm the schema-v3/v4 and sidecar schema-1/2 migration window against copies of real Kira/Ren/Mika data before retiring the compatibility readers and native `legacy_import` path.
+- Approve per-character reaction tempo, absence/return sensitivity, ambiguity handling, momentum/recovery and hysteresis values; agents must not invent tuning.
+- Run the behavioral-naturalness scenarios (low-confidence input, short absence, noisy-signal hysteresis, continuous time and interleaved characters) and record actual outcomes.
+- Build/import, Rust/Python regression, Windows persistence/recovery and application-runtime verification remain owner-managed.
 
 ## Emotion Hardening Task 1 — Remove Authority/Shadow State Machine; Rust-Owned Lifecycle
 **Status:** [x] CODE COMPLETE — OWNER TESTS / REAL-DATA VERIFICATION PENDING (2026-12-01)
