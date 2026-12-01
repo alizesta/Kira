@@ -125,6 +125,18 @@ class NativeMemoryMigrationTests(unittest.TestCase):
             self.assertEqual(bundle["metadata"]["writer_cursor"], "88")
             self.assertEqual(db.read_bytes(), before)  # source DB remains untouched
 
+    def test_voice_samples_are_not_silently_truncated(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            samples = [f"voice sample {index}" for index in range(35)]
+            _write_json(root / "kira_persona_memory.json", {"voice": samples})
+
+            bundle, counts = build_legacy_bundle(root, "kira")
+
+            self.assertEqual(counts["voice"], 35)
+            self.assertEqual(len(bundle["voice"]), 35)
+            self.assertEqual(bundle["voice"][0]["text"], samples[0])
+
     def test_ren_and_mika_read_only_their_own_memory_directories(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
