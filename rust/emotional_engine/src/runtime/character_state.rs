@@ -19,7 +19,7 @@ const MAX_PROCESSED_EVENT_IDS: usize = crate::policy::MAX_PROCESSED_EVENT_IDS;
 fn validate_event_ledger(ids: &[String]) -> Result<(), SnapshotError> {
     let mut seen = std::collections::HashSet::new();
     if ids.len() > MAX_PROCESSED_EVENT_IDS || ids.iter().any(|id| {
-        id.trim().is_empty() || id.chars().count() > 128 || !seen.insert(id)
+        id.trim().is_empty() || id.chars().count() > crate::policy::MAX_EVENT_ID_CHARS || !seen.insert(id)
     }) {
         return Err(SnapshotError::InvalidEmotionalState(
             "invalid processed event ledger".to_owned(),
