@@ -1078,8 +1078,6 @@ fn initialize_or_verify_schema(
                 FOREIGN KEY(character_id,fact_id) REFERENCES facts(character_id,id) ON DELETE CASCADE
              );
              CREATE INDEX postings_lookup ON postings(character_id,term,fact_id);
-             CREATE INDEX facts_character_predicate_status_created ON facts(character_id,predicate,status,created_at DESC);
-             CREATE INDEX facts_character_subject_predicate_status_updated ON facts(character_id,subject,predicate,status,updated_at DESC);
              CREATE TABLE doc_stats(
                 character_id TEXT NOT NULL,
                 fact_id TEXT NOT NULL,
