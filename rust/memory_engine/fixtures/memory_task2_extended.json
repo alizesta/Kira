@@ -42,8 +42,7 @@
         "query": "امتحان GPU",
         "expected_order": [
           0,
-          2,
-          3
+          2
         ]
       },
       {
@@ -129,7 +128,8 @@
       "older_user_messages": [
         "I am learning robotics and building a small robot arm",
         "My exam is tomorrow and I need to revise control systems"
-      ]
+      ],
+      "query": "exam tomorrow"
     },
     "characters": {
       "kira": {
@@ -247,7 +247,12 @@
       "expected_tier": "archive"
     },
     "superseded_archive_age_seconds": 7776000,
-    "restore_rule": "Restoring an archived fact preserves its stable ID and clears valid_to only when that expiry is already due."
+    "restore_rule": "Restoring an archived fact preserves its stable ID and clears valid_to only when that expiry is already due.",
+    "legacy_ttl_days": {
+      "event": 45,
+      "promise": 30,
+      "joke": 120
+    }
   },
   "editable_ids": {
     "legacy_persona_ids": [

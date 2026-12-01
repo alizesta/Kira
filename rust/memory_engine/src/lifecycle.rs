@@ -211,7 +211,7 @@ pub fn archive_expired(
     let (archived_expired, archived_superseded) = store.archive_due_facts(
         character_id,
         now,
-        now.saturating_sub(SUPERSEDED_ARCHIVE_AGE),
+        now.saturating_sub(SUPERSEDED_ARCHIVE_AGE).max(0),
     )?;
     Ok(SweepReport {
         archived_expired,

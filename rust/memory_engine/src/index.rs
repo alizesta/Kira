@@ -421,7 +421,7 @@ mod tests {
             valid_from: 1,
             valid_to: None,
             supersedes: Vec::new(),
-            origin_key: Some("index-test:stable".to_owned()),
+            origin_key: Some(format!("index-test:{value}")),
         }
     }
 
@@ -505,7 +505,7 @@ mod tests {
                 2,
             )
             .unwrap();
-        assert_eq!(kira_store.rebuild_index(&kira).unwrap(), 1);
+        assert_eq!(kira_store.rebuild_index(&kira).unwrap(), 3);
         let semantic = kira_store
             .semantic_search(
                 &kira,
@@ -565,7 +565,7 @@ mod tests {
             .unwrap()
             .is_empty());
 
-        let changed = draft("کاربر درباره گرافیک و بازی صحبت کرد", "گرافیک و بازی");
+        let changed = draft("کاربر درباره موسیقی و فیلم صحبت کرد", "موسیقی و فیلم");
         kira_store
             .update_fact(&kira, &created.id, &changed, 3)
             .unwrap();
@@ -582,7 +582,7 @@ mod tests {
         assert!(kira_store
             .retrieve(
                 &kira,
-                "گرافیک بازی",
+                "موسیقی فیلم",
                 6,
                 4,
                 crate::retrieve::DEFAULT_TERM_DF_CAP
@@ -600,7 +600,7 @@ mod tests {
                 .get_meta(&kira, "vector_count")
                 .unwrap()
                 .as_deref(),
-            Some("1")
+            Some("2")
         );
         assert!(kira_store.delete_fact(&kira, &created.id).unwrap());
         assert_eq!(
@@ -608,12 +608,12 @@ mod tests {
                 .get_meta(&kira, "vector_count")
                 .unwrap()
                 .as_deref(),
-            Some("0")
+            Some("1")
         );
         assert!(kira_store
             .retrieve(
                 &kira,
-                "گرافیک بازی",
+                "موسیقی فیلم",
                 6,
                 6,
                 crate::retrieve::DEFAULT_TERM_DF_CAP

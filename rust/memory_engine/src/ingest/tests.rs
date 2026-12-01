@@ -124,8 +124,13 @@ fn assistant_messages_are_never_extracted_as_user_facts() {
 #[test]
 fn corrupt_history_watermark_rejects_observation_instead_of_repopulating_memory() {
     let (root, character, store) = test_store("corrupt-history-watermark", "mika");
-    store
-        .set_meta(&character, "history_watermark", "not-a-number")
+    // `set_meta` validates the watermark, so corrupt the stored value directly.
+    rusqlite::Connection::open(store.database_path(&character).unwrap())
+        .unwrap()
+        .execute(
+            "UPDATE meta SET value='not-a-number' WHERE key='history_watermark'",
+            [],
+        )
         .unwrap();
     let flags = ObservationFlags {
         local_date: "2024-01-01".to_owned(),

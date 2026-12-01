@@ -37,7 +37,11 @@ fn character_ids_are_closed_and_fact_ids_are_opaque() {
     assert!(CharacterId::new("kira").is_ok());
     assert!(CharacterId::new("ren").is_ok());
     assert!(CharacterId::new("mika").is_ok());
-    assert!(CharacterId::new("other").is_err());
+    // The shared CharacterId accepts any safe identifier; the memory store keeps the closed set.
+    let other = CharacterId::new("other").unwrap();
+    let other_root = std::env::temp_dir().join(format!("kira-closed-set-{}", std::process::id()));
+    assert!(MemoryStore::open(&other_root, &other).is_err());
+    let _ = std::fs::remove_dir_all(&other_root);
 
     let character = CharacterId::new("kira").unwrap();
     let first = FactId::generate(&character);
