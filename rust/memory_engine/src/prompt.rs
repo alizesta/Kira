@@ -27,13 +27,31 @@ pub fn build_block(
     query: Option<&str>,
     budget: usize,
 ) -> Result<String, MemoryError> {
+    build_block_hybrid(store, character_id, older, voice_samples, now, query, None, None, 1, budget)
+}
+
+pub fn build_block_hybrid(
+    store: &MemoryStore,
+    character_id: &CharacterId,
+    older: &[OlderMessage],
+    voice_samples: bool,
+    now: i64,
+    query: Option<&str>,
+    query_vector: Option<&[f32]>,
+    model_tag: Option<&str>,
+    index_version: u32,
+    budget: usize,
+) -> Result<String, MemoryError> {
     if now < 0 { return Err(MemoryError::InvalidInput("prompt timestamp must be non-negative")); }
     if budget == 0 { return Ok(String::new()); }
     let all_facts = store.list_facts(character_id, false, 10_000)?;
     let query = query.filter(|value| !value.trim().is_empty());
     let mut earlier_values = std::collections::HashMap::<String, String>::new();
     let facts = if let Some(q) = query {
-        let recalled = store.retrieve(character_id, q, FACTS_SHOWN, now, 2_000)?;
+        let recalled = store.retrieve_hybrid(
+            character_id, q, query_vector, model_tag, index_version,
+            FACTS_SHOWN, now, 2_000, 20_000,
+        )?;
         for item in &recalled {
             if let Some(earlier) = item.earlier_value.as_ref() {
                 earlier_values.insert(item.id.clone(), earlier.clone());
