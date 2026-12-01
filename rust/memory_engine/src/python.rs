@@ -17,15 +17,18 @@ mod read_pool;
 mod api;
 mod ingestion;
 mod maintenance;
+mod observation_worker;
 
 pub(super) use helpers::{map_error, normalize_text, parse_json, query_from_context};
 pub(super) use read_pool::bounded_read;
+pub(super) use observation_worker::{backfill as enqueue_backfill, flush as flush_observations, ObservationJob, ObservationWorker};
 
 #[pyclass(name = "MemoryEngine")]
 pub struct PyMemoryEngine {
     pub(super) store: Arc<MemoryStore>,
     pub(super) character_id: CharacterId,
     pub(super) timeout_ms: u64,
+    pub(super) observation_worker: std::sync::Mutex<Option<ObservationWorker>>,
 }
 
 #[pymodule]
@@ -35,4 +38,19 @@ fn kira_memory_engine(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_function(wrap_pyfunction!(normalize_text, module)?)?;
     module.add("MemoryEngineError", module.py().get_type::<MemoryEngineError>())?;
     Ok(())
+}
+
+impl PyMemoryEngine {
+    pub(super) fn observation_sender(&self) -> PyResult<std::sync::mpsc::SyncSender<ObservationJob>> {
+        let mut slot = self.observation_worker.lock()
+            .map_err(|_| MemoryEngineError::new_err("native observation worker lock is poisoned"))?;
+        if slot.is_none() {
+            let worker = ObservationWorker::start(Arc::clone(&self.store), self.character_id.clone())
+                .map_err(MemoryEngineError::new_err)?;
+            *slot = Some(worker);
+        }
+        slot.as_ref()
+            .map(ObservationWorker::sender)
+            .ok_or_else(|| MemoryEngineError::new_err("native observation worker is unavailable"))
+    }
 }
