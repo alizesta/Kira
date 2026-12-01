@@ -4,7 +4,7 @@ import threading
 import unittest
 from pathlib import Path
 
-from kira.emotion.rust_self_awareness_shadow import RustSelfAwarenessShadow
+from kira.emotion.rust_emotion_runtime import RustEmotionRuntime
 
 
 class FakeFacade:
@@ -155,7 +155,7 @@ class ShadowAdapterContracts(unittest.TestCase):
         from kira.character.traits import BASE_TRAITS
 
         facade = FakeFacade()
-        adapter = RustSelfAwarenessShadow(facade, ".")
+        adapter = RustEmotionRuntime(facade, ".")
         traits = dict(BASE_TRAITS)
         traits["warmth"] = min(1.0, traits["warmth"] + 0.04)
         python_state = {
@@ -181,7 +181,7 @@ class ShadowAdapterContracts(unittest.TestCase):
 
     def test_character_scope_and_adapter_calls(self):
         facade = FakeFacade()
-        adapter = RustSelfAwarenessShadow(facade, ".")
+        adapter = RustEmotionRuntime(facade, ".")
         adapter.register("kira", "Kira", {}, 10.0)
         adapter.register("ren", "Ren", {}, 10.0)
         adapter.observe_user_turn("kira", ["praise"], ["thanks"], 0.6, 11.0)
@@ -200,7 +200,7 @@ class ShadowAdapterContracts(unittest.TestCase):
 
     def test_canonical_event_adapter_forwards_scoped_typed_envelope(self):
         facade = FakeFacade()
-        adapter = RustSelfAwarenessShadow(facade, ".")
+        adapter = RustEmotionRuntime(facade, ".")
         adapter.register("kira", "Kira", {}, 10.0)
         adapter.register("ren", "Ren", {}, 10.0)
         event = {"event_id": "evt-1", "character_id": "kira", "occurred_at": 11.0,
@@ -215,7 +215,7 @@ class ShadowAdapterContracts(unittest.TestCase):
     def test_live_memory_observation_uses_typed_aggregate_event_and_persists(self):
         facade = FakeFacade()
         with tempfile.TemporaryDirectory() as directory:
-            adapter = RustSelfAwarenessShadow(facade, directory)
+            adapter = RustEmotionRuntime(facade, directory)
             adapter.register("kira", "Kira", {}, 10.0)
             mirrored = []
             mirror = lambda event: (mirrored.append(event["event_id"]) or True)
@@ -248,7 +248,7 @@ class ShadowAdapterContracts(unittest.TestCase):
     def test_explicit_memory_prune_uses_typed_event_and_persists(self):
         facade = FakeFacade()
         with tempfile.TemporaryDirectory() as directory:
-            adapter = RustSelfAwarenessShadow(facade, directory)
+            adapter = RustEmotionRuntime(facade, directory)
             adapter.register("kira", "Kira", {}, 1.0)
             adapter.observe_memory("kira", "interaction", "old exam stress", 16.0, 10.0, "stressed")
             mirrored = []
@@ -262,7 +262,7 @@ class ShadowAdapterContracts(unittest.TestCase):
 
     def test_production_snapshot_is_projected_from_the_rust_aggregate(self):
         facade = FakeFacade()
-        adapter = RustSelfAwarenessShadow(facade, ".")
+        adapter = RustEmotionRuntime(facade, ".")
         adapter.register("kira", "Kira", {}, 100.0)
         snapshot = adapter.production_snapshot("kira", 100.0, query=None)
         self.assertEqual(snapshot["emotion"], "happy")
@@ -274,7 +274,7 @@ class ShadowAdapterContracts(unittest.TestCase):
 
     def test_legacy_memory_import_is_scoped_and_compared_losslessly(self):
         facade = FakeFacade()
-        adapter = RustSelfAwarenessShadow(facade, ".")
+        adapter = RustEmotionRuntime(facade, ".")
         adapter.register("kira", "Kira", {}, 100.0)
         adapter.register("ren", "Ren", {}, 100.0)
         legacy = [{
@@ -292,7 +292,7 @@ class ShadowAdapterContracts(unittest.TestCase):
 
     def test_legacy_memory_migration_reports_future_or_malformed_records(self):
         facade = FakeFacade()
-        adapter = RustSelfAwarenessShadow(facade, ".")
+        adapter = RustEmotionRuntime(facade, ".")
         adapter.register("kira", "Kira", {}, 100.0)
         legacy = [{"kind": "interaction", "text": "future", "impact": 8.0, "created": 101.0}]
         report = adapter.restore_memories("kira", legacy, 100.0)
@@ -301,7 +301,7 @@ class ShadowAdapterContracts(unittest.TestCase):
 
     def test_self_model_and_reflection_adapter_operations_are_scoped(self):
         facade = FakeFacade()
-        adapter = RustSelfAwarenessShadow(facade, ".")
+        adapter = RustEmotionRuntime(facade, ".")
         adapter.register("kira", "Kira", {}, 10.0)
         adapter.register("ren", "Ren", {}, 10.0)
         model = {"character_id": "kira", "capabilities": []}
@@ -322,7 +322,7 @@ class ShadowAdapterContracts(unittest.TestCase):
     def test_learning_rollback_is_scoped_and_persisted(self):
         facade = FakeFacade()
         with tempfile.TemporaryDirectory() as directory:
-            adapter = RustSelfAwarenessShadow(facade, directory)
+            adapter = RustEmotionRuntime(facade, directory)
             adapter.register("kira", "Kira", {}, 10.0)
             adapter.register("ren", "Ren", {}, 10.0)
             self.assertEqual(adapter.rollback_learning("kira", 2, 20.0), 3)
@@ -337,7 +337,7 @@ class ShadowAdapterContracts(unittest.TestCase):
     def test_sidecar_round_trip_is_character_scoped(self):
         facade = FakeFacade()
         with tempfile.TemporaryDirectory() as directory:
-            adapter = RustSelfAwarenessShadow(facade, directory)
+            adapter = RustEmotionRuntime(facade, directory)
             adapter.register("kira", "Kira", {}, 1.0)
             adapter.register("ren", "Ren", {}, 1.0)
             adapter.observe_memory("kira", "interaction", "remember this exam stress", 16.0, 2.0, "stressed")
@@ -349,7 +349,7 @@ class ShadowAdapterContracts(unittest.TestCase):
             self.assertEqual(envelope["aggregate"]["snapshot"]["schema_version"], 3)
             self.assertFalse((Path(directory) / "ren.self_awareness.shadow.json").exists())
             restored_facade = FakeFacade()
-            restored_adapter = RustSelfAwarenessShadow(restored_facade, directory)
+            restored_adapter = RustEmotionRuntime(restored_facade, directory)
             restored_adapter.register("kira", "Kira", {}, 3.0)
             self.assertEqual(restored_adapter.restore("kira", 3.0), 2.0)
             self.assertEqual([item["text"] for item in restored_adapter.memories("kira", 3.0)],
@@ -359,7 +359,7 @@ class ShadowAdapterContracts(unittest.TestCase):
     def test_legacy_split_sidecar_restores_through_aggregate_migration(self):
         facade = FakeFacade()
         with tempfile.TemporaryDirectory() as directory:
-            adapter = RustSelfAwarenessShadow(facade, directory)
+            adapter = RustEmotionRuntime(facade, directory)
             adapter.register("kira", "Kira", {}, 1.0)
             path = Path(directory) / "kira.self_awareness.shadow.json"
             snapshot = dict(facade.snapshots["kira"])
@@ -373,7 +373,7 @@ class ShadowAdapterContracts(unittest.TestCase):
     def test_rejects_stale_sidecar_overwrite(self):
         facade = FakeFacade()
         with tempfile.TemporaryDirectory() as directory:
-            adapter = RustSelfAwarenessShadow(facade, directory)
+            adapter = RustEmotionRuntime(facade, directory)
             adapter.register("kira", "Kira", {}, 1.0)
             adapter.save("kira", 5.0)
             with self.assertRaises(RuntimeError):
@@ -382,7 +382,7 @@ class ShadowAdapterContracts(unittest.TestCase):
     def test_rejects_corrupt_existing_sidecar_before_overwrite(self):
         facade = FakeFacade()
         with tempfile.TemporaryDirectory() as directory:
-            adapter = RustSelfAwarenessShadow(facade, directory)
+            adapter = RustEmotionRuntime(facade, directory)
             adapter.register("kira", "Kira", {}, 1.0)
             path = Path(directory) / "kira.self_awareness.shadow.json"
             path.write_text("{broken", encoding="utf-8")
@@ -393,7 +393,7 @@ class ShadowAdapterContracts(unittest.TestCase):
     def test_restore_rejects_wrong_character_scope(self):
         facade = FakeFacade()
         with tempfile.TemporaryDirectory() as directory:
-            adapter = RustSelfAwarenessShadow(facade, directory)
+            adapter = RustEmotionRuntime(facade, directory)
             adapter.register("kira", "Kira", {}, 1.0)
             adapter.save("kira", 2.0)
             path = Path(directory) / "kira.self_awareness.shadow.json"
@@ -406,7 +406,7 @@ class ShadowAdapterContracts(unittest.TestCase):
     def test_restore_rejects_missing_or_extra_envelope_keys(self):
         facade = FakeFacade()
         with tempfile.TemporaryDirectory() as directory:
-            adapter = RustSelfAwarenessShadow(facade, directory)
+            adapter = RustEmotionRuntime(facade, directory)
             adapter.register("kira", "Kira", {}, 1.0)
             adapter.save("kira", 2.0)
             path = Path(directory) / "kira.self_awareness.shadow.json"
@@ -419,7 +419,7 @@ class ShadowAdapterContracts(unittest.TestCase):
     def test_trusted_user_confirmation_records_verified_capability_and_correction():
         facade = FakeFacade()
         with tempfile.TemporaryDirectory() as directory:
-            adapter = RustSelfAwarenessShadow(facade, directory)
+            adapter = RustEmotionRuntime(facade, directory)
             adapter.register("kira", "Kira", {}, 1.0)
             facade.snapshots["kira"]["self_model"] = {
                 "character_id": "kira",
@@ -452,7 +452,7 @@ class ShadowAdapterContracts(unittest.TestCase):
     def test_restore_uses_last_known_good_backup_when_primary_is_corrupt(self):
         facade = FakeFacade()
         with tempfile.TemporaryDirectory() as directory:
-            adapter = RustSelfAwarenessShadow(facade, directory)
+            adapter = RustEmotionRuntime(facade, directory)
             adapter.register("kira", "Kira", {}, 1.0)
             adapter.save("kira", 2.0)
             facade.snapshots["kira"]["generation"] = 3
@@ -488,7 +488,7 @@ class ShadowAdapterContracts(unittest.TestCase):
 
         facade = FakeFacade()
         with tempfile.TemporaryDirectory() as directory:
-            adapter = RustSelfAwarenessShadow(facade, directory)
+            adapter = RustEmotionRuntime(facade, directory)
             adapter.register("kira", "Kira", {"warmth": 0.7}, 2.0)
             runtime = PythonRuntime(Path(directory) / "python-state.json")
             adapter.capture_rollback_point("kira", runtime, 2.0)
@@ -507,11 +507,11 @@ class ShadowAdapterContracts(unittest.TestCase):
             self.assertTrue(report["aggregate_differs_from_checkpoint"])
 
     def test_rejects_invalid_character_ids_and_future_restore(self):
-        adapter = RustSelfAwarenessShadow(FakeFacade(), ".")
+        adapter = RustEmotionRuntime(FakeFacade(), ".")
         with self.assertRaises(ValueError):
             adapter.register("../kira", "Kira", {}, 0.0)
         with tempfile.TemporaryDirectory() as directory:
-            adapter = RustSelfAwarenessShadow(FakeFacade(), directory)
+            adapter = RustEmotionRuntime(FakeFacade(), directory)
             adapter.register("kira", "Kira", {}, 1.0)
             adapter.save("kira", 2.0)
             with self.assertRaises(RuntimeError):
