@@ -121,10 +121,25 @@ class PersonaMemoryService:
         budget: int | None = None,
     ) -> str:
         try:
+            character_id = self._character(character_id)
             payload = json.dumps(older or [], ensure_ascii=False, separators=(",", ":"))
+            config, settings = self._embedding_config(character_id)
+            query_vector_json = None
+            if query and config is not None:
+                from ..evidence_memory_embeddings import EmbeddingService
+                vectors = EmbeddingService().embed(
+                    [str(query)], config=config, settings=settings, query=True,
+                    cooldown_until=self._cooldowns.get(character_id, 0.0),
+                    set_cooldown=lambda value: self._cooldowns.__setitem__(character_id, float(value)),
+                    usage_hook=self._usage_hooks.get(character_id),
+                )
+                if vectors:
+                    query_vector_json = json.dumps(vectors[0], separators=(",", ":"))
             return self._engine(character_id).build_block(
                 payload, bool(voice_samples), self._now(), query,
                 max(0, int(budget if budget is not None else 4200)),
+                query_vector_json, config["tag"] if config else None,
+                int(config["index_version"]) if config else 1,
             )
         except TimeoutError:
             _log.warning("Native memory read exceeded its turn budget for %s; continuing without memory", character_id)
