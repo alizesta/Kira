@@ -1,16 +1,15 @@
 //! PyO3 adapters for the pure-Rust per-character runtime and snapshot contracts.
+//! The remaining runtime facade stays in one #[pymethods] block to preserve its Python registration surface; character-state and stateless adapters are split into sibling modules.
 use crate::behavior;
-use crate::events::{EmotionEvent, EventApplyOutcome, FeedbackCategory, UserSignal};
+use crate::events::{EmotionEvent, FeedbackCategory, UserSignal};
 use crate::identity::{CharacterId, CharacterProfile};
 use crate::introspection::{ReflectionHint, SelfModel};
-use crate::memory::{EmotionalMemory, MemoryCreateOutcome};
-use crate::runtime::CharacterState;
 use crate::self_awareness::{ReplyObservation, SelfAwarenessRuntime, UserTurn};
 use crate::EmotionalEngine;
 use pyo3::exceptions::{PyRuntimeError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::types::PyDict;
-use std::collections::{BTreeMap, HashMap};
+use std::collections::HashMap;
 use std::path::Path;
 use std::sync::{Arc, Mutex, RwLock};
 
