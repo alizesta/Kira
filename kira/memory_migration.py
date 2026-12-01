@@ -248,6 +248,14 @@ def migrate_character(engine, data_dir: Path, character_id: str) -> dict:
 
     bundle, expected = build_legacy_bundle(Path(data_dir), character_id)
     imported = json.loads(engine.import_legacy_bundle_json(json.dumps(bundle, ensure_ascii=False), 0))
+    if not isinstance(imported, dict):
+        raise RuntimeError("Legacy memory importer returned an invalid report")
+    rejected = int(imported.get("rejected", 0))
+    if rejected:
+        raise RuntimeError(f"Legacy memory migration rejected {rejected} source records; marker was not committed")
+    for category in ("facts", "summaries", "voice", "quarantine"):
+        if int(imported.get(category, 0)) != int(expected[category]):
+            raise RuntimeError(f"Legacy memory migration did not process every {category} record")
     actual = json.loads(engine.verification_json())
     # Existing rows may be present after an interrupted import; they are safe only
     # when all expected categories are now represented in the native store.
