@@ -186,7 +186,7 @@ pub fn normalize_reply_emotions(
     let selected = emotions
         .into_iter()
         .filter(|name| name != "neutral" && is_allowed_reply_emotion(name))
-        .take(3)
+        .take(crate::policy::MAX_REPLY_EMOTIONS)
         .collect();
     Ok((selected, intensity.clamp(0.0, 100.0)))
 }
@@ -288,7 +288,7 @@ impl EmotionEvent {
                 Err("user message may contain at most 16 typed signals".into())
             }
             EmotionEventPayload::ModelSignals { signals, weight }
-                if signals.len() > 16 || !weight.is_finite() || !(0.0..=1.0).contains(weight) =>
+                if signals.len() > crate::policy::MAX_EVENT_SIGNALS || !weight.is_finite() || !(0.0..=1.0).contains(weight) =>
             {
                 Err("model signals must be <=16 and weight must be within [0, 1]".into())
             }
@@ -323,7 +323,7 @@ impl EmotionEvent {
                 intensity,
             } if emotions.len() > crate::policy::MAX_REPLY_EMOTIONS
                 || !intensity.is_finite()
-                || !(0.0..=100.0).contains(intensity)
+                || !(0.0..=crate::policy::MAX_RUNTIME_EVENT_EFFECT).contains(intensity)
                 || emotions.iter().any(|name| !is_allowed_reply_emotion(name)) =>
             {
                 Err("reply emotions or intensity are outside the supported bounds".into())
@@ -384,7 +384,7 @@ impl ReplyEmotion {
         allowed.contains(&self.name.as_str())
             && self.name != "neutral"
             && self.intensity.is_finite()
-            && (0.0..=100.0).contains(&self.intensity)
+            && (0.0..=crate::policy::MAX_RUNTIME_EVENT_EFFECT).contains(&self.intensity)
     }
 }
 
