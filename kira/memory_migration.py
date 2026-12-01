@@ -26,6 +26,19 @@ def _stamp(value: Any, default: int = 0) -> int:
     return max(0, int(default))
 
 
+def _legacy_supersedes(value: Any) -> list[str]:
+    if value is None or value == "":
+        return []
+    if isinstance(value, str):
+        try:
+            value = json.loads(value)
+        except json.JSONDecodeError as exc:
+            raise RuntimeError("Legacy fact has malformed supersedes JSON") from exc
+    if not isinstance(value, list) or any(not isinstance(item, str) or not item.strip() for item in value):
+        raise RuntimeError("Legacy fact supersedes must be a list of non-empty IDs")
+    return list(dict.fromkeys(value))
+
+
 def _legacy_persona_id(kind: str, text: str) -> str:
     return hashlib.sha1(f"{kind}|{text}".encode("utf-8")).hexdigest()[:8]
 
@@ -124,7 +137,7 @@ def _read_evidence_database(path: Path) -> tuple[list[dict], dict, list[dict]]:
                 output.append({
                     "legacy_id": legacy_id,
                     "legacy_aliases": [old_id] if old_id else [],
-                    "supersedes": row.get("supersedes") or "[]",
+                    "supersedes": _legacy_supersedes(row.get("supersedes")) ,
                     "subject": str(row.get("subject") or "user"),
                     "predicate": str(row.get("predicate") or "note"),
                     "value": str(row.get("value") or row.get("text") or ""),
@@ -317,25 +330,30 @@ def build_legacy_bundle(data_dir: Path, character_id: str) -> tuple[dict, dict]:
             current["legacy_aliases"] = list(dict.fromkeys(
                 list(current.get("legacy_aliases", [])) + list(item.get("legacy_aliases", []))
             ))
-            old_links = current.get("supersedes", "[]")
-            new_links = item.get("supersedes", "[]")
-            try:
-                old_values = json.loads(old_links) if isinstance(old_links, str) else old_links
-            except json.JSONDecodeError:
-                old_values = []
-            if not isinstance(old_values, list):
-                old_values = []
-            try:
-                new_values = json.loads(new_links) if isinstance(new_links, str) else new_links
-            except json.JSONDecodeError:
-                new_values = []
-            if not isinstance(new_values, list):
-                new_values = []
             current["supersedes"] = list(dict.fromkeys(
-                [str(value) for value in old_values + new_values]
+                current.get("supersedes", []) + item.get("supersedes", [])
             ))
+    persona_facts: dict[str, dict] = {}
     for item in bundle["facts"]:
-        merged.setdefault(item["legacy_id"], item)
+        key = item["legacy_id"]
+        current = persona_facts.get(key)
+        if current is None:
+            persona_facts[key] = item
+            continue
+        conflicts = [
+            field for field in identity_fields
+            if current.get(field) != item.get(field)
+        ]
+        if conflicts:
+            raise RuntimeError(
+                f"Conflicting persona facts share legacy ID {key!r}: "
+                + ", ".join(conflicts)
+            )
+        current["legacy_aliases"] = list(dict.fromkeys(
+            current.get("legacy_aliases", []) + item.get("legacy_aliases", [])
+        ))
+    for key, item in persona_facts.items():
+        merged.setdefault(key, item)
 
     # Multiple evidence rows can point at the same persona fact. Deduplicate only
     # after merging those rows, because SQLite's native identity is (fact, quote),
