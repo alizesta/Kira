@@ -8,10 +8,7 @@ use std::{
     collections::HashSet,
     fs::{self, File},
     path::{Path, PathBuf},
-    sync::{
-        atomic::{AtomicU64, Ordering},
-        Mutex,
-    },
+    sync::Mutex,
     ops::Deref,
     mem::ManuallyDrop,
     time::{SystemTime, UNIX_EPOCH},
@@ -20,7 +17,6 @@ use std::{
 pub const SCHEMA_VERSION: i64 = 2;
 const BACKUP_RETENTION: usize = 3;
 const READ_CONNECTION_POOL_CAPACITY: usize = 4;
-static FILE_SEQUENCE: AtomicU64 = AtomicU64::new(0);
 
 #[derive(Clone, Debug)]
 pub struct FactDraft {
@@ -1857,10 +1853,7 @@ fn create_verified_backup(
 }
 
 fn unique_stamp() -> String {
-    let nanos = SystemTime::now().duration_since(UNIX_EPOCH)
-        .map_or(0, |duration| duration.as_nanos());
-    let sequence = FILE_SEQUENCE.fetch_add(1, Ordering::Relaxed);
-    format!("{nanos:032x}-{sequence:08x}")
+    kira_core::sqlite::unique_file_stamp()
 }
 
 
