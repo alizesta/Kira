@@ -138,7 +138,7 @@ fn prompt_fixture_covers_kira_ren_mika_and_budget_boundaries() {
             let bounded = prompt::build_block(&store, &id, &older, false, now, None, limit).expect("bounded block");
             assert!(bounded.chars().count() <= limit, "{name} exceeded {limit}");
             let budget_key = limit.to_string();
-            let expected_sections = fixture["prompt_blocks"]["expected_sections"][name][&budget_key]
+            let expected_sections = fixture["prompt_blocks"]["expected_sections"][name][budget_key.as_str()]
                 .as_array().expect("expected sections");
             if limit == 300 {
                 let header = fixture["prompt_blocks"]["characters"][name]["full_header"].as_str().expect("full header");
