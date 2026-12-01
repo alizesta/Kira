@@ -24,13 +24,11 @@ impl EmotionPolicy {
             self.learning_max_offset, self.learning_max_step_delta, self.learning_min_confidence,
             self.learning_cooldown_seconds,
             self.relationship_thanks_closeness, self.relationship_thanks_comfort,
-            self.relationship_apology_tension, self.relationship_apology_trust,
-            self.relationship_hostile_tension, self.relationship_hostile_comfort,
             self.relationship_familiarity_per_message, self.relationship_reply_closeness,
             self.relationship_liked_feedback_comfort, self.relationship_liked_feedback_trust,
             self.relationship_disliked_teasing_comfort, self.relationship_disliked_teasing_trust,
-            self.relationship_disliked_teasing_tension, self.relationship_accuracy_correction_trust,
             self.behavior_low_energy_threshold, self.behavior_relationship_tension_threshold,
+            self.behavior_relationship_score_tension_threshold,
             self.behavior_secondary_min_score, self.behavior_secondary_score_ratio,
             self.behavior_secondary_margin_min, self.behavior_secondary_margin_ratio,
             self.behavior_intensity_multiplier, self.behavior_intensity_min, self.behavior_intensity_max,
@@ -77,10 +75,29 @@ impl EmotionPolicy {
             self.behavior_tension_teasing_penalty,
             self.behavior_tension_clingy_penalty,
         ];
+        let signed_relationship_impulses = [
+            self.relationship_apology_tension,
+            self.relationship_hostile_comfort,
+            self.relationship_disliked_teasing_tension,
+            self.relationship_accuracy_correction_trust,
+        ];
+        let baseline_traits_valid = self.default_baseline_traits.iter()
+            .all(|(_, value)| value.is_finite() && (0.0..=1.0).contains(value));
+        let learning_rules_valid = self.learning_liked_teasing.iter()
+            .chain(self.learning_disliked_teasing.iter())
+            .chain(self.learning_liked_support.iter())
+            .chain(self.learning_disliked_formality.iter())
+            .chain(self.learning_liked_curiosity.iter())
+            .chain(self.learning_accuracy_correction.iter())
+            .all(|(_, delta)| delta.is_finite() && delta.abs() <= self.learning_max_step_delta);
         let initial_behavior_defaults_valid = self.default_initial_emotional_behaviors
             .iter()
             .all(|(_, value)| value.is_finite() && (0.0..=100.0).contains(value));
-        if !initial_behavior_defaults_valid
+        if !baseline_traits_valid
+            || !learning_rules_valid
+            || signed_relationship_impulses.iter().any(|value| !value.is_finite())
+            || !initial_behavior_defaults_valid
+            || !registered_scoring_tables_are_valid()
             || behavior_score_modifiers.iter().any(|value| !value.is_finite())
             || numeric_values.iter().any(|value| !value.is_finite() || *value < 0.0)
             || self.emotion_half_life_seconds == 0.0
@@ -132,6 +149,7 @@ impl EmotionPolicy {
             || self.behavior_relationship_closeness_threshold == 0
             || self.behavior_relationship_trust_threshold == 0
             || self.behavior_relationship_tension_threshold == 0
+            || self.behavior_relationship_score_tension_threshold == 0.0
             || self.behavior_relationship_tension_cap == 0
             || self.behavior_components_max_count == 0
             || self.behavior_input_history_max_count == 0
@@ -139,6 +157,7 @@ impl EmotionPolicy {
             || self.behavior_relationship_closeness_threshold > 100.0
             || self.behavior_relationship_trust_threshold > 100.0
             || self.behavior_relationship_tension_threshold > 100.0
+            || self.behavior_relationship_score_tension_threshold > 100.0
             || self.behavior_secondary_score_ratio > 1.0
             || self.behavior_secondary_margin_ratio > 1.0
             || self.behavior_intensity_min > self.behavior_intensity_max
