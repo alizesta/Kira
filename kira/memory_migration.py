@@ -1,0 +1,237 @@
+"""Read-only, repeatable import of pre-Rust persona and evidence memory."""
+from __future__ import annotations
+
+import hashlib
+import json
+import logging
+import sqlite3
+from pathlib import Path
+from typing import Any
+
+_log = logging.getLogger(__name__)
+
+
+def _stamp(value: Any, default: int = 0) -> int:
+    try:
+        number = float(value)
+        if number == number and abs(number) != float("inf"):
+            return max(0, int(number))
+    except (TypeError, ValueError, OverflowError):
+        pass
+    return max(0, int(default))
+
+
+def _legacy_persona_id(kind: str, text: str) -> str:
+    return hashlib.sha1(f"{kind}|{text}".encode("utf-8")).hexdigest()[:8]
+
+
+def _read_json(path: Path) -> dict:
+    if not path.exists():
+        return {}
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeError, json.JSONDecodeError) as exc:
+        raise RuntimeError(f"Cannot safely migrate legacy memory file {path.name}: {exc}") from exc
+    if not isinstance(payload, dict):
+        raise RuntimeError(f"Legacy memory file {path.name} must contain a JSON object")
+    return payload
+
+
+def _read_evidence_database(path: Path) -> tuple[list[dict], dict]:
+    if not path.exists():
+        return [], {}
+    uri = path.resolve().as_uri() + "?mode=ro"
+    try:
+        connection = sqlite3.connect(uri, uri=True, timeout=3)
+        connection.row_factory = sqlite3.Row
+        try:
+            integrity = connection.execute("PRAGMA quick_check").fetchone()
+            if not integrity or integrity[0] != "ok":
+                raise RuntimeError(f"Legacy evidence database {path.name} failed read-only integrity check")
+            tables = {row[0] for row in connection.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+            if "facts" not in tables:
+                raise RuntimeError(f"Legacy evidence database {path.name} has no facts table")
+            facts_rows = [dict(row) for row in connection.execute("SELECT * FROM facts")]
+            evidence_by_fact: dict[str, list[dict]] = {}
+            if "evidence" in tables:
+                for row in connection.execute("SELECT * FROM evidence ORDER BY id"):
+                    item = dict(row)
+                    evidence_by_fact.setdefault(str(item.get("fact_id") or ""), []).append(item)
+            meta = {}
+            if "meta" in tables:
+                meta = {str(row[0]): str(row[1]) for row in connection.execute("SELECT key,value FROM meta")}
+            output = []
+            for row in facts_rows:
+                old_id = str(row.get("id") or "")
+                persona_id = str(row.get("persona_id") or "").strip()
+                legacy_id = persona_id or f"ev:{old_id}"
+                proofs = []
+                for proof in evidence_by_fact.get(old_id, []):
+                    proofs.append({
+                        "message_id": proof.get("message_id"),
+                        "speaker": str(proof.get("speaker") or "user"),
+                        "quote": str(proof.get("quote") or ""),
+                        "created_at": _stamp(proof.get("created_at")),
+                    })
+                valid_from = _stamp(row.get("valid_from"), _stamp(row.get("created_at")))
+                output.append({
+                    "legacy_id": legacy_id,
+                    "subject": str(row.get("subject") or "user"),
+                    "predicate": str(row.get("predicate") or "note"),
+                    "value": str(row.get("value") or row.get("text") or ""),
+                    "text": str(row.get("text") or row.get("value") or ""),
+                    "category": str(row.get("category") or "unverified"),
+                    "status": str(row.get("status") or "active"),
+                    "tier": "archive" if str(row.get("tier") or "") == "archive" else "active",
+                    "valid_from": valid_from,
+                    "valid_to": _stamp(row.get("valid_to")) if row.get("valid_to") is not None else None,
+                    "created_at": _stamp(row.get("created_at"), valid_from),
+                    "updated_at": _stamp(row.get("updated_at"), valid_from),
+                    "evidence": proofs,
+                })
+            return output, meta
+        finally:
+            connection.close()
+    except sqlite3.Error as exc:
+        raise RuntimeError(f"Cannot safely read legacy evidence database {path.name}: {exc}") from exc
+
+
+def _persona_bundle(data_dir: Path, character_id: str) -> tuple[dict, dict]:
+    persona_path = data_dir / ("kira_persona_memory.json" if character_id == "kira"
+                               else f"kira_persona_memory_{character_id}.json")
+    persona = _read_json(persona_path)
+    bundle: dict[str, Any] = {"facts": [], "summaries": [], "voice": [], "habits": {}, "metadata": {}}
+
+    for group, category in (("facts", "permanent"), ("moments", "event")):
+        values = persona.get(group, [])
+        if not isinstance(values, list):
+            continue
+        for item in values:
+            if not isinstance(item, dict):
+                continue
+            text = str(item.get("text") or "").strip()
+            if not text:
+                continue
+            kind = str(item.get("kind") or ("event" if group == "moments" else "note"))
+            timestamp = _stamp(item.get("ts"))
+            legacy_id = str(item.get("id") or _legacy_persona_id(kind, text))
+            valid_to = None
+            if group == "moments":
+                ttl = {"event": 45, "promise": 30, "joke": 120}.get(kind, 45)
+                valid_to = timestamp + ttl * 86_400 if timestamp else None
+            bundle["facts"].append({
+                "legacy_id": legacy_id, "subject": "user", "predicate": kind,
+                "value": text, "text": text, "category": "event" if group == "moments" else category,
+                "status": "active", "tier": "active", "valid_from": timestamp,
+                "valid_to": valid_to, "created_at": timestamp, "updated_at": timestamp,
+                "evidence": [],
+            })
+
+    summaries = persona.get("summaries", [])
+    if isinstance(summaries, list):
+        for index, item in enumerate(summaries):
+            if not isinstance(item, dict):
+                continue
+            text = str(item.get("text") or "").strip()
+            if not text:
+                continue
+            ts = _stamp(item.get("ts"))
+            legacy_id = str(item.get("id") or f"legacy-summary-{index}-{hashlib.sha1(text.encode()).hexdigest()[:12]}")
+            source_ids = item.get("source_ids", [])
+            if isinstance(source_ids, str):
+                try:
+                    json.loads(source_ids)
+                except json.JSONDecodeError:
+                    source_ids = []
+            bundle["summaries"].append({
+                "id": legacy_id, "text": text, "ts": ts,
+                "count": _stamp(item.get("count")), "source_ids": source_ids,
+            })
+
+    voice = persona.get("voice", [])
+    if isinstance(voice, list):
+        bundle["voice"].extend(str(item) for item in voice if isinstance(item, str) and item.strip())
+    if character_id != "kira":
+        voice_path = data_dir / "characters" / character_id / "voice_memory.json"
+        voice_data = _read_json(voice_path)
+        extra_voice = voice_data.get("voice", [])
+        if isinstance(extra_voice, list):
+            bundle["voice"] = [item for item in extra_voice if isinstance(item, str) and item.strip()]
+
+    habits = persona.get("habits")
+    if isinstance(habits, dict):
+        hours = habits.get("hours", [0] * 24)
+        if not isinstance(hours, list) or len(hours) != 24:
+            hours = [0] * 24
+        days = habits.get("days", [])
+        if not isinstance(days, list):
+            days = []
+        bundle["habits"] = {
+            "hours": [_stamp(value) for value in hours],
+            "messages": _stamp(habits.get("messages")),
+            "chars": _stamp(habits.get("chars")),
+            "first_seen": _stamp(habits.get("first_seen")),
+            "days": list(dict.fromkeys(str(day)[:10] for day in days if isinstance(day, (str, int, float))))[-400:],
+        }
+    bundle["metadata"]["summarized"] = str(_stamp(persona.get("summarized")))
+    return bundle, persona
+
+
+def build_legacy_bundle(data_dir: Path, character_id: str) -> tuple[dict, dict]:
+    bundle, _ = _persona_bundle(data_dir, character_id)
+    evidence_path = (data_dir / "kira_evidence.sqlite3" if character_id == "kira"
+                     else data_dir / "characters" / character_id / "kira_evidence.sqlite3")
+    evidence_facts, meta = _read_evidence_database(evidence_path)
+
+    # Evidence-backed rows are imported first. A persona_id maps them onto the
+    # original editable-list ID; unlinked rows retain the legacy ev:<id> key.
+    merged: dict[str, dict] = {}
+    for item in evidence_facts:
+        key = item["legacy_id"]
+        current = merged.get(key)
+        if current is None:
+            merged[key] = item
+        else:
+            current["evidence"].extend(item.get("evidence", []))
+    for item in bundle["facts"]:
+        merged.setdefault(item["legacy_id"], item)
+    bundle["facts"] = list(merged.values())
+
+    bundle["metadata"].update({
+        "history_watermark": str(_stamp(meta.get("seen_upto"))),
+        "writer_cursor": str(_stamp(meta.get("writer_upto"))),
+    })
+    bundle["legacy_evidence_rows"] = sum(len(item.get("evidence", [])) for item in bundle["facts"])
+    return bundle, {
+        "facts": len(bundle["facts"]),
+        "evidence": bundle["legacy_evidence_rows"],
+        "summaries": len(bundle["summaries"]),
+        "voice": len(bundle["voice"]),
+        "habits": bool(bundle.get("habits")),
+    }
+
+
+def migrate_character(engine, data_dir: Path, character_id: str) -> dict:
+    """Import once per character; verify native row counts before sealing the migration marker."""
+    marker = engine.get_cursor("legacy_migration_v1")
+    if marker == "complete":
+        return {"status": "already_migrated"}
+
+    bundle, expected = build_legacy_bundle(Path(data_dir), character_id)
+    imported = json.loads(engine.import_legacy_bundle_json(json.dumps(bundle, ensure_ascii=False), 0))
+    actual = json.loads(engine.verification_json())
+    # Existing rows may be present after an interrupted import; they are safe only
+    # when all expected categories are now represented in the native store.
+    checks = {
+        "facts": actual.get("facts", 0) >= expected["facts"],
+        "evidence": actual.get("evidence", 0) >= expected["evidence"],
+        "summaries": actual.get("summaries", 0) >= expected["summaries"],
+        "voice": actual.get("voice", 0) >= min(expected["voice"], 30),
+        "habits": not expected["habits"] or bool(actual.get("habits")),
+    }
+    failed = [key for key, passed in checks.items() if not passed]
+    if failed:
+        raise RuntimeError("Legacy memory migration verification failed for: " + ", ".join(failed))
+    engine.set_cursor("legacy_migration_v1", "complete")
+    _log.info("Imported legacy memory for %s: %s", character_id, imported)
+    return {"status": "migrated", "expected": expected, "actual": actual, "imported": imported}
