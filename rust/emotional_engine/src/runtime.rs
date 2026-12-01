@@ -279,7 +279,6 @@ impl CharacterState {
             emotional_engine,
             self_model: SelfModel::for_character(character_id),
             schema_version: CHARACTER_STATE_SCHEMA,
-            processed_event_ids: snapshot_event_ledger(&snapshot.emotional_engine_json)?,
             processed_event_ids: Vec::new(),
         })
     }
@@ -532,6 +531,7 @@ impl CharacterState {
             emotional_memories,
             learning,
             schema_version: CHARACTER_STATE_SCHEMA,
+            processed_event_ids: snapshot_event_ledger(&snapshot.emotional_engine_json)?,
         };
         restored.advance(expected_id, now)?;
         Ok(restored)
