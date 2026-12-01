@@ -557,8 +557,8 @@ The owner explicitly approved dropping the existing long-term-memory contents in
 
 **Inventory and coverage to date**
 - Current `new-main` inventory: 1,065 tracked files, including 803 source/config/build candidates; generated assets and vendored/build output are excluded from the detailed code review.
-- Detailed review completed so far: all 14 GitHub workflows; application module lifecycle, dependency container and shared EventBus; chat persistence and emergency spool; legacy memory facade; Rust `kira-core` and the Rust memory-engine source/bridge; selected tool execution and release/build paths. The emotional-engine review and ten owner-reported fixes are recorded above.
-- Remaining: full file-level review of the wider Python/Qt/provider/vision/voice/tool surface, remaining Rust/test/build integration files, and cross-reference checks for dynamic imports, registrations and callbacks. This task is not complete yet.
+- Detailed review completed so far: all 14 GitHub workflows; a pattern sweep across all 345 Python modules for suppressed exceptions, dangerous process/eval calls, unbounded queues and unfinished markers; application module lifecycle, dependency container and shared EventBus; chat persistence and emergency spool; legacy memory facade; Vision frame routing and budget state; Rust `kira-core`, emotional-engine production sources and memory-engine source/bridge; selected tool execution and release/build paths. The emotional-engine review and ten owner-reported fixes are recorded above.
+- Remaining: deeper call-graph review of Python/Qt/provider/vision/voice/tool integrations, remaining Rust/test/build integration files, and cross-reference checks for dynamic imports, registrations and callbacks. Pattern matches in optional cleanup, telemetry and parser fallbacks were individually reviewed and retained where they are deliberate. This task is not complete yet.
 
 **Confirmed findings recorded for Task 2**
 - `PI-01` High — `kira-release.yml` read `steps.release-version.outputs.version` from a different job; the publish job had no local output producer. Fixed by adding the version-reading step inside `package-and-release` and a regression guard.
@@ -568,6 +568,7 @@ The owner explicitly approved dropping the existing long-term-memory contents in
 - `PI-05` Medium — cleanup exceptions after failed module/service startup were suppressed. They are now logged with module/service context; cleanup failure still requires owner runtime observation.
 - `PI-06` Medium — `TaskStore.clear()` discarded in-memory state even when saving the filtered history or unlinking the full history file failed, allowing cleared tasks to reappear after restart. Fixed with commit-or-rollback behavior and explicit failure return; added regression cases.
 - `PI-07` Medium — chat lifecycle notification adapter swallowed EventBus/backpressure failures. It now logs the event type and request/session context while preserving request execution.
+- `PI-08` Medium — Vision's per-session sent-timestamp deque accumulated entries indefinitely when both frame-budget limits were explicitly disabled. Fixed by not allocating or retaining timestamps for an unlimited budget; added a 1,000-frame regression case. The standalone LiveFrameSelector also now keeps no timestamps for an unlimited policy and only one for interval-only policies.
 
 
 
@@ -597,6 +598,7 @@ The owner explicitly approved dropping the existing long-term-memory contents in
 - `PI-05`: module and unpublished-service cleanup failures are logged instead of discarded.
 - `PI-06`: task-history clear now commits the disk change before discarding in-memory plans; failed save/unlink preserves the prior state and returns `False`.
 - `PI-07`: chat event publication and UI observer failures are logged instead of silently disappearing.
+- `PI-08`: unlimited Vision frame budgets no longer allocate per-session timestamp deques; the LiveFrameSelector's unlimited and interval-only modes also have bounded timestamp state.
 - All changes are source-only commits ending in `[skip ci]`. No tests, builds or Actions were run. Remaining findings will be remediated after the wider audit identifies and verifies them.
 
 
