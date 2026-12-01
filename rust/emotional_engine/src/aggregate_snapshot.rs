@@ -94,7 +94,7 @@ fn check_not_backwards(now: f64, reference: f64) -> Result<(), AggregateSnapshot
     Ok(())
 }
 impl AggregateSnapshot {
-    fn flatten_learning_payload(payload: &str) -> Result<Value, AggregateSnapshotError> {
+    fn flatten_learning_payload(payload: &str, expected_id: &CharacterId) -> Result<Value, AggregateSnapshotError> {
         let mut value: Value = serde_json::from_str(payload)
             .map_err(|error| AggregateSnapshotError::Serialization(error.to_string()))?;
         let object = value.as_object_mut()
@@ -103,6 +103,9 @@ impl AggregateSnapshot {
             != Some(u64::from(LEARNING_SCHEMA))
         {
             return Err(AggregateSnapshotError::UnsupportedSchema);
+        }
+        if object.get("character_id").and_then(Value::as_str) != Some(expected_id.as_str()) {
+            return Err(AggregateSnapshotError::ScopeMismatch);
         }
         object.remove("character_id");
         Ok(value)
@@ -159,7 +162,7 @@ impl AggregateSnapshot {
     pub fn capture(state: &mut CharacterState, character_id: &CharacterId, now: f64) -> Result<Self, AggregateSnapshotError> {
         check_not_backwards(now, progression_reference(state, character_id)?)?;
         let snapshot = state.snapshot(character_id, now)?;
-        let learning = Self::flatten_learning_payload(&state.serialize_learning(character_id)?)?;
+        let learning = Self::flatten_learning_payload(&state.serialize_learning(character_id)?, character_id)?;
         Self::from_legacy_parts(snapshot, learning)
     }
 
