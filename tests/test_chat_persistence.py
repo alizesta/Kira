@@ -64,10 +64,10 @@ class SaveAndRestoreTests(IsolatedDb):
     def test_message_count_does_not_misreport_database_failure_as_empty_history(self):
         with mock.patch.object(
             memory.repository,
-            "message_count",
+            "_db",
             side_effect=sqlite3.OperationalError("database is locked"),
         ):
-            with self.assertRaisesRegex(sqlite3.OperationalError, "database is locked"):
+            with self.assertRaisesRegex(memory.ChatStoreError, "Could not count chat messages"):
                 memory.message_count()
 
     def test_every_connection_is_closed(self):
