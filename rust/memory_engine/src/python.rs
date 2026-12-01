@@ -573,11 +573,8 @@ impl PyMemoryEngine {
                 let reason = row.get("reason").and_then(Value::as_str).unwrap_or("legacy quarantine");
                 let payload = row.get("payload").and_then(Value::as_str).unwrap_or("{}");
                 let created_at = row.get("created_at").and_then(|v| v.as_i64().or_else(|| v.as_f64().filter(|n| n.is_finite()).map(|n| n as i64))).unwrap_or(now).max(0);
-                if store.quarantine(&character, reason, payload, created_at).is_ok() {
-                    quarantine_count += 1;
-                } else {
-                    rejected += 1;
-                }
+                store.quarantine(&character, reason, payload, created_at)?;
+                quarantine_count += 1;
             }
             for (key, value) in metadata {
                 if matches!(key.as_str(), "writer_cursor" | "history_watermark" | "summarized") {
