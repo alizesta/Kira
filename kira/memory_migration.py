@@ -266,6 +266,7 @@ def migrate_character(engine, data_dir: Path, character_id: str) -> dict:
     expected_voice_ids = {str(item["id"]) for item in bundle["voice"] if isinstance(item, dict)}
     actual_voice_ids = {str(value) for value in actual.get("voice_ids", [])}
     checks = {
+        "rejected legacy rows": int(imported.get("rejected", 0)) == 0,
         "fact origins": expected_fact_ids.issubset(actual_fact_ids),
         "evidence": actual.get("evidence", 0) >= expected["evidence"],
         "summary IDs": expected_summary_ids.issubset(actual_summary_ids),
