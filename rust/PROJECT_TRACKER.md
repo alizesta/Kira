@@ -157,22 +157,19 @@
 - Python receives typed results for all hot-path calls; no behavior or output-contract change (same keys/values).
 
 ## Emotion Hardening Task 5 — Policy Registry and Module Split
-**Status:** [~] - @Tina (2026-12-01); policy registry implemented, module split in progress.
+**Status:** [~] - @Tina (2026-12-01); policy registry and initial responsibility splits implemented; final module decomposition/source audit remains.
 
-**Implementation completed so far**
-- Added `policy.rs` with the shared `kira_core::PolicyVersion`, a validated `EmotionPolicy`, and centralized defaults/limits for decay, energy, memory retention/scoring, self-model bounds, reflection, and production projection.
-- Runtime configuration now serializes the policy version (older configurations default to version 1); existing public defaults remain re-exported and unchanged.
-- Routed runtime defaults, memory limits, recall scoring, introspection capacities, projection thresholds, and the aggregate event-ledger bound through the policy registry.
-- No tuning values were changed intentionally; no new dependencies were added.
-
-**Additional implementation completed**
-- Split `PyCharacterState` into `python_bridge/character_state.rs` and extracted stateless PyO3 functions into `python_bridge/functions.rs`; preserved the public re-exports and Python-visible symbols.
-- Added a one-line rationale for keeping the remaining `PySelfAwarenessRuntime` PyO3 registration block together until a safe multi-`#[pymethods]` split is available.
-- Runtime policy validation now checks the versioned policy defaults and uses centralized bounds for decay/event history.
+**Implementation completed**
+- Added `policy.rs` using shared `kira_core::PolicyVersion`, validated `EmotionPolicy`, and centralized defaults/limits for decay, energy, memory retention/scoring, self-model bounds, reflection, and production projection.
+- Runtime configuration serializes the policy version (older configurations default to version 1); this configuration is included in the persisted character snapshot payload. Existing public defaults remain re-exported.
+- Routed runtime defaults, memory limits, recall scoring, introspection capacities, projection thresholds, and the aggregate event-ledger bound through the policy registry. No tuning values were intentionally changed and no dependency was added.
+- Split `PyCharacterState` and stateless PyO3 functions into `python_bridge/character_state.rs` and `python_bridge/functions.rs`, preserving re-exports.
+- Extracted `CharacterRegistry` into `registry.rs` and the per-character aggregate implementation into `runtime/character_state.rs`; `runtime.rs` retains the compatibility re-exports and regression tests.
+- Added policy validation regression tests for default compatibility values and invalid numeric bounds. Tests were added but not executed.
 
 **Remaining**
-- Complete the responsibility-based splits for the remaining `PySelfAwarenessRuntime` facade, `self_awareness.rs`, and `runtime.rs`; `emotional_engine.rs` already delegates to config/state/transitions/signal-effects submodules.
-- Finish auditing remaining inline tuning values and add policy validation/regression coverage.
+- Finish the responsibility-based decomposition of `runtime/character_state.rs` (still above the target module size), `self_awareness.rs`, and the remaining `PySelfAwarenessRuntime` facade in `python_bridge.rs`; preserve all public Rust/Python names.
+- Complete the source-wide audit of remaining inline tuning values and confirm policy version persistence through the actual aggregate storage path.
 - Owner build/import/tests remain pending and were not run.
 
 **Depends on:** Task 4 and Structure Task 3 part (b) (relationship/ledger ownership).
