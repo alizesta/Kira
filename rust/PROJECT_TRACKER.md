@@ -110,6 +110,11 @@
 - Python contains no lock around emotion state.
 ## Emotion Hardening Task 3 — Persistence: Reads Do Not Write; Journaled Storage
 **Status:** [~] — @ChatGPT (2026-12-01)
+
+**Implementation progress**
+- Confirmed Structure Task 1 is marked implementation-complete and its shared SQLite/WAL, scope, integrity, backup and recovery primitives are available in `kira-core`.
+- Enabled the shared crate's `sqlite` feature for `emotional_engine`; no third-party dependency was added.
+- Reviewed the existing sidecar persistence contract and the shared store APIs. SQLite schema/journal/checkpoint integration remains in progress.
 **Depends on:** Task 1 and Structure Task 1 (shared crate provides the store/backup/recovery primitives).
 
 **Scope**
