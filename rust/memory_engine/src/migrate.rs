@@ -6,6 +6,38 @@ use crate::{
 };
 use serde_json::{json, Value};
 
+const MAX_MIGRATION_ITEMS: usize = 100_000;
+const MAX_EVIDENCE_PER_FACT: usize = 100_000;
+
+fn validate_collection_limit(
+    actual: usize,
+    maximum: usize,
+    collection: &'static str,
+) -> Result<(), MemoryError> {
+    if actual > maximum {
+        return Err(MemoryError::InvalidInput(collection));
+    }
+    Ok(())
+}
+
+fn validate_bundle_limits(
+    facts: &[Value],
+    summaries: &[Value],
+    voices: &[Value],
+    quarantine: &[Value],
+) -> Result<(), MemoryError> {
+    validate_collection_limit(facts.len(), MAX_MIGRATION_ITEMS, "legacy fact count exceeds migration limit")?;
+    validate_collection_limit(summaries.len(), MAX_MIGRATION_ITEMS, "legacy summary count exceeds migration limit")?;
+    validate_collection_limit(voices.len(), MAX_MIGRATION_ITEMS, "legacy voice count exceeds migration limit")?;
+    validate_collection_limit(quarantine.len(), MAX_MIGRATION_ITEMS, "legacy quarantine count exceeds migration limit")?;
+    for fact in facts {
+        if let Some(evidence) = fact.get("evidence").and_then(Value::as_array) {
+            validate_collection_limit(evidence.len(), MAX_EVIDENCE_PER_FACT, "legacy evidence count exceeds migration limit")?;
+        }
+    }
+    Ok(())
+}
+
 pub fn import_legacy_bundle(
     store: &MemoryStore,
     character: &CharacterId,
@@ -19,12 +51,13 @@ pub fn import_legacy_bundle(
     let quarantine = object.get("quarantine").and_then(Value::as_array).cloned().unwrap_or_default();
     let habits = object.get("habits").cloned();
     let metadata = object.get("metadata").and_then(Value::as_object).cloned().unwrap_or_default();
+    validate_bundle_limits(&facts, &summaries, &voices, &quarantine)?;
     let mut fact_ids = std::collections::HashMap::<String, FactId>::new();
     let mut fact_count = 0usize;
     let mut evidence_count = 0usize;
     let mut rejected = 0usize;
 
-    for item in facts.iter().take(100_000) {
+    for item in facts.iter() {
         let Some(row) = item.as_object() else { rejected += 1; continue; };
         let legacy_id = row.get("legacy_id").and_then(Value::as_str).unwrap_or_default().trim();
         let subject = row.get("subject").and_then(Value::as_str).unwrap_or("user").to_owned();
@@ -62,7 +95,7 @@ pub fn import_legacy_bundle(
         fact_count += 1;
 
         if let Some(evidence) = row.get("evidence").and_then(Value::as_array) {
-            for proof in evidence.iter().take(100) {
+            for proof in evidence.iter() {
                 let Some(proof) = proof.as_object() else { rejected += 1; continue; };
                 let quote = proof.get("quote").and_then(Value::as_str).unwrap_or_default();
                 let speaker = proof.get("speaker").and_then(Value::as_str).unwrap_or("user");
@@ -76,15 +109,16 @@ pub fn import_legacy_bundle(
                 let evidence_at = proof.get("created_at")
                     .and_then(|v| v.as_i64().or_else(|| v.as_f64().filter(|n| n.is_finite()).map(|n| n as i64)))
                     .unwrap_or(created_at).max(0);
-                if store.add_evidence(&character, &record.id, message_id.as_deref(), speaker, quote, evidence_at)? {
-                    evidence_count += 1;
-                }
+                store.add_evidence(&character, &record.id, message_id.as_deref(), speaker, quote, evidence_at)?;
+                // Count validated source rows, not only new inserts. This keeps reports
+                // stable when an interrupted migration is retried.
+                evidence_count += 1;
             }
         }
     }
 
     // Resolve legacy supersedes IDs only after every fact has a stable native ID.
-    for item in facts.iter().take(100_000) {
+    for item in facts.iter() {
         let Some(row) = item.as_object() else { continue; };
         let legacy_id = row.get("legacy_id").and_then(Value::as_str).unwrap_or_default();
         let Some(fact_id) = fact_ids.get(legacy_id).cloned() else { continue; };
@@ -129,7 +163,7 @@ pub fn import_legacy_bundle(
     }
 
     let mut summary_count = 0usize;
-    for item in summaries.iter().take(100_000) {
+    for item in summaries.iter() {
         let Some(row) = item.as_object() else { rejected += 1; continue; };
         let id = row.get("id").and_then(Value::as_str).unwrap_or_default();
         let text = row.get("text").and_then(Value::as_str).unwrap_or_default();
@@ -142,7 +176,7 @@ pub fn import_legacy_bundle(
     }
 
     let mut voice_count = 0usize;
-    for item in voices.iter().take(1_000) {
+    for item in voices.iter() {
         let (id, text, ts) = if let Some(row) = item.as_object() {
             (row.get("id").and_then(Value::as_str).unwrap_or_default().to_owned(),
              row.get("text").and_then(Value::as_str).unwrap_or_default().to_owned(),
@@ -173,7 +207,7 @@ pub fn import_legacy_bundle(
         }
     }
     let mut quarantine_count = 0usize;
-    for item in quarantine.iter().take(100_000) {
+    for item in quarantine.iter() {
         let Some(row) = item.as_object() else { rejected += 1; continue; };
         let reason = row.get("reason").and_then(Value::as_str).unwrap_or("legacy quarantine");
         let payload = row.get("payload").and_then(Value::as_str).unwrap_or("{}");
@@ -211,4 +245,22 @@ pub fn verification(store: &MemoryStore, character: &CharacterId) -> Result<Stri
         "summaries":summaries,"summary_ids":summary_ids,
         "voice":voice,"voice_ids":voice_ids,"quarantine":quarantine,"habits":habits
     }).to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn migration_collection_limit_accepts_boundary() {
+        assert!(validate_collection_limit(MAX_MIGRATION_ITEMS, MAX_MIGRATION_ITEMS, "too many").is_ok());
+    }
+    #[test]
+    fn migration_collection_limit_rejects_truncation() {
+        assert!(validate_collection_limit(MAX_MIGRATION_ITEMS + 1, MAX_MIGRATION_ITEMS, "too many").is_err());
+    }
+    #[test]
+    fn evidence_limit_is_checked_before_import() {
+        let facts = vec![json!({"legacy_id": "fact-1", "evidence": vec![Value::Null; MAX_EVIDENCE_PER_FACT + 1]})];
+        assert!(validate_bundle_limits(&facts, &[], &[], &[]).is_err());
+    }
 }
