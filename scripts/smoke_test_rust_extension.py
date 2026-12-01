@@ -4,6 +4,7 @@ Run after scripts/build_rust_extension.bat with the same Python interpreter.
 The memory exercise uses an isolated temporary directory and never touches user data.
 """
 import json
+import sys
 import tempfile
 from importlib.machinery import EXTENSION_SUFFIXES
 from pathlib import Path
@@ -12,9 +13,47 @@ import kira_emotional_engine as emotion_module
 import kira_memory_engine as memory_package
 
 
-# Maturin builds this crate as one top-level extension module, not a Python
-# package containing a second extension submodule.
+# Maturin may expose the native module directly or through a thin package
+# shim that re-exports the PyO3 extension.
 native_module = emotion_module
+
+
+def require_native_extension(package, exported_type, package_name):
+    """Return the actual loaded PyO3 binary behind a public package export."""
+    owner_module = getattr(exported_type, "__module__", None)
+    candidates = []
+    if owner_module:
+        candidate = sys.modules.get(owner_module)
+        if candidate is not None:
+            candidates.append(candidate)
+
+    prefix = package.__name__ + "."
+    candidates.extend(
+        module
+        for name, module in tuple(sys.modules.items())
+        if name.startswith(prefix) and module is not None
+    )
+    candidates.append(package)
+
+    for candidate in candidates:
+        candidate_path = getattr(candidate, "__file__", None)
+        if candidate_path and any(
+            candidate_path.endswith(suffix) for suffix in EXTENSION_SUFFIXES
+        ):
+            return candidate_path
+
+    # Some wheel layouts keep the extension in the package directory while
+    # exposing its symbols through a generated __init__.py.
+    for package_dir in getattr(package, "__path__", ()):
+        for suffix in EXTENSION_SUFFIXES:
+            for candidate_path in Path(package_dir).glob("*" + suffix):
+                return str(candidate_path)
+
+    resolved = getattr(package, "__file__", None)
+    raise RuntimeError(
+        package_name + " did not load a compiled PyO3 extension; package resolved to "
+        + repr(resolved) + ", exported type module is " + repr(owner_module)
+    )
 
 REQUIRED_EXPORTS = ("EmotionalEngine", "CharacterState", "SelfAwarenessRuntime")
 REQUIRED_EMOTION_TELEMETRY = ("set_runtime_log_sink", "flush_runtime_log_sink")
@@ -46,19 +85,12 @@ if missing_memory_telemetry:
         + ", ".join(missing_memory_telemetry)
     )
 
-native_path = getattr(native_module, "__file__", None)
-if not native_path or not any(native_path.endswith(suffix) for suffix in EXTENSION_SUFFIXES):
-    raise RuntimeError(
-        "kira_emotional_engine did not resolve to a compiled extension: "
-        + repr(native_path)
-    )
-
-memory_path = getattr(memory_package, "__file__", None)
-if not memory_path or not any(memory_path.endswith(suffix) for suffix in EXTENSION_SUFFIXES):
-    raise RuntimeError(
-        "kira_memory_engine did not resolve to a compiled extension: "
-        + repr(memory_path)
-    )
+native_path = require_native_extension(
+    native_module, native_module.EmotionalEngine, "kira_emotional_engine"
+)
+memory_path = require_native_extension(
+    memory_package, memory_package.MemoryEngine, "kira_memory_engine"
+)
 
 emotion_events = []
 emotion_runtime = native_module.SelfAwarenessRuntime()
