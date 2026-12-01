@@ -246,7 +246,8 @@ pub fn verify_schema_contract(
             |row| row.get(0),
         )
         .optional()?;
-    if metadata_version.as_deref() != Some(version.to_string().as_str()) {
+    let expected_metadata_version = version.to_string();
+    if metadata_version.as_deref() != Some(expected_metadata_version.as_str()) {
         return Err(CoreError::Integrity(
             "schema metadata does not match SQLite user_version".to_owned(),
         ));
