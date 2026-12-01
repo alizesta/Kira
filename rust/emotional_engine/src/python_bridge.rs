@@ -58,17 +58,23 @@ impl PySelfAwarenessRuntime {
             .clone())
     }
 
+    #[track_caller]
     fn with_runtime<T, F>(&self, py: Python<'_>, character_id: &str, operation: F) -> PyResult<T>
     where
         T: Send,
         F: FnOnce(&mut SelfAwarenessRuntime) -> PyResult<T> + Send,
     {
         let runtime = self.runtime_for(character_id)?;
+        let caller = std::panic::Location::caller();
         kira_core::telemetry::measure_result(
             "emotion_engine",
             "character_runtime_call",
             None,
-            vec![("character_id".to_owned(), character_id.to_owned())],
+            vec![
+                ("character_id".to_owned(), character_id.to_owned()),
+                ("callsite_file".to_owned(), caller.file().to_owned()),
+                ("callsite_line".to_owned(), caller.line().to_string()),
+            ],
             || py.detach(move || {
                 let mut guard = runtime
                     .lock()

@@ -10,6 +10,7 @@ use pyo3::{
     create_exception,
     exceptions::{PyException, PyValueError},
     prelude::*,
+    types::PyDict,
 };
 use serde_json::{json, Value};
 use std::{path::Path, sync::Arc};
