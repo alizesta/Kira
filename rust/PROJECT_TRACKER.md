@@ -275,7 +275,9 @@
 7. **Business logic in a bridge file.** `import_legacy_bundle_json` and `verification_json` are implemented inside `memory_engine/src/python.rs`.
 
 ## Structure Task 1 — Shared Core Crate
-**Status:** [ ] TODO
+**Status:** [~] — @Hana (2026-12-01)
+
+**Implementation progress:** Auditing both `CharacterId` contracts and the SQLite persistence boundary before extracting shared primitives. No dependency changes or source changes yet.
 
 **Scope**
 - Create workspace crate `kira-core` containing: the validated `CharacterId` newtype, common error conventions, timestamp validation helpers, a policy-version type, and (behind a cargo feature) the SQLite store primitives now living in `memory_engine/src/store.rs`: open with WAL, identity/schema verification, integrity check, corrupt-file preservation, verified rotating online backup, restore, and checkpoint.
