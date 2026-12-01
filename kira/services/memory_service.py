@@ -125,7 +125,8 @@ class PersonaMemoryService:
             payload = json.dumps(older or [], ensure_ascii=False, separators=(",", ":"))
             config, settings = self._embedding_config(character_id)
             query_vector_json = None
-            if query and config is not None:
+            memory_enabled = str(settings.get("evidence_memory", "auto")).strip().lower() != "off"
+            if query and config is not None and memory_enabled:
                 from ..evidence_memory_embeddings import EmbeddingService
                 vectors = EmbeddingService().embed(
                     [str(query)], config=config, settings=settings, query=True,
@@ -138,8 +139,9 @@ class PersonaMemoryService:
             return self._engine(character_id).build_block(
                 payload, bool(voice_samples), self._now(), query,
                 max(0, int(budget if budget is not None else 4200)),
-                query_vector_json, config["tag"] if config else None,
-                int(config["index_version"]) if config else 1,
+                query_vector_json, config["tag"] if config and memory_enabled else None,
+                int(config["index_version"]) if config and memory_enabled else 1,
+                max(1, min(int(settings.get("memory_top_k", 6)), 50)),
             )
         except TimeoutError:
             _log.warning("Native memory read exceeded its turn budget for %s; continuing without memory", character_id)
@@ -221,7 +223,7 @@ class PersonaMemoryService:
     def process_vector_batch(self, character_id: str, limit: int = 16) -> int:
         character_id = self._character(character_id)
         config, settings = self._embedding_config(character_id)
-        if config is None:
+        if config is None or str(settings.get("evidence_memory", "auto")).strip().lower() == "off":
             return 0
         from ..evidence_memory_embeddings import EmbeddingService
 
@@ -271,6 +273,9 @@ class PersonaMemoryService:
         self, character_id: str, query: str, limit: int = 6, now: float | None = None,
     ) -> list[dict[str, Any]]:
         config, settings = self._embedding_config(self._character(character_id))
+        memory_enabled = str(settings.get("evidence_memory", "auto")).strip().lower() != "off"
+        if not memory_enabled:
+            config = None
         vector_json = None
         if config is not None:
             from ..evidence_memory_embeddings import EmbeddingService
