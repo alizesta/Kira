@@ -490,3 +490,17 @@ The current production path is the owner-approved Rust source cutover, not the h
 - Presentation: Python may format prompt prose and render the Rust-selected avatar expression; it cannot select or mutate emotional state.
 
 Runtime acceptance remains owner-managed. See [Python ↔ Rust bridge contract](PYTHON_BRIDGE.md) and [emotion source/acceptance matrix](PARITY_MATRIX.md). No build or test result is implied by this source audit.
+
+
+## Long-term memory ownership and production integration
+
+The long-term memory engine is a separate Rust/PyO3 domain, independent of the emotional-state engine. Its canonical crate is `rust/memory_engine` and its native module is `kira_memory_engine`.
+
+- **Rust owns:** per-character SQLite storage and recovery, deterministic text processing/extraction, evidence validation and ingestion, retrieval/indexing/vector storage, prompt memory-block construction, summaries/consolidation, TTL/archive lifecycle and memory-window mutations.
+- **Python owns only application integration:** `kira/services/memory_service.py` is the sole consumer-facing adapter; `kira/memory_migration.py` performs read-only legacy import; `kira/evidence_memory_embeddings.py` performs provider-only embedding calls; the model-writer prompt/call, chat-history access, route-specific prompt budget, style-probe flag and UI remain Python-owned.
+- **Character isolation:** each `MemoryEngine` is bound to one validated `CharacterId` and one `memory_v2/<character_id>/memory.sqlite3` store. The adapter opens stores independently for Kira, Ren and Mika; it must not share engine handles or memory state across IDs.
+- **Startup:** the Memory application service is registered by `register_application_modules()` through `ServiceModule` and injected through Bootstrap. Native engine construction is lazy per character; the first open validates/recoveries the store and performs verified, read-only legacy import before it is cached.
+- **Shutdown:** ModuleManager stops modules in reverse creation order, leaving Memory after its consumers. `MemoryServiceAdapter.stop()` prevents new background work, drains active observation/backfill/vector/provider workers within a bounded deadline, then calls the native `checkpoint_and_backup()` operation for every opened character. The Rust store truncates the WAL and creates a verified rotating online backup. A worker-drain timeout or backup failure is surfaced as a shutdown error; it is not reported as a successful checkpoint. The adapter releases engine handles during disposal.
+- **Updater/package:** `update_kira.bat` marks all `rust/` changes and memory adapter/migration/embedding changes as requiring `scripts/build_rust_extension.bat`. The build script produces, installs and import-checks both independent PyO3 wheels, including `kira_memory_engine.MemoryEngine`; a native build/import failure aborts the update without a Python fallback.
+
+The owner acceptance gates remain: Windows release build and import, frozen Python/Rust parity fixtures, concurrent Kira/Ren/Mika isolation, crash-injection and backup recovery, repeatable migration against real legacy data, and the synthetic 1k/10k/100k retrieval benchmark. Source integration is not runtime acceptance.
