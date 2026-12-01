@@ -90,6 +90,12 @@ class MemoryServiceAdapter:
                 _log.exception("Native memory checkpoint/backup failed for %s", character_id)
         if failures:
             raise RuntimeError("Memory shutdown could not verify all character backups: " + "; ".join(failures))
+        try:
+            import kira_memory_engine
+            if not kira_memory_engine.flush_runtime_log_sink(1500):
+                _log.warning("Native memory telemetry did not drain before shutdown")
+        except Exception:
+            pass
         with self._lock:
             self._stopped = True
 

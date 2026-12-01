@@ -39,6 +39,12 @@ pub struct PyMemoryEngine {
 }
 
 #[pyfunction]
+#[pyo3(signature = (timeout_ms=1500))]
+fn flush_runtime_log_sink(timeout_ms: u64) -> bool {
+    kira_core::telemetry::flush(std::time::Duration::from_millis(timeout_ms.min(10_000)))
+}
+
+#[pyfunction]
 fn set_runtime_log_sink(sink: Py<PyAny>) -> bool {
     kira_core::telemetry::install_sink(move |event| {
         Python::attach(|py| {
@@ -64,6 +70,7 @@ fn kira_memory_engine(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_function(wrap_pyfunction!(query_from_context, module)?)?;
     module.add_function(wrap_pyfunction!(normalize_text, module)?)?;
     module.add_function(wrap_pyfunction!(set_runtime_log_sink, module)?)?;
+    module.add_function(wrap_pyfunction!(flush_runtime_log_sink, module)?)?;
     module.add(
         "MemoryEngineError",
         module.py().get_type::<MemoryEngineError>(),

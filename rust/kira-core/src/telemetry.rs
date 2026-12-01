@@ -6,6 +6,7 @@ use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{sync_channel, SyncSender, TrySendError};
 use std::sync::{Mutex, OnceLock};
+use std::time::{Duration, Instant};
 
 const QUEUE_CAPACITY: usize = 1024;
 
@@ -22,6 +23,7 @@ pub struct RuntimeEvent {
 static SENDER: OnceLock<SyncSender<RuntimeEvent>> = OnceLock::new();
 static INSTALL_LOCK: Mutex<()> = Mutex::new(());
 static DROPPED_EVENTS: AtomicU64 = AtomicU64::new(0);
+static PENDING_EVENTS: AtomicU64 = AtomicU64::new(0);
 
 /// Install one asynchronous event sink for this native extension instance.
 pub fn install_sink<F>(sink: F) -> bool
@@ -40,6 +42,7 @@ where
         .spawn(move || {
             while let Ok(event) = receiver.recv() {
                 let _ = catch_unwind(AssertUnwindSafe(|| sink(event)));
+                PENDING_EVENTS.fetch_sub(1, Ordering::Relaxed);
             }
         });
     if worker.is_err() {
@@ -53,9 +56,11 @@ pub fn record(event: RuntimeEvent) {
     let Some(sender) = SENDER.get() else {
         return;
     };
+    PENDING_EVENTS.fetch_add(1, Ordering::Relaxed);
     if let Err(TrySendError::Full(_)) | Err(TrySendError::Disconnected(_)) =
         sender.try_send(event)
     {
+        PENDING_EVENTS.fetch_sub(1, Ordering::Relaxed);
         DROPPED_EVENTS.fetch_add(1, Ordering::Relaxed);
     }
 }
@@ -82,6 +87,18 @@ where
         details,
     });
     result
+}
+
+/// Wait for queued events to reach the Python sink. Intended only for shutdown paths.
+pub fn flush(timeout: Duration) -> bool {
+    let deadline = Instant::now() + timeout;
+    while PENDING_EVENTS.load(Ordering::Relaxed) != 0 {
+        if Instant::now() >= deadline {
+            return false;
+        }
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    true
 }
 
 /// Number of native diagnostic events discarded because the bounded queue was unavailable.

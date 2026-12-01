@@ -115,6 +115,12 @@ mod concurrency_tests {
 
 #[pymethods]
 impl PySelfAwarenessRuntime {
+    /// Drain pending native diagnostics during graceful shutdown.
+    #[pyo3(signature = (timeout_ms=1500))]
+    pub fn flush_runtime_log_sink(&self, timeout_ms: u64) -> bool {
+        kira_core::telemetry::flush(std::time::Duration::from_millis(timeout_ms.min(10_000)))
+    }
+
     /// Install a best-effort asynchronous sink for native Rust runtime diagnostics.
     pub fn set_runtime_log_sink(&self, sink: Py<PyAny>) -> bool {
         kira_core::telemetry::install_sink(move |event| {

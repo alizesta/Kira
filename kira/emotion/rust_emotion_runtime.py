@@ -140,6 +140,10 @@ class RustEmotionRuntime:
             ) from error
         if not isinstance(saved_path, str) or not saved_path:
             raise RustEmotionRuntimeUnavailable("native character close returned no persistence path")
+        try:
+            self._runtime.flush_runtime_log_sink(1500)
+        except Exception:
+            pass
         self._dirty_since.pop(cid, None)
         self._last_saved_at.pop(cid, None)
         return Path(saved_path)
