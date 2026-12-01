@@ -357,7 +357,7 @@
 - Emotion → Initiative: the Rust emotion runtime exposes a versioned `EmotionProjection`; the Python runtime adapter and mood service pass it to Initiative.
 - Memory → Initiative: the Rust memory engine projects scoped event/promise records as `MemoryCandidate`; the service adapter validates them and Initiative validates the joined `InitiativeContext` before policy evaluation.
 - Added `rust/CROSS_DOMAIN_CONTRACT.md` defining field ownership, immutable projection boundaries, explicit time, scope validation, and separate idempotency keys (`event_id` for emotion; `message_id` for memory). Added Rust and Python validation regression tests; tests were not run.
-- Naming proposal: rename emotion-aggregate `EmotionalMemory` records to **AffectiveTrace**; reserve **LongTermMemory** for facts, moments, summaries and voice samples. No Rust type or persisted JSON key was renamed because the task requires owner approval first.
+- Naming boundary: **AffectiveTrace** is the proposed future name for emotion-aggregate `EmotionalMemory`; **LongTermMemory** remains reserved for facts, moments, summaries and voice samples. The rename is deferred; current Rust types and persisted keys stay backward-compatible.
 
 **Naming decision**
 - Rename is explicitly deferred to a separate, owner-approved compatibility/migration task. Keep the existing `EmotionalMemory` Rust type names and persisted JSON keys unchanged in this migration; do not silently alter snapshot formats.
