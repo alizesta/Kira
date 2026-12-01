@@ -28,6 +28,7 @@ class MemoryServiceAdapter:
         self._cooldowns: dict[str, float] = {}
         self._lock = threading.RLock()
         self._vector_workers: set[str] = set()
+        self._vector_requested: set[str] = set()
         self._backfill_workers: set[str] = set()
         self._backfill_requested: set[str] = set()
         self._observation_queues: dict[str, queue.Queue] = {}
@@ -459,7 +460,10 @@ class MemoryServiceAdapter:
 
     def _schedule_vector_worker(self, character_id: str) -> None:
         with self._lock:
-            if self._stopping or character_id in self._vector_workers or character_id not in self._settings:
+            if self._stopping or character_id not in self._settings:
+                return
+            if character_id in self._vector_workers:
+                self._vector_requested.add(character_id)
                 return
             self._vector_workers.add(character_id)
 
@@ -472,6 +476,10 @@ class MemoryServiceAdapter:
             finally:
                 with self._lock:
                     self._vector_workers.discard(character_id)
+                    retry = character_id in self._vector_requested
+                    self._vector_requested.discard(character_id)
+                if retry:
+                    self._schedule_vector_worker(character_id)
 
         try:
             threading.Thread(target=worker, name=f"kira-memory-vectors-{character_id}", daemon=True).start()
@@ -599,6 +607,7 @@ class MemoryServiceAdapter:
 
 # Backwards-compatible service name used by the application composition root.
 MemoryService = MemoryServiceAdapter
+PersonaMemoryService = MemoryServiceAdapter
 
 
 _DEFAULT_MEMORY_SERVICE = None
