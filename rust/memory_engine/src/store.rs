@@ -198,6 +198,28 @@ impl MemoryStore {
         query_fact(&connection, character_id, fact_id)
     }
 
+    /// Return the current certain, non-expired value for a single-valued predicate.
+    pub fn current_value(
+        &self,
+        character_id: &CharacterId,
+        subject: &str,
+        predicate: &str,
+        now: i64,
+    ) -> Result<Option<String>, MemoryError> {
+        self.ensure_scope(character_id)?;
+        if now < 0 || subject.trim().is_empty() || predicate.trim().is_empty() {
+            return Err(MemoryError::InvalidInput("current-value lookup arguments are invalid"));
+        }
+        let connection = self.open_reader(character_id)?;
+        Ok(connection.query_row(
+            "SELECT value FROM facts WHERE character_id=?1 AND subject=?2 AND predicate=?3
+             AND tier='active' AND status='active' AND (valid_to IS NULL OR valid_to>?4)
+             ORDER BY created_at DESC, id LIMIT 1",
+            params![character_id.as_str(), subject, predicate, now],
+            |row| row.get(0),
+        ).optional()?)
+    }
+
     pub fn list_facts(
         &self,
         character_id: &CharacterId,
