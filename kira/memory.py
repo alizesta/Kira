@@ -153,6 +153,14 @@ def max_message_id(character_id=None):
         _sync_out()
 
 
+def max_message_id_strict(character_id=None):
+    _sync_in()
+    try:
+        return repository.max_message_id_strict(character_id)
+    finally:
+        _sync_out()
+
+
 def message_id_for(role, content, character_id=None):
     try:
         return repository.message_id_for(role, content, character_id)
