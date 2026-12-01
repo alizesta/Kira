@@ -1,6 +1,6 @@
 //! Shared SQLite connection, integrity, and online-backup primitives.
-use crate::CoreError;
-use rusqlite::{backup::Backup, Connection, OpenFlags};
+use crate::{CharacterId, CoreError};
+use rusqlite::{backup::Backup, params, Connection, OpenFlags, OptionalExtension};
 use std::{
     fs::File,
     path::Path,
@@ -68,5 +68,47 @@ pub fn create_online_backup(
     verify_integrity(&target)?;
     drop(target);
     File::open(destination)?.sync_all()?;
+    Ok(())
+}
+
+/// Verify the shared character-scope invariant for a domain database.
+pub fn verify_character_scope(
+    connection: &Connection,
+    character_id: &CharacterId,
+) -> Result<(), CoreError> {
+    let required_tables: i64 = connection.query_row(
+        "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name IN ('meta','characters')",
+        [],
+        |row| row.get(0),
+    )?;
+    if required_tables != 2 {
+        return Err(CoreError::Integrity(
+            "required identity tables are missing".to_owned(),
+        ));
+    }
+    let actual: Option<String> = connection.query_row(
+        "SELECT value FROM meta WHERE key='character_id'",
+        [],
+        |row| row.get(0),
+    ).optional()?;
+    let actual = actual.ok_or_else(|| {
+        CoreError::Integrity("database character identity is missing".to_owned())
+    })?;
+    if actual != character_id.as_str() {
+        return Err(CoreError::CharacterMismatch {
+            expected: character_id.to_string(),
+            actual,
+        });
+    }
+    let character_row: bool = connection.query_row(
+        "SELECT EXISTS(SELECT 1 FROM characters WHERE character_id=?1)",
+        params![character_id.as_str()],
+        |row| row.get(0),
+    )?;
+    if !character_row {
+        return Err(CoreError::Integrity(
+            "character identity row is missing".to_owned(),
+        ));
+    }
     Ok(())
 }
