@@ -415,6 +415,17 @@ impl PyMemoryEngine {
         }))
     }
 
+    /// Flush the WAL and create a verified rotating backup during graceful shutdown.
+    fn checkpoint_and_backup(&self, py: Python<'_>) -> PyResult<String> {
+        let store = Arc::clone(&self.store);
+        let character = self.character_id.clone();
+        py.detach(move || {
+            store.checkpoint_and_backup(&character)
+                .map(|path| path.to_string_lossy().into_owned())
+                .map_err(map_error)
+        })
+    }
+
     fn import_legacy_bundle_json(&self, py: Python<'_>, bundle_json: &str, now: i64) -> PyResult<String> {
         let bundle = parse_json(bundle_json, "legacy memory bundle")?;
         let object = bundle.as_object().ok_or_else(|| PyValueError::new_err("legacy bundle must be an object"))?;
