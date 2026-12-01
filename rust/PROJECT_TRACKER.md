@@ -621,3 +621,20 @@ The owner explicitly approved dropping the existing long-term-memory contents in
 - Source changes and the bridge call chain were statically reviewed. No Cargo build, PyO3 build/import, Rust/Python tests or Windows runtime check was run, per owner-managed testing rules.
 - Owner must update the local source from current `new-main`, rebuild/install both Rust extensions with `scripts\build_rust_extension.bat`, and retry Ren. If it still fails, the expanded error now reports the exact offending timestamps needed for the remaining data-specific correction.
 - This targeted incident fix does not mark Project Integrity Tasks 1–3 complete and does not waive their repository-wide audit/remediation sequence.
+
+## Owner-reported PyO3 atomic snapshot API mismatch — targeted correction (2026-12-01)
+
+**Status:** [x] SOURCE / BUILD GUARDS IMPLEMENTED — OWNER WINDOWS REBUILD AND APPLICATION RESTART VERIFICATION PENDING.
+
+**Evidence and correction**
+- The application log repeatedly reports: `SelfAwarenessRuntime` has no attribute `production_snapshot_and_save`, although the current Rust source exposes that method in `rust/emotional_engine/src/python_bridge/runtime_methods/persistence.rs` and the Python adapter calls it.
+- The captured log contains repeated instances of this same ABI/API mismatch; no distinct secondary exception was found in the supplied log.
+- The loaded PyO3 class is therefore inconsistent with the Python adapter's required API. The evidence is consistent with a stale or mismatched installed extension or a process that retained an older imported binary; the precise local cause still requires a fresh process after rebuild.
+- Added a fail-fast method check in `RustEmotionRuntime.create` so an incompatible extension is rejected with a direct rebuild/restart diagnostic instead of failing on every avatar frame.
+- Extended `scripts/smoke_test_rust_extension.py` to require and actually invoke `production_snapshot_and_save`, validate its production DTO, confirm the character-scoped SQLite checkpoint exists, and verify the native telemetry event.
+- Updated `scripts/build_rust_extension.bat` to clean only the `kira-emotional-engine` Cargo package artifacts before rebuilding and to reject a wheel that does not expose the required method immediately after installation.
+
+**Verification boundary**
+- The three source diffs and the method signature/call path were statically reviewed. No Cargo build, PyO3 build/import, test or application runtime was run by the assistant.
+- Owner must fully exit Kira (including background processes), pull `new-main`, run `scripts\\build_rust_extension.bat`, confirm the smoke-test output includes `atomic emotion snapshot/checkpoint`, then relaunch Kira.
+- If the fresh build fails at the new method check, the build now stops before Kira is launched and exposes the remaining extension packaging/build mismatch. If the smoke test passes but an already-running Kira still logs the old error, that process must be restarted to load the rebuilt `.pyd`.
