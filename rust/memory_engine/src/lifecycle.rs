@@ -181,7 +181,7 @@ pub fn update_item(store: &MemoryStore, character_id: &CharacterId, item_id: &st
     if text.chars().count() < 2 || text.chars().count() > 200 {
         return Err(MemoryError::InvalidInput("edited memory text is outside the supported range"));
     }
-    if let Some(fact) = store.list_facts(character_id, true, 10_000)? .into_iter().find(|fact| fact.id.as_str() == item_id || (fact.legacy && fact.origin_key.as_deref() == Some(item_id))) {
+    if let Some(fact) = store.list_facts(character_id, true, 10_000)?.into_iter().find(|fact| fact.id.as_str() == item_id || (fact.legacy && fact.origin_key.as_deref() == Some(item_id))) {
         store.edit_fact_text(character_id, &fact.id, &text, now)?;
         return Ok(true);
     }
