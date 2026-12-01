@@ -411,6 +411,23 @@ class RustEmotionRuntime:
                 ]
         return result
 
+    def initiative_projection(self, character_id: str, now: float) -> dict[str, Any]:
+        """Return the versioned native emotion projection consumed by Initiative."""
+        cid = self._id(character_id)
+        timestamp = float(now)
+        if not math.isfinite(timestamp) or timestamp < 0:
+            raise ValueError("projection timestamp must be finite and non-negative")
+        try:
+            raw = self._runtime.initiative_projection_json(cid, timestamp)
+            result = json.loads(raw)
+        except Exception as error:
+            raise RustEmotionRuntimeUnavailable(
+                "Rust Initiative projection failed"
+            ) from error
+        if not isinstance(result, dict) or result.get("character_id") != cid:
+            raise RustEmotionRuntimeUnavailable("Rust Initiative projection has invalid character scope")
+        return result
+
     def capture_rollback_point(self, character_id: str, now: float) -> Path:
         """Ask the native Rust aggregate to persist its scoped rollback checkpoint."""
         cid = self._id(character_id)
