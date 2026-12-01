@@ -48,16 +48,39 @@ def _sha256(path: Path) -> str:
     return digest.hexdigest()
 
 
-def _copy_sources(data_dir: Path, target_dir: Path, character: str) -> list[tuple[Path, Path]]:
-    copied: list[tuple[Path, Path]] = []
+def _source_snapshot_paths(data_dir: Path, character: str) -> tuple[Path, ...]:
+    paths: list[Path] = []
     for source in _legacy_paths(data_dir, character):
         if not source.is_file():
             continue
-        target = target_dir / source.relative_to(data_dir)
+        paths.append(source)
+        if source.name.endswith(".sqlite3"):
+            for suffix in ("-wal", "-shm"):
+                sidecar = Path(str(source) + suffix)
+                if sidecar.is_file():
+                    paths.append(sidecar)
+    return tuple(paths)
+
+
+def _copy_sources(data_dir: Path, target_dir: Path, character: str) -> list[tuple[Path, Path]]:
+    copied: list[tuple[Path, Path]] = []
+    staging_root = target_dir / ".legacy-snapshots"
+    for source in _legacy_paths(data_dir, character):
+        if not source.is_file():
+            continue
+        relative = source.relative_to(data_dir)
+        target = target_dir / relative
         target.parent.mkdir(parents=True, exist_ok=True)
         if source.name.endswith(".sqlite3"):
-            source_uri = source.resolve().as_uri() + "?mode=ro"
-            with sqlite3.connect(source_uri, uri=True, timeout=5) as source_connection:
+            staged = staging_root / relative
+            staged.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(source, staged)
+            for suffix in ("-wal", "-shm"):
+                sidecar = Path(str(source) + suffix)
+                if sidecar.is_file():
+                    shutil.copy2(sidecar, Path(str(staged) + suffix))
+            staged_uri = staged.resolve().as_uri() + "?mode=ro"
+            with sqlite3.connect(staged_uri, uri=True, timeout=5) as source_connection:
                 with sqlite3.connect(target) as target_connection:
                     source_connection.backup(target_connection)
             shutil.copystat(source, target)
@@ -70,8 +93,7 @@ def _copy_sources(data_dir: Path, target_dir: Path, character: str) -> list[tupl
 def _audit_character(data_dir: Path, character: str) -> dict:
     original_hashes = {
         str(path.relative_to(data_dir)): _sha256(path)
-        for path in _legacy_paths(data_dir, character)
-        if path.is_file()
+        for path in _source_snapshot_paths(data_dir, character)
     }
     with tempfile.TemporaryDirectory(prefix=f"kira-memory-audit-{character}-") as temporary:
         copied = _copy_sources(data_dir, Path(temporary), character)
@@ -128,8 +150,7 @@ def _audit_character(data_dir: Path, character: str) -> dict:
 
     after_original_hashes = {
         str(path.relative_to(data_dir)): _sha256(path)
-        for path in _legacy_paths(data_dir, character)
-        if path.is_file()
+        for path in _source_snapshot_paths(data_dir, character)
     }
     if original_hashes != after_original_hashes:
         raise RuntimeError(f"{character} migration audit modified the original data directory")
