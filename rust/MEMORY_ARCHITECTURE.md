@@ -1,4 +1,4 @@
-> **Status:** Memory Finalization Tasks 1–4 and Structure Tasks 1–3 have source implementations recorded as complete. Task 5 was waived by the owner: existing memory data will not be imported. Task 6 removes all legacy memory-file migration code. The engine now opens a fresh schema-v3 store under `memory_v3/<character_id>`. Workspace builds, extension imports, tests, crash recovery and 1k/10k/100k benchmarks remain owner verification gates; no runtime or benchmark result is claimed.
+> **Status:** Memory Finalization Tasks 1–4 and Structure Tasks 1–3 have source implementations recorded as complete. Task 5 was waived by the owner: existing memory data will not be imported. Task 6 removed all legacy memory-file migration code. The engine now opens a fresh schema-v3 store under `memory_v3/<character_id>`. Workspace builds, extension imports, tests, crash recovery and 1k/10k/100k benchmarks remain owner verification gates; no runtime or benchmark result is claimed.
 > **Replaces:** `kira/persona_memory.py` and `kira/evidence_memory*.py` (the whole Memory module, not individual files).
 > **Not in scope:** chat history (`kira/chat/persistence.py`, `kira/memory.py` is only its compatibility shim), emotion engine, avatar/UI, provider transport.
 
@@ -116,6 +116,14 @@ The application opens one new schema-v3 database per character at `memory_v3/<ch
 
 Chat history remains a distinct, supported ingestion source. The Python application reads ordered rows through `ChatPersistence` and submits bounded batches to Rust. Rust validates character/message scope, records processed message IDs, and advances the history watermark only after each batch commits. This is normal ingestion into the new memory model, not a compatibility reader for the old memory-file formats.
 
+## 12. Python bridge and runtime backfill
+
+The application now uses `kira_memory_engine` through the singleton `kira.services.memory_service.MemoryService`. The bridge binds one `CharacterId` per engine instance, releases the GIL for native operations, applies a 250 ms budget to chat-path reads, and maps validation, storage and timeout failures to Python exceptions. The prompt path degrades to an empty memory block on a failed/slow read and logs the diagnostic; management methods do not swallow errors.
+
+Chat-history backfill is a background, per-character worker. Python supplies ordered rows in batches of at most 500 with original local date/hour/timestamp and the style-probe result. Rust records processed message IDs and advances the watermark only after a batch succeeds. Runtime settings map `memory_top_k`, embedding backend/model/provider, and usage reporting into the native service; model-writer enablement remains controlled by `brain_memory_writer`. The optional writer still runs as a Python LLM call; Rust validates the returned facts, quote provenance, idempotency, and writer cursor.
+
+The updater builds and installs both Rust wheels. If either native extension fails to build or import, update exits with an error and does not silently revert memory authority to Python. Owner-run build, fixture, crash-recovery, benchmark and Windows runtime acceptance remain pending.
+
 ## 13. Targets and verification
 
 Targets (to be measured by the owner; no result is claimed here): retrieval p95 ≤ 25 ms at 100 000 facts excluding embedding-provider time; observation write ≤ 10 ms per message; retrieval cost independent of archived/unrelated facts; zero cross-character reads in the isolation suite.
@@ -126,10 +134,3 @@ Evidence: frozen parity fixtures generated from the Python implementations (norm
 `rusqlite` (features `bundled`, `backup`), `regex`, `serde`, `serde_json`, `pyo3` (already used by the emotional engine). No other crates. IDs, time and errors use `std` only.
 
 
-## 12. Python bridge and runtime backfill
-
-The application now uses `kira_memory_engine` through the singleton `kira.services.memory_service.MemoryService`. The bridge binds one `CharacterId` per engine instance, releases the GIL for native operations, applies a 250 ms budget to chat-path reads, and maps validation, storage and timeout failures to Python exceptions. The prompt path degrades to an empty memory block on a failed/slow read and logs the diagnostic; management methods do not swallow errors.
-
-Chat-history backfill is a background, per-character worker. Python supplies ordered rows in batches of at most 500 with original local date/hour/timestamp and the style-probe result. Rust records processed message IDs and advances the watermark only after a batch succeeds. Runtime settings map `memory_top_k`, embedding backend/model/provider, and usage reporting into the native service; model-writer enablement remains controlled by `brain_memory_writer`. The optional writer still runs as a Python LLM call; Rust validates the returned facts, quote provenance, idempotency, and writer cursor.
-
-The updater builds and installs both Rust wheels. If either native extension fails to build or import, update exits with an error and does not silently revert memory authority to Python. Owner-run build, fixture, crash-recovery, benchmark and Windows runtime acceptance remain pending.
