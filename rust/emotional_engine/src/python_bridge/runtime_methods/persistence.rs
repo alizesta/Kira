@@ -344,8 +344,6 @@ impl PySelfAwarenessRuntime {
         })
     }
 }
-}
-
 
 #[cfg(test)]
 mod tests {
