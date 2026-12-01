@@ -73,6 +73,99 @@ fn validate_bundle_limits(
     Ok(())
 }
 
+fn valid_legacy_day_key(value: &str) -> bool {
+    let bytes = value.as_bytes();
+    if bytes.len() != 10 || bytes[4] != b'-' || bytes[7] != b'-'
+        || !bytes.iter().enumerate().all(|(index, byte)| index == 4 || index == 7 || byte.is_ascii_digit())
+    {
+        return false;
+    }
+    let year = value[0..4].parse::<u32>().ok();
+    let month = value[5..7].parse::<u32>().ok();
+    let day = value[8..10].parse::<u32>().ok();
+    let (Some(year), Some(month), Some(day)) = (year, month, day) else { return false; };
+    let leap = year % 4 == 0 && (year % 100 != 0 || year % 400 == 0);
+    let days_in_month = match month {
+        1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
+        4 | 6 | 9 | 11 => 30,
+        2 if leap => 29,
+        2 => 28,
+        _ => return false,
+    };
+    (1..=days_in_month).contains(&day)
+}
+
+fn legacy_counter(value: Option<&Value>, field: &'static str) -> Result<u64, MemoryError> {
+    let Some(value) = value else { return Ok(0); };
+    if value.is_null() { return Ok(0); }
+    let number = value.as_u64().or_else(|| {
+        value.as_f64().filter(|number| number.is_finite() && *number >= 0.0 && *number <= 1_000_000_000.0)
+            .map(|number| number as u64)
+    }).ok_or(MemoryError::InvalidInput(field))?;
+    if number > 1_000_000_000 {
+        return Err(MemoryError::InvalidInput(field));
+    }
+    Ok(number)
+}
+
+fn parse_legacy_habits(value: Option<&Value>) -> Result<Option<HabitRecord>, MemoryError> {
+    let Some(value) = value else { return Ok(None); };
+    if value.is_null() { return Ok(None); }
+    let row = value.as_object().ok_or(MemoryError::InvalidInput("legacy habits must be an object"))?;
+
+    let hours = match row.get("hours") {
+        None => vec![0; 24],
+        Some(Value::Array(values)) if values.len() == 24 => values.iter()
+            .map(|value| legacy_counter(Some(value), "legacy habit hour counter is invalid"))
+            .collect::<Result<Vec<_>, _>>()?,
+        Some(_) => return Err(MemoryError::InvalidInput("legacy habit hours must contain 24 valid counters")),
+    };
+    let messages = legacy_counter(row.get("messages"), "legacy habit message counter is invalid")?;
+    let chars = legacy_counter(row.get("chars"), "legacy habit character counter is invalid")?;
+
+    let days = match row.get("days") {
+        None => Vec::new(),
+        Some(Value::Array(values)) if values.len() <= 400 => {
+            let mut days = Vec::with_capacity(values.len());
+            for value in values {
+                let day = value.as_str().ok_or(MemoryError::InvalidInput("legacy habit day must be a date string"))?;
+                if !valid_legacy_day_key(day) || days.iter().any(|existing| existing == day) {
+                    return Err(MemoryError::InvalidInput("legacy habit day is invalid or duplicated"));
+                }
+                days.push(day.to_owned());
+            }
+            days
+        }
+        Some(_) => return Err(MemoryError::InvalidInput("legacy habit days exceed the supported shape")),
+    };
+
+    let first_seen = match row.get("first_seen") {
+        None | Some(Value::Null) => None,
+        Some(value) => {
+            let timestamp = value.as_i64().or_else(|| value.as_f64()
+                .filter(|number| number.is_finite() && *number >= 0.0 && *number <= 4_102_444_800.0)
+                .map(|number| number as i64))
+                .filter(|number| *number >= 0 && *number <= 4_102_444_800)
+                .ok_or(MemoryError::InvalidInput("legacy first_seen timestamp is invalid"))?;
+            Some(timestamp)
+        }
+    };
+    let first_seen_date = match row.get("first_seen_date") {
+        None | Some(Value::Null) => None,
+        Some(Value::String(day)) if valid_legacy_day_key(day) => Some(day.clone()),
+        Some(_) => return Err(MemoryError::InvalidInput("legacy first_seen_date is invalid")),
+    };
+
+    Ok(Some(HabitRecord {
+        hour_counts: hours,
+        messages,
+        chars,
+        first_seen,
+        first_seen_date,
+        days,
+    }))
+}
+
 pub fn import_legacy_bundle(
     store: &MemoryStore,
     character: &CharacterId,
@@ -84,7 +177,7 @@ pub fn import_legacy_bundle(
     let summaries = read_bundle_array(object, "summaries")?;
     let voices = read_bundle_array(object, "voice")?;
     let quarantine = read_bundle_array(object, "quarantine")?;
-    let habits = object.get("habits").cloned();
+    let habits = parse_legacy_habits(object.get("habits"))?;
     let metadata = object.get("metadata").and_then(Value::as_object).cloned().unwrap_or_default();
     validate_bundle_limits(&facts, &summaries, &voices, &quarantine)?;
     let mut fact_ids = std::collections::HashMap::<String, FactId>::new();
@@ -227,22 +320,8 @@ pub fn import_legacy_bundle(
         voice_count += 1;
     }
 
-    if let Some(value) = habits {
-        if let Some(row) = value.as_object() {
-            let hours: Vec<u64> = row.get("hours").and_then(Value::as_array)
-                .map(|items| items.iter().map(|v| v.as_u64().unwrap_or(0)).collect()).unwrap_or_else(|| vec![0;24]);
-            if hours.len() == 24 {
-                let days: Vec<String> = row.get("days").and_then(Value::as_array)
-                    .map(|items| items.iter().filter_map(Value::as_str).map(str::to_owned).collect()).unwrap_or_default();
-                let first_seen = row.get("first_seen").and_then(|v| v.as_i64().or_else(|| v.as_f64().filter(|n| n.is_finite()).map(|n| n as i64))).filter(|n| *n >= 0);
-                store.set_habits(&character, &HabitRecord {
-                    hour_counts: hours, messages: row.get("messages").and_then(Value::as_u64).unwrap_or(0),
-                    chars: row.get("chars").and_then(Value::as_u64).unwrap_or(0), first_seen,
-                    first_seen_date: row.get("first_seen_date").and_then(Value::as_str).map(str::to_owned),
-                    days,
-                })?;
-            }
-        }
+    if let Some(habits) = habits.as_ref() {
+        store.set_habits(&character, habits)?;
     }
     let mut quarantine_count = 0usize;
     for item in quarantine.iter() {
@@ -324,6 +403,27 @@ mod tests {
         let mut conflicting = draft;
         conflicting.value = "coffee".to_owned();
         assert!(!legacy_fact_matches(&record, &conflicting));
+    }
+
+    #[test]
+    fn legacy_habits_reject_invalid_counters_and_dates() {
+        let invalid_hours = json!({"hours": [1; 23]});
+        assert!(parse_legacy_habits(Some(&invalid_hours)).is_err());
+
+        let invalid_counter = json!({"hours": [0; 24], "messages": -1});
+        assert!(parse_legacy_habits(Some(&invalid_counter)).is_err());
+
+        let invalid_date = json!({"hours": [0; 24], "days": ["2025-02-30"]});
+        assert!(parse_legacy_habits(Some(&invalid_date)).is_err());
+
+        let duplicate_days = json!({"hours": [0; 24], "days": ["2025-01-01", "2025-01-01"]});
+        assert!(parse_legacy_habits(Some(&duplicate_days)).is_err());
+    }
+
+    #[test]
+    fn absent_legacy_habits_remain_absent() {
+        assert!(parse_legacy_habits(None).expect("missing habits are valid").is_none());
+        assert!(parse_legacy_habits(Some(&Value::Null)).expect("null habits are valid").is_none());
     }
 
     #[test]
