@@ -599,7 +599,8 @@ impl PySelfAwarenessRuntime {
     ) -> PyResult<Vec<(String, f64)>> {
         py.detach(move || {
             let signals = parse_signals_strict(names)?;
-            Ok(crate::memory::interaction_memory_candidates(&signals))
+            Ok(crate::memory::interaction_memory_candidates(&signals)
+                .into_iter().map(|(name, score)| (name.to_owned(), score)).collect())
         })
     }
 
