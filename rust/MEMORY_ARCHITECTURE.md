@@ -49,8 +49,8 @@ rust/memory_engine/src/
   index/            inverted index (postings), BM25, rank_texts
   vectors/          vector storage, index contract, quantized flat index, candidate-restricted similarity
   retrieve/         query planning, fusion (RRF), pinned set, time/supersession filters
-  prompt/           memory block builder, budget fitting, digest, interest line, follow-up query
-  lifecycle/        TTL sweep, tiers (active/archive), summaries, consolidation, retention
+  prompt.rs         memory block builder, budget fitting, digest, interest line, follow-up query
+  lifecycle.rs      TTL sweep, tiers (active/archive), summaries, consolidation, retention
   migrate/          read-only import of legacy JSON + SQLite, verification
   python.rs         PyO3 boundary (feature `python-extension`)
 ```
