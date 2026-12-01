@@ -1,10 +1,14 @@
 //! Runtime policy configuration for the deterministic emotional engine.
 use crate::relationship::RelationshipDeltas;
+use crate::policy::{BEHAVIOR_HALF_LIFE_SECONDS, EMOTION_HALF_LIFE_SECONDS, ENERGY_RECOVERY_PER_SECOND, MAX_EVENT_HISTORY, POLICY_VERSION};
+use kira_core::PolicyVersion;
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Copy, Debug, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub(super) struct RuntimeConfig {
+    #[serde(default = "default_policy_version")]
+    pub(super) policy_version: PolicyVersion,
     pub(super) emotion_half_life_s: f64,
     pub(super) behavior_half_life_s: f64,
     pub(super) energy_recovery_per_second: f64,
@@ -19,12 +23,15 @@ pub(super) struct RuntimeConfig {
     pub(super) decay_rate: f64,
 }
 
+fn default_policy_version() -> PolicyVersion { POLICY_VERSION }
+
 impl Default for RuntimeConfig {
     fn default() -> Self {
         Self {
-            emotion_half_life_s: 1_320.0,
-            behavior_half_life_s: 3_300.0,
-            energy_recovery_per_second: 0.0032,
+            policy_version: POLICY_VERSION,
+            emotion_half_life_s: EMOTION_HALF_LIFE_SECONDS,
+            behavior_half_life_s: BEHAVIOR_HALF_LIFE_SECONDS,
+            energy_recovery_per_second: ENERGY_RECOVERY_PER_SECOND,
             user_message_energy_cost: 0.7,
             reply_energy_cost: 0.35,
             relationship_tension_recovery_per_day: 2.0,
@@ -32,7 +39,7 @@ impl Default for RuntimeConfig {
             wait_after_s: 2_700.0,
             away_after_s: 21_600.0,
             very_long_away_s: 86_400.0,
-            event_limit: 80,
+            event_limit: MAX_EVENT_HISTORY,
             decay_rate: 1.0,
         }
     }
@@ -78,6 +85,7 @@ impl ConfigOverrides {
             wait_after_s: self.wait_after_s.unwrap_or(base.wait_after_s),
             away_after_s: self.away_after_s.unwrap_or(base.away_after_s),
             very_long_away_s: self.very_long_away_s.unwrap_or(base.very_long_away_s),
+            policy_version: base.policy_version,
             event_limit: self.event_limit.unwrap_or(base.event_limit),
             decay_rate: self.decay_rate.unwrap_or(base.decay_rate),
         })
