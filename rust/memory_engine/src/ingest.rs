@@ -451,11 +451,16 @@ pub fn observe_message(
         // transaction that clears memory. Queued observations from before that
         // operation must not repopulate the store when their worker runs later.
         if let Ok(source_id) = message_id.parse::<i64>() {
-            let watermark: i64 = transaction.query_row(
-                "SELECT COALESCE(CAST((SELECT value FROM meta WHERE key='history_watermark') AS INTEGER), 0)",
-                [],
-                |row| row.get(0),
-            )?;
+            if source_id < 0 {
+                return Err(MemoryError::InvalidInput("message ID must be non-negative"));
+            }
+            let watermark = read_meta_tx(transaction, "history_watermark")?
+                .unwrap_or_else(|| "0".to_owned())
+                .parse::<i64>()
+                .map_err(|_| MemoryError::CorruptDatabase("history watermark is not numeric".to_owned()))?;
+            if watermark < 0 {
+                return Err(MemoryError::CorruptDatabase("history watermark is negative".to_owned()));
+            }
             if source_id <= watermark {
                 return Ok(ObservationReport::default());
             }
