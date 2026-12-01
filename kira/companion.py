@@ -1,7 +1,10 @@
 import base64
 
-from PySide6.QtCore import Qt, Signal, QThread, QBuffer, QIODevice, QTimer, QEasingCurve, QPropertyAnimation
-from PySide6.QtGui import QGuiApplication, QPixmap, QFontMetrics, QKeySequence, QShortcut
+from pathlib import Path
+
+from PySide6.QtCore import Qt, Signal, QThread, QBuffer, QIODevice, QTimer, QEasingCurve, QPropertyAnimation, QRectF
+from PySide6.QtGui import (QGuiApplication, QPixmap, QFontMetrics, QKeySequence, QShortcut, QPainter,
+                           QColor, QPen, QBrush, QConicalGradient, QPainterPath)
 from PySide6.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QTextBrowser, QPushButton, QFrame, QToolButton, QLabel,
                                QFileDialog)
 from . import attachments as att
@@ -11,6 +14,92 @@ from .ui_widgets import ChatInput
 from .pet import PetController
 
 RATIO = 1536 / 1024 * 1.02
+KIRA_OVERLAY_PORTRAIT = Path(__file__).resolve().parent.parent / "assets" / "characters" / "kira_overlay_portrait.jpg"
+
+
+class CompanionPortraitView(AvatarView):
+    """Static neon profile portrait for Kira; other characters keep their existing animated artwork."""
+
+    def __init__(self, animator, parent=None, draggable=False):
+        super().__init__(animator, parent=parent, draggable=draggable)
+        self._portrait = QPixmap(str(KIRA_OVERLAY_PORTRAIT))
+
+    @property
+    def portrait_mode(self):
+        return bool(self.anim.kira_art_active and not self._portrait.isNull())
+
+    def refresh_art_mode(self):
+        """Only animated character artwork needs to keep the full-rate avatar timer active."""
+        if self.portrait_mode:
+            self.anim._avatar_views.discard(self)
+            self.anim.refresh_animation_rate()
+        else:
+            self.anim.register_view(self)
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        self.refresh_art_mode()
+
+    def paintEvent(self, event):
+        if not self.portrait_mode:
+            super().paintEvent(event)
+            return
+
+        side = min(self.width(), self.height())
+        if side <= 0:
+            return
+        outer = QRectF(
+            (self.width() - side) / 2 + 3,
+            (self.height() - side) / 2 + 3,
+            side - 6,
+            side - 6,
+        )
+        photo = outer.adjusted(8, 8, -8, -8)
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        p.setRenderHint(QPainter.SmoothPixmapTransform)
+
+        # Layered purple/cyan glow around the circular photo.
+        for width, alpha in ((18, 24), (12, 46), (7, 88)):
+            p.setPen(QPen(QColor(151, 67, 255, alpha), width))
+            p.setBrush(Qt.NoBrush)
+            p.drawEllipse(outer)
+
+        image_path = QPainterPath()
+        image_path.addEllipse(photo)
+        p.save()
+        p.setClipPath(image_path)
+        src_side = min(self._portrait.width(), self._portrait.height())
+        src = QRectF(
+            (self._portrait.width() - src_side) / 2,
+            (self._portrait.height() - src_side) / 2,
+            src_side,
+            src_side,
+        )
+        p.drawPixmap(photo, self._portrait, src)
+        p.restore()
+
+        gradient = QConicalGradient(photo.center(), -90)
+        gradient.setColorAt(0.00, QColor("#B978FF"))
+        gradient.setColorAt(0.32, QColor("#69E8FF"))
+        gradient.setColorAt(0.67, QColor("#F17BFF"))
+        gradient.setColorAt(1.00, QColor("#B978FF"))
+        p.setBrush(Qt.NoBrush)
+        p.setPen(QPen(QBrush(gradient), 4))
+        p.drawEllipse(photo.adjusted(1, 1, -1, -1))
+        p.setPen(QPen(QColor(222, 197, 255, 125), 1))
+        p.drawEllipse(photo.adjusted(4, 4, -4, -4))
+        p.end()
+
+    def mouseReleaseEvent(self, event):
+        if self._press is not None:
+            pet = self._pet()
+            moved = pet.release() if pet is not None else self._moved
+            if not moved:
+                self.clicked.emit("face")
+        self._press = None
+
+
 
 
 class CompanionWindow(QWidget):
@@ -24,8 +113,10 @@ class CompanionWindow(QWidget):
                          | Qt.NoDropShadowWindowHint)
         self.setWindowTitle("Kira Companion")
         self.setAttribute(Qt.WA_TranslucentBackground, True)   # no background at all
-        self.ratio = RATIO
-        self.view = AvatarView(animator, draggable=True)
+        self.ratio = 1.0 if animator.kira_art_active else RATIO
+        self._normal_height = 620
+        self._portrait_height = 190
+        self.view = CompanionPortraitView(animator, draggable=True)
         animator.art_changed.connect(self.apply_art)
         self.clicked = self.view.clicked
         layout = QVBoxLayout(self)
@@ -36,17 +127,18 @@ class CompanionWindow(QWidget):
         self.chat_button.setToolTip("باز کردن گفت‌وگو")
         self.chat_button.setAccessibleName("باز کردن گفت‌وگو")
         self.chat_button.setCursor(Qt.PointingHandCursor)
-        self.chat_button.setFixedSize(38, 38)
+        self.chat_button.setFixedSize(28, 28)
         self.chat_button.setStyleSheet(
-            "QToolButton{background:rgba(18,24,48,185);color:#8CF5FF;"
-            "border:1px solid rgba(108,220,255,190);border-radius:19px;"
-            "font-size:21pt;font-weight:600;}"
-            "QToolButton:hover{background:rgba(54,65,112,225);color:white;}"
+            "QToolButton{background:rgba(18,18,48,220);color:#D8B8FF;"
+            "border:1px solid rgba(181,116,255,225);border-radius:14px;"
+            "font-size:15pt;font-weight:600;padding:0;}"
+            "QToolButton:hover{background:rgba(92,48,156,235);color:white;"
+            "border:1px solid rgba(111,232,255,235);}"
         )
         self.chat_button.clicked.connect(self.chat_requested.emit)
         self.chat_button.raise_()
         self.pet = PetController(self, animator)
-        self.set_height(620)
+        self.set_height(self._portrait_height if self.view.portrait_mode else self._normal_height)
 
     def wheelEvent(self, event):
         step = 1.08 if event.angleDelta().y() > 0 else 1 / 1.08
@@ -63,14 +155,24 @@ class CompanionWindow(QWidget):
             self.show()
 
     def apply_art(self):
-        """The active character changed: keep the window height, adopt the proportions of the new picture."""
-        ratio = self.view.anim.window_ratio
-        self.ratio = ratio if ratio else RATIO
-        self.set_height(self.height())
+        """Switch only Kira to the static profile portrait; preserve other characters' existing artwork."""
+        self.view.refresh_art_mode()
+        if self.view.portrait_mode:
+            self.ratio = 1.0
+            self.set_height(self._portrait_height)
+        else:
+            ratio = self.view.anim.window_ratio
+            self.ratio = ratio if ratio else RATIO
+            self.set_height(self._normal_height)
 
     def set_height(self, h):
-        h = int(max(300, min(1100, h)))
-        self.resize(int(h / self.ratio), h)
+        if self.view.portrait_mode:
+            self._portrait_height = int(max(150, min(220, h)))
+            height = self._portrait_height
+        else:
+            self._normal_height = int(max(300, min(1100, h)))
+            height = self._normal_height
+        self.resize(int(height / self.ratio), height)
 
     def showEvent(self, e):
         self.visibility.emit(True)
@@ -84,9 +186,12 @@ class CompanionWindow(QWidget):
 
     def resizeEvent(self, e):
         super().resizeEvent(e)
-        margin = 10
+        margin = 6
         x = max(margin, self.width() - self.chat_button.width() - margin)
-        y = max(margin, self.height() - self.chat_button.height() - margin)
+        if self.view.portrait_mode:
+            y = max(margin, (self.height() - self.chat_button.height()) // 2)
+        else:
+            y = max(margin, self.height() - self.chat_button.height() - margin)
         self.chat_button.move(x, y)
         self.chat_button.raise_()
         self.geometry_changed.emit()
@@ -240,7 +345,7 @@ class CompanionBubble(QWidget):
         self.edit.filesDropped.connect(self.add_paths)
         self.edit.imagePasted.connect(self.add_pasted_image)
         self.send.clicked.connect(self._submit)
-        self.resize(420, 320)
+        self.resize(360, 250)
 
     # ---- image-search switch (shared with the main window) ----
     def _update_img_tip(self):
@@ -418,7 +523,7 @@ class CompanionBubble(QWidget):
         if companion is not None:
             self.place_beside(companion)
         else:
-            self.resize(420, 112)
+            self.resize(360, 88)
         self.show()
         self.raise_()
         self._preview_timer.start(10000)
@@ -508,9 +613,9 @@ class CompanionBubble(QWidget):
         """Prefer the left side, switch right when needed, and keep the bubble inside the same screen."""
         g = companion.frameGeometry()
         screen = (QGuiApplication.screenAt(g.center()) or QGuiApplication.primaryScreen()).availableGeometry()
-        height = 320 if self._composer_open else 112
+        height = 250 if self._composer_open else 88
         h = min(height, max(1, screen.height() - 20))
-        self.resize(min(420, max(1, screen.width() - 20)), h)
+        self.resize(min(360, max(1, screen.width() - 20)), h)
         left_x = g.left() - self.width() - 6
         right_x = g.right() + 6
         if left_x >= screen.left():
