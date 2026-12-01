@@ -14,7 +14,7 @@ use std::{
     },
     ops::Deref,
     mem::ManuallyDrop,
-    time::{Duration, SystemTime, UNIX_EPOCH},
+    time::{SystemTime, UNIX_EPOCH},
 };
 
 pub const SCHEMA_VERSION: i64 = 2;
@@ -1042,11 +1042,7 @@ impl MemoryStore {
         let mut destination = self.lock_writer()?;
         create_verified_backup(&destination, &self.directory, character_id)?;
         let source = open_verified_backup(&backup_path, character_id)?;
-        {
-            let mut backup = Backup::new(&source, &mut destination)?;
-            backup.run_to_completion(16, Duration::from_millis(10), None)?;
-        }
-        verify_integrity(&destination)?;
+        kira_core::sqlite::restore_online_backup(&source, &mut destination)?;
         verify_identity(&destination, character_id)?;
         destination.execute_batch("PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL; PRAGMA foreign_keys=ON;")?;
         let journal_mode: String =
