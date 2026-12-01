@@ -327,11 +327,11 @@ pub fn retrieve_hybrid_cached(
         if !candidates.is_empty() {
             let ids: Vec<&String> = candidates.iter().collect();
             for chunk in ids.chunks(400) {
-                let placeholders = (0..chunk.len()).map(|i| format!("?{}", i + 2)).collect::<Vec<_>>().join(",");
+                let placeholders = (0..chunk.len()).map(|i| format!("?{}", i + 4)).collect::<Vec<_>>().join(",");
                 let sql = format!(
                     "SELECT fact_id,quantized,scale FROM vectors
-                     WHERE character_id=?1 AND model_tag=?{} AND dim=?{} AND fact_id IN ({})",
-                    chunk.len() + 2, chunk.len() + 3, placeholders
+                     WHERE character_id=?1 AND model_tag=?2 AND dim=?3 AND fact_id IN ({})",
+                    placeholders
                 );
                 let mut statement = connection.prepare(&sql)?;
                 let mut values: Vec<rusqlite::types::Value> = Vec::with_capacity(chunk.len() + 3);
