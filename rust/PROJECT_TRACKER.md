@@ -167,7 +167,7 @@
 - Allowed dependencies: `rusqlite` (bundled, backup), `regex`, `serde`, `serde_json`, `pyo3`. Record anything else in the task first.
 
 ## Memory Finalization Task 1 — Build Readiness and Lockfile
-**Status:** [ ] TODO
+**Status:** [~] - @Hana (2026-12-01)
 
 **Scope**
 - Make `rust/Cargo.lock` consistent with the workspace (memory crate, `regex`, `rusqlite` bundled/backup) so `cargo build --locked` works on Rust 1.85+ (if the agent cannot run Cargo, produce the exact change and mark the lockfile step owner-pending). If `Structure Task 1` lands first, include its new crate.
