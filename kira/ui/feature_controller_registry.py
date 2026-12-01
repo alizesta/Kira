@@ -28,10 +28,17 @@ class FeatureControllerRegistry:
     ):
         snapshot = dict(controllers)
         self._lazy_factories = bool(lazy_factories)
-        self._factories = (
-            MappingProxyType(snapshot) if self._lazy_factories else MappingProxyType({})
-        )
-        self._controllers = {} if self._lazy_factories else snapshot
+        if self._lazy_factories:
+            # Keep already-built controllers available immediately; defer only factories.
+            self._factories = MappingProxyType({
+                name: value for name, value in snapshot.items() if callable(value)
+            })
+            self._controllers = {
+                name: value for name, value in snapshot.items() if not callable(value)
+            }
+        else:
+            self._factories = MappingProxyType({})
+            self._controllers = snapshot
         self._constructing: list[str] = []
 
     def _materialize(self, feature: str):

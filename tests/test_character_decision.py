@@ -4,7 +4,6 @@ from unittest import mock
 from kira.character.decision import BEHAVIOUR_GUIDES, DecisionEngine, decide as decide_character
 from kira.character.traits import BASE_TRAITS
 from kira.character.initiative import InitiativeEngine
-from kira.character.learning import detect_feedback
 from kira.personas import CHARACTERS
 from kira import mood
 from kira.chat.context_builder import ContextBuilder, ContextRequest, latest_user_text
@@ -54,9 +53,9 @@ class CharacterDecisionTests(unittest.TestCase):
         self.assertEqual(decision.traits["playfulness"], 1.0)
 
     def test_feedback_detector_requires_specific_style_language(self):
-        self.assertEqual(detect_feedback("این شوخی خوب بود"), "liked_teasing")
-        self.assertEqual(detect_feedback("شوخی نکن"), "disliked_teasing")
-        self.assertEqual(detect_feedback("فردا امتحان دارم"), None)
+        self.assertEqual(mood.detect_feedback("این شوخی خوب بود"), "liked_teasing")
+        self.assertEqual(mood.detect_feedback("شوخی نکن"), "disliked_teasing")
+        self.assertEqual(mood.detect_feedback("فردا امتحان دارم"), None)
 
     def test_builtin_characters_have_distinct_baseline_decisions(self):
         expected = {"kira": "playful", "ren": "curious", "mika": "affectionate"}
