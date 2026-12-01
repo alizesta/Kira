@@ -328,3 +328,28 @@ use super::*;
         fs::remove_dir_all(root).unwrap();
     }
 
+    #[test]
+    fn model_fact_expiry_rejects_noncanonical_calendar_dates() {
+        let (root, character, store) = test_store("model-expiry-date", "mika");
+        let sources = vec![ModelSource {
+            source_id: "9".to_owned(),
+            speaker: "user".to_owned(),
+            text: "I live in Berlin".to_owned(),
+        }];
+        let raw = json!({"facts": [{
+            "subject": "user", "predicate": "place", "value": "Berlin",
+            "text": "He lives in Berlin", "category": "temporary", "status": "active",
+            "valid_to": "2025-01-01garbage",
+            "quotes": [{"source_id": "9", "speaker": "user", "quote": "I live in Berlin"}]
+        }]}).to_string();
+        let report = ingest_model_facts(
+            &store, &character, "model-expiry-date-batch", &raw, &sources, 100,
+        ).unwrap().unwrap();
+        assert_eq!(report.accepted, 0);
+        assert!(report.rejected.iter().any(|reason| reason.contains("YYYY-MM-DD")));
+        assert!(store.list_facts(&character, true, 100).unwrap().is_empty());
+        assert_eq!(store.memory_counts(&character).unwrap().quarantine_items, 1);
+        drop(store);
+        fs::remove_dir_all(root).unwrap();
+    }
+
