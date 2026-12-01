@@ -287,7 +287,10 @@ class ServiceModule:
                 try:
                     self._container.unregister(self.service_key)
                 except Exception:
-                    pass
+                    _LOGGER.exception(
+                        "Service %s unregister failed after startup error",
+                        self.service_key,
+                    )
             self._instance = None
             self._registered = False
             self._started = False
