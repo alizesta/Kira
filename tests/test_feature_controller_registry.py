@@ -149,11 +149,13 @@ class FeatureControllerRegistryTests(unittest.TestCase):
             "adapters": ADAPTER_FIELDS,
             "views": VIEW_FIELDS,
         }
-        self.assertEqual(
-            set(CONTROLLER_ACCESS),
-            {"runtime", "chat", "session", "lifecycle", "attachments_vision",
-             "provider_settings", "character_settings", "voice_settings"},
-        )
+        primary_controllers = {
+            "runtime", "chat", "session", "lifecycle", "attachments_vision",
+            "provider_settings", "character_settings", "voice_settings",
+        }
+        self.assertTrue(primary_controllers.issubset(CONTROLLER_ACCESS))
+        self.assertIn("attachments", CONTROLLER_ACCESS)
+        self.assertIn("game_audio", CONTROLLER_ACCESS)
         for feature, access in CONTROLLER_ACCESS.items():
             for namespace, root_fields in roots.items():
                 self.assertTrue(

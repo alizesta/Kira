@@ -69,8 +69,10 @@ class BrainReflectionServiceTests(unittest.TestCase):
             self.assertIn("reflection_application", ids)
             manager.start("reflection_application")
             self.assertEqual(manager.state("brain_application"), ModuleState.STARTED)
-            self.assertIsInstance(container.resolve("brain_application_service"), BrainApplicationService)
-            self.assertIsInstance(container.resolve("reflection_application_service"), ReflectionApplicationService)
+            brain = container.resolve("brain_application_service").activate()
+            reflection = container.resolve("reflection_application_service").activate()
+            self.assertIsInstance(brain, BrainApplicationService)
+            self.assertIsInstance(reflection, ReflectionApplicationService)
         finally:
             manager.shutdown()
             bus.close()

@@ -317,9 +317,9 @@ class FeatureModuleRegistrationTests(unittest.TestCase):
 
         organization = self.container.resolve(
             "conversation_organization_application_service"
-        )
-        search = self.container.resolve("chat_search_application_service")
-        transfer = self.container.resolve("chat_transfer_application_service")
+        ).activate()
+        search = self.container.resolve("chat_search_application_service").activate()
+        transfer = self.container.resolve("chat_transfer_application_service").activate()
 
         self.assertIsInstance(organization, ChatOrganizationService)
         self.assertIsInstance(search, ChatSearchService)
