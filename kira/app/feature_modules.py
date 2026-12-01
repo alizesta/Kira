@@ -88,8 +88,8 @@ def register_application_modules(
 
     # Each concrete implementation is imported only by its owning factory.
     def create_memory_service() -> Any:
-        from ..services.memory_service import PersonaMemoryService
-        return PersonaMemoryService()
+        from ..services.memory_service import get_default_memory_service
+        return get_default_memory_service()
 
     def create_mood_service() -> Any:
         from ..services.mood_service import MoodStateService
