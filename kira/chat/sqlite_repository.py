@@ -27,6 +27,7 @@ DEFAULT_CHARACTER = "kira"
 SCHEMA_VERSION = 2
 SNAPSHOTS_KEEP = 5
 MAX_PENDING_MESSAGES = 500
+MAX_PENDING_MEMORY_BYTES = 16 * 1024 * 1024
 MAX_PENDING_SPOOL_BYTES = 64 * 1024 * 1024
 # Connection timeout policy is owned by sqlite_connection.SqliteConnectionManager.
 
@@ -102,6 +103,7 @@ class SqliteChatRepository:
             set_error=lambda message: setattr(self, "last_error", message),
             note_error=self._note_error,
             max_pending=MAX_PENDING_MESSAGES,
+            max_pending_bytes=MAX_PENDING_MEMORY_BYTES,
             max_spool_bytes=MAX_PENDING_SPOOL_BYTES,
             persistence_error=PersistenceError,
         )
@@ -844,8 +846,10 @@ class SqliteChatRepository:
                 raise PersistenceError(f"پاک‌سازی ناموفق بود؛ داده‌ها حذف نشدند یا Snapshot قبلی حفظ شد. ({exc})") from exc
             if character_id is None:
                 self._pending.clear()
+                self._pending_queue.reset_pending_bytes()
             else:
                 self._pending[:] = [row for row in self._pending if row[2] != _character_id(character_id)]
+                self._pending_queue.recalculate_pending_bytes()
 
     def import_messages(self, source) -> int:
         """Append missing messages while preserving all non-conflicting message IDs."""
