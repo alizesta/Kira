@@ -42,7 +42,7 @@ try {
     if (-not (Test-Path -LiteralPath $parent)) { New-Item -ItemType Directory -Path $parent -Force | Out-Null }
     Copy-Item -LiteralPath $source -Destination $target -Force; $saved++
   }
-  if ($saved -eq 0) { throw 'No executable/configuration files found; refusing empty snapshot.' }
+  if ($saved -eq 0) { throw 'No files found; refusing empty snapshot.' }
   [IO.File]::WriteAllText((Join-Path $destination 'PREVIOUS_COMMIT.txt'),$head)
   [IO.File]::WriteAllText((Join-Path $destination 'PREVIOUS_BRANCH.txt'),$branch)
   [IO.File]::WriteAllText((Join-Path $destination 'BACKUP_FILE_COUNT.txt'),[string]$saved)
