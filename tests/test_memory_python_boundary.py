@@ -18,10 +18,14 @@ RETIRED_MODULES = (
     "evidence_memory_storage.py",
 )
 RETIRED_IMPORT = re.compile(
-    r"^\s*(?:from\s+(?:\.\.?\.)?(?:persona_memory|evidence_memory|"
-    r"evidence_memory_(?:index|models|repository|retrieval|storage))\s+import|"
-    r"import\s+kira\.(?:persona_memory|evidence_memory|"
-    r"evidence_memory_(?:index|models|repository|retrieval|storage)))(?:\s|$)",
+    r"^\\s*(?:"
+    r"from\\s+\\.{1,3}\\s+import\\s+(?:persona_memory|evidence_memory|"
+    r"evidence_memory_(?:index|models|repository|retrieval|storage))\\b|"
+    r"from\\s+\\.{0,3}(?:persona_memory|evidence_memory|"
+    r"evidence_memory_(?:index|models|repository|retrieval|storage))\\s+import\\b|"
+    r"import\\s+(?:kira\\.)?(?:persona_memory|evidence_memory|"
+    r"evidence_memory_(?:index|models|repository|retrieval|storage))\\b"
+    r")",
     re.MULTILINE,
 )
 
