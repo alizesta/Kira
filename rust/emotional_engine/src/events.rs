@@ -235,11 +235,11 @@ fn is_allowed_reply_emotion(name: &str) -> bool {
 
 impl EmotionEvent {
     pub fn validate(&self) -> Result<(), String> {
-        if self.event_id.trim().is_empty() || self.event_id.chars().count() > 128 {
+        if self.event_id.trim().is_empty() || self.event_id.chars().count() > crate::policy::MAX_EVENT_ID_CHARS {
             return Err("event_id must contain 1..=128 non-whitespace characters".into());
         }
         if self.character_id.is_empty()
-            || self.character_id.len() > 80
+            || self.character_id.len() > crate::policy::MAX_CHARACTER_ID_CHARS
             || !self
                 .character_id
                 .bytes()
@@ -284,7 +284,7 @@ impl EmotionEvent {
             return Err("event provenance does not match its payload kind".into());
         }
         match &self.payload {
-            EmotionEventPayload::UserMessage { signals } if signals.len() > 16 => {
+            EmotionEventPayload::UserMessage { signals } if signals.len() > crate::policy::MAX_EVENT_SIGNALS => {
                 Err("user message may contain at most 16 typed signals".into())
             }
             EmotionEventPayload::ModelSignals { signals, weight }
@@ -306,9 +306,9 @@ impl EmotionEvent {
                 memory_id,
                 impact_delta,
             } if memory_id.trim().is_empty()
-                || memory_id.chars().count() > 96
+                || memory_id.chars().count() > crate::policy::MAX_MEMORY_ID_CHARS
                 || !impact_delta.is_finite()
-                || !(0.0..=100.0).contains(impact_delta) =>
+                || !(0.0..=crate::policy::MAX_RUNTIME_EVENT_EFFECT).contains(impact_delta) =>
             {
                 Err("memory reinforcement payload is invalid or exceeds the 100-point bound".into())
             }
@@ -321,7 +321,7 @@ impl EmotionEvent {
             EmotionEventPayload::Reply {
                 emotions,
                 intensity,
-            } if emotions.len() > 3
+            } if emotions.len() > crate::policy::MAX_REPLY_EMOTIONS
                 || !intensity.is_finite()
                 || !(0.0..=100.0).contains(intensity)
                 || emotions.iter().any(|name| !is_allowed_reply_emotion(name)) =>
@@ -333,12 +333,12 @@ impl EmotionEvent {
                 detail,
                 effects,
             } => {
-                if name.trim().is_empty() || name.chars().count() > 80 {
+                if name.trim().is_empty() || name.chars().count() > crate::policy::MAX_LIBRARY_EVENT_NAME_CHARS {
                     return Err("library event name must contain 1..=80 characters".into());
                 }
                 if detail
                     .as_ref()
-                    .is_some_and(|value| value.chars().count() > 180)
+                    .is_some_and(|value| value.chars().count() > crate::policy::MAX_LIBRARY_EVENT_DETAIL_CHARS)
                 {
                     return Err("library event detail must not exceed 180 characters".into());
                 }
@@ -365,7 +365,7 @@ impl EmotionEvent {
                 || !(0.0..=100.0).contains(intensity)
                 || detail
                     .as_ref()
-                    .is_some_and(|value| value.chars().count() > 64) =>
+                    .is_some_and(|value| value.chars().count() > crate::policy::MAX_INITIATIVE_DETAIL_CHARS) =>
             {
                 Err("initiative kind or intensity is invalid".into())
             }
@@ -407,7 +407,7 @@ where
 }
 
 fn validate_effect(name: &str, value: f64) -> Result<(), String> {
-    if !value.is_finite() || !(-100.0..=100.0).contains(&value) {
+    if !value.is_finite() || !(-crate::policy::MAX_RUNTIME_EVENT_EFFECT..=crate::policy::MAX_RUNTIME_EVENT_EFFECT).contains(&value) {
         return Err(format!(
             "runtime event effect '{name}' must be finite and within [-100, 100]"
         ));
