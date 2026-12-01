@@ -29,20 +29,20 @@ pub struct RelationshipDeltas {
 impl Default for RelationshipDeltas {
     fn default() -> Self {
         Self {
-            thanks_closeness: 0.12,
-            thanks_comfort: 0.10,
-            apology_tension: -0.8,
-            apology_trust: 0.08,
-            hostile_tension: 0.5,
-            hostile_comfort: -0.12,
-            familiarity_per_message: 0.025,
-            reply_closeness: 0.025,
-            liked_feedback_comfort: 0.08,
-            liked_feedback_trust: 0.04,
-            disliked_teasing_comfort: 0.10,
-            disliked_teasing_trust: 0.06,
-            disliked_teasing_tension: -0.08,
-            accuracy_correction_trust: -0.12,
+            thanks_closeness: crate::policy::RELATIONSHIP_THANKS_CLOSENESS,
+            thanks_comfort: crate::policy::RELATIONSHIP_THANKS_COMFORT,
+            apology_tension: crate::policy::RELATIONSHIP_APOLOGY_TENSION,
+            apology_trust: crate::policy::RELATIONSHIP_APOLOGY_TRUST,
+            hostile_tension: crate::policy::RELATIONSHIP_HOSTILE_TENSION,
+            hostile_comfort: crate::policy::RELATIONSHIP_HOSTILE_COMFORT,
+            familiarity_per_message: crate::policy::RELATIONSHIP_FAMILIARITY_PER_MESSAGE,
+            reply_closeness: crate::policy::RELATIONSHIP_REPLY_CLOSENESS,
+            liked_feedback_comfort: crate::policy::RELATIONSHIP_LIKED_FEEDBACK_COMFORT,
+            liked_feedback_trust: crate::policy::RELATIONSHIP_LIKED_FEEDBACK_TRUST,
+            disliked_teasing_comfort: crate::policy::RELATIONSHIP_DISLIKED_TEASING_COMFORT,
+            disliked_teasing_trust: crate::policy::RELATIONSHIP_DISLIKED_TEASING_TRUST,
+            disliked_teasing_tension: crate::policy::RELATIONSHIP_DISLIKED_TEASING_TENSION,
+            accuracy_correction_trust: crate::policy::RELATIONSHIP_ACCURACY_CORRECTION_TRUST,
         }
     }
 }
