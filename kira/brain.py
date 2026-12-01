@@ -10,7 +10,7 @@ Roles
   reflection  AFTER the reply: a free rule check (claimed an action no tool performed, hid a tool failure, contradicted a stored fact) and,
               only if the user enabled it, one small background model call. The result is a single hint for the NEXT turn - the reply that
               was already shown is never rewritten and nothing is re-asked, so there is no loop.
-  memory      optional background pass that asks a model to write facts for kira/evidence_memory.py (every fact must quote the user's words;
+  memory      optional background pass that asks a model to write facts into the native character-scoped memory engine (every fact must quote the user's words;
               this is verified in code). Off by default.
 
 Every decision is deterministic code (no model call). Roles can use their own route through settings["role_routes"]; if that route is not
@@ -486,7 +486,7 @@ def _allowed(role) -> bool:
         return False
 
 
-REFLECT_PROMPT = """You review ONE reply written by Kira, a companion assistant. Answer with JSON only:
+REFLECT_PROMPT = """You review ONE reply written by the selected companion character. Answer with JSON only:
 {"issue": true or false, "hint": "<one sentence addressed to Kira, at most 180 characters>"}
 Report an issue only if the reply (1) states something the facts or the user's message contradict, (2) claims an action was done that nothing shows
 was done, or (3) ignores what the user clearly asked. Otherwise answer {"issue": false, "hint": ""}.
@@ -532,7 +532,7 @@ def _model_reflect(router, settings, user_text, reply, character_id: str | None 
     if isinstance(data, dict) and data.get("issue") is True:
         hint = _clean_hint(data.get("hint"))
         if hint:
-            _store_hint(("model:" + re.sub(r"\\W+", "", hint.lower())[:24]), hint, character_id)
+            _store_hint(("model:" + re.sub(r"\W+", "", hint.lower())[:24]), hint, character_id)
 
 
 def _store_hint(signature, hint, character_id: str | None = None) -> bool:
@@ -658,9 +658,8 @@ def after_turn(
             if (decision.reflection == "model" and decision.stage == DEEP and info["hint"] is None and len(str(reply)) >= 80
                     and _spawn("reflect", _model_reflect, router, settings, str(user_text), str(reply), character_id)):
                 info["background"].append("reflection")
-        if (_character_key(character_id) == "kira"
-                and str(_setting(settings, "brain_memory_writer", "off")).lower() == "idle"
-                and _spawn("writer", _memory_writer, router, settings, character_id)):
+        if (str(_setting(settings, "brain_memory_writer", "off")).lower() == "idle"
+                and _spawn(f"writer:{_character_key(character_id)}", _memory_writer, router, settings, character_id)):
             info["background"].append("memory")
         try:
             from .hybrid_ai import HybridRouter
