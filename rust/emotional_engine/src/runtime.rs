@@ -968,4 +968,34 @@ mod tests {
             after_first
         );
     }
+
+    #[test]
+    fn aggregate_owned_event_ledger_survives_schema_v3_snapshot_restore() {
+        let id = CharacterId::new("kira").unwrap();
+        let mut state = CharacterState::new(profile("kira", "Kira")).unwrap();
+        let event = EmotionEvent {
+            event_id: "persisted-event-1".into(),
+            character_id: "kira".into(),
+            occurred_at: 100.0,
+            confidence: 1.0,
+            provenance: crate::events::EventProvenance::Classifier,
+            payload: EmotionEventPayload::UserMessage {
+                signals: vec![crate::events::UserSignal::Praise],
+            },
+        };
+
+        assert_eq!(
+            state.apply_event(&id, event.clone()).unwrap(),
+            EventApplyOutcome::Applied
+        );
+        let payload = state.snapshot_json(&id, 100.0).unwrap();
+        assert!(payload.contains("\"processed_event_ids\":[\"persisted-event-1\"]"));
+
+        let snapshot = CharacterSnapshot::from_json(&payload, &id, 100.0).unwrap();
+        let mut restored = CharacterState::from_snapshot(&id, snapshot, 100.0).unwrap();
+        assert_eq!(
+            restored.apply_event(&id, event).unwrap(),
+            EventApplyOutcome::Duplicate
+        );
+    }
 }
