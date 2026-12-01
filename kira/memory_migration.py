@@ -5,6 +5,7 @@ import hashlib
 import json
 import logging
 import sqlite3
+from datetime import date
 from pathlib import Path
 from typing import Any
 
@@ -237,9 +238,11 @@ def _persona_bundle(data_dir: Path, character_id: str) -> tuple[dict, dict]:
         for day in days:
             if not isinstance(day, (str, int, float)):
                 raise RuntimeError(f"Legacy habit day in {persona_path.name} has an unsupported value")
-            day_text = str(day)[:10]
-            if len(day_text) != 10 or day_text[4:5] != "-" or day_text[7:8] != "-":
-                raise RuntimeError(f"Legacy habit day {day!r} in {persona_path.name} is malformed")
+            day_text = str(day)
+            try:
+                date.fromisoformat(day_text)
+            except ValueError as exc:
+                raise RuntimeError(f"Legacy habit day {day!r} in {persona_path.name} is malformed") from exc
             normalized_days.append(day_text)
         unique_days = list(dict.fromkeys(normalized_days))
         if len(unique_days) > 400:
@@ -251,8 +254,12 @@ def _persona_bundle(data_dir: Path, character_id: str) -> tuple[dict, dict]:
         first_seen = _stamp(first_seen_raw) if first_seen_raw is not None else None
         first_seen_date = habits.get("first_seen_date")
         if first_seen_date is not None:
-            if not isinstance(first_seen_date, str) or len(first_seen_date) != 10 or first_seen_date[4:5] != "-" or first_seen_date[7:8] != "-":
+            if not isinstance(first_seen_date, str):
                 raise RuntimeError(f"Legacy first_seen_date in {persona_path.name} is malformed")
+            try:
+                date.fromisoformat(first_seen_date)
+            except ValueError as exc:
+                raise RuntimeError(f"Legacy first_seen_date in {persona_path.name} is malformed") from exc
         if any(value > 1_000_000_000 for value in hour_counts + [messages, chars]):
             raise RuntimeError(f"Legacy habit counters in {persona_path.name} exceed the Rust storage limit")
         if first_seen is not None and first_seen > 4_102_444_800:
