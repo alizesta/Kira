@@ -1,7 +1,6 @@
 """Attachment and vision feature controller for the desktop window."""
 import time
 
-from PySide6.QtCore import QTimer, Slot
 from PySide6.QtWidgets import QSystemTrayIcon
 
 from ..chat import attachments as att
