@@ -418,6 +418,28 @@ class RustEmotionRuntime:
             raise RustEmotionRuntimeUnavailable(
                 "Rust production snapshot projection failed"
             ) from error
+        return self._normalize_production_snapshot(result)
+
+    def production_snapshot_and_save(
+        self, character_id: str, now: float, query: str | None = None,
+    ) -> dict[str, Any]:
+        """Project and durably save one exact aggregate generation in a native locked call."""
+        cid = self._id(character_id)
+        timestamp = float(now)
+        if not math.isfinite(timestamp) or timestamp < 0:
+            raise ValueError("snapshot timestamp must be finite and non-negative")
+        try:
+            result = self._runtime.production_snapshot_and_save(
+                cid, str(self.directory), timestamp, query
+            )
+        except Exception as error:
+            raise RustEmotionRuntimeUnavailable(
+                "Rust production snapshot and checkpoint failed"
+            ) from error
+        return self._normalize_production_snapshot(result)
+
+    @staticmethod
+    def _normalize_production_snapshot(result: Any) -> dict[str, Any]:
         if not isinstance(result, dict):
             raise RustEmotionRuntimeUnavailable(
                 "Rust production snapshot returned an invalid payload"
