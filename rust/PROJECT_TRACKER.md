@@ -109,7 +109,7 @@
 - Concurrent operations on different characters never block each other; operations on one character are serialized by Rust.
 - Python contains no lock around emotion state.
 ## Emotion Hardening Task 3 — Persistence: Reads Do Not Write; Journaled Storage
-**Status:** [ ] TODO
+**Status:** [~] — @ChatGPT (2026-12-01)
 **Depends on:** Task 1 and Structure Task 1 (shared crate provides the store/backup/recovery primitives).
 
 **Scope**
