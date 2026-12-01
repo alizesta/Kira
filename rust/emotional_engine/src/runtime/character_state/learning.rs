@@ -50,7 +50,7 @@ impl CharacterState {
             .record_feedback(character_id, FeedbackEvidence::explicit(category), now)
             .map_err(|error| error.to_string())?;
         self.emotional_engine
-            .observe_typed_feedback_with_relationship(category, now, 1.0, &mut self.relationship)?;
+            .observe_typed_feedback_with_relationship(category, now, crate::policy::DEFAULT_CLASSIFIER_CONFIDENCE, &mut self.relationship)?;
         self.learning = next_learning;
         Ok(outcome)
     }
