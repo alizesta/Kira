@@ -147,7 +147,13 @@ pub(super) fn restore_stored_envelope(
                 .ok_or_else(|| "legacy sidecar learning payload is missing".to_owned())?;
             let learning_object = learning.as_object_mut()
                 .ok_or_else(|| "legacy learning payload is not an object".to_owned())?;
-            learning_object.remove("schema_version");
+            if learning_object.remove("schema_version").and_then(|value| value.as_u64())
+                != Some(u64::from(crate::learning::LEARNING_SCHEMA))
+                || learning_object.get("character_id").and_then(serde_json::Value::as_str)
+                    != Some(id.as_str())
+            {
+                return Err("legacy learning payload failed schema or character validation".to_owned());
+            }
             learning_object.remove("character_id");
             serde_json::json!({
                 "schema_version": crate::AGGREGATE_SNAPSHOT_SCHEMA,
