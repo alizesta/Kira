@@ -20,7 +20,7 @@ pub fn classify_reply_emotion(
         if id == "neutral" {
             continue;
         }
-        let priority = entry.get("priority").and_then(serde_json::Value::as_i64).unwrap_or(20);
+        let priority = entry.get("priority").and_then(serde_json::Value::as_i64).unwrap_or(crate::policy::DEFAULT_EMOTION_PRIORITY);
         let keywords = entry.get("keywords").and_then(serde_json::Value::as_array);
         let hits = keywords.map_or(0, |items| {
             items.iter().filter(|item| {
@@ -55,13 +55,13 @@ pub fn classify_reply_emotion(
             _ => default,
         }
     };
-    let min_hits = integer("min_hits", 1);
+    let min_hits = integer("min_hits", crate::policy::CLASSIFIER_MIN_KEYWORD_HITS);
     if (hits as i64) < min_hits {
         return None;
     }
-    let base = integer("base", 30);
-    let per_hit = integer("per_hit", 8);
-    let maximum = integer("max", 55);
+    let base = integer("base", crate::policy::CLASSIFIER_KEYWORD_BASE_SCORE);
+    let per_hit = integer("per_hit", crate::policy::CLASSIFIER_KEYWORD_PER_HIT_SCORE);
+    let maximum = integer("max", crate::policy::CLASSIFIER_KEYWORD_MAX_SCORE);
     let scaled = per_hit.saturating_mul((hits.saturating_sub(1)) as i64);
     Some((id, maximum.min(base.saturating_add(scaled))))
 }
