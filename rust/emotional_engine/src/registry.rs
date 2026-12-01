@@ -12,7 +12,7 @@ pub struct CharacterRegistry {
 impl CharacterRegistry {
     /// Insert a new character without silently replacing an existing aggregate.
     pub fn insert(&mut self, state: CharacterState) -> Result<(), SnapshotError> {
-        let id = state.profile.id.clone();
+        let id = state.profile().id.clone();
         if self.states.contains_key(&id) {
             return Err(SnapshotError::DuplicateCharacter);
         }
