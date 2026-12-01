@@ -7,7 +7,6 @@ use crate::learning::{
 };
 use crate::memory::{EmotionalMemory, EmotionalMemoryStore, MemoryCreateOutcome, MemoryError};
 use crate::snapshot::{CharacterSnapshot, SnapshotError};
-pub use crate::registry::CharacterRegistry;
 use crate::relationship::RelationshipState;
 use crate::events::UserSignal;
 use crate::EmotionalEngine;
