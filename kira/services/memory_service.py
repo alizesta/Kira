@@ -1,41 +1,113 @@
-"""Application service for character-isolated persona memory."""
+"""Application-facing adapter for the Rust-owned long-term memory engine."""
 from __future__ import annotations
 
+import json
+import logging
+import threading
+import time
+import uuid
+from datetime import datetime
+from pathlib import Path
 from typing import Any
 
-from .. import persona_memory
+from ..config import DATA_DIR
+from ..memory_migration import migrate_character
+
+_log = logging.getLogger(__name__)
+_VALID_CHARACTERS = frozenset({"kira", "ren", "mika"})
 
 
 class PersonaMemoryService:
-    """Wrap the legacy persona-memory store behind a character-explicit API."""
+    """Keep the established Python service contract while Rust owns memory decisions and storage."""
+
+    def __init__(self) -> None:
+        self._engines: dict[str, Any] = {}
+        self._settings: dict[str, dict[str, Any]] = {}
+        self._usage_hooks: dict[str, Any] = {}
+        self._cooldowns: dict[str, float] = {}
+        self._lock = threading.RLock()
+        self._vector_workers: set[str] = set()
+
+    @staticmethod
+    def _character(character_id: str) -> str:
+        value = str(character_id or "").strip().lower()
+        if value not in _VALID_CHARACTERS:
+            raise ValueError(f"Unsupported memory character: {value!r}")
+        return value
+
+    def _engine(self, character_id: str):
+        character_id = self._character(character_id)
+        with self._lock:
+            engine = self._engines.get(character_id)
+            if engine is not None:
+                return engine
+            try:
+                import kira_memory_engine
+            except ImportError as exc:
+                raise RuntimeError(
+                    "The native Kira memory engine is not installed. Run scripts/build_rust_extension.bat; "
+                    "Python memory fallback is intentionally disabled."
+                ) from exc
+            engine = kira_memory_engine.MemoryEngine(str(DATA_DIR), character_id, timeout_ms=150)
+            migrate_character(engine, Path(DATA_DIR), character_id)
+            self._engines[character_id] = engine
+            return engine
+
+    @staticmethod
+    def _now(now: float | None = None) -> int:
+        return max(0, int(time.time() if now is None else now))
 
     def list_items(self, character_id: str, now: float | None = None) -> list[dict[str, Any]]:
-        with persona_memory.character_scope(character_id):
-            return persona_memory.list_items(now=now)
+        engine = self._engine(character_id)
+        raw = engine.list_items(True, 10_000, self._now(now))
+        items = json.loads(raw)
+        if not isinstance(items, list):
+            raise RuntimeError("Native memory engine returned an invalid item list")
+        return items
 
     def add_note(self, character_id: str, text: str) -> bool:
-        with persona_memory.character_scope(character_id):
-            return bool(persona_memory.add_note(text))
+        self._engine(character_id).add_note(str(text or ""), self._now())
+        return True
 
     def update_item(self, character_id: str, item_id: str, text: str) -> bool:
-        with persona_memory.character_scope(character_id):
-            return bool(persona_memory.update_item(item_id, text))
+        return bool(self._engine(character_id).update_item(str(item_id), str(text or ""), self._now()))
 
     def delete_item(self, character_id: str, item_id: str) -> bool:
-        with persona_memory.character_scope(character_id):
-            return bool(persona_memory.delete_item(item_id))
+        return bool(self._engine(character_id).delete_item(str(item_id)))
 
     def forget_all(self, character_id: str) -> None:
-        with persona_memory.character_scope(character_id):
-            persona_memory.forget_all()
+        watermark = self._chat_max_message_id(character_id)
+        self._engine(character_id).forget_all(str(watermark))
 
     def forget_conversation(self, character_id: str) -> None:
-        with persona_memory.character_scope(character_id):
-            persona_memory.forget_conversation()
+        self._engine(character_id).forget_conversation()
+
+    @staticmethod
+    def _chat_max_message_id(character_id: str) -> int:
+        from .. import memory as chat_memory
+        return max(0, int(chat_memory.max_message_id()))
 
     def observe(self, character_id: str, role: str, content: str) -> None:
-        with persona_memory.character_scope(character_id):
-            persona_memory.observe(role, content)
+        """Observe a saved message without allowing memory failures to break the chat pipeline."""
+        try:
+            from .. import memory as chat_memory
+            from ..style_probe import classify
+
+            character_id = self._character(character_id)
+            role = str(role or "").strip().lower()
+            content = str(content or "")
+            message_id = chat_memory.message_id_for(role, content, character_id)
+            if message_id is None:
+                message_id = f"live:{uuid.uuid4().hex}"
+            local_now = datetime.now().astimezone()
+            style_ok = role != "assistant" or not classify(content, mode="chat")
+            self._engine(character_id).observe_message(
+                str(message_id), role, content, int(local_now.timestamp()),
+                local_now.date().isoformat(), local_now.hour, bool(style_ok),
+            )
+            self._schedule_vector_worker(character_id)
+        except Exception:
+            _log.warning("Native memory observation failed for %s", character_id, exc_info=True)
 
     def build_block(
         self,
@@ -46,18 +118,168 @@ class PersonaMemoryService:
         query: str | None = None,
         budget: int | None = None,
     ) -> str:
-        with persona_memory.character_scope(character_id):
-            return persona_memory.build_block(
-                older,
-                voice_samples=voice_samples,
-                query=query,
-                budget=budget,
+        try:
+            payload = json.dumps(older or [], ensure_ascii=False, separators=(",", ":"))
+            return self._engine(character_id).build_block(
+                payload, bool(voice_samples), self._now(), query,
+                max(0, int(budget if budget is not None else 4200)),
             )
+        except TimeoutError:
+            _log.warning("Native memory read exceeded its turn budget for %s; continuing without memory", character_id)
+            return ""
+        except Exception:
+            _log.warning("Native memory block unavailable for %s; continuing without memory", character_id, exc_info=True)
+            return ""
 
     def needs_summary(self, character_id: str, total: int, window: int) -> bool:
-        with persona_memory.character_scope(character_id):
-            return persona_memory.needs_summary(total, window)
+        return bool(self._engine(character_id).needs_summary(max(0, int(total)), max(0, int(window))))
 
     def maintain(self, character_id: str, rows: list[dict[str, Any]], window: int) -> bool:
-        with persona_memory.character_scope(character_id):
-            return persona_memory.maintain(rows, window)
+        payload = json.dumps(rows or [], ensure_ascii=False, separators=(",", ":"))
+        return bool(self._engine(character_id).maintain(payload, max(0, int(window)), self._now()))
+
+    def writer_cursor(self, character_id: str = "kira") -> int:
+        value = self._engine(character_id).get_cursor("writer_cursor")
+        return max(0, int(value or 0))
+
+    def set_writer_cursor(self, character_id: str, message_id: int) -> None:
+        value = max(0, int(message_id))
+        self._engine(character_id).set_cursor("writer_cursor", str(value))
+
+    def ingest_model_facts(
+        self, character_id: str, raw: str | dict[str, Any], events: list[dict[str, Any]],
+        now: float | None = None, batch_id: str | None = None,
+    ) -> tuple[int, list[str]]:
+        raw_json = raw if isinstance(raw, str) else json.dumps(raw, ensure_ascii=False)
+        sources_json = json.dumps(events or [], ensure_ascii=False)
+        identity = batch_id or f"writer:{uuid.uuid4().hex}"
+        result = self._engine(character_id).ingest_model_facts(
+            identity, raw_json, sources_json, self._now(now),
+        )
+        if result is None:
+            return 0, []
+        report = json.loads(result)
+        return int(report.get("accepted", 0)), list(report.get("rejected", []))
+
+    def configure(self, settings: dict[str, Any], character_id: str = "kira", usage_hook=None) -> None:
+        """Map RuntimeSettings to the Python-owned embedding provider; Rust receives vectors only."""
+        character_id = self._character(character_id)
+        with self._lock:
+            self._settings[character_id] = dict(settings or {})
+            self._usage_hooks[character_id] = usage_hook
+        self._schedule_vector_worker(character_id)
+
+    def _embedding_config(self, character_id: str):
+        from ..evidence_memory_embeddings import build_embedding_config
+        with self._lock:
+            settings = dict(self._settings.get(character_id, {}))
+        return build_embedding_config(settings), settings
+
+    def process_vector_batch(self, character_id: str, limit: int = 16) -> int:
+        character_id = self._character(character_id)
+        config, settings = self._embedding_config(character_id)
+        if config is None:
+            return 0
+        from ..evidence_memory_embeddings import EmbeddingService
+
+        engine = self._engine(character_id)
+        batch = json.loads(engine.pending_vector_batch(max(1, min(int(limit), 64))))
+        if not batch:
+            return 0
+        texts = [str(item.get("text") or "") for item in batch]
+        cooldown = self._cooldowns.get(character_id, 0.0)
+        service = EmbeddingService()
+        vectors = service.embed(
+            texts, config=config, settings=settings, query=False,
+            cooldown_until=cooldown,
+            set_cooldown=lambda value: self._cooldowns.__setitem__(character_id, float(value)),
+            usage_hook=self._usage_hooks.get(character_id),
+        )
+        if vectors is None:
+            return 0
+        saved = 0
+        for item, vector in zip(batch, vectors):
+            engine.save_vector(
+                str(item["fact_id"]), config["tag"], int(config["index_version"]),
+                json.dumps(vector, separators=(",", ":")), self._now(),
+            )
+            saved += 1
+        return saved
+
+    def _schedule_vector_worker(self, character_id: str) -> None:
+        with self._lock:
+            if character_id in self._vector_workers or character_id not in self._settings:
+                return
+            self._vector_workers.add(character_id)
+
+        def worker() -> None:
+            try:
+                while self.process_vector_batch(character_id, 16):
+                    pass
+            except Exception:
+                _log.warning("Native vector indexing failed for %s", character_id, exc_info=True)
+            finally:
+                with self._lock:
+                    self._vector_workers.discard(character_id)
+
+        threading.Thread(target=worker, name=f"kira-memory-vectors-{character_id}", daemon=True).start()
+
+    def retrieve(
+        self, character_id: str, query: str, limit: int = 6, now: float | None = None,
+    ) -> list[dict[str, Any]]:
+        config, settings = self._embedding_config(self._character(character_id))
+        vector_json = None
+        if config is not None:
+            from ..evidence_memory_embeddings import EmbeddingService
+            service = EmbeddingService()
+            result = service.embed(
+                [str(query)], config=config, settings=settings, query=True,
+                cooldown_until=self._cooldowns.get(character_id, 0.0),
+                set_cooldown=lambda value: self._cooldowns.__setitem__(character_id, float(value)),
+                usage_hook=self._usage_hooks.get(character_id),
+            )
+            if result:
+                vector_json = json.dumps(result[0], separators=(",", ":"))
+        raw = self._engine(character_id).retrieve(
+            str(query), vector_json, config["tag"] if config else None,
+            int(config["index_version"]) if config else 1,
+            max(1, min(int(limit), 100)), self._now(now),
+        )
+        values = json.loads(raw)
+        return values if isinstance(values, list) else []
+
+    def backfill_history_batch(
+        self, character_id: str, rows: list[tuple], now: float | None = None,
+    ) -> dict[str, Any]:
+        from ..style_probe import classify
+
+        payload = []
+        for message_id, role, content, created in rows[:500]:
+            try:
+                stamp = datetime.fromisoformat(str(created).replace("Z", "+00:00")).astimezone()
+            except (TypeError, ValueError):
+                stamp = datetime.now().astimezone()
+            payload.append({
+                "id": str(message_id), "role": str(role), "content": str(content),
+                "local_date": stamp.date().isoformat(), "local_hour": stamp.hour,
+                "assistant_style_ok": str(role) != "assistant" or not classify(str(content), mode="chat"),
+            })
+        raw = self._engine(character_id).backfill_history_batch(
+            json.dumps(payload, ensure_ascii=False, separators=(",", ":")), self._now(now),
+        )
+        return json.loads(raw)
+
+    def backfill_history(self, character_id: str, limit: int = 3000) -> dict[str, Any]:
+        from .. import memory as chat_memory
+
+        engine = self._engine(character_id)
+        cursor = int(engine.get_cursor("history_watermark") or 0)
+        rows = chat_memory.rows_with_ids(limit=max(1, min(int(limit), 3000)), after_id=cursor, character_id=character_id)
+        return self.backfill_history_batch(character_id, rows)
+
+    def stats(self, character_id: str = "kira") -> dict[str, Any]:
+        return json.loads(self._engine(character_id).stats_json())
+
+
+# Backwards-compatible service name used by the application composition root.
+MemoryService = PersonaMemoryService
