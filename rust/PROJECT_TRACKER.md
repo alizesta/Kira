@@ -2,8 +2,9 @@
 
 > **Active Branch:** `new-main`
 > **Last Updated:** 2026-12-01
-> **Scope:** Finish and harden the Rust ownership of (1) the emotion/self-awareness system and (2) the long-term memory module. The earlier migration tasks are complete at source level and have been removed from this tracker; only remaining work is listed.
-> **Naming:** Emotion work is `Emotion Hardening Task N`; memory work is `Memory Finalization Task N`. The two groups are independent unless a task states a dependency.
+> **Scope:** Finish and harden the Rust ownership of (1) the emotion/self-awareness system and (2) the long-term memory module, and give both a shared structure. The earlier migration tasks are complete at source level and have been removed from this tracker; only remaining work is listed.
+> **Naming:** Emotion work is `Emotion Hardening Task N`; memory work is `Memory Finalization Task N`; cross-cutting structure work is `Structure Task N`. Groups are independent unless a task states a dependency.
+> **Ordering note:** `Structure Task 1` (shared crate) should land before `Emotion Hardening Task 3` and `Memory Finalization Task 4` so that persistence/store code is not rewritten twice. `Structure Task 3` part (b) must land before `Emotion Hardening Task 5`.
 > **Designs:** Memory target design: [`MEMORY_ARCHITECTURE.md`](MEMORY_ARCHITECTURE.md). Emotion ownership boundary: [`ARCHITECTURE.md`](ARCHITECTURE.md) (contains historical sections; Emotion Hardening Task 6 rewrites it as current-state only).
 
 ## Mandatory Tracker & Agent Rules
@@ -85,11 +86,11 @@
 
 ## Emotion Hardening Task 3 — Persistence: Reads Do Not Write; Journaled Storage
 **Status:** [ ] TODO
-**Depends on:** Task 1.
+**Depends on:** Task 1 and Structure Task 1 (shared crate provides the store/backup/recovery primitives).
 
 **Scope**
 - Semantic/projection reads must not write to disk. Persist through a dirty flag with bounded debounce plus an append-only event journal (or equivalent) and periodic checkpoint; saves must not parse both files and rewrite both copies each time.
-- Preferred storage: a per-character SQLite store following the pattern already used by `rust/memory_engine/src/store.rs` (WAL, scope check on open, integrity check, verified rotating backup, corrupt-file preservation). Any cross-crate dependency must be recorded here first (rule 9); duplicating the pattern is also acceptable.
+- Storage: a per-character SQLite store built on the shared primitives from `Structure Task 1` (WAL, scope check on open, integrity check, verified rotating backup, corrupt-file preservation). Do not duplicate that code in the emotion crate.
 - Keep every current guarantee: atomicity, no overwrite of newer/corrupt data, character scope on every record, durable event ledger with bounded size.
 - Import existing sidecar generations (schema 1/2, aggregate 4) one time and verify before switching.
 
@@ -112,10 +113,10 @@
 
 ## Emotion Hardening Task 5 — Policy Registry and Module Split
 **Status:** [ ] TODO
-**Depends on:** Task 4.
+**Depends on:** Task 4 and Structure Task 3 part (b) (relationship/ledger ownership), so modules are not split twice.
 
 **Scope**
-- Centralize every tuning constant in one validated, versioned policy structure with documented meaning/defaults (including the magic numbers listed in the brief); no value changes without owner approval.
+- Centralize every tuning constant in one validated, versioned policy structure with documented meaning/defaults (including the magic numbers listed in the brief); no value changes without owner approval. Use the shared policy-version type from `Structure Task 1`.
 - Split `python_bridge.rs`, `self_awareness.rs`, `runtime.rs`, `emotional_engine.rs` by responsibility (target 150–300 lines per production module; above 400 requires a one-line reason in the file header). Keep public exports in `lib.rs` and Python-visible names/behavior unchanged.
 
 **Acceptance criteria**
@@ -169,7 +170,7 @@
 **Status:** [ ] TODO
 
 **Scope**
-- Make `rust/Cargo.lock` consistent with the workspace (memory crate, `regex`, `rusqlite` bundled/backup) so `cargo build --locked` works on Rust 1.85+ (if the agent cannot run Cargo, produce the exact change and mark the lockfile step owner-pending).
+- Make `rust/Cargo.lock` consistent with the workspace (memory crate, `regex`, `rusqlite` bundled/backup) so `cargo build --locked` works on Rust 1.85+ (if the agent cannot run Cargo, produce the exact change and mark the lockfile step owner-pending). If `Structure Task 1` lands first, include its new crate.
 - Review the three newest memory source files for compile-level defects by reading (imports, signatures, `py.detach` availability for the pinned pyo3 version, feature flags in `memory_engine/Cargo.toml` and `pyproject.toml`).
 - Extend `scripts/smoke_test_rust_extension.py` to exercise the memory API end-to-end on a temporary data directory (open, observe, retrieve, build_block, checkpoint_and_backup, forget_all).
 
@@ -204,10 +205,10 @@
 
 ## Memory Finalization Task 4 — Split Oversized Modules
 **Status:** [ ] TODO
-**Depends on:** Task 2.
+**Depends on:** Task 2 and Structure Task 1 (shared primitives move out of `store.rs` first, then the remainder is split).
 
 **Scope**
-- Split `store.rs`, `ingest.rs`, `python.rs`, `prompt.rs` into focused submodules (for example store: schema/migrations, facts, evidence, backups/recovery, meta/lifecycle; python: one file per API area) with no behavior or Python-visible change. Keep exports in `lib.rs`.
+- Split `store.rs`, `ingest.rs`, `python.rs`, `prompt.rs` into focused submodules (for example store: schema/migrations, facts, evidence, meta/lifecycle; python: one file per API area) with no behavior or Python-visible change. Keep exports in `lib.rs`. Backup/recovery/identity primitives live in the shared crate after `Structure Task 1`.
 
 **Acceptance criteria**
 - No production module above about 400 lines without a one-line reason in its header.
@@ -232,3 +233,59 @@
 
 **Acceptance criteria**
 - No code path reads the old JSON/SQLite memory formats; the adapter and native engine contain no migration code.
+
+---
+
+# PART C — SHARED STRUCTURE (emotion + memory)
+
+## Structure Agent Brief (what the audit found; read before any Structure Task)
+
+**Verification note:** findings 1–4 and 6–7 come from reading code; finding 5 comes from reading `ARCHITECTURE.md` and `runtime.rs` and is NOT confirmed against `relationship.rs`/`emotional_engine.rs` (not read in full) — Structure Task 3 starts by confirming it.
+
+1. **Duplicated foundations.** `CharacterId` and validation exist twice (`emotional_engine/src/identity.rs`, `memory_engine/src/ids.rs`); error enums, timestamp validation, SQLite/backup/recovery logic (`memory_engine/src/store.rs`) and atomic-file persistence (`emotional_engine/src/persistence.rs`) are separate implementations.
+2. **No contract between domains.** Memory receives per-message state labels from Python (summaries use the mood service's state names) and Initiative reads emotion and memory through Python glue; there is no typed interface between emotion, memory and initiative.
+3. **Two idempotency models.** Emotion uses an event envelope (`event_id`, `character_id`, `occurred_at`, `confidence`, `provenance`) with a ledger inside the engine; memory is idempotent only by `message_id` (`processed_messages`). Both are valid, but the shared rules are not written down.
+4. **Ambiguous naming.** "Emotional memory" (inside the emotion aggregate: interaction / character-emotion records) and "memory" (the long-term memory engine) share a word and are unrelated data domains.
+5. **Relationship and ledger ownership (to confirm).** A `relationship` module exists and the engine also applies relationship transitions; the processed-event ledger lives inside the engine instead of the aggregate.
+6. **Python orchestration.** `kira/services/memory_service.py` (about 28 KB) owns the observation queue (5 000), history backfill, vector job loop, warm-up and shutdown draining; it is more than a thin adapter. Embedding provider calls and route budgeting legitimately stay in Python.
+7. **Business logic in a bridge file.** `import_legacy_bundle_json` and `verification_json` are implemented inside `memory_engine/src/python.rs`.
+
+## Structure Task 1 — Shared Core Crate
+**Status:** [ ] TODO
+
+**Scope**
+- Create workspace crate `kira-core` containing: the validated `CharacterId` newtype, common error conventions, timestamp validation helpers, a policy-version type, and (behind a cargo feature) the SQLite store primitives now living in `memory_engine/src/store.rs`: open with WAL, identity/schema verification, integrity check, corrupt-file preservation, verified rotating online backup, restore, and checkpoint.
+- Before unifying `CharacterId`, compare both implementations' validation rules; if they differ, record the difference here and keep the stricter rule only if no existing character ID becomes invalid. Serialized formats and Python-visible names must not change.
+- Switch `memory_engine` to the shared crate first; make `emotional_engine` re-export the shared `CharacterId` (SQLite primitives are consumed by `Emotion Hardening Task 3`, not before).
+- Record new Cargo dependencies here before adding them (expected: existing `rusqlite` with `bundled`/`backup`, only under the SQLite feature).
+
+**Acceptance criteria**
+- One `CharacterId` type and one copy of backup/recovery/identity-check code exist.
+- No on-disk format, error text relied on by Python, or exported name changes.
+
+## Structure Task 2 — Cross-Domain Contract, Naming and Event Rules
+**Status:** [ ] TODO
+**Depends on:** Structure Task 1.
+
+**Scope**
+- Define a typed contract (documented plus DTOs in `kira-core`) for the data that crosses domains: emotion → memory (per-message state labels used by summaries), emotion/memory → Initiative (emotion projection, memory candidates), and which side owns each field. Replace the ad-hoc Python glue with calls through the contract.
+- Resolve the naming ambiguity: propose unambiguous names for "emotional memory" versus the long-term memory engine in the task status and apply the rename (Rust types, JSON keys only where a documented migration exists) after the owner approves the names.
+- Write one short document of shared event/idempotency rules: stable id, validated scope, explicit time, duplicate delivery is a no-op, rejected input leaves state unchanged; state which key each domain uses (`event_id` for emotion, `message_id` for memory) and why they are not merged.
+
+**Acceptance criteria**
+- Every cross-domain data flow is listed in the contract and implemented through it.
+- No domain imports another domain's internals; the rename is complete or explicitly deferred by the owner.
+
+## Structure Task 3 — Orchestration and State Ownership
+**Status:** [ ] TODO
+**Depends on:** Structure Task 1. Part (a) needs an owner decision.
+
+**Scope**
+- (a) **Orchestration (owner decision first):** decide where observation queue, history backfill and shutdown draining live. Recommended: a Rust-owned bounded worker for observation/backfill with explicit drain on shutdown; embedding-provider calls, route budgeting and chat-history reads stay in Python and call small Rust batch APIs. If the owner prefers Python, `memory_service.py` must be reduced to a documented, minimal scheduler with no memory policy. Record the decision in this task.
+- (b) **Relationship and ledger ownership:** confirm finding 5 by reading `relationship.rs` and `emotional_engine.rs`; make the aggregate (`CharacterState`) the single owner of relationship state and the processed-event ledger, with the engine as pure transitions. No behavior or snapshot-visible change.
+- (c) **Bridge purity:** move legacy-import and verification logic out of `memory_engine/src/python.rs` into a `migrate` module (it is deleted later by `Memory Finalization Task 6`); `python.rs` only converts types and maps errors.
+
+**Acceptance criteria**
+- Each piece of state and scheduling has exactly one documented owner.
+- Bridge files contain no business logic.
+- Ledger/relationship moves keep snapshots readable (or a documented migration exists).
