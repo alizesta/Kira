@@ -28,13 +28,6 @@ fn map_error(error: MemoryError) -> PyErr {
     }
 }
 
-fn stable_voice_id(value: &str) -> String {
-    let mut hash = 0xcbf29ce484222325_u64;
-    for byte in value.as_bytes() { hash ^= u64::from(*byte); hash = hash.wrapping_mul(0x100000001b3); }
-    format!("legacy-voice-{hash:016x}")
-}
-
-
 fn parse_json(value: &str, label: &str) -> PyResult<Value> {
     serde_json::from_str(value).map_err(|error| PyValueError::new_err(format!("{label}: {error}")))
 }
