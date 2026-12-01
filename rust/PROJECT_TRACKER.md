@@ -557,7 +557,7 @@ The owner explicitly approved dropping the existing long-term-memory contents in
 
 **Inventory and coverage to date**
 - Current `new-main` inventory: 1,065 tracked files, including 803 source/config/build candidates; generated assets and vendored/build output are excluded from the detailed code review.
-- Detailed review completed so far: all 14 GitHub workflows; a pattern sweep across all 345 Python modules for suppressed exceptions, dangerous process/eval calls, unbounded queues and unfinished markers; application module lifecycle, dependency container and shared EventBus; chat persistence and emergency spool; legacy memory facade; Vision frame routing and budget state; news-feed image caching/download concurrency; Rust `kira-core`, emotional-engine production sources and memory-engine source/bridge (including bounded observation/read queues and quarantine retention); selected tool execution and release/build paths. The emotional-engine review and ten owner-reported fixes are recorded above.
+- Detailed review completed so far: all 14 GitHub workflows; a pattern sweep across all 345 Python modules for suppressed exceptions, dangerous process/eval calls, unbounded queues and unfinished markers; application module lifecycle, dependency container and shared EventBus; chat persistence and emergency spool; legacy memory facade; Vision frame routing and budget state; news-feed image caching/download concurrency; Rust `kira-core`, emotional-engine production sources and memory-engine source/bridge (including bounded observation/read queues and quarantine retention); selected tool execution, release/build paths, and Windows updater/rollback scripts. The emotional-engine review and ten owner-reported fixes are recorded above.
 - Remaining: deeper call-graph review of Python/Qt/provider/vision/voice/tool integrations, remaining Rust/test/build integration files, and cross-reference checks for dynamic imports, registrations and callbacks. Pattern matches in optional cleanup, telemetry and parser fallbacks were individually reviewed and retained where they are deliberate. This task is not complete yet.
 
 **Confirmed findings recorded for Task 2**
@@ -571,6 +571,7 @@ The owner explicitly approved dropping the existing long-term-memory contents in
 - `PI-08` Medium — Vision's per-session sent-timestamp deque accumulated entries indefinitely when both frame-budget limits were explicitly disabled. Fixed by not allocating or retaining timestamps for an unlimited budget; added a 1,000-frame regression case. The standalone LiveFrameSelector also now keeps no timestamps for an unlimited policy and only one for interval-only policies.
 - `PI-09` Medium — Rust memory quarantine diagnostics had no per-character retention limit. Fixed at 500 newest records per character, with a Rust regression test that verifies the cap and oldest-record eviction.
 - `PI-10` Medium — the news-feed cover cache retained every image indefinitely and spawned an unbounded number of concurrent download threads during rapid refreshes. Fixed with a 24-entry/24 MiB LRU cache and a four-download concurrency limit; added cache-bound regression coverage.
+- `PI-11` High — updater rollback had no valid source baseline on first ZIP/no-HEAD checkout: it saved only executable/config files and could claim rollback without restoring Python/Rust source. Fixed by taking a full source snapshot in that case, recording the updated branch/commit, and requiring a clean tree plus exact branch/HEAD match before removing only newly tracked files and restoring the snapshot. Added static safety-contract tests.
 
 
 
@@ -603,6 +604,7 @@ The owner explicitly approved dropping the existing long-term-memory contents in
 - `PI-08`: unlimited Vision frame budgets no longer allocate per-session timestamp deques; the LiveFrameSelector's unlimited and interval-only modes also have bounded timestamp state.
 - `PI-09`: Rust memory quarantine retains only the newest 500 diagnostics per character.
 - `PI-10`: news-feed image cache and download concurrency are now bounded.
+- `PI-11`: first-checkout updater backups now include the full source tree; rollback validates the exact updated branch/commit and restores only after clean-tree checks.
 - All changes are source-only commits ending in `[skip ci]`. No tests, builds or Actions were run. Remaining findings will be remediated after the wider audit identifies and verifies them.
 
 
