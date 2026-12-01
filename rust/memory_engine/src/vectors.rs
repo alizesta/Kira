@@ -53,7 +53,12 @@ impl QuantizedVector {
     }
 
     pub fn cosine(&self, query: &[f32]) -> Option<f32> {
-        if self.values.len() != query.len() || query.iter().any(|value| !value.is_finite()) {
+        if self.values.len() != query.len()
+            || self.values.is_empty()
+            || !self.scale.is_finite()
+            || self.scale <= 0.0
+            || query.iter().any(|value| !value.is_finite())
+        {
             return None;
         }
         let mut dot = 0.0_f64;
@@ -80,7 +85,13 @@ impl FlatVectorIndex {
     pub fn contract(&self) -> &VectorContract { &self.contract }
 
     pub fn insert(&mut self, fact_id: String, vector: QuantizedVector) -> bool {
-        if vector.values.len() != self.contract.dimensions { return false; }
+        if vector.values.len() != self.contract.dimensions
+            || vector.values.is_empty()
+            || !vector.scale.is_finite()
+            || vector.scale <= 0.0
+        {
+            return false;
+        }
         if !self.entries.contains_key(&fact_id) && self.entries.len() >= self.capacity {
             return false;
         }
