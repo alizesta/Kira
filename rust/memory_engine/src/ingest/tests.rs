@@ -1,6 +1,6 @@
 use super::*;
     use serde_json::{json, Value};
-    use std::time::{SystemTime, UNIX_EPOCH};
+    use std::{fs, time::{SystemTime, UNIX_EPOCH}};
 
     fn test_store(label: &str, character_name: &str) -> (std::path::PathBuf, CharacterId, MemoryStore) {
         let nonce = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
