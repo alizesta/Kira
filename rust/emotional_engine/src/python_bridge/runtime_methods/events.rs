@@ -278,7 +278,7 @@ impl PySelfAwarenessRuntime {
                 let accepted = staged
                     .process_model_signals(&character_id, &signals, now, &event_id)
                     .map_err(|error| PyValueError::new_err(error.to_string()))?;
-                let names: Vec<&str> = accepted.iter().map(UserSignal::as_str).collect();
+                let names: Vec<&str> = accepted.iter().map(|signal| (*signal).as_str()).collect();
                 if accepted.is_empty() {
                     return serde_json::to_string(&serde_json::json!({
                         "signals": names,
@@ -359,7 +359,7 @@ impl PySelfAwarenessRuntime {
                 let signals = staged
                     .process_user_message(&character_id, &text, now, &event_id)
                     .map_err(|error| PyValueError::new_err(error.to_string()))?;
-                let names: Vec<&str> = signals.iter().map(UserSignal::as_str).collect();
+                let names: Vec<&str> = signals.iter().map(|signal| (*signal).as_str()).collect();
                 persist_staged_runtime(
                     runtime,
                     staged,
