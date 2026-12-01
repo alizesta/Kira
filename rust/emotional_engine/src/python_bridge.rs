@@ -408,50 +408,47 @@ impl PySelfAwarenessRuntime {
 impl PySelfAwarenessRuntime {
     /// Record explicit user-confirmed capability evidence through native self-model policy.
     pub fn record_user_confirmed_capability_json(
-        &mut self,
-        character_id: &str,
-        capability: &str,
-        evidence_id: &str,
-        now: f64,
-        confidence: f64,
-        limit: Option<&str>,
-        correction: bool,
+        &self, py: Python<'_>, character_id: &str, capability: &str, evidence_id: &str,
+        now: f64, confidence: f64, limit: Option<&str>, correction: bool,
     ) -> PyResult<String> {
         let id = CharacterId::new(character_id.to_owned())
             .map_err(|error| PyValueError::new_err(error.to_string()))?;
-        self.runtime.record_user_confirmed_capability(
-            &id, capability, evidence_id, now, confidence, limit, correction,
-        ).map_err(|error| PyValueError::new_err(error.to_string()))
+        let capability = capability.to_owned();
+        let evidence_id = evidence_id.to_owned();
+        let limit = limit.map(str::to_owned);
+        self.with_runtime(py, move |runtime| runtime.record_user_confirmed_capability(
+            &id, &capability, &evidence_id, now, confidence, limit.as_deref(), correction,
+        ).map_err(|error| PyValueError::new_err(error.to_string())))
     }
 
     /// Apply tool evidence and a bounded reflection hint through native self-model policy.
     pub fn observe_tool_evidence_json(
-        &mut self,
-        character_id: &str,
-        tools_json: &str,
-        hint_json: Option<&str>,
-        now: f64,
+        &self, py: Python<'_>, character_id: &str, tools_json: &str,
+        hint_json: Option<&str>, now: f64,
     ) -> PyResult<String> {
         let id = CharacterId::new(character_id.to_owned())
             .map_err(|error| PyValueError::new_err(error.to_string()))?;
-        self.runtime.observe_tool_evidence_json(&id, tools_json, hint_json, now)
-            .map_err(|error| PyValueError::new_err(error.to_string()))
+        let tools_json = tools_json.to_owned();
+        let hint_json = hint_json.map(str::to_owned);
+        self.with_runtime(py, move |runtime| runtime.observe_tool_evidence_json(
+            &id, &tools_json, hint_json.as_deref(), now,
+        ).map_err(|error| PyValueError::new_err(error.to_string())))
     }
 
     /// Return only model-proposed signals not already accepted for this character.
     /// Unsupported model tags are skipped on purpose (see `parse_supported_model_signals`).
-    pub fn unseen_model_signals_json(&self, id: &str, signals_json: &str) -> PyResult<String> {
+    pub fn unseen_model_signals_json(&self, py: Python<'_>, id: &str, signals_json: &str) -> PyResult<String> {
         let id = CharacterId::new(id.to_owned())
             .map_err(|error| PyValueError::new_err(error.to_string()))?;
         let names: Vec<String> = serde_json::from_str(signals_json)
             .map_err(|error| PyValueError::new_err(error.to_string()))?;
         let signals = parse_supported_model_signals(&names);
-        let unseen = self
-            .runtime
-            .unseen_model_signals(&id, &signals)
-            .map_err(|error| PyValueError::new_err(error.to_string()))?;
-        let names: Vec<&str> = unseen.iter().map(|signal| signal.as_str()).collect();
-        serde_json::to_string(&names).map_err(|error| PyValueError::new_err(error.to_string()))
+        self.with_runtime(py, move |runtime| {
+            let unseen = runtime.unseen_model_signals(&id, &signals)
+                .map_err(|error| PyValueError::new_err(error.to_string()))?;
+            let names: Vec<&str> = unseen.iter().map(|signal| signal.as_str()).collect();
+            serde_json::to_string(&names).map_err(|error| PyValueError::new_err(error.to_string()))
+        })
     }
 
     /// Return the canonical model-signal evidence weight owned by Rust.
@@ -460,14 +457,14 @@ impl PySelfAwarenessRuntime {
     }
 
     /// Read one character's immutable baseline traits without mutating runtime time.
-    pub fn baseline_traits_json(&self, id: &str) -> PyResult<String> {
+    pub fn baseline_traits_json(&self, py: Python<'_>, id: &str) -> PyResult<String> {
         let id = CharacterId::new(id.to_owned())
             .map_err(|error| PyValueError::new_err(error.to_string()))?;
-        let traits = self
-            .runtime
-            .baseline_traits(&id)
-            .map_err(|error| PyValueError::new_err(error.to_string()))?;
-        serde_json::to_string(&traits).map_err(|error| PyValueError::new_err(error.to_string()))
+        self.with_runtime(py, move |runtime| {
+            let traits = runtime.baseline_traits(&id)
+                .map_err(|error| PyValueError::new_err(error.to_string()))?;
+            serde_json::to_string(&traits).map_err(|error| PyValueError::new_err(error.to_string()))
+        })
     }
 
     /// Classify raw user text into typed emotion inputs in Rust.
@@ -549,21 +546,19 @@ impl PySelfAwarenessRuntime {
 
     /// Prepare a validated create/reinforce memory event entirely in Rust.
     pub fn prepare_memory_event_json(
-        &self,
-        character_id: &str,
-        kind: &str,
-        text: &str,
-        impact: f64,
-        now: f64,
-        signal: Option<&str>,
+        &self, py: Python<'_>, character_id: &str, kind: &str, text: &str,
+        impact: f64, now: f64, signal: Option<&str>,
     ) -> PyResult<String> {
         let id = CharacterId::new(character_id.to_owned())
             .map_err(|error| PyValueError::new_err(error.to_string()))?;
-        let payload = self
-            .runtime
-            .prepare_memory_event(&id, kind, text, impact, now, signal)
-            .map_err(|error| PyValueError::new_err(error.to_string()))?;
-        serde_json::to_string(&payload).map_err(|error| PyValueError::new_err(error.to_string()))
+        let kind = kind.to_owned();
+        let text = text.to_owned();
+        let signal = signal.map(str::to_owned);
+        self.with_runtime(py, move |runtime| {
+            let payload = runtime.prepare_memory_event(&id, &kind, &text, impact, now, signal.as_deref())
+                .map_err(|error| PyValueError::new_err(error.to_string()))?;
+            serde_json::to_string(&payload).map_err(|error| PyValueError::new_err(error.to_string()))
+        })
     }
 
     /// Build a deterministic character-scoped ID for a new emotional memory.
