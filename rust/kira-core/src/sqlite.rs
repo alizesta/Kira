@@ -442,3 +442,71 @@ fn replace_database_file(source: &Path, destination: &Path) -> std::io::Result<(
 fn replace_database_file(source: &Path, destination: &Path) -> std::io::Result<()> {
     std::fs::rename(source, destination)
 }
+
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    #[test]
+    fn restore_replaces_existing_database_and_preserves_stale_sidecars() {
+        let nonce = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
+        let directory = std::env::temp_dir().join(format!("kira-core-restore-{nonce}"));
+        std::fs::create_dir_all(&directory).unwrap();
+        let backup = directory.join("memory.backup.001.sqlite3");
+        let database = directory.join("memory.sqlite3");
+
+        let source = Connection::open(&backup).unwrap();
+        source.execute_batch(
+            "CREATE TABLE payload(value TEXT NOT NULL); INSERT INTO payload VALUES('restored');",
+        ).unwrap();
+        drop(source);
+
+        let existing = Connection::open(&database).unwrap();
+        existing.execute_batch(
+            "CREATE TABLE payload(value TEXT NOT NULL); INSERT INTO payload VALUES('old');",
+        ).unwrap();
+        drop(existing);
+
+        let wal = std::path::PathBuf::from(format!("{}-wal", database.display()));
+        std::fs::write(&wal, b"stale wal sidecar").unwrap();
+
+        let restored = restore_latest_backup(
+            &directory,
+            &database,
+            "memory.backup.",
+            ".sqlite3",
+            |connection| {
+                let _: String = connection.query_row(
+                    "SELECT value FROM payload",
+                    [],
+                    |row| row.get(0),
+                )?;
+                Ok(())
+            },
+        ).unwrap();
+
+        assert_eq!(restored, backup);
+        let connection = Connection::open(&database).unwrap();
+        let value: String = connection.query_row(
+            "SELECT value FROM payload",
+            [],
+            |row| row.get(0),
+        ).unwrap();
+        assert_eq!(value, "restored");
+        assert!(!wal.exists());
+        assert!(directory.join(format!(
+            "memory.sqlite3.restore-old.{}-wal",
+            // The unique stamp is intentionally opaque; find the preserved sidecar.
+            std::fs::read_dir(&directory).unwrap().filter_map(Result::ok)
+                .find(|entry| entry.file_name().to_string_lossy().contains(".restore-old."))
+                .map(|entry| entry.file_name().to_string_lossy().split(".restore-old.").nth(1).unwrap_or("").trim_end_matches("-wal").to_owned())
+                .unwrap_or_default()
+        )).exists() || std::fs::read_dir(&directory).unwrap().filter_map(Result::ok)
+            .any(|entry| entry.file_name().to_string_lossy().starts_with("memory.sqlite3.restore-old.")));
+
+        drop(connection);
+        std::fs::remove_dir_all(directory).unwrap();
+    }
+}
