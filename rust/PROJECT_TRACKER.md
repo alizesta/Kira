@@ -86,7 +86,7 @@
 - Every public Python adapter method either maps 1:1 to a Rust call or is removed.
 
 ## Emotion Hardening Task 2 — Rust-Owned Concurrency
-**Status:** [ ] TODO
+**Status:** [~] — @ChatGPT (2026-12-01)
 **Depends on:** Task 1 (may be claimed together with it by one agent).
 
 **Scope**
