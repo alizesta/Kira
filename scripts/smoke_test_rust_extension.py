@@ -62,6 +62,17 @@ missing = [name for name in REQUIRED_EXPORTS if not hasattr(native_module, name)
 if missing:
     raise RuntimeError("kira_emotional_engine is missing exports: " + ", ".join(missing))
 
+REQUIRED_RUNTIME_METHODS = ("production_snapshot_and_save",)
+missing_runtime_methods = [
+    name for name in REQUIRED_RUNTIME_METHODS
+    if not callable(getattr(native_module.SelfAwarenessRuntime, name, None))
+]
+if missing_runtime_methods:
+    raise RuntimeError(
+        "kira_emotional_engine SelfAwarenessRuntime is ABI-incompatible; missing native API(s): "
+        + ", ".join(missing_runtime_methods)
+    )
+
 if not callable(getattr(memory_package, "MemoryEngine", None)):
     raise RuntimeError("kira_memory_engine extension is missing MemoryEngine")
 if not callable(getattr(memory_package.MemoryEngine, "checkpoint_and_backup", None)):
@@ -116,6 +127,33 @@ if not any(
     for component, operation, *_ in emotion_events
 ):
     raise RuntimeError("Emotion Rust telemetry did not report observe_user_turn")
+
+# Exercise the production API used by the live avatar. This catches stale PyO3
+# wheels that expose SelfAwarenessRuntime but omit the atomic snapshot/checkpoint method.
+with tempfile.TemporaryDirectory(prefix="kira-emotion-smoke-") as emotion_data_dir:
+    production_snapshot = emotion_runtime.production_snapshot_and_save(
+        "kira", emotion_data_dir, 103.0, None
+    )
+    if not isinstance(production_snapshot, dict) or not isinstance(
+        production_snapshot.get("emotion"), str
+    ):
+        raise RuntimeError(
+            "Rust production_snapshot_and_save returned an invalid emotion projection"
+        )
+    emotion_checkpoint = Path(emotion_data_dir) / "kira.emotion.sqlite3"
+    if not emotion_checkpoint.is_file():
+        raise RuntimeError(
+            "Rust production_snapshot_and_save did not persist its SQLite checkpoint"
+        )
+if not emotion_runtime.flush_runtime_log_sink(3000):
+    raise RuntimeError("Emotion Rust telemetry queue did not drain after atomic snapshot")
+if not any(
+    component == "emotion_engine" and operation == "production_snapshot_and_save"
+    for component, operation, *_ in emotion_events
+):
+    raise RuntimeError(
+        "Emotion Rust telemetry did not report production_snapshot_and_save"
+    )
 
 engine = native_module.EmotionalEngine.with_config(now=100.0)
 engine.observe_user_message(["down"], 100.0)
@@ -293,6 +331,7 @@ print(
     "PyO3 runtime smoke test passed:",
     ", ".join(REQUIRED_EXPORTS),
     "+ emotion/memory Rust telemetry",
+    "+ atomic emotion snapshot/checkpoint",
     "+ MemoryEngine observe/retrieve/build_block/checkpoint_and_backup/forget_all",
     "(emotion extension:",
     native_path,
