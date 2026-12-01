@@ -41,7 +41,7 @@ impl Default for RuntimeConfig {
             away_after_s: DEFAULT_AWAY_AFTER_SECONDS,
             very_long_away_s: DEFAULT_VERY_LONG_AWAY_SECONDS,
             event_limit: MAX_EVENT_HISTORY,
-            decay_rate: 1.0,
+            decay_rate: crate::policy::DEFAULT_DECAY_RATE,
         }
     }
 }
