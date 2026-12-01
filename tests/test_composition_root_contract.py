@@ -94,7 +94,14 @@ class CompositionRootContractTests(unittest.TestCase):
             if isinstance(node, ast.Assign)
             and any(isinstance(target, ast.Name) and target.id == "STATE_FIELDS" for target in node.targets)
         )
-        declared = {item.value for item in state_fields.elts if isinstance(item, ast.Constant)}
+        state_values = (
+            state_fields.args[0]
+            if isinstance(state_fields, ast.Call) and state_fields.args
+            else state_fields
+        )
+        declared = {
+            item.value for item in state_values.elts if isinstance(item, ast.Constant)
+        }
         timer_assignments = [
             node for node in ast.walk(composition)
             if isinstance(node, ast.Assign)
@@ -115,7 +122,14 @@ class CompositionRootContractTests(unittest.TestCase):
             if isinstance(node, ast.Assign)
             and any(isinstance(target, ast.Name) and target.id == "STATE_FIELDS" for target in node.targets)
         )
-        declared = {item.value for item in state_fields.elts if isinstance(item, ast.Constant)}
+        state_values = (
+            state_fields.args[0]
+            if isinstance(state_fields, ast.Call) and state_fields.args
+            else state_fields
+        )
+        declared = {
+            item.value for item in state_values.elts if isinstance(item, ast.Constant)
+        }
         assignments = [
             node for node in ast.walk(composition)
             if isinstance(node, ast.Assign)

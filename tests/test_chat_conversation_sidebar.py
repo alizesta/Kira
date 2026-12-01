@@ -46,6 +46,9 @@ class ConversationSidebarTests(unittest.TestCase):
         cls.make_session_view = _method_source(
             "kira/ui/main_window_session.py", "SessionController", "make_session_view"
         )
+        cls.chat_actions = _method_source(
+            "kira/ui/main_window_session.py", "SessionController", "chat_actions_html"
+        )
         cls.builder = _method_source(
             "kira/ui/main_window_voice_settings.py",
             "VoiceSettingsController",
