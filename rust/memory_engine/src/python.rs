@@ -37,11 +37,32 @@ pub struct PyMemoryEngine {
     pub(in crate::python) observation_worker: std::sync::Mutex<Option<ObservationWorker>>,
 }
 
+#[pyfunction]
+fn set_runtime_log_sink(sink: Py<PyAny>) -> bool {
+    kira_core::telemetry::install_sink(move |event| {
+        Python::attach(|py| {
+            let details = PyDict::new(py);
+            for (key, value) in event.details {
+                let _ = details.set_item(key, value);
+            }
+            let _ = sink.bind(py).call1((
+                event.component,
+                event.operation,
+                event.status,
+                event.duration_ms,
+                event.trace_id,
+                details,
+            ));
+        });
+    })
+}
+
 #[pymodule]
 fn kira_memory_engine(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_class::<PyMemoryEngine>()?;
     module.add_function(wrap_pyfunction!(query_from_context, module)?)?;
     module.add_function(wrap_pyfunction!(normalize_text, module)?)?;
+    module.add_function(wrap_pyfunction!(set_runtime_log_sink, module)?)?;
     module.add(
         "MemoryEngineError",
         module.py().get_type::<MemoryEngineError>(),

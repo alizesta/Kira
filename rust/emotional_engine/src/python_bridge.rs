@@ -64,12 +64,18 @@ impl PySelfAwarenessRuntime {
         F: FnOnce(&mut SelfAwarenessRuntime) -> PyResult<T> + Send,
     {
         let runtime = self.runtime_for(character_id)?;
-        py.detach(move || {
-            let mut guard = runtime
-                .lock()
-                .map_err(|_| PyRuntimeError::new_err("Rust character runtime lock is poisoned"))?;
-            operation(&mut guard)
-        })
+        kira_core::telemetry::measure_result(
+            "emotion_engine",
+            "character_runtime_call",
+            None,
+            vec![("character_id".to_owned(), character_id.to_owned())],
+            || py.detach(move || {
+                let mut guard = runtime
+                    .lock()
+                    .map_err(|_| PyRuntimeError::new_err("Rust character runtime lock is poisoned"))?;
+                operation(&mut guard)
+            }),
+        )
     }
 }
 
@@ -98,5 +104,28 @@ mod concurrency_tests {
         let _kira_guard = kira.lock().expect("Kira lock");
         assert!(kira_again.try_lock().is_err());
         assert!(ren.try_lock().is_ok());
+    }
+}
+
+#[pymethods]
+impl PySelfAwarenessRuntime {
+    /// Install a best-effort asynchronous sink for native Rust runtime diagnostics.
+    pub fn set_runtime_log_sink(&self, sink: Py<PyAny>) -> bool {
+        kira_core::telemetry::install_sink(move |event| {
+            Python::attach(|py| {
+                let details = PyDict::new(py);
+                for (key, value) in event.details {
+                    let _ = details.set_item(key, value);
+                }
+                let _ = sink.bind(py).call1((
+                    event.component,
+                    event.operation,
+                    event.status,
+                    event.duration_ms,
+                    event.trace_id,
+                    details,
+                ));
+            });
+        })
     }
 }

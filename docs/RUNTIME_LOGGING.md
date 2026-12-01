@@ -54,3 +54,8 @@ Regression coverage covers stream/logging capture, weekly file naming,
 asynchronous central and sidecar persistence, request trace merging, trace
 metadata and credential redaction. Tests and Windows runtime behavior remain
 owner-run and have not been claimed as verified by this change.
+
+
+## Native Rust telemetry
+
+The Rust workspace uses a bounded 1,024-event channel per native extension. Rust producers use a non-blocking send only; a dedicated `KiraRustTelemetry` worker invokes the Python sink, which forwards safe metadata to the shared `RuntimeLogWriter`. The bridge does not serialize chat, memory, prompt, or provider payloads. Queue saturation drops diagnostic events and increments a native dropped-event counter; it never blocks or changes a Rust decision. Emotion runtime API calls and memory-store open, message observation, retrieval, Initiative candidate reads, and checkpoint/backup operations include elapsed time and character scope. Sink installation failures are deliberately non-fatal.

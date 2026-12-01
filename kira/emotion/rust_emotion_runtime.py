@@ -48,7 +48,14 @@ class RustEmotionRuntime:
         runtime_type = getattr(extension, "SelfAwarenessRuntime", None)
         if runtime_type is None:
             raise RustEmotionRuntimeUnavailable("extension lacks SelfAwarenessRuntime")
-        return cls(runtime_type(), directory)
+        runtime = runtime_type()
+        try:
+            from ..runtime_logging import forward_rust_event
+            runtime.set_runtime_log_sink(forward_rust_event)
+        except Exception:
+            # Telemetry setup is optional and cannot block the authoritative Rust runtime.
+            pass
+        return cls(runtime, directory)
 
     @staticmethod
     def _id(character_id: str) -> str:

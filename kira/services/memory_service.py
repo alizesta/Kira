@@ -124,6 +124,12 @@ class MemoryServiceAdapter:
                     "The native Kira memory engine is not installed. Run scripts/build_rust_extension.bat; "
                     "Python memory fallback is intentionally disabled."
                 ) from exc
+            try:
+                from ..runtime_logging import forward_rust_event
+                kira_memory_engine.set_runtime_log_sink(forward_rust_event)
+            except Exception:
+                # Diagnostics are optional; memory availability and behavior remain unchanged.
+                pass
             engine = kira_memory_engine.MemoryEngine(str(DATA_DIR), character_id, timeout_ms=250)
             self._engines[character_id] = engine
             self._schedule_backfill_worker(character_id)

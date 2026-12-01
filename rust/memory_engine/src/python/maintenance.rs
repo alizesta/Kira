@@ -86,12 +86,18 @@ impl PyMemoryEngine {
     fn checkpoint_and_backup(&self, py: Python<'_>) -> PyResult<String> {
         let store = Arc::clone(&self.store);
         let character = self.character_id.clone();
-        py.detach(move || {
-            store
-                .checkpoint_and_backup(&character)
-                .map(|path| path.to_string_lossy().into_owned())
-        })
-        .map_err(map_error)
+        let trace_id = character.as_str().to_owned();
+        kira_core::telemetry::measure_result(
+            "memory_engine",
+            "checkpoint_and_backup",
+            Some(&trace_id),
+            Vec::new(),
+            || py.detach(move || {
+                store
+                    .checkpoint_and_backup(&character)
+                    .map(|path| path.to_string_lossy().into_owned())
+            }).map_err(map_error),
+        )
     }
 
     fn rebuild_index(&self, py: Python<'_>) -> PyResult<usize> {

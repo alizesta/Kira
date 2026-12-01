@@ -160,3 +160,27 @@ def get_runtime_log_writer(log_directory: Path | None = None) -> RuntimeLogWrite
     if target is not None and (writer.log_directory != target or writer._thread is None):
         writer.set_log_directory(target)
     return writer
+
+
+def forward_rust_event(
+    component: str,
+    operation: str,
+    status: str,
+    duration_ms: float | None,
+    trace_id: str | None,
+    details: dict | None = None,
+) -> None:
+    """Receive native Rust telemetry on its dedicated worker and enqueue it centrally."""
+    try:
+        writer = get_runtime_log_writer()
+        writer.record_event(
+            component,
+            operation,
+            status=status,
+            duration_ms=duration_ms,
+            trace_id=trace_id,
+            details=details if isinstance(details, dict) else {},
+        )
+    except Exception:
+        # A diagnostic bridge must never affect native application operations.
+        pass

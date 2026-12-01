@@ -8,7 +8,15 @@ impl PyMemoryEngine {
     fn new(data_dir: &str, character_id: &str, timeout_ms: u64) -> PyResult<Self> {
         let character_id = CharacterId::new(character_id.to_owned())
             .map_err(|error| map_error(MemoryError::from(error)))?;
-        let store = MemoryStore::open(Path::new(data_dir), &character_id).map_err(map_error)?;
+        let trace_id = character_id.as_str().to_owned();
+        let store = kira_core::telemetry::measure_result(
+            "memory_engine",
+            "open_store",
+            Some(&trace_id),
+            Vec::new(),
+            || MemoryStore::open(Path::new(data_dir), &character_id),
+        )
+        .map_err(map_error)?;
         Ok(Self {
             store: Arc::new(store),
             character_id,
@@ -55,33 +63,39 @@ impl PyMemoryEngine {
             local_hour,
             assistant_style_ok,
         };
-        py.detach(move || {
-            ingest::observe_message(
-                &store,
-                &character,
-                &message_id,
-                &role,
-                &content,
-                now,
-                &flags,
-            )
-            .and_then(|report| {
-                report
-                    .map(|value| {
-                        serde_json::to_string(&json!({
-                            "facts_added": value.facts_added,
-                            "moments_added": value.moments_added,
-                            "language_rules_added": value.language_rules_added,
-                            "voice_sample_added": value.voice_sample_added,
-                            "joke_added": value.joke_added,
-                            "habit_updated": value.habit_updated
-                        }))
-                    })
-                    .transpose()
-                    .map_err(MemoryError::from)
-            })
-        })
-        .map_err(map_error)
+        let trace_id = character.as_str().to_owned();
+        kira_core::telemetry::measure_result(
+            "memory_engine",
+            "observe_message",
+            Some(&trace_id),
+            Vec::new(),
+            || py.detach(move || {
+                ingest::observe_message(
+                    &store,
+                    &character,
+                    &message_id,
+                    &role,
+                    &content,
+                    now,
+                    &flags,
+                )
+                .and_then(|report| {
+                    report
+                        .map(|value| {
+                            serde_json::to_string(&json!({
+                                "facts_added": value.facts_added,
+                                "moments_added": value.moments_added,
+                                "language_rules_added": value.language_rules_added,
+                                "voice_sample_added": value.voice_sample_added,
+                                "joke_added": value.joke_added,
+                                "habit_updated": value.habit_updated
+                            }))
+                        })
+                        .transpose()
+                        .map_err(MemoryError::from)
+                })
+            }).map_err(map_error),
+        )
     }
 
     fn normalize_text(&self, value: &str) -> String {
@@ -216,12 +230,19 @@ impl PyMemoryEngine {
         let store = Arc::clone(&self.store);
         let character = self.character_id.clone();
         let timeout = self.timeout_ms;
-        py.detach(move || {
-            bounded_read(store, timeout, move |store| {
-                let candidates = lifecycle::initiative_candidates(&store, &character, now)?;
-                serde_json::to_string(&candidates).map_err(MemoryError::from)
-            })
-        })
+        let trace_id = character.as_str().to_owned();
+        kira_core::telemetry::measure_result(
+            "memory_engine",
+            "initiative_candidates",
+            Some(&trace_id),
+            Vec::new(),
+            || py.detach(move || {
+                bounded_read(store, timeout, move |store| {
+                    let candidates = lifecycle::initiative_candidates(&store, &character, now)?;
+                    serde_json::to_string(&candidates).map_err(MemoryError::from)
+                })
+            }),
+        )
     }
 
     fn update_item(&self, py: Python<'_>, item_id: &str, text: &str, now: i64) -> PyResult<bool> {

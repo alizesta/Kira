@@ -80,31 +80,38 @@ impl PyMemoryEngine {
         let character = self.character_id.clone();
         let query = query.to_owned();
         let timeout = self.timeout_ms;
-        py.detach(move || {
-            bounded_read(store, timeout, move |store| {
-                let results = store.retrieve_hybrid(
-                    &character,
-                    &query,
-                    vector.as_deref(),
-                    model_tag.as_deref(),
-                    index_version,
-                    limit,
-                    now,
-                    2_000,
-                    20_000,
-                )?;
-                let values = results
-                    .into_iter()
-                    .map(|item| {
-                        json!({
-                            "id": item.id, "text": item.text, "score": item.score,
-                            "pinned": item.pinned, "earlier_value": item.earlier_value
+        let trace_id = character.as_str().to_owned();
+        kira_core::telemetry::measure_result(
+            "memory_engine",
+            "retrieve",
+            Some(&trace_id),
+            Vec::new(),
+            || py.detach(move || {
+                bounded_read(store, timeout, move |store| {
+                    let results = store.retrieve_hybrid(
+                        &character,
+                        &query,
+                        vector.as_deref(),
+                        model_tag.as_deref(),
+                        index_version,
+                        limit,
+                        now,
+                        2_000,
+                        20_000,
+                    )?;
+                    let values = results
+                        .into_iter()
+                        .map(|item| {
+                            json!({
+                                "id": item.id, "text": item.text, "score": item.score,
+                                "pinned": item.pinned, "earlier_value": item.earlier_value
+                            })
                         })
-                    })
-                    .collect();
-                serde_json::to_string(&Value::Array(values)).map_err(MemoryError::from)
-            })
-        })
+                        .collect();
+                    serde_json::to_string(&Value::Array(values)).map_err(MemoryError::from)
+                })
+            }),
+        )
     }
 
     fn pending_vector_batch(&self, py: Python<'_>, limit: usize) -> PyResult<String> {
