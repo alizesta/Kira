@@ -584,13 +584,6 @@ class MemoryServiceAdapter:
         rows = chat_memory.rows_with_ids(limit=max(1, min(int(limit), 500)), after_id=cursor, character_id=character_id)
         return self.backfill_history_batch(character_id, rows)
 
-    def writer_enabled(self, character_id: str) -> bool:
-        character_id = self._character(character_id)
-        with self._lock:
-            settings = self._settings.get(character_id, {})
-        # The model-writer enablement gate lives in brain_memory_writer, not in this adapter.
-        return True
-
     def current_value(self, character_id: str, predicate: str, subject: str = "user") -> str | None:
         if not self.is_ready(character_id):
             self.warm_up(character_id)
