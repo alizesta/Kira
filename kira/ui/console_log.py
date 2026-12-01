@@ -11,7 +11,7 @@ from pathlib import Path
 from PySide6.QtCore import QObject, Signal, QtMsgType, qInstallMessageHandler
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QPlainTextEdit, QPushButton, QVBoxLayout, QWidget
 
-from ..runtime_logging import get_runtime_log_writer, weekly_log_path
+from ..runtime_logging import get_runtime_log_writer
 
 
 class _LineStream:
