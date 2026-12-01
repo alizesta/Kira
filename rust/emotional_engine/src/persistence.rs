@@ -65,7 +65,18 @@ fn validate_envelope(
         let captured_at = finite_timestamp(number(value, "captured_at"))
             .ok_or_else(|| "aggregate capture timestamp is invalid".to_owned())?;
         if captured_at > now { return Err("aggregate snapshot is from the future".to_owned()); }
-        return Ok(StoredEnvelope { schema_version: schema, captured_at, value: value.clone() });
+        // Normalize to the in-memory restore adapter shape. The wrapper is never written;
+        // it only keeps the existing restore coordinator independent of the on-disk schema.
+        return Ok(StoredEnvelope {
+            schema_version: SIDECAR_SCHEMA_VERSION,
+            captured_at,
+            value: json!({
+                "schema_version": SIDECAR_SCHEMA_VERSION,
+                "character_id": id.as_str(),
+                "captured_at": captured_at,
+                "aggregate": value.clone(),
+            }),
+        });
     }
     if value.get("character_id").and_then(Value::as_str) != Some(id.as_str()) {
         return Err("sidecar character scope mismatch".to_owned());
