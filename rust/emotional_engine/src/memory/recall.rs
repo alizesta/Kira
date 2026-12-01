@@ -2,6 +2,7 @@
 use super::EmotionalMemory;
 use crate::events::UserSignal;
 use std::collections::HashSet;
+use crate::policy::{MEMORY_RECALL_IMPACT_WEIGHT, MEMORY_RECALL_RECENCY_HALF_LIFE_SECONDS, MEMORY_RECALL_SIGNAL_BONUS, MEMORY_RECALL_TOKEN_OVERLAP_BONUS, MEMORY_RECALL_THRESHOLD};
 
 pub(super) fn rank(
     memories: &[EmotionalMemory],
@@ -28,20 +29,20 @@ pub(super) fn rank(
         }
 
         let age_days = now.saturating_sub(memory.reinforced_at).max(0) as f64 / 86_400.0;
-        let recency = 12.0 * 0.5_f64.powf(age_days / 14.0);
+        let recency = 12.0 * 0.5_f64.powf(age_days / (MEMORY_RECALL_RECENCY_HALF_LIFE_SECONDS / 86_400.0));
         let signal_bonus = match memory.signal() {
             Some(
                 UserSignal::Down | UserSignal::Stressed | UserSignal::Excited | UserSignal::Apology,
-            ) => 5.0,
+            ) => MEMORY_RECALL_SIGNAL_BONUS,
             _ => 0.0,
         };
         let overlap_score = if query_tokens.is_some() {
-            overlap as f64 * 24.0
+            overlap as f64 * MEMORY_RECALL_TOKEN_OVERLAP_BONUS
         } else {
             0.0
         };
-        let score = memory.impact * 0.22 + recency + signal_bonus + overlap_score;
-        if score > 8.0 {
+        let score = memory.impact * MEMORY_RECALL_IMPACT_WEIGHT + recency + signal_bonus + overlap_score;
+        if score > MEMORY_RECALL_THRESHOLD {
             ranked.push((score, memory.reinforced_at, memory));
         }
     }
