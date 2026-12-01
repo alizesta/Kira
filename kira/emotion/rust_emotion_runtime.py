@@ -163,10 +163,9 @@ class RustEmotionRuntime:
 
     def unseen_model_signals(self, character_id: str, signals: Sequence[str]) -> list[str]:
         try:
-            result = json.loads(self._runtime.unseen_model_signals_json(
-                self._id(character_id),
-                json.dumps(list(signals), ensure_ascii=False, separators=(",", ":")),
-            ))
+            result = self._runtime.unseen_model_signals(
+                self._id(character_id), list(signals),
+            )
         except Exception as error:
             raise RustEmotionRuntimeUnavailable("Rust model-signal deduplication failed") from error
         if not isinstance(result, list) or any(not isinstance(item, str) for item in result):
@@ -290,18 +289,22 @@ class RustEmotionRuntime:
         return result[0], result[1]
 
     def observe_user_turn(self, character_id: str, signals: Sequence[str], model_signals: Sequence[str], weight: float, now: float) -> None:
-        self._runtime.observe_user_turn_json(self._id(character_id), json.dumps(list(signals)), json.dumps(list(model_signals)), float(weight), float(now))
+        self._runtime.observe_user_turn(
+            self._id(character_id), list(signals), list(model_signals),
+            float(weight), float(now),
+        )
 
     def apply_event(self, event: Mapping[str, Any]) -> bool:
         if not isinstance(event, Mapping):
             raise TypeError("event must be a mapping")
         payload = dict(event)
         self._id(payload.get("character_id"))
-        encoded = json.dumps(payload, allow_nan=False, ensure_ascii=False, separators=(",", ":"))
-        return bool(self._runtime.apply_event_json(encoded))
+        return bool(self._runtime.apply_event(payload))
 
     def observe_reply(self, character_id: str, emotions: Sequence[str], intensity: float, now: float) -> None:
-        self._runtime.observe_reply_json(self._id(character_id), json.dumps(list(emotions)), float(intensity), float(now))
+        self._runtime.observe_reply(
+            self._id(character_id), list(emotions), float(intensity), float(now),
+        )
 
     def observe_feedback(
         self, character_id: str, category: str, now: float, confidence: float = 1.0
@@ -386,7 +389,7 @@ class RustEmotionRuntime:
         if not math.isfinite(timestamp) or timestamp < 0:
             raise ValueError("snapshot timestamp must be finite and non-negative")
         try:
-            result = json.loads(self._runtime.production_snapshot_json(cid, timestamp, query))
+            result = self._runtime.production_snapshot(cid, timestamp, query)
         except Exception as error:
             raise RustEmotionRuntimeUnavailable(
                 "Rust production snapshot projection failed"
