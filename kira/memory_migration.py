@@ -163,12 +163,11 @@ def _persona_bundle(data_dir: Path, character_id: str) -> tuple[dict, dict]:
         source_ids = item.get("source_ids", [])
         if isinstance(source_ids, str):
             try:
-                decoded_sources = json.loads(source_ids)
-                source_ids = decoded_sources if isinstance(decoded_sources, list) else []
-            except json.JSONDecodeError:
-                source_ids = []
-        elif not isinstance(source_ids, list):
-            source_ids = []
+                source_ids = json.loads(source_ids)
+            except json.JSONDecodeError as exc:
+                raise RuntimeError(f"Legacy summary {legacy_id!r} has malformed source_ids JSON") from exc
+        if not isinstance(source_ids, list):
+            raise RuntimeError(f"Legacy summary {legacy_id!r} source_ids must be a list")
         bundle["summaries"].append({
             "id": legacy_id, "text": text, "ts": ts,
             "count": _stamp(item.get("count")), "source_ids": source_ids,
