@@ -961,6 +961,92 @@ impl PySelfAwarenessRuntime {
         )))
     }
 
+    /// Open one character by restoring its newest valid generation or importing legacy files once.
+    ///
+    /// The current directory is written using the stable emotion filename. The legacy directory
+    /// and legacy filename variants are read-only migration sources and are never removed.
+    #[pyo3(signature = (
+        profile_json, directory, legacy_directory, runtime_state_path, legacy_mood_path,
+        now, runtime_config_json=None
+    ))]
+    pub fn open_character_json(
+        &mut self,
+        profile_json: &str,
+        directory: &str,
+        legacy_directory: &str,
+        runtime_state_path: &str,
+        legacy_mood_path: &str,
+        now: f64,
+        runtime_config_json: Option<&str>,
+    ) -> PyResult<f64> {
+        let profile: CharacterProfile = serde_json::from_str(profile_json)
+            .map_err(|error| PyValueError::new_err(error.to_string()))?;
+        let id = profile.id.clone();
+
+        for source_directory in [directory, legacy_directory] {
+            let source = Path::new(source_directory);
+            let candidates = crate::persistence::load_sidecar_candidates(
+                source, &id, 0.0, now,
+            ).map_err(PyValueError::new_err)?;
+            if candidates.is_empty() {
+                if crate::persistence::has_sidecar_files(source, &id) {
+                    return Err(PyValueError::new_err(
+                        "persisted emotion files exist but no valid generation can be restored; preserving files",
+                    ));
+                }
+                continue;
+            }
+
+            let mut failures = Vec::new();
+            for candidate in candidates {
+                match restore_stored_envelope(
+                    &mut self.runtime, &id, &candidate, now, runtime_config_json,
+                ) {
+                    Ok(()) => {
+                        let aggregate = self.runtime.aggregate_snapshot_json(&id, now)
+                            .map_err(|error| PyValueError::new_err(error.to_string()))?;
+                        crate::persistence::save_sidecar(
+                            Path::new(directory), &id, now, &aggregate,
+                        ).map_err(PyValueError::new_err)?;
+                        return Ok(candidate.captured_at);
+                    }
+                    Err(error) => failures.push(format!(
+                        "generation {}: {}", candidate.captured_at, error
+                    )),
+                }
+            }
+            return Err(PyValueError::new_err(format!(
+                "persisted emotion generations could not be restored ({})",
+                failures.join("; ")
+            )));
+        }
+
+        // No Rust generation exists. The native importer reads the legacy sources exactly once;
+        // Python never parses or rewrites their contents.
+        self.import_legacy_runtime_files(
+            profile_json,
+            runtime_state_path,
+            legacy_mood_path,
+            now,
+            runtime_config_json,
+        )?;
+        let aggregate = self.runtime.aggregate_snapshot_json(&id, now)
+            .map_err(|error| PyValueError::new_err(error.to_string()))?;
+        crate::persistence::save_sidecar(Path::new(directory), &id, now, &aggregate)
+            .map_err(PyValueError::new_err)?;
+        Ok(now)
+    }
+
+    /// Flush one character's current aggregate during orderly application shutdown.
+    pub fn close_character(
+        &mut self,
+        id: &str,
+        directory: &str,
+        now: f64,
+    ) -> PyResult<String> {
+        self.save_persisted_snapshot(id, directory, now)
+    }
+
     /// Recover after an interrupted authority transition using the marker and newest acknowledged generation.
     #[pyo3(signature = (id, directory, now, runtime_config_json=None))]
     pub fn recover_interrupted_authority(
