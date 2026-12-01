@@ -328,6 +328,52 @@ mod tests {
     }
 
     #[test]
+    fn maintain_summarizes_aged_messages_with_source_ids() {
+        let (root, store, character) = test_store();
+        let rows = (0..100).map(|index| HistoryMessage {
+            id: format!("message-{index}"), role: "user".to_owned(),
+            content: format!("The user discussed topic number {index} in detail"),
+            state_labels: if index % 2 == 0 { vec!["excited".to_owned()] } else { Vec::new() },
+        }).collect::<Vec<_>>();
+        assert!(needs_summary(&store, &character, rows.len(), 30).unwrap());
+        assert!(maintain(&store, &character, &rows, 30, 1_800_000_000).unwrap());
+        let summaries = store.list_summaries(&character, 10).unwrap();
+        assert_eq!(summaries.len(), 1);
+        let source_ids: Vec<String> = serde_json::from_str(&summaries[0].source_ids).unwrap();
+        assert_eq!(source_ids.len(), SUMMARY_CHUNK);
+        assert_eq!(source_ids[0], "message-0");
+        assert_eq!(source_ids[SUMMARY_CHUNK - 1], "message-29");
+        assert!(!needs_summary(&store, &character, rows.len(), 30).unwrap());
+        drop(store);
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn consolidation_preserves_every_source_message_id() {
+        let (root, store, character) = test_store();
+        for index in 0..13 {
+            store.put_summary(&character, &SummaryRecord {
+                id: format!("summary-{index}"), text: format!("summary text {index}"),
+                ts: index, count: 1, source_ids: serde_json::to_string(&vec![format!("message-{index}")]).unwrap(),
+            }).unwrap();
+        }
+        assert!(consolidate_summaries(&store, &character).unwrap());
+        let summaries = store.list_summaries(&character, 20).unwrap();
+        assert_eq!(summaries.len(), 12);
+        let mut source_ids = Vec::new();
+        for summary in summaries {
+            let ids: Vec<String> = serde_json::from_str(&summary.source_ids).unwrap();
+            source_ids.extend(ids);
+        }
+        source_ids.sort();
+        assert_eq!(source_ids.len(), 13);
+        assert_eq!(source_ids.first().map(String::as_str), Some("message-0"));
+        assert_eq!(source_ids.last().map(String::as_str), Some("message-9"));
+        drop(store);
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
     fn forget_conversation_keeps_facts_and_habits() {
         let (root, store, character) = test_store();
         store.create_fact(&character, &fact(10, None), 10).unwrap();
