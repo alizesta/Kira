@@ -5,8 +5,11 @@ pub use crate::registry::CharacterRegistry;
 
 #[cfg(test)]
 mod tests {
-    use super::*;
-    use crate::memory::MemoryKind;
+    use super::{CharacterRegistry, CharacterState};
+    use crate::events::{EmotionEvent, EmotionEventPayload, EventApplyOutcome, UserSignal};
+    use crate::identity::{CharacterId, CharacterProfile};
+    use crate::memory::{EmotionalMemory, MemoryCreateOutcome, MemoryError, MemoryKind};
+    use crate::snapshot::CharacterSnapshot;
     use std::collections::BTreeMap;
 
     fn profile(id: &str, name: &str) -> CharacterProfile {
