@@ -16,7 +16,7 @@ use super::*;
             subject: "user".to_owned(), predicate: predicate.to_owned(), value: text.to_owned(),
             text: text.to_owned(), category: "permanent".to_owned(), status: "active".to_owned(),
             tier: "active".to_owned(), source_kind: "user".to_owned(), valid_from: now,
-            valid_to: None, supersedes: Vec::new(), legacy: false, origin_key: None,
+            valid_to: None, supersedes: Vec::new(), origin_key: None,
         }
     }
 
