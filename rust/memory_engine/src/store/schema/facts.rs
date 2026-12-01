@@ -5,7 +5,6 @@ pub(super) fn map_fact(row: &rusqlite::Row<'_>) -> rusqlite::Result<FactRecord> 
     let character_id: String = row.get(1)?;
     let scoped_character = CharacterId::new(character_id.clone())
         .map_err(|_| rusqlite::Error::InvalidQuery)?;
-    let legacy: i64 = row.get(13)?;
     let encoded_supersedes: String = row.get(12)?;
     let superseded_ids: Vec<String> = serde_json::from_str(&encoded_supersedes)
         .map_err(|_| rusqlite::Error::InvalidQuery)?;
@@ -29,14 +28,13 @@ pub(super) fn map_fact(row: &rusqlite::Row<'_>) -> rusqlite::Result<FactRecord> 
         valid_from: row.get(10)?,
         valid_to: row.get(11)?,
         supersedes,
-        legacy: legacy != 0,
-        origin_key: row.get(14)?,
-        created_at: row.get(15)?,
-        updated_at: row.get(16)?,
+        origin_key: row.get(13)?,
+        created_at: row.get(14)?,
+        updated_at: row.get(15)?,
     })
 }
 
-pub(super) const FACT_SELECT: &str = "SELECT id, character_id, subject, predicate, value, text, category, status, tier, source_kind, valid_from, valid_to, supersedes, legacy, origin_key, created_at, updated_at FROM facts";
+pub(super) const FACT_SELECT: &str = "SELECT id, character_id, subject, predicate, value, text, category, status, tier, source_kind, valid_from, valid_to, supersedes, origin_key, created_at, updated_at FROM facts";
 
 pub(crate) fn query_fact(
     connection: &Connection,
@@ -71,13 +69,13 @@ pub(crate) fn insert_fact(
 ) -> Result<(), MemoryError> {
     let supersedes = serde_json::to_string(&draft.supersedes)?;
     transaction.execute(
-        "INSERT INTO facts(id, character_id, subject, predicate, value, text, category, status, tier, source_kind, valid_from, valid_to, supersedes, legacy, origin_key, created_at, updated_at) VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?16)",
+        "INSERT INTO facts(id, character_id, subject, predicate, value, text, category, status, tier, source_kind, valid_from, valid_to, supersedes, origin_key, created_at, updated_at) VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?15)",
         params![
             id.as_str(), character_id.as_str(), draft.subject, draft.predicate,
             draft.value, draft.text, draft.category, draft.status, draft.tier,
             draft.source_kind, draft.valid_from, draft.valid_to,
             supersedes,
-            if draft.legacy { 1_i64 } else { 0_i64 }, draft.origin_key, now
+            draft.origin_key, now
         ],
     )?;
     crate::index::refresh_fact(transaction, character_id, id.as_str())?;
