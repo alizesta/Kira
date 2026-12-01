@@ -322,6 +322,21 @@ class RustEmotionIntegration:
                 ) from error
             self._runtimes.pop(cid, None)
 
+    def shutdown(self) -> None:
+        """Flush every opened character before the application exits."""
+        failures: list[tuple[str, Exception]] = []
+        for character_id in tuple(self._runtimes):
+            try:
+                self.close_character(character_id)
+            except Exception as error:
+                failures.append((character_id, error))
+                _log.exception("Could not flush Rust emotion runtime for %s", character_id)
+        if failures:
+            characters = ", ".join(character_id for character_id, _ in failures)
+            raise RustEmotionRuntimeError(
+                f"Rust emotion shutdown flush failed for: {characters}"
+            ) from failures[0][1]
+
     def _discard_character_runtime(self, character_id: str, source: Any | None = None) -> None:
         """Discard only an unopened adapter; never discard an active Rust character."""
         with self._lock_for(character_id):
