@@ -3,6 +3,8 @@ mod error;
 mod ids;
 pub mod extract;
 pub mod ingest;
+pub mod lifecycle;
+pub mod prompt;
 pub mod index;
 pub mod retrieve;
 pub mod store;
