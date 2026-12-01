@@ -129,7 +129,7 @@ pub(super) fn decode(payload: &str) -> Result<EmotionalState, String> {
         !EMOTIONS.contains(&key.as_str()) || !value.is_finite() || !(0.0..=crate::policy::ENERGY_MAX).contains(value)
     });
     let invalid_behaviors = state.behaviors.iter().any(|(key, value)| {
-        !BEHAVIORS.contains(&key.as_str()) || !value.is_finite() || !(0.0..=100.0).contains(value)
+        !BEHAVIORS.contains(&key.as_str()) || !value.is_finite() || !(0.0..=crate::policy::ENERGY_MAX).contains(value)
     });
     let invalid_momentum = state.emotion_momentum.iter().any(|(key, value)| {
         !EMOTIONS.contains(&key.as_str()) || !value.is_finite() || !(-crate::policy::ENERGY_MAX..=crate::policy::ENERGY_MAX).contains(value)
