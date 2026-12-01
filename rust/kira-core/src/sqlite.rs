@@ -1,7 +1,7 @@
 //! Shared SQLite connection, integrity, and online-backup primitives.
 use crate::{CharacterId, CoreError};
 use rusqlite::{backup::Backup, params, Connection, OpenFlags, OptionalExtension};
-use std::{fs::{File, OpenOptions}, path::Path, time::Duration};
+use std::{fs::OpenOptions, path::Path, time::Duration};
 
 const BUSY_TIMEOUT: Duration = Duration::from_secs(5);
 
