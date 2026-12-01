@@ -37,7 +37,7 @@ impl MemoryStore {
         let mut statement = connection.prepare(
             "SELECT id, text, ts, count, source_ids FROM summaries WHERE character_id=?1 ORDER BY ts DESC, id LIMIT ?2",
         )?;
-        let rows = statement.query_map(params![character_id.as_str(), limit.clamp(1, 10_000) as i64], |row| {
+        let rows = statement.query_map(params![character_id.as_str(), limit.clamp(1, 100_000) as i64], |row| {
             Ok(SummaryRecord {
                 id: row.get(0)?,
                 text: row.get(1)?,
@@ -99,7 +99,7 @@ impl MemoryStore {
         let mut statement = connection.prepare(
             "SELECT id, text, ts FROM voice_samples WHERE character_id=?1 ORDER BY ts DESC, id LIMIT ?2",
         )?;
-        let rows = statement.query_map(params![character_id.as_str(), limit.clamp(1, 10_000) as i64], |row| {
+        let rows = statement.query_map(params![character_id.as_str(), limit.clamp(1, 100_000) as i64], |row| {
             Ok(VoiceSampleRecord { id: row.get(0)?, text: row.get(1)?, ts: row.get(2)? })
         })?;
         let mut items = Vec::new();
