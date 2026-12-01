@@ -68,7 +68,10 @@ pub fn retrieve_lexical(
         [],
         |row| row.get::<_, String>(0),
     )?.parse().map_err(|_| MemoryError::CorruptDatabase("invalid document count metadata".to_owned()))?;
-    if doc_count <= 0 {
+    if doc_count < 0 {
+        return Err(MemoryError::CorruptDatabase("negative document count metadata".to_owned()));
+    }
+    if doc_count == 0 {
         return pinned_only(connection, character_id, limit, now);
     }
     let total_len: i64 = connection.query_row(
@@ -76,6 +79,9 @@ pub fn retrieve_lexical(
         [],
         |row| row.get::<_, String>(0),
     )?.parse().map_err(|_| MemoryError::CorruptDatabase("invalid document length metadata".to_owned()))?;
+    if total_len < 0 {
+        return Err(MemoryError::CorruptDatabase("negative total document length metadata".to_owned()));
+    }
     let average_len = (total_len as f64 / doc_count as f64).max(1.0);
 
     let effective_df_cap = if term_df_cap == 0 { DEFAULT_TERM_DF_CAP } else { term_df_cap };
