@@ -93,11 +93,11 @@ pub struct RelationshipState {
 impl Default for RelationshipState {
     fn default() -> Self {
         Self {
-            trust: 50.0,
-            closeness: 28.0,
-            familiarity: 12.0,
-            comfort: 45.0,
-            tension: 0.0,
+            trust: crate::policy::DEFAULT_RELATIONSHIP_TRUST,
+            closeness: crate::policy::DEFAULT_RELATIONSHIP_CLOSENESS,
+            familiarity: crate::policy::DEFAULT_RELATIONSHIP_FAMILIARITY,
+            comfort: crate::policy::DEFAULT_RELATIONSHIP_COMFORT,
+            tension: crate::policy::DEFAULT_RELATIONSHIP_TENSION,
         }
     }
 }
@@ -119,7 +119,7 @@ impl RelationshipState {
         }
     }
     pub fn advance(&mut self, elapsed_seconds: f64) {
-        self.advance_with_recovery(elapsed_seconds, 2.0);
+        self.advance_with_recovery(elapsed_seconds, crate::policy::DEFAULT_RELATIONSHIP_TENSION_RECOVERY_PER_DAY);
     }
 
     pub fn advance_with_recovery(&mut self, elapsed_seconds: f64, recovery_per_day: f64) {
@@ -133,7 +133,7 @@ impl RelationshipState {
         } else {
             0.0
         };
-        self.tension = Self::clamp(self.tension - elapsed * recovery / 86_400.0);
+        self.tension = Self::clamp(self.tension - elapsed * recovery / crate::policy::SECONDS_PER_DAY);
     }
 
     pub fn on_user_signals(
