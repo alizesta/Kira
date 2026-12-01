@@ -247,6 +247,21 @@ class RustEmotionIntegration:
                 f"Rust authoritative read failed for {character_id}; refusing Python fallback"
             ) from error
 
+    def initiative_projection(self, character_id: str, now: float) -> dict[str, Any]:
+        """Return the Rust-owned versioned emotion DTO for Initiative."""
+        aggregate = self._runtimes.get(character_id)
+        if aggregate is None:
+            raise RustEmotionRuntimeError("Rust production runtime is not open for this character")
+        try:
+            result = aggregate.initiative_projection(character_id, now)
+            if result.get("character_id") != character_id or result.get("contract_version") != 1:
+                raise ValueError("projection contract or character scope mismatch")
+            return result
+        except Exception as error:
+            raise RustEmotionRuntimeError(
+                f"Rust Initiative projection failed for character {character_id}; refusing Python fallback"
+            ) from error
+
     def baseline_traits(self, character_id: str) -> dict[str, float]:
         """Return the immutable baseline traits from this character's Rust aggregate."""
         cid = RustEmotionRuntime._id(character_id)
