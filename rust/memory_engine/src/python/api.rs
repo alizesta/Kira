@@ -7,7 +7,7 @@ impl PyMemoryEngine {
     fn new(data_dir: &str, character_id: &str, timeout_ms: u64) -> PyResult<Self> {
         let character_id = CharacterId::new(character_id.to_owned()).map_err(map_error)?;
         let store = MemoryStore::open(Path::new(data_dir), &character_id).map_err(map_error)?;
-        Ok(Self { store: Arc::new(store), character_id, timeout_ms: timeout_ms.clamp(10, 5_000) })
+        Ok(Self { store: Arc::new(store), character_id, timeout_ms: timeout_ms.clamp(10, 5_000), observation_worker: std::sync::Mutex::new(None) })
     }
 
 
