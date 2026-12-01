@@ -235,11 +235,9 @@ class RustEmotionIntegration:
         if aggregate is None:
             raise RustEmotionRuntimeError("opened Rust aggregate is unavailable")
         try:
-            # A semantic read advances time and may expire transient self-model state.
-            # Persist that generation before returning it to the production caller.
-            result = aggregate.production_snapshot(character_id, now, query)
-            aggregate.save(character_id, now)
-            return result
+            # Projection and checkpoint must describe the same generation. The native
+            # method holds the per-character Rust mutex across both operations.
+            return aggregate.production_snapshot_and_save(character_id, now, query)
         except Exception as error:
             raise RustEmotionRuntimeError(
                 f"Rust authoritative read failed for {character_id}; refusing Python fallback"
