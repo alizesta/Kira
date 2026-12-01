@@ -371,7 +371,7 @@ class RustEmotionRuntime:
         }
         applied = self.apply_event(event)
         if applied:
-            self.save(cid, timestamp)
+            self._request_save(cid, timestamp)
         return applied
 
     def snapshot(self, character_id: str, now: float) -> dict[str, Any]:
@@ -691,23 +691,27 @@ class RustEmotionRuntime:
             raise TypeError("facade view is not a JSON object")
         return result
 
+    def _request_save(self, character_id: str, now: float) -> Path:
+        """Coalesce automatic checkpoint requests while preserving explicit save semantics."""
+        cid = self._id(character_id)
+        timestamp = float(now)
+        dirty_since = self._dirty_since.get(cid)
+        last_saved = self._last_saved_at.get(cid)
+        if (
+            dirty_since is not None
+            and last_saved is not None
+            and 0.0 <= timestamp - last_saved < 1.0
+            and 0.0 <= timestamp - dirty_since < 2.0
+        ):
+            return self.directory / f"{cid}.emotion.sqlite3"
+        return self.save(cid, timestamp)
+
     def save(self, character_id: str, now: float) -> Path:
-        """Persist the complete aggregate through the native Rust persistence store."""
+        """Force-persist the complete aggregate through the native Rust SQLite store."""
         cid = self._id(character_id)
         timestamp = float(now)
         if not math.isfinite(timestamp) or timestamp < 0:
             raise ValueError("timestamp must be finite and non-negative")
-        dirty_since = self._dirty_since.get(cid)
-        last_saved = self._last_saved_at.get(cid)
-        # Coalesce bursty save requests: defer at most two seconds when another
-        # save request arrives; orderly close always flushes any remaining dirty state.
-        if (
-            dirty_since is not None
-            and last_saved is not None
-            and timestamp - last_saved < 1.0
-            and timestamp - dirty_since < 2.0
-        ):
-            return self.directory / f"{cid}.emotion.sqlite3"
         path = self._runtime.save_persisted_snapshot(
             cid, str(self.directory), timestamp
         )
@@ -718,7 +722,7 @@ class RustEmotionRuntime:
         return Path(path)
 
     def restore(self, character_id: str, now: float, library: object | None = None) -> float:
-        """Restore the newest valid character-scoped generation through Rust."""
+        """Restore the newest valid character-scoped SQLite generation through Rust."""
         cid = self._id(character_id)
         timestamp = float(now)
         if not math.isfinite(timestamp) or timestamp < 0:
