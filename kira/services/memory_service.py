@@ -608,6 +608,7 @@ class MemoryServiceAdapter:
 
 # Backwards-compatible service name used by the application composition root.
 MemoryService = MemoryServiceAdapter
+PersonaMemoryService = MemoryServiceAdapter
 
 
 _DEFAULT_MEMORY_SERVICE = None
