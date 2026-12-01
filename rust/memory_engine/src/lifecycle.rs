@@ -329,8 +329,13 @@ mod tests {
         store.put_voice_sample(&character, &crate::store::VoiceSampleRecord {
             id: "voice-test".to_owned(), text: "A sufficiently long voice sample".to_owned(), ts: 10,
         }).unwrap();
+        store.set_habits(&character, &crate::store::HabitRecord {
+            hour_counts: vec![0; 24], messages: 15, chars: 300, first_seen: Some(1),
+            first_seen_date: Some("2026-01-01".to_owned()), days: vec!["2026-01-01".to_owned()],
+        }).unwrap();
         assert_eq!(forget_conversation(&store, &character).unwrap(), 2);
         assert_eq!(store.list_facts(&character, false, 10).unwrap().len(), 1);
+        assert_eq!(store.get_habits(&character).unwrap().unwrap().messages, 15);
         assert!(store.list_summaries(&character, 10).unwrap().is_empty());
         assert!(store.list_voice_samples(&character, 10).unwrap().is_empty());
         drop(store);
