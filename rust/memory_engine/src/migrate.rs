@@ -284,6 +284,49 @@ pub fn verification(store: &MemoryStore, character: &CharacterId) -> Result<Stri
 mod tests {
     use super::*;
     #[test]
+    fn legacy_origin_replay_rejects_conflicting_fact_content() {
+        let character = CharacterId::new("kira").expect("valid test character");
+        let draft = FactDraft {
+            subject: "user".to_owned(),
+            predicate: "likes".to_owned(),
+            value: "tea".to_owned(),
+            text: "User likes tea".to_owned(),
+            category: "permanent".to_owned(),
+            status: "active".to_owned(),
+            tier: "active".to_owned(),
+            source_kind: "legacy".to_owned(),
+            valid_from: 10,
+            valid_to: None,
+            supersedes: Vec::new(),
+            legacy: true,
+            origin_key: Some("persona:tea".to_owned()),
+        };
+        let record = FactRecord {
+            id: FactId::generate(&character),
+            character_id: character.as_str().to_owned(),
+            subject: draft.subject.clone(),
+            predicate: draft.predicate.clone(),
+            value: draft.value.clone(),
+            text: draft.text.clone(),
+            category: draft.category.clone(),
+            status: draft.status.clone(),
+            tier: draft.tier.clone(),
+            source_kind: draft.source_kind.clone(),
+            valid_from: draft.valid_from,
+            valid_to: draft.valid_to,
+            supersedes: Vec::new(),
+            legacy: true,
+            origin_key: draft.origin_key.clone(),
+            created_at: 10,
+            updated_at: 10,
+        };
+        assert!(legacy_fact_matches(&record, &draft));
+        let mut conflicting = draft;
+        conflicting.value = "coffee".to_owned();
+        assert!(!legacy_fact_matches(&record, &conflicting));
+    }
+
+    #[test]
     fn migration_collection_limit_accepts_boundary() {
         assert!(validate_collection_limit(MAX_MIGRATION_ITEMS, MAX_MIGRATION_ITEMS, "too many").is_ok());
     }
