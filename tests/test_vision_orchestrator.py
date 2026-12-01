@@ -72,6 +72,16 @@ class VisionOrchestratorTests(unittest.TestCase):
         other_session = orchestrator.create_context("other", "desktop")
         self.assertEqual(orchestrator.decide(other_session, live_ready=False).route, "analysis")
 
+    def test_disabled_budget_does_not_allocate_or_retain_session_timestamps(self):
+        orchestrator = VisionFrameOrchestrator(
+            max_frames_per_minute=0, min_interval_seconds=0
+        )
+        for index in range(1000):
+            context = orchestrator.create_context(f"session-{index % 4}", "desktop")
+            self.assertEqual(orchestrator.decide(context, live_ready=False).route, "analysis")
+            self.assertTrue(orchestrator.commit(context))
+        self.assertEqual(orchestrator._sent_at, {})
+
     def test_frame_context_is_immutable_and_contains_session_and_window_identity(self):
         context = FrameContext.create(
             "s", "game", {"hwnd": 3, "pid": 7, "exe": "GAME.EXE", "title": "Arena"}
