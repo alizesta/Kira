@@ -560,15 +560,20 @@ impl PySelfAwarenessRuntime {
     }
 
     /// Read immutable baseline traits as a native Python dictionary.
-    pub fn baseline_traits(
-        &self, py: Python<'_>, id: &str,
-    ) -> PyResult<BTreeMap<String, f64>> {
+    pub fn baseline_traits<'py>(
+        &self, py: Python<'py>, id: &str,
+    ) -> PyResult<Bound<'py, PyDict>> {
         let id = CharacterId::new(id.to_owned())
             .map_err(|error| PyValueError::new_err(error.to_string()))?;
-        self.with_runtime(py, id.as_str(), move |runtime| {
+        let traits = self.with_runtime(py, id.as_str(), move |runtime| {
             runtime.baseline_traits(&id)
                 .map_err(|error| PyValueError::new_err(error.to_string()))
-        })
+        })?;
+        let result = PyDict::new(py);
+        for (name, value) in traits {
+            result.set_item(name, value)?;
+        }
+        Ok(result)
     }
 
     /// Read one character's immutable baseline traits without mutating runtime time.
