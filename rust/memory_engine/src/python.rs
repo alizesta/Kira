@@ -122,6 +122,21 @@ impl PyMemoryEngine {
         }).map_err(map_error)
     }
 
+    fn normalize_text(&self, value: &str) -> String {
+        crate::text::normalize(value)
+    }
+
+    fn current_value(&self, py: Python<'_>, predicate: &str, subject: &str, now: i64) -> PyResult<Option<String>> {
+        let store = Arc::clone(&self.store);
+        let character = self.character_id.clone();
+        let predicate = predicate.to_owned();
+        let subject = subject.to_owned();
+        let timeout = self.timeout_ms;
+        py.detach(move || bounded_read(store, timeout, move |store| {
+            store.current_value(&character, &subject, &predicate, now)
+        }))
+    }
+
     fn query_from_context(&self, context_json: &str) -> PyResult<String> {
         let value = parse_json(context_json, "query context")?;
         let rows = value.as_array().ok_or_else(|| PyValueError::new_err("query context must be an array"))?;
