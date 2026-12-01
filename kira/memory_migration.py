@@ -148,7 +148,7 @@ def _persona_bundle(data_dir: Path, character_id: str) -> tuple[dict, dict]:
     persona_path = data_dir / ("kira_persona_memory.json" if character_id == "kira"
                                else f"kira_persona_memory_{character_id}.json")
     persona = _read_json(persona_path)
-    bundle: dict[str, Any] = {"facts": [], "summaries": [], "voice": [], "habits": {}, "quarantine": [], "metadata": {}}
+    bundle: dict[str, Any] = {"facts": [], "summaries": [], "voice": [], "habits": None, "quarantine": [], "metadata": {}}
 
     persona_fact_count = 0
     for group, category in (("facts", "permanent"), ("moments", "event")):
@@ -283,12 +283,25 @@ def build_legacy_bundle(data_dir: Path, character_id: str) -> tuple[dict, dict]:
     # Evidence-backed rows are imported first. A persona_id maps them onto the
     # original editable-list ID; unlinked rows retain the legacy ev:<id> key.
     merged: dict[str, dict] = {}
+    identity_fields = (
+        "subject", "predicate", "value", "text", "category", "status",
+        "tier", "valid_from", "valid_to",
+    )
     for item in evidence_facts:
         key = item["legacy_id"]
         current = merged.get(key)
         if current is None:
             merged[key] = item
         else:
+            conflicts = [
+                field for field in identity_fields
+                if current.get(field) != item.get(field)
+            ]
+            if conflicts:
+                raise RuntimeError(
+                    f"Conflicting legacy evidence facts share persona ID {key!r}: "
+                    + ", ".join(conflicts)
+                )
             current["evidence"].extend(item.get("evidence", []))
             current["legacy_aliases"] = list(dict.fromkeys(
                 list(current.get("legacy_aliases", [])) + list(item.get("legacy_aliases", []))
