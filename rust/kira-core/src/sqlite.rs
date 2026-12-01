@@ -337,7 +337,10 @@ where
     Ok(destination)
 }
 
-/// Restore the newest valid backup using a temporary file and atomic rename.
+/// Restore the newest valid backup through a verified temporary file in the
+/// destination directory. Keeping the temporary file beside the destination
+/// avoids cross-volume rename failures; stale WAL/SHM sidecars are preserved
+/// under unique names before the database is atomically replaced.
 pub fn restore_latest_backup<F>(
     directory: &Path,
     database_path: &Path,
@@ -348,6 +351,13 @@ pub fn restore_latest_backup<F>(
 where
     F: Fn(&Connection) -> Result<(), CoreError>,
 {
+    let parent = database_path.parent().filter(|path| !path.as_os_str().is_empty())
+        .unwrap_or_else(|| Path::new("."));
+    std::fs::create_dir_all(parent)?;
+    let file_name = database_path.file_name()
+        .and_then(|name| name.to_str())
+        .ok_or_else(|| CoreError::Integrity("database filename is invalid".to_owned()))?;
+
     for backup in backup_candidates(directory, prefix, suffix)? {
         let validation = (|| {
             let connection = open_read_only(&backup)?;
@@ -356,18 +366,47 @@ where
         })();
         match validation {
             Ok(()) => {
-                let temporary = directory.join(format!(
-                    "restore.{}.tmp",
-                    unique_file_stamp()
-                ));
+                let stamp = unique_file_stamp();
+                let temporary = parent.join(format!(".{file_name}.restore.{stamp}.tmp"));
                 std::fs::copy(&backup, &temporary)?;
-                {
+                let staged_validation = (|| {
                     let restored = open_read_only(&temporary)?;
                     verify_integrity(&restored)?;
-                    validate(&restored)?;
+                    validate(&restored)
+                })();
+                if let Err(error) = staged_validation {
+                    let _ = std::fs::remove_file(&temporary);
+                    return Err(error);
                 }
                 File::open(&temporary)?.sync_all()?;
-                std::fs::rename(&temporary, database_path)?;
+
+                let mut preserved_sidecars = Vec::new();
+                for sidecar_suffix in ["-wal", "-shm"] {
+                    let mut sidecar = database_path.as_os_str().to_os_string();
+                    sidecar.push(sidecar_suffix);
+                    let sidecar = std::path::PathBuf::from(sidecar);
+                    if sidecar.exists() {
+                        let mut preserved = database_path.as_os_str().to_os_string();
+                        preserved.push(format!(".restore-old.{stamp}{sidecar_suffix}"));
+                        let preserved = std::path::PathBuf::from(preserved);
+                        if let Err(error) = std::fs::rename(&sidecar, &preserved) {
+                            for (original, saved) in preserved_sidecars.iter().rev() {
+                                let _ = std::fs::rename(saved, original);
+                            }
+                            let _ = std::fs::remove_file(&temporary);
+                            return Err(CoreError::Io(error));
+                        }
+                        preserved_sidecars.push((sidecar, preserved));
+                    }
+                }
+
+                if let Err(error) = replace_database_file(&temporary, database_path) {
+                    for (original, saved) in preserved_sidecars.iter().rev() {
+                        let _ = std::fs::rename(saved, original);
+                    }
+                    let _ = std::fs::remove_file(&temporary);
+                    return Err(CoreError::Io(error));
+                }
                 return Ok(backup);
             }
             Err(CoreError::Integrity(_)) | Err(CoreError::Sqlite(_)) => continue,
@@ -377,4 +416,29 @@ where
     Err(CoreError::Integrity(
         "no verified backup is available".to_owned(),
     ))
+}
+
+#[cfg(windows)]
+fn replace_database_file(source: &Path, destination: &Path) -> std::io::Result<()> {
+    use std::os::windows::ffi::OsStrExt;
+
+    #[link(name = "Kernel32")]
+    extern "system" {
+        fn MoveFileExW(existing_name: *const u16, new_name: *const u16, flags: u32) -> i32;
+    }
+
+    let source_wide: Vec<u16> = source.as_os_str().encode_wide().chain(Some(0)).collect();
+    let destination_wide: Vec<u16> = destination.as_os_str().encode_wide().chain(Some(0)).collect();
+    const MOVEFILE_REPLACE_EXISTING: u32 = 0x1;
+    const MOVEFILE_WRITE_THROUGH: u32 = 0x8;
+    let result = unsafe {
+        MoveFileExW(source_wide.as_ptr(), destination_wide.as_ptr(),
+            MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)
+    };
+    if result == 0 { Err(std::io::Error::last_os_error()) } else { Ok(()) }
+}
+
+#[cfg(not(windows))]
+fn replace_database_file(source: &Path, destination: &Path) -> std::io::Result<()> {
+    std::fs::rename(source, destination)
 }
