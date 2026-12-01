@@ -323,6 +323,7 @@ mod tests {
         forget_all(&store, &character, "900").unwrap();
         assert!(store.list_facts(&character, true, 100).unwrap().is_empty());
         assert_eq!(store.get_meta(&character, "history_watermark").unwrap().as_deref(), Some("900"));
+        assert_eq!(store.get_meta(&character, "writer_cursor").unwrap().as_deref(), Some("900"));
         drop(store);
         let _ = fs::remove_dir_all(root);
     }
