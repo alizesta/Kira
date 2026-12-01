@@ -58,7 +58,7 @@
 - Per-character profile table (reaction tempo, absence sensitivity, ambiguity handling, momentum/recovery, hysteresis) is still "TBD — owner approval"; tuning must not be invented.
 
 ## Emotion Hardening Task 1 — Remove Authority/Shadow State Machine; Rust-Owned Lifecycle
-**Status:** [ ] TODO
+**Status:** [~] - @ChatGPT (2026-12-01)
 
 **Scope**
 - Delete the Python authority gate (`RustAuthorityGate`, required-gates/acceptance dict, `set_authority_enabled`, active/disabled/rollback-journal markers, `recover_interrupted_authority`) and every code path that exists only for them.
