@@ -13,7 +13,6 @@ from collections import deque
 from datetime import datetime, timezone
 from pathlib import Path
 import requests
-from typing import Any
 
 from . import routes as route_model
 from .app.detected_capabilities import DetectedCapabilities
@@ -21,7 +20,6 @@ from .request_trace import trace as request_trace, set_request_id as set_trace_r
 from .leak_guard import LeakGuard, clean_final
 from .route_policy import RoutePolicyEngine, normalize_network_policy, prioritize_heavy_vision
 from .ollama_client import OllamaClient, OllamaError
-from .core.interfaces.chat_provider import ChatProvider
 from .provider_execution import CancellationToken
 from .provider_retry_policy import ProviderRetryPolicy
 from .retry_utils import run_with_retry
