@@ -31,7 +31,7 @@ impl CapabilityEvidence {
         now.is_finite()
             && now >= 0.0
             && !self.id.trim().is_empty()
-            && self.id.len() <= 96
+            && self.id.len() <= crate::policy::MAX_EVIDENCE_ID_CHARS
             && self.observed_at >= 0
             && self.observed_at as f64 <= now
     }
@@ -102,7 +102,7 @@ impl CapabilityEstimate {
         now.is_finite()
             && now >= 0.0
             && !self.capability.trim().is_empty()
-            && self.capability.len() <= 64
+            && self.capability.len() <= crate::policy::MAX_CAPABILITY_NAME_CHARS
             && self.confidence.is_finite()
             && (0.0..=1.0).contains(&self.confidence)
             && self.last_verified_at >= 0
@@ -111,7 +111,7 @@ impl CapabilityEstimate {
             && self
                 .evidence_ids
                 .iter()
-                .all(|id| !id.trim().is_empty() && id.len() <= 96)
+                .all(|id| !id.trim().is_empty() && id.len() <= crate::policy::MAX_EVIDENCE_ID_CHARS)
             && self.evidence_count as usize == self.evidence_ids.len()
             && match self.evidence_status {
                 EvidenceStatus::Verified => {
@@ -144,9 +144,9 @@ impl CapabilityLimit {
         now.is_finite()
             && now >= 0.0
             && !self.capability.trim().is_empty()
-            && self.capability.len() <= 64
+            && self.capability.len() <= crate::policy::MAX_CAPABILITY_NAME_CHARS
             && !self.description.trim().is_empty()
-            && self.description.chars().count() <= 180
+            && self.description.chars().count() <= crate::policy::MAX_CAPABILITY_DESCRIPTION_CHARS
             && self.confidence.is_finite()
             && (0.0..=1.0).contains(&self.confidence)
             && self.last_verified_at >= 0
@@ -155,7 +155,7 @@ impl CapabilityLimit {
             && self
                 .evidence_ids
                 .iter()
-                .all(|id| !id.trim().is_empty() && id.len() <= 96)
+                .all(|id| !id.trim().is_empty() && id.len() <= crate::policy::MAX_EVIDENCE_ID_CHARS)
             && match self.evidence_status {
                 EvidenceStatus::Verified => {
                     !self.evidence_ids.is_empty()
