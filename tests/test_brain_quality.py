@@ -178,48 +178,35 @@ class BrainStateRecoveryTests(unittest.TestCase):
 
 
 class BrainMemoryWriterTests(unittest.TestCase):
+    def _run_writer(self, ingest_result):
+        import kira.memory as memory_store
+        from unittest.mock import Mock
+
+        rows = [(index, "user", f"message {index}", "") for index in range(1, 11)]
+        native_memory = Mock()
+        native_memory.writer_cursor.return_value = 0
+        native_memory.ingest_model_facts.return_value = ingest_result
+        with tempfile.TemporaryDirectory() as tmp:
+            with (
+                patch.object(brain, "DATA_DIR", Path(tmp)),
+                patch.object(memory_store, "rows_with_ids", return_value=rows),
+                patch("kira.services.memory_service.get_default_memory_service", return_value=native_memory),
+                patch.object(brain, "make_aux_router", return_value=object()),
+                patch.object(brain, "_ask", return_value="model response"),
+            ):
+                brain._memory_writer(object(), {"brain_memory_writer": "idle"})
+                self.assertGreater(brain._load()["writer"]["next_try"], time.time())
+        native_memory.set_writer_cursor.assert_not_called()
+
     def test_budget_hook_failure_disables_optional_background_usage(self):
         with patch.object(brain, "budget_check", side_effect=RuntimeError("usage service unavailable")):
             self.assertFalse(brain._allowed(brain.MEMORY))
 
     def test_writer_does_not_advance_cursor_when_model_response_is_invalid(self):
-        import kira.evidence_memory as evidence_memory
-        import kira.memory as memory_store
-        rows = [(index, "user", f"message {index}", "") for index in range(1, 11)]
-        with tempfile.TemporaryDirectory() as tmp:
-            with (
-                patch.object(brain, "DATA_DIR", Path(tmp)),
-                patch.object(memory_store, "rows_with_ids", return_value=rows),
-                patch.object(evidence_memory, "enabled", return_value=True),
-                patch.object(evidence_memory, "writer_cursor", return_value=0),
-                patch.object(evidence_memory, "ingest_model_facts", return_value=(0, ["unreadable JSON: invalid"])),
-                patch.object(evidence_memory, "set_writer_cursor") as set_cursor,
-                patch.object(brain, "make_aux_router", return_value=object()),
-                patch.object(brain, "_ask", return_value="not-json"),
-            ):
-                brain._memory_writer(object(), {"brain_memory_writer": "idle"})
-                set_cursor.assert_not_called()
-                self.assertGreater(brain._load()["writer"]["next_try"], time.time())
+        self._run_writer((0, ["unreadable model fact json: invalid"]))
 
     def test_writer_does_not_advance_cursor_when_fact_storage_failed(self):
-        import kira.evidence_memory as evidence_memory
-        import kira.memory as memory_store
-        rows = [(index, "user", f"message {index}", "") for index in range(1, 11)]
-        with tempfile.TemporaryDirectory() as tmp:
-            with (
-                patch.object(brain, "DATA_DIR", Path(tmp)),
-                patch.object(memory_store, "rows_with_ids", return_value=rows),
-                patch.object(evidence_memory, "enabled", return_value=True),
-                patch.object(evidence_memory, "writer_cursor", return_value=0),
-                patch.object(evidence_memory, "ingest_model_facts", return_value=(0, ["store error: sqlite"])),
-                patch.object(evidence_memory, "set_writer_cursor") as set_cursor,
-                patch.object(brain, "make_aux_router", return_value=object()),
-                patch.object(brain, "_ask", return_value='{"facts": []}'),
-            ):
-                brain._memory_writer(object(), {"brain_memory_writer": "idle"})
-                set_cursor.assert_not_called()
-                state = brain._load()
-                self.assertGreater(state["writer"]["next_try"], time.time())
+        self._run_writer((0, ["store error: sqlite"]))
 
 
 class BrainReflectionQualityTests(unittest.TestCase):
@@ -231,29 +218,45 @@ class BrainReflectionQualityTests(unittest.TestCase):
         self.assertEqual(prompt, "base prompt")
         self.assertIsNone(brain._load("reflection-off")["hint"])
 
-    def test_non_kira_reflection_does_not_read_kira_identity(self):
-        with patch("kira.evidence_memory.current_value", side_effect=AssertionError("Kira memory leaked")):
+    def test_non_kira_reflection_uses_only_the_requested_character_memory(self):
+        from unittest.mock import Mock
+        native_memory = Mock()
+        native_memory.normalize.side_effect = lambda _character, value: value
+        native_memory.current_value.return_value = None
+        with patch("kira.services.memory_service.get_default_memory_service", return_value=native_memory):
             findings = brain.check_reply(
                 "Your name is Alex.", tools=[], mode_name=modes.CHAT,
                 character_id="ren",
             )
         self.assertEqual(findings, [])
+        native_memory.current_value.assert_called_once_with("ren", "name")
 
-    def test_non_kira_turn_cannot_run_kiras_legacy_memory_writer(self):
-        with patch("kira.evidence_memory.enabled", side_effect=AssertionError("writer should not start")):
-            brain._memory_writer(object(), {"brain_memory_writer": "idle"}, "mika")
-
-    def test_non_kira_model_reflection_does_not_retrieve_kira_evidence(self):
-        import kira.evidence_memory as evidence_memory
+    def test_non_kira_memory_writer_uses_the_requested_character_namespace(self):
+        import kira.memory as memory_store
+        from unittest.mock import Mock
+        native_memory = Mock()
+        native_memory.writer_cursor.return_value = 0
         with (
+            patch("kira.services.memory_service.get_default_memory_service", return_value=native_memory),
+            patch.object(memory_store, "rows_with_ids", return_value=[]),
+        ):
+            brain._memory_writer(object(), {"brain_memory_writer": "idle"}, "mika")
+        native_memory.writer_cursor.assert_called_once_with("mika")
+
+    def test_non_kira_model_reflection_retrieves_only_the_requested_character(self):
+        from unittest.mock import Mock
+        native_memory = Mock()
+        native_memory.retrieve.return_value = []
+        with (
+            patch("kira.services.memory_service.get_default_memory_service", return_value=native_memory),
             patch.object(brain, "_allowed", return_value=True),
             patch.object(brain, "_load", return_value=brain._empty_state()),
             patch.object(brain, "_save", return_value=True),
             patch.object(brain, "make_aux_router", return_value=object()),
             patch.object(brain, "_ask", return_value='{"issue": false, "hint": ""}'),
-            patch.object(evidence_memory, "retrieve", side_effect=AssertionError("Kira facts leaked")),
         ):
             brain._model_reflect(object(), {}, "ren user message", "ren reply", "ren")
+        native_memory.retrieve.assert_called_once_with("ren", "ren user message", limit=4)
 
     def test_partial_tool_failure_is_not_hidden_by_another_success(self):
         findings = brain.check_reply(
