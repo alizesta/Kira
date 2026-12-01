@@ -330,6 +330,28 @@ mod tests {
     }
 
     #[test]
+    fn memory_window_hides_expired_and_future_facts_from_active_view() {
+        let (root, store, character) = test_store();
+        let mut expired = fact(10, Some(20));
+        expired.predicate = "note".to_owned();
+        expired.category = "permanent".to_owned();
+        let expired = store.create_fact(&character, &expired, 10).unwrap();
+        let mut future = fact(30, None);
+        future.predicate = "note".to_owned();
+        future.category = "permanent".to_owned();
+        let future = store.create_fact(&character, &future, 10).unwrap();
+
+        let active = list_items(&store, &character, false, 20, 21).unwrap();
+        assert!(active.iter().all(|item| item.id != expired.id.as_str()));
+        assert!(active.iter().all(|item| item.id != future.id.as_str()));
+        let complete = list_items(&store, &character, true, 20, 21).unwrap();
+        assert!(complete.iter().any(|item| item.id == expired.id.as_str()));
+        assert!(complete.iter().any(|item| item.id == future.id.as_str()));
+        drop(store);
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
     fn summary_hash_is_stable() {
         assert_eq!(stable_hash("same"), stable_hash("same"));
         assert_ne!(stable_hash("same"), stable_hash("other"));
