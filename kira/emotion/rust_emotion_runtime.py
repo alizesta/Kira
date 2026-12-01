@@ -436,6 +436,8 @@ class RustEmotionRuntime:
             raise RustEmotionRuntimeUnavailable(
                 "Rust production snapshot and checkpoint failed"
             ) from error
+        self._dirty_since.pop(cid, None)
+        self._last_saved_at[cid] = timestamp
         return self._normalize_production_snapshot(result)
 
     @staticmethod
