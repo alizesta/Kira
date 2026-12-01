@@ -89,8 +89,8 @@
 **Status:** [~] — @ChatGPT (2026-12-01)
 
 **Implementation progress (2026-12-01)**
-- Moved stateful PyO3 facade calls onto a Rust-owned per-facade mutex and detached their native work from the GIL. The production integration constructs one facade per character, so Kira, Ren and Mika do not share that mutex.
-- Removed Python `RLock`, `WeakValueDictionary`, transition-lock and lock-order workarounds from `kira/emotion/rust_runtime_integration.py` and `kira/mood.py`. Python now performs adapter lookup only; native calls serialize on the Rust side.
+- Added a Rust mutex to each direct `CharacterState` PyO3 adapter and a Rust-owned mutex to each `SelfAwarenessRuntime` facade; production creates one facade per character. Stateful and CPU-heavy PyO3 calls use `Python::detach` so they do not hold the GIL while running.
+- Removed Python `RLock`, `WeakValueDictionary`, mood transition locks and lock-order workarounds. The integration retains only a short registry mutex plus per-character open event to prevent duplicate runtime construction; it is never held across a native call. Mood contains no state locks.
 - Build/import and tests have not been run, per owner-managed verification rules. Final source review and owner concurrency verification remain pending.
 **Depends on:** Task 1 (may be claimed together with it by one agent).
 
