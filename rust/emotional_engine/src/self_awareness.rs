@@ -3,7 +3,7 @@
 //! The facade only coordinates. Emotion, relationship, memory and introspection rules stay in
 //! their own modules; this layer owns the registry, scopes every call by `CharacterId`, applies
 //! explicit time and returns typed projections. Characters share implementation, never state.
-//! Facade operations stay together because they coordinate one registry and a single monotonic time boundary.
+//! The facade root owns shared types and time validation; operation modules stay responsibility-scoped.
 use crate::events::{
     EmotionEvent, EmotionEventPayload, EventApplyOutcome, FeedbackCategory, RuntimeEventEffects,
     UserSignal,
