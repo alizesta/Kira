@@ -328,16 +328,15 @@ class MemoryServiceAdapter:
             payload = json.dumps(older or [], ensure_ascii=False, separators=(",", ":"))
             config, settings = self._embedding_config(character_id)
             query_vector_json = None
-            memory_enabled = str(settings.get("evidence_memory", "auto")).strip().lower() != "off"
-            if query and config is not None and memory_enabled:
+            if query and config is not None:
                 vector = self._query_embedding_bounded(character_id, query, config, settings)
                 if vector:
                     query_vector_json = json.dumps(vector, separators=(",", ":"))
             return self._engine(character_id).build_block(
                 payload, bool(voice_samples), self._now(), query,
                 max(0, int(budget if budget is not None else 4200)),
-                query_vector_json, config["tag"] if config and memory_enabled else None,
-                int(config["index_version"]) if config and memory_enabled else 1,
+                query_vector_json, config["tag"] if config else None,
+                int(config["index_version"]) if config else 1,
                 max(1, min(int(settings.get("memory_top_k", 6)), 50)),
             )
         except TimeoutError:
@@ -433,7 +432,7 @@ class MemoryServiceAdapter:
         if self._is_stopping():
             return 0
         config, settings = self._embedding_config(character_id)
-        if config is None or str(settings.get("evidence_memory", "auto")).strip().lower() == "off":
+        if config is None:
             return 0
         from ..evidence_memory_embeddings import EmbeddingService
 
@@ -499,8 +498,6 @@ class MemoryServiceAdapter:
             self.warm_up(character_id)
             return []
         config, settings = self._embedding_config(character_id)
-        if str(settings.get("evidence_memory", "auto")).strip().lower() == "off":
-            config = None
         vector_json = None
         if config is not None:
             from ..evidence_memory_embeddings import EmbeddingService
@@ -591,7 +588,8 @@ class MemoryServiceAdapter:
         character_id = self._character(character_id)
         with self._lock:
             settings = self._settings.get(character_id, {})
-        return str(settings.get("evidence_memory", "auto")).strip().lower() != "off"
+        # The model-writer enablement gate lives in brain_memory_writer, not in this adapter.
+        return True
 
     def current_value(self, character_id: str, predicate: str, subject: str = "user") -> str | None:
         if not self.is_ready(character_id):
