@@ -38,8 +38,12 @@ pub fn build_block(
         let mut selected: Vec<_> = all_facts.iter()
             .filter(|fact| positions.contains_key(fact.id.as_str())).cloned().collect();
         selected.sort_by_key(|fact| positions.get(fact.id.as_str()).copied().unwrap_or(usize::MAX));
-        if selected.is_empty() || !recalled.iter().any(|item| !item.pinned) {
-            let mut fallback = all_facts.clone();
+        if !crate::text::needs_recall(q) {
+            all_facts.iter().filter(|fact| matches!(fact.predicate.as_str(), "name" | "nick" | "pref_len") && fact.status == "active").cloned().collect()
+        } else if selected.is_empty() || !recalled.iter().any(|item| !item.pinned) {
+            let mut fallback: Vec<_> = all_facts.iter()
+                .filter(|fact| overlap(&format!("{} {} {}", fact.text, fact.value, fact.subject), q) > 0)
+                .cloned().collect();
             rank_facts(&mut fallback, Some(q));
             fallback
         } else {
@@ -81,6 +85,7 @@ pub fn build_block(
         .filter(|f| matches!(f.predicate.as_str(), "event" | "promise" | "joke" | "moment")
             || matches!(f.category.as_str(), "event") && f.status != "retracted")
         .filter(|f| f.valid_to.is_none_or(|expiry| expiry > now))
+        .filter(|f| query.is_none_or(|q| overlap(&f.text, q) > 0))
         .cloned().collect();
     rank_facts(&mut moments, query);
     moments.truncate(MOMENTS_SHOWN);
@@ -92,7 +97,10 @@ pub fn build_block(
     }
 
     let mut summaries = store.list_summaries(character_id, 10_000)?;
-    if let Some(q) = query { summaries.sort_by_key(|s| (std::cmp::Reverse(overlap(&s.text, q)), std::cmp::Reverse(s.ts))); }
+    if let Some(q) = query {
+        summaries.retain(|summary| overlap(&summary.text, q) > 0);
+        summaries.sort_by_key(|s| (std::cmp::Reverse(overlap(&s.text, q)), std::cmp::Reverse(s.ts)));
+    }
     summaries.truncate(SUMMARIES_SHOWN);
     if !summaries.is_empty() {
         let mut section = "Older conversations (compressed summaries; may be incomplete):".to_owned();
@@ -179,7 +187,9 @@ fn render_fact(fact: &FactRecord, now: i64) -> String {
     let mut marks = Vec::new();
     if fact.status == "uncertain" { marks.push("unsure"); }
     if fact.status == "superseded" { marks.push("changed"); }
-    if fact.valid_to.is_some_and(|expiry| expiry <= now) { marks.push("may be over"); }
+    if fact.valid_to.is_some_and(|expiry| expiry <= now) || matches!(fact.category.as_str(), "event" | "temporary") {
+        marks.push("may be over");
+    }
     if !date.is_empty() { value = format!("{date}: {value}"); }
     if !marks.is_empty() { value.push_str(&format!(" ({})", marks.join(", "))); }
     value
@@ -210,6 +220,7 @@ fn digest(messages: &[OlderMessage], query: Option<&str>) -> Vec<String> {
             (text.chars().count() >= 8).then_some((i, text.chars().take(2_000).collect()))
         }).collect();
     if let Some(q) = query {
+        rows.retain(|(_, text)| overlap(text, q) > 0);
         rows.sort_by_key(|(i, text)| (std::cmp::Reverse(overlap(text, q)), *i));
     } else {
         rows = rows.into_iter().rev().take(DIGEST_LINES).collect();
