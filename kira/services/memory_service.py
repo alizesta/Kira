@@ -32,6 +32,7 @@ class MemoryServiceAdapter:
         self._observation_queues: dict[str, queue.Queue] = {}
         self._observation_workers: set[str] = set()
         self._warmup_workers: set[str] = set()
+        self._query_embedding_workers: set[str] = set()
 
     @staticmethod
     def _character(character_id: str) -> str:
@@ -345,7 +346,7 @@ class MemoryServiceAdapter:
     def process_vector_batch(self, character_id: str, limit: int = 16) -> int:
         character_id = self._character(character_id)
         config, settings = self._embedding_config(character_id)
-        if config is None:
+        if config is None or str(settings.get("evidence_memory", "auto")).strip().lower() == "off":
             return 0
         from ..evidence_memory_embeddings import EmbeddingService
 
@@ -399,7 +400,13 @@ class MemoryServiceAdapter:
     def retrieve(
         self, character_id: str, query: str, limit: int = 6, now: float | None = None,
     ) -> list[dict[str, Any]]:
-        config, settings = self._embedding_config(self._character(character_id))
+        character_id = self._character(character_id)
+        if not self.is_ready(character_id):
+            self.warm_up(character_id)
+            return []
+        config, settings = self._embedding_config(character_id)
+        if str(settings.get("evidence_memory", "auto")).strip().lower() == "off":
+            config = None
         vector_json = None
         if config is not None:
             from ..evidence_memory_embeddings import EmbeddingService
@@ -474,6 +481,12 @@ class MemoryServiceAdapter:
         cursor = int(engine.get_cursor("history_watermark") or 0)
         rows = chat_memory.rows_with_ids(limit=max(1, min(int(limit), 500)), after_id=cursor, character_id=character_id)
         return self.backfill_history_batch(character_id, rows)
+
+    def writer_enabled(self, character_id: str) -> bool:
+        character_id = self._character(character_id)
+        with self._lock:
+            settings = self._settings.get(character_id, {})
+        return str(settings.get("evidence_memory", "auto")).strip().lower() != "off"
 
     def current_value(self, character_id: str, predicate: str, subject: str = "user") -> str | None:
         if not self.is_ready(character_id):
