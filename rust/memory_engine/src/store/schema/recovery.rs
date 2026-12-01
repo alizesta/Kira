@@ -79,10 +79,6 @@ pub(super) fn create_verified_backup(
     )?)
 }
 
-pub(super) fn unique_stamp() -> String {
-    kira_core::sqlite::unique_file_stamp()
-}
-
 
 pub(super) fn backup_candidates(directory: &Path) -> Result<Vec<PathBuf>, MemoryError> {
     kira_core::sqlite::backup_candidates(directory, "memory.backup.", ".sqlite3")
