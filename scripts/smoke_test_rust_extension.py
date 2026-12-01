@@ -162,113 +162,129 @@ def exercise_memory_runtime(data_dir):
     ):
         raise RuntimeError("Memory Rust telemetry sink could not be installed")
     memory = memory_package.MemoryEngine(data_dir, "kira", timeout_ms=2_000)
-    if memory.character_id != "kira":
-        raise RuntimeError("MemoryEngine opened with the wrong character scope")
-    
-    # Exercise the normal observation path; extraction may legitimately reject
-    # a message, so a deterministic note is added to make retrieval assertions stable.
-    memory.observe_message(
-        "memory-smoke-message-1",
-        "user",
-        "I prefer concise answers and clear explanations.",
-        1_800_000_000,
-        "2027-01-15",
-        12,
-        True,
-    )
-    memory.add_note(memory_marker, 1_800_000_001)
-    
-    # The same data root must still produce physically and logically isolated stores.
     other_characters = {}
-    for character_id in ("ren", "mika"):
-        other = memory_package.MemoryEngine(data_dir, character_id, timeout_ms=2_000)
-        other_marker = f"{character_id} private smoke marker."
-        other.add_note(other_marker, 1_800_000_001)
-        other_characters[character_id] = (other, other_marker)
-    
-    retrieved = json.loads(memory.retrieve(
-        "violet lantern",
-        None,
-        None,
-        1,
-        6,
-        1_800_000_002,
-    ))
-    if not isinstance(retrieved, list) or not any(
-        memory_marker in str(item.get("text", "")) for item in retrieved
-    ):
-        raise RuntimeError("Memory retrieval did not return the inserted smoke-test note")
-    
-    for character_id, (other, other_marker) in other_characters.items():
-        own_results = json.loads(other.retrieve(
-            f"{character_id} private smoke marker",
+    try {TEMP_BODY}
+        if memory.character_id != "kira":
+            raise RuntimeError("MemoryEngine opened with the wrong character scope")
+        
+        # Exercise the normal observation path; extraction may legitimately reject
+        # a message, so a deterministic note is added to make retrieval assertions stable.
+        memory.observe_message(
+            "memory-smoke-message-1",
+            "user",
+            "I prefer concise answers and clear explanations.",
+            1_800_000_000,
+            "2027-01-15",
+            12,
+            True,
+        )
+        memory.add_note(memory_marker, 1_800_000_001)
+        
+        # The same data root must still produce physically and logically isolated stores.
+        for character_id in ("ren", "mika"):
+            other = memory_package.MemoryEngine(data_dir, character_id, timeout_ms=2_000)
+            other_marker = f"{character_id} private smoke marker."
+            other.add_note(other_marker, 1_800_000_001)
+            other_characters[character_id] = (other, other_marker)
+        
+        retrieved = json.loads(memory.retrieve(
+            "violet lantern",
             None,
             None,
             1,
             6,
             1_800_000_002,
         ))
-        if not any(other_marker in str(item.get("text", "")) for item in own_results):
-            raise RuntimeError(f"{character_id} memory store did not return its own note")
-        if any(other_marker in str(item.get("text", "")) for item in retrieved):
-            raise RuntimeError(f"{character_id} memory leaked into Kira's retrieval")
-    
-    block = memory.build_block(
-        "[]",
-        False,
-        1_800_000_002,
-        "violet lantern",
-        2_000,
-    )
-    if not isinstance(block, str) or memory_marker not in block:
-        raise RuntimeError("Memory build_block did not include the retrieved smoke-test note")
-    
-    # Drain the asynchronous observation worker before the shutdown checkpoint.
-    memory.stop_observation_worker()
-    backup_path = Path(memory.checkpoint_and_backup())
-    if not backup_path.is_file():
-        raise RuntimeError("Memory checkpoint did not produce a backup file")
-    
-    memory.forget_all("memory-smoke-watermark")
-    remaining = json.loads(memory.retrieve(
-        "violet lantern",
-        None,
-        None,
-        1,
-        6,
-        1_800_000_003,
-    ))
-    if remaining:
-        raise RuntimeError("Memory forget_all left retrievable facts behind")
-    if json.loads(memory.stats_json()).get("history_watermark") != "memory-smoke-watermark":
-        raise RuntimeError("Memory forget_all did not persist the history watermark")
-    for character_id, (other, other_marker) in other_characters.items():
-        remaining_other = json.loads(other.retrieve(
-            f"{character_id} private smoke marker",
+        if not isinstance(retrieved, list) or not any(
+            memory_marker in str(item.get("text", "")) for item in retrieved
+        ):
+            raise RuntimeError("Memory retrieval did not return the inserted smoke-test note")
+        
+        for character_id, (other, other_marker) in other_characters.items():
+            own_results = json.loads(other.retrieve(
+                f"{character_id} private smoke marker",
+                None,
+                None,
+                1,
+                6,
+                1_800_000_002,
+            ))
+            if not any(other_marker in str(item.get("text", "")) for item in own_results):
+                raise RuntimeError(f"{character_id} memory store did not return its own note")
+            if any(other_marker in str(item.get("text", "")) for item in retrieved):
+                raise RuntimeError(f"{character_id} memory leaked into Kira's retrieval")
+        
+        block = memory.build_block(
+            "[]",
+            False,
+            1_800_000_002,
+            "violet lantern",
+            2_000,
+        )
+        if not isinstance(block, str) or memory_marker not in block:
+            raise RuntimeError("Memory build_block did not include the retrieved smoke-test note")
+        
+        # Drain the asynchronous observation worker before the shutdown checkpoint.
+        memory.stop_observation_worker()
+        backup_path = Path(memory.checkpoint_and_backup())
+        if not backup_path.is_file():
+            raise RuntimeError("Memory checkpoint did not produce a backup file")
+        
+        memory.forget_all("1800000005")
+        remaining = json.loads(memory.retrieve(
+            "violet lantern",
             None,
             None,
             1,
             6,
-            1_800_000_004,
+            1_800_000_003,
         ))
-        if not any(other_marker in str(item.get("text", "")) for item in remaining_other):
-            raise RuntimeError(f"Kira forget_all unexpectedly affected {character_id}'s memory")
-        other.checkpoint_and_backup()
-    memory.checkpoint_and_backup()
-    if not memory_package.flush_runtime_log_sink(3000):
-        raise RuntimeError("Memory Rust telemetry queue did not drain")
-    required_memory_operations = {"open_store", "observe_message", "retrieve", "checkpoint_and_backup"}
-    recorded_memory_operations = {
-        operation for component, operation, *_ in memory_events
-        if component == "memory_engine"
-    }
-    missing_memory_operations = required_memory_operations - recorded_memory_operations
-    if missing_memory_operations:
-        raise RuntimeError(
-            "Memory Rust telemetry did not report: "
-            + ", ".join(sorted(missing_memory_operations))
-        )
-    
+        if remaining:
+            raise RuntimeError("Memory forget_all left retrievable facts behind")
+        if json.loads(memory.stats_json()).get("history_watermark") != "1800000005":
+            raise RuntimeError("Memory forget_all did not persist the history watermark")
+        for character_id, (other, other_marker) in other_characters.items():
+            remaining_other = json.loads(other.retrieve(
+                f"{character_id} private smoke marker",
+                None,
+                None,
+                1,
+                6,
+                1_800_000_004,
+            ))
+            if not any(other_marker in str(item.get("text", "")) for item in remaining_other):
+                raise RuntimeError(f"Kira forget_all unexpectedly affected {character_id}'s memory")
+            other.checkpoint_and_backup()
+        memory.checkpoint_and_backup()
+        if not memory_package.flush_runtime_log_sink(3000):
+            raise RuntimeError("Memory Rust telemetry queue did not drain")
+        required_memory_operations = {"open_store", "observe_message", "retrieve", "checkpoint_and_backup"}
+        recorded_memory_operations = {
+            operation for component, operation, *_ in memory_events
+            if component == "memory_engine"
+        }
+        missing_memory_operations = required_memory_operations - recorded_memory_operations
+        if missing_memory_operations:
+            raise RuntimeError(
+                "Memory Rust telemetry did not report: "
+                + ", ".join(sorted(missing_memory_operations))
+            )
+        
+    finally:
+        # Tracebacks retain this frame on failure. Release native engines here
+        # so TemporaryDirectory can remove SQLite files even after an assertion.
+        engines = [memory]
+        engines.extend(engine for engine, _ in other_characters.values())
+        for engine in engines:
+            try:
+                engine.stop_observation_worker()
+            except Exception:
+                pass
+        engines.clear()
+        engine = None
+        other_characters.clear()
+        memory = None
+        other = None
 
 with tempfile.TemporaryDirectory(prefix="kira-memory-smoke-") as data_dir:
     exercise_memory_runtime(data_dir)
