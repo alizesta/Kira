@@ -129,7 +129,7 @@ fn parse_legacy_habits(value: Option<&Value>) -> Result<Option<HabitRecord>, Mem
             let mut days = Vec::with_capacity(values.len());
             for value in values {
                 let day = value.as_str().ok_or(MemoryError::InvalidInput("legacy habit day must be a date string"))?;
-                if !valid_legacy_day_key(day) || days.iter().any(|existing| existing == day) {
+                if !valid_legacy_day_key(day) || days.iter().any(|existing| existing.as_str() == day) {
                     return Err(MemoryError::InvalidInput("legacy habit day is invalid or duplicated"));
                 }
                 days.push(day.to_owned());
