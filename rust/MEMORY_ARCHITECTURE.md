@@ -40,7 +40,7 @@ rust/memory_engine/src/
   lib.rs            public API + module declarations
   ids.rs            CharacterId (validated newtype), FactId (stable, text-independent)
   error.rs          MemoryError enum (explicit, serializable to Python exceptions)
-  store/            sqlite connection pool, schema + migrations, transactions, backup, recovery
+  store/            sqlite connection pool, schema, transactions, backup, recovery
   text/             normalization, tokens, trigram features, synonyms, small-talk gate
   extract/          facts, preferences, moments, language rules, habits, jokes, voice-sample admission
   ingest/           supersession, uncertainty, corrections, categories/TTL, evidence validation, quarantine, model-fact validation
@@ -59,7 +59,7 @@ One SQLite database per character (WAL mode, `synchronous=NORMAL`, foreign keys 
 `{DATA_DIR}/memory_v3/<character_id>/memory.sqlite3` — the same layout for kira, ren and mika (no special-cased legacy path).
 
 - `meta(key, value)`: `schema_version`, `character_id` (verified on every open; a mismatch refuses to open), `history_watermark`, `writer_cursor`, corpus statistics (`doc_count`, `total_doc_len`).
-- `facts`: `id` (stable, generated, independent of text), `character_id` (CHECK), `subject`, `predicate`, `value`, `text`, `category` (permanent|temporary|event|unverified), `status` (active|superseded|uncertain|retracted), `tier` (active|archive), `source_kind`, `valid_from`, `valid_to`, `supersedes`, `legacy`, `origin_key` (legacy id / content hash, for idempotent import), `created_at`, `updated_at`.
+- `facts`: `id` (stable, generated, independent of text), `character_id` (CHECK), `subject`, `predicate`, `value`, `text`, `category` (permanent|temporary|event|unverified), `status` (active|superseded|uncertain|retracted), `tier` (active|archive), `source_kind`, `valid_from`, `valid_to`, `supersedes`, `origin_key` (stable native idempotency key derived from fact identity), `created_at`, `updated_at`.
   Moments (event/promise/joke) are facts with those predicates; the editable "memory window" list is a view over `facts` plus `summaries`.
 - `evidence(fact_id, message_id, speaker, quote, created_at)`: UNIQUE(fact_id, quote); a quote is stored only after the substring check.
 - `summaries(id, text, ts, count, source_ids)`, `voice_samples(id, text, ts)`, `habits` (hour buckets, message/char counters, first_seen, distinct days).
@@ -103,7 +103,7 @@ Vector generation stays in Python; Rust stores, validates dimension/model contra
 - `CharacterId` is a validated newtype required by every API; an API without it does not compile. The database also verifies its own `character_id` on open and via CHECK constraints.
 - Corrupt database: `integrity_check` on open, damaged file preserved under a distinct name, restore from the latest verified online backup (SQLite backup API, rotating, taken at checkpoints and shutdown). Derived tables are rebuilt by `rebuild_index`.
 - Every read accepts a time budget. If it is exceeded or the store is unavailable, the call returns a typed degraded/error result; the chat path then continues with no memory block for that turn and records a diagnostic counter. Python contains no reimplementation or fallback of memory logic.
-- Management operations (edit, delete, forget, migrate) raise explicit errors to the caller.
+- Management operations (edit, delete and forget) raise explicit errors to the caller.
 - Rust performs no network I/O and does not log memory text above debug level.
 
 ## 10. Python boundary (typed, narrow)
@@ -132,4 +132,4 @@ The application now uses `kira_memory_engine` through the singleton `kira.servic
 
 Chat-history backfill is a background, per-character worker. Python supplies ordered rows in batches of at most 500 with original local date/hour/timestamp and the style-probe result. Rust records processed message IDs and advances the watermark only after a batch succeeds. Runtime settings map `memory_top_k`, embedding backend/model/provider, and usage reporting into the native service; model-writer enablement remains controlled by `brain_memory_writer`. The optional writer still runs as a Python LLM call; Rust validates the returned facts, quote provenance, idempotency, and writer cursor.
 
-The updater builds and installs both Rust wheels. If either native extension fails to build or import, update exits with an error and does not silently revert memory authority to Python. Owner-run build, fixture, migration-on-real-data, and Windows runtime acceptance remain pending.
+The updater builds and installs both Rust wheels. If either native extension fails to build or import, update exits with an error and does not silently revert memory authority to Python. Owner-run build, fixture, crash-recovery, benchmark and Windows runtime acceptance remain pending.
