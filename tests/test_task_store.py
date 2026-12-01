@@ -63,6 +63,35 @@ class TaskStorePersistenceTests(unittest.TestCase):
 
             self.assertEqual(path.read_bytes(), original)
 
+    def test_clear_keeps_previous_state_when_persistence_fails(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            store = TaskStore(root)
+            store.new("Kira task", session_id="kira")
+            store.new("Ren task", session_id="ren")
+            self.assertTrue(store.save())
+            original = (root / "kira_tasks.json").read_bytes()
+
+            with mock.patch.object(store, "save", return_value=False):
+                self.assertFalse(store.clear(session_id="kira"))
+
+            self.assertEqual([plan.session_id for plan in store.plans], ["kira", "ren"])
+            self.assertEqual((root / "kira_tasks.json").read_bytes(), original)
+
+    def test_full_clear_reports_unlink_failure_and_preserves_in_memory_state(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            store = TaskStore(root)
+            store.new("Kira task", session_id="kira")
+            self.assertTrue(store.save())
+            original = (root / "kira_tasks.json").read_bytes()
+
+            with mock.patch.object(Path, "unlink", side_effect=OSError("access denied")):
+                self.assertFalse(store.clear())
+
+            self.assertEqual([plan.session_id for plan in store.plans], ["kira"])
+            self.assertEqual((root / "kira_tasks.json").read_bytes(), original)
+
     def test_task_store_saves_valid_json_through_atomic_temp_file(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
