@@ -23,6 +23,7 @@ TRACK_MS = 150
 HOLD_X, HOLD_Y = 0.5, 0.10  # where on the window the cursor holds her while hanging (top of the head)
 PERCH_SNAP_DISTANCE = 110   # pixels above a window edge / taskbar that count as an intentional drop
 PERCH_SNAP_SLACK = 6        # match landing_surface's collision tolerance
+TEMP_DISABLE_COMPANION_PERCH = True  # temporary pause: no gravity / window-edge / taskbar landing
 
 
 class PetController(QObject):
@@ -50,6 +51,8 @@ class PetController(QObject):
 
     # ------------------------------------------------------------ settings / helpers
     def on(self, key: str) -> bool:
+        if key == "companion_perch" and TEMP_DISABLE_COMPANION_PERCH:
+            return False
         return bool(self.settings.get(key, True))
 
     def _body(self, *names: str) -> None:
