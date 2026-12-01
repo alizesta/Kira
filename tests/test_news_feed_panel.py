@@ -9,7 +9,13 @@ from PySide6.QtCore import QEvent, QPointF, Qt
 from PySide6.QtGui import QMouseEvent
 from PySide6.QtWidgets import QApplication, QFrame, QLabel
 
-from kira.ui.pages.news_feed_panel import NewsFeedPanel, _ImageMetaParser, _SwipeScrollArea
+from kira.ui.pages.news_feed_panel import (
+    MAX_CACHED_COVER_BYTES,
+    MAX_CACHED_COVER_IMAGES,
+    NewsFeedPanel,
+    _ImageMetaParser,
+    _SwipeScrollArea,
+)
 
 
 _APP = QApplication.instance() or QApplication([])
@@ -76,6 +82,29 @@ class NewsFeedPanelTests(unittest.TestCase):
         self.panel.close()
         self.panel.deleteLater()
         _APP.processEvents()
+
+    def test_cover_cache_is_bounded_by_entry_count_and_total_bytes(self):
+        for index in range(MAX_CACHED_COVER_IMAGES + 1):
+            self.panel._apply_image(f"https://example.com/{index}", b"x" * 1024)
+        self.assertEqual(len(self.panel._image_cache), MAX_CACHED_COVER_IMAGES)
+        self.assertNotIn("https://example.com/0", self.panel._image_cache)
+        self.assertIn(
+            f"https://example.com/{MAX_CACHED_COVER_IMAGES}",
+            self.panel._image_cache,
+        )
+        self.assertEqual(
+            self.panel._image_cache_bytes,
+            sum(len(value) for value in self.panel._image_cache.values()),
+        )
+
+        self.panel._image_cache.clear()
+        self.panel._image_cache_bytes = 0
+        image = b"y" * (2 * 1024 * 1024)
+        image_count = MAX_CACHED_COVER_BYTES // len(image) + 1
+        for index in range(image_count):
+            self.panel._apply_image(f"https://example.com/large/{index}", image)
+        self.assertLessEqual(self.panel._image_cache_bytes, MAX_CACHED_COVER_BYTES)
+        self.assertNotIn("https://example.com/large/0", self.panel._image_cache)
 
     def test_kira_character_authored_post_is_visible_as_a_large_card(self):
         self.panel.set_character("kira")
