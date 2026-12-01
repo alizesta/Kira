@@ -208,8 +208,9 @@ def _persona_bundle(data_dir: Path, character_id: str) -> tuple[dict, dict]:
         unique_summaries.setdefault(summary["id"], summary)
     bundle["summaries"] = list(unique_summaries.values())
 
-    voice = _require_list(persona, "voice", persona_path.name)
-    if character_id != "kira":
+    if character_id == "kira":
+        voice = _require_list(persona, "voice", persona_path.name)
+    else:
         voice_path = data_dir / "characters" / character_id / "voice_memory.json"
         voice_data = _read_json(voice_path)
         voice = _require_list(voice_data, "voice", voice_path.name)
