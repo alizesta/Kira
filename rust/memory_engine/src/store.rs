@@ -126,7 +126,7 @@ struct ReaderConnection<'a> {
 impl Deref for ReaderConnection<'_> {
     type Target = Connection;
     fn deref(&self) -> &Self::Target {
-        &self.connection
+        &*self.connection
     }
 }
 
