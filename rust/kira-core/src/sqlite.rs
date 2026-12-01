@@ -152,3 +152,32 @@ pub fn checkpoint_truncate(connection: &Connection) -> Result<(), CoreError> {
     connection.execute_batch("PRAGMA wal_checkpoint(TRUNCATE);")?;
     Ok(())
 }
+
+/// Preserve a damaged database and its WAL sidecars without deleting any bytes.
+pub fn preserve_corrupt_file(path: &Path) -> Result<(), CoreError> {
+    use std::fs;
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    if !path.exists() {
+        return Ok(());
+    }
+    let nanos = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |duration| duration.as_nanos());
+    let stamp = format!("{nanos:032x}-{}", std::process::id());
+    let file_name = path
+        .file_name()
+        .and_then(|name| name.to_str())
+        .ok_or_else(|| CoreError::Integrity("database filename is invalid".to_owned()))?;
+    let damaged = path.with_file_name(format!("{file_name}.corrupt.{stamp}"));
+    fs::rename(path, damaged)?;
+    for suffix in ["-wal", "-shm"] {
+        let sidecar = std::path::PathBuf::from(format!("{}{suffix}", path.display()));
+        if sidecar.exists() {
+            let preserved =
+                std::path::PathBuf::from(format!("{}.{stamp}.corrupt", sidecar.display()));
+            fs::rename(sidecar, preserved)?;
+        }
+    }
+    Ok(())
+}
