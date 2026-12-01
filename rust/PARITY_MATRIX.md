@@ -90,3 +90,5 @@ Intentional Task 4 safety/retention decisions:
 - Editing a fact invalidates its old evidence rows atomically rather than preserving citations that may no longer support the edited text.
 - Legacy chat rows without character identity are included in the older-topic digest only for Kira; they are never attributed to Ren or Mika.
 - Archive is reversible and does not delete data. No archive-size pruning policy is enabled.
+
+- Prompt date labels and summary-written dates currently use UTC conversion for deterministic Rust rendering. The legacy Python code uses host-local time; this is a documented deviation until the Python bridge supplies an explicit local-calendar projection.
