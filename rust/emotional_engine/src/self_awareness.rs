@@ -9,7 +9,7 @@ use crate::events::{
     UserSignal,
 };
 use crate::identity::{CharacterId, CharacterProfile};
-use crate::introspection::{CapabilityEvidence, CapabilityEstimate, CapabilityLimit, EvidenceSource, EvidenceStatus, ReflectionHint, SelfModel, SelfModelError, MAX_EVIDENCE_REFERENCES};
+use crate::introspection::{EvidenceStatus, ReflectionHint, SelfModel, SelfModelError};
 use crate::learning::LearningError;
 use crate::memory::{EmotionalMemory, MemoryError, MemoryKind, MemoryProvenance};
 use crate::runtime::{CharacterRegistry, CharacterState};
