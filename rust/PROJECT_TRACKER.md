@@ -653,3 +653,14 @@ The owner explicitly approved dropping the existing long-term-memory contents in
 **Verification boundary**
 - Reviewed the source call path and confirmed the Rust runtime adapter already exposes the non-checkpointing production projection and dirty-state save machinery.
 - No Cargo build, PyO3 rebuild/import, tests, benchmark, or Windows runtime session was run. Owner should rebuild/restart Kira and inspect the same telemetry operations; expected result is frame projections without a checkpoint write on every frame, with checkpoint writes only for dirty state and final close.
+
+
+### Periodic runtime telemetry capture window — 2026-12-01
+
+**Status:** [x] SOURCE IMPLEMENTED — OWNER TEST / WINDOWS RUNTIME VERIFICATION PENDING.
+
+- High-volume successful runtime_operation events are persisted and sent to live log listeners only during the first 30 seconds of each five-minute monotonic cycle.
+- Error and non-success statuses remain continuously recorded; application behavior, Rust operation cadence, and persistence scheduling are unchanged.
+- The first successful event in a new capture window reports how many successful events were suppressed since the previous window.
+- The capture gate runs in the shared Python log writer, before disk queueing and live-listener fan-out. No timer thread or blocking wait was added.
+- Added boundary regression coverage for the 30-second window, five-minute recurrence, and always-on error records. Tests were not run, per owner-managed verification rules.
