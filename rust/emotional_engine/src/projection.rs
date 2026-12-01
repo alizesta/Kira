@@ -34,7 +34,7 @@ pub(crate) fn build_production_snapshot(
 
     let secondary: Vec<Value> = ranked_emotions.iter()
         .filter(|item| item.0 != top.0 && item.1 >= PROJECTION_SECONDARY_EMOTION_MIN)
-        .take(2)
+        .take(crate::policy::PROJECTION_SECONDARY_OUTPUT_COUNT)
         .map(|(name, score)| serde_json::json!([name, score.round() as i64]))
         .collect();
 
@@ -46,7 +46,7 @@ pub(crate) fn build_production_snapshot(
     });
     let active_behaviors: Vec<Value> = ranked_behaviors.iter()
         .filter(|item| item.1 >= PROJECTION_ACTIVE_BEHAVIOR_MIN)
-        .take(3)
+        .take(crate::policy::PROJECTION_ACTIVE_BEHAVIOR_OUTPUT_COUNT)
         .map(|(name, score)| serde_json::json!([name, score.round() as i64]))
         .collect();
     let dominant_behavior = active_behaviors.first()
@@ -88,7 +88,7 @@ pub(crate) fn build_production_snapshot(
         "emotion": top.0.clone(), "intensity": top.1.round() as i64,
         "secondary": secondary_name, "secondary_emotions": secondary.clone(),
         "user_states": state.get("last_user_signals").cloned().unwrap_or_else(|| serde_json::json!([])),
-        "away_hours": if age >= AWAY_HOURS_THRESHOLD_SECONDS { (age / 3600.0 * 10.0).round() / 10.0 } else { 0.0 },
+        "away_hours": if age >= AWAY_HOURS_THRESHOLD_SECONDS { (age / crate::policy::PROJECTION_SECONDS_PER_HOUR * crate::policy::PROJECTION_AWAY_HOURS_PRECISION).round() / crate::policy::PROJECTION_AWAY_HOURS_PRECISION } else { 0.0 },
         "age": age, "energy": energy, "energy_label": energy_label,
         "behavior": dominant_behavior, "dominant_behavior": dominant_behavior,
         "behaviors": active_behaviors.clone(), "behavior_scores": behavior_scores,
