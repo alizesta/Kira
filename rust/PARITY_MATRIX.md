@@ -21,7 +21,7 @@
 
 ## Canonical emotion schema
 
-Schema v5 is the only aggregate format emitted by the current serializer. It contains `schema_version`, `character_id`, `captured_at`, `profile`, `emotional_state`, `runtime_config`, `self_model`, `emotional_memories` and `learning`. Domain payloads are JSON objects/arrays rather than JSON strings. The former v3 snapshot / v4 aggregate / schema-2 sidecar nesting is accepted only by migration readers and is not emitted by current writes.
+Schema v5 is the only aggregate format emitted by the current serializer. It contains `schema_version`, `character_id`, `captured_at`, `profile`, `emotional_state`, `runtime_config`, `self_model`, `emotional_memories` and `learning`. Domain payloads are JSON objects/arrays rather than JSON strings; the learning member is flattened without a second schema/character wrapper. The former v3 snapshot / v4 aggregate / schema-2 sidecar nesting is accepted only by migration readers and is not emitted by current writes.
 
 Legacy readers remain until the owner confirms migration against copied real data. Their continued presence is intentional and is not a claim that the compatibility-removal acceptance criterion has passed.
 
