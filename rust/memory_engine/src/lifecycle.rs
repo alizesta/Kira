@@ -334,6 +334,26 @@ mod tests {
     }
 
     #[test]
+    fn summary_memory_window_edit_and_delete_use_direct_id_lookup() {
+        let (root, store, character) = test_store();
+        let summary = SummaryRecord {
+            id: "summary-direct-lookup".to_owned(),
+            text: "An original summary".to_owned(),
+            ts: 10,
+            count: 2,
+            source_ids: "[\"m1\",\"m2\"]".to_owned(),
+        };
+        store.put_summary(&character, &summary).unwrap();
+        assert!(update_item(&store, &character, &summary.id, "An edited summary", 20).unwrap());
+        let updated = store.get_summary(&character, &summary.id).unwrap().unwrap();
+        assert_eq!(updated.text, "An edited summary");
+        assert!(delete_item(&store, &character, &summary.id).unwrap());
+        assert!(store.get_summary(&character, &summary.id).unwrap().is_none());
+        drop(store);
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
     fn archive_restore_and_stats_preserve_fact_identity() {
         let (root, store, character) = test_store();
         let created = store.create_fact(&character, &fact(10, Some(20)), 10).unwrap();
