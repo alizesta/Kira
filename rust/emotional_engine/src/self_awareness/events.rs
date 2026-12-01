@@ -70,7 +70,7 @@ impl SelfAwarenessRuntime {
         if let Some(memory) = existing {
             return Ok(Some(EmotionEventPayload::MemoryReinforced {
                 memory_id: memory.id,
-                impact_delta: 4.0,
+                impact_delta: crate::policy::MEMORY_REINFORCEMENT_IMPACT,
             }));
         }
         let kind_name = match memory_kind {
@@ -87,7 +87,7 @@ impl SelfAwarenessRuntime {
             ),
             memory_kind,
             text,
-            impact.clamp(0.0, 100.0),
+            impact.clamp(0.0, crate::policy::ENERGY_MAX),
             created_at,
             signal_value,
         )?;
