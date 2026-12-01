@@ -181,7 +181,7 @@
 - Any compile/lint finding is fixed in source or listed in the task status.
 
 ## Memory Finalization Task 2 — Complete Parity Fixtures
-**Status:** [ ] TODO
+**Status:** [~] - @Hana (2026-12-01)
 
 **Scope**
 - Recover the Python reference from git history and freeze fixtures for: multi-query lexical retrieval (Persian, English, mixed, synonyms, small talk, uncertain/superseded/expired facts), `build_block` for fixed stores at several budgets for kira/ren/mika (Kira digest vs. non-Kira headers), `summarize`/`maintain`, TTL/archive behavior, and editable-list ids (`ev:` and persona ids).
