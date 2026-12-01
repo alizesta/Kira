@@ -16,7 +16,7 @@ fn default_policy_is_valid_and_matches_compatibility_contract() {
     assert_eq!(policy.default_initial_emotional_behaviors, DEFAULT_INITIAL_EMOTIONAL_BEHAVIORS);
     assert_eq!(policy.max_unseen_model_signals_per_turn, 2);
     assert_eq!(policy.reply_emotion_weights, REPLY_EMOTION_WEIGHTS);
-    }
+}
 
 #[test]
 fn policy_rejects_non_finite_negative_and_inconsistent_values() {
@@ -31,4 +31,4 @@ fn policy_rejects_non_finite_negative_and_inconsistent_values() {
     assert!(EmotionPolicy { energy_tired_max: 10, ..base }.validate().is_err());
     assert!(EmotionPolicy { active_emotion_hysteresis: f64::INFINITY, ..base }.validate().is_err());
     assert!(EmotionPolicy { behavior_task_teasing_penalty: f64::NEG_INFINITY, ..base }.validate().is_err());
-    }
+}
