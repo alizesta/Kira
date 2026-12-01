@@ -12,7 +12,6 @@ pub struct FactDraft {
     pub valid_from: i64,
     pub valid_to: Option<i64>,
     pub supersedes: Vec<FactId>,
-    pub legacy: bool,
     pub origin_key: Option<String>,
 }
 
