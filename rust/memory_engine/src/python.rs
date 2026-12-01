@@ -1,8 +1,16 @@
 //! Narrow PyO3 boundary for the Rust-owned long-term memory engine.
-use crate::{CharacterId, MemoryError, MemoryStore};
+use crate::{
+    ingest::{self, ModelSource, ObservationFlags},
+    lifecycle::{self, HistoryMessage},
+    prompt::{self, OlderMessage},
+    store::{FactDraft, HabitRecord, SummaryRecord, VoiceSampleRecord},
+    CharacterId, FactId, MemoryError, MemoryStore,
+};
 use pyo3::{create_exception, exceptions::{PyException, PyValueError}, prelude::*};
 use serde_json::{json, Value};
 use std::{path::Path, sync::Arc};
+
+create_exception!(kira_memory_engine, MemoryEngineError, PyException);
 
 mod helpers;
 mod read_pool;
@@ -12,8 +20,6 @@ mod maintenance;
 
 pub(super) use helpers::{map_error, normalize_text, parse_json, query_from_context};
 pub(super) use read_pool::bounded_read;
-
-create_exception!(kira_memory_engine, MemoryEngineError, PyException);
 
 #[pyclass(name = "MemoryEngine")]
 pub struct PyMemoryEngine {
