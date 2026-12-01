@@ -147,6 +147,9 @@ impl MemoryStore {
     /// Open one character's database. A database carrying another character's
     /// identity is always rejected; it is never moved or silently repaired.
     pub fn open(data_dir: impl AsRef<Path>, character_id: &CharacterId) -> Result<Self, MemoryError> {
+        if !matches!(character_id.as_str(), "kira" | "ren" | "mika") {
+            return Err(MemoryError::InvalidCharacterId(character_id.as_str().to_owned()));
+        }
         let directory = data_dir.as_ref().join("memory_v2").join(character_id.as_str());
         fs::create_dir_all(&directory)?;
         let database_path = directory.join("memory.sqlite3");
