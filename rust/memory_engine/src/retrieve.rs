@@ -335,9 +335,14 @@ pub fn retrieve_hybrid(
     } else {
         index.search(vector, Some(&candidates), limit.max(1).saturating_mul(2))
     };
+    let pinned_ids: HashSet<String> = lexical.iter()
+        .filter(|item| item.pinned)
+        .map(|item| item.id.clone())
+        .collect();
     let best = semantic.first().map(|item| item.1).unwrap_or(0.0);
     let semantic_rank: Vec<String> = semantic.into_iter()
         .filter(|item| item.1 >= 0.45_f32.max(best - 0.15))
+        .filter(|item| !pinned_ids.contains(&item.0))
         .map(|item| item.0)
         .collect();
 
