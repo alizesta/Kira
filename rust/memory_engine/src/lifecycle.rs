@@ -1,5 +1,6 @@
 //! Lifecycle, extractive summary maintenance, retention and memory-window operations.
 use crate::{CharacterId, FactId, MemoryError, MemoryStore};
+use kira_core::MemoryCandidate;
 use crate::store::{FactDraft, FactRecord, SummaryRecord};
 
 pub const SUMMARY_CHUNK: usize = 30;
@@ -152,6 +153,26 @@ pub fn restore_fact(store: &MemoryStore, character_id: &CharacterId, fact_id: &F
     let mut draft = draft_from(&fact, "active");
     if draft.valid_to.is_some_and(|expiry| expiry <= now) { draft.valid_to = None; }
     store.update_fact(character_id, fact_id, &draft, now)
+}
+
+pub fn initiative_candidates(store: &MemoryStore, character_id: &CharacterId, now: i64) -> Result<Vec<MemoryCandidate>, MemoryError> {
+    if now < 0 { return Err(MemoryError::InvalidInput("candidate timestamp must be non-negative")); }
+    let items = list_items(store, character_id, false, 10_000, now)?;
+    let mut candidates = Vec::new();
+    for item in items.into_iter().filter(|item| item.group == "moment" && matches!(item.kind.as_str(), "event" | "promise")) {
+        let candidate = MemoryCandidate {
+            contract_version: kira_core::CROSS_DOMAIN_CONTRACT_VERSION,
+            character_id: character_id.clone(),
+            candidate_id: item.id,
+            kind: item.kind,
+            text: item.text,
+            created_at: item.ts as f64,
+            relevance: None,
+        };
+        candidate.validate().map_err(|_| MemoryError::InvalidInput("stored Initiative candidate violates the shared contract"))?;
+        candidates.push(candidate);
+    }
+    Ok(candidates)
 }
 
 pub fn list_items(store: &MemoryStore, character_id: &CharacterId, include_archived: bool, limit: usize, now: i64) -> Result<Vec<MemoryItem>, MemoryError> {
