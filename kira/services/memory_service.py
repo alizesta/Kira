@@ -183,6 +183,49 @@ class MemoryServiceAdapter:
             with self._lock:
                 self._observation_workers.discard(character_id)
             _log.warning("Could not start native observation worker for %s", character_id, exc_info=True)
+    def _query_embedding_bounded(self, character_id: str, query: str, config: dict, settings: dict):
+        result_queue: queue.Queue = queue.Queue(maxsize=1)
+        with self._lock:
+            if character_id in self._query_embedding_workers:
+                return None
+            self._query_embedding_workers.add(character_id)
+            cooldown = self._cooldowns.get(character_id, 0.0)
+
+        def set_cooldown(value: float) -> None:
+            with self._lock:
+                self._cooldowns[character_id] = float(value)
+
+        def worker() -> None:
+            try:
+                from ..evidence_memory_embeddings import EmbeddingService
+                vectors = EmbeddingService().embed(
+                    [str(query)], config=config, settings=settings, query=True,
+                    cooldown_until=cooldown, set_cooldown=set_cooldown,
+                    usage_hook=self._usage_hooks.get(character_id),
+                )
+                result_queue.put_nowait(vectors)
+            except Exception:
+                _log.debug("Bounded memory query embedding failed for %s", character_id, exc_info=True)
+                try:
+                    result_queue.put_nowait(None)
+                except queue.Full:
+                    pass
+            finally:
+                with self._lock:
+                    self._query_embedding_workers.discard(character_id)
+
+        try:
+            threading.Thread(target=worker, name=f"kira-memory-query-vector-{character_id}", daemon=True).start()
+        except RuntimeError:
+            with self._lock:
+                self._query_embedding_workers.discard(character_id)
+            return None
+        try:
+            vectors = result_queue.get(timeout=0.12)
+        except queue.Empty:
+            _log.warning("Memory query embedding exceeded its 120 ms chat budget for %s; using lexical retrieval", character_id)
+            return None
+        return vectors[0] if vectors else None
     def build_block(
         self,
         character_id: str,
@@ -201,21 +244,16 @@ class MemoryServiceAdapter:
             payload = json.dumps(older or [], ensure_ascii=False, separators=(",", ":"))
             config, settings = self._embedding_config(character_id)
             query_vector_json = None
-            if query and config is not None:
-                from ..evidence_memory_embeddings import EmbeddingService
-                vectors = EmbeddingService().embed(
-                    [str(query)], config=config, settings=settings, query=True,
-                    cooldown_until=self._cooldowns.get(character_id, 0.0),
-                    set_cooldown=lambda value: self._cooldowns.__setitem__(character_id, float(value)),
-                    usage_hook=self._usage_hooks.get(character_id),
-                )
-                if vectors:
-                    query_vector_json = json.dumps(vectors[0], separators=(",", ":"))
+            memory_enabled = str(settings.get("evidence_memory", "auto")).strip().lower() != "off"
+            if query and config is not None and memory_enabled:
+                vector = self._query_embedding_bounded(character_id, query, config, settings)
+                if vector:
+                    query_vector_json = json.dumps(vector, separators=(",", ":"))
             return self._engine(character_id).build_block(
                 payload, bool(voice_samples), self._now(), query,
                 max(0, int(budget if budget is not None else 4200)),
-                query_vector_json, config["tag"] if config else None,
-                int(config["index_version"]) if config else 1,
+                query_vector_json, config["tag"] if config and memory_enabled else None,
+                int(config["index_version"]) if config and memory_enabled else 1,
                 max(1, min(int(settings.get("memory_top_k", 6)), 50)),
             )
         except TimeoutError:
