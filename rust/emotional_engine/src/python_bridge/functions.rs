@@ -121,6 +121,10 @@ pub(super) fn restore_stored_envelope(
                 snapshot.insert("runtime_config_json".to_owned(),
                     serde_json::Value::String(config.to_owned()));
             }
+            Some(3) => {
+                object.insert("runtime_config_json".to_owned(),
+                    serde_json::Value::String(config.to_owned()));
+            }
             _ => return Err("unsupported aggregate schema for runtime configuration override".to_owned()),
         }
         Ok(())
