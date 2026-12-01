@@ -1,4 +1,4 @@
-//! Character runtime registry: the hard isolation boundary for Kira, Ren and Mika.
+//! Per-character aggregate state and its scoped state transitions.
 use crate::events::{EmotionEvent, EmotionEventPayload, EventApplyOutcome};
 use crate::identity::{CharacterId, CharacterProfile};
 use crate::introspection::{SelfModel, SelfModelError};
