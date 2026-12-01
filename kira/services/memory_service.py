@@ -27,6 +27,7 @@ class PersonaMemoryService:
         self._cooldowns: dict[str, float] = {}
         self._lock = threading.RLock()
         self._vector_workers: set[str] = set()
+        self._backfill_workers: set[str] = set()
 
     @staticmethod
     def _character(character_id: str) -> str:
@@ -51,6 +52,7 @@ class PersonaMemoryService:
             engine = kira_memory_engine.MemoryEngine(str(DATA_DIR), character_id, timeout_ms=150)
             migrate_character(engine, Path(DATA_DIR), character_id)
             self._engines[character_id] = engine
+            self._schedule_backfill_worker(character_id)
             return engine
 
     @staticmethod
@@ -262,12 +264,33 @@ class PersonaMemoryService:
             payload.append({
                 "id": str(message_id), "role": str(role), "content": str(content),
                 "local_date": stamp.date().isoformat(), "local_hour": stamp.hour,
+                "timestamp": max(0, int(stamp.timestamp())),
                 "assistant_style_ok": str(role) != "assistant" or not classify(str(content), mode="chat"),
             })
         raw = self._engine(character_id).backfill_history_batch(
             json.dumps(payload, ensure_ascii=False, separators=(",", ":")), self._now(now),
         )
         return json.loads(raw)
+
+    def _schedule_backfill_worker(self, character_id: str) -> None:
+        with self._lock:
+            if character_id in self._backfill_workers:
+                return
+            self._backfill_workers.add(character_id)
+
+        def worker() -> None:
+            try:
+                while True:
+                    report = self.backfill_history(character_id, 3000)
+                    if int(report.get("processed", 0)) < 3000:
+                        break
+            except Exception:
+                _log.warning("Native memory history backfill failed for %s", character_id, exc_info=True)
+            finally:
+                with self._lock:
+                    self._backfill_workers.discard(character_id)
+
+        threading.Thread(target=worker, name=f"kira-memory-backfill-{character_id}", daemon=True).start()
 
     def backfill_history(self, character_id: str, limit: int = 3000) -> dict[str, Any]:
         from .. import memory as chat_memory
