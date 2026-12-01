@@ -239,7 +239,7 @@
 ## Memory Finalization Task 1 — Build Readiness and Lockfile
 **Status:** [x] DONE — IMPLEMENTATION COMPLETE; OWNER LOCKFILE REGENERATION / BUILD / TESTING PENDING (2026-12-01).
 
-**Implementation notes:** Reviewed `memory_engine` manifests and `src/{python,ingest,store}.rs`; PyO3 0.30.1 `Python::detach` usage and extension feature wiring are consistent. Extended `scripts/smoke_test_rust_extension.py` with isolated temporary-store coverage for open, observe, retrieve, `build_block`, verified backup, `forget_all`, and watermark persistence. Final pre-test audit found and fixed an invalid nested import assumption: Maturin produces `kira_emotional_engine` as a top-level extension module, and the smoke test now validates that module directly. The workspace lockfile still requires regeneration after `multiple-pymethods` activated PyO3's optional `inventory` dependency; Cargo is unavailable in this editing environment, so no generated lockfile or `cargo metadata --locked` result is claimed.
+**Implementation notes:** Reviewed `memory_engine` manifests and `src/{python,ingest,store}.rs`; PyO3 0.30.1 `Python::detach` usage and extension feature wiring are consistent. Extended `scripts/smoke_test_rust_extension.py` with isolated temporary-store coverage for open, observe, retrieve, `build_block`, verified backup, `forget_all`, and watermark persistence. Final pre-test audit found and fixed an invalid nested import assumption: Maturin produces `kira_emotional_engine` as a top-level extension module, and the smoke test now validates that module directly. The smoke test also verifies that both emotion and memory imports resolve to compiled extension files and checks Kira/Ren/Mika memory isolation in a temporary directory. The workspace lockfile still requires regeneration after `multiple-pymethods` activated PyO3's optional `inventory` dependency; Cargo is unavailable in this editing environment, so no generated lockfile or `cargo metadata --locked` result is claimed.
 
 **Scope**
 - Make `rust/Cargo.lock` consistent with the workspace (memory crate, `regex`, `rusqlite` bundled/backup) so `cargo build --locked` works on Rust 1.85+ (if the agent cannot run Cargo, produce the exact change and mark the lockfile step owner-pending). If `Structure Task 1` lands first, include its new crate.
@@ -352,7 +352,7 @@ The owner explicitly approved dropping the existing long-term-memory contents in
 - Emotional engine re-exports the shared `CharacterId`; both domains consume shared timestamp validation. No new third-party dependencies; existing `rusqlite` is reused behind the core `sqlite` feature.
 
 **Owner pending**
-- `rust/Cargo.lock` was generated with `cargo generate-lockfile` (not hand-edited, 2026-12-01); `cargo metadata --locked` resolves.
+- `rust/Cargo.lock` was initially generated with `cargo generate-lockfile`, and `cargo metadata --locked` resolved at that point. That result predates Memory Task 4 enabling PyO3 `multiple-pymethods`; the feature activates the optional `inventory` dependency, so regenerate the lockfile again before locked builds.
 - Run `cargo check --workspace`, tests, and runtime verification. No build, local tests, CI, or GitHub Actions were run by this agent. A restore regression test was added but remains unexecuted.
 
 **Scope**
@@ -429,7 +429,7 @@ The owner explicitly approved dropping the existing long-term-memory contents in
 ## Final pre-owner-test audit — 2026-12-01
 
 - Reviewed the current new-main head, Rust workspace manifests, PyO3 module initializers, extension build script, memory API signatures, Rust self-model evidence boundary, and open PR #331.
-- Fixed the extension smoke-test import: `kira_emotional_engine` is a top-level PyO3 extension module, not a package containing `kira_emotional_engine.kira_emotional_engine`.
-- The existing PR #331 branch is stale relative to current new-main (14 commits ahead and 1,267 behind its merge base); its emotion observer implementation is superseded by the current Rust-native evidence policy and its docs are superseded by the 2026-12-01 audit/bridge documents. Do not merge that branch wholesale.
+- Fixed the extension smoke-test import: `kira_emotional_engine` is a top-level PyO3 extension module, not a package containing `kira_emotional_engine.kira_emotional_engine`. The smoke test now checks both compiled module paths and Kira/Ren/Mika memory isolation using temporary stores.
+- Closed superseded PR #331 without merging: its head was 14 commits ahead and 1,267 behind current new-main, its Python observer implementation is superseded by the Rust-native evidence policy, and its docs are superseded by the 2026-12-01 audit/bridge documents. Other inspected Rust branches are stale or superseded by the current aggregate/module split; no safe unmerged implementation delta remains to transplant. The old wheel-workflow branch was not merged because it would add GitHub Actions usage outside the owner's reserved quota.
 - main and new-main are heavily diverged (3,151 commits ahead, 3 behind, merge-base is not the current project state); do not merge the working branch into main as part of this test handoff.
 - Verification remains source-only. The editing environment has no Cargo/Rust toolchain; no build, Python import, tests, CI or GitHub Actions were run. The owner should run `scripts\\build_rust_extension.bat`, which builds/installs both extensions and invokes the corrected isolated smoke test.
