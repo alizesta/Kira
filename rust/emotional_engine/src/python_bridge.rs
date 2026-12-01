@@ -540,6 +540,20 @@ impl PySelfAwarenessRuntime {
         })
     }
 
+    /// Return only unseen model signals as a native Python list.
+    pub fn unseen_model_signals(
+        &self, py: Python<'_>, id: &str, names: Vec<String>,
+    ) -> PyResult<Vec<String>> {
+        let id = CharacterId::new(id.to_owned())
+            .map_err(|error| PyValueError::new_err(error.to_string()))?;
+        let signals = parse_supported_model_signals(&names);
+        self.with_runtime(py, id.as_str(), move |runtime| {
+            let unseen = runtime.unseen_model_signals(&id, &signals)
+                .map_err(|error| PyValueError::new_err(error.to_string()))?;
+            Ok(unseen.into_iter().map(|signal| signal.as_str().to_owned()).collect())
+        })
+    }
+
     /// Return the canonical model-signal evidence weight owned by Rust.
     pub fn default_model_signal_weight(&self) -> f64 {
         crate::DEFAULT_MODEL_SIGNAL_WEIGHT
