@@ -327,8 +327,8 @@ class PersonaMemoryService:
         def worker() -> None:
             try:
                 while True:
-                    report = self.backfill_history(character_id, 3000)
-                    if int(report.get("processed", 0)) < 3000:
+                    report = self.backfill_history(character_id, 500)
+                    if int(report.get("processed", 0)) < 500:
                         break
             except Exception:
                 _log.warning("Native memory history backfill failed for %s", character_id, exc_info=True)
@@ -343,7 +343,7 @@ class PersonaMemoryService:
 
         engine = self._engine(character_id)
         cursor = int(engine.get_cursor("history_watermark") or 0)
-        rows = chat_memory.rows_with_ids(limit=max(1, min(int(limit), 3000)), after_id=cursor, character_id=character_id)
+        rows = chat_memory.rows_with_ids(limit=max(1, min(int(limit), 500)), after_id=cursor, character_id=character_id)
         return self.backfill_history_batch(character_id, rows)
 
     def writer_enabled(self, character_id: str) -> bool:
