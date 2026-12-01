@@ -103,6 +103,33 @@ pub const SELF_AWARENESS_RECALL_RESULT_LIMIT: usize = 4;
 pub const PROJECTION_SECONDS_PER_HOUR: f64 = 3_600.0;
 pub const PROJECTION_AWAY_HOURS_PRECISION: f64 = 10.0;
 
+// Emotion-library defaults and deterministic keyword classifier weights.
+pub const DEFAULT_EMOTION_PRIORITY: i64 = 20;
+pub const DEFAULT_EMOTION_INTENSITY: i64 = 50;
+pub const DEFAULT_EMOTION_DURATION_SECONDS: f64 = 6.0;
+pub const MIN_EMOTION_DURATION_SECONDS: f64 = 0.2;
+pub const DEFAULT_TRANSITION_IN_SECONDS: f64 = 0.35;
+pub const MIN_TRANSITION_IN_SECONDS: f64 = 0.03;
+pub const DEFAULT_TRANSITION_OUT_SECONDS: f64 = 0.8;
+pub const MIN_TRANSITION_OUT_SECONDS: f64 = 0.05;
+pub const EMOTION_MIN_HOLD_SECONDS: f64 = 1.6;
+pub const EMOTION_PREEMPT_PRIORITY_MARGIN: i64 = 20;
+pub const EMOTION_SWITCH_WINDOW_SECONDS: f64 = 10.0;
+pub const EMOTION_MAX_SWITCHES: usize = 4;
+pub const EMOTION_PENDING_TTL_SECONDS: f64 = 4.0;
+pub const EMOTION_MAX_BLEND: usize = 2;
+pub const EMOTION_REFRESH_MIX: f64 = 0.6;
+pub const EMOTION_MIN_VISIBLE_INTENSITY: i64 = 6;
+pub const EMOTION_SPEAKING_FADE_IN_SECONDS: f64 = 0.15;
+pub const CLASSIFIER_MIN_KEYWORD_HITS: i64 = 1;
+pub const CLASSIFIER_KEYWORD_BASE_SCORE: i64 = 30;
+pub const CLASSIFIER_KEYWORD_PER_HIT_SCORE: i64 = 8;
+pub const CLASSIFIER_KEYWORD_MAX_SCORE: i64 = 55;
+pub const PROMPT_MIN_EMOTION_INTENSITY: i64 = 25;
+pub const PROMPT_MAX_BEHAVIOR_ITEMS: usize = 2;
+pub const PROMPT_MAX_MEMORY_ITEMS: usize = 4;
+pub const MAX_CHARACTER_DISPLAY_NAME_CHARS: usize = 80;
+
 // Character trait baseline and explicit-feedback learning defaults.
 pub const DEFAULT_BASELINE_TRAITS: [(&str, f64); 10] = [
     ("playfulness", 0.78), ("warmth", 0.76), ("curiosity", 0.72),
