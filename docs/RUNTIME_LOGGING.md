@@ -43,10 +43,21 @@ scheduling, or module lifecycle. It does not change the root logging level.
 The existing request-trace logger is enabled at INFO only while the UI capture
 is installed, so those already-defined request events also appear in the UI.
 
-The Rust workspace currently has no `log`/`tracing` backend or native
-logging calls in its PyO3 bridge. Rust diagnostics added in the future must use
-an explicit Python logging/structured-event bridge; native output that bypasses
-Python streams is not silently claimed as captured.
+Native Rust diagnostics use a bounded 1,024-event channel in each extension.
+Rust producers perform only a non-blocking enqueue; a dedicated
+`KiraRustTelemetry` worker invokes the Python sink and forwards metadata to
+the same process-wide writer. Emotion API calls and selected memory operations
+record status, elapsed time, character scope and Rust callsite information.
+Chat, prompt, message and provider payloads are not sent through this bridge.
+Queue saturation increments a dropped-event counter, reported with the next
+successfully queued Rust event. Graceful emotion/memory shutdown drains pending
+native events before the shared file writer is flushed.
+
+The shared writer notifies the in-app Logs page from its own worker thread.
+Thus direct structured events, Python/Qt output, request traces, startup
+performance records and Rust telemetry appear in the same live view and weekly
+archive. The viewer remains a subscriber; it does not participate in the
+application's decisions or own file persistence.
 
 ## Verification status
 
@@ -58,4 +69,4 @@ owner-run and have not been claimed as verified by this change.
 
 ## Native Rust telemetry
 
-The Rust workspace uses a bounded 1,024-event channel per native extension. Rust producers use a non-blocking send only; a dedicated `KiraRustTelemetry` worker invokes the Python sink, which forwards safe metadata to the shared `RuntimeLogWriter`. The bridge does not serialize chat, memory, prompt, or provider payloads. Queue saturation drops diagnostic events and increments a native dropped-event counter; it never blocks or changes a Rust decision. Emotion runtime API calls and memory-store open, message observation, retrieval, Initiative candidate reads, and checkpoint/backup operations include elapsed time and character scope. Sink installation failures are deliberately non-fatal.
+The Rust workspace uses a bounded 1,024-event channel per native extension. Rust producers use a non-blocking send only; a dedicated `KiraRustTelemetry` worker invokes the Python sink, which forwards safe metadata to the shared `RuntimeLogWriter`. The bridge does not serialize chat, memory, prompt, or provider payloads. Queue saturation drops diagnostic events and increments a native dropped-event counter; it never blocks or changes a Rust decision. Emotion runtime API calls and memory-store open, message observation, retrieval, Initiative candidate reads, and checkpoint/backup operations include elapsed time and character scope. Sink installation and shutdown-flush failures are deliberately non-fatal.
