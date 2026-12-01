@@ -59,7 +59,20 @@
 - Per-character profile table (reaction tempo, absence sensitivity, ambiguity handling, momentum/recovery, hysteresis) is still "TBD — owner approval"; tuning must not be invented.
 
 ## Emotion Hardening Task 1 — Remove Authority/Shadow State Machine; Rust-Owned Lifecycle
-**Status:** [~] - @ChatGPT (2026-12-01)
+**Status:** [x] CODE COMPLETE — OWNER TESTS / REAL-DATA VERIFICATION PENDING (2026-12-01)
+
+**Implementation completed**
+- Removed the Python RustAuthorityGate, acceptance-gate API, authority marker helpers, interrupted-authority recovery path, and their dedicated module.
+- Added Rust-native open_character_json and close_character lifecycle APIs. Open restores the newest valid generation or performs native legacy import when no Rust generation exists; restore failures fail closed.
+- Moved production persistence to data/emotion_runtime/<character>.emotion.json. Rust reads the former rust_feedback_shadow directory and *.self_awareness.shadow.json filenames as migration-only sources, writes the new generation, and never deletes or modifies legacy files.
+- Added an application shutdown hook that flushes every opened character through Rust.
+- Replaced the Python production facade/module with RustEmotionRuntime; retained the explicit native previous-generation restore API.
+- Replaced obsolete authority-gate tests with adapter lifecycle coverage. Tests were not executed, per the owner’s testing workflow.
+
+**Owner verification still required**
+- Build/import the PyO3 extension and run the relevant Rust/Python tests.
+- On real data, verify Kira, Ren, and Mika each restore their latest state and that legacy files remain byte-for-byte untouched.
+- Verify orderly shutdown writes the current generation and that a failed open/flush surfaces an explicit error without Python fallback.
 
 **Scope**
 - Delete the Python authority gate (`RustAuthorityGate`, required-gates/acceptance dict, `set_authority_enabled`, active/disabled/rollback-journal markers, `recover_interrupted_authority`) and every code path that exists only for them.
