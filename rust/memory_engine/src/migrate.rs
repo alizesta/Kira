@@ -407,16 +407,16 @@ mod tests {
 
     #[test]
     fn legacy_habits_reject_invalid_counters_and_dates() {
-        let invalid_hours = json!({"hours": [1; 23]});
+        let invalid_hours = json!({"hours": vec![1; 23]});
         assert!(parse_legacy_habits(Some(&invalid_hours)).is_err());
 
-        let invalid_counter = json!({"hours": [0; 24], "messages": -1});
+        let invalid_counter = json!({"hours": vec![0; 24], "messages": -1});
         assert!(parse_legacy_habits(Some(&invalid_counter)).is_err());
 
-        let invalid_date = json!({"hours": [0; 24], "days": ["2025-02-30"]});
+        let invalid_date = json!({"hours": vec![0; 24], "days": ["2025-02-30"]});
         assert!(parse_legacy_habits(Some(&invalid_date)).is_err());
 
-        let duplicate_days = json!({"hours": [0; 24], "days": ["2025-01-01", "2025-01-01"]});
+        let duplicate_days = json!({"hours": vec![0; 24], "days": ["2025-01-01", "2025-01-01"]});
         assert!(parse_legacy_habits(Some(&duplicate_days)).is_err());
     }
 
