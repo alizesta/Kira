@@ -283,7 +283,17 @@
 ## Structure Task 1 — Shared Core Crate
 **Status:** [~] — @Hana (2026-12-01)
 
-**Implementation progress:** Auditing both `CharacterId` contracts and the SQLite persistence boundary before extracting shared primitives. No dependency changes or source changes yet.
+**Implementation progress**
+- Added workspace crate `kira-core`; both engines now use its shared `CharacterId`. Preserved emotion's safe-ASCII 1–80 contract and retained memory's `kira`/`ren`/`mika` allowlist at `MemoryStore::open`.
+- Added shared timestamp validation and `PolicyVersion`; emotion persistence and memory fact creation use the shared validators.
+- Memory delegates SQLite connection setup, WAL/foreign-key configuration, integrity and character-scope checks, online backup/restore, corrupt-file preservation, backup discovery/stamps, and truncate checkpoint to `kira-core`.
+- No new third-party dependencies; `rusqlite` is reused behind the core `sqlite` feature.
+- Source tests were added but not run. No build, local tests, CI, or GitHub Actions were run.
+
+**Remaining before completion**
+- Finish extracting the remaining schema/version verification and recovery/rotation orchestration into shared primitives without changing memory's schema-specific validation or recovery guarantees.
+- Regenerate `rust/Cargo.lock` with Cargo; the current lockfile is already stale from Memory Finalization Task 1 and must not be hand-edited.
+- Final source review; owner testing remains pending by policy.
 
 **Scope**
 - Create workspace crate `kira-core` containing: the validated `CharacterId` newtype, common error conventions, timestamp validation helpers, a policy-version type, and (behind a cargo feature) the SQLite store primitives now living in `memory_engine/src/store.rs`: open with WAL, identity/schema verification, integrity check, corrupt-file preservation, verified rotating online backup, restore, and checkpoint.
