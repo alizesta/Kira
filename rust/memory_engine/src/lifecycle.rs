@@ -184,7 +184,9 @@ pub fn list_items(store: &MemoryStore, character_id: &CharacterId, include_archi
     let mut items = Vec::new();
     for fact in store.list_facts(character_id, include_archived, limit)? {
         let is_moment = matches!(fact.predicate.as_str(), "event" | "promise" | "joke" | "moment") || fact.category == "event";
-        if !include_archived && is_moment && fact.valid_to.is_some_and(|expiry| expiry <= now) { continue; }
+        if !include_archived && (fact.valid_from > now || fact.valid_to.is_some_and(|expiry| expiry <= now)) {
+            continue;
+        }
         items.push(MemoryItem {
             id: fact.id.to_string(),
             group: if is_moment { "moment" } else { "fact" }.to_owned(),
