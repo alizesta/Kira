@@ -118,14 +118,15 @@ pub fn retrieve_lexical(
     let candidate_ids: Vec<String> = candidate_tf.keys().cloned().collect();
     let mut candidate_rows: HashMap<String, (Candidate, Option<i64>, String)> = HashMap::new();
     for chunk in candidate_ids.chunks(400) {
-        let placeholders = (0..chunk.len()).map(|index| format!("?{}", index + 2)).collect::<Vec<_>>().join(",");
+        let placeholders = (0..chunk.len()).map(|index| format!("?{}", index + 3)).collect::<Vec<_>>().join(",");
         let sql = format!(
             "SELECT f.id,f.subject,f.predicate,f.value,f.text,f.category,f.status,f.created_at,f.updated_at,d.len,f.valid_to,f.tier
              FROM facts f JOIN doc_stats d ON d.character_id=f.character_id AND d.fact_id=f.id
-             WHERE f.character_id=?1 AND f.id IN ({placeholders})"
+             WHERE f.character_id=?1 AND f.valid_from<=?2 AND f.id IN ({placeholders})"
         );
-        let mut values: Vec<rusqlite::types::Value> = Vec::with_capacity(chunk.len() + 1);
+        let mut values: Vec<rusqlite::types::Value> = Vec::with_capacity(chunk.len() + 2);
         values.push(character_id.as_str().into());
+        values.push(now.into());
         values.extend(chunk.iter().cloned().map(Into::into));
         let mut statement = connection.prepare(&sql)?;
         let rows = statement.query_map(rusqlite::params_from_iter(values), |row| {
@@ -167,7 +168,7 @@ pub fn retrieve_lexical(
         let sql = format!(
             "SELECT DISTINCT subject,predicate FROM facts
              WHERE character_id=?1 AND status='active' AND tier='active'
-             AND (valid_to IS NULL OR valid_to>?2) AND (subject,predicate) IN ({pairs})"
+             AND valid_from<=?2 AND (valid_to IS NULL OR valid_to>?2) AND (subject,predicate) IN ({pairs})"
         );
         let mut values: Vec<rusqlite::types::Value> = vec![character_id.as_str().into(), now.into()];
         for pair in chunk {
@@ -261,7 +262,7 @@ fn pinned_only(
     let mut statement = connection.prepare(
         "SELECT id,subject,predicate,value,text,category,status,created_at,updated_at,valid_to
          FROM facts WHERE character_id=?1 AND tier='active' AND status='active'
-         AND predicate IN ('name','nick','pref_len') AND (valid_to IS NULL OR valid_to>?2)
+         AND predicate IN ('name','nick','pref_len') AND valid_from<=?2 AND (valid_to IS NULL OR valid_to>?2)
          ORDER BY created_at DESC,id LIMIT ?3",
     )?;
     let rows = statement.query_map(
@@ -443,7 +444,7 @@ pub fn retrieve_hybrid_cached(
             "SELECT f.id,f.subject,f.predicate,f.value,f.text,f.category,f.status,f.created_at,f.updated_at,
              (SELECT len FROM doc_stats WHERE character_id=f.character_id AND fact_id=f.id)
              FROM facts f WHERE f.character_id=?1 AND f.tier='active'
-             AND f.status IN ('active','uncertain') AND (f.valid_to IS NULL OR f.valid_to>?2)
+             AND f.status IN ('active','uncertain') AND f.valid_from<=?2 AND (f.valid_to IS NULL OR f.valid_to>?2)
              AND f.id IN ({placeholders})"
         );
         let mut values: Vec<rusqlite::types::Value> = vec![character_id.as_str().into(), now.into()];
@@ -478,7 +479,7 @@ pub fn retrieve_hybrid_cached(
             .collect::<Vec<_>>().join(",");
         let sql = format!(
             "SELECT DISTINCT subject,predicate FROM facts WHERE character_id=?1 AND status='active'
-             AND tier='active' AND (valid_to IS NULL OR valid_to>?2) AND (subject,predicate) IN ({pairs})"
+             AND tier='active' AND valid_from<=?2 AND (valid_to IS NULL OR valid_to>?2) AND (subject,predicate) IN ({pairs})"
         );
         let mut values: Vec<rusqlite::types::Value> = vec![character_id.as_str().into(), now.into()];
         for pair in chunk {
