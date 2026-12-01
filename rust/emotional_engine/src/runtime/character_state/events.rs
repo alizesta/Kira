@@ -163,8 +163,8 @@ impl CharacterState {
         self.emotional_memories = next_memories;
         self.self_model = next_self_model;
         self.processed_event_ids.push(envelope.event_id);
-        if self.processed_event_ids.len() > 256 {
-            let excess = self.processed_event_ids.len() - 256;
+        if self.processed_event_ids.len() > crate::policy::MAX_PROCESSED_EVENT_IDS {
+            let excess = self.processed_event_ids.len() - crate::policy::MAX_PROCESSED_EVENT_IDS;
             self.processed_event_ids.drain(0..excess);
         }
         Ok(EventApplyOutcome::Applied)
