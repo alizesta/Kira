@@ -163,7 +163,7 @@ def exercise_memory_runtime(data_dir):
         raise RuntimeError("Memory Rust telemetry sink could not be installed")
     memory = memory_package.MemoryEngine(data_dir, "kira", timeout_ms=2_000)
     other_characters = {}
-    try {TEMP_BODY}
+    try:
         if memory.character_id != "kira":
             raise RuntimeError("MemoryEngine opened with the wrong character scope")
         
