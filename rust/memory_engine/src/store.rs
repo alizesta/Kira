@@ -12,12 +12,14 @@ use std::{
         atomic::{AtomicU64, Ordering},
         Mutex,
     },
+    ops::Deref,
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
 pub const SCHEMA_VERSION: i64 = 2;
 const BUSY_TIMEOUT: Duration = Duration::from_secs(5);
 const BACKUP_RETENTION: usize = 3;
+const READ_CONNECTION_POOL_CAPACITY: usize = 4;
 static FILE_SEQUENCE: AtomicU64 = AtomicU64::new(0);
 
 #[derive(Clone, Debug)]
@@ -111,6 +113,32 @@ pub struct MemoryStore {
     directory: PathBuf,
     database_path: PathBuf,
     writer: Mutex<Connection>,
+    readers: Mutex<Vec<Connection>>,
+    vector_index: Mutex<Option<crate::vectors::FlatVectorIndex>>,
+}
+
+struct ReaderConnection<'a> {
+    connection: Option<Connection>,
+    pool: &'a Mutex<Vec<Connection>>,
+}
+
+impl Deref for ReaderConnection<'_> {
+    type Target = Connection;
+    fn deref(&self) -> &Self::Target {
+        self.connection.as_ref().expect("reader lease always owns a connection")
+    }
+}
+
+impl Drop for ReaderConnection<'_> {
+    fn drop(&mut self) {
+        if let Some(connection) = self.connection.take() {
+            if let Ok(mut pool) = self.pool.lock() {
+                if pool.len() < READ_CONNECTION_POOL_CAPACITY {
+                    pool.push(connection);
+                }
+            }
+        }
+    }
 }
 
 impl MemoryStore {
@@ -129,6 +157,8 @@ impl MemoryStore {
                         directory,
                         database_path,
                         writer: Mutex::new(connection),
+                        readers: Mutex::new(Vec::new()),
+                        vector_index: Mutex::new(None),
                     });
                 }
                 Err(error) if is_corruption(&error) => {
@@ -149,6 +179,8 @@ impl MemoryStore {
             directory,
             database_path,
             writer: Mutex::new(connection),
+            readers: Mutex::new(Vec::new()),
+            vector_index: Mutex::new(None),
         })
     }
 
@@ -272,9 +304,10 @@ impl MemoryStore {
     ) -> Result<Vec<crate::retrieve::RetrievedFact>, MemoryError> {
         self.ensure_scope(character_id)?;
         let connection = self.open_reader(character_id)?;
-        crate::retrieve::retrieve_hybrid(
+        let mut cached = self.vector_index.lock().map_err(|_| MemoryError::LockPoisoned)?;
+        crate::retrieve::retrieve_hybrid_cached(
             &connection, character_id, query, query_vector, model_tag, index_version,
-            limit, now, term_df_cap, flat_index_cap,
+            limit, now, term_df_cap, flat_index_cap, &mut cached,
         )
     }
 
@@ -383,6 +416,7 @@ impl MemoryStore {
             params![character_id.as_str(), fact_id.as_str()],
         )?;
         transaction.commit()?;
+        *self.vector_index.lock().map_err(|_| MemoryError::LockPoisoned)? = None;
         Ok(())
     }
 
@@ -1156,6 +1190,7 @@ impl MemoryStore {
             params![watermark.to_string()],
         )?;
         transaction.commit()?;
+        *self.vector_index.lock().map_err(|_| MemoryError::LockPoisoned)? = None;
 
         // The user explicitly requested a full forget: compact deleted pages and
         // remove every recovery snapshot that could otherwise restore old memory.
@@ -1192,15 +1227,22 @@ impl MemoryStore {
         self.writer.lock().map_err(|_| MemoryError::LockPoisoned)
     }
 
-    fn open_reader(&self, character_id: &CharacterId) -> Result<Connection, MemoryError> {
+    fn open_reader(&self, character_id: &CharacterId) -> Result<ReaderConnection<'_>, MemoryError> {
         self.ensure_scope(character_id)?;
-        let connection = Connection::open_with_flags(
-            &self.database_path,
-            OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
-        )?;
-        connection.busy_timeout(BUSY_TIMEOUT)?;
-        verify_identity(&connection, character_id)?;
-        Ok(connection)
+        let pooled = self.readers.lock().map_err(|_| MemoryError::LockPoisoned)?.pop();
+        let connection = match pooled {
+            Some(connection) => connection,
+            None => {
+                let connection = Connection::open_with_flags(
+                    &self.database_path,
+                    OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+                )?;
+                connection.busy_timeout(BUSY_TIMEOUT)?;
+                verify_identity(&connection, character_id)?;
+                connection
+            }
+        };
+        Ok(ReaderConnection { connection: Some(connection), pool: &self.readers })
     }
 }
 
