@@ -559,6 +559,18 @@ impl PySelfAwarenessRuntime {
         crate::DEFAULT_MODEL_SIGNAL_WEIGHT
     }
 
+    /// Read immutable baseline traits as a native Python dictionary.
+    pub fn baseline_traits(
+        &self, py: Python<'_>, id: &str,
+    ) -> PyResult<BTreeMap<String, f64>> {
+        let id = CharacterId::new(id.to_owned())
+            .map_err(|error| PyValueError::new_err(error.to_string()))?;
+        self.with_runtime(py, id.as_str(), move |runtime| {
+            runtime.baseline_traits(&id)
+                .map_err(|error| PyValueError::new_err(error.to_string()))
+        })
+    }
+
     /// Read one character's immutable baseline traits without mutating runtime time.
     pub fn baseline_traits_json(&self, py: Python<'_>, id: &str) -> PyResult<String> {
         let id = CharacterId::new(id.to_owned())
@@ -719,6 +731,28 @@ impl PySelfAwarenessRuntime {
                 .map_err(|error| PyValueError::new_err(error.to_string()))?;
             serde_json::to_string(&payload).map_err(|error| PyValueError::new_err(error.to_string()))
         })
+    }
+
+    /// Prepare a memory event and return its payload as a native Python mapping.
+    pub fn prepare_memory_event<'py>(
+        &self, py: Python<'py>, character_id: &str, kind: &str, text: &str,
+        impact: f64, now: f64, signal: Option<&str>,
+    ) -> PyResult<Option<Bound<'py, PyAny>>> {
+        let id = CharacterId::new(character_id.to_owned())
+            .map_err(|error| PyValueError::new_err(error.to_string()))?;
+        let kind = kind.to_owned();
+        let text = text.to_owned();
+        let signal = signal.map(str::to_owned);
+        let encoded = self.with_runtime(py, character_id, move |runtime| {
+            let payload = runtime.prepare_memory_event(&id, &kind, &text, impact, now, signal.as_deref())
+                .map_err(|error| PyValueError::new_err(error.to_string()))?;
+            payload.map(|value| serde_json::to_string(&value)
+                .map_err(|error| PyValueError::new_err(error.to_string()))).transpose()
+        })?;
+        match encoded {
+            Some(value) => Ok(Some(py.import("json")?.call_method1("loads", (value,))?)),
+            None => Ok(None),
+        }
     }
 
     /// Build a deterministic character-scoped ID for a new emotional memory.
