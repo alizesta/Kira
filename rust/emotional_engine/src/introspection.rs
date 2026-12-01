@@ -608,3 +608,54 @@ impl SelfModel {
     }
 }
 
+#[cfg(test)]
+mod tool_evidence_tests {
+    use super::*;
+
+    #[test]
+    fn tool_evidence_policy_records_inferred_capability() {
+        let id = CharacterId::new("kira".to_owned()).expect("valid character id");
+        let mut model = SelfModel::for_character(id.clone());
+        let tool = ToolEvidenceInput {
+            status: "ok".to_owned(),
+            tool: "calendar".to_owned(),
+            capability: "schedule lookup".to_owned(),
+            confidence: Some(0.75),
+            limit: "read only".to_owned(),
+            limit_confidence: Some(0.6),
+        };
+
+        let outcome = model.observe_tool_evidence(&id, &[tool], "", "", 100)
+            .expect("tool evidence should be accepted");
+
+        assert_eq!(outcome.evidence, 1);
+        assert_eq!(outcome.capabilities, 1);
+        assert_eq!(outcome.limits, 1);
+        assert_eq!(outcome.errors, 0);
+        assert_eq!(model.capabilities[0].evidence_status, EvidenceStatus::Inferred);
+        assert_eq!(model.limits[0].evidence_status, EvidenceStatus::Inferred);
+    }
+
+    #[test]
+    fn failed_tool_evidence_does_not_infer_capability() {
+        let id = CharacterId::new("ren".to_owned()).expect("valid character id");
+        let mut model = SelfModel::for_character(id.clone());
+        let tool = ToolEvidenceInput {
+            status: "denied".to_owned(),
+            tool: "filesystem".to_owned(),
+            capability: "write files".to_owned(),
+            confidence: Some(0.9),
+            limit: String::new(),
+            limit_confidence: None,
+        };
+
+        let outcome = model.observe_tool_evidence(&id, &[tool], "", "", 100)
+            .expect("failed tool evidence should be recorded");
+
+        assert_eq!(outcome.evidence, 1);
+        assert_eq!(outcome.capabilities, 0);
+        assert_eq!(outcome.errors, 1);
+        assert!(model.capabilities.is_empty());
+        assert_eq!(model.error_count, 1);
+    }
+}
