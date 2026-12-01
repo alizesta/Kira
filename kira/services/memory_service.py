@@ -194,6 +194,10 @@ class MemoryServiceAdapter:
     ) -> str:
         try:
             character_id = self._character(character_id)
+            if not self.is_ready(character_id):
+                self.warm_up(character_id)
+                _log.warning("Native memory for %s is still initializing; omitting memory block for this turn", character_id)
+                return ""
             payload = json.dumps(older or [], ensure_ascii=False, separators=(",", ":"))
             config, settings = self._embedding_config(character_id)
             query_vector_json = None
@@ -222,10 +226,9 @@ class MemoryServiceAdapter:
             return ""
 
     def query_from_context(self, context: list[dict[str, Any]] | None, character_id: str = "kira") -> str:
+        import kira_memory_engine
         payload = json.dumps(context or [], ensure_ascii=False, separators=(",", ":"))
-        # This is deterministic prompt-query shaping, not a Python memory fallback.
-        engine = self._engine(character_id)
-        return engine.query_from_context(payload)
+        return kira_memory_engine.query_from_context(payload)
 
     @staticmethod
     def budget_for(settings: dict[str, Any], router=None) -> int:
@@ -248,13 +251,22 @@ class MemoryServiceAdapter:
         return default_budget
 
     def needs_summary(self, character_id: str, total: int, window: int) -> bool:
+        if not self.is_ready(character_id):
+            self.warm_up(character_id)
+            return False
         return bool(self._engine(character_id).needs_summary(max(0, int(total)), max(0, int(window))))
 
     def maintain(self, character_id: str, rows: list[dict[str, Any]], window: int) -> bool:
+        if not self.is_ready(character_id):
+            self.warm_up(character_id)
+            return False
         payload = json.dumps(rows or [], ensure_ascii=False, separators=(",", ":"))
         return bool(self._engine(character_id).maintain(payload, max(0, int(window)), self._now()))
 
     def writer_cursor(self, character_id: str = "kira") -> int:
+        if not self.is_ready(character_id):
+            self.warm_up(character_id)
+            return 0
         value = self._engine(character_id).get_cursor("writer_cursor")
         return max(0, int(value or 0))
 
@@ -283,6 +295,7 @@ class MemoryServiceAdapter:
         with self._lock:
             self._settings[character_id] = dict(settings or {})
             self._usage_hooks[character_id] = usage_hook
+        self.warm_up(character_id)
         self._schedule_vector_worker(character_id)
 
     def _embedding_config(self, character_id: str):
@@ -425,12 +438,15 @@ class MemoryServiceAdapter:
         return self.backfill_history_batch(character_id, rows)
 
     def current_value(self, character_id: str, predicate: str, subject: str = "user") -> str | None:
-        return self._engine(character_id).current_value(
-            str(predicate), str(subject), self._now(),
-        )
+        if not self.is_ready(character_id):
+            self.warm_up(character_id)
+            return None
+        return self._engine(character_id).current_value(str(predicate), str(subject), self._now())
 
-    def normalize(self, character_id: str, value: str) -> str:
-        return self._engine(character_id).normalize_text(str(value or ""))
+    @staticmethod
+    def normalize(character_id: str, value: str) -> str:
+        import kira_memory_engine
+        return kira_memory_engine.normalize_text(str(value or ""))
 
     def stats(self, character_id: str = "kira") -> dict[str, Any]:
         return json.loads(self._engine(character_id).stats_json())
