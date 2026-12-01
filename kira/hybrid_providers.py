@@ -5,17 +5,12 @@ Secrets come from the local settings file and are redacted from every error mess
 """
 from __future__ import annotations
 
-import contextlib
 import contextvars
 import json
 import os
 import re
 import threading
 import time
-import uuid
-from collections import deque
-from datetime import datetime, timezone
-from pathlib import Path
 import requests
 from typing import Any
 
