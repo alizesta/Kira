@@ -496,7 +496,21 @@ impl EmotionPolicy {
             self.behavior_relationship_tension_weight,
             self.away_hours_threshold_seconds, self.unknown_interaction_age_seconds,
         ];
-        if numeric_values.iter().any(|value| !value.is_finite() || *value < 0.0)
+        let signed_score_modifiers = [
+            self.behavior_serious_suppress_score,
+            self.behavior_serious_deprioritize_score,
+            self.behavior_task_teasing_penalty,
+            self.behavior_task_playful_penalty,
+            self.behavior_task_flirty_penalty,
+            self.behavior_task_sarcastic_penalty,
+            self.behavior_low_energy_playful_penalty,
+            self.behavior_low_energy_energetic_penalty,
+            self.behavior_low_energy_flirty_penalty,
+            self.behavior_tension_teasing_penalty,
+            self.behavior_tension_clingy_penalty,
+        ];
+        if signed_score_modifiers.iter().any(|value| !value.is_finite())
+            || numeric_values.iter().any(|value| !value.is_finite() || *value < 0.0)
             || self.emotion_half_life_seconds == 0.0
             || self.behavior_half_life_seconds == 0.0
             || self.memory_recall_recency_half_life_seconds == 0.0
@@ -549,14 +563,6 @@ impl EmotionPolicy {
             || self.behavior_components_max_count == 0
             || self.behavior_input_history_max_count == 0
             || self.behavior_memory_context_max_count == 0
-            || self.behavior_serious_gentle_boost == 0
-            || self.behavior_serious_protective_boost == 0
-            || self.behavior_serious_quiet_boost == 0
-            || self.behavior_task_focused_boost == 0
-            || self.behavior_low_energy_quiet_boost == 0
-            || self.behavior_low_energy_focused_boost == 0
-            || self.behavior_tension_gentle_boost == 0
-            || self.behavior_tension_assertive_boost == 0
             || self.behavior_secondary_score_ratio > 1.0
             || self.behavior_secondary_margin_ratio > 1.0
             || self.behavior_intensity_min > self.behavior_intensity_max
@@ -606,5 +612,6 @@ mod tests {
         assert!(EmotionPolicy { min_decay_rate: 5.0, ..base }.validate().is_err());
         assert!(EmotionPolicy { energy_tired_max: 10, ..base }.validate().is_err());
         assert!(EmotionPolicy { active_emotion_hysteresis: f64::INFINITY, ..base }.validate().is_err());
+        assert!(EmotionPolicy { behavior_task_teasing_penalty: f64::NEG_INFINITY, ..base }.validate().is_err());
     }
 }
