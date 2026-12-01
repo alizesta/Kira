@@ -93,19 +93,19 @@ class _RuntimeLogHighlighter(QSyntaxHighlighter):
 
     _TRACEBACK_STATE = 1
     _ERROR_RE = re.compile(
-        r"\\b(?:ERROR|CRITICAL|FATAL|EXCEPTION|TRACEBACK|PANIC(?:KED)?|FAILED|BUG)\\b"
-        r"|\\b[A-Za-z_]\\w*(?:Error|Exception)\\b"
-        r'|"(?:status|level|severity)"\\s*:\\s*"(?:error|critical|fatal|bug|failed)"',
+        r"\b(?:ERROR|CRITICAL|FATAL|EXCEPTION|TRACEBACK|PANIC(?:KED)?|FAILED|BUG)\b"
+        r"|\b[A-Za-z_]\w*(?:Error|Exception)\b"
+        r'|"(?:status|level|severity)"\s*:\s*"(?:error|critical|fatal|bug|failed)"',
         re.IGNORECASE,
     )
     _WARNING_RE = re.compile(
-        r"\\bWARN(?:ING)?\\b"
-        r'|"(?:status|level|severity)"\\s*:\\s*"warning"',
+        r"\bWARN(?:ING)?\b"
+        r'|"(?:status|level|severity)"\s*:\s*"warning"',
         re.IGNORECASE,
     )
-    _TRACEBACK_START_RE = re.compile(r"\\bTraceback \\(most recent call last\\):", re.IGNORECASE)
-    _EXCEPTION_END_RE = re.compile(r"\\b[A-Za-z_]\\w*(?:Error|Exception)\\b")
-    _NEW_LEVEL_RE = re.compile(r"\\b(?:DEBUG|INFO|WARNING|WARN|ERROR|CRITICAL|FATAL)\\b", re.IGNORECASE)
+    _TRACEBACK_START_RE = re.compile(r"\bTraceback \(most recent call last\):", re.IGNORECASE)
+    _EXCEPTION_END_RE = re.compile(r"\b[A-Za-z_]\w*(?:Error|Exception)\b")
+    _NEW_LEVEL_RE = re.compile(r"\b(?:DEBUG|INFO|WARNING|WARN|ERROR|CRITICAL|FATAL)\b", re.IGNORECASE)
 
     def __init__(self, document):
         super().__init__(document)
