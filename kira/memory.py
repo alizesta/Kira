@@ -146,9 +146,9 @@ def rows_with_ids(limit=3000, after_id=0, character_id=None):
         _sync_out()
 
 
-def max_message_id():
+def max_message_id(character_id=None):
     try:
-        return repository.max_message_id()
+        return repository.max_message_id(character_id)
     finally:
         _sync_out()
 
