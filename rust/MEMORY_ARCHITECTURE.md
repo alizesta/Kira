@@ -116,17 +116,17 @@ The application opens one new schema-v3 database per character at `memory_v3/<ch
 
 Chat history remains a distinct, supported ingestion source. The Python application reads ordered rows through `ChatPersistence` and submits bounded batches to Rust. Rust validates character/message scope, records processed message IDs, and advances the history watermark only after each batch commits. This is normal ingestion into the new memory model, not a compatibility reader for the old memory-file formats.
 
-## 12. Targets and verification
+## 13. Targets and verification
 
 Targets (to be measured by the owner; no result is claimed here): retrieval p95 ≤ 25 ms at 100 000 facts excluding embedding-provider time; observation write ≤ 10 ms per message; retrieval cost independent of archived/unrelated facts; zero cross-character reads in the isolation suite.
 Evidence: frozen parity fixtures generated from the Python implementations (normalization, extraction, BM25 on a fixed corpus, memory-block output), property tests for supersession/TTL/isolation, crash-injection tests for transactions and recovery, and a synthetic Persian benchmark at 1k/10k/100k facts. Tests are run by the repository owner.
 
-## 13. Dependencies (recorded per tracker rule 9)
+## 14. Dependencies (recorded per tracker rule 9)
 
 `rusqlite` (features `bundled`, `backup`), `regex`, `serde`, `serde_json`, `pyo3` (already used by the emotional engine). No other crates. IDs, time and errors use `std` only.
 
 
-## 12. Python bridge and runtime backfill (Memory Task 5)
+## 12. Python bridge and runtime backfill
 
 The application now uses `kira_memory_engine` through the singleton `kira.services.memory_service.MemoryService`. The bridge binds one `CharacterId` per engine instance, releases the GIL for native operations, applies a 250 ms budget to chat-path reads, and maps validation, storage and timeout failures to Python exceptions. The prompt path degrades to an empty memory block on a failed/slow read and logs the diagnostic; management methods do not swallow errors.
 
