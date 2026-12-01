@@ -82,7 +82,7 @@ class RuntimeLogWriter:
             self._queue.put_nowait(entries)
         except queue.Full:
             with self._lock:
-                self._dropped += 1
+                self._dropped += dropped + 1
         return rendered
 
     def record_event(self, component: str, operation: str, *, status: str = "info",
