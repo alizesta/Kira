@@ -725,13 +725,13 @@ impl PySelfAwarenessRuntime {
         let aggregate = imported_runtime
             .aggregate_snapshot_json(&profile.id, now)
             .map_err(|error| PyValueError::new_err(error.to_string()))?;
-        // Install only this character. Replacing the whole runtime would silently drop every
-        // other registered character; the aggregate restore is atomic and keeps them untouched.
+        // This runtime handle is scoped to this character; install the migrated aggregate atomically.
         runtime
             .restore_aggregate_json(&profile.id, &aggregate, now)
             .map_err(|error| PyValueError::new_err(error.to_string()))?;
         Ok(aggregate)
-        }
+        })
+    }
 
     #[pyo3(signature = (profile_json, now, runtime_config_json=None, emotional_state_json=None))]
     pub fn register_json(
@@ -762,7 +762,8 @@ impl PySelfAwarenessRuntime {
             .register_with_engine(profile, engine)
             .map_err(|e| PyValueError::new_err(e.to_string()))?;
         Ok("registered".to_owned())
-        }
+        })
+    }
 
     /// Apply a canonical typed event envelope; returns false when its ID was already accepted.
     pub fn apply_event_json(&self, py: Python<'_>, payload: &str) -> PyResult<bool> {
