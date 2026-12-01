@@ -1,6 +1,7 @@
 """Dependency-aware lifecycle manager for optional application modules."""
 from __future__ import annotations
 
+import logging
 from dataclasses import dataclass
 from enum import Enum
 from typing import Callable
@@ -12,6 +13,9 @@ from ..core.interfaces.application_module import (
 
 from .dependency_container import DependencyContainer
 from .event_bus import EventBus
+
+
+_LOGGER = logging.getLogger(__name__)
 
 
 class ModuleManagerError(RuntimeError):
@@ -266,11 +270,17 @@ class ModuleManager:
                     try:
                         instance.stop()
                     except Exception:
-                        pass
+                        _LOGGER.exception(
+                            "Module %s stop cleanup failed after startup error",
+                            module_id,
+                        )
                 try:
                     instance.dispose()
                 except Exception:
-                    pass
+                    _LOGGER.exception(
+                        "Module %s dispose cleanup failed after startup error",
+                        module_id,
+                    )
             record.instance = None
             record.registered = False
             record.started = False
