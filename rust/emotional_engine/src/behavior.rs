@@ -170,7 +170,7 @@ pub fn decide(user_text: &str, mood: &Value, mode_name: &str, initiative: &str) 
             for item in items.iter().take(crate::policy::BEHAVIOR_INPUT_HISTORY_MAX_COUNT) {
                 if let Some(pair)=item.as_array() {
                     let source=pair.first().and_then(Value::as_str).unwrap_or("");
-                    score += crate::policy::behavior_transition_bias(source,name)*clamp(number(pair.get(1),100.0),0.0,100.0)/100.0;
+                    score += crate::policy::behavior_transition_bias(source,name)*clamp(number(pair.get(1),crate::policy::ENERGY_MAX),0.0,100.0)/100.0;
                 }
             }
         }
