@@ -194,7 +194,9 @@
 - Any compile/lint finding is fixed in source or listed in the task status.
 
 ## Memory Finalization Task 2 — Complete Parity Fixtures
-**Status:** [~] - @Hana (2026-12-01)
+**Status:** [x] DONE — IMPLEMENTATION COMPLETE; OWNER REVIEW/TESTING PENDING.
+
+**Implementation notes:** Recovered the retired Python reference from commit `e482042a6779e6eb6f2c44bbff14d7c03efd3638`; added `fixtures/memory_task2_extended.json` and fixture-driven `tests/parity_task2.rs` for multilingual retrieval, fact-state filtering, Kira/Ren/Mika prompt headers and budgets, summaries/maintenance, TTL/archive/restore, and legacy editable IDs. Updated `rust/PARITY_MATRIX.md` with the DF-cap, empty-query, retention, and ID deviations. Owner approval of deviations and execution of parity tests remain pending; tests were not run.
 
 **Scope**
 - Recover the Python reference from git history and freeze fixtures for: multi-query lexical retrieval (Persian, English, mixed, synonyms, small talk, uncertain/superseded/expired facts), `build_block` for fixed stores at several budgets for kira/ren/mika (Kira digest vs. non-Kira headers), `summarize`/`maintain`, TTL/archive behavior, and editable-list ids (`ev:` and persona ids).
