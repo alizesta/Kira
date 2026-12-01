@@ -109,12 +109,17 @@
 - Concurrent operations on different characters never block each other; operations on one character are serialized by Rust.
 - Python contains no lock around emotion state.
 ## Emotion Hardening Task 3 — Persistence: Reads Do Not Write; Journaled Storage
-**Status:** [~] — @ChatGPT (2026-12-01)
+**Status:** [x] DONE — IMPLEMENTATION COMPLETE; OWNER BUILD / IMPORT / TEST / REAL-DATA VERIFICATION PENDING (2026-12-01)
 
-**Implementation progress**
-- Confirmed Structure Task 1 is marked implementation-complete and its shared SQLite/WAL, scope, integrity, backup and recovery primitives are available in `kira-core`.
-- Enabled the shared crate's `sqlite` feature for `emotional_engine`; no third-party dependency was added.
-- Reviewed the existing sidecar persistence contract and the shared store APIs. SQLite schema/journal/checkpoint integration remains in progress.
+**Implementation completed**
+- Added a per-character SQLite store with WAL, foreign-key enforcement, schema and character-scope validation, atomic checkpoint+journal transactions, a 4,096-record journal bound, and verified rotating backups.
+- SQLite is now the primary open/restore/save path. Existing schema-1/2 sidecars and aggregate-4 payloads remain read-only migration sources; migration writes a verified SQLite generation and leaves every legacy file untouched.
+- Read-only checkpoint loads use SQLite read-only mode. Corrupt or unreadable databases are preserved with their WAL/SHM files before attempting verified-backup recovery; newer generations cannot be overwritten.
+- Added Python dirty tracking and a bounded save-request debounce; orderly character close always flushes the latest aggregate.
+- Added regression coverage for read-only missing-store behavior, per-character isolation, latest-generation restore, and rejection of older checkpoints.
+
+**Verification**
+- Static source review completed. Cargo build, PyO3 import, Rust/Python tests, crash-recovery exercises, and real-data migration checks were not run, per owner-managed verification rules.
 **Depends on:** Task 1 and Structure Task 1 (shared crate provides the store/backup/recovery primitives).
 
 **Scope**
