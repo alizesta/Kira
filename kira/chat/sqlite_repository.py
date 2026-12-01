@@ -764,10 +764,17 @@ class SqliteChatRepository:
             self._note_error(exc)
             return []
 
-    def max_message_id(self):
+    def max_message_id(self, character_id=None):
         try:
             with self._db() as con:
-                return int(con.execute("SELECT COALESCE(MAX(id), 0) FROM messages").fetchone()[0])
+                if character_id is None:
+                    row = con.execute("SELECT COALESCE(MAX(id), 0) FROM messages").fetchone()
+                else:
+                    row = con.execute(
+                        "SELECT COALESCE(MAX(id), 0) FROM messages WHERE character_id=?",
+                        (_character_id(character_id),),
+                    ).fetchone()
+                return int(row[0])
         except (sqlite3.Error, OSError):
             return 0
 
