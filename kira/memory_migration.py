@@ -259,11 +259,17 @@ def migrate_character(engine, data_dir: Path, character_id: str) -> dict:
     actual = json.loads(engine.verification_json())
     # Existing rows may be present after an interrupted import; they are safe only
     # when all expected categories are now represented in the native store.
+    expected_fact_ids = {str(item["legacy_id"]) for item in bundle["facts"]}
+    actual_fact_ids = {str(value) for value in actual.get("fact_origins", [])}
+    expected_summary_ids = {str(item["id"]) for item in bundle["summaries"]}
+    actual_summary_ids = {str(value) for value in actual.get("summary_ids", [])}
+    expected_voice_ids = {str(item["id"]) for item in bundle["voice"] if isinstance(item, dict)}
+    actual_voice_ids = {str(value) for value in actual.get("voice_ids", [])}
     checks = {
-        "facts": actual.get("facts", 0) >= expected["facts"],
+        "fact origins": expected_fact_ids.issubset(actual_fact_ids),
         "evidence": actual.get("evidence", 0) >= expected["evidence"],
-        "summaries": actual.get("summaries", 0) >= expected["summaries"],
-        "voice": actual.get("voice", 0) >= min(expected["voice"], 30),
+        "summary IDs": expected_summary_ids.issubset(actual_summary_ids),
+        "voice IDs": expected_voice_ids.issubset(actual_voice_ids),
         "quarantine": actual.get("quarantine", 0) >= expected["quarantine"],
         "habits": not expected["habits"] or bool(actual.get("habits")),
     }
