@@ -245,19 +245,14 @@ pub fn import_legacy_bundle(
 }
 
 pub fn verification(store: &MemoryStore, character: &CharacterId) -> Result<String, MemoryError> {
-    let fact_records = store.list_facts(&character, true, 100_000)?;
-    let fact_origins: Vec<String> = fact_records.iter()
-        .filter(|fact| fact.legacy)
-        .filter_map(|fact| fact.origin_key.clone())
-        .collect();
-    let facts = fact_records.len();
+    let fact_origins = store.list_legacy_fact_origins(&character)?;
+    let counts = store.memory_counts(&character)?;
+    let facts = counts.active_facts + counts.archived_facts;
     let evidence = store.evidence_count(&character)?;
-    let summary_records = store.list_summaries(&character, 100_000)?;
-    let summary_ids: Vec<String> = summary_records.iter().map(|item| item.id.clone()).collect();
-    let summaries = summary_records.len();
-    let voice_records = store.list_voice_samples(&character, 100_000)?;
-    let voice_ids: Vec<String> = voice_records.iter().map(|item| item.id.clone()).collect();
-    let voice = voice_records.len();
+    let summary_ids = store.list_summary_ids(&character)?;
+    let summaries = summary_ids.len();
+    let voice_ids = store.list_voice_sample_ids(&character)?;
+    let voice = voice_ids.len();
     let habits = store.get_habits(&character)?.is_some();
     let quarantine = lifecycle::stats(&store, &character)?.quarantine_items;
     Ok(json!({
