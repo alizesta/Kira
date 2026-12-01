@@ -291,34 +291,46 @@ pub fn query_from_context(previous_user: &str, current: &str) -> String {
 }
 
 pub fn summarize(messages: &[crate::lifecycle::HistoryMessage]) -> String {
-    let users: Vec<String> = messages.iter().filter(|m| m.role == "user")
-        .map(|m| m.content.split("--- فایل ضمیمه").next().unwrap_or(&m.content).split_whitespace().collect::<Vec<_>>().join(" "))
-        .filter(|s| s.chars().count() >= 12).collect();
-    let mut picked: Vec<String> = Vec::new();
-    for text in &users {
+    let users: Vec<(usize, String)> = messages.iter().enumerate()
+        .filter(|(_, message)| message.role == "user")
+        .map(|(index, message)| {
+            let text = message.content.split("\n\n[فایل ضمیمه").next().unwrap_or(&message.content)
+                .split("--- فایل ضمیمه").next().unwrap_or(&message.content)
+                .split_whitespace().collect::<Vec<_>>().join(" ");
+            (index, text)
+        })
+        .filter(|(_, text)| text.chars().count() >= 12)
+        .collect();
+    let mut ranked: Vec<usize> = (0..users.len()).collect();
+    ranked.sort_by_key(|index| std::cmp::Reverse(users[*index].1.chars().count().min(120)));
+    let mut picked: Vec<(usize, String)> = Vec::new();
+    for index in ranked {
+        let text = &users[index].1;
         let words: std::collections::HashSet<_> = crate::text::normalize(text).split_whitespace().map(str::to_owned).collect();
-        let duplicate = picked.iter().any(|existing| {
+        let duplicate = picked.iter().any(|(_, existing)| {
             let other: std::collections::HashSet<_> = crate::text::normalize(existing).split_whitespace().map(str::to_owned).collect();
             let intersection = words.intersection(&other).count();
             let union = words.union(&other).count().max(1);
             intersection as f64 / union as f64 > 0.5
         });
-        if !duplicate { picked.push(text.chars().take(90).collect()); }
+        if !duplicate { picked.push((users[index].0, text.chars().take(90).collect())); }
         if picked.len() == 5 { break; }
     }
-    let mut result = format!("{} of the user's messages. Things they brought up: {}", users.len(), picked.join("; "));
-    let mut states = std::collections::BTreeMap::<String, usize>::new();
-    for message in messages {
-        if message.role == "user" {
-            for state in &message.state_labels {
-                if ["down","stressed","frustrated","excited","praise","flirt"].contains(&state.as_str()) {
-                    *states.entry(state.clone()).or_default() += 1;
-                }
+    picked.sort_by_key(|(index, _)| *index);
+    let mut result = format!("{} of the user's messages. Things they brought up: {}", users.len(),
+        picked.into_iter().map(|(_, text)| text).collect::<Vec<_>>().join("; "));
+    let mut states = std::collections::HashMap::<String, usize>::new();
+    for message in messages.iter().filter(|message| message.role == "user") {
+        for state in &message.state_labels {
+            if ["down","stressed","frustrated","excited","praise","flirt"].contains(&state.as_str()) {
+                *states.entry(state.clone()).or_default() += 1;
             }
         }
     }
     if !states.is_empty() {
-        let rendered = states.into_iter().map(|(name,count)| format!("{name} x{count}")).collect::<Vec<_>>().join(", ");
+        let mut ordered: Vec<_> = states.into_iter().collect();
+        ordered.sort_by_key(|(_, count)| std::cmp::Reverse(*count));
+        let rendered = ordered.into_iter().map(|(name,count)| format!("{name} x{count}")).collect::<Vec<_>>().join(", ");
         result.push_str(&format!(". They sounded: {rendered}"));
     }
     result.chars().take(700).collect()
