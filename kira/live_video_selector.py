@@ -122,9 +122,17 @@ class LiveFrameSelector:
         moment = time.monotonic() if now is None else float(now)
         self._reference = bytes(sample or b"")
         self.sent += 1
-        self._sent_times.append(moment)
-        while self._sent_times and moment - self._sent_times[0] >= 60.0:
-            self._sent_times.popleft()
+        if self.policy.max_frames_per_minute > 0:
+            self._sent_times.append(moment)
+            while self._sent_times and moment - self._sent_times[0] >= 60.0:
+                self._sent_times.popleft()
+        elif self.policy.min_interval_seconds > 0:
+            # A minimum-interval-only policy needs just the latest timestamp.
+            self._sent_times.clear()
+            self._sent_times.append(moment)
+        else:
+            # With both limits disabled, timestamps are never consulted.
+            self._sent_times.clear()
 
     def reset(self) -> None:
         """Forget the reference so the next frame is always sent (new session, privacy stop)."""
