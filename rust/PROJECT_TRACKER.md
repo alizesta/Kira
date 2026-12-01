@@ -298,12 +298,13 @@
 - Added workspace crate `kira-core`; both engines use its shared `CharacterId`. Emotion accepts safe ASCII IDs of 1–80 characters; memory retains its existing `kira`/`ren`/`mika` allowlist at `MemoryStore::open`.
 - Added shared timestamp validation and `PolicyVersion`; emotion persistence and memory fact creation use the shared validators.
 - Centralized SQLite connection setup, WAL/foreign-key configuration, integrity and character-scope checks, schema-contract verification, online backup/restore, corrupt-file preservation, backup discovery/rotation, filename stamps, and checkpoint primitives.
+- Restore now stages and validates the backup in the destination directory (avoiding cross-volume rename failures), uses replace-existing semantics on Windows, and preserves stale WAL/SHM sidecars under unique recovery names before publishing the restored database.
 - Memory retains only retrieval-index-specific derived-counter validation; backup selection, verification orchestration, rotation, and restore are delegated to `kira-core`.
-- No new third-party dependencies; existing `rusqlite` is reused behind the core `sqlite` feature.
+- Emotional engine re-exports the shared `CharacterId`; both domains consume shared timestamp validation. No new third-party dependencies; existing `rusqlite` is reused behind the core `sqlite` feature.
 
 **Owner pending**
-- Regenerate `rust/Cargo.lock` with Cargo; it was not hand-edited.
-- Run build/tests and runtime verification. No build, local tests, CI, or GitHub Actions were run by this agent.
+- Regenerate `rust/Cargo.lock` with Cargo; it was not hand-edited. The current agent runtime has neither `cargo` nor `rustc`, and has no local checkout/network route to execute Cargo.
+- Run `cargo check --workspace`, tests, and runtime verification. No build, local tests, CI, or GitHub Actions were run by this agent. A restore regression test was added but remains unexecuted.
 
 **Scope**
 - Create workspace crate `kira-core` containing: the validated `CharacterId` newtype, common error conventions, timestamp validation helpers, a policy-version type, and (behind a cargo feature) the SQLite store primitives now living in `memory_engine/src/store.rs`: open with WAL, identity/schema verification, integrity check, corrupt-file preservation, verified rotating online backup, restore, and checkpoint.
