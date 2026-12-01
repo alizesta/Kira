@@ -23,7 +23,36 @@ pub const DEFAULT_WAIT_AFTER_SECONDS: f64 = 2_700.0;
 pub const DEFAULT_AWAY_AFTER_SECONDS: f64 = 21_600.0;
 pub const DEFAULT_VERY_LONG_AWAY_SECONDS: f64 = 86_400.0;
 
-// Behavior-selection thresholds; score adjustments remain in the behavior policy.
+// Behavior-selection thresholds and context score modifiers.
+pub const BEHAVIOR_RELATIONSHIP_CLOSENESS_THRESHOLD: usize = 35;
+pub const BEHAVIOR_RELATIONSHIP_CLOSENESS_WEIGHT: f64 = 0.12;
+pub const BEHAVIOR_RELATIONSHIP_TRUST_THRESHOLD: usize = 30;
+pub const BEHAVIOR_RELATIONSHIP_TRUST_WEIGHT: f64 = 0.18;
+pub const BEHAVIOR_RELATIONSHIP_TENSION_THRESHOLD: usize = 40;
+pub const BEHAVIOR_RELATIONSHIP_TENSION_CAP: usize = 12;
+pub const BEHAVIOR_RELATIONSHIP_TENSION_WEIGHT: f64 = 0.22;
+pub const BEHAVIOR_COMPONENTS_MAX_COUNT: usize = 3;
+pub const BEHAVIOR_INPUT_HISTORY_MAX_COUNT: usize = 5;
+pub const BEHAVIOR_MEMORY_CONTEXT_MAX_COUNT: usize = 8;
+pub const BEHAVIOR_SERIOUS_GENTLE_BOOST: usize = 100;
+pub const BEHAVIOR_SERIOUS_PROTECTIVE_BOOST: usize = 75;
+pub const BEHAVIOR_SERIOUS_QUIET_BOOST: usize = 35;
+pub const BEHAVIOR_SERIOUS_SUPPRESS_SCORE: usize = -100;
+pub const BEHAVIOR_SERIOUS_DEPRIORITIZE_SCORE: usize = -20;
+pub const BEHAVIOR_TASK_FOCUSED_BOOST: usize = 24;
+pub const BEHAVIOR_TASK_TEASING_PENALTY: usize = -8;
+pub const BEHAVIOR_TASK_PLAYFUL_PENALTY: usize = -6;
+pub const BEHAVIOR_TASK_FLIRTY_PENALTY: usize = -10;
+pub const BEHAVIOR_TASK_SARCASTIC_PENALTY: usize = -6;
+pub const BEHAVIOR_LOW_ENERGY_QUIET_BOOST: usize = 28;
+pub const BEHAVIOR_LOW_ENERGY_FOCUSED_BOOST: usize = 8;
+pub const BEHAVIOR_LOW_ENERGY_PLAYFUL_PENALTY: usize = -12;
+pub const BEHAVIOR_LOW_ENERGY_ENERGETIC_PENALTY: usize = -18;
+pub const BEHAVIOR_LOW_ENERGY_FLIRTY_PENALTY: usize = -8;
+pub const BEHAVIOR_TENSION_GENTLE_BOOST: usize = 12;
+pub const BEHAVIOR_TENSION_ASSERTIVE_BOOST: usize = 8;
+pub const BEHAVIOR_TENSION_TEASING_PENALTY: usize = -12;
+pub const BEHAVIOR_TENSION_CLINGY_PENALTY: usize = -8;
 pub const BEHAVIOR_LOW_ENERGY_THRESHOLD: f64 = 25.0;
 pub const BEHAVIOR_RELATIONSHIP_TENSION_THRESHOLD: f64 = 55.0;
 pub const BEHAVIOR_SECONDARY_MIN_SCORE: f64 = 8.0;
@@ -256,6 +285,35 @@ pub struct EmotionPolicy {
     pub behavior_intensity_multiplier: f64,
     pub behavior_intensity_min: f64,
     pub behavior_intensity_max: f64,
+    pub behavior_relationship_closeness_threshold: usize,
+    pub behavior_relationship_closeness_weight: f64,
+    pub behavior_relationship_trust_threshold: usize,
+    pub behavior_relationship_trust_weight: f64,
+    pub behavior_relationship_tension_threshold: usize,
+    pub behavior_relationship_tension_cap: usize,
+    pub behavior_relationship_tension_weight: f64,
+    pub behavior_components_max_count: usize,
+    pub behavior_input_history_max_count: usize,
+    pub behavior_memory_context_max_count: usize,
+    pub behavior_serious_gentle_boost: usize,
+    pub behavior_serious_protective_boost: usize,
+    pub behavior_serious_quiet_boost: usize,
+    pub behavior_serious_suppress_score: usize,
+    pub behavior_serious_deprioritize_score: usize,
+    pub behavior_task_focused_boost: usize,
+    pub behavior_task_teasing_penalty: usize,
+    pub behavior_task_playful_penalty: usize,
+    pub behavior_task_flirty_penalty: usize,
+    pub behavior_task_sarcastic_penalty: usize,
+    pub behavior_low_energy_quiet_boost: usize,
+    pub behavior_low_energy_focused_boost: usize,
+    pub behavior_low_energy_playful_penalty: usize,
+    pub behavior_low_energy_energetic_penalty: usize,
+    pub behavior_low_energy_flirty_penalty: usize,
+    pub behavior_tension_gentle_boost: usize,
+    pub behavior_tension_assertive_boost: usize,
+    pub behavior_tension_teasing_penalty: usize,
+    pub behavior_tension_clingy_penalty: usize,
 }
 
 impl Default for EmotionPolicy {
@@ -367,6 +425,35 @@ impl Default for EmotionPolicy {
             behavior_intensity_multiplier: BEHAVIOR_INTENSITY_MULTIPLIER,
             behavior_intensity_min: BEHAVIOR_INTENSITY_MIN,
             behavior_intensity_max: BEHAVIOR_INTENSITY_MAX,
+            behavior_relationship_closeness_threshold: BEHAVIOR_RELATIONSHIP_CLOSENESS_THRESHOLD,
+            behavior_relationship_closeness_weight: BEHAVIOR_RELATIONSHIP_CLOSENESS_WEIGHT,
+            behavior_relationship_trust_threshold: BEHAVIOR_RELATIONSHIP_TRUST_THRESHOLD,
+            behavior_relationship_trust_weight: BEHAVIOR_RELATIONSHIP_TRUST_WEIGHT,
+            behavior_relationship_tension_threshold: BEHAVIOR_RELATIONSHIP_TENSION_THRESHOLD,
+            behavior_relationship_tension_cap: BEHAVIOR_RELATIONSHIP_TENSION_CAP,
+            behavior_relationship_tension_weight: BEHAVIOR_RELATIONSHIP_TENSION_WEIGHT,
+            behavior_components_max_count: BEHAVIOR_COMPONENTS_MAX_COUNT,
+            behavior_input_history_max_count: BEHAVIOR_INPUT_HISTORY_MAX_COUNT,
+            behavior_memory_context_max_count: BEHAVIOR_MEMORY_CONTEXT_MAX_COUNT,
+            behavior_serious_gentle_boost: BEHAVIOR_SERIOUS_GENTLE_BOOST,
+            behavior_serious_protective_boost: BEHAVIOR_SERIOUS_PROTECTIVE_BOOST,
+            behavior_serious_quiet_boost: BEHAVIOR_SERIOUS_QUIET_BOOST,
+            behavior_serious_suppress_score: BEHAVIOR_SERIOUS_SUPPRESS_SCORE,
+            behavior_serious_deprioritize_score: BEHAVIOR_SERIOUS_DEPRIORITIZE_SCORE,
+            behavior_task_focused_boost: BEHAVIOR_TASK_FOCUSED_BOOST,
+            behavior_task_teasing_penalty: BEHAVIOR_TASK_TEASING_PENALTY,
+            behavior_task_playful_penalty: BEHAVIOR_TASK_PLAYFUL_PENALTY,
+            behavior_task_flirty_penalty: BEHAVIOR_TASK_FLIRTY_PENALTY,
+            behavior_task_sarcastic_penalty: BEHAVIOR_TASK_SARCASTIC_PENALTY,
+            behavior_low_energy_quiet_boost: BEHAVIOR_LOW_ENERGY_QUIET_BOOST,
+            behavior_low_energy_focused_boost: BEHAVIOR_LOW_ENERGY_FOCUSED_BOOST,
+            behavior_low_energy_playful_penalty: BEHAVIOR_LOW_ENERGY_PLAYFUL_PENALTY,
+            behavior_low_energy_energetic_penalty: BEHAVIOR_LOW_ENERGY_ENERGETIC_PENALTY,
+            behavior_low_energy_flirty_penalty: BEHAVIOR_LOW_ENERGY_FLIRTY_PENALTY,
+            behavior_tension_gentle_boost: BEHAVIOR_TENSION_GENTLE_BOOST,
+            behavior_tension_assertive_boost: BEHAVIOR_TENSION_ASSERTIVE_BOOST,
+            behavior_tension_teasing_penalty: BEHAVIOR_TENSION_TEASING_PENALTY,
+            behavior_tension_clingy_penalty: BEHAVIOR_TENSION_CLINGY_PENALTY,
         }
     }
 }
@@ -404,6 +491,9 @@ impl EmotionPolicy {
             self.behavior_secondary_min_score, self.behavior_secondary_score_ratio,
             self.behavior_secondary_margin_min, self.behavior_secondary_margin_ratio,
             self.behavior_intensity_multiplier, self.behavior_intensity_min, self.behavior_intensity_max,
+            self.behavior_relationship_closeness_weight,
+            self.behavior_relationship_trust_weight,
+            self.behavior_relationship_tension_weight,
             self.away_hours_threshold_seconds, self.unknown_interaction_age_seconds,
         ];
         if numeric_values.iter().any(|value| !value.is_finite() || *value < 0.0)
@@ -452,6 +542,21 @@ impl EmotionPolicy {
             || self.reflection_window_seconds <= 0 || self.max_reflections_per_window == 0
             || self.max_reflection_evidence_references == 0
             || self.behavior_max_secondary_count == 0
+            || self.behavior_relationship_closeness_threshold == 0
+            || self.behavior_relationship_trust_threshold == 0
+            || self.behavior_relationship_tension_threshold == 0
+            || self.behavior_relationship_tension_cap == 0
+            || self.behavior_components_max_count == 0
+            || self.behavior_input_history_max_count == 0
+            || self.behavior_memory_context_max_count == 0
+            || self.behavior_serious_gentle_boost == 0
+            || self.behavior_serious_protective_boost == 0
+            || self.behavior_serious_quiet_boost == 0
+            || self.behavior_task_focused_boost == 0
+            || self.behavior_low_energy_quiet_boost == 0
+            || self.behavior_low_energy_focused_boost == 0
+            || self.behavior_tension_gentle_boost == 0
+            || self.behavior_tension_assertive_boost == 0
             || self.behavior_secondary_score_ratio > 1.0
             || self.behavior_secondary_margin_ratio > 1.0
             || self.behavior_intensity_min > self.behavior_intensity_max
