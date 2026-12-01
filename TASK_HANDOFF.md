@@ -1,3 +1,13 @@
+## Rust reply-classifier continuation — handoff (2026-12-01)
+- Working branch: `hana/continue-claude-rust-bridge`, based on current `new-main`; no changes to `new-main` or `main`.
+- Continued the outstanding Rust classifier review from the Claude bridge-cleanup handoff.
+- Fixed a remaining false-positive path in `classify_reply_emotion`: English ASCII keywords now require ASCII word boundaries, matching the boundary policy already used by user-message classification. Persian keyword matching remains unchanged.
+- Added regression coverage for valid English matches and substring false positives (for example, `great` must not match `greatness`).
+- Existing aggregate snapshot timestamp casts in current `new-main` are already corrected; the stale Claude branch's older test version was not transplanted.
+- Not run: cargo fmt/check/test/Clippy or PyO3 build/import. This environment has no local Rust toolchain; owner verification remains required. The previously reported Clippy diagnostics in `behavior.rs` / `classifier.rs` have not been independently reproduced, so they are not claimed fixed.
+
+---
+
 ## Rust bridge cleanup — handoff (2026-12-01 00:24 Iran)
 - Branch `claude/rust-bridge-cleanup` (from `new-main`): legacy import keeps other characters, explicit strict/lenient signal parsing in `python_bridge.rs`, single source of config defaults (`ConfigOverrides`), rustfmt on the three touched files.
 - Open: fix `rust/emotional_engine/tests/aggregate_snapshot.rs` (`f64` passed where `i64` is expected at lines ~417 and ~453); clippy `-D warnings` failures in `behavior.rs` / `classifier.rs`; `cargo fmt --check` still differs in files not touched here.
