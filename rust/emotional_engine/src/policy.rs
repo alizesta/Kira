@@ -114,6 +114,7 @@ pub const MAX_REFLECTIONS_PER_WINDOW: u32 = 12;
 pub const MAX_REFLECTION_EVIDENCE_REFERENCES: usize = 12;
 
 // Stable production projection thresholds and labels.
+pub const MIN_VISIBLE_EMOTION_INTENSITY: f64 = 0.8;
 pub const PROJECTION_SECONDARY_EMOTION_MIN: f64 = 20.0;
 pub const PROJECTION_ACTIVE_BEHAVIOR_MIN: f64 = 16.0;
 pub const PROJECTION_DEFAULT_EMOTION_INTENSITY: f64 = 16.0;
@@ -192,6 +193,7 @@ pub struct EmotionPolicy {
     pub reflection_window_seconds: i64,
     pub max_reflections_per_window: u32,
     pub max_reflection_evidence_references: usize,
+    pub min_visible_emotion_intensity: f64,
     pub projection_secondary_emotion_min: f64,
     pub projection_active_behavior_min: f64,
     pub projection_default_emotion_intensity: f64,
@@ -292,6 +294,7 @@ impl Default for EmotionPolicy {
             reflection_window_seconds: REFLECTION_WINDOW_SECONDS,
             max_reflections_per_window: MAX_REFLECTIONS_PER_WINDOW,
             max_reflection_evidence_references: MAX_REFLECTION_EVIDENCE_REFERENCES,
+            min_visible_emotion_intensity: MIN_VISIBLE_EMOTION_INTENSITY,
             projection_secondary_emotion_min: PROJECTION_SECONDARY_EMOTION_MIN,
             projection_active_behavior_min: PROJECTION_ACTIVE_BEHAVIOR_MIN,
             projection_default_emotion_intensity: PROJECTION_DEFAULT_EMOTION_INTENSITY,
@@ -353,6 +356,7 @@ impl EmotionPolicy {
             self.memory_recall_token_overlap_bonus, self.memory_recall_threshold,
             self.max_runtime_event_effect, self.reply_memory_min_intensity,
             self.reply_memory_impact_factor,
+            self.min_visible_emotion_intensity,
             self.projection_secondary_emotion_min, self.projection_active_behavior_min,
             self.projection_default_emotion_intensity, self.projection_default_energy,
             self.learning_max_offset, self.learning_max_step_delta, self.learning_min_confidence,
@@ -383,6 +387,7 @@ impl EmotionPolicy {
             || self.default_reply_energy_cost > 100.0
             || self.memory_max_impact == 0.0
             || self.memory_reinforcement_impact > self.memory_max_impact
+            || self.min_visible_emotion_intensity > 100.0
             || self.projection_secondary_emotion_min > 100.0
             || self.projection_active_behavior_min > 100.0
             || self.projection_default_emotion_intensity > 100.0
