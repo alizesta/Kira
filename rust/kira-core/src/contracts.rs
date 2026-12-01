@@ -172,7 +172,7 @@ mod contract_tests {
             candidates: vec![MemoryCandidate {
                 contract_version: CROSS_DOMAIN_CONTRACT_VERSION, character_id: other,
                 candidate_id: "fact-1".to_owned(), kind: "fact".to_owned(),
-                text: "A memory".to_owned(), created_at: 17.0, relevance: 0.7,
+                text: "A memory".to_owned(), created_at: 17.0, relevance: Some(0.7),
             }],
         };
         assert!(context.validate().is_err());
