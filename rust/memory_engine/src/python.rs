@@ -414,6 +414,7 @@ impl PyMemoryEngine {
         let facts = object.get("facts").and_then(Value::as_array).cloned().unwrap_or_default();
         let summaries = object.get("summaries").and_then(Value::as_array).cloned().unwrap_or_default();
         let voices = object.get("voice").and_then(Value::as_array).cloned().unwrap_or_default();
+        let quarantine = object.get("quarantine").and_then(Value::as_array).cloned().unwrap_or_default();
         let habits = object.get("habits").cloned();
         let metadata = object.get("metadata").and_then(Value::as_object).cloned().unwrap_or_default();
         py.detach(move || {
@@ -566,13 +567,25 @@ impl PyMemoryEngine {
                     }
                 }
             }
+            let mut quarantine_count = 0usize;
+            for item in quarantine.iter().take(10_000) {
+                let Some(row) = item.as_object() else { rejected += 1; continue; };
+                let reason = row.get("reason").and_then(Value::as_str).unwrap_or("legacy quarantine");
+                let payload = row.get("payload").and_then(Value::as_str).unwrap_or("{}");
+                let created_at = row.get("created_at").and_then(|v| v.as_i64().or_else(|| v.as_f64().filter(|n| n.is_finite()).map(|n| n as i64))).unwrap_or(now).max(0);
+                if store.quarantine(&character, reason, payload, created_at).is_ok() {
+                    quarantine_count += 1;
+                } else {
+                    rejected += 1;
+                }
+            }
             for (key, value) in metadata {
                 if matches!(key.as_str(), "writer_cursor" | "history_watermark" | "summarized") {
                     let value = if let Some(text) = value.as_str() { text.to_owned() } else { value.to_string() };
                     store.set_meta(&character, key, &value)?;
                 }
             }
-            Ok(json!({"facts":fact_count,"evidence":evidence_count,"summaries":summary_count,"voice":voice_count,"rejected":rejected}).to_string())
+            Ok(json!({"facts":fact_count,"evidence":evidence_count,"summaries":summary_count,"voice":voice_count,"quarantine":quarantine_count,"rejected":rejected}).to_string())
         }).map_err(map_error)
     }
 
@@ -586,7 +599,8 @@ impl PyMemoryEngine {
             let summaries = store.list_summaries(&character, 10_000)?.len();
             let voice = store.list_voice_samples(&character, 10_000)?.len();
             let habits = store.get_habits(&character)?.is_some();
-            Ok(json!({"facts":facts,"evidence":evidence,"summaries":summaries,"voice":voice,"habits":habits}).to_string())
+            let quarantine = lifecycle::stats(&store, &character)?.quarantine_items;
+            Ok(json!({"facts":facts,"evidence":evidence,"summaries":summaries,"voice":voice,"quarantine":quarantine,"habits":habits}).to_string())
         }))
     }
 
