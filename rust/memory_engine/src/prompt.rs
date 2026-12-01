@@ -30,20 +30,21 @@ pub fn build_block(
     if now < 0 { return Err(MemoryError::InvalidInput("prompt timestamp must be non-negative")); }
     if budget == 0 { return Ok(String::new()); }
     let all_facts = store.list_facts(character_id, false, 10_000)?;
-    let mut facts = if let Some(q) = query.filter(|value| !value.trim().is_empty()) {
+    let query = query.filter(|value| !value.trim().is_empty());
+    let facts = if let Some(q) = query {
         let recalled = store.retrieve(character_id, q, FACTS_SHOWN, now, 2_000)?;
         let positions: std::collections::HashMap<String, usize> = recalled.iter().enumerate()
             .map(|(index, item)| (item.id.clone(), index)).collect();
-        let mut selected: Vec<_> = all_facts.into_iter()
-            .filter(|fact| positions.contains_key(fact.id.as_str())).collect();
+        let mut selected: Vec<_> = all_facts.iter()
+            .filter(|fact| positions.contains_key(fact.id.as_str())).cloned().collect();
         selected.sort_by_key(|fact| positions.get(fact.id.as_str()).copied().unwrap_or(usize::MAX));
-        if selected.is_empty() {
-            let mut fallback = store.list_facts(character_id, false, 10_000)?;
+        if selected.is_empty() || !recalled.iter().any(|item| !item.pinned) {
+            let mut fallback = all_facts.clone();
             rank_facts(&mut fallback, Some(q));
             fallback
         } else {
             // Keep identity facts available even when lexical recall is narrow.
-            let mut pinned: Vec<_> = store.list_facts(character_id, false, 10_000)?.into_iter()
+            let mut pinned: Vec<_> = all_facts.iter().cloned()
                 .filter(|fact| matches!(fact.predicate.as_str(), "name" | "nick" | "pref_len") && fact.status == "active")
                 .collect();
             for fact in pinned.drain(..).rev() {
@@ -51,7 +52,7 @@ pub fn build_block(
             }
             selected
         }
-    } else { all_facts };
+    } else { all_facts.clone() };
     let mut parts = Vec::new();
 
     let selected_facts = select_facts(&facts, query, FACTS_SHOWN);
@@ -65,9 +66,9 @@ pub fn build_block(
         parts.push(section);
     }
 
-    let likes = facts.iter().filter(|fact| fact.predicate == "like" && fact.status == "active")
+    let likes = all_facts.iter().filter(|fact| fact.predicate == "like" && fact.status == "active")
         .map(|fact| fact.value.clone()).take(5).collect::<Vec<_>>();
-    let dislikes = facts.iter().filter(|fact| fact.predicate == "dislike" && fact.status == "active")
+    let dislikes = all_facts.iter().filter(|fact| fact.predicate == "dislike" && fact.status == "active")
         .map(|fact| fact.value.clone()).take(5).collect::<Vec<_>>();
     if !likes.is_empty() || !dislikes.is_empty() {
         let mut interest = Vec::new();
@@ -124,7 +125,7 @@ pub fn build_block(
 
     if let Some(habits) = store.get_habits(character_id)? {
         if habits.messages >= 15 {
-            let lines = habit_lines(&habits);
+            let lines = crate::ingest::habit_lines_from_record(&habits);
             let lines = if let Some(q) = query {
                 lines.into_iter().filter(|line| overlap(line, q) > 0).take(2).collect::<Vec<_>>()
             } else { lines };
