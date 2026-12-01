@@ -148,7 +148,6 @@ fn validate_model_fact(
         valid_from: now,
         valid_to,
         supersedes: Vec::new(),
-        legacy: false,
         origin_key: Some(origin_key("fact", &subject, &predicate, &value)),
     };
     Ok(ValidatedModelFact { draft, quotes })
