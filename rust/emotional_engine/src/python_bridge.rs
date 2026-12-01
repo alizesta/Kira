@@ -59,7 +59,13 @@ impl PySelfAwarenessRuntime {
     }
 
     #[track_caller]
-    fn with_runtime<T, F>(&self, operation_name: &'static str, py: Python<'_>, character_id: &str, operation: F) -> PyResult<T>
+    fn with_runtime<T, F>(
+        &self,
+        operation_name: &'static str,
+        py: Python<'_>,
+        character_id: &str,
+        operation: F,
+    ) -> PyResult<T>
     where
         T: Send,
         F: FnOnce(&mut SelfAwarenessRuntime) -> PyResult<T> + Send,
@@ -75,12 +81,14 @@ impl PySelfAwarenessRuntime {
                 ("callsite_file".to_owned(), caller.file().to_owned()),
                 ("callsite_line".to_owned(), caller.line().to_string()),
             ],
-            || py.detach(move || {
-                let mut guard = runtime
-                    .lock()
-                    .map_err(|_| PyRuntimeError::new_err("Rust character runtime lock is poisoned"))?;
-                operation(&mut guard)
-            }),
+            || {
+                py.detach(move || {
+                    let mut guard = runtime.lock().map_err(|_| {
+                        PyRuntimeError::new_err("Rust character runtime lock is poisoned")
+                    })?;
+                    operation(&mut guard)
+                })
+            },
         )
     }
 }

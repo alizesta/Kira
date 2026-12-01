@@ -50,16 +50,23 @@ impl PyMemoryEngine {
             "memory_engine",
             "ingest_model_facts",
             None,
-            vec![("character_id".to_owned(), self.character_id.as_str().to_owned())],
-            || py.detach(move || {
-            ingest::ingest_model_facts(&store, &character, &batch_id, &raw_json, &sources, now).map(
-                |report| {
-                    report.map(|item| {
-                        json!({"accepted":item.accepted,"rejected":item.rejected}).to_string()
+            vec![(
+                "character_id".to_owned(),
+                self.character_id.as_str().to_owned(),
+            )],
+            || {
+                py.detach(move || {
+                    ingest::ingest_model_facts(
+                        &store, &character, &batch_id, &raw_json, &sources, now,
+                    )
+                    .map(|report| {
+                        report.map(|item| {
+                            json!({"accepted":item.accepted,"rejected":item.rejected}).to_string()
+                        })
                     })
-                },
-            )
-        }))
+                })
+            },
+        )
         .map_err(map_error)
     }
 
@@ -91,31 +98,33 @@ impl PyMemoryEngine {
             "retrieve",
             None,
             vec![("character_id".to_owned(), trace_id)],
-            || py.detach(move || {
-                bounded_read(store, timeout, move |store| {
-                    let results = store.retrieve_hybrid(
-                        &character,
-                        &query,
-                        vector.as_deref(),
-                        model_tag.as_deref(),
-                        index_version,
-                        limit,
-                        now,
-                        2_000,
-                        20_000,
-                    )?;
-                    let values = results
-                        .into_iter()
-                        .map(|item| {
-                            json!({
-                                "id": item.id, "text": item.text, "score": item.score,
-                                "pinned": item.pinned, "earlier_value": item.earlier_value
+            || {
+                py.detach(move || {
+                    bounded_read(store, timeout, move |store| {
+                        let results = store.retrieve_hybrid(
+                            &character,
+                            &query,
+                            vector.as_deref(),
+                            model_tag.as_deref(),
+                            index_version,
+                            limit,
+                            now,
+                            2_000,
+                            20_000,
+                        )?;
+                        let values = results
+                            .into_iter()
+                            .map(|item| {
+                                json!({
+                                    "id": item.id, "text": item.text, "score": item.score,
+                                    "pinned": item.pinned, "earlier_value": item.earlier_value
+                                })
                             })
-                        })
-                        .collect();
-                    serde_json::to_string(&Value::Array(values)).map_err(MemoryError::from)
+                            .collect();
+                        serde_json::to_string(&Value::Array(values)).map_err(MemoryError::from)
+                    })
                 })
-            }),
+            },
         )
     }
 
@@ -127,19 +136,25 @@ impl PyMemoryEngine {
             "memory_engine",
             "pending_vector_batch",
             None,
-            vec![("character_id".to_owned(), self.character_id.as_str().to_owned())],
-            || py.detach(move || {
-            bounded_read(store, timeout, move |store| {
-                let batch = store.pending_vector_batch(&character, limit)?;
-                serde_json::to_string(
-                    &batch
-                        .iter()
-                        .map(|item| json!({"fact_id":item.fact_id,"text":item.text}))
-                        .collect::<Vec<_>>(),
-                )
-                .map_err(MemoryError::from)
-            })
-        }))
+            vec![(
+                "character_id".to_owned(),
+                self.character_id.as_str().to_owned(),
+            )],
+            || {
+                py.detach(move || {
+                    bounded_read(store, timeout, move |store| {
+                        let batch = store.pending_vector_batch(&character, limit)?;
+                        serde_json::to_string(
+                            &batch
+                                .iter()
+                                .map(|item| json!({"fact_id":item.fact_id,"text":item.text}))
+                                .collect::<Vec<_>>(),
+                        )
+                        .map_err(MemoryError::from)
+                    })
+                })
+            },
+        )
     }
 
     fn save_vector(
@@ -161,17 +176,23 @@ impl PyMemoryEngine {
             "memory_engine",
             "save_vector",
             None,
-            vec![("character_id".to_owned(), self.character_id.as_str().to_owned())],
-            || py.detach(move || {
-            store.save_vector(
-                &character,
-                &fact_id,
-                &model_tag,
-                index_version,
-                &vector,
-                now,
-            )
-        }))
+            vec![(
+                "character_id".to_owned(),
+                self.character_id.as_str().to_owned(),
+            )],
+            || {
+                py.detach(move || {
+                    store.save_vector(
+                        &character,
+                        &fact_id,
+                        &model_tag,
+                        index_version,
+                        &vector,
+                        now,
+                    )
+                })
+            },
+        )
         .map_err(map_error)
     }
 
@@ -224,8 +245,12 @@ impl PyMemoryEngine {
             "memory_engine",
             "backfill_history_batch",
             None,
-            vec![("character_id".to_owned(), self.character_id.as_str().to_owned())],
-            || py.detach(move || enqueue_backfill(sender, rows_json, now.max(0))))
-            .map_err(PyValueError::new_err)
+            vec![(
+                "character_id".to_owned(),
+                self.character_id.as_str().to_owned(),
+            )],
+            || py.detach(move || enqueue_backfill(sender, rows_json, now.max(0))),
+        )
+        .map_err(PyValueError::new_err)
     }
 }

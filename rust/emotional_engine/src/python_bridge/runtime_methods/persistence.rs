@@ -237,11 +237,12 @@ impl PySelfAwarenessRuntime {
                 || runtime_config_changed
             {
                 let snapshot_id = id.clone();
-                let migrated = self.with_runtime("open_character_json", py, id.as_str(), move |runtime| {
-                    runtime
-                        .aggregate_snapshot_json(&snapshot_id, now)
-                        .map_err(|error| PyValueError::new_err(error.to_string()))
-                })?;
+                let migrated =
+                    self.with_runtime("open_character_json", py, id.as_str(), move |runtime| {
+                        runtime
+                            .aggregate_snapshot_json(&snapshot_id, now)
+                            .map_err(|error| PyValueError::new_err(error.to_string()))
+                    })?;
                 py.detach(|| {
                     crate::journaled_store::save_checkpoint(
                         Path::new(directory),
@@ -274,24 +275,30 @@ impl PySelfAwarenessRuntime {
             for candidate in candidates {
                 let restore_id = id.clone();
                 let restore_candidate = candidate.clone();
-                let restored = self.with_runtime("open_character_json", py, id.as_str(), move |runtime| {
-                    restore_stored_envelope(
-                        runtime,
-                        &restore_id,
-                        &restore_candidate,
-                        now,
-                        runtime_config_json,
-                    )
-                    .map_err(PyValueError::new_err)
-                });
+                let restored =
+                    self.with_runtime("open_character_json", py, id.as_str(), move |runtime| {
+                        restore_stored_envelope(
+                            runtime,
+                            &restore_id,
+                            &restore_candidate,
+                            now,
+                            runtime_config_json,
+                        )
+                        .map_err(PyValueError::new_err)
+                    });
                 match restored {
                     Ok(()) => {
                         let snapshot_id = id.clone();
-                        let aggregate = self.with_runtime("open_character_json", py, id.as_str(), move |runtime| {
-                            runtime
-                                .aggregate_snapshot_json(&snapshot_id, now)
-                                .map_err(|error| PyValueError::new_err(error.to_string()))
-                        })?;
+                        let aggregate = self.with_runtime(
+                            "open_character_json",
+                            py,
+                            id.as_str(),
+                            move |runtime| {
+                                runtime
+                                    .aggregate_snapshot_json(&snapshot_id, now)
+                                    .map_err(|error| PyValueError::new_err(error.to_string()))
+                            },
+                        )?;
                         py.detach(|| {
                             crate::journaled_store::save_checkpoint(
                                 Path::new(directory),
@@ -323,11 +330,12 @@ impl PySelfAwarenessRuntime {
             runtime_config_json,
         )?;
         let snapshot_id = id.clone();
-        let aggregate = self.with_runtime("open_character_json", py, id.as_str(), move |runtime| {
-            runtime
-                .aggregate_snapshot_json(&snapshot_id, now)
-                .map_err(|error| PyValueError::new_err(error.to_string()))
-        })?;
+        let aggregate =
+            self.with_runtime("open_character_json", py, id.as_str(), move |runtime| {
+                runtime
+                    .aggregate_snapshot_json(&snapshot_id, now)
+                    .map_err(|error| PyValueError::new_err(error.to_string()))
+            })?;
         py.detach(|| {
             crate::journaled_store::save_checkpoint(Path::new(directory), &id, now, &aggregate)
                 .map_err(PyValueError::new_err)

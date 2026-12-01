@@ -1,11 +1,11 @@
 //! Shared, domain-neutral contracts used by Kira's Rust engines.
 
 pub mod contracts;
-pub mod telemetry;
 mod identity;
 mod policy;
 #[cfg(feature = "sqlite")]
 pub mod sqlite;
+pub mod telemetry;
 mod time;
 
 pub use contracts::{

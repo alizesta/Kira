@@ -21,19 +21,24 @@ impl PySelfAwarenessRuntime {
         let capability = capability.to_owned();
         let evidence_id = evidence_id.to_owned();
         let limit = limit.map(str::to_owned);
-        self.with_runtime("record_user_confirmed_capability_json", py, character_id, move |runtime| {
-            runtime
-                .record_user_confirmed_capability(
-                    &id,
-                    &capability,
-                    &evidence_id,
-                    now,
-                    confidence,
-                    limit.as_deref(),
-                    correction,
-                )
-                .map_err(|error| PyValueError::new_err(error.to_string()))
-        })
+        self.with_runtime(
+            "record_user_confirmed_capability_json",
+            py,
+            character_id,
+            move |runtime| {
+                runtime
+                    .record_user_confirmed_capability(
+                        &id,
+                        &capability,
+                        &evidence_id,
+                        now,
+                        confidence,
+                        limit.as_deref(),
+                        correction,
+                    )
+                    .map_err(|error| PyValueError::new_err(error.to_string()))
+            },
+        )
     }
 
     /// Apply tool evidence and a bounded reflection hint through native self-model policy.
@@ -49,11 +54,16 @@ impl PySelfAwarenessRuntime {
             .map_err(|error| PyValueError::new_err(error.to_string()))?;
         let tools_json = tools_json.to_owned();
         let hint_json = hint_json.map(str::to_owned);
-        self.with_runtime("observe_tool_evidence_json", py, character_id, move |runtime| {
-            runtime
-                .observe_tool_evidence_json(&id, &tools_json, hint_json.as_deref(), now)
-                .map_err(|error| PyValueError::new_err(error.to_string()))
-        })
+        self.with_runtime(
+            "observe_tool_evidence_json",
+            py,
+            character_id,
+            move |runtime| {
+                runtime
+                    .observe_tool_evidence_json(&id, &tools_json, hint_json.as_deref(), now)
+                    .map_err(|error| PyValueError::new_err(error.to_string()))
+            },
+        )
     }
 
     /// Return only model-proposed signals not already accepted for this character.
@@ -70,13 +80,19 @@ impl PySelfAwarenessRuntime {
             .map_err(|error| PyValueError::new_err(error.to_string()))?;
         let signals = parse_supported_model_signals(&names);
         let scope = id.clone();
-        self.with_runtime("unseen_model_signals_json", py, scope.as_str(), move |runtime| {
-            let unseen = runtime
-                .unseen_model_signals(&id, &signals)
-                .map_err(|error| PyValueError::new_err(error.to_string()))?;
-            let names: Vec<&str> = unseen.iter().map(|signal| signal.as_str()).collect();
-            serde_json::to_string(&names).map_err(|error| PyValueError::new_err(error.to_string()))
-        })
+        self.with_runtime(
+            "unseen_model_signals_json",
+            py,
+            scope.as_str(),
+            move |runtime| {
+                let unseen = runtime
+                    .unseen_model_signals(&id, &signals)
+                    .map_err(|error| PyValueError::new_err(error.to_string()))?;
+                let names: Vec<&str> = unseen.iter().map(|signal| signal.as_str()).collect();
+                serde_json::to_string(&names)
+                    .map_err(|error| PyValueError::new_err(error.to_string()))
+            },
+        )
     }
 
     /// Return only unseen model signals as a native Python list.

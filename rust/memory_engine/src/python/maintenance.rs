@@ -8,11 +8,17 @@ impl PyMemoryEngine {
             "memory_engine",
             "flush_observations",
             None,
-            vec![("character_id".to_owned(), self.character_id.as_str().to_owned())],
-            || py.detach(move || {
-            let errors = flush_observations(sender)?;
-            serde_json::to_string(&errors).map_err(|error| error.to_string())
-        }))
+            vec![(
+                "character_id".to_owned(),
+                self.character_id.as_str().to_owned(),
+            )],
+            || {
+                py.detach(move || {
+                    let errors = flush_observations(sender)?;
+                    serde_json::to_string(&errors).map_err(|error| error.to_string())
+                })
+            },
+        )
         .map_err(PyValueError::new_err)
     }
 
@@ -25,16 +31,21 @@ impl PyMemoryEngine {
         match worker {
             None => Ok("[]".to_owned()),
             Some(worker) => kira_core::telemetry::measure_result(
-            "memory_engine",
-            "stop_observation_worker",
-            None,
-            vec![("character_id".to_owned(), self.character_id.as_str().to_owned())],
-            || py
-                .detach(move || {
-                    let errors = worker.shutdown()?;
-                    serde_json::to_string(&errors).map_err(|error| error.to_string())
-                }))
-                .map_err(PyValueError::new_err),
+                "memory_engine",
+                "stop_observation_worker",
+                None,
+                vec![(
+                    "character_id".to_owned(),
+                    self.character_id.as_str().to_owned(),
+                )],
+                || {
+                    py.detach(move || {
+                        let errors = worker.shutdown()?;
+                        serde_json::to_string(&errors).map_err(|error| error.to_string())
+                    })
+                },
+            )
+            .map_err(PyValueError::new_err),
         }
     }
 
@@ -50,12 +61,18 @@ impl PyMemoryEngine {
             "memory_engine",
             "get_cursor",
             None,
-            vec![("character_id".to_owned(), self.character_id.as_str().to_owned())],
-            || py.detach(move || {
-            bounded_read(store, timeout, move |store| {
-                store.get_meta(&character, &key)
-            })
-        }))
+            vec![(
+                "character_id".to_owned(),
+                self.character_id.as_str().to_owned(),
+            )],
+            || {
+                py.detach(move || {
+                    bounded_read(store, timeout, move |store| {
+                        store.get_meta(&character, &key)
+                    })
+                })
+            },
+        )
     }
 
     fn set_cursor(&self, py: Python<'_>, key: &str, value: &str) -> PyResult<()> {
@@ -70,9 +87,13 @@ impl PyMemoryEngine {
             "memory_engine",
             "set_cursor",
             None,
-            vec![("character_id".to_owned(), self.character_id.as_str().to_owned())],
-            || py.detach(move || store.set_meta(&character, &key, &value)))
-            .map_err(map_error)
+            vec![(
+                "character_id".to_owned(),
+                self.character_id.as_str().to_owned(),
+            )],
+            || py.detach(move || store.set_meta(&character, &key, &value)),
+        )
+        .map_err(map_error)
     }
 
     fn stats_json(&self, py: Python<'_>) -> PyResult<String> {
@@ -83,8 +104,12 @@ impl PyMemoryEngine {
             "memory_engine",
             "stats_json",
             None,
-            vec![("character_id".to_owned(), self.character_id.as_str().to_owned())],
-            || py.detach(move || bounded_read(store, timeout, move |store| {
+            vec![(
+                "character_id".to_owned(),
+                self.character_id.as_str().to_owned(),
+            )],
+            || {
+                py.detach(move || bounded_read(store, timeout, move |store| {
             let stats = lifecycle::stats(&store, &character)?;
             serde_json::to_string(&json!({
                 "active_facts":stats.active_facts,"archived_facts":stats.archived_facts,
@@ -94,7 +119,9 @@ impl PyMemoryEngine {
                 "quarantine_items":stats.quarantine_items,"history_watermark":stats.history_watermark,
                 "retention_policy":stats.retention_policy
             })).map_err(MemoryError::from)
-        })))
+        }))
+            },
+        )
     }
 
     fn health_json(&self, py: Python<'_>) -> PyResult<String> {
@@ -105,11 +132,17 @@ impl PyMemoryEngine {
             "memory_engine",
             "health_json",
             None,
-            vec![("character_id".to_owned(), self.character_id.as_str().to_owned())],
-            || py.detach(move || bounded_read(store, timeout, move |store| {
+            vec![(
+                "character_id".to_owned(),
+                self.character_id.as_str().to_owned(),
+            )],
+            || {
+                py.detach(move || bounded_read(store, timeout, move |store| {
             store.integrity_check(&character)?;
             Ok(json!({"ok":true,"character_id":character.as_str(),"schema_version":crate::SCHEMA_VERSION}).to_string())
-        })))
+        }))
+            },
+        )
     }
 
     /// Flush the WAL and create a verified rotating backup during graceful shutdown.
@@ -122,11 +155,14 @@ impl PyMemoryEngine {
             "checkpoint_and_backup",
             None,
             vec![("character_id".to_owned(), trace_id)],
-            || py.detach(move || {
-                store
-                    .checkpoint_and_backup(&character)
-                    .map(|path| path.to_string_lossy().into_owned())
-            }).map_err(map_error),
+            || {
+                py.detach(move || {
+                    store
+                        .checkpoint_and_backup(&character)
+                        .map(|path| path.to_string_lossy().into_owned())
+                })
+                .map_err(map_error)
+            },
         )
     }
 
@@ -137,8 +173,12 @@ impl PyMemoryEngine {
             "memory_engine",
             "rebuild_index",
             None,
-            vec![("character_id".to_owned(), self.character_id.as_str().to_owned())],
-            || py.detach(move || store.rebuild_index(&character)))
-            .map_err(map_error)
+            vec![(
+                "character_id".to_owned(),
+                self.character_id.as_str().to_owned(),
+            )],
+            || py.detach(move || store.rebuild_index(&character)),
+        )
+        .map_err(map_error)
     }
 }

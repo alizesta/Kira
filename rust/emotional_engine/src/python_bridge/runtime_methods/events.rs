@@ -28,13 +28,18 @@ impl PySelfAwarenessRuntime {
         let kind = kind.to_owned();
         let text = text.to_owned();
         let signal = signal.map(str::to_owned);
-        self.with_runtime("prepare_memory_event_json", py, character_id, move |runtime| {
-            let payload = runtime
-                .prepare_memory_event(&id, &kind, &text, impact, now, signal.as_deref())
-                .map_err(|error| PyValueError::new_err(error.to_string()))?;
-            serde_json::to_string(&payload)
-                .map_err(|error| PyValueError::new_err(error.to_string()))
-        })
+        self.with_runtime(
+            "prepare_memory_event_json",
+            py,
+            character_id,
+            move |runtime| {
+                let payload = runtime
+                    .prepare_memory_event(&id, &kind, &text, impact, now, signal.as_deref())
+                    .map_err(|error| PyValueError::new_err(error.to_string()))?;
+                serde_json::to_string(&payload)
+                    .map_err(|error| PyValueError::new_err(error.to_string()))
+            },
+        )
     }
 
     /// Prepare a memory event and return its payload as a native Python mapping.
@@ -54,17 +59,18 @@ impl PySelfAwarenessRuntime {
         let kind = kind.to_owned();
         let text = text.to_owned();
         let signal = signal.map(str::to_owned);
-        let encoded = self.with_runtime("prepare_memory_event", py, character_id, move |runtime| {
-            let payload = runtime
-                .prepare_memory_event(&id, &kind, &text, impact, now, signal.as_deref())
-                .map_err(|error| PyValueError::new_err(error.to_string()))?;
-            payload
-                .map(|value| {
-                    serde_json::to_string(&value)
-                        .map_err(|error| PyValueError::new_err(error.to_string()))
-                })
-                .transpose()
-        })?;
+        let encoded =
+            self.with_runtime("prepare_memory_event", py, character_id, move |runtime| {
+                let payload = runtime
+                    .prepare_memory_event(&id, &kind, &text, impact, now, signal.as_deref())
+                    .map_err(|error| PyValueError::new_err(error.to_string()))?;
+                payload
+                    .map(|value| {
+                        serde_json::to_string(&value)
+                            .map_err(|error| PyValueError::new_err(error.to_string()))
+                    })
+                    .transpose()
+            })?;
         match encoded {
             Some(value) => Ok(Some(py.import("json")?.call_method1("loads", (value,))?)),
             None => Ok(None),
@@ -116,43 +122,51 @@ impl PySelfAwarenessRuntime {
         let profile: CharacterProfile = serde_json::from_str(profile_json)
             .map_err(|error| PyValueError::new_err(error.to_string()))?;
         let runtime_key = profile.id.as_str().to_owned();
-        self.with_runtime("import_legacy_runtime_files", py, &runtime_key, move |runtime| {
-            let imported = crate::legacy_import::convert_files(
-                &profile,
-                runtime_state_path,
-                legacy_mood_path,
-                now,
-            )
-            .map_err(PyValueError::new_err)?;
-            let default_engine = EmotionalEngine::new(now).map_err(PyValueError::new_err)?;
-            let config = match runtime_config_json {
-                Some(payload) => payload.to_owned(),
-                None => default_engine
-                    .to_runtime_config_json()
-                    .map_err(PyValueError::new_err)?,
-            };
-            let engine =
-                EmotionalEngine::from_snapshot_parts(&imported.emotional_state_json, &config, now)
-                    .map_err(PyValueError::new_err)?;
-            let mut imported_runtime = SelfAwarenessRuntime::new();
-            imported_runtime
-                .register_with_engine(profile.clone(), engine)
-                .map_err(|error| PyValueError::new_err(error.to_string()))?;
-            imported_runtime
-                .restore_memories(&profile.id, &imported.memories_json, now.floor() as i64)
-                .map_err(|error| PyValueError::new_err(error.to_string()))?;
-            imported_runtime
-                .restore_learning_json(&profile.id, &imported.learning_json, now)
-                .map_err(|error| PyValueError::new_err(error.to_string()))?;
-            let aggregate = imported_runtime
-                .aggregate_snapshot_json(&profile.id, now)
-                .map_err(|error| PyValueError::new_err(error.to_string()))?;
-            // This runtime handle is scoped to this character; install the migrated aggregate atomically.
-            runtime
-                .restore_aggregate_json(&profile.id, &aggregate, now)
-                .map_err(|error| PyValueError::new_err(error.to_string()))?;
-            Ok(aggregate)
-        })
+        self.with_runtime(
+            "import_legacy_runtime_files",
+            py,
+            &runtime_key,
+            move |runtime| {
+                let imported = crate::legacy_import::convert_files(
+                    &profile,
+                    runtime_state_path,
+                    legacy_mood_path,
+                    now,
+                )
+                .map_err(PyValueError::new_err)?;
+                let default_engine = EmotionalEngine::new(now).map_err(PyValueError::new_err)?;
+                let config = match runtime_config_json {
+                    Some(payload) => payload.to_owned(),
+                    None => default_engine
+                        .to_runtime_config_json()
+                        .map_err(PyValueError::new_err)?,
+                };
+                let engine = EmotionalEngine::from_snapshot_parts(
+                    &imported.emotional_state_json,
+                    &config,
+                    now,
+                )
+                .map_err(PyValueError::new_err)?;
+                let mut imported_runtime = SelfAwarenessRuntime::new();
+                imported_runtime
+                    .register_with_engine(profile.clone(), engine)
+                    .map_err(|error| PyValueError::new_err(error.to_string()))?;
+                imported_runtime
+                    .restore_memories(&profile.id, &imported.memories_json, now.floor() as i64)
+                    .map_err(|error| PyValueError::new_err(error.to_string()))?;
+                imported_runtime
+                    .restore_learning_json(&profile.id, &imported.learning_json, now)
+                    .map_err(|error| PyValueError::new_err(error.to_string()))?;
+                let aggregate = imported_runtime
+                    .aggregate_snapshot_json(&profile.id, now)
+                    .map_err(|error| PyValueError::new_err(error.to_string()))?;
+                // This runtime handle is scoped to this character; install the migrated aggregate atomically.
+                runtime
+                    .restore_aggregate_json(&profile.id, &aggregate, now)
+                    .map_err(|error| PyValueError::new_err(error.to_string()))?;
+                Ok(aggregate)
+            },
+        )
     }
 
     #[pyo3(signature = (profile_json, now, runtime_config_json=None, emotional_state_json=None))]

@@ -37,12 +37,18 @@ impl PyMemoryEngine {
             "memory_engine",
             "database_path",
             None,
-            vec![("character_id".to_owned(), self.character_id.as_str().to_owned())],
-            || py.detach(move || {
-            store
-                .database_path(&character)
-                .map(|path| path.to_string_lossy().into_owned())
-        }))
+            vec![(
+                "character_id".to_owned(),
+                self.character_id.as_str().to_owned(),
+            )],
+            || {
+                py.detach(move || {
+                    store
+                        .database_path(&character)
+                        .map(|path| path.to_string_lossy().into_owned())
+                })
+            },
+        )
         .map_err(map_error)
     }
 
@@ -74,32 +80,35 @@ impl PyMemoryEngine {
             "observe_message",
             None,
             vec![("character_id".to_owned(), trace_id)],
-            || py.detach(move || {
-                ingest::observe_message(
-                    &store,
-                    &character,
-                    &message_id,
-                    &role,
-                    &content,
-                    now,
-                    &flags,
-                )
-                .and_then(|report| {
-                    report
-                        .map(|value| {
-                            serde_json::to_string(&json!({
-                                "facts_added": value.facts_added,
-                                "moments_added": value.moments_added,
-                                "language_rules_added": value.language_rules_added,
-                                "voice_sample_added": value.voice_sample_added,
-                                "joke_added": value.joke_added,
-                                "habit_updated": value.habit_updated
-                            }))
-                        })
-                        .transpose()
-                        .map_err(MemoryError::from)
+            || {
+                py.detach(move || {
+                    ingest::observe_message(
+                        &store,
+                        &character,
+                        &message_id,
+                        &role,
+                        &content,
+                        now,
+                        &flags,
+                    )
+                    .and_then(|report| {
+                        report
+                            .map(|value| {
+                                serde_json::to_string(&json!({
+                                    "facts_added": value.facts_added,
+                                    "moments_added": value.moments_added,
+                                    "language_rules_added": value.language_rules_added,
+                                    "voice_sample_added": value.voice_sample_added,
+                                    "joke_added": value.joke_added,
+                                    "habit_updated": value.habit_updated
+                                }))
+                            })
+                            .transpose()
+                            .map_err(MemoryError::from)
+                    })
                 })
-            }).map_err(map_error),
+                .map_err(map_error)
+            },
         )
     }
 
@@ -123,12 +132,18 @@ impl PyMemoryEngine {
             "memory_engine",
             "current_value",
             None,
-            vec![("character_id".to_owned(), self.character_id.as_str().to_owned())],
-            || py.detach(move || {
-            bounded_read(store, timeout, move |store| {
-                store.current_value(&character, &subject, &predicate, now)
-            })
-        }))
+            vec![(
+                "character_id".to_owned(),
+                self.character_id.as_str().to_owned(),
+            )],
+            || {
+                py.detach(move || {
+                    bounded_read(store, timeout, move |store| {
+                        store.current_value(&character, &subject, &predicate, now)
+                    })
+                })
+            },
+        )
     }
 
     fn query_from_context(&self, context_json: &str) -> PyResult<String> {
@@ -186,24 +201,30 @@ impl PyMemoryEngine {
             "memory_engine",
             "build_block",
             None,
-            vec![("character_id".to_owned(), self.character_id.as_str().to_owned())],
-            || py.detach(move || {
-            bounded_read(store, timeout, move |store| {
-                prompt::build_block_hybrid(
-                    &store,
-                    &character,
-                    &older,
-                    voice_samples,
-                    now,
-                    query.as_deref(),
-                    query_vector.as_deref(),
-                    model_tag.as_deref(),
-                    index_version,
-                    top_k,
-                    budget,
-                )
-            })
-        }))
+            vec![(
+                "character_id".to_owned(),
+                self.character_id.as_str().to_owned(),
+            )],
+            || {
+                py.detach(move || {
+                    bounded_read(store, timeout, move |store| {
+                        prompt::build_block_hybrid(
+                            &store,
+                            &character,
+                            &older,
+                            voice_samples,
+                            now,
+                            query.as_deref(),
+                            query_vector.as_deref(),
+                            model_tag.as_deref(),
+                            index_version,
+                            top_k,
+                            budget,
+                        )
+                    })
+                })
+            },
+        )
     }
 
     fn list_items(
@@ -220,30 +241,36 @@ impl PyMemoryEngine {
             "memory_engine",
             "list_items",
             None,
-            vec![("character_id".to_owned(), self.character_id.as_str().to_owned())],
-            || py.detach(move || {
-            bounded_read(store, timeout, move |store| {
-                let items = lifecycle::list_items(
-                    &store,
-                    &character,
-                    include_archived,
-                    limit.clamp(1, 10_000),
-                    now,
-                )?;
-                serde_json::to_string(&Value::Array(
-                    items
-                        .into_iter()
-                        .map(|item| {
-                            json!({
-                                "id": item.id, "group": item.group, "kind": item.kind,
-                                "text": item.text, "ts": item.ts, "archived": item.archived
-                            })
-                        })
-                        .collect(),
-                ))
-                .map_err(MemoryError::from)
-            })
-        }))
+            vec![(
+                "character_id".to_owned(),
+                self.character_id.as_str().to_owned(),
+            )],
+            || {
+                py.detach(move || {
+                    bounded_read(store, timeout, move |store| {
+                        let items = lifecycle::list_items(
+                            &store,
+                            &character,
+                            include_archived,
+                            limit.clamp(1, 10_000),
+                            now,
+                        )?;
+                        serde_json::to_string(&Value::Array(
+                            items
+                                .into_iter()
+                                .map(|item| {
+                                    json!({
+                                        "id": item.id, "group": item.group, "kind": item.kind,
+                                        "text": item.text, "ts": item.ts, "archived": item.archived
+                                    })
+                                })
+                                .collect(),
+                        ))
+                        .map_err(MemoryError::from)
+                    })
+                })
+            },
+        )
     }
 
     fn initiative_candidates_json(&self, py: Python<'_>, now: i64) -> PyResult<String> {
@@ -256,12 +283,14 @@ impl PyMemoryEngine {
             "initiative_candidates",
             None,
             vec![("character_id".to_owned(), trace_id)],
-            || py.detach(move || {
-                bounded_read(store, timeout, move |store| {
-                    let candidates = lifecycle::initiative_candidates(&store, &character, now)?;
-                    serde_json::to_string(&candidates).map_err(MemoryError::from)
+            || {
+                py.detach(move || {
+                    bounded_read(store, timeout, move |store| {
+                        let candidates = lifecycle::initiative_candidates(&store, &character, now)?;
+                        serde_json::to_string(&candidates).map_err(MemoryError::from)
+                    })
                 })
-            }),
+            },
         )
     }
 
@@ -274,9 +303,13 @@ impl PyMemoryEngine {
             "memory_engine",
             "update_item",
             None,
-            vec![("character_id".to_owned(), self.character_id.as_str().to_owned())],
-            || py.detach(move || lifecycle::update_item(&store, &character, &id, &text, now)))
-            .map_err(map_error)
+            vec![(
+                "character_id".to_owned(),
+                self.character_id.as_str().to_owned(),
+            )],
+            || py.detach(move || lifecycle::update_item(&store, &character, &id, &text, now)),
+        )
+        .map_err(map_error)
     }
 
     fn delete_item(&self, py: Python<'_>, item_id: &str) -> PyResult<bool> {
@@ -287,9 +320,13 @@ impl PyMemoryEngine {
             "memory_engine",
             "delete_item",
             None,
-            vec![("character_id".to_owned(), self.character_id.as_str().to_owned())],
-            || py.detach(move || lifecycle::delete_item(&store, &character, &id)))
-            .map_err(map_error)
+            vec![(
+                "character_id".to_owned(),
+                self.character_id.as_str().to_owned(),
+            )],
+            || py.detach(move || lifecycle::delete_item(&store, &character, &id)),
+        )
+        .map_err(map_error)
     }
 
     fn add_note(&self, py: Python<'_>, text: &str, now: i64) -> PyResult<String> {
@@ -300,11 +337,17 @@ impl PyMemoryEngine {
             "memory_engine",
             "add_note",
             None,
-            vec![("character_id".to_owned(), self.character_id.as_str().to_owned())],
-            || py.detach(move || {
-            lifecycle::add_note(&store, &character, &text, None, now)
-                .map(|fact| fact.id.to_string())
-        }))
+            vec![(
+                "character_id".to_owned(),
+                self.character_id.as_str().to_owned(),
+            )],
+            || {
+                py.detach(move || {
+                    lifecycle::add_note(&store, &character, &text, None, now)
+                        .map(|fact| fact.id.to_string())
+                })
+            },
+        )
         .map_err(map_error)
     }
 
@@ -315,9 +358,13 @@ impl PyMemoryEngine {
             "memory_engine",
             "forget_conversation",
             None,
-            vec![("character_id".to_owned(), self.character_id.as_str().to_owned())],
-            || py.detach(move || lifecycle::forget_conversation(&store, &character)))
-            .map_err(map_error)
+            vec![(
+                "character_id".to_owned(),
+                self.character_id.as_str().to_owned(),
+            )],
+            || py.detach(move || lifecycle::forget_conversation(&store, &character)),
+        )
+        .map_err(map_error)
     }
 
     fn forget_all(&self, py: Python<'_>, history_watermark: &str) -> PyResult<()> {
@@ -328,9 +375,13 @@ impl PyMemoryEngine {
             "memory_engine",
             "forget_all",
             None,
-            vec![("character_id".to_owned(), self.character_id.as_str().to_owned())],
-            || py.detach(move || lifecycle::forget_all(&store, &character, &watermark)))
-            .map_err(map_error)
+            vec![(
+                "character_id".to_owned(),
+                self.character_id.as_str().to_owned(),
+            )],
+            || py.detach(move || lifecycle::forget_all(&store, &character, &watermark)),
+        )
+        .map_err(map_error)
     }
 
     fn needs_summary(&self, py: Python<'_>, total: usize, window: usize) -> PyResult<bool> {
@@ -341,12 +392,18 @@ impl PyMemoryEngine {
             "memory_engine",
             "needs_summary",
             None,
-            vec![("character_id".to_owned(), self.character_id.as_str().to_owned())],
-            || py.detach(move || {
-            bounded_read(store, timeout, move |store| {
-                lifecycle::needs_summary(&store, &character, total, window)
-            })
-        }))
+            vec![(
+                "character_id".to_owned(),
+                self.character_id.as_str().to_owned(),
+            )],
+            || {
+                py.detach(move || {
+                    bounded_read(store, timeout, move |store| {
+                        lifecycle::needs_summary(&store, &character, total, window)
+                    })
+                })
+            },
+        )
     }
 
     fn maintain(&self, py: Python<'_>, rows_json: &str, window: usize, now: i64) -> PyResult<bool> {
@@ -417,8 +474,12 @@ impl PyMemoryEngine {
             "memory_engine",
             "maintain",
             None,
-            vec![("character_id".to_owned(), self.character_id.as_str().to_owned())],
-            || py.detach(move || lifecycle::maintain(&store, &character, &messages, window, now)))
-            .map_err(map_error)
+            vec![(
+                "character_id".to_owned(),
+                self.character_id.as_str().to_owned(),
+            )],
+            || py.detach(move || lifecycle::maintain(&store, &character, &messages, window, now)),
+        )
+        .map_err(map_error)
     }
 }

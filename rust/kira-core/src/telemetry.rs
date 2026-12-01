@@ -65,8 +65,7 @@ pub fn record(event: RuntimeEvent) {
             dropped_before.to_string(),
         ));
     }
-    if let Err(TrySendError::Full(_)) | Err(TrySendError::Disconnected(_)) =
-        sender.try_send(event)
+    if let Err(TrySendError::Full(_)) | Err(TrySendError::Disconnected(_)) = sender.try_send(event)
     {
         PENDING_EVENTS.fetch_sub(1, Ordering::Relaxed);
         DROPPED_EVENTS.fetch_add(dropped_before + 1, Ordering::Relaxed);
