@@ -1769,19 +1769,7 @@ fn is_corruption(error: &MemoryError) -> bool {
 }
 
 fn preserve_damaged_database(path: &Path) -> Result<(), MemoryError> {
-    if !path.exists() {
-        return Ok(());
-    }
-    let stamp = unique_stamp();
-    let damaged = path.with_file_name(format!("memory.sqlite3.corrupt.{stamp}"));
-    fs::rename(path, damaged)?;
-    for suffix in ["-wal", "-shm"] {
-        let sidecar = PathBuf::from(format!("{}{suffix}", path.display()));
-        if sidecar.exists() {
-            let preserved = PathBuf::from(format!("{}.{stamp}.corrupt", sidecar.display()));
-            fs::rename(sidecar, preserved)?;
-        }
-    }
+    kira_core::sqlite::preserve_corrupt_file(path)?;
     Ok(())
 }
 
