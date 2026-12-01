@@ -341,9 +341,36 @@ class PersonaMemoryService:
         rows = chat_memory.rows_with_ids(limit=max(1, min(int(limit), 3000)), after_id=cursor, character_id=character_id)
         return self.backfill_history_batch(character_id, rows)
 
+    def writer_enabled(self, character_id: str) -> bool:
+        character_id = self._character(character_id)
+        with self._lock:
+            settings = self._settings.get(character_id, {})
+        return str(settings.get("evidence_memory", "auto")).strip().lower() != "off"
+
+    def current_value(self, character_id: str, predicate: str, subject: str = "user") -> str | None:
+        return self._engine(character_id).current_value(
+            str(predicate), str(subject), self._now(),
+        )
+
+    def normalize(self, character_id: str, value: str) -> str:
+        return self._engine(character_id).normalize_text(str(value or ""))
+
     def stats(self, character_id: str = "kira") -> dict[str, Any]:
         return json.loads(self._engine(character_id).stats_json())
 
 
 # Backwards-compatible service name used by the application composition root.
 MemoryService = PersonaMemoryService
+
+
+_DEFAULT_MEMORY_SERVICE = None
+_DEFAULT_MEMORY_SERVICE_LOCK = threading.Lock()
+
+
+def get_default_memory_service() -> PersonaMemoryService:
+    """Return the one application-owned memory service shared by DI and background brain jobs."""
+    global _DEFAULT_MEMORY_SERVICE
+    with _DEFAULT_MEMORY_SERVICE_LOCK:
+        if _DEFAULT_MEMORY_SERVICE is None:
+            _DEFAULT_MEMORY_SERVICE = PersonaMemoryService()
+        return _DEFAULT_MEMORY_SERVICE
