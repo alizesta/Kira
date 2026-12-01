@@ -6,7 +6,7 @@ use rusqlite::{
 };
 use std::{
     collections::HashSet,
-    fs::{self, File},
+    fs,
     path::{Path, PathBuf},
     sync::Mutex,
     ops::Deref,
