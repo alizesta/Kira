@@ -323,11 +323,10 @@ class RustEmotionRuntime:
         now: float, signal: str | None = None,
     ) -> dict[str, Any] | None:
         try:
-            encoded = self._runtime.prepare_memory_event_json(
+            result = self._runtime.prepare_memory_event(
                 self._id(character_id), str(kind), str(text or ""), float(impact),
                 float(now), signal,
             )
-            result = json.loads(encoded)
         except Exception as error:
             raise RustEmotionRuntimeUnavailable("Rust emotional memory event preparation failed") from error
         if result is not None and not isinstance(result, dict):
@@ -430,7 +429,7 @@ class RustEmotionRuntime:
         """Read immutable Rust profile traits without advancing emotional runtime time."""
         cid = self._id(character_id)
         try:
-            payload = json.loads(self._runtime.baseline_traits_json(cid))
+            payload = self._runtime.baseline_traits(cid)
         except Exception as error:
             raise RustEmotionRuntimeUnavailable("Rust baseline trait read failed") from error
         if (
