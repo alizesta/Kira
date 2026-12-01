@@ -1,6 +1,18 @@
 //! persistence methods exposed by the PyO3 self-awareness runtime.
 use super::super::*;
 
+fn runtime_config_differs(
+    stored_aggregate: &serde_json::Value,
+    runtime_config_json: Option<&str>,
+) -> Result<bool, String> {
+    let Some(config_json) = runtime_config_json else {
+        return Ok(false);
+    };
+    let configured: serde_json::Value = serde_json::from_str(config_json)
+        .map_err(|error| format!("runtime config JSON is invalid: {error}"))?;
+    Ok(stored_aggregate.get("runtime_config") != Some(&configured))
+}
+
 #[pymethods]
 impl PySelfAwarenessRuntime {
     pub fn restore_memories_json(&self, py: Python<'_>, id: &str, payload: &str, now: i64) -> PyResult<()> {
@@ -162,13 +174,9 @@ impl PySelfAwarenessRuntime {
                 .map_err(|error| PyValueError::new_err(error.to_string()))?;
             let stored_schema = stored_aggregate.get("schema_version")
                 .and_then(serde_json::Value::as_u64);
-            let configured_runtime = runtime_config_json
-                .map(serde_json::from_str::<serde_json::Value>)
-                .transpose()
-                .map_err(|error| PyValueError::new_err(format!("runtime config JSON is invalid: {error}")))?;
-            let runtime_config_changed = configured_runtime.as_ref().is_some_and(|configured| {
-                stored_aggregate.get("runtime_config") != Some(configured)
-            });
+            let runtime_config_changed = runtime_config_differs(
+                &stored_aggregate, runtime_config_json,
+            ).map_err(PyValueError::new_err)?;
             let candidate = crate::persistence::StoredEnvelope {
                 schema_version: crate::persistence::SIDECAR_SCHEMA_VERSION,
                 captured_at,
@@ -336,4 +344,19 @@ impl PySelfAwarenessRuntime {
         })
     }
 }
+}
+
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn persisted_runtime_config_refresh_is_only_requested_for_a_real_change() {
+        let stored = serde_json::json!({"runtime_config": {"decay_rate": 0.8}});
+        assert!(!runtime_config_differs(&stored, None).unwrap());
+        assert!(!runtime_config_differs(&stored, Some(r#"{"decay_rate":0.8}"#)).unwrap());
+        assert!(runtime_config_differs(&stored, Some(r#"{"decay_rate":1.4}"#)).unwrap());
+        assert!(runtime_config_differs(&stored, Some("{invalid").is_err());
+    }
 }
