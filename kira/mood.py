@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import logging
+from functools import wraps
 import re
 import threading
 import time
@@ -44,7 +45,7 @@ def _serialize_character_transition(function):
         with _runtime_transition_lock(owner):
             token = _ACTIVE_CHARACTER_CONTEXT.set(owner)
             try:
-                        _ensure_rust_authority(owner)
+                        _open_rust_runtime(owner)
                 return function(*args, **kwargs)
             except Exception:
                 _log.exception(
@@ -109,7 +110,7 @@ def _normalise_character_traits(values):
 def _runtime_for(character_id=None) -> LegacyEmotionSource | None:
     owner = _safe_character_id(character_id) if character_id is not None else _current_character_id()
     with _RUNTIME_CACHE_LOCK:
-        if rust_runtime_open(owner):
+        if is_character_runtime_open(owner):
             return None
         source = _RUNTIME_CACHE.get(owner)
         if source is None:
@@ -151,27 +152,27 @@ def record_rust_user_confirmed_capability(
     )
 
 
-def rust_runtime_open(character_id=None):
-    """Return whether the character's Rust aggregate is the active production authority."""
+def is_character_runtime_open(character_id=None):
+    """Return whether the character's Rust runtime is currently open."""
     from .emotion.rust_runtime_integration import integration
 
     owner = _safe_character_id(character_id) if character_id is not None else _current_character_id()
     return integration().is_authoritative(owner)
 
 
-def _rust_authoritative_snapshot(now=None, query=None, character_id=None):
+def _rust_snapshot(now=None, query=None, character_id=None):
     owner = _safe_character_id(character_id) if character_id is not None else _current_character_id()
     with _runtime_transition_lock(owner):
         token = _ACTIVE_CHARACTER_CONTEXT.set(owner)
         try:
-            _ensure_rust_authority(owner)
+            _open_rust_runtime(owner)
         finally:
             _ACTIVE_CHARACTER_CONTEXT.reset(token)
         from .emotion.rust_runtime_integration import integration
 
         manager = integration()
         if not manager.is_authoritative(owner):
-            raise RuntimeError(f"Rust emotion authority is not active for character {owner}")
+            raise RuntimeError(f"Rust emotion runtime is not open for character {owner}")
         timestamp = time.time() if now is None else float(now)
         # Once cut over, Rust read failures propagate. Never conceal them with Python fallback.
         return manager.authoritative_snapshot(owner, timestamp, query)
@@ -198,12 +199,12 @@ def _apply_authoritative_feedback(now, category):
 def set_character_traits(character_id, base_traits=None):
     """Read or update a character profile baseline; Rust owns it after import."""
     owner = _safe_character_id(character_id)
-    if rust_runtime_open(owner):
+    if is_character_runtime_open(owner):
         from .emotion.rust_runtime_integration import integration
 
         baseline = integration().baseline_traits(owner)
         if base_traits is not None and _normalise_character_traits(base_traits) != baseline:
-            raise RuntimeError("profile baseline traits are immutable after Rust authority activation")
+            raise RuntimeError("profile baseline traits are immutable after the Rust runtime opens")
         return baseline
     baseline = _CHARACTER_BASELINES.get(owner, dict(BASE_TRAITS))
     if base_traits is not None:
@@ -224,8 +225,7 @@ def character_scope(character_id, base_traits=None):
     try:
         with _runtime_transition_lock(owner):
             set_character_traits(owner, base_traits)
-            _ensure_runtime_migration(strict=True)
-            _ensure_rust_authority(owner)
+            _open_rust_runtime(owner)
             source = _runtime_for(owner)
         yield source
     finally:
@@ -240,15 +240,14 @@ def set_active_character(character_id, base_traits=None):
         _ACTIVE_CHARACTER_ID = safe_id
         if base_traits is not None:
             set_character_traits(safe_id, base_traits)
-        _ensure_runtime_migration(strict=True)
-        _ensure_rust_authority(safe_id)
+        _open_rust_runtime(safe_id)
         return _ACTIVE_CHARACTER_ID
 
 
-def _ensure_rust_authority(character_id=None):
+def _open_rust_runtime(character_id=None):
     """Open or restore the native Rust character runtime; never fall back to Python."""
     owner = _safe_character_id(character_id) if character_id is not None else _current_character_id()
-    if rust_runtime_open(owner):
+    if is_character_runtime_open(owner):
         with _RUNTIME_CACHE_LOCK:
             _RUNTIME_CACHE.pop(owner, None)
         return True
@@ -258,7 +257,7 @@ def _ensure_rust_authority(character_id=None):
     if source is None:
         raise RuntimeError(f"legacy import source is unavailable for character {owner}")
     integration().open_character(owner, source)
-    if not rust_runtime_open(owner):
+    if not is_character_runtime_open(owner):
         raise RuntimeError(f"Rust character runtime did not open for {owner}")
     with _RUNTIME_CACHE_LOCK:
         _RUNTIME_CACHE.pop(owner, None)
@@ -386,17 +385,17 @@ def reset():
 # ---------------- reading the state ----------------
 def current(now=None, query=None) -> dict:
     """Read the authoritative Rust character snapshot; Python has no emotion-state fallback."""
-    return _rust_authoritative_snapshot(now, query)
+    return _rust_snapshot(now, query)
 
 
 def _runtime_snapshot(now=None, query=None):
     """Compatibility name for callers; the returned state is always Rust-owned."""
-    return _rust_authoritative_snapshot(now, query)
+    return _rust_snapshot(now, query)
 
 
 def avatar_hint(now=None):
     """Return the Rust-selected avatar expression when its evidence is recent and meaningful."""
-    state = _rust_authoritative_snapshot(now)
+    state = _rust_snapshot(now)
     if state["age"] > 120:
         return None
     if state["intensity"] >= 12 and state["emotion"] != "neutral":
@@ -416,7 +415,7 @@ def _build_block(mode_name="chat", now=None, query=None) -> str:
     """Format prompt guidance from Rust state; this layer never computes emotion."""
     if mode_name == "strict":
         return ""
-    cur = _rust_authoritative_snapshot(now, query)
+    cur = _rust_snapshot(now, query)
     from kira_emotional_engine import build_emotional_prompt_json
 
     emotional_block = build_emotional_prompt_json(
