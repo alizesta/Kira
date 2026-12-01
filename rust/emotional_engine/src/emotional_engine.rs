@@ -421,15 +421,6 @@ impl EmotionalEngine {
         profile_traits: &std::collections::BTreeMap<String, f64>,
     ) -> Result<bool, String> {
         event.validate()?;
-        if self
-            .state
-            .processed_event_ids
-            .iter()
-            .any(|seen| seen == &event.event_id)
-        {
-            return Ok(false);
-        }
-
         let mut next = self.state.clone();
         match &event.payload {
             EmotionEventPayload::UserMessage { signals } => {
@@ -536,17 +527,10 @@ impl EmotionalEngine {
                 )?;
             }
             EmotionEventPayload::Reset => {
-                let accepted_ids = next.processed_event_ids.clone();
                 transitions::reset(&mut next, event.occurred_at)?;
-                next.processed_event_ids = accepted_ids;
             }
         }
 
-        next.processed_event_ids.push(event.event_id.clone());
-        if next.processed_event_ids.len() > 256 {
-            let excess = next.processed_event_ids.len() - 256;
-            next.processed_event_ids.drain(0..excess);
-        }
         self.state = next;
         Ok(true)
     }
