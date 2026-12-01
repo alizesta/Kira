@@ -167,8 +167,8 @@ fn summary_and_maintain_fixture_preserve_text_and_source_ids() {
     assert!(lifecycle::maintain(&store, &kira, &history, window, fixture["lifecycle"]["now"].as_i64().expect("now")).expect("maintain"));
     let summaries = store.list_summaries(&kira, 10).expect("summaries");
     assert_eq!(summaries.len(), maintain["expected_summary_count"].as_u64().expect("count") as usize);
-    assert_eq!(store.get_meta(&kira, "summarized").expect("cursor").as_deref(),
-        Some(maintain["expected_cursor"].as_u64().expect("cursor").to_string().as_str()));
+    let expected_cursor = maintain["expected_cursor"].as_u64().expect("cursor").to_string();
+    assert_eq!(store.get_meta(&kira, "summarized").expect("cursor").as_deref(), Some(expected_cursor.as_str()));
     let ids: Vec<String> = serde_json::from_str(&summaries[0].source_ids).expect("source ids");
     assert_eq!(ids.len(), maintain["expected_source_ids"].as_u64().expect("source count") as usize);
     assert_eq!(ids[0], "message-0");
