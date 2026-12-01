@@ -602,7 +602,7 @@ impl SelfModel {
             evidence: added.len(),
             capabilities: capability_updates.len(),
             limits: limit_updates.len(),
-            errors: usize::from(!failed_ids.is_empty()),
+            errors: if failed_ids.is_empty() { 0 } else { 1 },
             hint: hint_outcome,
         })
     }
