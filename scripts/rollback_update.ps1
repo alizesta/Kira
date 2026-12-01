@@ -53,13 +53,14 @@ try {
     # new checkout that were not present in the complete pre-update snapshot.
     $savedPaths=@{}
     foreach($file in $files) {
-      $relative=$file.FullName.Substring($snapshot.Length).TrimStart([char[]]@('\','/'))
+      $relative=$file.FullName.Substring($snapshot.Length).TrimStart([char[]]@('\','/')).Replace('\','/')
       $savedPaths[$relative]=$true
     }
     $trackedAfter=@(& git -C $RepoRoot ls-files)
     if ($LASTEXITCODE -ne 0) { throw 'Could not enumerate first-checkout tracked files.' }
     foreach($relative in $trackedAfter) {
-      if (-not $savedPaths.ContainsKey($relative)) {
+      $relativePath=$relative.Replace('\','/')
+      if (-not $savedPaths.ContainsKey($relativePath)) {
         $target=Join-Path $RepoRoot $relative
         if (Test-Path -LiteralPath $target -PathType Leaf) { Remove-Item -LiteralPath $target -Force }
       }
