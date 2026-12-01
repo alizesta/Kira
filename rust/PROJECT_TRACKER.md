@@ -212,7 +212,9 @@
 - Deviations are explicit and approved by the owner before being marked final.
 
 ## Memory Finalization Task 3 — Retrieval Hardening
-**Status:** [~] - @Hana (2026-12-01)
+**Status:** [x] DONE — IMPLEMENTATION COMPLETE; OWNER TESTING/BENCHMARK PENDING.
+
+**Implementation notes:** Added per-character cached quantized-vector indexes with invalidation on vector writes, contract changes, and fact-state mutations; batched lexical/hybrid fact, vector, uncertainty, and earlier-value reads; added a four-connection read-only pool and bounded persistent native read workers (4 workers / 8 pending calls) preserving per-call timeouts. Extended the benchmark to report lexical-only and hybrid-vector p50/p95 at 1k/10k/100k facts. No new dependencies. Tests and benchmark were not run; flat cosine search remains bounded by the configured 20k in-memory index cap, while larger stores use candidate-restricted vector fetches.
 **Depends on:** Task 2 (fixtures protect behavior).
 
 **Scope**
