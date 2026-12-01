@@ -68,6 +68,27 @@ fn validate_bundle_limits(
             }
             Some(_) => return Err(MemoryError::InvalidInput("legacy fact evidence must be an array")),
         }
+        match fact.get("supersedes") {
+            None | Some(Value::Null) => {}
+            Some(Value::Array(values)) if values.iter().all(|value| {
+                value.as_str().is_some_and(|id| !id.trim().is_empty())
+            }) => {}
+            Some(Value::String(raw)) => {
+                let values = serde_json::from_str::<Vec<String>>(raw)
+                    .map_err(|_| MemoryError::InvalidInput("legacy fact supersedes JSON is invalid"))?;
+                if values.iter().any(|id| id.trim().is_empty()) {
+                    return Err(MemoryError::InvalidInput("legacy fact supersedes contains an empty ID"));
+                }
+            }
+            Some(_) => return Err(MemoryError::InvalidInput("legacy fact supersedes must be an ID array")),
+        }
+        match fact.get("legacy_aliases") {
+            None | Some(Value::Null) => {}
+            Some(Value::Array(values)) if values.iter().all(|value| {
+                value.as_str().is_some_and(|id| !id.trim().is_empty())
+            }) => {}
+            Some(_) => return Err(MemoryError::InvalidInput("legacy fact aliases must be non-empty string IDs")),
+        }
     }
     validate_collection_limit(total_evidence, MAX_TOTAL_EVIDENCE, "legacy evidence count exceeds total migration limit")?;
     Ok(())
@@ -256,7 +277,7 @@ pub fn import_legacy_bundle(
         let supersedes_value = row.get("supersedes");
         let supersedes_rows: Vec<String> = match supersedes_value {
             Some(Value::Array(values)) => values.iter().filter_map(Value::as_str).map(str::to_owned).collect(),
-            Some(Value::String(raw)) => serde_json::from_str::<Vec<String>>(raw).unwrap_or_default(),
+            Some(Value::String(raw)) => serde_json::from_str::<Vec<String>>(raw)?,
             _ => Vec::new(),
         };
         let mut supersedes = Vec::<FactId>::new();
@@ -403,6 +424,18 @@ mod tests {
         let mut conflicting = draft;
         conflicting.value = "coffee".to_owned();
         assert!(!legacy_fact_matches(&record, &conflicting));
+    }
+
+    #[test]
+    fn legacy_supersession_links_reject_malformed_shapes() {
+        let malformed_json = vec![json!({"supersedes": "not-json"})];
+        assert!(validate_bundle_limits(&malformed_json, &[], &[], &[]).is_err());
+
+        let malformed_ids = vec![json!({"supersedes": ["fact-1", 7]})];
+        assert!(validate_bundle_limits(&malformed_ids, &[], &[], &[]).is_err());
+
+        let malformed_aliases = vec![json!({"legacy_aliases": ["old-id", " "]})];
+        assert!(validate_bundle_limits(&malformed_aliases, &[], &[], &[]).is_err());
     }
 
     #[test]
