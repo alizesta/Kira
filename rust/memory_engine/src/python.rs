@@ -70,6 +70,11 @@ where
 }
 
 #[pyfunction]
+fn normalize_text(value: &str) -> String {
+    crate::text::normalize(value)
+}
+
+#[pyfunction]
 fn query_from_context(context_json: &str) -> PyResult<String> {
     let value = parse_json(context_json, "query context")?;
     let rows = value.as_array().ok_or_else(|| PyValueError::new_err("query context must be an array"))?;
@@ -616,6 +621,7 @@ impl PyMemoryEngine {
 fn kira_memory_engine(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_class::<PyMemoryEngine>()?;
     module.add_function(wrap_pyfunction!(query_from_context, module)?)?;
+    module.add_function(wrap_pyfunction!(normalize_text, module)?)?;
     module.add("MemoryEngineError", module.py().get_type::<MemoryEngineError>())?;
     Ok(())
 }
