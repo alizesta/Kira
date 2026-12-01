@@ -3,12 +3,11 @@ use crate::{
     ingest::{self, ModelSource, ObservationFlags},
     lifecycle::{self, HistoryMessage},
     prompt::{self, OlderMessage},
-    store::{FactDraft, HabitRecord, SummaryRecord, VoiceSampleRecord},
     CharacterId, FactId, MemoryError, MemoryStore,
 };
 use kira_core::MessageAffect;
 use pyo3::{create_exception, exceptions::{PyException, PyTimeoutError, PyValueError}, prelude::*};
-use serde_json::{json, Value};
+use serde_json::{Value};
 use std::{
     path::Path,
     sync::{atomic::{AtomicUsize, Ordering}, mpsc, Arc, Mutex, OnceLock},
@@ -516,186 +515,10 @@ impl PyMemoryEngine {
 
     fn import_legacy_bundle_json(&self, py: Python<'_>, bundle_json: &str, now: i64) -> PyResult<String> {
         let bundle = parse_json(bundle_json, "legacy memory bundle")?;
-        let object = bundle.as_object().ok_or_else(|| PyValueError::new_err("legacy bundle must be an object"))?;
         let store = Arc::clone(&self.store);
         let character = self.character_id.clone();
-        let facts = object.get("facts").and_then(Value::as_array).cloned().unwrap_or_default();
-        let summaries = object.get("summaries").and_then(Value::as_array).cloned().unwrap_or_default();
-        let voices = object.get("voice").and_then(Value::as_array).cloned().unwrap_or_default();
-        let quarantine = object.get("quarantine").and_then(Value::as_array).cloned().unwrap_or_default();
-        let habits = object.get("habits").cloned();
-        let metadata = object.get("metadata").and_then(Value::as_object).cloned().unwrap_or_default();
-        py.detach(move || {
-            let mut fact_ids = std::collections::HashMap::<String, FactId>::new();
-            let mut fact_count = 0usize;
-            let mut evidence_count = 0usize;
-            let mut rejected = 0usize;
-
-            for item in facts.iter().take(10_000) {
-                let Some(row) = item.as_object() else { rejected += 1; continue; };
-                let legacy_id = row.get("legacy_id").and_then(Value::as_str).unwrap_or_default().trim();
-                let subject = row.get("subject").and_then(Value::as_str).unwrap_or("user").to_owned();
-                let predicate = row.get("predicate").and_then(Value::as_str).unwrap_or("note").to_owned();
-                let value = row.get("value").and_then(Value::as_str).unwrap_or_default().to_owned();
-                let text = row.get("text").and_then(Value::as_str).unwrap_or(&value).to_owned();
-                if legacy_id.is_empty() || value.trim().is_empty() || text.trim().is_empty() { rejected += 1; continue; }
-                let timestamp = |key: &str, fallback: i64| -> i64 {
-                    row.get(key).and_then(|v| v.as_i64().or_else(|| v.as_f64().filter(|n| n.is_finite()).map(|n| n as i64))).unwrap_or(fallback).max(0)
-                };
-                let category = match row.get("category").and_then(Value::as_str) {
-                    Some("permanent" | "temporary" | "event" | "unverified") => row.get("category").and_then(Value::as_str).unwrap_or("unverified"),
-                    _ => "unverified",
-                };
-                let status = match row.get("status").and_then(Value::as_str) {
-                    Some("active" | "superseded" | "uncertain" | "retracted") => row.get("status").and_then(Value::as_str).unwrap_or("active"),
-                    _ => "active",
-                };
-                let tier = if row.get("tier").and_then(Value::as_str) == Some("archive") { "archive" } else { "active" };
-                let created_at = timestamp("created_at", timestamp("valid_from", now));
-                let valid_to = row.get("valid_to").and_then(|v| v.as_i64().or_else(|| v.as_f64().filter(|n| n.is_finite()).map(|n| n as i64)));
-                let draft = FactDraft {
-                    subject, predicate, value, text, category: category.to_owned(),
-                    status: status.to_owned(), tier: tier.to_owned(), source_kind: "legacy".to_owned(),
-                    valid_from: timestamp("valid_from", created_at), valid_to,
-                    supersedes: Vec::new(), legacy: true, origin_key: Some(legacy_id.to_owned()),
-                };
-                let record = store.create_fact(&character, &draft, timestamp("updated_at", created_at))?;
-                fact_ids.insert(legacy_id.to_owned(), record.id.clone());
-                if let Some(aliases) = row.get("legacy_aliases").and_then(Value::as_array) {
-                    for alias in aliases.iter().filter_map(Value::as_str) {
-                        if !alias.trim().is_empty() { fact_ids.insert(alias.to_owned(), record.id.clone()); }
-                    }
-                }
-                fact_count += 1;
-
-                if let Some(evidence) = row.get("evidence").and_then(Value::as_array) {
-                    for proof in evidence.iter().take(100) {
-                        let Some(proof) = proof.as_object() else { rejected += 1; continue; };
-                        let quote = proof.get("quote").and_then(Value::as_str).unwrap_or_default();
-                        let speaker = proof.get("speaker").and_then(Value::as_str).unwrap_or("user");
-                        let source_text = proof.get("source_text").and_then(Value::as_str);
-                        if quote.trim().is_empty() || !matches!(speaker, "user" | "assistant" | "system" | "tool")
-                            || source_text.is_some_and(|source| !crate::text::quote_in(quote, source)) {
-                            rejected += 1; continue;
-                        }
-                        let message_id = proof.get("message_id").filter(|value| !value.is_null())
-                            .map(|value| if let Some(text)=value.as_str(){text.to_owned()}else{value.to_string()});
-                        let evidence_at = proof.get("created_at")
-                            .and_then(|v| v.as_i64().or_else(|| v.as_f64().filter(|n| n.is_finite()).map(|n| n as i64)))
-                            .unwrap_or(created_at).max(0);
-                        if store.add_evidence(&character, &record.id, message_id.as_deref(), speaker, quote, evidence_at)? {
-                            evidence_count += 1;
-                        }
-                    }
-                }
-            }
-
-            // Resolve legacy supersedes IDs only after every fact has a stable native ID.
-            for item in facts.iter().take(10_000) {
-                let Some(row) = item.as_object() else { continue; };
-                let legacy_id = row.get("legacy_id").and_then(Value::as_str).unwrap_or_default();
-                let Some(fact_id) = fact_ids.get(legacy_id).cloned() else { continue; };
-                let supersedes_value = row.get("supersedes");
-                let supersedes_rows: Vec<String> = match supersedes_value {
-                    Some(Value::Array(values)) => values.iter().filter_map(Value::as_str).map(str::to_owned).collect(),
-                    Some(Value::String(raw)) => serde_json::from_str::<Vec<String>>(raw).unwrap_or_default(),
-                    _ => Vec::new(),
-                };
-                let mut supersedes = Vec::<FactId>::new();
-                for old_id in &supersedes_rows {
-                    if let Some(native_id) = fact_ids.get(old_id) {
-                        if native_id != &fact_id && !supersedes.contains(native_id) {
-                            supersedes.push(native_id.clone());
-                        }
-                    }
-                }
-                if supersedes.is_empty() { continue; }
-                let timestamp = |key: &str, fallback: i64| -> i64 {
-                    row.get(key).and_then(|v| v.as_i64().or_else(|| v.as_f64().filter(|n| n.is_finite()).map(|n| n as i64))).unwrap_or(fallback).max(0)
-                };
-                let created_at = timestamp("created_at", timestamp("valid_from", now));
-                let valid_to = row.get("valid_to").and_then(|v| v.as_i64().or_else(|| v.as_f64().filter(|n| n.is_finite()).map(|n| n as i64)));
-                let draft = FactDraft {
-                    subject: row.get("subject").and_then(Value::as_str).unwrap_or("user").to_owned(),
-                    predicate: row.get("predicate").and_then(Value::as_str).unwrap_or("note").to_owned(),
-                    value: row.get("value").and_then(Value::as_str).unwrap_or_default().to_owned(),
-                    text: row.get("text").and_then(Value::as_str).unwrap_or_default().to_owned(),
-                    category: match row.get("category").and_then(Value::as_str) {
-                        Some("permanent" | "temporary" | "event" | "unverified") => row.get("category").and_then(Value::as_str).unwrap_or("unverified").to_owned(),
-                        _ => "unverified".to_owned(),
-                    },
-                    status: match row.get("status").and_then(Value::as_str) {
-                        Some("active" | "superseded" | "uncertain" | "retracted") => row.get("status").and_then(Value::as_str).unwrap_or("active").to_owned(),
-                        _ => "active".to_owned(),
-                    },
-                    tier: (if row.get("tier").and_then(Value::as_str) == Some("archive") {"archive"} else {"active"}).to_owned(),
-                    source_kind: "legacy".to_owned(), valid_from: timestamp("valid_from", created_at), valid_to,
-                    supersedes, legacy: true, origin_key: Some(legacy_id.to_owned()),
-                };
-                store.update_fact(&character, &fact_id, &draft, timestamp("updated_at", created_at))?;
-            }
-
-            let mut summary_count = 0usize;
-            for item in summaries.iter().take(10_000) {
-                let Some(row) = item.as_object() else { rejected += 1; continue; };
-                let id = row.get("id").and_then(Value::as_str).unwrap_or_default();
-                let text = row.get("text").and_then(Value::as_str).unwrap_or_default();
-                if id.trim().is_empty() || text.trim().is_empty() { rejected += 1; continue; }
-                let source_ids = row.get("source_ids").map(|v| if v.is_string(){v.as_str().unwrap_or("[]").to_owned()}else{v.to_string()}).unwrap_or_else(|| "[]".to_owned());
-                let count = row.get("count").and_then(Value::as_i64).unwrap_or(0).max(0);
-                let ts = row.get("ts").and_then(|v| v.as_i64().or_else(|| v.as_f64().filter(|n| n.is_finite()).map(|n| n as i64))).unwrap_or(now).max(0);
-                store.put_summary(&character, &SummaryRecord { id:id.to_owned(), text:text.to_owned(), ts, count, source_ids })?;
-                summary_count += 1;
-            }
-
-            let mut voice_count = 0usize;
-            for item in voices.iter().take(1_000) {
-                let (id, text, ts) = if let Some(row) = item.as_object() {
-                    (row.get("id").and_then(Value::as_str).unwrap_or_default().to_owned(),
-                     row.get("text").and_then(Value::as_str).unwrap_or_default().to_owned(),
-                     row.get("ts").and_then(|v| v.as_i64().or_else(|| v.as_f64().filter(|n| n.is_finite()).map(|n| n as i64))).unwrap_or(now).max(0))
-                } else if let Some(text) = item.as_str() {
-                    (stable_voice_id(text), text.to_owned(), now)
-                } else { rejected += 1; continue; };
-                if id.trim().is_empty() || text.trim().is_empty() { rejected += 1; continue; }
-                store.put_voice_sample(&character, &VoiceSampleRecord { id, text, ts })?;
-                voice_count += 1;
-            }
-
-            if let Some(value) = habits {
-                if let Some(row) = value.as_object() {
-                    let hours: Vec<u64> = row.get("hours").and_then(Value::as_array)
-                        .map(|items| items.iter().map(|v| v.as_u64().unwrap_or(0)).collect()).unwrap_or_else(|| vec![0;24]);
-                    if hours.len() == 24 {
-                        let days: Vec<String> = row.get("days").and_then(Value::as_array)
-                            .map(|items| items.iter().filter_map(Value::as_str).map(str::to_owned).collect()).unwrap_or_default();
-                        let first_seen = row.get("first_seen").and_then(|v| v.as_i64().or_else(|| v.as_f64().filter(|n| n.is_finite()).map(|n| n as i64))).filter(|n| *n >= 0);
-                        store.set_habits(&character, &HabitRecord {
-                            hour_counts: hours, messages: row.get("messages").and_then(Value::as_u64).unwrap_or(0),
-                            chars: row.get("chars").and_then(Value::as_u64).unwrap_or(0), first_seen,
-                            first_seen_date: row.get("first_seen_date").and_then(Value::as_str).map(str::to_owned),
-                            days,
-                        })?;
-                    }
-                }
-            }
-            let mut quarantine_count = 0usize;
-            for item in quarantine.iter().take(10_000) {
-                let Some(row) = item.as_object() else { rejected += 1; continue; };
-                let reason = row.get("reason").and_then(Value::as_str).unwrap_or("legacy quarantine");
-                let payload = row.get("payload").and_then(Value::as_str).unwrap_or("{}");
-                let created_at = row.get("created_at").and_then(|v| v.as_i64().or_else(|| v.as_f64().filter(|n| n.is_finite()).map(|n| n as i64))).unwrap_or(now).max(0);
-                store.quarantine(&character, reason, payload, created_at)?;
-                quarantine_count += 1;
-            }
-            for (key, value) in metadata {
-                if matches!(key.as_str(), "writer_cursor" | "history_watermark" | "summarized") {
-                    let value = if let Some(text) = value.as_str() { text.to_owned() } else { value.to_string() };
-                    store.set_meta(&character, &key, &value)?;
-                }
-            }
-            Ok(json!({"facts":fact_count,"evidence":evidence_count,"summaries":summary_count,"voice":voice_count,"quarantine":quarantine_count,"rejected":rejected}).to_string())
-        }).map_err(map_error)
+        py.detach(move || crate::migrate::import_legacy_bundle(&store, &character, bundle, now))
+            .map_err(map_error)
     }
 
     fn verification_json(&self, py: Python<'_>) -> PyResult<String> {
@@ -703,28 +526,11 @@ impl PyMemoryEngine {
         let character = self.character_id.clone();
         let timeout = self.timeout_ms.max(5_000);
         py.detach(move || bounded_read(store, timeout, move |store| {
-            let fact_records = store.list_facts(&character, true, 10_000)?;
-            let fact_origins: Vec<String> = fact_records.iter()
-                .filter(|fact| fact.legacy)
-                .filter_map(|fact| fact.origin_key.clone())
-                .collect();
-            let facts = fact_records.len();
-            let evidence = store.evidence_count(&character)?;
-            let summary_records = store.list_summaries(&character, 10_000)?;
-            let summary_ids: Vec<String> = summary_records.iter().map(|item| item.id.clone()).collect();
-            let summaries = summary_records.len();
-            let voice_records = store.list_voice_samples(&character, 10_000)?;
-            let voice_ids: Vec<String> = voice_records.iter().map(|item| item.id.clone()).collect();
-            let voice = voice_records.len();
-            let habits = store.get_habits(&character)?.is_some();
-            let quarantine = lifecycle::stats(&store, &character)?.quarantine_items;
-            Ok(json!({
-                "facts":facts,"fact_origins":fact_origins,"evidence":evidence,
-                "summaries":summaries,"summary_ids":summary_ids,
-                "voice":voice,"voice_ids":voice_ids,"quarantine":quarantine,"habits":habits
-            }).to_string())
+            crate::migrate::verification(&store, &character)
         }))
     }
+
+
 
 
 
