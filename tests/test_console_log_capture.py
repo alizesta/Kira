@@ -1,15 +1,18 @@
-"""Regression tests for the in-app console log capture."""
+"""Regression tests for the in-app and weekly runtime log capture."""
 from __future__ import annotations
 
 import os
 import sys
+import tempfile
 import unittest
+from datetime import datetime
+from pathlib import Path
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PySide6.QtWidgets import QApplication, QPlainTextEdit
 
-from kira.ui.console_log import ConsoleLogCapture
+from kira.ui.console_log import ConsoleLogCapture, weekly_log_path
 
 
 class ConsoleLogCaptureTests(unittest.TestCase):
@@ -41,6 +44,43 @@ class ConsoleLogCaptureTests(unittest.TestCase):
             logging.getLogger("kira.test").warning("runtime log marker")
             self.assertIn("runtime log marker", output.toPlainText())
         finally:
+            capture.restore()
+
+    def test_file_sink_writes_non_blocking_weekly_text_log(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            log_dir = Path(temporary) / "logs"
+            capture = ConsoleLogCapture(log_directory=log_dir)
+            self.assertTrue(capture.set_log_directory(log_dir))
+            capture.write_line("weekly file marker", source="test")
+            self.assertTrue(capture.flush_file())
+            files = list(log_dir.glob("runtime-*.log"))
+            self.assertEqual(len(files), 1)
+            self.assertIn("weekly file marker", files[0].read_text(encoding="utf-8"))
+            capture.restore()
+
+    def test_weekly_files_follow_iso_week_boundaries(self):
+        root = Path("logs")
+        week_49 = weekly_log_path(root, datetime(2026, 12, 1))
+        week_50 = weekly_log_path(root, datetime(2026, 12, 7))
+        self.assertEqual(week_49.name, "runtime-2026-W49.log")
+        self.assertEqual(week_50.name, "runtime-2026-W50.log")
+
+    def test_structured_events_keep_trace_metadata_and_redact_credentials(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            log_dir = Path(temporary)
+            capture = ConsoleLogCapture(log_directory=log_dir)
+            capture.set_log_directory(log_dir)
+            capture.record_event(
+                "provider",
+                "request_started",
+                trace_id="trace-123",
+                details={"api_key": "sk-abcdefghijklmnopqrstuvwxyz"},
+            )
+            self.assertTrue(capture.flush_file())
+            content = next(log_dir.glob("runtime-*.log")).read_text(encoding="utf-8")
+            self.assertIn("trace-123", content)
+            self.assertIn("[REDACTED]", content)
+            self.assertNotIn("sk-abcdefghijklmnopqrstuvwxyz", content)
             capture.restore()
 
 
