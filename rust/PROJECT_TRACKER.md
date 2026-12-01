@@ -635,6 +635,6 @@ The owner explicitly approved dropping the existing long-term-memory contents in
 - Updated `scripts/build_rust_extension.bat` to clean only the `kira-emotional-engine` Cargo package artifacts before rebuilding and to reject a wheel that does not expose the required method immediately after installation.
 
 **Verification boundary**
-- The three source diffs and the method signature/call path were statically reviewed. No Cargo build, PyO3 build/import, test or application runtime was run by the assistant.
+- The three code-file diffs and the method signature/call path were statically reviewed. No Cargo build, PyO3 build/import, test or application runtime was run by the assistant.
 - Owner must fully exit Kira (including background processes), pull `new-main`, run `scripts\\build_rust_extension.bat`, confirm the smoke-test output includes `atomic emotion snapshot/checkpoint`, then relaunch Kira.
 - If the fresh build fails at the new method check, the build now stops before Kira is launched and exposes the remaining extension packaging/build mismatch. If the smoke test passes but an already-running Kira still logs the old error, that process must be restarted to load the rebuilt `.pyd`.
