@@ -523,7 +523,7 @@ mod tests {
         let projection =
             production_snapshot_and_save(&mut runtime, &id, &directory, now, None).unwrap();
         let projection: serde_json::Value = serde_json::from_str(&projection).unwrap();
-        assert_eq!(projection["emotion"].as_str().is_some(), true);
+        assert!(projection["emotion"].as_str().is_some());
 
         let (captured_at, payload) =
             crate::journaled_store::load_checkpoint(&directory, &id)
