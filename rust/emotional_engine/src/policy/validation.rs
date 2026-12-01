@@ -83,6 +83,7 @@ impl EmotionPolicy {
             self.learning_max_offset, self.learning_max_step_delta, self.learning_min_confidence,
             self.learning_cooldown_seconds,
             self.relationship_thanks_closeness, self.relationship_thanks_comfort,
+            self.relationship_apology_trust, self.relationship_hostile_tension,
             self.relationship_familiarity_per_message, self.relationship_reply_closeness,
             self.relationship_liked_feedback_comfort, self.relationship_liked_feedback_trust,
             self.relationship_disliked_teasing_comfort, self.relationship_disliked_teasing_trust,
