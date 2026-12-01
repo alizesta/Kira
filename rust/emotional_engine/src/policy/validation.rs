@@ -193,6 +193,9 @@ impl EmotionPolicy {
             || self.max_processed_event_ids == 0 || self.max_event_id_chars == 0
             || self.max_character_id_chars == 0 || self.max_event_signals == 0
             || self.max_memory_id_chars == 0 || self.max_reply_emotions == 0
+            || self.max_evidence_id_chars == 0 || self.max_capability_name_chars == 0
+            || self.max_capability_description_chars == 0 || self.memory_min_token_chars == 0
+            || self.memory_token_ngram_window == 0
             || self.max_library_event_name_chars == 0 || self.max_library_event_detail_chars == 0
             || self.max_initiative_detail_chars == 0 || self.max_runtime_event_effect == 0.0
             || self.reply_memory_min_intensity > 100.0 || self.reply_memory_impact_factor > 1.0
