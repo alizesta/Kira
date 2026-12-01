@@ -6,14 +6,12 @@ migration, snapshots, crash recovery and pending replay are composed services.
 from __future__ import annotations
 
 import contextlib
-import copy
 import json
 import sqlite3
 import threading
 import time
 import uuid
 from pathlib import Path
-from typing import Any, Callable
 
 from ..config import DB_PATH
 from .sqlite_schema import SqliteSchemaManager
