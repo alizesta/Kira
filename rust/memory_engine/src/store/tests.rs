@@ -87,7 +87,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
         drop(store);
 
         let other_root = root.join("other");
-        let target = other_root.join("memory_v2").join("ren").join("memory.sqlite3");
+        let target = other_root.join("memory_v3").join("ren").join("memory.sqlite3");
         fs::create_dir_all(target.parent().ok_or("missing test parent").unwrap()).unwrap();
         fs::copy(&source, &target).unwrap();
         let before = fs::read(&target).unwrap();
