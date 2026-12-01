@@ -40,7 +40,7 @@ impl EmotionalMemoryStore {
                 if now < existing.reinforced_at {
                     return Err(MemoryError::InvalidTimestamp);
                 }
-                existing.impact = (existing.impact + 4.0).clamp(0.0, 100.0);
+                existing.impact = (existing.impact + crate::policy::MEMORY_REINFORCEMENT_IMPACT).clamp(0.0, crate::policy::ENERGY_MAX);
                 existing.reinforced_at = now;
                 existing.reinforcements = existing.reinforcements.saturating_add(1);
             }
@@ -78,7 +78,7 @@ impl EmotionalMemoryStore {
             if now < memory.reinforced_at {
                 return Err(MemoryError::InvalidTimestamp);
             }
-            memory.impact = (memory.impact + impact_delta).clamp(0.0, 100.0);
+            memory.impact = (memory.impact + impact_delta).clamp(0.0, crate::policy::ENERGY_MAX);
             memory.reinforced_at = now;
             memory.reinforcements = memory.reinforcements.saturating_add(1);
         }
