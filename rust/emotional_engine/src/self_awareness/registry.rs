@@ -59,7 +59,7 @@ impl SelfAwarenessRuntime {
         let engine = self.state(id)?.emotional_engine(id)?;
         let seen = engine.last_user_signals();
         let mut result = Vec::new();
-        for signal in signals.iter().take(2) {
+        for signal in signals.iter().take(crate::policy::MAX_UNSEEN_MODEL_SIGNALS_PER_TURN) {
             if !seen.iter().any(|name| name == signal.as_str()) && !result.contains(signal) {
                 result.push(*signal);
             }
