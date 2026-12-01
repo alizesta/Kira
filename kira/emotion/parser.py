@@ -77,10 +77,10 @@ def parse_reply(reply, library, rules=None, *, keyword_fallback=True):
 
 def detect_from_text(text, library, rules=None):
     """Delegate the optional weak reply-emotion hint to the authoritative Rust classifier."""
-    from .. import mood as mood_module
+    from ..services.mood_service import MoodStateService
     from .rust_runtime_integration import integration
 
     cfg = (rules or library.rules).get("keyword_intensity", {})
     return integration().classify_reply_emotion(
-        mood_module._current_character_id(), str(text or ""), library, cfg,
+        MoodStateService().current_character_id(), str(text or ""), library, cfg,
     )

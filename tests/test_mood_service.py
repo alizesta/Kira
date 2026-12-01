@@ -79,6 +79,18 @@ class MoodStateServiceTests(unittest.TestCase):
         backend.set_character_traits.assert_called_once_with("ren", {"kind": 1})
         backend.character_scope.assert_called_once_with("ren", {"kind": 1})
 
+    def test_active_character_and_shutdown_are_exposed_through_service(self):
+        with patch(
+            "kira.services.mood_service.mood._current_character_id", return_value="ren"
+        ) as active_character, patch(
+            "kira.services.mood_service.mood.shutdown"
+        ) as shutdown:
+            self.assertEqual(self.service.current_character_id(), "ren")
+            self.service.shutdown()
+
+        active_character.assert_called_once_with()
+        shutdown.assert_called_once_with()
+
     def test_initiative_marker_and_reset_are_forwarded(self):
         with patch("kira.services.mood_service.mood") as backend:
             self.service.on_character_initiative("check_in", 20.0, now=1234.5)

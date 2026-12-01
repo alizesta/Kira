@@ -346,8 +346,9 @@ def run_application(*, transfer_file_port: ChatTransferFilePort | None = None) -
     window._module_manager = module_manager
     window._feature_module_ids = module_ids
     window._console_log_capture = console_log_capture
-    from .. import mood
-    app.aboutToQuit.connect(mood.shutdown)
+    from ..services.mood_service import MoodStateService
+    mood_service = MoodStateService()
+    app.aboutToQuit.connect(mood_service.shutdown)
     app.aboutToQuit.connect(console_log_capture.restore)
     app.aboutToQuit.connect(module_manager.shutdown)
     app.aboutToQuit.connect(event_bus.close)

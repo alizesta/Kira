@@ -124,6 +124,14 @@ class MoodStateService:
     ) -> AbstractContextManager[Any]:
         return mood.character_scope(character_id, traits)
 
+    def current_character_id(self) -> str:
+        """Read the active character from Mood's context without exposing its module."""
+        return mood._current_character_id()
+
+    def shutdown(self) -> None:
+        """Close the shared Rust-owned emotion runtime during application shutdown."""
+        mood.shutdown()
+
     def on_character_initiative(
         self, kind: str, intensity: float, now: float | None = None, *,
         character_id: str | None = None, traits: dict[str, Any] | None = None,

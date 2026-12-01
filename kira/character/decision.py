@@ -57,12 +57,12 @@ class DecisionEngine:
 
     def decide(self, user_text="", mood=None, mode_name="chat", initiative="wait"):
         from ..emotion.rust_runtime_integration import integration
-        from .. import mood as mood_module
+        from ..services.mood_service import MoodStateService
 
         payload = dict(mood or {})
         if self.traits is not None:
             payload["personality_traits"] = dict(self.traits)
-        character_id = str(payload.get("character_id") or mood_module._current_character_id())
+        character_id = str(payload.get("character_id") or MoodStateService().current_character_id())
         native = integration().decide_behavior(
             character_id, str(user_text or ""), payload, str(mode_name or "chat"), str(initiative or "wait")
         )

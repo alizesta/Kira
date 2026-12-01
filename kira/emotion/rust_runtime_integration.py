@@ -37,9 +37,9 @@ class RustEmotionIntegration:
         facade = self._runtimes.get(character_id)
         if facade is None and self is integration():
             # Open lazily through Mood; the native per-character mutex serializes access.
-            from .. import mood
+            from ..services.mood_service import MoodStateService
 
-            with mood.character_scope(character_id):
+            with MoodStateService().character_scope(character_id):
                 pass
             facade = self._runtimes.get(character_id)
         if facade is None:
@@ -81,9 +81,9 @@ class RustEmotionIntegration:
     ) -> dict[str, Any]:
         """Serialize an explicit trusted user-confirmation event into this character's facade."""
         if self is integration() and not character_id in self._runtimes:
-            from .. import mood
+            from ..services.mood_service import MoodStateService
 
-            with mood.character_scope(character_id):
+            with MoodStateService().character_scope(character_id):
                 pass
             if not character_id in self._runtimes:
                 raise RustEmotionRuntimeError(
@@ -115,9 +115,9 @@ class RustEmotionIntegration:
         from .rust_self_model_observer import observe_turn
 
         if self is integration() and not character_id in self._runtimes:
-            from .. import mood
+            from ..services.mood_service import MoodStateService
 
-            with mood.character_scope(character_id):
+            with MoodStateService().character_scope(character_id):
                 pass
             if not character_id in self._runtimes:
                 raise RustEmotionRuntimeError(
