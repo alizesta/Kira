@@ -202,6 +202,15 @@ pub(crate) fn rebuild_index_tx(
         params![total_length.to_string()],
     )?;
     transaction.execute(
+        "DELETE FROM pending_vectors WHERE character_id=?1
+         AND NOT EXISTS(
+             SELECT 1 FROM facts f WHERE f.character_id=pending_vectors.character_id
+             AND f.id=pending_vectors.fact_id AND f.tier='active'
+             AND f.status IN ('active','uncertain')
+         )",
+        params![character_id.as_str()],
+    )?;
+    transaction.execute(
         "INSERT OR IGNORE INTO pending_vectors(character_id,fact_id,queued_at,attempts)
          SELECT f.character_id,f.id,unixepoch(),0 FROM facts f
          WHERE f.character_id=?1 AND f.tier='active' AND f.status IN ('active','uncertain')
