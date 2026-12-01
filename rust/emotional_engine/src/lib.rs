@@ -4,6 +4,7 @@ pub mod emotion_parser;
 pub mod emotion_prompt;
 pub mod emotion_library;
 mod legacy_import;
+mod journaled_store;
 mod persistence;
 mod projection;
 pub mod behavior;
