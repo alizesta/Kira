@@ -84,7 +84,20 @@ pub fn build_block(
     if let Some(q) = query {
         let max_chars = if budget >= 1_200 { 140 } else { 0 };
         let line = interest_line(&all_facts, q, max_chars);
-        if !line.is_empty() { parts.push(line); }
+        if !line.is_empty() {
+            if let Some(section) = parts.first_mut() {
+                section.push('\n');
+                section.push_str(&line);
+            } else {
+                let heading = match character_id.as_str() {
+                    "kira" => "What she knows about him that fits this message (each item comes from something he really wrote; the date is when he said it):",
+                    "ren" => "What Ren knows about the user that fits this message (each item comes from something the user really wrote; the date is when it was said):",
+                    "mika" => "What Mika knows about the user that fits this message (each item comes from something the user really wrote; the date is when it was said):",
+                    _ => "What the character knows about the user that fits this message:",
+                };
+                parts.push(format!("{heading}\n{line}"));
+            }
+        }
     }
 
     let mut moments: Vec<FactRecord> = facts.iter()
