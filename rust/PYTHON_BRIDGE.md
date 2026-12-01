@@ -61,3 +61,19 @@ Owner acceptance checklist:
 7. Launch Kira, send/receive messages, observe emotional prompt/avatar projections, close normally, relaunch and confirm the recovered state.
 
 The source cutover is not equivalent to a runtime PASS. Record actual owner-run results separately from source implementation status.
+
+
+## Long-term memory native boundary
+
+The long-term memory engine is a separate PyO3 extension, `kira_memory_engine`, built from `rust/memory_engine` by the same `scripts/build_rust_extension.bat` used for the emotional engine. The updater rebuilds and installs both wheels whenever Rust memory sources or the memory adapter/migration inputs change. A failed native build is an update failure; the updater does not report success or fall back to Python memory logic.
+
+- `MemoryEngine(data_dir, character_id, timeout_ms=250)` owns exactly one validated character database under `memory_v2/<character_id>/`.
+- Blocking database/domain calls release the GIL. Read operations use a bounded detached worker and raise Python timeout/storage/validation exceptions rather than silently switching stores.
+- `kira/services/memory_service.py` is the only application-facing contract. It keeps the established list/edit/delete/forget/observe/prompt methods and routes memory decisions, persistence, retrieval, lifecycle and prompt composition through Rust.
+- The system-prompt block uses Rust hybrid retrieval (BM25 + optional vector RRF), pinned identity facts, the configured `memory_top_k`, and the Rust budget-aware formatter. Python supplies the latest user query and optional provider-generated query vector.
+- Python retains only chat-row access, local timestamp/style-probe inputs, embedding provider calls/cooldowns/usage reporting, the model-writer prompt/call, and route-specific prompt-budget calculation.
+- History backfill supplies at most 500 chat rows per batch. Rust commits processed-message IDs and the per-character watermark; the Python worker drains subsequent batches without blocking the chat turn.
+- The first open performs a read-only import of legacy persona JSON, per-character voice JSON, evidence SQLite facts/evidence/summaries/habits/quarantine and legacy cursors. Native writes are idempotent by legacy origin key; evidence and quarantine are deduplicated. The migration marker is written only after native fact/evidence/summary/voice/quarantine/habit counts are verified. Legacy source files and databases are never opened for writing.
+- The optional `scripts/memory_shadow_parity.py` compares the native retrieval result with the frozen retrieval fixture in an isolated temporary database. It is owner-run and is not part of startup.
+
+A slow/failed prompt read is logged and produces an empty memory block for that turn. Management operations deliberately propagate native errors. No Python implementation remains on this production service path; deletion of retired Python memory modules is tracked separately in Memory Task 6.
