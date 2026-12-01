@@ -195,7 +195,7 @@ Order: Memory Task 1 → 2 → 3 → 4 → 5 → 6 → 7. Tasks 2 and 3 may proc
 - Benchmark harness reports p50/p95 retrieval latency; no result is claimed by the agent.
 
 ### Memory Task 4 — Prompt Block, Lifecycle & Consolidation
-**Status:** [ ] TODO — blocked until Memory Task 2 is complete
+**Status:** [~] - @ChatGPT — implementing independently of the deferred Memory Task 2 lockfile/build gate
 
 **Scope**
 - Port `build_block` and its helpers to Rust: relevance-based sections (facts, moments, summaries, older-topic digest, voice samples, habits), per-character headers, complete-line budget fitting under a caller-supplied integer budget, excerpt-around-match digest, dated rendering with unsure/changed/may-be-over marks, interest line, and follow-up query composition (`query_from_context`).
