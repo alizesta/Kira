@@ -428,8 +428,8 @@ The owner explicitly approved dropping the existing long-term-memory contents in
 
 ## Final pre-owner-test audit — 2026-12-01
 
-- Reviewed the current new-main head, Rust workspace manifests, PyO3 module initializers, extension build script, memory API signatures, Rust self-model evidence boundary, and open PR #331.
+- Reviewed the current new-main head, Rust workspace manifests, PyO3 module initializers, extension build script, memory API signatures, and Rust self-model evidence boundary. PR #325 and #331 are closed as superseded; repository search found no open PRs.
 - Fixed the extension smoke-test import: `kira_emotional_engine` is a top-level PyO3 extension module, not a package containing `kira_emotional_engine.kira_emotional_engine`. The smoke test now checks both compiled module paths and Kira/Ren/Mika memory isolation using temporary stores.
 - Closed superseded PR #331 without merging: its head was 14 commits ahead and 1,267 behind current new-main, its Python observer implementation is superseded by the Rust-native evidence policy, and its docs are superseded by the 2026-12-01 audit/bridge documents. Other inspected Rust branches are stale or superseded by the current aggregate/module split; no safe unmerged implementation delta remains to transplant. The old wheel-workflow branch was not merged because it would add GitHub Actions usage outside the owner's reserved quota.
-- main and new-main are heavily diverged (3,151 commits ahead, 3 behind, merge-base is not the current project state); do not merge the working branch into main as part of this test handoff.
+- `new-main` is 3,163 commits ahead of `main`, while `main` is 3 commits ahead of `new-main`; their merge base is not the current project state. Do not merge the working branch into `main` as part of this test handoff.
 - Verification remains source-only. The editing environment has no Cargo/Rust toolchain; no build, Python import, Rust/Python tests, CI or GitHub Actions were run. The owner should run `scripts\\build_rust_extension.bat`, which builds/installs both extensions and invokes the isolated smoke test.
