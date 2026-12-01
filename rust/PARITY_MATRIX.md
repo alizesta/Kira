@@ -25,6 +25,8 @@ Schema v5 is the only aggregate format emitted by the current serializer. It con
 
 Legacy readers remain until the owner confirms migration against copied real data. Their continued presence is intentional and is not a claim that the compatibility-removal acceptance criterion has passed.
 
+The existing source-controlled decay multipliers in `emotion_library/reactions.json` are Kira `0.8`, Ren `1.0`, and Mika `1.4`; `1.0` is the shared half-life, lower values slow recovery and higher values accelerate it. These existing values do not define the still-unapproved expanded profile dimensions (reaction tempo, absence/return sensitivity, ambiguity, momentum/recovery and hysteresis).
+
 ## Owner-run emotion acceptance gates
 
 | Gate | Required result | Status |
