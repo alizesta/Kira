@@ -320,7 +320,7 @@ mod tests {
             "character_id": id.as_str(),
             "captured_at": current.captured_at,
             "snapshot": current.to_legacy_snapshot().unwrap(),
-            "learning_json": serde_json::to_string(&current.learning).unwrap(),
+            "learning_json": current.expand_learning_payload().unwrap(),
         });
         let decoded = AggregateSnapshot::decode(&legacy.to_string(), &id, 50.0).unwrap();
         assert!(decoded.learning_json.is_some());
