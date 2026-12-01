@@ -494,4 +494,46 @@ mod tests {
         assert!(runtime_config_differs(&stored, Some(r#"{"decay_rate":1.4}"#)).unwrap());
         assert!(runtime_config_differs(&stored, Some("{invalid")).is_err());
     }
+
+
+    #[test]
+    fn production_snapshot_and_checkpoint_share_one_native_capture() {
+        use std::collections::BTreeMap;
+        use std::time::{SystemTime, UNIX_EPOCH};
+
+        let now = 1_700_000_000.0;
+        let id = CharacterId::new("ren".to_owned()).unwrap();
+        let profile = CharacterProfile {
+            id: id.clone(),
+            display_name: "Ren".to_owned(),
+            identity_version: 1,
+            baseline_traits: BTreeMap::new(),
+        };
+        let mut runtime = SelfAwarenessRuntime::new();
+        runtime.register(profile, now).unwrap();
+
+        let nonce = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let directory = std::env::temp_dir().join(format!(
+            "kira-emotion-atomic-snapshot-{}-{nonce}",
+            std::process::id()
+        ));
+        let projection =
+            production_snapshot_and_save(&mut runtime, &id, &directory, now, None).unwrap();
+        let projection: serde_json::Value = serde_json::from_str(&projection).unwrap();
+        assert_eq!(projection["emotion"].as_str().is_some(), true);
+
+        let (captured_at, payload) =
+            crate::journaled_store::load_checkpoint(&directory, &id)
+                .unwrap()
+                .unwrap();
+        assert_eq!(captured_at, now);
+        let aggregate: serde_json::Value = serde_json::from_str(&payload).unwrap();
+        assert_eq!(aggregate["character_id"], "ren");
+        assert_eq!(aggregate["captured_at"], now);
+
+        std::fs::remove_dir_all(directory).unwrap();
+    }
 }
