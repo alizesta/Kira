@@ -1,6 +1,8 @@
 use super::*;
 
 const MAX_MODEL_FACTS: usize = 12;
+const MAX_MODEL_SOURCES: usize = 256;
+const MAX_MODEL_BATCH_CHARS: usize = 64_000;
 
 struct ValidatedQuote {
     source_id: i64,
@@ -163,11 +165,41 @@ pub fn ingest_model_facts(
     sources: &[ModelSource],
     now: i64,
 ) -> Result<Option<ModelIngestReport>, MemoryError> {
-    let source_map: HashMap<i64, &ModelSource> = sources.iter()
-        .filter_map(|source| source.source_id.parse::<i64>().ok().map(|id| (id, source)))
-        .collect();
+    let mut source_map: HashMap<i64, &ModelSource> = HashMap::new();
+    let mut source_error = if sources.len() > MAX_MODEL_SOURCES {
+        Some("model source batch exceeds the supported limit".to_owned())
+    } else {
+        None
+    };
+    for source in sources {
+        let source_id = match source.source_id.parse::<i64>() {
+            Ok(id) if id >= 0 => id,
+            _ => {
+                source_error.get_or_insert_with(|| "model source ID is invalid".to_owned());
+                continue;
+            }
+        };
+        if source.speaker.trim().is_empty() || source.text.trim().is_empty() {
+            source_error.get_or_insert_with(|| "model source speaker or text is empty".to_owned());
+            continue;
+        }
+        if source_map.insert(source_id, source).is_some() {
+            source_error.get_or_insert_with(|| "model source IDs are duplicated".to_owned());
+        }
+    }
     store.run_idempotent(character_id, batch_id, now, |transaction| {
         let mut report = ModelIngestReport::default();
+        if let Some(reason) = source_error.as_deref() {
+            quarantine_tx(transaction, character_id, reason, raw_json, now)?;
+            report.rejected.push(reason.to_owned());
+            return Ok(report);
+        }
+        if raw_json.chars().count() > MAX_MODEL_BATCH_CHARS {
+            let reason = "model fact batch exceeds the supported size";
+            quarantine_tx(transaction, character_id, reason, raw_json, now)?;
+            report.rejected.push(reason.to_owned());
+            return Ok(report);
+        }
         let data = match serde_json::from_str::<Value>(strip_json_fence(raw_json)) {
             Ok(data) => data,
             Err(error) => {
@@ -183,7 +215,16 @@ pub fn ingest_model_facts(
             report.rejected.push(reason.to_owned());
             return Ok(report);
         };
-        for item in items.iter().take(MAX_MODEL_FACTS) {
+        if items.len() > MAX_MODEL_FACTS {
+            let reason = format!(
+                "model fact batch contains {} facts; maximum is {}",
+                items.len(), MAX_MODEL_FACTS
+            );
+            quarantine_tx(transaction, character_id, &reason, raw_json, now)?;
+            report.rejected.push(truncate_chars(&reason, 120));
+            return Ok(report);
+        }
+        for item in items {
             let validated = match validate_model_fact(item, &source_map, now) {
                 Ok(validated) => validated,
                 Err(reason) => {
