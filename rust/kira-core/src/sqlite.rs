@@ -124,3 +124,31 @@ pub fn restore_online_backup(
     verify_integrity(destination)?;
     Ok(())
 }
+
+/// Enable the shared WAL/foreign-key settings used by character databases.
+pub fn configure_wal(connection: &Connection) -> Result<(), CoreError> {
+    connection.execute_batch(
+        "PRAGMA foreign_keys=ON; PRAGMA synchronous=NORMAL; PRAGMA journal_mode=WAL;",
+    )?;
+    let journal_mode: String =
+        connection.query_row("PRAGMA journal_mode", [], |row| row.get(0))?;
+    if !journal_mode.eq_ignore_ascii_case("wal") {
+        return Err(CoreError::JournalMode {
+            expected: "wal".to_owned(),
+            actual: journal_mode,
+        });
+    }
+    let foreign_keys: i64 =
+        connection.query_row("PRAGMA foreign_keys", [], |row| row.get(0))?;
+    if foreign_keys != 1 {
+        return Err(CoreError::Integrity(
+            "SQLite foreign-key enforcement is unavailable".to_owned(),
+        ));
+    }
+    Ok(())
+}
+
+pub fn checkpoint_truncate(connection: &Connection) -> Result<(), CoreError> {
+    connection.execute_batch("PRAGMA wal_checkpoint(TRUNCATE);")?;
+    Ok(())
+}
