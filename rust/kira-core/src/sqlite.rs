@@ -112,3 +112,15 @@ pub fn verify_character_scope(
     }
     Ok(())
 }
+
+/// Restore an existing SQLite connection from a verified source connection.
+/// The caller remains responsible for domain identity checks and journal policy.
+pub fn restore_online_backup(
+    source: &Connection,
+    destination: &mut Connection,
+) -> Result<(), CoreError> {
+    let backup = Backup::new(source, destination)?;
+    backup.run_to_completion(16, Duration::from_millis(10), None)?;
+    verify_integrity(destination)?;
+    Ok(())
+}
