@@ -473,6 +473,29 @@ class SqliteChatRepositoryTests(unittest.TestCase):
         self.assertEqual(reopened.flush_pending(), total)
         self.assertEqual(reopened.message_count("mika", conversation["id"]), total)
 
+    def test_emergency_spool_and_memory_fallback_are_both_bounded(self):
+        from kira.chat.sqlite_repository import SqliteChatRepository
+
+        limited_db = self.db.with_name("limited.sqlite3")
+        with mock.patch("kira.chat.sqlite_repository.MAX_PENDING_MESSAGES", 1), \
+                mock.patch("kira.chat.sqlite_repository.MAX_PENDING_SPOOL_BYTES", 128):
+            repository = SqliteChatRepository(limited_db)
+        self.assertEqual(repository.init_db(), [])
+
+        with mock.patch.object(
+            repository, "_db",
+            side_effect=sqlite3.OperationalError("database is locked"),
+        ):
+            self.assertFalse(repository.add_message("user", "x" * 512, "kira"))
+            self.assertEqual(repository.pending_count(), 1)
+            spool = repository._pending_spool_path()
+            self.assertFalse(spool.exists())
+
+            self.assertFalse(repository.add_message("user", "y" * 512, "kira"))
+            self.assertEqual(repository.pending_count(), 1)
+            self.assertIn("صف اضطراری دیسک به سقف", repository.last_error)
+            self.assertIn("صف حافظه هم پر است", repository.last_error)
+
     def test_clear_flushes_spooled_messages_before_deleting_history(self):
         conversation = self.persistence.get_or_create_conversation("ren")
         with mock.patch.object(
