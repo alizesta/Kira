@@ -11,6 +11,8 @@ from pathlib import Path
 
 _CAPACITY = 8192
 _SIDECAR_LIMIT = 5 * 1024 * 1024
+_EVENT_LOG_PERIOD_SECONDS = 5 * 60
+_EVENT_LOG_WINDOW_SECONDS = 30
 _REDACTORS = (
     re.compile(r'(?i)(api[_-]?key|access[_-]?token|refresh[_-]?token|client[_-]?secret|password|passwd|secret)(\s*[=:]\s*|\s*:\s*["\'])([^\s,"\']+)'),
     re.compile(r"(?i)(authorization\s*:\s*bearer\s+)[A-Za-z0-9._~+/-]+=*"),
@@ -42,6 +44,10 @@ class RuntimeLogWriter:
         self._stop = threading.Event()
         self._dropped = 0
         self._listeners: set = set()
+        # Capture high-volume successful native telemetry for 30 seconds in
+        # each five-minute monotonic cycle. Errors remain continuously visible.
+        self._event_capture_epoch = time.monotonic()
+        self._suppressed_success_events = 0
 
     def add_listener(self, listener) -> None:
         """Register a non-blocking live-view listener for every rendered record."""
@@ -110,14 +116,30 @@ class RuntimeLogWriter:
     def record_event(self, component: str, operation: str, *, status: str = "info",
                      duration_ms: float | None = None, trace_id: str | None = None,
                      details: dict | None = None) -> str:
+        status_value = str(status)
+        event_details = dict(details) if isinstance(details, dict) else {}
+        if status_value.lower() == "success":
+            elapsed = max(0.0, time.monotonic() - self._event_capture_epoch)
+            in_capture_window = (
+                elapsed % _EVENT_LOG_PERIOD_SECONDS
+            ) < _EVENT_LOG_WINDOW_SECONDS
+            with self._lock:
+                if not in_capture_window:
+                    self._suppressed_success_events += 1
+                    return ""
+                suppressed = self._suppressed_success_events
+                self._suppressed_success_events = 0
+            if suppressed:
+                event_details["suppressed_success_events_since_last_window"] = suppressed
+
         event = {"event": "runtime_operation", "component": str(component),
-                 "operation": str(operation), "status": str(status),
-                 "duration_ms": duration_ms, "trace_id": trace_id, "details": details or {}}
+                 "operation": str(operation), "status": status_value,
+                 "duration_ms": duration_ms, "trace_id": trace_id, "details": event_details}
         try:
             payload = json.dumps(event, ensure_ascii=False, separators=(",", ":"), default=str)
         except (TypeError, ValueError):
             payload = json.dumps({"event": "runtime_operation", "component": str(component),
-                                  "operation": str(operation), "status": str(status)})
+                                  "operation": str(operation), "status": status_value})
         return self.write_line(payload, source="event")
 
     def _run(self):
