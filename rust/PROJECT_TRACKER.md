@@ -161,7 +161,7 @@ Order: Memory Task 1 → 2 → 3 → 4 → 5 → 6 → 7. Tasks 2 and 3 may proc
 - No Python wiring in this task.
 
 ### Memory Task 2 — Text Processing, Extraction & Evidence Ingestion
-**Status:** [~] - @ChatGPT — implementation source-reviewed; Cargo.lock regeneration pending (Cargo unavailable in agent environment)
+**Status:** [~] — deferred by owner while Memory Task 4 proceeds; Cargo.lock regeneration remains pending
 **Progress:** Persian-aware text processing, deterministic extraction, transactional/idempotent ingestion, quote/provenance validation, supersession/correction/uncertainty policy, habits, voice/joke handling, model-fact validation, and frozen Python parity fixtures are present. `regex = 1.11` is recorded in `memory_engine/Cargo.toml`. `rust/Cargo.lock` is still stale and must be regenerated with Cargo before owner build verification; tests were not run.
 
 **Scope**
@@ -195,7 +195,9 @@ Order: Memory Task 1 → 2 → 3 → 4 → 5 → 6 → 7. Tasks 2 and 3 may proc
 - Benchmark harness reports p50/p95 retrieval latency; no result is claimed by the agent.
 
 ### Memory Task 4 — Prompt Block, Lifecycle & Consolidation
-**Status:** [~] - @ChatGPT — implementing independently of the deferred Memory Task 2 lockfile/build gate
+**Status:** [~] - @ChatGPT — prompt, summary, archive and memory-window implementation authored; frozen Python prompt fixtures and final source review remain
+
+**Progress:** Added Rust prompt/lifecycle modules, transactional archive/forget/edit operations, summary consolidation with source IDs, complete memory counts, and owner-facing regression tests. Full fixed-store Python prompt fixture capture and owner-run build/tests remain pending.
 
 **Scope**
 - Port `build_block` and its helpers to Rust: relevance-based sections (facts, moments, summaries, older-topic digest, voice samples, habits), per-character headers, complete-line budget fitting under a caller-supplied integer budget, excerpt-around-match digest, dated rendering with unsure/changed/may-be-over marks, interest line, and follow-up query composition (`query_from_context`).
