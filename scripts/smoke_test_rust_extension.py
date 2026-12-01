@@ -175,8 +175,6 @@ print(
     "PyO3 runtime smoke test passed:",
     ", ".join(REQUIRED_EXPORTS),
     "+ MemoryEngine observe/retrieve/build_block/checkpoint_and_backup/forget_all",
-    "from",
-    native_path,
     "(emotion extension:",
     native_path,
     "| memory extension:",
