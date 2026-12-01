@@ -30,7 +30,6 @@ pub struct FactRecord {
     pub valid_from: i64,
     pub valid_to: Option<i64>,
     pub supersedes: Vec<String>,
-    pub legacy: bool,
     pub origin_key: Option<String>,
     pub created_at: i64,
     pub updated_at: i64,
