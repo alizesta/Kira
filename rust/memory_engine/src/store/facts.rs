@@ -83,6 +83,26 @@ impl MemoryStore {
         Ok(facts)
     }
 
+    /// Return every legacy origin key for migration verification without a display limit.
+    pub fn list_legacy_fact_origins(
+        &self,
+        character_id: &CharacterId,
+    ) -> Result<Vec<String>, MemoryError> {
+        self.ensure_scope(character_id)?;
+        let connection = self.open_reader(character_id)?;
+        let mut statement = connection.prepare(
+            "SELECT origin_key FROM facts
+             WHERE character_id=?1 AND legacy=1 AND origin_key IS NOT NULL
+             ORDER BY origin_key",
+        )?;
+        let rows = statement.query_map(params![character_id.as_str()], |row| row.get::<_, String>(0))?;
+        let mut origins = Vec::new();
+        for row in rows {
+            origins.push(row?);
+        }
+        Ok(origins)
+    }
+
     /// Retrieve current facts using the persistent inverted index. No corpus scan occurs.
     pub fn retrieve(
         &self,
