@@ -3,44 +3,7 @@ use serde::{Deserialize, Deserializer, Serialize};
 use std::collections::BTreeMap;
 use std::fmt;
 
-#[derive(Clone, Debug, Eq, PartialEq, Ord, PartialOrd, Hash, Serialize)]
-#[serde(transparent)]
-pub struct CharacterId(String);
-
-impl<'de> Deserialize<'de> for CharacterId {
-    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
-    where
-        D: Deserializer<'de>,
-    {
-        let value = String::deserialize(deserializer)?;
-        Self::new(value).map_err(serde::de::Error::custom)
-    }
-}
-
-impl CharacterId {
-    pub fn new(value: impl Into<String>) -> Result<Self, IdentityError> {
-        let value = value.into();
-        // Match Python CharacterRegistry._normalise_profile: safe ASCII IDs
-        // may contain mixed case, underscores and hyphens, up to 80 characters.
-        let valid = !value.is_empty()
-            && value.len() <= 80
-            && value
-                .bytes()
-                .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-');
-        if !valid {
-            return Err(IdentityError::InvalidId);
-        }
-        Ok(Self(value))
-    }
-    pub fn as_str(&self) -> &str {
-        &self.0
-    }
-}
-impl fmt::Display for CharacterId {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(&self.0)
-    }
-}
+pub use kira_core::CharacterId;
 
 #[derive(Clone, Debug, Serialize, PartialEq)]
 pub struct CharacterProfile {
