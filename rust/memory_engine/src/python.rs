@@ -54,3 +54,13 @@ impl PyMemoryEngine {
             .ok_or_else(|| MemoryEngineError::new_err("native observation worker is unavailable"))
     }
 }
+
+impl Drop for PyMemoryEngine {
+    fn drop(&mut self) {
+        if let Ok(slot) = self.observation_worker.get_mut() {
+            if let Some(worker) = slot.take() {
+                let _ = worker.shutdown();
+            }
+        }
+    }
+}
