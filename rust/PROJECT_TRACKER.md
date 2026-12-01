@@ -126,6 +126,17 @@
 ## Emotion Hardening Task 4 — Typed Boundary, Projection Module, Policy Placement
 **Status:** [~] — @ChatGPT (2026-12-01)
 
+**Implementation progress**
+- Extracted production snapshot assembly into `projection.rs`; `SelfAwarenessRuntime` now gathers state and delegates projection.
+- Moved tool-evidence ID generation, confidence handling, evidence caps, overflow handling and reflection publication policy into `introspection::SelfModel`; the facade now parses inputs, stages a model clone and commits it atomically.
+- Added typed PyO3 boundaries for event dictionaries, user/reply signal lists, unseen model signals and production-snapshot dictionaries; updated `RustEmotionRuntime` to use these methods.
+- Static source checks passed for the changed method boundaries, delegation points and Rust delimiter balance. No Cargo build, import or tests were run.
+
+**Remaining**
+- Convert remaining hot-path JSON-string arguments/results in the PyO3 facade and Python adapter to typed values without changing output contracts.
+- Review all projection and introspection behavior against the previous implementation; add focused regression coverage for the moved policy.
+- Final source review; owner build/import and tests remain pending.
+
 **Scope**
 - Replace JSON-string payloads across PyO3 with typed DTOs/dicts for the hot paths (events, projections, snapshots remain a Rust-internal format).
 - Move production-snapshot assembly (`production_snapshot_json`: energy labels, thresholds, secondary/behavior ranking) from `self_awareness.rs` into a dedicated `projection` module.
