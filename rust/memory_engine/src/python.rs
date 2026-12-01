@@ -28,6 +28,12 @@ fn map_error(error: MemoryError) -> PyErr {
     }
 }
 
+fn stable_voice_id(value: &str) -> String {
+    let mut hash = 0xcbf29ce484222325_u64;
+    for byte in value.as_bytes() { hash ^= u64::from(*byte); hash = hash.wrapping_mul(0x100000001b3); }
+    format!("legacy-voice-{hash:016x}")
+}
+
 fn now_epoch() -> i64 {
     SystemTime::now().duration_since(UNIX_EPOCH)
         .map_or(0, |duration| duration.as_secs().min(i64::MAX as u64) as i64)
@@ -313,7 +319,7 @@ impl PyMemoryEngine {
     }
 
     fn get_cursor(&self, py: Python<'_>, key: &str) -> PyResult<Option<String>> {
-        if !matches!(key, "history_watermark" | "writer_cursor" | "summarized" | "legacy_migration_v1" | "legacy_migration_v1") {
+        if !matches!(key, "history_watermark" | "writer_cursor" | "summarized" | "legacy_migration_v1") {
             return Err(PyValueError::new_err("unsupported memory cursor"));
         }
         let store = Arc::clone(&self.store);
@@ -324,7 +330,7 @@ impl PyMemoryEngine {
     }
 
     fn set_cursor(&self, py: Python<'_>, key: &str, value: &str) -> PyResult<()> {
-        if !matches!(key, "writer_cursor" | "summarized") {
+        if !matches!(key, "writer_cursor" | "summarized" | "legacy_migration_v1") {
             return Err(PyValueError::new_err("unsupported memory cursor"));
         }
         let store = Arc::clone(&self.store);
@@ -441,7 +447,7 @@ impl PyMemoryEngine {
                      row.get("text").and_then(Value::as_str).unwrap_or_default().to_owned(),
                      row.get("ts").and_then(|v| v.as_i64().or_else(|| v.as_f64().filter(|n| n.is_finite()).map(|n| n as i64))).unwrap_or(now).max(0))
                 } else if let Some(text) = item.as_str() {
-                    (format!("legacy-voice-{:016x}", crate::lifecycle::stable_hash_for_bridge(text)), text.to_owned(), now)
+                    (format!("legacy-voice-{:016x}", stable_voice_id(text)), text.to_owned(), now)
                 } else { rejected += 1; continue; };
                 if id.trim().is_empty() || text.trim().is_empty() { rejected += 1; continue; }
                 store.put_voice_sample(&character, &VoiceSampleRecord { id, text, ts })?;
