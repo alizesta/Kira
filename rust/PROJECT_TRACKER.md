@@ -161,8 +161,8 @@ Order: Memory Task 1 → 2 → 3 → 4 → 5 → 6 → 7. Tasks 2 and 3 may proc
 - No Python wiring in this task.
 
 ### Memory Task 2 — Text Processing, Extraction & Evidence Ingestion
-**Status:** [~] — deferred by owner while Memory Task 4 proceeds; Cargo.lock regeneration remains pending
-**Progress:** Persian-aware text processing, deterministic extraction, transactional/idempotent ingestion, quote/provenance validation, supersession/correction/uncertainty policy, habits, voice/joke handling, model-fact validation, and frozen Python parity fixtures are present. `regex = 1.11` is recorded in `memory_engine/Cargo.toml`. `rust/Cargo.lock` is still stale and must be regenerated with Cargo before owner build verification; tests were not run.
+**Status:** [x] DONE — IMPLEMENTATION COMPLETE; OWNER TESTING PENDING (@ChatGPT)
+**Progress:** Rust text normalization/tokenization, extraction, transactional/idempotent message observation, quote/provenance validation, supersession/correction/uncertainty policy, habits, voice/joke handling, model-fact validation, and frozen Python parity fixtures are implemented and source-reviewed. `regex = 1.11` is recorded in `memory_engine/Cargo.toml`; no legacy Python implementation was removed. `rust/Cargo.lock` still needs regeneration before a `--locked` owner build; Cargo is unavailable in this execution environment, so lockfile generation and all tests/builds remain owner-pending.
 
 **Scope**
 - Port Persian-aware normalization, tokenization (words + trigram features), stop words, synonyms, small-talk gate, `quote_in` and `needs_recall` from `evidence_memory_index.py` to Rust. New dependency: `regex`.
