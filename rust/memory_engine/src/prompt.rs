@@ -55,7 +55,7 @@ pub fn build_block(
     } else { all_facts.clone() };
     let mut parts = Vec::new();
 
-    let selected_facts = select_facts(&facts, query, FACTS_SHOWN);
+    let selected_facts = select_facts(&facts, query, FACTS_SHOWN, now);
     if !selected_facts.is_empty() {
         let heading = if character_id.as_str() == "kira" { "What she knows about him:" } else { "What the character knows about the user:" };
         let mut section = heading.to_owned();
@@ -146,12 +146,13 @@ pub fn build_block(
     Ok(fit_memory_block(&header, &parts, budget))
 }
 
-fn select_facts(facts: &[FactRecord], query: Option<&str>, limit: usize) -> Vec<FactRecord> {
-    let mut pinned: Vec<_> = facts.iter().filter(|f| matches!(f.predicate.as_str(), "name" | "nick" | "pref_len") && f.status == "active").cloned().collect();
+fn select_facts(facts: &[FactRecord], query: Option<&str>, limit: usize, now: i64) -> Vec<FactRecord> {
+    let current: Vec<_> = facts.iter().filter(|f| f.valid_to.is_none_or(|expiry| expiry > now)).collect();
+    let mut pinned: Vec<_> = current.iter().filter(|f| matches!(f.predicate.as_str(), "name" | "nick" | "pref_len") && f.status == "active").map(|f| (*f).clone()).collect();
     pinned.sort_by_key(|f| std::cmp::Reverse(f.updated_at));
     pinned.truncate(3);
     let pinned_ids: std::collections::HashSet<_> = pinned.iter().map(|f| f.id.as_str().to_owned()).collect();
-    let mut remaining: Vec<_> = facts.iter().filter(|f| !pinned_ids.contains(f.id.as_str()) && f.status != "retracted").cloned().collect();
+    let mut remaining: Vec<_> = current.iter().filter(|f| !pinned_ids.contains(f.id.as_str()) && f.status != "retracted").map(|f| (*f).clone()).collect();
     rank_facts(&mut remaining, query);
     pinned.extend(remaining.into_iter().take(limit.saturating_sub(pinned.len())));
     pinned
