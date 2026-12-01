@@ -174,9 +174,6 @@ class MemoryServiceAdapter:
     def initiative_candidates(self, character_id: str, now: float | None = None) -> list[dict[str, Any]]:
         """Return versioned, character-scoped event/promise DTOs from the Rust memory engine."""
         character_id = self._character(character_id)
-        if not self.is_ready(character_id):
-            self.warm_up(character_id)
-            return []
         raw = self._engine(character_id).initiative_candidates_json(self._now(now))
         values = json.loads(raw)
         if not isinstance(values, list):
