@@ -1,10 +1,12 @@
 """Character-authored news cards (three per row, two rows in view) with image previews and vertical mouse-swipe navigation."""
 from __future__ import annotations
 
+from collections import OrderedDict
 from datetime import datetime, timezone
+import logging
 import re
 from html.parser import HTMLParser
-from threading import Thread
+from threading import BoundedSemaphore, Thread
 from urllib.parse import urljoin, urlsplit
 
 from PySide6.QtCore import QEvent, QPoint, Qt, QTimer, Signal, QUrl
@@ -15,6 +17,11 @@ from PySide6.QtWidgets import (
 )
 from ...news_feed import CATEGORY_LABELS, CHARACTER_IDS
 
+
+MAX_CACHED_COVER_IMAGES = 24
+MAX_CACHED_COVER_BYTES = 24 * 1024 * 1024
+MAX_CONCURRENT_COVER_DOWNLOADS = 4
+_LOGGER = logging.getLogger(__name__)
 
 _CHARACTER_LABELS = {
     "kira": "کیرا · اخبار بازی و سخت‌افزار",
@@ -447,8 +454,10 @@ class NewsFeedPanel(QFrame):
         self._character_id = "kira"
         self._expanded = True
         self._render_signature = None
-        self._image_cache: dict[str, bytes] = {}
+        self._image_cache: OrderedDict[str, bytes] = OrderedDict()
+        self._image_cache_bytes = 0
         self._image_loading: set[str] = set()
+        self._image_download_slots = BoundedSemaphore(MAX_CONCURRENT_COVER_DOWNLOADS)
         self._image_labels: dict[str, list[_CoverImageLabel]] = {}
 
         self.setObjectName("newsFeedPanel")
@@ -767,19 +776,29 @@ class NewsFeedPanel(QFrame):
             label.set_cover(b"")
             return
         self._image_labels.setdefault(article_url, []).append(label)
-        if article_url in self._image_cache:
-            label.set_cover(self._image_cache[article_url])
+        cached = self._image_cache.get(article_url)
+        if cached is not None:
+            self._image_cache.move_to_end(article_url)
+            label.set_cover(cached)
             return
         if article_url in self._image_loading:
             label.setText("در حال دریافت تصویر…")
             return
+        if not self._image_download_slots.acquire(blocking=False):
+            label.setText("دریافت تصویر موقتاً شلوغ است؛ در نوبت بعدی دوباره تلاش می‌شود")
+            return
         self._image_loading.add(article_url)
-        Thread(
-            target=self._download_cover,
-            args=(article_url, image_url),
-            name="kira-news-image",
-            daemon=True,
-        ).start()
+        try:
+            Thread(
+                target=self._download_cover,
+                args=(article_url, image_url),
+                name="kira-news-image",
+                daemon=True,
+            ).start()
+        except Exception:
+            self._image_loading.discard(article_url)
+            self._image_download_slots.release()
+            _LOGGER.exception("Could not start news cover download for %s", article_url)
 
     @staticmethod
     def _supported_image(data: bytes, content_type: str) -> bool:
@@ -835,15 +854,26 @@ class NewsFeedPanel(QFrame):
             self.image_ready.emit(article_url, data)
         except RuntimeError:
             pass
+        finally:
+            self._image_download_slots.release()
 
     def _apply_image(self, article_url: str, data: bytes):
         self._image_loading.discard(article_url)
+        previous = self._image_cache.pop(article_url, None)
+        if previous is not None:
+            self._image_cache_bytes -= len(previous)
         if data:
-            self._image_cache[article_url] = bytes(data)
-        else:
-            # Do not permanently cache a missing preview; a later refresh may
-            # provide an RSS thumbnail or the publisher may become reachable.
-            self._image_cache.pop(article_url, None)
+            cached = bytes(data)
+            self._image_cache[article_url] = cached
+            self._image_cache_bytes += len(cached)
+            while (
+                len(self._image_cache) > MAX_CACHED_COVER_IMAGES
+                or self._image_cache_bytes > MAX_CACHED_COVER_BYTES
+            ):
+                _old_url, evicted = self._image_cache.popitem(last=False)
+                self._image_cache_bytes -= len(evicted)
+        # Do not permanently cache a missing preview; a later refresh may
+        # provide an RSS thumbnail or the publisher may become reachable.
         for label in self._image_labels.get(article_url, []):
             if label is not None:
                 try:
