@@ -308,6 +308,7 @@ The owner explicitly approved dropping the existing long-term-memory contents in
 - Removed migration-only scripts and tests. The memory engine no longer reads old JSON or SQLite memory formats.
 - Introduced a clean schema-v3 store at `memory_v3/<character_id>/memory.sqlite3`; old `memory_v2` stores are not opened. Removed the legacy fact flag and legacy-ID display aliases; native facts use their Rust-generated IDs. The internal origin key remains for native ingestion idempotency.
 - Kept the tracker-defined chat-history backfill, which ingests chat rows through the normal Rust observation pipeline and is not a legacy memory-file migration.
+- Follow-up hardening: aligned active-fact queries with schema-v3 columns, changed memory-window edit/delete to resolve scoped native IDs directly (no 10k-row scan), and bounded query-embedding latency with lexical fallback.
 
 **Verification**
 - Static references and module declarations reviewed after removal. Cargo build, extension import, tests and runtime checks remain owner-managed and were not run.
