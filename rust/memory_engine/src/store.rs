@@ -9,7 +9,7 @@ use std::{
     sync::Mutex,
 };
 
-pub const SCHEMA_VERSION: i64 = 2;
+pub const SCHEMA_VERSION: i64 = 3;
 const BACKUP_RETENTION: usize = 3;
 const READ_CONNECTION_POOL_CAPACITY: usize = 4;
 
