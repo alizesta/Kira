@@ -9,6 +9,7 @@ use crate::self_awareness::{ReplyObservation, SelfAwarenessRuntime, UserTurn};
 use crate::EmotionalEngine;
 use pyo3::exceptions::{PyRuntimeError, PyValueError};
 use pyo3::prelude::*;
+use pyo3::types::PyDict;
 use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
 use std::sync::{Arc, Mutex, RwLock};
@@ -767,6 +768,19 @@ impl PySelfAwarenessRuntime {
         })
     }
 
+    /// Apply a typed Python event mapping; returns false for a duplicate event ID.
+    pub fn apply_event(&self, py: Python<'_>, payload: &Bound<'_, PyDict>) -> PyResult<bool> {
+        let json = py.import("json")?;
+        let encoded: String = json.call_method1("dumps", (payload,))?.extract()?;
+        let event: EmotionEvent = serde_json::from_str(&encoded)
+            .map_err(|error| PyValueError::new_err(error.to_string()))?;
+        let runtime_key = event.character_id.as_str().to_owned();
+        self.with_runtime(py, &runtime_key, move |runtime| {
+            runtime.apply_event(&event)
+                .map_err(|error| PyValueError::new_err(error.to_string()))
+        })
+    }
+
     /// Apply a canonical typed event envelope; returns false when its ID was already accepted.
     pub fn apply_event_json(&self, py: Python<'_>, payload: &str) -> PyResult<bool> {
         let event: EmotionEvent = serde_json::from_str(payload)
@@ -774,6 +788,37 @@ impl PySelfAwarenessRuntime {
         let runtime_key = event.character_id.clone();
         self.with_runtime(py, &runtime_key, move |runtime| {
             runtime.apply_event(&event)
+                .map_err(|error| PyValueError::new_err(error.to_string()))
+        })
+    }
+
+    /// Observe typed signal lists without a JSON-string boundary.
+    pub fn observe_user_turn(
+        &self, py: Python<'_>, id: &str, signals: Vec<String>,
+        model_signals: Vec<String>, weight: f64, now: f64,
+    ) -> PyResult<()> {
+        self.with_runtime(py, id, move |runtime| {
+            let id = CharacterId::new(id.to_owned())
+                .map_err(|error| PyValueError::new_err(error.to_string()))?;
+            let turn = UserTurn {
+                signals: parse_signals_strict(signals)?,
+                model_signals: parse_signals_strict(model_signals)?,
+                model_weight: weight,
+            };
+            runtime.observe_user_turn(&id, &turn, now)
+                .map_err(|error| PyValueError::new_err(error.to_string()))
+        })
+    }
+
+    /// Observe typed reply emotion names without a JSON-string boundary.
+    pub fn observe_reply(
+        &self, py: Python<'_>, id: &str, emotions: Vec<String>,
+        intensity: f64, now: f64,
+    ) -> PyResult<()> {
+        self.with_runtime(py, id, move |runtime| {
+            let id = CharacterId::new(id.to_owned())
+                .map_err(|error| PyValueError::new_err(error.to_string()))?;
+            runtime.observe_reply(&id, &ReplyObservation { emotions, intensity }, now)
                 .map_err(|error| PyValueError::new_err(error.to_string()))
         })
     }
@@ -872,6 +917,19 @@ impl PySelfAwarenessRuntime {
         let decision = behavior::decide(user_text, &mood, mode_name, initiative);
         serde_json::to_string(&decision).map_err(|error| PyValueError::new_err(error.to_string()))
         })
+    }
+
+    /// Return the production snapshot as a Python dictionary, not an encoded JSON string.
+    pub fn production_snapshot<'py>(
+        &self, py: Python<'py>, id: &str, now: f64, query: Option<&str>,
+    ) -> PyResult<Bound<'py, PyAny>> {
+        let encoded = self.with_runtime(py, id, move |runtime| {
+            let id = CharacterId::new(id.to_owned())
+                .map_err(|error| PyValueError::new_err(error.to_string()))?;
+            runtime.production_snapshot_json(&id, now, query)
+                .map_err(|error| PyValueError::new_err(error.to_string()))
+        })?;
+        py.import("json")?.call_method1("loads", (encoded,))
     }
 
     /// Return the stable production snapshot DTO from the native character aggregate.
