@@ -76,6 +76,8 @@ def _read_evidence_database(path: Path) -> tuple[list[dict], dict]:
                 valid_from = _stamp(row.get("valid_from"), _stamp(row.get("created_at")))
                 output.append({
                     "legacy_id": legacy_id,
+                    "legacy_aliases": [old_id] if old_id else [],
+                    "supersedes": row.get("supersedes") or "[]",
                     "subject": str(row.get("subject") or "user"),
                     "predicate": str(row.get("predicate") or "note"),
                     "value": str(row.get("value") or row.get("text") or ""),
@@ -120,7 +122,8 @@ def _persona_bundle(data_dir: Path, character_id: str) -> tuple[dict, dict]:
                 ttl = {"event": 45, "promise": 30, "joke": 120}.get(kind, 45)
                 valid_to = timestamp + ttl * 86_400 if timestamp else None
             bundle["facts"].append({
-                "legacy_id": legacy_id, "subject": "user", "predicate": kind,
+                "legacy_id": legacy_id, "legacy_aliases": [legacy_id], "supersedes": [],
+                "subject": "user", "predicate": kind,
                 "value": text, "text": text, "category": "event" if group == "moments" else category,
                 "status": "active", "tier": "active", "valid_from": timestamp,
                 "valid_to": valid_to, "created_at": timestamp, "updated_at": timestamp,
