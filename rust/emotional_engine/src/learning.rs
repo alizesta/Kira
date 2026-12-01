@@ -23,32 +23,17 @@ use std::fmt;
 pub const LEARNING_SCHEMA: u32 = 1;
 
 /// Canonical trait keys and fallback baseline (Python `BASE_TRAITS`).
-pub const DEFAULT_BASELINE: [(&str, f64); 10] = [
-    ("playfulness", 0.78),
-    ("warmth", 0.76),
-    ("curiosity", 0.72),
-    ("confidence", 0.78),
-    ("assertiveness", 0.62),
-    ("teasing", 0.68),
-    ("empathy", 0.84),
-    ("independence", 0.58),
-    ("patience", 0.70),
-    ("carefulness", 0.76),
-];
+pub use crate::policy::DEFAULT_BASELINE_TRAITS as DEFAULT_BASELINE;
 
 /// Trait deltas applied by one qualifying feedback category (Python `TRAIT_LEARNING_RULES`).
 pub fn trait_effects(category: FeedbackCategory) -> &'static [(&'static str, f64)] {
     match category {
-        FeedbackCategory::LikedTeasing => &[("teasing", 0.010), ("playfulness", 0.006)],
-        FeedbackCategory::DislikedTeasing => &[
-            ("teasing", -0.012),
-            ("playfulness", -0.006),
-            ("patience", 0.004),
-        ],
-        FeedbackCategory::LikedSupport => &[("warmth", 0.008), ("empathy", 0.010)],
-        FeedbackCategory::DislikedFormality => &[("warmth", 0.004), ("playfulness", 0.004)],
-        FeedbackCategory::LikedCuriosity => &[("curiosity", 0.010)],
-        FeedbackCategory::AccuracyCorrection => &[("carefulness", 0.012), ("confidence", -0.004)],
+        FeedbackCategory::LikedTeasing => &crate::policy::LEARNING_LIKED_TEASING,
+        FeedbackCategory::DislikedTeasing => &crate::policy::LEARNING_DISLIKED_TEASING,
+        FeedbackCategory::LikedSupport => &crate::policy::LEARNING_LIKED_SUPPORT,
+        FeedbackCategory::DislikedFormality => &crate::policy::LEARNING_DISLIKED_FORMALITY,
+        FeedbackCategory::LikedCuriosity => &crate::policy::LEARNING_LIKED_CURIOSITY,
+        FeedbackCategory::AccuracyCorrection => &crate::policy::LEARNING_ACCURACY_CORRECTION,
     }
 }
 
@@ -86,12 +71,12 @@ pub struct LearningPolicy {
 impl Default for LearningPolicy {
     fn default() -> Self {
         Self {
-            max_offset: 0.12,
-            max_step_delta: 0.012,
-            repetition_threshold: 2,
-            min_confidence: 0.8,
-            cooldown_seconds: 8.0 * 3600.0,
-            max_history: 16,
+            max_offset: crate::policy::LEARNING_MAX_OFFSET,
+            max_step_delta: crate::policy::LEARNING_MAX_STEP_DELTA,
+            repetition_threshold: crate::policy::LEARNING_REPETITION_THRESHOLD,
+            min_confidence: crate::policy::LEARNING_MIN_CONFIDENCE,
+            cooldown_seconds: crate::policy::LEARNING_COOLDOWN_SECONDS,
+            max_history: crate::policy::LEARNING_MAX_HISTORY_VERSIONS,
         }
     }
 }
@@ -110,7 +95,7 @@ impl LearningPolicy {
             && self.repetition_threshold >= 1
             && (0.0..=1.0).contains(&self.min_confidence)
             && self.cooldown_seconds >= 0.0
-            && (1..=64).contains(&self.max_history);
+            && (crate::policy::LEARNING_MIN_HISTORY_VERSIONS..=crate::policy::LEARNING_MAX_ALLOWED_HISTORY_VERSIONS).contains(&self.max_history);
         if valid {
             Ok(())
         } else {
