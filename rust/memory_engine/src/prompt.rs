@@ -76,7 +76,7 @@ pub fn build_block(
         let mut section = heading.to_owned();
         for fact in selected_facts {
             section.push_str("\n- ");
-            section.push_str(&render_fact(&fact, now, earlier_values.get(fact.id.as_str()).map(String::as_str)));
+            section.push_str(&render_fact(&fact, now, earlier_values.get(fact.id.as_str()).map(String::as_str), query.is_some()));
         }
         parts.push(section);
     }
@@ -102,6 +102,7 @@ pub fn build_block(
 
     let mut moments: Vec<FactRecord> = facts.iter()
         .filter(|f| f.status != "retracted")
+        .filter(|f| voice_samples || f.predicate != "joke")
         .filter(|f| matches!(f.predicate.as_str(), "event" | "promise" | "joke" | "moment")
             || f.category == "event")
         .filter(|f| f.valid_to.is_none_or(|expiry| expiry > now))
@@ -111,7 +112,7 @@ pub fn build_block(
     if !moments.is_empty() {
         let heading = if character_id.as_str() == "kira" { "Moments and things he told her (dated; they may be over by now, so ask rather than assume):" } else { "Moments this character remembers (dated; they may be over by now, so ask rather than assume):" };
         let mut section = heading.to_owned();
-        for fact in moments { section.push_str("\n- "); section.push_str(&render_fact(&fact, now, earlier_values.get(fact.id.as_str()).map(String::as_str))); }
+        for fact in moments { section.push_str("\n- "); section.push_str(&fact.text); }
         parts.push(section);
     }
 
@@ -242,9 +243,10 @@ fn interest_line(facts: &[FactRecord], query: &str, max_chars: usize) -> String 
     sections.join(" | ")
 }
 
-fn render_fact(fact: &FactRecord, now: i64, earlier: Option<&str>) -> String {
+fn render_fact(fact: &FactRecord, now: i64, earlier: Option<&str>, evidence_render: bool) -> String {
     let mut value = fact.text.split_whitespace().collect::<Vec<_>>().join(" ");
     if value.is_empty() { value = format!("{}: {}", fact.subject, fact.value); }
+    if !evidence_render { return value; }
     let date = format_date(fact.created_at);
     if !date.is_empty() { value.push_str(&format!(" [{date}]")); }
     if fact.status == "uncertain" { value.push_str(" (he sounded unsure)"); }
