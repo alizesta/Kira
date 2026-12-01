@@ -280,3 +280,51 @@ use super::*;
         }
     }
 
+    #[test]
+    fn oversized_model_fact_batch_is_quarantined_without_partial_ingestion() {
+        let (root, character, store) = test_store("model-overflow", "kira");
+        let facts = (0..=MAX_MODEL_FACTS).map(|_| json!({})).collect::<Vec<_>>();
+        let raw = json!({"facts": facts}).to_string();
+        let report = ingest_model_facts(
+            &store, &character, "model-overflow-batch", &raw, &[], 100,
+        ).unwrap().unwrap();
+        assert_eq!(report.accepted, 0);
+        assert_eq!(report.rejected.len(), 1);
+        assert!(report.rejected[0].contains("maximum"));
+        assert!(store.list_facts(&character, true, 100).unwrap().is_empty());
+        assert_eq!(store.memory_counts(&character).unwrap().quarantine_items, 1);
+        drop(store);
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn duplicate_model_source_ids_are_rejected_without_overwriting_sources() {
+        let (root, character, store) = test_store("model-duplicate-source", "ren");
+        let sources = vec![
+            ModelSource {
+                source_id: "7".to_owned(),
+                speaker: "user".to_owned(),
+                text: "My name is Alex".to_owned(),
+            },
+            ModelSource {
+                source_id: "7".to_owned(),
+                speaker: "user".to_owned(),
+                text: "My name is Bob".to_owned(),
+            },
+        ];
+        let raw = json!({"facts": [{
+            "subject": "user", "predicate": "name", "value": "Alex",
+            "text": "His name is Alex", "category": "permanent", "status": "active",
+            "quotes": [{"source_id": "7", "speaker": "user", "quote": "My name is Alex"}]
+        }]}).to_string();
+        let report = ingest_model_facts(
+            &store, &character, "model-duplicate-source-batch", &raw, &sources, 100,
+        ).unwrap().unwrap();
+        assert_eq!(report.accepted, 0);
+        assert!(report.rejected.iter().any(|reason| reason.contains("duplicated")));
+        assert!(store.list_facts(&character, true, 100).unwrap().is_empty());
+        assert_eq!(store.memory_counts(&character).unwrap().quarantine_items, 1);
+        drop(store);
+        fs::remove_dir_all(root).unwrap();
+    }
+
