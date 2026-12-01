@@ -520,6 +520,9 @@ mod tests {
         assert_eq!(first_generation["schema_version"].as_u64(), Some(AGGREGATE_SCHEMA));
         assert!(first_generation.get("aggregate").is_none());
         save_sidecar(&directory, &kira, 11.0, &aggregate(&kira, 11.0)).unwrap();
+        let backup = read_json(&backup_path(&directory, &kira)).unwrap().unwrap();
+        assert_eq!(backup["schema_version"].as_u64(), Some(AGGREGATE_SCHEMA));
+        assert!(backup.get("aggregate").is_none());
 
         let candidates = load_sidecar_candidates(&directory, &kira, 0.0, 20.0).unwrap();
         assert_eq!(candidates.len(), 2);
