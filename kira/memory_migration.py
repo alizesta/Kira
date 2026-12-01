@@ -10,6 +10,10 @@ from typing import Any
 
 _log = logging.getLogger(__name__)
 
+MAX_MIGRATION_ITEMS = 100_000
+MAX_EVIDENCE_PER_FACT = 100_000
+MAX_TOTAL_EVIDENCE = 1_000_000
+
 
 def _stamp(value: Any, default: int = 0) -> int:
     try:
@@ -58,6 +62,23 @@ def _read_evidence_database(path: Path) -> tuple[list[dict], dict, list[dict]]:
             tables = {row[0] for row in connection.execute("SELECT name FROM sqlite_master WHERE type='table'")}
             if "facts" not in tables:
                 raise RuntimeError(f"Legacy evidence database {path.name} has no facts table")
+            facts_count = int(connection.execute("SELECT COUNT(*) FROM facts").fetchone()[0])
+            if facts_count > MAX_MIGRATION_ITEMS:
+                raise RuntimeError(f"Legacy evidence database {path.name} exceeds the {MAX_MIGRATION_ITEMS} fact import limit")
+            if "evidence" in tables:
+                evidence_count = int(connection.execute("SELECT COUNT(*) FROM evidence").fetchone()[0])
+                if evidence_count > MAX_TOTAL_EVIDENCE:
+                    raise RuntimeError(f"Legacy evidence database {path.name} exceeds the {MAX_TOTAL_EVIDENCE} evidence import limit")
+                oversized_fact = connection.execute(
+                    "SELECT fact_id, COUNT(*) FROM evidence GROUP BY fact_id HAVING COUNT(*) > ? LIMIT 1",
+                    (MAX_EVIDENCE_PER_FACT,),
+                ).fetchone()
+                if oversized_fact:
+                    raise RuntimeError(f"Legacy fact {oversized_fact[0]!r} exceeds the per-fact evidence import limit")
+            if "quarantine" in tables:
+                quarantine_count = int(connection.execute("SELECT COUNT(*) FROM quarantine").fetchone()[0])
+                if quarantine_count > MAX_MIGRATION_ITEMS:
+                    raise RuntimeError(f"Legacy evidence database {path.name} exceeds the quarantine import limit")
             facts_rows = [dict(row) for row in connection.execute("SELECT * FROM facts")]
             evidence_by_fact: dict[str, list[dict]] = {}
             if "evidence" in tables:
