@@ -1,17 +1,19 @@
 # Kira Architecture
 
-**Current architecture source:** [docs/ARCHITECTURE_MASTER.md](docs/ARCHITECTURE_MASTER.md)  
+**Current implementation reference:** [docs/ARCHITECTURE_MASTER.md](docs/ARCHITECTURE_MASTER.md)  
+**Rust-first Core target:** [docs/KIRA_CORE_ARCHITECTURE.md](docs/KIRA_CORE_ARCHITECTURE.md)  
 **Snapshot branch:** `new-main`  
-**Last synchronized:** 2026-11-24 — Companion bubble and Tray shutdown follow-up
+**Last synchronized:** 2026-12-01
 
-This file is the short repository-level entry point. It intentionally contains no independent architecture claims; the linked documents below are the canonical records.
+This file is the repository-level architecture index. The linked documents are the canonical architecture records.
 
 ## Canonical architecture documents
 
-1. [Architecture Master](docs/ARCHITECTURE_MASTER.md) — verified current structure, runtime composition, dependency directions and subsystem boundaries.
-2. [Module Ownership](docs/MODULE_OWNERSHIP.md) — module owners, public contracts, allowed dependencies and forbidden coupling.
-3. [Architecture Roadmap](docs/ARCHITECTURE_ROADMAP.md) — confirmed technical debt, extraction decisions and ordered next steps.
-4. [Architecture Implementation Handoff](docs/ARCHITECTURE_IMPLEMENTATION_HANDOFF_2026-11-18.md) — implementation evidence and reviewer checklist for TASK 017–020.
+1. [Kira Core Architecture](docs/KIRA_CORE_ARCHITECTURE.md) — seven-part Rust-first target architecture, aligned with the current `new-main` implementation.
+2. [Architecture Master](docs/ARCHITECTURE_MASTER.md) — current Python application structure, composition and subsystem boundaries.
+3. [Module Ownership](docs/MODULE_OWNERSHIP.md) — module owners, public contracts, allowed dependencies and forbidden coupling.
+4. [Architecture Roadmap](docs/ARCHITECTURE_ROADMAP.md) — confirmed technical debt, extraction decisions and ordered next steps.
+5. [Architecture Implementation Handoff](docs/ARCHITECTURE_IMPLEMENTATION_HANDOFF_2026-11-18.md) — historical implementation handoff for TASK 017–020.
 
 ## Current architecture facts
 
