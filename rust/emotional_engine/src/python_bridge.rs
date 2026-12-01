@@ -526,7 +526,7 @@ impl PySelfAwarenessRuntime {
         let names: Vec<String> = serde_json::from_str(signals_json)
             .map_err(|error| PyValueError::new_err(error.to_string()))?;
         let signals = parse_supported_model_signals(&names);
-        self.with_runtime(py, id, move |runtime| {
+        self.with_runtime(py, id.as_str(), move |runtime| {
             let unseen = runtime.unseen_model_signals(&id, &signals)
                 .map_err(|error| PyValueError::new_err(error.to_string()))?;
             let names: Vec<&str> = unseen.iter().map(|signal| signal.as_str()).collect();
@@ -543,7 +543,7 @@ impl PySelfAwarenessRuntime {
     pub fn baseline_traits_json(&self, py: Python<'_>, id: &str) -> PyResult<String> {
         let id = CharacterId::new(id.to_owned())
             .map_err(|error| PyValueError::new_err(error.to_string()))?;
-        self.with_runtime(py, move |runtime| {
+        self.with_runtime(py, id.as_str(), move |runtime| {
             let traits = runtime.baseline_traits(&id)
                 .map_err(|error| PyValueError::new_err(error.to_string()))?;
             serde_json::to_string(&traits).map_err(|error| PyValueError::new_err(error.to_string()))
@@ -640,7 +640,7 @@ impl PySelfAwarenessRuntime {
         let kind = kind.to_owned();
         let text = text.to_owned();
         let signal = signal.map(str::to_owned);
-        self.with_runtime(py, move |runtime| {
+        self.with_runtime(py, character_id, move |runtime| {
             let payload = runtime.prepare_memory_event(&id, &kind, &text, impact, now, signal.as_deref())
                 .map_err(|error| PyValueError::new_err(error.to_string()))?;
             serde_json::to_string(&payload).map_err(|error| PyValueError::new_err(error.to_string()))
@@ -1194,14 +1194,14 @@ impl PySelfAwarenessRuntime {
             for candidate in candidates {
                 let restore_id = id.clone();
                 let restore_candidate = candidate.clone();
-                let restored = self.with_runtime(py, move |runtime| {
+                let restored = self.with_runtime(py, id.as_str(), move |runtime| {
                     restore_stored_envelope(runtime, &restore_id, &restore_candidate, now, runtime_config_json)
                         .map_err(PyValueError::new_err)
                 });
                 match restored {
                     Ok(()) => {
                         let snapshot_id = id.clone();
-                        let aggregate = self.with_runtime(py, move |runtime| {
+                        let aggregate = self.with_runtime(py, snapshot_id.as_str(), move |runtime| {
                             runtime.aggregate_snapshot_json(&snapshot_id, now)
                                 .map_err(|error| PyValueError::new_err(error.to_string()))
                         })?;
@@ -1225,7 +1225,7 @@ impl PySelfAwarenessRuntime {
             py, profile_json, runtime_state_path, legacy_mood_path, now, runtime_config_json,
         )?;
         let snapshot_id = id.clone();
-        let aggregate = self.with_runtime(py, move |runtime| {
+        let aggregate = self.with_runtime(py, snapshot_id.as_str(), move |runtime| {
             runtime.aggregate_snapshot_json(&snapshot_id, now)
                 .map_err(|error| PyValueError::new_err(error.to_string()))
         })?;
