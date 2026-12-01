@@ -109,3 +109,31 @@ pub const DEFAULT_VERY_LONG_AWAY_SECONDS: f64 = 86_400.0;
 pub const MIN_EVENT_HISTORY: usize = 1;
 pub const MIN_DECAY_RATE: f64 = 0.1;
 pub const MAX_DECAY_RATE: f64 = 4.0;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn default_policy_is_valid_and_matches_compatibility_contract() {
+        let policy = EmotionPolicy::default().validate().expect("default policy must validate");
+        assert_eq!(policy.version, POLICY_VERSION);
+        assert_eq!(policy.emotion_half_life_seconds, 22.0 * 60.0);
+        assert_eq!(policy.behavior_half_life_seconds, 55.0 * 60.0);
+        assert_eq!(policy.energy_recovery_per_second, 0.0032);
+        assert_eq!(policy.model_signal_weight, 0.6);
+        assert_eq!(policy.reply_intensity, 35.0);
+        assert_eq!(policy.active_emotion_hysteresis, 8.0);
+    }
+
+    #[test]
+    fn policy_rejects_non_finite_negative_and_out_of_range_values() {
+        let base = EmotionPolicy::default();
+        assert!(EmotionPolicy { emotion_half_life_seconds: f64::NAN, ..base }.validate().is_err());
+        assert!(EmotionPolicy { behavior_half_life_seconds: 0.0, ..base }.validate().is_err());
+        assert!(EmotionPolicy { energy_recovery_per_second: -0.1, ..base }.validate().is_err());
+        assert!(EmotionPolicy { model_signal_weight: 1.01, ..base }.validate().is_err());
+        assert!(EmotionPolicy { reply_intensity: 100.1, ..base }.validate().is_err());
+        assert!(EmotionPolicy { active_emotion_hysteresis: f64::INFINITY, ..base }.validate().is_err());
+    }
+}
