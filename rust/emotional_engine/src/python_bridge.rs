@@ -453,10 +453,13 @@ pub struct PySelfAwarenessRuntime {
 
 impl PySelfAwarenessRuntime {
     fn runtime_for(&self, character_id: &str) -> PyResult<Arc<Mutex<SelfAwarenessRuntime>>> {
+        let id = CharacterId::new(character_id.to_owned())
+            .map_err(|error| PyValueError::new_err(error.to_string()))?;
+        let key = id.as_str();
         if let Some(runtime) = self.runtimes
             .read()
             .map_err(|_| PyRuntimeError::new_err("Rust runtime registry lock is poisoned"))?
-            .get(character_id)
+            .get(key)
             .cloned()
         {
             return Ok(runtime);
@@ -465,7 +468,7 @@ impl PySelfAwarenessRuntime {
             .write()
             .map_err(|_| PyRuntimeError::new_err("Rust runtime registry lock is poisoned"))?;
         Ok(registry
-            .entry(character_id.to_owned())
+            .entry(key.to_owned())
             .or_insert_with(|| Arc::new(Mutex::new(SelfAwarenessRuntime::new())))
             .clone())
     }
