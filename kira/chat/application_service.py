@@ -7,6 +7,7 @@ queueing, prompt composition, provider event normalization or storage.
 from __future__ import annotations
 
 from collections import OrderedDict
+import logging
 import base64
 import binascii
 from dataclasses import dataclass
@@ -40,6 +41,9 @@ from .context_builder import ContextBuilder
 from .coordinator import ChatCoordinator, ChatProviderDispatcher
 from .response_handler import ResponseHandler
 from .history_facade import ChatHistoryFacade
+
+
+_LOGGER = logging.getLogger(__name__)
 
 
 def _record_runtime_event(operation: str, *, trace_id: str | None = None,
@@ -296,8 +300,8 @@ class ChatApplicationService:
         try:
             callback(event)
         except Exception:
-            # A UI observer must not corrupt the request lifecycle.
-            return
+            # A UI observer must not corrupt the request lifecycle, but failures remain diagnosable.
+            _LOGGER.warning("Chat application event observer failed", exc_info=True)
 
     def set_event_publisher(self, publisher: ApplicationEventPublisherPort | None) -> None:
         """Attach the shared typed notification publisher without transferring lifecycle ownership."""
@@ -326,8 +330,15 @@ class ChatApplicationService:
                 metadata=metadata,
             )
         except Exception:
-            # Notifications are best-effort and cannot break request execution.
-            return
+            # Notifications are best-effort and cannot break request execution, but backpressure
+            # and adapter failures must not disappear without a diagnostic.
+            _LOGGER.warning(
+                "Chat notification publication failed: event=%s session=%s request=%s",
+                event_type,
+                session_id,
+                request_id,
+                exc_info=True,
+            )
 
     def _coordinator(self, session_id: str) -> ChatCoordinator:
         coordinator = self._coordinators.get(session_id)
