@@ -133,11 +133,13 @@ impl EmotionalState {
             return Err(format!(
                 concat!(
                     "emotional state contains timestamps later than restore time ",
-                    "(now={now:.6}, updated_at={:.6}, last_interaction={:.6}, ",
-                    "latest_recent_event_at={latest_recent_event_at:.6})",
+                    "(now={:.6}, updated_at={:.6}, last_interaction={:.6}, ",
+                    "latest_recent_event_at={:.6})",
                 ),
+                now,
                 self.updated_at,
                 self.last_interaction,
+                latest_recent_event_at,
             ));
         }
         Ok(())
