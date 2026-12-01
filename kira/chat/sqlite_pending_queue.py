@@ -23,6 +23,7 @@ class SqlitePendingMessageQueue:
         set_error: Callable[[str | None], None],
         note_error: Callable[[BaseException], None],
         max_pending: int,
+        max_spool_bytes: int,
         persistence_error: type[Exception],
     ):
         self._db_path = db_path_provider
@@ -34,6 +35,7 @@ class SqlitePendingMessageQueue:
         self._set_error = set_error
         self._note_error = note_error
         self._max_pending = max(1, int(max_pending))
+        self._max_spool_bytes = max(1, int(max_spool_bytes))
         self._persistence_error = persistence_error
 
     def spool_path(self) -> Path:
@@ -85,20 +87,23 @@ class SqlitePendingMessageQueue:
     def enqueue_locked(self, row) -> bool:
         spool = self.spool_path()
         pending = self._pending()
-        # The in-memory cache is bounded; the durable spool is intentionally not.
-        # Counting spool rows here incorrectly rejects writes at the cache limit,
-        # defeating the purpose of disk-backed overflow protection.
-
+        # Bound both the in-memory cache and durable overflow file so a prolonged
+        # database outage cannot consume unbounded disk space.
         original_size = 0
+        spool_limit_reached = False
         try:
             spool.parent.mkdir(parents=True, exist_ok=True)
             original_size = spool.stat().st_size if spool.exists() else 0
             payload = json.dumps(list(row), ensure_ascii=False, separators=(",", ":")) + "\n"
-            with spool.open("a", encoding="utf-8", newline="") as handle:
-                handle.write(payload)
-                handle.flush()
-                os.fsync(handle.fileno())
-            persisted = True
+            if original_size + len(payload.encode("utf-8")) > self._max_spool_bytes:
+                persisted = False
+                spool_limit_reached = True
+            else:
+                with spool.open("a", encoding="utf-8", newline="") as handle:
+                    handle.write(payload)
+                    handle.flush()
+                    os.fsync(handle.fileno())
+                persisted = True
         except (OSError, TypeError, ValueError) as exc:
             persisted = False
             self._note_error(exc)
@@ -120,15 +125,27 @@ class SqlitePendingMessageQueue:
             )
             return True
         if cached:
-            self._set_error(
-                "SQLite و صف اضطراری دیسک در دسترس نیستند؛ پیام فعلاً فقط در حافظه نگه داشته شد. "
-                "برنامه را نبند تا ذخیره‌سازی بازیابی شود."
-            )
+            if spool_limit_reached:
+                self._set_error(
+                    f"صف اضطراری دیسک به سقف {self._max_spool_bytes} بایت رسیده است؛ "
+                    "پیام فقط در حافظه نگه داشته شد. برنامه را نبند تا ذخیره‌سازی بازیابی شود."
+                )
+            else:
+                self._set_error(
+                    "SQLite و صف اضطراری دیسک در دسترس نیستند؛ پیام فعلاً فقط در حافظه نگه داشته شد. "
+                    "برنامه را نبند تا ذخیره‌سازی بازیابی شود."
+                )
             return True
-        self._set_error(
-            "ذخیره‌سازی ناموفق است و صف اضطراری هم قابل نوشتن نیست؛ پیام جدید ذخیره یا صف‌بندی نشد. "
-            f"صف حافظه به سقف {self._max_pending} پیام رسیده است."
-        )
+        if spool_limit_reached:
+            self._set_error(
+                f"صف اضطراری دیسک به سقف {self._max_spool_bytes} بایت رسیده و صف حافظه هم پر است؛ "
+                "پیام جدید ذخیره یا صف‌بندی نشد."
+            )
+        else:
+            self._set_error(
+                "ذخیره‌سازی ناموفق است و صف اضطراری هم قابل نوشتن نیست؛ پیام جدید ذخیره یا صف‌بندی نشد. "
+                f"صف حافظه به سقف {self._max_pending} پیام رسیده است."
+            )
         return False
 
     def flush_locked(self) -> None:
