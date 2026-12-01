@@ -1,19 +1,39 @@
-//! Versioned, validated emotion policy defaults. Values are compatibility contracts;
-//! change them only with explicit owner approval.
+//! Versioned, validated emotion policy defaults.
+//!
+//! This registry is the single source for deterministic tuning values. Treat every value as a
+//! compatibility contract: change it only with an explicit owner-approved policy version.
 use kira_core::PolicyVersion;
 
 pub const POLICY_VERSION: PolicyVersion = PolicyVersion::INITIAL;
+
+// Temporal decay and energy dynamics.
 pub const EMOTION_HALF_LIFE_SECONDS: f64 = 22.0 * 60.0;
 pub const BEHAVIOR_HALF_LIFE_SECONDS: f64 = 55.0 * 60.0;
 pub const ENERGY_RECOVERY_PER_SECOND: f64 = 0.0032;
-pub const DEFAULT_MODEL_SIGNAL_WEIGHT: f64 = 0.6;
-pub const DEFAULT_REPLY_INTENSITY: f64 = 35.0;
 pub const ACTIVE_EMOTION_HYSTERESIS: f64 = 8.0;
 pub const KIRA_DECAY_RATE: f64 = 0.8;
 pub const REN_DECAY_RATE: f64 = 1.0;
 pub const MIKA_DECAY_RATE: f64 = 1.4;
+pub const MIN_DECAY_RATE: f64 = 0.1;
+pub const MAX_DECAY_RATE: f64 = 4.0;
+pub const DEFAULT_USER_MESSAGE_ENERGY_COST: f64 = 0.7;
+pub const DEFAULT_REPLY_ENERGY_COST: f64 = 0.35;
+pub const DEFAULT_RELATIONSHIP_TENSION_RECOVERY_PER_DAY: f64 = 2.0;
+pub const DEFAULT_WAIT_AFTER_SECONDS: f64 = 2_700.0;
+pub const DEFAULT_AWAY_AFTER_SECONDS: f64 = 21_600.0;
+pub const DEFAULT_VERY_LONG_AWAY_SECONDS: f64 = 86_400.0;
+
+// Signal and reply defaults.
+pub const DEFAULT_MODEL_SIGNAL_WEIGHT: f64 = 0.6;
+pub const DEFAULT_REPLY_INTENSITY: f64 = 35.0;
+
+// Event ledger and history bounds.
 pub const MAX_PROCESSED_EVENT_IDS: usize = 256;
+pub const MAX_EVENT_ID_CHARS: usize = 128;
 pub const MAX_EVENT_HISTORY: usize = 80;
+pub const MIN_EVENT_HISTORY: usize = 1;
+
+// Emotional-memory retention, reinforcement and retrieval scoring.
 pub const MAX_MEMORY_RECORDS: usize = 120;
 pub const INTERACTION_MEMORY_TTL_SECONDS: i64 = 45 * 86_400;
 pub const CHARACTER_EMOTION_MEMORY_TTL_SECONDS: i64 = 90 * 86_400;
@@ -25,6 +45,9 @@ pub const MEMORY_RECALL_RECENCY_HALF_LIFE_SECONDS: f64 = 14.0 * 86_400.0;
 pub const MEMORY_RECALL_SIGNAL_BONUS: f64 = 5.0;
 pub const MEMORY_RECALL_TOKEN_OVERLAP_BONUS: f64 = 24.0;
 pub const MEMORY_RECALL_THRESHOLD: f64 = 8.0;
+pub const MEMORY_TEXT_MAX_CHARS: usize = 280;
+
+// Self-model evidence and reflection limits.
 pub const MAX_SELF_MODEL_EVIDENCE: usize = 128;
 pub const MAX_CAPABILITY_ESTIMATES: usize = 64;
 pub const MAX_CAPABILITY_LIMITS: usize = 64;
@@ -36,56 +59,8 @@ pub const REFLECTION_COOLDOWN_SECONDS: i64 = 300;
 pub const REFLECTION_WINDOW_SECONDS: i64 = 86_400;
 pub const MAX_REFLECTIONS_PER_WINDOW: u32 = 12;
 pub const MAX_REFLECTION_EVIDENCE_REFERENCES: usize = 12;
-pub const MEMORY_TEXT_MAX_CHARS: usize = 280;
 
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct EmotionPolicy {
-    pub version: PolicyVersion,
-    pub emotion_half_life_seconds: f64,
-    pub behavior_half_life_seconds: f64,
-    pub energy_recovery_per_second: f64,
-    pub model_signal_weight: f64,
-    pub reply_intensity: f64,
-    pub active_emotion_hysteresis: f64,
-}
-
-impl Default for EmotionPolicy {
-    fn default() -> Self {
-        Self {
-            version: POLICY_VERSION,
-            emotion_half_life_seconds: EMOTION_HALF_LIFE_SECONDS,
-            behavior_half_life_seconds: BEHAVIOR_HALF_LIFE_SECONDS,
-            energy_recovery_per_second: ENERGY_RECOVERY_PER_SECOND,
-            model_signal_weight: DEFAULT_MODEL_SIGNAL_WEIGHT,
-            reply_intensity: DEFAULT_REPLY_INTENSITY,
-            active_emotion_hysteresis: ACTIVE_EMOTION_HYSTERESIS,
-        }
-    }
-}
-
-impl EmotionPolicy {
-    pub fn validate(self) -> Result<Self, &'static str> {
-        let values = [
-            self.emotion_half_life_seconds,
-            self.behavior_half_life_seconds,
-            self.energy_recovery_per_second,
-            self.model_signal_weight,
-            self.reply_intensity,
-            self.active_emotion_hysteresis,
-        ];
-        if values.iter().any(|value| !value.is_finite() || *value < 0.0)
-            || self.emotion_half_life_seconds == 0.0
-            || self.behavior_half_life_seconds == 0.0
-            || self.model_signal_weight > 1.0
-            || self.reply_intensity > 100.0
-        {
-            return Err("emotion policy contains an invalid value");
-        }
-        Ok(self)
-    }
-}
-
-/// Stable projection thresholds; these preserve the Python-facing output contract.
+// Stable production projection thresholds and labels.
 pub const PROJECTION_SECONDARY_EMOTION_MIN: f64 = 20.0;
 pub const PROJECTION_ACTIVE_BEHAVIOR_MIN: f64 = 16.0;
 pub const PROJECTION_DEFAULT_EMOTION_INTENSITY: f64 = 16.0;
@@ -100,15 +75,190 @@ pub const UNKNOWN_INTERACTION_AGE_SECONDS: f64 = 1.0e9;
 pub const PROJECTION_RECENT_EVENT_COUNT: usize = 12;
 pub const PROJECTION_MEMORY_ID_MAX_CHARS: usize = 64;
 
-pub const DEFAULT_USER_MESSAGE_ENERGY_COST: f64 = 0.7;
-pub const DEFAULT_REPLY_ENERGY_COST: f64 = 0.35;
-pub const DEFAULT_RELATIONSHIP_TENSION_RECOVERY_PER_DAY: f64 = 2.0;
-pub const DEFAULT_WAIT_AFTER_SECONDS: f64 = 2_700.0;
-pub const DEFAULT_AWAY_AFTER_SECONDS: f64 = 21_600.0;
-pub const DEFAULT_VERY_LONG_AWAY_SECONDS: f64 = 86_400.0;
-pub const MIN_EVENT_HISTORY: usize = 1;
-pub const MIN_DECAY_RATE: f64 = 0.1;
-pub const MAX_DECAY_RATE: f64 = 4.0;
+/// Complete validated view of the versioned policy registry.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct EmotionPolicy {
+    pub version: PolicyVersion,
+    /// Exponential half-life used for emotional intensity decay.
+    pub emotion_half_life_seconds: f64,
+    /// Exponential half-life used for behavior-state decay.
+    pub behavior_half_life_seconds: f64,
+    /// Passive energy recovery, in energy points per second.
+    pub energy_recovery_per_second: f64,
+    /// Maximum weight assigned to model-inferred user signals.
+    pub model_signal_weight: f64,
+    /// Default intensity assigned to a generated reply.
+    pub reply_intensity: f64,
+    /// Hysteresis gap used when retaining the active emotion.
+    pub active_emotion_hysteresis: f64,
+    pub kira_decay_rate: f64,
+    pub ren_decay_rate: f64,
+    pub mika_decay_rate: f64,
+    pub min_decay_rate: f64,
+    pub max_decay_rate: f64,
+    pub default_user_message_energy_cost: f64,
+    pub default_reply_energy_cost: f64,
+    pub relationship_tension_recovery_per_day: f64,
+    pub wait_after_seconds: f64,
+    pub away_after_seconds: f64,
+    pub very_long_away_seconds: f64,
+    pub max_processed_event_ids: usize,
+    pub max_event_id_chars: usize,
+    pub max_event_history: usize,
+    pub min_event_history: usize,
+    pub max_memory_records: usize,
+    pub interaction_memory_ttl_seconds: i64,
+    pub character_emotion_memory_ttl_seconds: i64,
+    pub memory_reinforcement_impact: f64,
+    pub memory_max_impact: f64,
+    pub memory_recall_impact_weight: f64,
+    pub memory_recall_recency_base: f64,
+    pub memory_recall_recency_half_life_seconds: f64,
+    pub memory_recall_signal_bonus: f64,
+    pub memory_recall_token_overlap_bonus: f64,
+    pub memory_recall_threshold: f64,
+    pub memory_text_max_chars: usize,
+    pub max_self_model_evidence: usize,
+    pub max_capability_estimates: usize,
+    pub max_capability_limits: usize,
+    pub max_evidence_references: usize,
+    pub max_reflection_ttl_seconds: i64,
+    pub max_tool_observations: usize,
+    pub max_reflection_hint_chars: usize,
+    pub reflection_cooldown_seconds: i64,
+    pub reflection_window_seconds: i64,
+    pub max_reflections_per_window: u32,
+    pub max_reflection_evidence_references: usize,
+    pub projection_secondary_emotion_min: f64,
+    pub projection_active_behavior_min: f64,
+    pub projection_default_emotion_intensity: f64,
+    pub projection_default_energy: f64,
+    pub energy_exhausted_max: i64,
+    pub energy_tired_max: i64,
+    pub energy_low_max: i64,
+    pub energy_normal_max: i64,
+    pub energy_active_max: i64,
+    pub away_hours_threshold_seconds: f64,
+    pub unknown_interaction_age_seconds: f64,
+    pub projection_recent_event_count: usize,
+    pub projection_memory_id_max_chars: usize,
+}
+
+impl Default for EmotionPolicy {
+    fn default() -> Self {
+        Self {
+            version: POLICY_VERSION,
+            emotion_half_life_seconds: EMOTION_HALF_LIFE_SECONDS,
+            behavior_half_life_seconds: BEHAVIOR_HALF_LIFE_SECONDS,
+            energy_recovery_per_second: ENERGY_RECOVERY_PER_SECOND,
+            model_signal_weight: DEFAULT_MODEL_SIGNAL_WEIGHT,
+            reply_intensity: DEFAULT_REPLY_INTENSITY,
+            active_emotion_hysteresis: ACTIVE_EMOTION_HYSTERESIS,
+            kira_decay_rate: KIRA_DECAY_RATE,
+            ren_decay_rate: REN_DECAY_RATE,
+            mika_decay_rate: MIKA_DECAY_RATE,
+            min_decay_rate: MIN_DECAY_RATE,
+            max_decay_rate: MAX_DECAY_RATE,
+            default_user_message_energy_cost: DEFAULT_USER_MESSAGE_ENERGY_COST,
+            default_reply_energy_cost: DEFAULT_REPLY_ENERGY_COST,
+            relationship_tension_recovery_per_day: DEFAULT_RELATIONSHIP_TENSION_RECOVERY_PER_DAY,
+            wait_after_seconds: DEFAULT_WAIT_AFTER_SECONDS,
+            away_after_seconds: DEFAULT_AWAY_AFTER_SECONDS,
+            very_long_away_seconds: DEFAULT_VERY_LONG_AWAY_SECONDS,
+            max_processed_event_ids: MAX_PROCESSED_EVENT_IDS,
+            max_event_id_chars: MAX_EVENT_ID_CHARS,
+            max_event_history: MAX_EVENT_HISTORY,
+            min_event_history: MIN_EVENT_HISTORY,
+            max_memory_records: MAX_MEMORY_RECORDS,
+            interaction_memory_ttl_seconds: INTERACTION_MEMORY_TTL_SECONDS,
+            character_emotion_memory_ttl_seconds: CHARACTER_EMOTION_MEMORY_TTL_SECONDS,
+            memory_reinforcement_impact: MEMORY_REINFORCEMENT_IMPACT,
+            memory_max_impact: MEMORY_MAX_IMPACT,
+            memory_recall_impact_weight: MEMORY_RECALL_IMPACT_WEIGHT,
+            memory_recall_recency_base: MEMORY_RECALL_RECENCY_BASE,
+            memory_recall_recency_half_life_seconds: MEMORY_RECALL_RECENCY_HALF_LIFE_SECONDS,
+            memory_recall_signal_bonus: MEMORY_RECALL_SIGNAL_BONUS,
+            memory_recall_token_overlap_bonus: MEMORY_RECALL_TOKEN_OVERLAP_BONUS,
+            memory_recall_threshold: MEMORY_RECALL_THRESHOLD,
+            memory_text_max_chars: MEMORY_TEXT_MAX_CHARS,
+            max_self_model_evidence: MAX_SELF_MODEL_EVIDENCE,
+            max_capability_estimates: MAX_CAPABILITY_ESTIMATES,
+            max_capability_limits: MAX_CAPABILITY_LIMITS,
+            max_evidence_references: MAX_EVIDENCE_REFERENCES,
+            max_reflection_ttl_seconds: MAX_REFLECTION_TTL_SECONDS,
+            max_tool_observations: MAX_TOOL_OBSERVATIONS,
+            max_reflection_hint_chars: MAX_REFLECTION_HINT_CHARS,
+            reflection_cooldown_seconds: REFLECTION_COOLDOWN_SECONDS,
+            reflection_window_seconds: REFLECTION_WINDOW_SECONDS,
+            max_reflections_per_window: MAX_REFLECTIONS_PER_WINDOW,
+            max_reflection_evidence_references: MAX_REFLECTION_EVIDENCE_REFERENCES,
+            projection_secondary_emotion_min: PROJECTION_SECONDARY_EMOTION_MIN,
+            projection_active_behavior_min: PROJECTION_ACTIVE_BEHAVIOR_MIN,
+            projection_default_emotion_intensity: PROJECTION_DEFAULT_EMOTION_INTENSITY,
+            projection_default_energy: PROJECTION_DEFAULT_ENERGY,
+            energy_exhausted_max: ENERGY_EXHAUSTED_MAX,
+            energy_tired_max: ENERGY_TIRED_MAX,
+            energy_low_max: ENERGY_LOW_MAX,
+            energy_normal_max: ENERGY_NORMAL_MAX,
+            energy_active_max: ENERGY_ACTIVE_MAX,
+            away_hours_threshold_seconds: AWAY_HOURS_THRESHOLD_SECONDS,
+            unknown_interaction_age_seconds: UNKNOWN_INTERACTION_AGE_SECONDS,
+            projection_recent_event_count: PROJECTION_RECENT_EVENT_COUNT,
+            projection_memory_id_max_chars: PROJECTION_MEMORY_ID_MAX_CHARS,
+        }
+    }
+}
+
+impl EmotionPolicy {
+    /// Validate every numeric tuning value and every ordered/capacity constraint.
+    pub fn validate(self) -> Result<Self, &'static str> {
+        let numeric_values = [
+            self.emotion_half_life_seconds, self.behavior_half_life_seconds,
+            self.energy_recovery_per_second, self.model_signal_weight, self.reply_intensity,
+            self.active_emotion_hysteresis, self.kira_decay_rate, self.ren_decay_rate,
+            self.mika_decay_rate, self.min_decay_rate, self.max_decay_rate,
+            self.default_user_message_energy_cost, self.default_reply_energy_cost,
+            self.relationship_tension_recovery_per_day, self.wait_after_seconds,
+            self.away_after_seconds, self.very_long_away_seconds,
+            self.memory_reinforcement_impact, self.memory_max_impact,
+            self.memory_recall_impact_weight, self.memory_recall_recency_base,
+            self.memory_recall_recency_half_life_seconds, self.memory_recall_signal_bonus,
+            self.memory_recall_token_overlap_bonus, self.memory_recall_threshold,
+            self.projection_secondary_emotion_min, self.projection_active_behavior_min,
+            self.projection_default_emotion_intensity, self.projection_default_energy,
+            self.away_hours_threshold_seconds, self.unknown_interaction_age_seconds,
+        ];
+        if numeric_values.iter().any(|value| !value.is_finite() || *value < 0.0)
+            || self.emotion_half_life_seconds == 0.0
+            || self.behavior_half_life_seconds == 0.0
+            || self.memory_recall_recency_half_life_seconds == 0.0
+            || self.model_signal_weight > 1.0
+            || self.reply_intensity > 100.0
+            || self.min_decay_rate > self.max_decay_rate
+            || [self.kira_decay_rate, self.ren_decay_rate, self.mika_decay_rate]
+                .iter().any(|rate| *rate < self.min_decay_rate || *rate > self.max_decay_rate)
+            || self.min_event_history == 0
+            || self.max_event_history < self.min_event_history
+            || self.energy_exhausted_max > self.energy_tired_max
+            || self.energy_tired_max > self.energy_low_max
+            || self.energy_low_max > self.energy_normal_max
+            || self.energy_normal_max > self.energy_active_max
+            || self.max_processed_event_ids == 0 || self.max_event_id_chars == 0
+            || self.max_memory_records == 0 || self.interaction_memory_ttl_seconds <= 0
+            || self.character_emotion_memory_ttl_seconds <= 0 || self.memory_text_max_chars == 0
+            || self.max_self_model_evidence == 0 || self.max_capability_estimates == 0
+            || self.max_capability_limits == 0 || self.max_evidence_references == 0
+            || self.max_reflection_ttl_seconds <= 0 || self.max_tool_observations == 0
+            || self.max_reflection_hint_chars == 0 || self.reflection_cooldown_seconds < 0
+            || self.reflection_window_seconds <= 0 || self.max_reflections_per_window == 0
+            || self.max_reflection_evidence_references == 0
+            || self.projection_recent_event_count == 0 || self.projection_memory_id_max_chars == 0
+        {
+            return Err("emotion policy contains an invalid value or inconsistent bound");
+        }
+        Ok(self)
+    }
+}
 
 #[cfg(test)]
 mod tests {
@@ -124,16 +274,21 @@ mod tests {
         assert_eq!(policy.model_signal_weight, 0.6);
         assert_eq!(policy.reply_intensity, 35.0);
         assert_eq!(policy.active_emotion_hysteresis, 8.0);
+        assert_eq!(policy.max_memory_records, 120);
+        assert_eq!(policy.max_self_model_evidence, 128);
     }
 
     #[test]
-    fn policy_rejects_non_finite_negative_and_out_of_range_values() {
+    fn policy_rejects_non_finite_negative_and_inconsistent_values() {
         let base = EmotionPolicy::default();
         assert!(EmotionPolicy { emotion_half_life_seconds: f64::NAN, ..base }.validate().is_err());
         assert!(EmotionPolicy { behavior_half_life_seconds: 0.0, ..base }.validate().is_err());
         assert!(EmotionPolicy { energy_recovery_per_second: -0.1, ..base }.validate().is_err());
         assert!(EmotionPolicy { model_signal_weight: 1.01, ..base }.validate().is_err());
         assert!(EmotionPolicy { reply_intensity: 100.1, ..base }.validate().is_err());
+        assert!(EmotionPolicy { max_event_history: 0, ..base }.validate().is_err());
+        assert!(EmotionPolicy { min_decay_rate: 5.0, ..base }.validate().is_err());
+        assert!(EmotionPolicy { energy_tired_max: 10, ..base }.validate().is_err());
         assert!(EmotionPolicy { active_emotion_hysteresis: f64::INFINITY, ..base }.validate().is_err());
     }
 }
