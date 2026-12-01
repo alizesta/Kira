@@ -1244,6 +1244,32 @@ fn verify_identity(connection: &Connection, character_id: &CharacterId) -> Resul
     if !character_row {
         return Err(MemoryError::CorruptDatabase("character identity row is missing".to_owned()));
     }
+    if version == SCHEMA_VERSION {
+        let retrieval_tables: i64 = connection.query_row(
+            "SELECT COUNT(*) FROM sqlite_master WHERE type='table'
+             AND name IN ('postings','doc_stats','term_stats','vectors','embedding_indexes','pending_vectors')",
+            [],
+            |row| row.get(0),
+        )?;
+        if retrieval_tables != 6 {
+            return Err(MemoryError::CorruptDatabase("retrieval schema tables are incomplete".to_owned()));
+        }
+        for key in ["doc_count", "total_doc_len", "vector_count"] {
+            let raw: String = connection.query_row(
+                "SELECT value FROM meta WHERE key=?1",
+                params![key],
+                |row| row.get(0),
+            ).optional()?.ok_or_else(|| {
+                MemoryError::CorruptDatabase(format!("required metadata key '{key}' is missing"))
+            })?;
+            let value = raw.parse::<i64>().map_err(|_| {
+                MemoryError::CorruptDatabase(format!("metadata key '{key}' is not an integer"))
+            })?;
+            if value < 0 {
+                return Err(MemoryError::CorruptDatabase(format!("metadata key '{key}' is negative")));
+            }
+        }
+    }
     Ok(())
 }
 
