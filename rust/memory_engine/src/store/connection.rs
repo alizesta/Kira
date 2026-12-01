@@ -1,6 +1,7 @@
 use super::*;
+use std::{mem::ManuallyDrop, ops::Deref};
 
-struct ReaderConnection<'a> {
+pub(super) struct ReaderConnection<'a> {
     connection: ManuallyDrop<Connection>,
     pool: &'a Mutex<Vec<Connection>>,
 }
@@ -75,9 +76,7 @@ impl MemoryStore {
         Ok(&self.database_path)
     }
 
-    /// Insert a fact in one IMMEDIATE transaction. A repeated origin_key is
-    /// idempotent and returns the already-imported row without changing its ID.
-    fn ensure_scope(&self, character_id: &CharacterId) -> Result<(), MemoryError> {
+    pub(super) fn ensure_scope(&self, character_id: &CharacterId) -> Result<(), MemoryError> {
         if character_id != &self.character_id {
             return Err(MemoryError::CharacterMismatch {
                 expected: self.character_id.to_string(),
@@ -87,11 +86,11 @@ impl MemoryStore {
         Ok(())
     }
 
-    fn lock_writer(&self) -> Result<std::sync::MutexGuard<'_, Connection>, MemoryError> {
+    pub(super) fn lock_writer(&self) -> Result<std::sync::MutexGuard<'_, Connection>, MemoryError> {
         self.writer.lock().map_err(|_| MemoryError::LockPoisoned)
     }
 
-    fn open_reader(&self, character_id: &CharacterId) -> Result<ReaderConnection<'_>, MemoryError> {
+    pub(super) fn open_reader(&self, character_id: &CharacterId) -> Result<ReaderConnection<'_>, MemoryError> {
         self.ensure_scope(character_id)?;
         let pooled = self.readers.lock().map_err(|_| MemoryError::LockPoisoned)?.pop();
         let connection = match pooled {
@@ -103,6 +102,4 @@ impl MemoryStore {
         verify_identity(&connection, character_id)?;
         Ok(ReaderConnection { connection: ManuallyDrop::new(connection), pool: &self.readers })
     }
-}
-
 }
