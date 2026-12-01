@@ -357,6 +357,6 @@ mod tests {
         assert!(!runtime_config_differs(&stored, None).unwrap());
         assert!(!runtime_config_differs(&stored, Some(r#"{"decay_rate":0.8}"#)).unwrap());
         assert!(runtime_config_differs(&stored, Some(r#"{"decay_rate":1.4}"#)).unwrap());
-        assert!(runtime_config_differs(&stored, Some("{invalid").is_err());
+        assert!(runtime_config_differs(&stored, Some("{invalid")).is_err());
     }
 }
