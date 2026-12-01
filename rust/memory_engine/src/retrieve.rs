@@ -242,7 +242,7 @@ pub fn reciprocal_rank_fusion(rankings: &[Vec<String>], k: f64) -> HashMap<Strin
 
 /// Combine candidate-only BM25 and vector rankings with reciprocal-rank fusion.
 /// Vector generation remains outside Rust; this function only consumes a supplied vector.
-pub fn retrieve_hybrid(
+pub fn retrieve_hybrid_cached(
     connection: &Connection,
     character_id: &CharacterId,
     query: &str,
@@ -253,6 +253,7 @@ pub fn retrieve_hybrid(
     now: i64,
     term_df_cap: usize,
     flat_index_cap: usize,
+    cached_index: &mut Option<crate::vectors::FlatVectorIndex>,
 ) -> Result<Vec<RetrievedFact>, MemoryError> {
     let lexical = retrieve_lexical(connection, character_id, query, limit, now, term_df_cap)?;
     if !text::needs_recall(query) { return Ok(lexical); }
@@ -295,47 +296,61 @@ pub fn retrieve_hybrid(
         }
         if candidates.is_empty() { return Ok(lexical); }
     }
-    let mut index = crate::vectors::FlatVectorIndex::new(
-        crate::vectors::VectorContract {
-            model_tag: stored_model,
-            dimensions: dimensions as usize,
-            index_version,
-        },
-        flat_index_cap.max(1),
-    );
-    if use_flat_index {
-        let mut statement = connection.prepare(
-            "SELECT fact_id,quantized,scale FROM vectors
-             WHERE character_id=?1 AND model_tag=?2 AND dim=?3",
-        )?;
-        let rows = statement.query_map(params![character_id.as_str(),model,dimensions], |row| {
-            Ok((row.get::<_,String>(0)?,row.get::<_,Vec<u8>>(1)?,row.get::<_,f32>(2)?))
-        })?;
-        for row in rows {
-            let (id,bytes,scale)=row?;
-            if let Some(encoded)=crate::vectors::QuantizedVector::from_bytes(&bytes,scale) {
-                let _ = index.insert(id,encoded);
-            }
-        }
-    } else {
-        for id in &candidates {
-            let row: Option<(Vec<u8>,f32)> = connection.query_row(
-                "SELECT quantized,scale FROM vectors
-                 WHERE character_id=?1 AND fact_id=?2 AND model_tag=?3 AND dim=?4",
-                params![character_id.as_str(),id,model,dimensions],
-                |row| Ok((row.get(0)?,row.get(1)?)),
-            ).optional()?;
-            if let Some((bytes,scale))=row {
+    let contract = crate::vectors::VectorContract {
+        model_tag: stored_model.clone(),
+        dimensions: dimensions as usize,
+        index_version,
+    };
+    let semantic = if use_flat_index {
+        let rebuild = cached_index.as_ref().is_none_or(|index| index.contract() != &contract);
+        if rebuild {
+            let mut index = crate::vectors::FlatVectorIndex::new(contract, flat_index_cap.max(1));
+            let mut statement = connection.prepare(
+                "SELECT fact_id,quantized,scale FROM vectors
+                 WHERE character_id=?1 AND model_tag=?2 AND dim=?3",
+            )?;
+            let rows = statement.query_map(params![character_id.as_str(),model,dimensions], |row| {
+                Ok((row.get::<_,String>(0)?,row.get::<_,Vec<u8>>(1)?,row.get::<_,f32>(2)?))
+            })?;
+            for row in rows {
+                let (id,bytes,scale)=row?;
                 if let Some(encoded)=crate::vectors::QuantizedVector::from_bytes(&bytes,scale) {
-                    let _ = index.insert(id.clone(),encoded);
+                    let _ = index.insert(id,encoded);
+                }
+            }
+            *cached_index = Some(index);
+        }
+        cached_index.as_ref().map(|index| index.search(vector,None,limit.max(1).saturating_mul(2)))
+            .unwrap_or_default()
+    } else {
+        let mut index = crate::vectors::FlatVectorIndex::new(contract, flat_index_cap.max(1));
+        if !candidates.is_empty() {
+            let ids: Vec<&String> = candidates.iter().collect();
+            for chunk in ids.chunks(400) {
+                let placeholders = (0..chunk.len()).map(|i| format!("?{}", i + 2)).collect::<Vec<_>>().join(",");
+                let sql = format!(
+                    "SELECT fact_id,quantized,scale FROM vectors
+                     WHERE character_id=?1 AND model_tag=?{} AND dim=?{} AND fact_id IN ({})",
+                    chunk.len() + 2, chunk.len() + 3, placeholders
+                );
+                let mut statement = connection.prepare(&sql)?;
+                let mut values: Vec<rusqlite::types::Value> = Vec::with_capacity(chunk.len() + 3);
+                values.push(character_id.as_str().into());
+                values.push(model.into());
+                values.push(dimensions.into());
+                values.extend(chunk.iter().map(|id| (*id).as_str().into()));
+                let rows = statement.query_map(rusqlite::params_from_iter(values), |row| {
+                    Ok((row.get::<_,String>(0)?,row.get::<_,Vec<u8>>(1)?,row.get::<_,f32>(2)?))
+                })?;
+                for row in rows {
+                    let (id,bytes,scale)=row?;
+                    if let Some(encoded)=crate::vectors::QuantizedVector::from_bytes(&bytes,scale) {
+                        let _ = index.insert(id,encoded);
+                    }
                 }
             }
         }
-    }
-    let semantic = if use_flat_index {
-        index.search(vector, None, limit.max(1).saturating_mul(2))
-    } else {
-        index.search(vector, Some(&candidates), limit.max(1).saturating_mul(2))
+        index.search(vector,Some(&candidates),limit.max(1).saturating_mul(2))
     };
     let pinned_ids: HashSet<String> = lexical.iter()
         .filter(|item| item.pinned)
