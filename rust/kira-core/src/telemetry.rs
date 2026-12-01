@@ -57,11 +57,19 @@ pub fn record(event: RuntimeEvent) {
         return;
     };
     PENDING_EVENTS.fetch_add(1, Ordering::Relaxed);
+    let dropped_before = DROPPED_EVENTS.swap(0, Ordering::Relaxed);
+    let mut event = event;
+    if dropped_before > 0 {
+        event.details.push((
+            "dropped_diagnostic_events_before_this_record".to_owned(),
+            dropped_before.to_string(),
+        ));
+    }
     if let Err(TrySendError::Full(_)) | Err(TrySendError::Disconnected(_)) =
         sender.try_send(event)
     {
         PENDING_EVENTS.fetch_sub(1, Ordering::Relaxed);
-        DROPPED_EVENTS.fetch_add(1, Ordering::Relaxed);
+        DROPPED_EVENTS.fetch_add(dropped_before + 1, Ordering::Relaxed);
     }
 }
 
@@ -122,6 +130,7 @@ mod tests {
 
     #[test]
     fn record_without_sink_is_a_noop() {
+        assert!(flush(Duration::from_millis(1)));
         record(RuntimeEvent {
             component: "test".to_owned(),
             operation: "no_sink".to_owned(),
