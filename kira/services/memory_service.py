@@ -427,7 +427,12 @@ class MemoryServiceAdapter:
         from ..evidence_memory_embeddings import EmbeddingService
 
         engine = self._engine(character_id)
-        engine.flush_observations()
+        observation_errors = json.loads(engine.flush_observations())
+        if observation_errors:
+            _log.warning(
+                "Rust observation queue reported %d errors for %s; durable history backfill will retry",
+                len(observation_errors), character_id,
+            )
         batch = json.loads(engine.pending_vector_batch(max(1, min(int(limit), 64))))
         if not batch:
             return 0
