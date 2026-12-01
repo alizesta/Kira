@@ -213,7 +213,7 @@ impl MemoryStore {
         let connection = self.open_reader(character_id)?;
         Ok(connection.query_row(
             "SELECT value FROM facts WHERE character_id=?1 AND subject=?2 AND predicate=?3
-             AND tier='active' AND status='active' AND (valid_to IS NULL OR valid_to>?4)
+             AND tier='active' AND status='active' AND valid_from<=?4 AND (valid_to IS NULL OR valid_to>?4)
              ORDER BY created_at DESC, id LIMIT 1",
             params![character_id.as_str(), subject, predicate, now],
             |row| row.get(0),
