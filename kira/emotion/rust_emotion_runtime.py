@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import importlib
 import json
+import logging
 import math
 import re
 import uuid
@@ -15,6 +16,8 @@ from pathlib import Path
 from typing import Any, Mapping, Sequence
 
 from .rust_policy import build_runtime_kwargs
+
+_log = logging.getLogger(__name__)
 
 
 class RustEmotionRuntimeUnavailable(RuntimeError):
@@ -48,7 +51,13 @@ class RustEmotionRuntime:
         runtime_type = getattr(extension, "SelfAwarenessRuntime", None)
         if runtime_type is None:
             raise RustEmotionRuntimeUnavailable("extension lacks SelfAwarenessRuntime")
-        required_runtime_methods = ("production_snapshot_and_save",)
+        required_runtime_methods = (
+            "production_snapshot_and_save",
+            "apply_event_and_save",
+            "process_user_message_and_save",
+            "process_model_signals_and_save",
+            "process_reply_and_save",
+        )
         missing_methods = [
             name for name in required_runtime_methods
             if not callable(getattr(runtime_type, name, None))
@@ -65,8 +74,10 @@ class RustEmotionRuntime:
             from ..runtime_logging import forward_rust_event
             runtime.set_runtime_log_sink(forward_rust_event)
         except Exception:
-            # Telemetry setup is optional and cannot block the authoritative Rust runtime.
-            pass
+            _log.warning(
+                "Rust telemetry sink could not be installed; the native emotion runtime remains authoritative",
+                exc_info=True,
+            )
         return cls(runtime, directory)
 
     @staticmethod
@@ -155,7 +166,7 @@ class RustEmotionRuntime:
             try:
                 self._runtime.flush_runtime_log_sink(1500)
             except Exception:
-                pass
+                _log.warning("Rust telemetry queue did not flush during character close", exc_info=True)
         if not isinstance(saved_path, str) or not saved_path:
             raise RustEmotionRuntimeUnavailable("native character close returned no persistence path")
         self._dirty_since.pop(cid, None)
@@ -337,6 +348,149 @@ class RustEmotionRuntime:
         if applied:
             self._mark_dirty(cid, float(occurred_at))
         return applied
+
+    def apply_event_and_save(
+        self, event: Mapping[str, Any], now: float,
+    ) -> dict[str, Any] | None:
+        if not isinstance(event, Mapping):
+            raise TypeError("event must be a mapping")
+        payload = dict(event)
+        cid = self._id(payload.get("character_id"))
+        timestamp = float(now)
+        if not math.isfinite(timestamp) or timestamp < 0:
+            raise ValueError("event checkpoint timestamp must be finite and non-negative")
+        try:
+            encoded = self._runtime.apply_event_and_save(
+                json.dumps(payload, allow_nan=False, ensure_ascii=False),
+                str(self.directory),
+                timestamp,
+            )
+            result = json.loads(encoded)
+        except Exception as error:
+            raise RustEmotionRuntimeUnavailable(
+                "Rust event transition and checkpoint failed"
+            ) from error
+        if not isinstance(result, dict) or not isinstance(result.get("applied"), bool):
+            raise RustEmotionRuntimeUnavailable("Rust atomic event call returned an invalid response")
+        if not result["applied"]:
+            return None
+        snapshot = result.get("snapshot")
+        if not isinstance(snapshot, dict):
+            raise RustEmotionRuntimeUnavailable("Rust atomic event call returned no production snapshot")
+        self._dirty_since.pop(cid, None)
+        self._last_saved_at[cid] = timestamp
+        return self._normalize_production_snapshot(snapshot)
+
+    def process_user_message(
+        self, character_id: str, text: str, now: float, event_id: str,
+    ) -> list[str]:
+        cid = self._id(character_id)
+        timestamp = float(now)
+        if not math.isfinite(timestamp) or timestamp < 0:
+            raise ValueError("user-message timestamp must be finite and non-negative")
+        if not isinstance(text, str) or not isinstance(event_id, str) or not event_id:
+            raise TypeError("user text and event_id must be non-empty strings")
+        try:
+            encoded = self._runtime.process_user_message_and_save(
+                cid, text, event_id, str(self.directory), timestamp,
+            )
+            result = json.loads(encoded)
+        except Exception as error:
+            raise RustEmotionRuntimeUnavailable(
+                "Rust user-message, memory, feedback and checkpoint transaction failed"
+            ) from error
+        if not isinstance(result, dict):
+            raise RustEmotionRuntimeUnavailable("Rust user-message transaction returned an invalid response")
+        signals = result.get("signals")
+        snapshot = result.get("snapshot")
+        if (
+            not isinstance(signals, list)
+            or any(not isinstance(item, str) for item in signals)
+            or not isinstance(snapshot, dict)
+        ):
+            raise RustEmotionRuntimeUnavailable("Rust user-message transaction returned invalid fields")
+        self._dirty_since.pop(cid, None)
+        self._last_saved_at[cid] = timestamp
+        return signals
+
+    def process_model_signals(
+        self, character_id: str, signals: Sequence[str], now: float, event_id: str,
+    ) -> list[str]:
+        cid = self._id(character_id)
+        timestamp = float(now)
+        if not math.isfinite(timestamp) or timestamp < 0:
+            raise ValueError("model-signal timestamp must be finite and non-negative")
+        if not isinstance(event_id, str) or not event_id:
+            raise TypeError("model-signal event_id must be a non-empty string")
+        try:
+            encoded = self._runtime.process_model_signals_and_save(
+                cid, list(signals), event_id, str(self.directory), timestamp,
+            )
+            result = json.loads(encoded)
+        except Exception as error:
+            raise RustEmotionRuntimeUnavailable(
+                "Rust model-signal filtering, transition and checkpoint failed"
+            ) from error
+        if not isinstance(result, dict):
+            raise RustEmotionRuntimeUnavailable("Rust model-signal transaction returned an invalid response")
+        accepted = result.get("signals")
+        snapshot = result.get("snapshot")
+        applied = result.get("applied")
+        if (
+            not isinstance(accepted, list)
+            or any(not isinstance(item, str) for item in accepted)
+            or not isinstance(applied, bool)
+            or (applied and not isinstance(snapshot, dict))
+            or (not applied and snapshot is not None)
+        ):
+            raise RustEmotionRuntimeUnavailable("Rust model-signal transaction returned invalid fields")
+        if applied:
+            self._dirty_since.pop(cid, None)
+            self._last_saved_at[cid] = timestamp
+        return accepted
+
+    def process_reply(
+        self,
+        character_id: str,
+        emotions: Sequence[str],
+        intensity: float,
+        text: str,
+        now: float,
+        event_id: str,
+    ) -> tuple[list[str], float]:
+        cid = self._id(character_id)
+        timestamp = float(now)
+        if not math.isfinite(timestamp) or timestamp < 0:
+            raise ValueError("reply timestamp must be finite and non-negative")
+        if not isinstance(text, str) or not isinstance(event_id, str) or not event_id:
+            raise TypeError("reply text and event_id must be non-empty strings")
+        try:
+            encoded = self._runtime.process_reply_and_save(
+                cid, list(emotions), float(intensity), text, event_id,
+                str(self.directory), timestamp,
+            )
+            result = json.loads(encoded)
+        except Exception as error:
+            raise RustEmotionRuntimeUnavailable(
+                "Rust reply emotion, relationship, memory and checkpoint transaction failed"
+            ) from error
+        if not isinstance(result, dict):
+            raise RustEmotionRuntimeUnavailable("Rust reply transaction returned an invalid response")
+        normalized = result.get("emotions")
+        level = result.get("intensity")
+        snapshot = result.get("snapshot")
+        if (
+            not isinstance(normalized, list)
+            or any(not isinstance(item, str) for item in normalized)
+            or isinstance(level, bool)
+            or not isinstance(level, (int, float))
+            or not math.isfinite(float(level))
+            or not isinstance(snapshot, dict)
+        ):
+            raise RustEmotionRuntimeUnavailable("Rust reply transaction returned invalid fields")
+        self._dirty_since.pop(cid, None)
+        self._last_saved_at[cid] = timestamp
+        return normalized, float(level)
 
     def observe_reply(self, character_id: str, emotions: Sequence[str], intensity: float, now: float) -> None:
         cid = self._id(character_id)

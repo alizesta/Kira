@@ -62,7 +62,13 @@ missing = [name for name in REQUIRED_EXPORTS if not hasattr(native_module, name)
 if missing:
     raise RuntimeError("kira_emotional_engine is missing exports: " + ", ".join(missing))
 
-REQUIRED_RUNTIME_METHODS = ("production_snapshot_and_save",)
+REQUIRED_RUNTIME_METHODS = (
+    "production_snapshot_and_save",
+    "apply_event_and_save",
+    "process_user_message_and_save",
+    "process_model_signals_and_save",
+    "process_reply_and_save",
+)
 missing_runtime_methods = [
     name for name in REQUIRED_RUNTIME_METHODS
     if not callable(getattr(native_module.SelfAwarenessRuntime, name, None))
@@ -145,6 +151,69 @@ with tempfile.TemporaryDirectory(prefix="kira-emotion-smoke-") as emotion_data_d
         raise RuntimeError(
             "Rust production_snapshot_and_save did not persist its SQLite checkpoint"
         )
+
+    user_turn = json.loads(emotion_runtime.process_user_message_and_save(
+        "kira",
+        "I feel stressed",
+        "smoke-user-turn-1",
+        emotion_data_dir,
+        104.0,
+    ))
+    if not isinstance(user_turn, dict) or "stressed" not in user_turn.get("signals", []):
+        raise RuntimeError("Atomic user-message transition did not return the expected signal")
+
+    model_turn = json.loads(emotion_runtime.process_model_signals_and_save(
+        "kira",
+        ["stressed", "praise"],
+        "smoke-model-turn-1",
+        emotion_data_dir,
+        104.5,
+    ))
+    if (
+        not isinstance(model_turn, dict)
+        or model_turn.get("signals") != ["praise"]
+        or model_turn.get("applied") is not True
+    ):
+        raise RuntimeError("Atomic model-signal filtering did not reject duplicate user evidence")
+
+    reply_turn = json.loads(emotion_runtime.process_reply_and_save(
+        "kira",
+        ["sad"],
+        70.0,
+        "I felt sad during this smoke test.",
+        "smoke-reply-1",
+        emotion_data_dir,
+        105.0,
+    ))
+    if (
+        not isinstance(reply_turn, dict)
+        or reply_turn.get("emotions") != ["sad"]
+        or not isinstance(reply_turn.get("snapshot"), dict)
+    ):
+        raise RuntimeError("Atomic reply transition returned an invalid response")
+
+    event_turn = json.loads(emotion_runtime.apply_event_and_save(
+        json.dumps({
+            "event_id": "smoke-event-1",
+            "character_id": "kira",
+            "occurred_at": 106.0,
+            "confidence": 1.0,
+            "provenance": "system",
+            "payload": {
+                "kind": "initiative",
+                "initiative_kind": "check_in",
+                "intensity": 5.0,
+            },
+        }),
+        emotion_data_dir,
+        106.0,
+    ))
+    if (
+        not isinstance(event_turn, dict)
+        or event_turn.get("applied") is not True
+        or not isinstance(event_turn.get("snapshot"), dict)
+    ):
+        raise RuntimeError("Atomic canonical event transition returned an invalid response")
 if not emotion_runtime.flush_runtime_log_sink(3000):
     raise RuntimeError("Emotion Rust telemetry queue did not drain after atomic snapshot")
 if not any(

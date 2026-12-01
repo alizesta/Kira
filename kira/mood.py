@@ -255,64 +255,50 @@ def detect_feedback(text):
 # ---------------- updates ----------------
 @_serialize_character_transition
 def on_user_message(text, now=None) -> list[str]:
-    """Classify and apply one user turn through the character-scoped Rust aggregate."""
+    """Classify and commit one complete user turn in a single native transaction."""
     timestamp = time.time() if now is None else float(now)
-    found = detect_user_states(text)
-    _apply_authoritative_event(
-        timestamp, "classifier", {"kind": "user_message", "signals": found},
-    )
     from .emotion.rust_runtime_integration import integration
-    integration().observe_authoritative_memories(
-        _current_character_id(), str(text or ""), found, timestamp,
+
+    return integration().process_user_message(
+        _current_character_id(),
+        str(text or ""),
+        timestamp,
+        uuid.uuid4().hex,
     )
-    feedback = detect_feedback(text)
-    if feedback:
-        _apply_authoritative_feedback(timestamp, feedback)
-    return found
 
 
 @_serialize_character_transition
 def on_model_user_states(states, now=None) -> list[str]:
-    """Apply model-provided user-state evidence through Rust without double-counting."""
+    """Filter and apply model evidence against current Rust state in one transaction."""
     timestamp = time.time() if now is None else float(now)
     from .emotion.rust_runtime_integration import integration
-    manager = integration()
-    new = manager.unseen_model_signals(_current_character_id(), list(states or ()))
-    if new:
-        weight = manager.default_model_signal_weight(_current_character_id())
-        _apply_authoritative_event(
-            timestamp, "model_inference",
-            {"kind": "model_signals", "signals": new, "weight": weight},
-        )
-    return new
+
+    return integration().process_model_signals(
+        _current_character_id(),
+        [str(item) for item in (states or ())],
+        timestamp,
+        uuid.uuid4().hex,
+    )
 
 
 @_serialize_character_transition
 def on_reply(emotions, intensity=None, now=None, text=""):
-    """Submit model-selected reply emotions to Rust exactly once."""
+    """Commit reply emotion, relationship effects and optional reply memory together."""
     timestamp = time.time() if now is None else float(now)
-    from .emotion.rust_runtime_integration import integration
-    valid, level = integration().normalize_reply_emotions(
-        _current_character_id(), list(emotions or []),
-        float(intensity) if intensity is not None else 35.0,
-    )
     try:
         repetition.record(_current_character_id(), text)
     except Exception:
         _log.debug("Could not update reply repetition guard", exc_info=True)
-    result = _apply_authoritative_event(
-        timestamp, "character_runtime",
-        {"kind": "reply", "emotions": valid, "intensity": level},
-    )
     from .emotion.rust_runtime_integration import integration
-    manager = integration()
-    impact = manager.reply_memory_impact(_current_character_id(), valid, level, str(text or ""))
-    if impact is not None:
-        manager.observe_authoritative_memory(
-            _current_character_id(), "kira_emotion", str(text), impact,
-            timestamp, None,
-        )
-    return result
+
+    return integration().process_reply(
+        _current_character_id(),
+        list(emotions or []),
+        float(intensity) if intensity is not None else 35.0,
+        str(text or ""),
+        timestamp,
+        uuid.uuid4().hex,
+    )
 
 
 @_serialize_character_transition

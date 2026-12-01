@@ -421,23 +421,63 @@ class RustEmotionIntegration:
             raise RustEmotionRuntimeError("authoritative memory aggregate is unavailable")
         return aggregate.reply_memory_impact(emotions, intensity, text)
 
+    def process_user_message(
+        self, character_id: str, text: str, now: float, event_id: str,
+    ) -> list[str]:
+        cid = RustEmotionRuntime._id(character_id)
+        aggregate = self._runtimes.get(cid)
+        if aggregate is None:
+            raise RustEmotionRuntimeError(f"Rust runtime is not open for character {cid}")
+        try:
+            return aggregate.process_user_message(cid, text, now, event_id)
+        except Exception as error:
+            raise RustEmotionRuntimeError(
+                f"Rust user-message transaction failed for {cid}; no Python state fallback was used"
+            ) from error
+
+    def process_model_signals(
+        self, character_id: str, signals: list[str], now: float, event_id: str,
+    ) -> list[str]:
+        cid = RustEmotionRuntime._id(character_id)
+        aggregate = self._runtimes.get(cid)
+        if aggregate is None:
+            raise RustEmotionRuntimeError(f"Rust runtime is not open for character {cid}")
+        try:
+            return aggregate.process_model_signals(cid, signals, now, event_id)
+        except Exception as error:
+            raise RustEmotionRuntimeError(
+                f"Rust model-signal transaction failed for {cid}; no Python state fallback was used"
+            ) from error
+
+    def process_reply(
+        self, character_id: str, emotions: list[str], intensity: float,
+        text: str, now: float, event_id: str,
+    ) -> tuple[list[str], float]:
+        cid = RustEmotionRuntime._id(character_id)
+        aggregate = self._runtimes.get(cid)
+        if aggregate is None:
+            raise RustEmotionRuntimeError(f"Rust runtime is not open for character {cid}")
+        try:
+            return aggregate.process_reply(cid, emotions, intensity, text, now, event_id)
+        except Exception as error:
+            raise RustEmotionRuntimeError(
+                f"Rust reply transaction failed for {cid}; no Python state fallback was used"
+            ) from error
+
     def apply_event(
         self, character_id: str, event: dict[str, Any], now: float,
     ) -> Any:
-        """Apply one canonical event to the native character aggregate and persist it."""
-        if not character_id in self._runtimes:
-            raise RustEmotionRuntimeError("Rust runtime is not open for canonical events")
-        aggregate = self._runtimes.get(character_id)
+        """Apply and durably checkpoint one canonical event under one native character lock."""
+        cid = RustEmotionRuntime._id(character_id)
+        aggregate = self._runtimes.get(cid)
         if aggregate is None:
-            raise RustEmotionRuntimeError("Rust emotional aggregate is unavailable")
-        if not aggregate.apply_event(event):
-            return None
-        aggregate.save(character_id, now)
-        result = aggregate.production_snapshot(character_id, now)
-        # The projection advances time and may expire transient state; persist
-        # that post-projection generation as well as the canonical event.
-        aggregate.save(character_id, now)
-        return result
+            raise RustEmotionRuntimeError(f"Rust runtime is not open for character {cid}")
+        try:
+            return aggregate.apply_event_and_save(event, now)
+        except Exception as error:
+            raise RustEmotionRuntimeError(
+                f"Rust event transition and checkpoint failed for {cid}"
+            ) from error
 
 
 

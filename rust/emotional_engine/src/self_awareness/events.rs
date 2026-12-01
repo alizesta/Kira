@@ -2,6 +2,18 @@
 use super::*;
 
 impl SelfAwarenessRuntime {
+fn derived_event_id(base: &str, suffix: &str) -> Result<String, SelfAwarenessError> {
+    let value = format!("{base}:{suffix}");
+    if value.trim().is_empty()
+        || value.chars().count() > crate::policy::MAX_EVENT_ID_CHARS
+    {
+        return Err(SelfAwarenessError::Emotion(
+            "derived event_id exceeds the supported character limit".to_owned(),
+        ));
+    }
+    Ok(value)
+}
+
     /// Apply a validated, character-scoped event through the single Rust transition boundary.
     /// Returns false for a previously accepted event ID; duplicates do not mutate state.
     pub fn apply_event(&mut self, event: &EmotionEvent) -> Result<bool, SelfAwarenessError> {
@@ -90,6 +102,166 @@ impl SelfAwarenessRuntime {
         Ok(Some(EmotionEventPayload::MemoryCreated { memory }))
     }
 
+    /// Apply a sequence of canonical events as one character-state transaction.
+    /// The staged aggregate is committed only after every event validates and applies.
+    pub fn apply_event_batch(
+        &mut self,
+        id: &CharacterId,
+        events: &[EmotionEvent],
+    ) -> Result<Vec<EventApplyOutcome>, SelfAwarenessError> {
+        let mut staged = self.state(id)?.clone();
+        let mut outcomes = Vec::with_capacity(events.len());
+        for event in events {
+            outcomes.push(
+                staged
+                    .apply_event(id, event.clone())
+                    .map_err(SelfAwarenessError::Emotion)?,
+            );
+        }
+        *self.state_mut(id)? = staged;
+        Ok(outcomes)
+    }
+
+    /// Classify, mutate emotion/relationship/learning, create interaction memories,
+    /// and record explicit feedback under one Rust aggregate transaction.
+    pub fn process_user_message(
+        &mut self,
+        id: &CharacterId,
+        text: &str,
+        now: f64,
+        event_id: &str,
+    ) -> Result<Vec<UserSignal>, SelfAwarenessError> {
+        check_time(now)?;
+        let signals = crate::classifier::classify_user_message(text);
+        let feedback = crate::classifier::classify_feedback(text);
+        let extra_event = if feedback.is_some() { 1 } else { 0 };
+        let mut events = Vec::with_capacity(1 + signals.len() + extra_event);
+        events.push(EmotionEvent {
+            event_id: event_id.to_owned(),
+            character_id: id.as_str().to_owned(),
+            occurred_at: now,
+            confidence: 1.0,
+            provenance: EventProvenance::Classifier,
+            payload: EmotionEventPayload::UserMessage {
+                signals: signals.clone(),
+            },
+        });
+
+        for (index, (signal, impact)) in
+            crate::memory::interaction_memory_candidates(&signals).into_iter().enumerate()
+        {
+            if let Some(payload) =
+                self.prepare_memory_event(id, "interaction", text, impact, now, Some(signal))?
+            {
+                events.push(EmotionEvent {
+                    event_id: derived_event_id(event_id, &format!("memory:{index}"))?,
+                    character_id: id.as_str().to_owned(),
+                    occurred_at: now,
+                    confidence: 1.0,
+                    provenance: EventProvenance::System,
+                    payload,
+                });
+            }
+        }
+
+        if let Some(category) = feedback {
+            events.push(EmotionEvent {
+                event_id: derived_event_id(event_id, "feedback")?,
+                character_id: id.as_str().to_owned(),
+                occurred_at: now,
+                confidence: 1.0,
+                provenance: EventProvenance::Classifier,
+                payload: EmotionEventPayload::Feedback {
+                    category,
+                    evidence_confidence: 1.0,
+                },
+            });
+        }
+
+        self.apply_event_batch(id, &events)?;
+        Ok(signals)
+    }
+
+    /// Filter and apply model-proposed signals against the character's latest accepted
+    /// user signals in one native transaction. The model never supplies authoritative state.
+    pub fn process_model_signals(
+        &mut self,
+        id: &CharacterId,
+        names: &[String],
+        now: f64,
+        event_id: &str,
+    ) -> Result<Vec<UserSignal>, SelfAwarenessError> {
+        check_time(now)?;
+        let proposed: Vec<UserSignal> = names
+            .iter()
+            .filter_map(|name| UserSignal::parse(name))
+            .collect();
+        let unseen = self.unseen_model_signals(id, &proposed)?;
+        if unseen.is_empty() {
+            return Ok(Vec::new());
+        }
+        let event = EmotionEvent {
+            event_id: event_id.to_owned(),
+            character_id: id.as_str().to_owned(),
+            occurred_at: now,
+            confidence: 1.0,
+            provenance: EventProvenance::ModelInference,
+            payload: EmotionEventPayload::ModelSignals {
+                signals: unseen.clone(),
+                weight: DEFAULT_MODEL_SIGNAL_WEIGHT,
+            },
+        };
+        self.apply_event_batch(id, &[event])?;
+        Ok(unseen)
+    }
+
+    /// Apply reply emotion, relationship effects and its optional emotional-memory
+    /// record as one staged character-state transaction.
+    pub fn process_reply(
+        &mut self,
+        id: &CharacterId,
+        emotions: &[String],
+        intensity: f64,
+        text: &str,
+        now: f64,
+        event_id: &str,
+    ) -> Result<(Vec<String>, f64), SelfAwarenessError> {
+        check_time(now)?;
+        let (normalized, level) =
+            crate::events::normalize_reply_emotions(emotions.to_vec(), intensity)
+                .map_err(SelfAwarenessError::Emotion)?;
+        let mut events = Vec::with_capacity(2);
+        events.push(EmotionEvent {
+            event_id: event_id.to_owned(),
+            character_id: id.as_str().to_owned(),
+            occurred_at: now,
+            confidence: 1.0,
+            provenance: EventProvenance::CharacterRuntime,
+            payload: EmotionEventPayload::Reply {
+                emotions: normalized.clone(),
+                intensity: level,
+            },
+        });
+
+        if let Some(impact) = crate::memory::reply_memory_impact(&normalized, level, text) {
+            if let Some(payload) =
+                self.prepare_memory_event(id, "kira_emotion", text, impact, now, None)?
+            {
+                events.push(EmotionEvent {
+                    event_id: derived_event_id(event_id, "memory")?,
+                    character_id: id.as_str().to_owned(),
+                    occurred_at: now,
+                    confidence: 1.0,
+                    provenance: EventProvenance::System,
+                    payload,
+                });
+            }
+        }
+
+        self.apply_event_batch(id, &events)?;
+        Ok((normalized, level))
+    }
+
     /// Apply a user turn atomically; a rejected turn leaves the emotional state unchanged.
     pub fn observe_user_turn(
         &mut self,
@@ -148,5 +320,84 @@ impl SelfAwarenessRuntime {
     pub fn advance(&mut self, id: &CharacterId, now: f64) -> Result<(), SelfAwarenessError> {
         self.state_mut(id)?.advance(id, now)?;
         Ok(())
+    }
+}
+
+
+#[cfg(test)]
+mod transaction_tests {
+    use super::*;
+    use crate::identity::CharacterProfile;
+    use std::collections::BTreeMap;
+
+    fn character_runtime() -> (SelfAwarenessRuntime, CharacterId) {
+        let id = CharacterId::new("kira").unwrap();
+        let profile = CharacterProfile {
+            id: id.clone(),
+            display_name: "Kira".to_owned(),
+            identity_version: 1,
+            baseline_traits: BTreeMap::new(),
+        };
+        let mut runtime = SelfAwarenessRuntime::new();
+        runtime.register(profile, 0.0).unwrap();
+        (runtime, id)
+    }
+
+    #[test]
+    fn event_batch_rolls_back_all_character_domains_on_late_failure() {
+        let (mut runtime, id) = character_runtime();
+        let before = runtime.aggregate_snapshot_json(&id, 100.0).unwrap();
+        let valid = EmotionEvent {
+            event_id: "turn-valid".to_owned(),
+            character_id: id.as_str().to_owned(),
+            occurred_at: 101.0,
+            confidence: 1.0,
+            provenance: EventProvenance::Classifier,
+            payload: EmotionEventPayload::UserMessage {
+                signals: vec![UserSignal::Praise],
+            },
+        };
+        let invalid = EmotionEvent {
+            event_id: "turn-invalid".to_owned(),
+            character_id: id.as_str().to_owned(),
+            occurred_at: 101.0,
+            confidence: 1.0,
+            provenance: EventProvenance::Classifier,
+            payload: EmotionEventPayload::Feedback {
+                category: FeedbackCategory::LikedSupport,
+                evidence_confidence: 1.5,
+            },
+        };
+
+        assert!(runtime.apply_event_batch(&id, &[valid, invalid]).is_err());
+        let after = runtime.aggregate_snapshot_json(&id, 100.0).unwrap();
+        assert_eq!(after, before);
+    }
+
+    #[test]
+    fn user_message_bundle_commits_memory_and_is_idempotent() {
+        let (mut runtime, id) = character_runtime();
+        let signals = runtime
+            .process_user_message(&id, "I feel stressed", 100.0, "turn-1")
+            .unwrap();
+        assert!(signals.contains(&UserSignal::Stressed));
+        let memories = runtime.memories_json(&id, 100).unwrap();
+        assert!(memories.contains("I feel stressed"));
+
+        let before = runtime.aggregate_snapshot_json(&id, 100.0).unwrap();
+        let duplicate = runtime
+            .process_user_message(&id, "I feel stressed", 100.0, "turn-1")
+            .unwrap();
+        assert_eq!(duplicate, signals);
+        let after = runtime.aggregate_snapshot_json(&id, 100.0).unwrap();
+        assert_eq!(after, before);
+        assert_eq!(
+            runtime
+                .state(&id)
+                .unwrap()
+                .emotional_memory_count(&id, 100)
+                .unwrap(),
+            1
+        );
     }
 }

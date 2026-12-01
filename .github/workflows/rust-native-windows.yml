@@ -1,0 +1,33 @@
+name: Rust Native Windows Build (Manual)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: rust-native-windows-manual
+  cancel-in-progress: false
+
+jobs:
+  native-build:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Set up stable Rust MSVC toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-msvc
+
+      - name: Build, install and smoke-test both PyO3 extensions
+        shell: cmd
+        run: scripts\\build_rust_extension.bat

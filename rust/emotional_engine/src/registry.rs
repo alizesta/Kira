@@ -4,7 +4,7 @@ use crate::runtime::CharacterState;
 use crate::snapshot::{CharacterSnapshot, SnapshotError};
 use std::collections::HashMap;
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct CharacterRegistry {
     states: HashMap<CharacterId, CharacterState>,
 }

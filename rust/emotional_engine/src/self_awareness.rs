@@ -5,8 +5,8 @@
 //! explicit time and returns typed projections. Characters share implementation, never state.
 //! The facade root owns shared types and time validation; operation modules stay responsibility-scoped.
 use crate::events::{
-    EmotionEvent, EmotionEventPayload, EventApplyOutcome, FeedbackCategory, RuntimeEventEffects,
-    UserSignal,
+    EmotionEvent, EmotionEventPayload, EventApplyOutcome, EventProvenance, FeedbackCategory,
+    RuntimeEventEffects, UserSignal,
 };
 use crate::identity::{CharacterId, CharacterProfile};
 use crate::introspection::{EvidenceStatus, ReflectionHint, SelfModel, MAX_TOOL_OBSERVATIONS};
@@ -18,7 +18,7 @@ mod types;
 use crate::policy::MEMORY_TEXT_MAX_CHARS;
 pub use types::{ReplyObservation, SelfAwarenessError, SelfAwarenessView, UserTurn};
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct SelfAwarenessRuntime {
     registry: CharacterRegistry,
 }

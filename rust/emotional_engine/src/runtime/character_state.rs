@@ -67,6 +67,7 @@ fn with_snapshot_event_ledger(payload: &str, ids: &[String]) -> Result<String, S
     serde_json::to_string(&value).map_err(|error| SnapshotError::Serialization(error.to_string()))
 }
 
+#[derive(Clone)]
 pub struct CharacterState {
     profile: CharacterProfile,
     emotional_engine: EmotionalEngine,

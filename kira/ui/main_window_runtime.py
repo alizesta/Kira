@@ -849,7 +849,9 @@ class RuntimeController(RuntimeVoiceMixin, WindowFeatureController):
             # derived mood back as a new emotional event.
             self.context.adapters.director.tick()
         except Exception:                                         # noqa: BLE001
-            pass
+            _log.exception(
+                "Unable to apply the authoritative Rust mood projection to the avatar"
+            )
 
     def open_memory_dialog(self):
         character_id = self.context.services.character_service.active_id(self.context.services.settings)

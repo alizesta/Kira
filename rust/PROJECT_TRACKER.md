@@ -655,6 +655,19 @@ The owner explicitly approved dropping the existing long-term-memory contents in
 - No Cargo build, PyO3 rebuild/import, tests, benchmark, or Windows runtime session was run. Owner should rebuild/restart Kira and inspect the same telemetry operations; expected result is frame projections without a checkpoint write on every frame, with checkpoint writes only for dirty state and final close.
 
 
+## Owner-requested ten-finding remediation — 2026-12-02
+
+**Status:** SOURCE IMPLEMENTATION PREPARED — STATIC REVIEW / OWNER BUILD AND TESTING PENDING.
+
+- Findings 1, 5, 6 and 8 were checked against the current source: production Rust unwrap/expect hits were not found; bounded memory/event/history limits already exist; bridge validation and poisoned-lock error conversion already exist; the cited recent architecture commits are documentation-only.
+- Findings 3, 4 and 7 are addressed by per-character staged Rust transactions for user messages, model-proposed signals, replies and canonical events. The matching aggregate checkpoint is written before the in-memory state is committed; a failed transition or checkpoint leaves the live aggregate unchanged.
+- Finding 2: optional telemetry and avatar-projection exception catches now emit diagnostics instead of silently discarding errors.
+- Finding 9: the prior read-only/coalesced avatar projection and dirty-checkpoint correction remains in place; no duplicate persistence rewrite is introduced.
+- Finding 10: added a manual-only Windows native build workflow and extended the build/smoke guards to require the atomic PyO3 APIs.
+- Owner verification remains pending. No Cargo build, PyO3 build/import, tests, benchmark or GitHub Actions run was performed by the agent.
+
+**Scope boundary:** This owner-directed list is not a completion claim for Project Integrity Tasks 1–3. Task 1 still requires the separate complete repository-wide audit; Task 3 remains blocked until Task 1 and remediation are reviewed.
+
 ### Periodic runtime telemetry capture window — 2026-12-01
 
 **Status:** [x] SOURCE IMPLEMENTED — OWNER TEST / WINDOWS RUNTIME VERIFICATION PENDING.
