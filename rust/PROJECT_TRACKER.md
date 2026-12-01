@@ -247,8 +247,8 @@ Order: Memory Task 1 → 2 → 3 → 4 → 5 → 6 → 7. Tasks 2 and 3 may proc
 - No production module imports a removed memory module.
 - Only the adapters listed in Scope remain.
 ### Memory Task 7 — Integration & Acceptance
-**Status:** [~] — @ChatGPT
-**Progress:** Reviewing production registration, lifecycle/shutdown durability, bridge/package integration and stale ownership documentation. Owner-run builds, parity, migration, crash-recovery and benchmarks remain excluded from agent execution.
+**Status:** [x] DONE — IMPLEMENTATION COMPLETE; OWNER TESTING PENDING (@ChatGPT)
+**Progress:** Reviewed production ModuleManager registration/order, per-character startup/migration, native error behavior and Windows updater triggers. Added a PyO3 checkpoint/backup API and MemoryServiceAdapter shutdown handling that blocks new workers, drains active workers with a 15-second deadline, checkpoints each opened character store and releases handles on disposal; added source regression coverage. Updated Rust architecture/bridge/parity docs and both master ownership documents with the production boundary and owner acceptance checklist. No tests, builds, migration, crash-recovery checks or benchmarks were run. Memory Task 2 remains owner-deferred with Cargo.lock regeneration pending; all runtime acceptance remains owner-managed.
 
 **Scope**
 - Integrate Memory Tasks 1–6 into the production path; update `rust/ARCHITECTURE.md`, `rust/PYTHON_BRIDGE.md`, `PARITY_MATRIX.md` (memory rows), `docs/ARCHITECTURE_MASTER.md` and `docs/MODULE_OWNERSHIP.md` (Memory owner).
