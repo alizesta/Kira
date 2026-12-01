@@ -122,7 +122,7 @@ class InitiativeApplicationService:
                 candidates=candidates,
             )
             initiative_context.validate()
-        except (AttributeError, KeyError, TypeError, ValueError, OverflowError):
+        except Exception:
             _log.warning("Initiative cross-domain contract rejected character %s", character_id, exc_info=True)
             return None
         history_by_character = settings.get("character_initiative_history")
