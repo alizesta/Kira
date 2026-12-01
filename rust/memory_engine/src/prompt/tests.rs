@@ -1,6 +1,4 @@
 use super::*;
-
-    use super::*;
     use crate::store::FactDraft;
     use std::{fs, time::{SystemTime, UNIX_EPOCH}};
 
