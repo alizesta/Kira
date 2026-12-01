@@ -70,7 +70,7 @@ pub fn build_emotional_prompt(state: &Value, mode: &str) -> String {
     if mode == "chat" {
         let emotion = string(state, "emotion", "neutral");
         let intensity = number(state, "intensity", 0.0).round() as i64;
-        if intensity >= 25 {
+        if intensity >= crate::policy::PROMPT_MIN_EMOTION_INTENSITY {
             lines.push(format!(
                 "Emotional expression guidance: {emotion} ~{intensity}/100 - {}. Keep emotional continuity; avoid abrupt mood flips.",
                 emotion_style(emotion)
@@ -89,10 +89,10 @@ pub fn build_emotional_prompt(state: &Value, mode: &str) -> String {
         };
         lines.push(format!(
             "Energy: {energy_label} ({}/100) - {energy_guidance}.",
-            number(state, "energy", 76.0).round() as i64
+            number(state, "energy", crate::policy::PROJECTION_DEFAULT_ENERGY).round() as i64
         ));
         if let Some(behaviors) = state.get("behaviors").and_then(Value::as_array) {
-            let disposition: Vec<String> = behaviors.iter().take(2).filter_map(|item| {
+            let disposition: Vec<String> = behaviors.iter().take(crate::policy::PROMPT_MAX_BEHAVIOR_ITEMS).filter_map(|item| {
                 let name = item.get(0)?.as_str()?;
                 Some(format!("{name} ({})", behavior_style(name)))
             }).collect();
@@ -123,9 +123,9 @@ pub fn build_emotional_prompt(state: &Value, mode: &str) -> String {
         lines.insert(0, "Delivery note for this practical request (substance and accuracy unchanged):".to_owned());
     }
     if let Some(memories) = state.get("emotional_memories").and_then(Value::as_array) {
-        let snippets: Vec<String> = memories.iter().take(4).filter_map(|item| {
+        let snippets: Vec<String> = memories.iter().take(crate::policy::PROMPT_MAX_MEMORY_ITEMS).filter_map(|item| {
             let text = item.get("text")?.as_str()?.trim();
-            if text.is_empty() { None } else { Some(text.chars().take(280).collect()) }
+            if text.is_empty() { None } else { Some(text.chars().take(crate::policy::MEMORY_TEXT_MAX_CHARS).collect()) }
         }).collect();
         if !snippets.is_empty() {
             lines.push(format!("Relevant emotional memory (Rust): {}", snippets.join(" | ")));
@@ -134,8 +134,8 @@ pub fn build_emotional_prompt(state: &Value, mode: &str) -> String {
     if let Some(relation) = state.get("relationship").filter(|v| v.is_object()) {
         lines.push(format!(
             "Relationship continuity (Rust): trust {}/100, closeness {}/100, tension {}/100",
-            number(relation, "trust", 50.0).round() as i64,
-            number(relation, "closeness", 28.0).round() as i64,
+            number(relation, "trust", crate::policy::DEFAULT_RELATIONSHIP_TRUST).round() as i64,
+            number(relation, "closeness", crate::policy::DEFAULT_RELATIONSHIP_CLOSENESS).round() as i64,
             number(relation, "tension", 0.0).round() as i64,
         ));
     }
