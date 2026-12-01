@@ -223,7 +223,7 @@ pub fn update_item(store: &MemoryStore, character_id: &CharacterId, item_id: &st
 }
 
 pub fn delete_item(store: &MemoryStore, character_id: &CharacterId, item_id: &str) -> Result<bool, MemoryError> {
-    if let Some(fact) = store.list_facts(character_id, true, 10_000)? .into_iter().find(|fact| fact.id.as_str() == item_id || (fact.legacy && fact.origin_key.as_deref() == Some(item_id))) {
+    if let Some(fact) = store.list_facts(character_id, true, 10_000)? .into_iter().find(|fact| fact.id.as_str() == item_id) {
         return store.delete_fact(character_id, &fact.id);
     }
     if store.list_summaries(character_id, 10_000)?.iter().any(|summary| summary.id == item_id) {
