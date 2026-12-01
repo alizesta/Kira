@@ -73,7 +73,7 @@ pub fn resolve_emotion_name_json(name: &str, emotions_json: &str) -> PyResult<Op
 
 
 /// Parse signal names, rejecting any unknown name. Used wherever the caller owns the vocabulary.
-fn parse_signals_strict(names: Vec<String>) -> PyResult<Vec<UserSignal>> {
+pub(super) fn parse_signals_strict(names: Vec<String>) -> PyResult<Vec<UserSignal>> {
     names
         .into_iter()
         .map(|name| {
@@ -86,7 +86,7 @@ fn parse_signals_strict(names: Vec<String>) -> PyResult<Vec<UserSignal>> {
 /// Parse signal names, skipping unsupported ones. Language-model tags are untrusted, and Python
 /// parity requires unsupported model tags to be ignored; everything that survives this filter is
 /// then validated strictly by `parse_signals_strict` on the way into the engine.
-fn parse_supported_model_signals(names: &[String]) -> Vec<UserSignal> {
+pub(super) fn parse_supported_model_signals(names: &[String]) -> Vec<UserSignal> {
     names
         .iter()
         .filter_map(|name| UserSignal::parse(name))
