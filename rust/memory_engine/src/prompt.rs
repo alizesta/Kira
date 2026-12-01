@@ -175,7 +175,7 @@ fn overlap(text: &str, query: &str) -> usize {
 fn render_fact(fact: &FactRecord, now: i64) -> String {
     let mut value = fact.text.trim().to_owned();
     if value.is_empty() { value = format!("{}: {}", fact.subject, fact.value); }
-    let date = unix_date(fact.created_at);
+    let date = format_date(fact.created_at);
     let mut marks = Vec::new();
     if fact.status == "uncertain" { marks.push("unsure"); }
     if fact.status == "superseded" { marks.push("changed"); }
@@ -185,7 +185,7 @@ fn render_fact(fact: &FactRecord, now: i64) -> String {
     value
 }
 
-fn unix_date(timestamp: i64) -> String {
+pub fn format_date(timestamp: i64) -> String {
     if timestamp < 0 { return String::new(); }
     let days = timestamp / 86_400;
     let z = days + 719_468;
