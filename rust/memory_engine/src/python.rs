@@ -522,17 +522,14 @@ impl PyMemoryEngine {
     fn verification_json(&self, py: Python<'_>) -> PyResult<String> {
         let store = Arc::clone(&self.store);
         let character = self.character_id.clone();
-        let timeout = self.timeout_ms;
+        let timeout = self.timeout_ms.max(5_000);
         py.detach(move || bounded_read(store, timeout, move |store| {
-            let facts = store.list_facts(&character, true, 10_000)?;
-            let mut evidence = 0usize;
-            for fact in &facts {
-                evidence = evidence.saturating_add(store.evidence_for_fact(&character, &fact.id)?.len());
-            }
+            let facts = store.list_facts(&character, true, 10_000)?.len();
+            let evidence = store.evidence_count(&character)?;
             let summaries = store.list_summaries(&character, 10_000)?.len();
             let voice = store.list_voice_samples(&character, 10_000)?.len();
             let habits = store.get_habits(&character)?.is_some();
-            Ok(json!({"facts":facts.len(),"evidence":evidence,"summaries":summaries,"voice":voice,"habits":habits}).to_string())
+            Ok(json!({"facts":facts,"evidence":evidence,"summaries":summaries,"voice":voice,"habits":habits}).to_string())
         }))
     }
 
