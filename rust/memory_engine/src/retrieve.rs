@@ -1,6 +1,6 @@
 //! Candidate-only lexical retrieval, pinned identity and recency annotations.
 use crate::{index::{BM25_B, BM25_K1}, text, CharacterId, MemoryError};
-use rusqlite::{params, Connection};
+use rusqlite::{params, Connection, OptionalExtension};
 use std::collections::{HashMap, HashSet};
 
 pub const DEFAULT_TOP_K: usize = 6;
@@ -262,26 +262,31 @@ pub fn retrieve_hybrid(
         return Ok(lexical);
     }
 
-    let mut candidates: HashSet<String> = lexical.iter()
-        .filter(|item| !item.pinned)
-        .map(|item| item.id.clone())
-        .collect();
-    {
-        let mut statement = connection.prepare(
-            "SELECT id FROM facts WHERE character_id=?1 AND tier='active'
-             AND status IN ('active','uncertain') AND predicate NOT IN ('name','nick','pref_len')
-             AND (valid_to IS NULL OR valid_to>?2)
-             ORDER BY updated_at DESC,id LIMIT 100",
-        )?;
-        let rows = statement.query_map(params![character_id.as_str(),now], |row| row.get::<_,String>(0))?;
-        for row in rows { candidates.insert(row?); }
-    }
-    if candidates.is_empty() { return Ok(lexical); }
-
     let vector_count: i64 = connection.query_row(
         "SELECT value FROM meta WHERE key='vector_count'", [],
         |row| row.get::<_,String>(0),
     )?.parse().map_err(|_| MemoryError::CorruptDatabase("invalid vector count metadata".to_owned()))?;
+    if vector_count < 0 {
+        return Err(MemoryError::CorruptDatabase("negative vector count metadata".to_owned()));
+    }
+    let use_flat_index = vector_count as usize <= flat_index_cap.max(1);
+    let mut candidates: HashSet<String> = lexical.iter()
+        .filter(|item| !item.pinned)
+        .map(|item| item.id.clone())
+        .collect();
+    if !use_flat_index {
+        {
+            let mut statement = connection.prepare(
+                "SELECT id FROM facts WHERE character_id=?1 AND tier='active'
+                 AND status IN ('active','uncertain') AND predicate NOT IN ('name','nick','pref_len')
+                 AND (valid_to IS NULL OR valid_to>?2)
+                 ORDER BY updated_at DESC,id LIMIT 100",
+            )?;
+            let rows = statement.query_map(params![character_id.as_str(),now], |row| row.get::<_,String>(0))?;
+            for row in rows { candidates.insert(row?); }
+        }
+        if candidates.is_empty() { return Ok(lexical); }
+    }
     let mut index = crate::vectors::FlatVectorIndex::new(
         crate::vectors::VectorContract {
             model_tag: stored_model,
@@ -290,7 +295,7 @@ pub fn retrieve_hybrid(
         },
         flat_index_cap.max(1),
     );
-    if vector_count.max(0) as usize <= flat_index_cap.max(1) {
+    if use_flat_index {
         let mut statement = connection.prepare(
             "SELECT fact_id,quantized,scale FROM vectors
              WHERE character_id=?1 AND model_tag=?2 AND dim=?3",
@@ -319,7 +324,11 @@ pub fn retrieve_hybrid(
             }
         }
     }
-    let semantic = index.search(vector,Some(&candidates),limit.max(1).saturating_mul(2));
+    let semantic = if use_flat_index {
+        index.search(vector, None, limit.max(1).saturating_mul(2))
+    } else {
+        index.search(vector, Some(&candidates), limit.max(1).saturating_mul(2))
+    };
     let best = semantic.first().map(|item| item.1).unwrap_or(0.0);
     let semantic_rank: Vec<String> = semantic.into_iter()
         .filter(|item| item.1 >= 0.45_f32.max(best - 0.15))
