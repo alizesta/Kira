@@ -7,10 +7,11 @@ use crate::memory::{EmotionalMemory, MemoryCreateOutcome};
 use crate::runtime::CharacterState;
 use crate::self_awareness::{ReplyObservation, SelfAwarenessRuntime, UserTurn};
 use crate::EmotionalEngine;
-use pyo3::exceptions::PyValueError;
+use pyo3::exceptions::{PyRuntimeError, PyValueError};
 use pyo3::prelude::*;
 use std::collections::BTreeMap;
 use std::path::Path;
+use std::sync::{Arc, Mutex};
 
 #[pyclass(name = "CharacterState")]
 pub struct PyCharacterState {
@@ -382,7 +383,25 @@ fn restore_stored_envelope(
 
 #[pyclass(name = "SelfAwarenessRuntime")]
 pub struct PySelfAwarenessRuntime {
-    runtime: SelfAwarenessRuntime,
+    // Production creates one facade instance per character. This mutex is therefore
+    // character-scoped; no lock is shared by Kira, Ren or Mika.
+    runtime: Arc<Mutex<SelfAwarenessRuntime>>,
+}
+
+impl PySelfAwarenessRuntime {
+    fn with_runtime<T, F>(&self, py: Python<'_>, operation: F) -> PyResult<T>
+    where
+        T: Send + 'static,
+        F: FnOnce(&mut SelfAwarenessRuntime) -> PyResult<T> + Send + 'static,
+    {
+        let runtime = Arc::clone(&self.runtime);
+        py.detach(move || {
+            let mut guard = runtime
+                .lock()
+                .map_err(|_| PyRuntimeError::new_err("Rust emotion runtime lock is poisoned"))?;
+            operation(&mut guard)
+        })
+    }
 }
 
 #[pymethods]
@@ -524,7 +543,7 @@ impl PySelfAwarenessRuntime {
     #[allow(clippy::new_without_default)]
     pub fn new() -> Self {
         Self {
-            runtime: SelfAwarenessRuntime::new(),
+            runtime: Arc::new(Mutex::new(SelfAwarenessRuntime::new())),
         }
     }
 
