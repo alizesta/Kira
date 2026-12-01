@@ -1,6 +1,5 @@
 //! events methods exposed by the PyO3 self-awareness runtime.
 use super::super::*;
-use crate::events::UserSignal;
 
 fn persist_staged_runtime(
     current: &mut SelfAwarenessRuntime,
