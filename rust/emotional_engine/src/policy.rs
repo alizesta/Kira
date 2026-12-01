@@ -69,8 +69,6 @@ pub const BEHAVIOR_INTENSITY_MAX: f64 = 100.0;
 pub const INITIATIVE_NEUTRAL_TRAIT_FACTOR: f64 = 0.5;
 pub const INITIATIVE_INTENSITY_FACTOR: f64 = 0.25;
 pub const INITIATIVE_BEHAVIOR_FACTOR: f64 = 0.6;
-pub const MAX_EVENT_DETAIL_CHARS: usize = 180;
-pub const MAX_EVENT_NAME_CHARS: usize = 80;
 pub const MOMENTUM_PREVIOUS_WEIGHT: f64 = 0.75;
 pub const MOMENTUM_NEW_WEIGHT: f64 = 0.25;
 pub const ACTIVE_EMOTION_MIN_SCORE: f64 = 8.0;
@@ -357,8 +355,6 @@ pub struct EmotionPolicy {
     pub initiative_neutral_trait_factor: f64,
     pub initiative_intensity_factor: f64,
     pub initiative_behavior_factor: f64,
-    pub max_event_detail_chars: usize,
-    pub max_event_name_chars: usize,
     pub momentum_previous_weight: f64,
     pub momentum_new_weight: f64,
     pub active_emotion_min_score: f64,
@@ -532,8 +528,6 @@ impl Default for EmotionPolicy {
             initiative_neutral_trait_factor: INITIATIVE_NEUTRAL_TRAIT_FACTOR,
             initiative_intensity_factor: INITIATIVE_INTENSITY_FACTOR,
             initiative_behavior_factor: INITIATIVE_BEHAVIOR_FACTOR,
-            max_event_detail_chars: MAX_EVENT_DETAIL_CHARS,
-            max_event_name_chars: MAX_EVENT_NAME_CHARS,
             momentum_previous_weight: MOMENTUM_PREVIOUS_WEIGHT,
             momentum_new_weight: MOMENTUM_NEW_WEIGHT,
             active_emotion_min_score: ACTIVE_EMOTION_MIN_SCORE,
@@ -726,7 +720,6 @@ impl EmotionPolicy {
             || self.default_relationship_tension > 100.0
             || self.energy_max != 100.0
             || self.reply_behavior_intensity_divisor <= 0.0
-            || self.max_event_detail_chars == 0 || self.max_event_name_chars == 0
             || self.momentum_previous_weight + self.momentum_new_weight != 1.0
             || self.active_emotion_min_score > self.energy_max
             || self.active_emotion_switch_margin > self.energy_max
