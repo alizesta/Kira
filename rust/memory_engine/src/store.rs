@@ -1541,26 +1541,7 @@ fn verify_integrity(connection: &Connection) -> Result<(), MemoryError> {
 }
 
 fn verify_identity(connection: &Connection, character_id: &CharacterId) -> Result<(), MemoryError> {
-    let required_tables: i64 = connection.query_row(
-        "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name IN ('meta','characters')",
-        [],
-        |row| row.get(0),
-    )?;
-    if required_tables != 2 {
-        return Err(MemoryError::CorruptDatabase("required identity tables are missing".to_owned()));
-    }
-    let actual: Option<String> = connection.query_row(
-        "SELECT value FROM meta WHERE key='character_id'",
-        [],
-        |row| row.get(0),
-    ).optional()?;
-    let actual = actual.ok_or_else(|| MemoryError::CorruptDatabase("database character identity is missing".to_owned()))?;
-    if actual != character_id.as_str() {
-        return Err(MemoryError::CharacterMismatch {
-            expected: character_id.to_string(),
-            actual,
-        });
-    }
+    kira_core::sqlite::verify_character_scope(connection, character_id)?;
     let version: i64 = connection.query_row("PRAGMA user_version", [], |row| row.get(0))?;
     if version > SCHEMA_VERSION {
         return Err(MemoryError::SchemaVersion { found: version, supported: SCHEMA_VERSION });
@@ -1573,14 +1554,6 @@ fn verify_identity(connection: &Connection, character_id: &CharacterId) -> Resul
     let expected_metadata_version = version.to_string();
     if metadata_version.as_deref() != Some(expected_metadata_version.as_str()) {
         return Err(MemoryError::CorruptDatabase("schema metadata does not match SQLite user_version".to_owned()));
-    }
-    let character_row: bool = connection.query_row(
-        "SELECT EXISTS(SELECT 1 FROM characters WHERE character_id=?1)",
-        params![character_id.as_str()],
-        |row| row.get(0),
-    )?;
-    if !character_row {
-        return Err(MemoryError::CorruptDatabase("character identity row is missing".to_owned()));
     }
     if version == SCHEMA_VERSION {
         let retrieval_tables: i64 = connection.query_row(
