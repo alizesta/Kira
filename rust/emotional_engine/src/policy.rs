@@ -573,7 +573,11 @@ impl EmotionPolicy {
             self.behavior_tension_teasing_penalty,
             self.behavior_tension_clingy_penalty,
         ];
-        if behavior_score_modifiers.iter().any(|value| !value.is_finite())
+        let initial_behavior_defaults_valid = self.default_initial_emotional_behaviors
+            .iter()
+            .all(|(_, value)| value.is_finite() && (0.0..=100.0).contains(value));
+        if !initial_behavior_defaults_valid
+            || behavior_score_modifiers.iter().any(|value| !value.is_finite())
             || numeric_values.iter().any(|value| !value.is_finite() || *value < 0.0)
             || self.emotion_half_life_seconds == 0.0
             || self.behavior_half_life_seconds == 0.0
@@ -745,6 +749,8 @@ mod tests {
         assert_eq!(policy.active_emotion_hysteresis, 8.0);
         assert_eq!(policy.max_memory_records, 120);
         assert_eq!(policy.max_self_model_evidence, 128);
+        assert_eq!(policy.default_initial_emotional_behaviors, DEFAULT_INITIAL_EMOTIONAL_BEHAVIORS);
+        assert_eq!(policy.max_unseen_model_signals_per_turn, 2);
     }
 
     #[test]
