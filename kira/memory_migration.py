@@ -158,21 +158,21 @@ def _persona_bundle(data_dir: Path, character_id: str) -> tuple[dict, dict]:
         text = str(item.get("text") or "").strip()
         if not text:
             raise RuntimeError(f"Legacy summary record {index} in {persona_path.name} has no text")
-            ts = _stamp(item.get("ts"))
-            legacy_id = str(item.get("id") or f"legacy-summary-{index}-{hashlib.sha1(text.encode()).hexdigest()[:12]}")
-            source_ids = item.get("source_ids", [])
-            if isinstance(source_ids, str):
-                try:
-                    decoded_sources = json.loads(source_ids)
-                    source_ids = decoded_sources if isinstance(decoded_sources, list) else []
-                except json.JSONDecodeError:
-                    source_ids = []
-            elif not isinstance(source_ids, list):
+        ts = _stamp(item.get("ts"))
+        legacy_id = str(item.get("id") or f"legacy-summary-{index}-{hashlib.sha1(text.encode()).hexdigest()[:12]}")
+        source_ids = item.get("source_ids", [])
+        if isinstance(source_ids, str):
+            try:
+                decoded_sources = json.loads(source_ids)
+                source_ids = decoded_sources if isinstance(decoded_sources, list) else []
+            except json.JSONDecodeError:
                 source_ids = []
-            bundle["summaries"].append({
-                "id": legacy_id, "text": text, "ts": ts,
-                "count": _stamp(item.get("count")), "source_ids": source_ids,
-            })
+        elif not isinstance(source_ids, list):
+            source_ids = []
+        bundle["summaries"].append({
+            "id": legacy_id, "text": text, "ts": ts,
+            "count": _stamp(item.get("count")), "source_ids": source_ids,
+        })
 
     voice = _require_list(persona, "voice", persona_path.name)
     if character_id != "kira":
