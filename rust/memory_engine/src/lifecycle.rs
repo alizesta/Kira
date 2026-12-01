@@ -25,6 +25,7 @@ pub struct MemoryStats {
     pub voice_samples: usize,
     pub habits_messages: u64,
     pub archived_this_sweep: usize,
+    pub quarantine_items: usize,
     pub history_watermark: String,
     pub retention_policy: String,
 }
@@ -130,21 +131,10 @@ pub fn consolidate_summaries(store: &MemoryStore, character_id: &CharacterId) ->
 
 pub fn archive_expired(store: &MemoryStore, character_id: &CharacterId, now: i64) -> Result<SweepReport, MemoryError> {
     if now < 0 { return Err(MemoryError::InvalidInput("sweep timestamp must be non-negative")); }
-    let all = store.list_facts(character_id, true, 10_000)?;
-    let mut report = SweepReport::default();
-    for fact in all {
-        if fact.tier != "active" { continue; }
-        let expired = fact.valid_to.is_some_and(|expiry| expiry <= now);
-        let old_superseded = fact.status == "superseded" && now.saturating_sub(fact.updated_at) >= SUPERSEDED_ARCHIVE_AGE;
-        if expired || old_superseded {
-            let draft = draft_from(&fact, "archive");
-            store.update_fact(character_id, &fact.id, &draft, now)?;
-            if expired { report.archived_expired += 1; } else { report.archived_superseded += 1; }
-        }
-    }
-    store.set_meta(character_id, "last_archive_sweep", &now.to_string())?;
-    store.set_meta(character_id, "last_archive_count", &(report.archived_expired + report.archived_superseded).to_string())?;
-    Ok(report)
+    let (archived_expired, archived_superseded) = store.archive_due_facts(
+        character_id, now, now.saturating_sub(SUPERSEDED_ARCHIVE_AGE),
+    )?;
+    Ok(SweepReport { archived_expired, archived_superseded })
 }
 
 pub fn restore_fact(store: &MemoryStore, character_id: &CharacterId, fact_id: &FactId, now: i64) -> Result<FactRecord, MemoryError> {
@@ -222,17 +212,16 @@ pub fn forget_all(store: &MemoryStore, character_id: &CharacterId, history_water
 }
 
 pub fn stats(store: &MemoryStore, character_id: &CharacterId) -> Result<MemoryStats, MemoryError> {
-    let facts = store.list_facts(character_id, true, 10_000)?;
-    let habits = store.get_habits(character_id)?;
+    let counts = store.memory_counts(character_id)?;
     let mut result = MemoryStats::default();
-    for fact in facts {
-        if fact.tier == "archive" { result.archived_facts += 1; } else { result.active_facts += 1; }
-        if fact.status == "superseded" { result.superseded_facts += 1; }
-        if fact.status == "uncertain" { result.uncertain_facts += 1; }
-    }
-    result.summaries = store.list_summaries(character_id, 10_000)?.len();
-    result.habits_messages = habits.map_or(0, |h| h.messages);
-    result.voice_samples = store.list_voice_samples(character_id, 10_000)?.len();
+    result.active_facts = counts.active_facts;
+    result.archived_facts = counts.archived_facts;
+    result.superseded_facts = counts.superseded_facts;
+    result.uncertain_facts = counts.uncertain_facts;
+    result.summaries = counts.summaries;
+    result.voice_samples = counts.voice_samples;
+    result.habits_messages = counts.habits_messages;
+    result.quarantine_items = counts.quarantine_items;
     result.archived_this_sweep = store.get_meta(character_id, "last_archive_count")?.unwrap_or_default().parse().unwrap_or(0);
     result.history_watermark = store.get_meta(character_id, "history_watermark")?.unwrap_or_default();
     result.retention_policy = "No automatic fact deletion; expired events/promises and superseded facts older than 90 days are archived and remain restorable.".to_owned();
