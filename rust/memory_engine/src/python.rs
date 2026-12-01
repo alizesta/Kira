@@ -417,9 +417,11 @@ impl PyMemoryEngine {
         let habits = object.get("habits").cloned();
         let metadata = object.get("metadata").and_then(Value::as_object).cloned().unwrap_or_default();
         py.detach(move || {
+            let mut fact_ids = std::collections::HashMap::<String, FactId>::new();
             let mut fact_count = 0usize;
             let mut evidence_count = 0usize;
             let mut rejected = 0usize;
+
             for item in facts.iter().take(10_000) {
                 let Some(row) = item.as_object() else { rejected += 1; continue; };
                 let legacy_id = row.get("legacy_id").and_then(Value::as_str).unwrap_or_default().trim();
@@ -449,7 +451,14 @@ impl PyMemoryEngine {
                     supersedes: Vec::new(), legacy: true, origin_key: Some(legacy_id.to_owned()),
                 };
                 let record = store.create_fact(&character, &draft, timestamp("updated_at", created_at))?;
+                fact_ids.insert(legacy_id.to_owned(), record.id.clone());
+                if let Some(aliases) = row.get("legacy_aliases").and_then(Value::as_array) {
+                    for alias in aliases.iter().filter_map(Value::as_str) {
+                        if !alias.trim().is_empty() { fact_ids.insert(alias.to_owned(), record.id.clone()); }
+                    }
+                }
                 fact_count += 1;
+
                 if let Some(evidence) = row.get("evidence").and_then(Value::as_array) {
                     for proof in evidence.iter().take(100) {
                         let Some(proof) = proof.as_object() else { rejected += 1; continue; };
@@ -460,13 +469,53 @@ impl PyMemoryEngine {
                             || source_text.is_some_and(|source| !crate::text::quote_in(quote, source)) {
                             rejected += 1; continue;
                         }
-                        let message_id = proof.get("message_id").map(|v| if let Some(s)=v.as_str(){s.to_owned()}else{v.to_string()});
-                        if store.add_evidence(&character, &record.id, message_id.as_deref(), speaker, quote, timestamp("created_at", created_at))? {
+                        let message_id = proof.get("message_id").filter(|value| !value.is_null())
+                            .map(|value| if let Some(text)=value.as_str(){text.to_owned()}else{value.to_string()});
+                        let evidence_at = proof.get("created_at")
+                            .and_then(|v| v.as_i64().or_else(|| v.as_f64().filter(|n| n.is_finite()).map(|n| n as i64)))
+                            .unwrap_or(created_at).max(0);
+                        if store.add_evidence(&character, &record.id, message_id.as_deref(), speaker, quote, evidence_at)? {
                             evidence_count += 1;
                         }
                     }
                 }
             }
+
+            // Resolve legacy supersedes IDs only after every fact has a stable native ID.
+            for item in facts.iter().take(10_000) {
+                let Some(row) = item.as_object() else { continue; };
+                let legacy_id = row.get("legacy_id").and_then(Value::as_str).unwrap_or_default();
+                let Some(fact_id) = fact_ids.get(legacy_id).cloned() else { continue; };
+                let supersedes_value = row.get("supersedes");
+                let supersedes_rows: Vec<String> = match supersedes_value {
+                    Some(Value::Array(values)) => values.iter().filter_map(Value::as_str).map(str::to_owned).collect(),
+                    Some(Value::String(raw)) => serde_json::from_str::<Vec<String>>(raw).unwrap_or_default(),
+                    _ => Vec::new(),
+                };
+                let supersedes: Vec<FactId> = supersedes_rows.iter()
+                    .filter_map(|old_id| fact_ids.get(old_id).cloned())
+                    .filter(|old_id| old_id != &fact_id)
+                    .collect();
+                if supersedes.is_empty() { continue; }
+                let timestamp = |key: &str, fallback: i64| -> i64 {
+                    row.get(key).and_then(|v| v.as_i64().or_else(|| v.as_f64().filter(|n| n.is_finite()).map(|n| n as i64))).unwrap_or(fallback).max(0)
+                };
+                let created_at = timestamp("created_at", timestamp("valid_from", now));
+                let valid_to = row.get("valid_to").and_then(|v| v.as_i64().or_else(|| v.as_f64().filter(|n| n.is_finite()).map(|n| n as i64)));
+                let draft = FactDraft {
+                    subject: row.get("subject").and_then(Value::as_str).unwrap_or("user").to_owned(),
+                    predicate: row.get("predicate").and_then(Value::as_str).unwrap_or("note").to_owned(),
+                    value: row.get("value").and_then(Value::as_str).unwrap_or_default().to_owned(),
+                    text: row.get("text").and_then(Value::as_str).unwrap_or_default().to_owned(),
+                    category: row.get("category").and_then(Value::as_str).unwrap_or("unverified").to_owned(),
+                    status: row.get("status").and_then(Value::as_str).unwrap_or("active").to_owned(),
+                    tier: if row.get("tier").and_then(Value::as_str) == Some("archive") {"archive"} else {"active"}.to_owned(),
+                    source_kind: "legacy".to_owned(), valid_from: timestamp("valid_from", created_at), valid_to,
+                    supersedes, legacy: true, origin_key: Some(legacy_id.to_owned()),
+                };
+                store.update_fact(&character, &fact_id, &draft, timestamp("updated_at", created_at))?;
+            }
+
             let mut summary_count = 0usize;
             for item in summaries.iter().take(10_000) {
                 let Some(row) = item.as_object() else { rejected += 1; continue; };
@@ -479,6 +528,7 @@ impl PyMemoryEngine {
                 store.put_summary(&character, &SummaryRecord { id:id.to_owned(), text:text.to_owned(), ts, count, source_ids })?;
                 summary_count += 1;
             }
+
             let mut voice_count = 0usize;
             for item in voices.iter().take(1_000) {
                 let (id, text, ts) = if let Some(row) = item.as_object() {
@@ -486,12 +536,13 @@ impl PyMemoryEngine {
                      row.get("text").and_then(Value::as_str).unwrap_or_default().to_owned(),
                      row.get("ts").and_then(|v| v.as_i64().or_else(|| v.as_f64().filter(|n| n.is_finite()).map(|n| n as i64))).unwrap_or(now).max(0))
                 } else if let Some(text) = item.as_str() {
-                    (format!("legacy-voice-{:016x}", stable_voice_id(text)), text.to_owned(), now)
+                    (stable_voice_id(text), text.to_owned(), now)
                 } else { rejected += 1; continue; };
                 if id.trim().is_empty() || text.trim().is_empty() { rejected += 1; continue; }
                 store.put_voice_sample(&character, &VoiceSampleRecord { id, text, ts })?;
                 voice_count += 1;
             }
+
             if let Some(value) = habits {
                 if let Some(row) = value.as_object() {
                     let hours: Vec<u64> = row.get("hours").and_then(Value::as_array)
