@@ -305,7 +305,7 @@
 - No on-disk format, error text relied on by Python, or exported name changes.
 
 ## Structure Task 2 — Cross-Domain Contract, Naming and Event Rules
-**Status:** [ ] TODO
+**Status:** [~] — @Hana (2026-12-01)
 **Depends on:** Structure Task 1.
 
 **Scope**
