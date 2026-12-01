@@ -23,6 +23,29 @@ pub const DEFAULT_WAIT_AFTER_SECONDS: f64 = 2_700.0;
 pub const DEFAULT_AWAY_AFTER_SECONDS: f64 = 21_600.0;
 pub const DEFAULT_VERY_LONG_AWAY_SECONDS: f64 = 86_400.0;
 
+// Character trait baseline and explicit-feedback learning defaults.
+pub const DEFAULT_BASELINE_TRAITS: [(&str, f64); 10] = [
+    ("playfulness", 0.78), ("warmth", 0.76), ("curiosity", 0.72),
+    ("confidence", 0.78), ("assertiveness", 0.62), ("teasing", 0.68),
+    ("empathy", 0.84), ("independence", 0.58), ("patience", 0.70),
+    ("carefulness", 0.76),
+];
+pub const LEARNING_LIKED_TEASING: [(&str, f64); 2] = [("teasing", 0.010), ("playfulness", 0.006)];
+pub const LEARNING_DISLIKED_TEASING: [(&str, f64); 3] = [
+    ("teasing", -0.012), ("playfulness", -0.006), ("patience", 0.004),
+];
+pub const LEARNING_LIKED_SUPPORT: [(&str, f64); 2] = [("warmth", 0.008), ("empathy", 0.010)];
+pub const LEARNING_DISLIKED_FORMALITY: [(&str, f64); 2] = [("warmth", 0.004), ("playfulness", 0.004)];
+pub const LEARNING_LIKED_CURIOSITY: [(&str, f64); 1] = [("curiosity", 0.010)];
+pub const LEARNING_ACCURACY_CORRECTION: [(&str, f64); 2] = [("carefulness", 0.012), ("confidence", -0.004)];
+pub const LEARNING_MAX_OFFSET: f64 = 0.12;
+pub const LEARNING_MAX_STEP_DELTA: f64 = 0.012;
+pub const LEARNING_REPETITION_THRESHOLD: u32 = 2;
+pub const LEARNING_MIN_CONFIDENCE: f64 = 0.8;
+pub const LEARNING_COOLDOWN_SECONDS: f64 = 8.0 * 3_600.0;
+pub const LEARNING_MAX_HISTORY_VERSIONS: usize = 16;
+pub const LEARNING_MAX_ALLOWED_HISTORY_VERSIONS: usize = 64;
+
 // Signal and reply defaults.
 pub const DEFAULT_MODEL_SIGNAL_WEIGHT: f64 = 0.6;
 pub const DEFAULT_REPLY_INTENSITY: f64 = 35.0;
@@ -142,6 +165,19 @@ pub struct EmotionPolicy {
     pub unknown_interaction_age_seconds: f64,
     pub projection_recent_event_count: usize,
     pub projection_memory_id_max_chars: usize,
+    pub default_baseline_traits: [(&'static str, f64); 10],
+    pub learning_liked_teasing: [(&'static str, f64); 2],
+    pub learning_disliked_teasing: [(&'static str, f64); 3],
+    pub learning_liked_support: [(&'static str, f64); 2],
+    pub learning_disliked_formality: [(&'static str, f64); 2],
+    pub learning_liked_curiosity: [(&'static str, f64); 1],
+    pub learning_accuracy_correction: [(&'static str, f64); 2],
+    pub learning_max_offset: f64,
+    pub learning_max_step_delta: f64,
+    pub learning_repetition_threshold: u32,
+    pub learning_min_confidence: f64,
+    pub learning_cooldown_seconds: f64,
+    pub learning_max_history_versions: usize,
 }
 
 impl Default for EmotionPolicy {
@@ -205,6 +241,19 @@ impl Default for EmotionPolicy {
             unknown_interaction_age_seconds: UNKNOWN_INTERACTION_AGE_SECONDS,
             projection_recent_event_count: PROJECTION_RECENT_EVENT_COUNT,
             projection_memory_id_max_chars: PROJECTION_MEMORY_ID_MAX_CHARS,
+            default_baseline_traits: DEFAULT_BASELINE_TRAITS,
+            learning_liked_teasing: LEARNING_LIKED_TEASING,
+            learning_disliked_teasing: LEARNING_DISLIKED_TEASING,
+            learning_liked_support: LEARNING_LIKED_SUPPORT,
+            learning_disliked_formality: LEARNING_DISLIKED_FORMALITY,
+            learning_liked_curiosity: LEARNING_LIKED_CURIOSITY,
+            learning_accuracy_correction: LEARNING_ACCURACY_CORRECTION,
+            learning_max_offset: LEARNING_MAX_OFFSET,
+            learning_max_step_delta: LEARNING_MAX_STEP_DELTA,
+            learning_repetition_threshold: LEARNING_REPETITION_THRESHOLD,
+            learning_min_confidence: LEARNING_MIN_CONFIDENCE,
+            learning_cooldown_seconds: LEARNING_COOLDOWN_SECONDS,
+            learning_max_history_versions: LEARNING_MAX_HISTORY_VERSIONS,
         }
     }
 }
@@ -226,6 +275,8 @@ impl EmotionPolicy {
             self.memory_recall_token_overlap_bonus, self.memory_recall_threshold,
             self.projection_secondary_emotion_min, self.projection_active_behavior_min,
             self.projection_default_emotion_intensity, self.projection_default_energy,
+            self.learning_max_offset, self.learning_max_step_delta, self.learning_min_confidence,
+            self.learning_cooldown_seconds,
             self.away_hours_threshold_seconds, self.unknown_interaction_age_seconds,
         ];
         if numeric_values.iter().any(|value| !value.is_finite() || *value < 0.0)
@@ -268,6 +319,13 @@ impl EmotionPolicy {
             || self.reflection_window_seconds <= 0 || self.max_reflections_per_window == 0
             || self.max_reflection_evidence_references == 0
             || self.projection_recent_event_count == 0 || self.projection_memory_id_max_chars == 0
+            || self.learning_max_offset <= 0.0 || self.learning_max_offset > 1.0
+            || self.learning_max_step_delta <= 0.0 || self.learning_max_step_delta > self.learning_max_offset
+            || self.learning_repetition_threshold == 0
+            || !(0.0..=1.0).contains(&self.learning_min_confidence)
+            || self.learning_cooldown_seconds < 0.0
+            || self.learning_max_history_versions == 0
+            || self.learning_max_history_versions > LEARNING_MAX_ALLOWED_HISTORY_VERSIONS
         {
             return Err("emotion policy contains an invalid value or inconsistent bound");
         }
