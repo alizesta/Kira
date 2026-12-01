@@ -159,6 +159,11 @@ _TASK_VERBS = re.compile(
     r"بازنویسی|ریفکتور|عوض\s*کن|جایگزین\s*کن|بساز|پیاده\s*سازی|پیاده‌سازی|پیاده\s*کن|ایجاد\s*کن|بنویس|منتقل\s*کن|بهینه\s*کن|"
     r"چک\s*کن|بررسی\s*کن|تست\s*کن|ارتقا\s*بده|آپدیت\s*کن|کامل\s*کن|"
     r"\b(?:fix|edit|change|modify|refactor|rewrite|patch|update|add|remove|delete|replace|implement|create|build|check|review|inspect|investigate|optimi[sz]e|migrate)\b)", re.I)
+# First-person actions describe what the user intends to do, not an instruction for Kira.
+# Keep colloquial forms such as "بذار خودم باگ‌ها رو درست کنم" in ordinary chat.
+_USER_ACTION_CONJUGATION = re.compile(
+    r"(?:درست|اصلاح|رفع|فیکس|برطرف|بررسی|چک|تست|اضافه|حذف|پاک|بازنویسی|ریفکتور|تغییر|ساخت|ایجاد|"
+    r"پیاده[\\s\\u200c]*سازی)[\\s\\S]{0,32}?(?:کنم|کنیم|بکنم|بکنیم)\\b", re.I)
 _EXPLAIN_Q = re.compile(r"(چرا|چطور|چگونه|توضیح|یعنی\s*چی|\b(?:why|how|explain)\b)", re.I)
 _ANY_Q = re.compile(r"(\?|؟|چیه|چیست|کجاست|کجا|کدام|چند|آیا|\b(?:what|where|which)\b)", re.I)
 _TRACE = re.compile(r"(Traceback \(most recent call last\)|^\s*File \".+\", line \d+|\b\w*(?:Error|Exception):)", re.M)
@@ -216,6 +221,11 @@ def classify_intent(text: str, vocabulary=frozenset()):
     t = str(text or "").strip()
     normalized = re.sub(r"[\u200c\u200e\u200f]", " ", t)
     if len(t) < 6:
+        return "chat", True
+    # A first-person conjugation is the user's own action ("درست کنم"), not
+    # an imperative addressed to Kira ("درست کن"). Resolve it before bug/feature
+    # keywords can turn conversational wording into a project mission.
+    if _USER_ACTION_CONJUGATION.search(normalized):
         return "chat", True
     file_ref = bool(_FILE_REF.search(t))
     words = set(re.findall(r"[a-z0-9]{3,}", t.lower()))
