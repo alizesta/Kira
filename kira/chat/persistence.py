@@ -129,8 +129,8 @@ class ChatPersistence:
     def rows_with_ids(self, limit=3000, after_id=0, character_id=None):
         return self._invoke(self._repository.rows_with_ids, limit, after_id, character_id)
 
-    def max_message_id(self):
-        return self._invoke(self._repository.max_message_id)
+    def max_message_id(self, character_id=None):
+        return self._invoke(self._repository.max_message_id, character_id)
 
     def message_count(self, character_id=None, conversation_id=None):
         return self._invoke(self._repository.message_count, character_id, conversation_id)
