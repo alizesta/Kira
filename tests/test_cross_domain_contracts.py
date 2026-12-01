@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import pytest
 
-from kira.core.contracts import EmotionProjection, InitiativeContext, MemoryCandidate
+from kira.core.contracts import EmotionProjection, InitiativeContext, MemoryCandidate, MessageAffect
 
 
 def test_initiative_context_rejects_cross_character_memory_candidates():
@@ -44,3 +44,16 @@ def test_emotion_projection_rejects_future_last_interaction():
     )
     with pytest.raises(ValueError, match="after projection time"):
         projection.validate()
+
+
+def test_message_affect_requires_matching_version_and_character_scope():
+    affect = MessageAffect.from_mapping({
+        "contract_version": 1, "character_id": "kira", "message_id": "msg-7",
+        "occurred_at": 20.0, "state_labels": ["calm", "curious"], "confidence": 0.9,
+    })
+    assert affect.to_mapping()["state_labels"] == ["calm", "curious"]
+    with pytest.raises(ValueError, match="safe ASCII ID"):
+        MessageAffect.from_mapping({
+            "contract_version": 1, "character_id": "kira/ren", "message_id": "msg-7",
+            "occurred_at": 20.0, "state_labels": [], "confidence": 1.0,
+        })
