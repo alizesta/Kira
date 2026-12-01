@@ -29,7 +29,7 @@ pub(super) fn rank(
         }
 
         let age_days = now.saturating_sub(memory.reinforced_at).max(0) as f64 / 86_400.0;
-        let recency = 12.0 * 0.5_f64.powf(age_days / (MEMORY_RECALL_RECENCY_HALF_LIFE_SECONDS / 86_400.0));
+        let recency = crate::policy::MEMORY_RECALL_RECENCY_BASE * 0.5_f64.powf(age_days / (MEMORY_RECALL_RECENCY_HALF_LIFE_SECONDS / 86_400.0));
         let signal_bonus = match memory.signal() {
             Some(
                 UserSignal::Down | UserSignal::Stressed | UserSignal::Excited | UserSignal::Apology,
