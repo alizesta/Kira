@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import logging
+import queue
 import threading
 import time
 import uuid
@@ -28,6 +29,9 @@ class MemoryServiceAdapter:
         self._lock = threading.RLock()
         self._vector_workers: set[str] = set()
         self._backfill_workers: set[str] = set()
+        self._observation_queues: dict[str, queue.Queue] = {}
+        self._observation_workers: set[str] = set()
+        self._warmup_workers: set[str] = set()
 
     @staticmethod
     def _character(character_id: str) -> str:
@@ -55,6 +59,33 @@ class MemoryServiceAdapter:
             self._schedule_backfill_worker(character_id)
             return engine
 
+    def is_ready(self, character_id: str) -> bool:
+        character_id = self._character(character_id)
+        with self._lock:
+            return character_id in self._engines
+
+    def warm_up(self, character_id: str) -> None:
+        character_id = self._character(character_id)
+        with self._lock:
+            if character_id in self._engines or character_id in self._warmup_workers:
+                return
+            self._warmup_workers.add(character_id)
+
+        def worker() -> None:
+            try:
+                self._engine(character_id)
+            except Exception:
+                _log.warning("Native memory initialization failed for %s", character_id, exc_info=True)
+            finally:
+                with self._lock:
+                    self._warmup_workers.discard(character_id)
+
+        try:
+            threading.Thread(target=worker, name=f"kira-memory-init-{character_id}", daemon=True).start()
+        except RuntimeError:
+            with self._lock:
+                self._warmup_workers.discard(character_id)
+            _log.warning("Could not start native memory initialization for %s", character_id, exc_info=True)
     @staticmethod
     def _now(now: float | None = None) -> int:
         return max(0, int(time.time() if now is None else now))
@@ -90,27 +121,68 @@ class MemoryServiceAdapter:
         return max(0, int(chat_memory.max_message_id(character_id)))
 
     def observe(self, character_id: str, role: str, content: str) -> None:
-        """Observe a saved message without allowing memory failures to break the chat pipeline."""
+        """Queue a saved chat message; native migration/extraction never blocks the chat/UI thread."""
         try:
-            from .. import memory as chat_memory
             from ..style_probe import classify
 
             character_id = self._character(character_id)
             role = str(role or "").strip().lower()
+            if role not in {"user", "assistant", "system", "tool"}:
+                return
             content = str(content or "")
-            message_id = chat_memory.message_id_for(role, content, character_id)
-            if message_id is None:
-                message_id = f"live:{uuid.uuid4().hex}"
             local_now = datetime.now().astimezone()
-            style_ok = role != "assistant" or not classify(content, mode="chat")
-            self._engine(character_id).observe_message(
-                str(message_id), role, content, int(local_now.timestamp()),
-                local_now.date().isoformat(), local_now.hour, bool(style_ok),
-            )
-            self._schedule_vector_worker(character_id)
+            item = (role, content, int(local_now.timestamp()), local_now.date().isoformat(),
+                    local_now.hour, role != "assistant" or not classify(content, mode="chat"))
+            with self._lock:
+                pending = self._observation_queues.setdefault(character_id, queue.Queue(maxsize=5_000))
+                pending.put_nowait(item)
+            self._schedule_observation_worker(character_id)
+        except queue.Full:
+            _log.warning("Native memory observation queue is full for %s; history backfill will recover the message", character_id)
+            self._schedule_backfill_worker(character_id)
         except Exception:
-            _log.warning("Native memory observation failed for %s", character_id, exc_info=True)
+            _log.warning("Could not queue native memory observation for %s", character_id, exc_info=True)
 
+    def _schedule_observation_worker(self, character_id: str) -> None:
+        with self._lock:
+            pending = self._observation_queues.get(character_id)
+            if pending is None or pending.empty() or character_id in self._observation_workers:
+                return
+            self._observation_workers.add(character_id)
+
+        def worker() -> None:
+            try:
+                from .. import memory as chat_memory
+                while True:
+                    try:
+                        role, content, timestamp, local_date, local_hour, style_ok = pending.get(timeout=0.25)
+                    except queue.Empty:
+                        break
+                    try:
+                        message_id = chat_memory.message_id_for(role, content, character_id)
+                        if message_id is None:
+                            message_id = f"live:{uuid.uuid4().hex}"
+                        self._engine(character_id).observe_message(
+                            str(message_id), role, content, timestamp, local_date, local_hour, bool(style_ok),
+                        )
+                        self._schedule_vector_worker(character_id)
+                    except Exception:
+                        _log.warning("Native memory observation failed for %s", character_id, exc_info=True)
+                    finally:
+                        pending.task_done()
+            finally:
+                with self._lock:
+                    self._observation_workers.discard(character_id)
+                    restart = not pending.empty()
+                if restart:
+                    self._schedule_observation_worker(character_id)
+
+        try:
+            threading.Thread(target=worker, name=f"kira-memory-observe-{character_id}", daemon=True).start()
+        except RuntimeError:
+            with self._lock:
+                self._observation_workers.discard(character_id)
+            _log.warning("Could not start native observation worker for %s", character_id, exc_info=True)
     def build_block(
         self,
         character_id: str,
