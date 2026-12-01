@@ -112,5 +112,3 @@ pub fn signal_effects(signal: &str) -> Option<SignalEffects> {
         };
     Some((emotions, behaviors, suppressions))
 }
-
-/// Emotion impulses applied by each explicit feedback category.
