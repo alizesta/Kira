@@ -13,7 +13,7 @@ use super::*;
     #[test]
     fn frozen_python_habit_observation_fixture_matches_and_replay_is_idempotent() {
         let fixture: Value =
-            serde_json::from_str(include_str!("../fixtures/memory_task2_parity.json")).unwrap();
+            serde_json::from_str(include_str!("../../fixtures/memory_task2_parity.json")).unwrap();
         let habits_fixture = &fixture["habits"];
         let (root, character, store) = test_store("habit-fixture", "kira");
 
@@ -113,7 +113,7 @@ use super::*;
     #[test]
     fn model_fact_fixture_policy_requires_user_quotes_and_quarantines_invalid_claims() {
         let fixture: Value =
-            serde_json::from_str(include_str!("../fixtures/memory_task2_parity.json")).unwrap();
+            serde_json::from_str(include_str!("../../fixtures/memory_task2_parity.json")).unwrap();
         let expected = &fixture["ingestion"]["model_validation"];
         let (root, character, store) = test_store("model-validation", "mika");
         let sources = vec![
@@ -245,7 +245,7 @@ use super::*;
     #[test]
     fn habit_lines_match_frozen_python_cases_and_preserve_tie_order() {
         let fixture: Value =
-            serde_json::from_str(include_str!("../fixtures/memory_task2_parity.json")).unwrap();
+            serde_json::from_str(include_str!("../../fixtures/memory_task2_parity.json")).unwrap();
         let cases = &fixture["habits"]["lines"];
 
         let make_record = |messages: u64, chars: u64, hours: Vec<u64>| HabitRecord {
