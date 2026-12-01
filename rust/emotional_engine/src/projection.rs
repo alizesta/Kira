@@ -4,6 +4,7 @@
 //! mutate character state or own emotion/self-model policy.
 
 use serde_json::{Map, Value};
+use crate::policy::{AWAY_HOURS_THRESHOLD_SECONDS, ENERGY_ACTIVE_MAX, ENERGY_EXHAUSTED_MAX, ENERGY_LOW_MAX, ENERGY_NORMAL_MAX, ENERGY_TIRED_MAX, PROJECTION_ACTIVE_BEHAVIOR_MIN, PROJECTION_DEFAULT_EMOTION_INTENSITY, PROJECTION_DEFAULT_ENERGY, PROJECTION_MEMORY_ID_MAX_CHARS, PROJECTION_RECENT_EVENT_COUNT, PROJECTION_SECONDARY_EMOTION_MIN, UNKNOWN_INTERACTION_AGE_SECONDS};
 
 pub(crate) fn build_production_snapshot(
     state: &Value,
@@ -29,10 +30,10 @@ pub(crate) fn build_production_snapshot(
         .find(|item| Some(item.0.as_str()) == active)
         .cloned()
         .or_else(|| ranked_emotions.first().cloned())
-        .unwrap_or_else(|| ("playful".to_owned(), 16.0));
+        .unwrap_or_else(|| ("playful".to_owned(), PROJECTION_DEFAULT_EMOTION_INTENSITY));
 
     let secondary: Vec<Value> = ranked_emotions.iter()
-        .filter(|item| item.0 != top.0 && item.1 >= 20.0)
+        .filter(|item| item.0 != top.0 && item.1 >= PROJECTION_SECONDARY_EMOTION_MIN)
         .take(2)
         .map(|(name, score)| serde_json::json!([name, score.round() as i64]))
         .collect();
@@ -44,7 +45,7 @@ pub(crate) fn build_production_snapshot(
         right.1.total_cmp(&left.1).then_with(|| left.0.cmp(&right.0))
     });
     let active_behaviors: Vec<Value> = ranked_behaviors.iter()
-        .filter(|item| item.1 >= 16.0)
+        .filter(|item| item.1 >= PROJECTION_ACTIVE_BEHAVIOR_MIN)
         .take(3)
         .map(|(name, score)| serde_json::json!([name, score.round() as i64]))
         .collect();
@@ -53,19 +54,19 @@ pub(crate) fn build_production_snapshot(
         .unwrap_or("balanced");
 
     let energy = state.get("energy").and_then(Value::as_f64)
-        .unwrap_or(76.0).round() as i64;
-    let energy_label = if energy <= 15 { "exhausted" }
-        else if energy <= 35 { "tired" }
-        else if energy <= 55 { "low" }
-        else if energy <= 74 { "normal" }
-        else if energy <= 90 { "active" } else { "hyper" };
+        .unwrap_or(PROJECTION_DEFAULT_ENERGY).round() as i64;
+    let energy_label = if energy <= ENERGY_EXHAUSTED_MAX { "exhausted" }
+        else if energy <= ENERGY_TIRED_MAX { "tired" }
+        else if energy <= ENERGY_LOW_MAX { "low" }
+        else if energy <= ENERGY_NORMAL_MAX { "normal" }
+        else if energy <= ENERGY_ACTIVE_MAX { "active" } else { "hyper" };
 
     let last_interaction = state.get("last_interaction")
         .and_then(Value::as_f64).unwrap_or(0.0);
     let age = if last_interaction > 0.0 {
         (now - last_interaction).max(0.0)
     } else {
-        1.0e9
+        UNKNOWN_INTERACTION_AGE_SECONDS
     };
     let traits = learning.get("profile").and_then(|value| value.get("traits"))
         .cloned().unwrap_or_else(|| serde_json::json!({}));
@@ -87,7 +88,7 @@ pub(crate) fn build_production_snapshot(
         "emotion": top.0.clone(), "intensity": top.1.round() as i64,
         "secondary": secondary_name, "secondary_emotions": secondary.clone(),
         "user_states": state.get("last_user_signals").cloned().unwrap_or_else(|| serde_json::json!([])),
-        "away_hours": if age >= 6.0 * 3600.0 { (age / 3600.0 * 10.0).round() / 10.0 } else { 0.0 },
+        "away_hours": if age >= AWAY_HOURS_THRESHOLD_SECONDS { (age / 3600.0 * 10.0).round() / 10.0 } else { 0.0 },
         "age": age, "energy": energy, "energy_label": energy_label,
         "behavior": dominant_behavior, "dominant_behavior": dominant_behavior,
         "behaviors": active_behaviors.clone(), "behavior_scores": behavior_scores,
@@ -98,7 +99,7 @@ pub(crate) fn build_production_snapshot(
         "emotional_components": state.get("emotion_momentum").cloned().unwrap_or_else(|| serde_json::json!({})),
         "last_initiative": initiative_event.get("at").and_then(Value::as_f64).unwrap_or(0.0),
         "last_initiative_memory_id": if initiative_event.get("name").and_then(Value::as_str) == Some("proactive_check_in") {
-            initiative_event.get("detail").and_then(Value::as_str).unwrap_or("").chars().take(64).collect::<String>()
+            initiative_event.get("detail").and_then(Value::as_str).unwrap_or("").chars().take(PROJECTION_MEMORY_ID_MAX_CHARS).collect::<String>()
         } else { String::new() },
         "updated": updated, "recent_events": recent_events,
         "runtime_emotion": top.0, "runtime_intensity": top.1.round() as i64,
