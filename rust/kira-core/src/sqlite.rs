@@ -1,9 +1,20 @@
 //! Shared SQLite connection, integrity, and online-backup primitives.
 use crate::{CharacterId, CoreError};
 use rusqlite::{backup::Backup, params, Connection, OpenFlags, OptionalExtension};
-use std::{fs::File, path::Path, time::Duration};
+use std::{fs::{File, OpenOptions}, path::Path, time::Duration};
 
 const BUSY_TIMEOUT: Duration = Duration::from_secs(5);
+
+/// Flush a completed database file using a handle with write access.
+/// Windows requires GENERIC_WRITE for FlushFileBuffers, which backs sync_all.
+fn sync_file(path: &Path) -> Result<(), CoreError> {
+    OpenOptions::new()
+        .read(true)
+        .write(true)
+        .open(path)?
+        .sync_all()?;
+    Ok(())
+}
 
 pub fn open_read_only(path: &Path) -> Result<Connection, CoreError> {
     let connection = Connection::open_with_flags(
@@ -58,7 +69,7 @@ pub fn create_online_backup(source: &Connection, destination: &Path) -> Result<(
     }
     verify_integrity(&target)?;
     drop(target);
-    File::open(destination)?.sync_all()?;
+    sync_file(destination)?;
     Ok(())
 }
 
@@ -304,7 +315,7 @@ where
         let connection = open_read_only(&temporary)?;
         validate(&connection)?;
     }
-    File::open(&temporary)?.sync_all()?;
+    sync_file(&temporary)?;
     std::fs::rename(&temporary, &destination)?;
 
     let mut verified = Vec::new();
