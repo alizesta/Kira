@@ -122,6 +122,19 @@ impl PyMemoryEngine {
         }).map_err(map_error)
     }
 
+    fn query_from_context(&self, context_json: &str) -> PyResult<String> {
+        let value = parse_json(context_json, "query context")?;
+        let rows = value.as_array().ok_or_else(|| PyValueError::new_err("query context must be an array"))?;
+        let users: Vec<String> = rows.iter().filter_map(|row| {
+            let object = row.as_object()?;
+            if object.get("role").and_then(Value::as_str) != Some("user") { return None; }
+            object.get("content").and_then(Value::as_str).map(str::to_owned)
+        }).collect();
+        let current = users.last().map(String::as_str).unwrap_or_default();
+        let previous = if users.len() > 1 { users[users.len() - 2].as_str() } else { "" };
+        Ok(prompt::query_from_context(previous, current))
+    }
+
     fn build_block(
         &self, py: Python<'_>, older_json: &str, voice_samples: bool,
         now: i64, query: Option<String>, budget: usize,
