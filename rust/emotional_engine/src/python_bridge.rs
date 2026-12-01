@@ -1110,14 +1110,9 @@ impl PySelfAwarenessRuntime {
         now, runtime_config_json=None
     ))]
     pub fn open_character_json(
-        &mut self,
-        profile_json: &str,
-        directory: &str,
-        legacy_directory: &str,
-        runtime_state_path: &str,
-        legacy_mood_path: &str,
-        now: f64,
-        runtime_config_json: Option<&str>,
+        &self, py: Python<'_>, profile_json: &str, directory: &str,
+        legacy_directory: &str, runtime_state_path: &str, legacy_mood_path: &str,
+        now: f64, runtime_config_json: Option<&str>,
     ) -> PyResult<f64> {
         let profile: CharacterProfile = serde_json::from_str(profile_json)
             .map_err(|error| PyValueError::new_err(error.to_string()))?;
@@ -1125,9 +1120,8 @@ impl PySelfAwarenessRuntime {
 
         for source_directory in [directory, legacy_directory] {
             let source = Path::new(source_directory);
-            let candidates = crate::persistence::load_sidecar_candidates(
-                source, &id, 0.0, now,
-            ).map_err(PyValueError::new_err)?;
+            let candidates = crate::persistence::load_sidecar_candidates(source, &id, 0.0, now)
+                .map_err(PyValueError::new_err)?;
             if candidates.is_empty() {
                 if crate::persistence::has_sidecar_files(source, &id) {
                     return Err(PyValueError::new_err(
@@ -1139,15 +1133,21 @@ impl PySelfAwarenessRuntime {
 
             let mut failures = Vec::new();
             for candidate in candidates {
-                match restore_stored_envelope(
-                    &mut self.runtime, &id, &candidate, now, runtime_config_json,
-                ) {
+                let restore_id = id.clone();
+                let restore_candidate = candidate.clone();
+                let restored = self.with_runtime(py, move |runtime| {
+                    restore_stored_envelope(runtime, &restore_id, &restore_candidate, now, runtime_config_json)
+                        .map_err(PyValueError::new_err)
+                });
+                match restored {
                     Ok(()) => {
-                        let aggregate = self.runtime.aggregate_snapshot_json(&id, now)
-                            .map_err(|error| PyValueError::new_err(error.to_string()))?;
-                        crate::persistence::save_sidecar(
-                            Path::new(directory), &id, now, &aggregate,
-                        ).map_err(PyValueError::new_err)?;
+                        let snapshot_id = id.clone();
+                        let aggregate = self.with_runtime(py, move |runtime| {
+                            runtime.aggregate_snapshot_json(&snapshot_id, now)
+                                .map_err(|error| PyValueError::new_err(error.to_string()))
+                        })?;
+                        crate::persistence::save_sidecar(Path::new(directory), &id, now, &aggregate)
+                            .map_err(PyValueError::new_err)?;
                         return Ok(candidate.captured_at);
                     }
                     Err(error) => failures.push(format!(
@@ -1161,17 +1161,14 @@ impl PySelfAwarenessRuntime {
             )));
         }
 
-        // No Rust generation exists. The native importer reads the legacy sources exactly once;
-        // Python never parses or rewrites their contents.
         self.import_legacy_runtime_files(
-            profile_json,
-            runtime_state_path,
-            legacy_mood_path,
-            now,
-            runtime_config_json,
+            py, profile_json, runtime_state_path, legacy_mood_path, now, runtime_config_json,
         )?;
-        let aggregate = self.runtime.aggregate_snapshot_json(&id, now)
-            .map_err(|error| PyValueError::new_err(error.to_string()))?;
+        let snapshot_id = id.clone();
+        let aggregate = self.with_runtime(py, move |runtime| {
+            runtime.aggregate_snapshot_json(&snapshot_id, now)
+                .map_err(|error| PyValueError::new_err(error.to_string()))
+        })?;
         crate::persistence::save_sidecar(Path::new(directory), &id, now, &aggregate)
             .map_err(PyValueError::new_err)?;
         Ok(now)
@@ -1179,12 +1176,9 @@ impl PySelfAwarenessRuntime {
 
     /// Flush one character's current aggregate during orderly application shutdown.
     pub fn close_character(
-        &mut self,
-        id: &str,
-        directory: &str,
-        now: f64,
+        &self, py: Python<'_>, id: &str, directory: &str, now: f64,
     ) -> PyResult<String> {
-        self.save_persisted_snapshot(id, directory, now)
+        self.save_persisted_snapshot(py, id, directory, now)
     }
 
     /// Capture a durable pre-transition rollback point from the native aggregate.
