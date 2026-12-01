@@ -20,7 +20,6 @@ fn draft(text: &str) -> FactDraft {
         valid_from: 0,
         valid_to: None,
         supersedes: Vec::new(),
-        legacy: false,
         origin_key: None,
     }
 }
