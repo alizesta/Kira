@@ -845,11 +845,16 @@ impl MemoryStore {
         }
         let mut connection = self.lock_writer()?;
         let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
-        transaction.execute(
-            "INSERT INTO quarantine(character_id, reason, payload, created_at) VALUES(?1, ?2, ?3, ?4)",
+        let inserted = transaction.execute(
+            "INSERT INTO quarantine(character_id, reason, payload, created_at)
+             SELECT ?1, ?2, ?3, ?4
+             WHERE NOT EXISTS (
+                 SELECT 1 FROM quarantine
+                 WHERE character_id=?1 AND reason=?2 AND payload=?3 AND created_at=?4
+             )",
             params![character_id.as_str(), reason, payload, created_at],
         )?;
-        let id = transaction.last_insert_rowid();
+        let id = if inserted > 0 { transaction.last_insert_rowid() } else { 0 };
         transaction.commit()?;
         Ok(id)
     }
