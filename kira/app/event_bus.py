@@ -16,6 +16,13 @@ from typing import Any
 from ..core.interfaces.application_module import PublishedEvent
 
 
+MAX_PENDING_PUBLICATIONS = 256
+
+
+class EventBusBackpressureError(RuntimeError):
+    """A publication was rejected because the bounded dispatch queue is full."""
+
+
 _LOGGER = logging.getLogger(__name__)
 
 
@@ -203,6 +210,10 @@ class EventBus:
         with self._condition:
             if self._closed:
                 raise RuntimeError("EventBus is closed")
+            if len(self._pending) >= MAX_PENDING_PUBLICATIONS:
+                raise EventBusBackpressureError(
+                    f"EventBus pending queue is full ({MAX_PENDING_PUBLICATIONS})"
+                )
             self._sequence += 1
             publication = _PendingPublication(name, payload, self._sequence, typed_event)
             self._pending.append(publication)
