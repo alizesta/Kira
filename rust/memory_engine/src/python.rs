@@ -588,7 +588,7 @@ impl PyMemoryEngine {
             for (key, value) in metadata {
                 if matches!(key.as_str(), "writer_cursor" | "history_watermark" | "summarized") {
                     let value = if let Some(text) = value.as_str() { text.to_owned() } else { value.to_string() };
-                    store.set_meta(&character, key, &value)?;
+                    store.set_meta(&character, &key, &value)?;
                 }
             }
             Ok(json!({"facts":fact_count,"evidence":evidence_count,"summaries":summary_count,"voice":voice_count,"quarantine":quarantine_count,"rejected":rejected}).to_string())
