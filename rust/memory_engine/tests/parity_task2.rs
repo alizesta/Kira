@@ -1,7 +1,7 @@
 use std::{fs, path::PathBuf, time::{SystemTime, UNIX_EPOCH}};
 
 use kira_memory_engine::{
-    index, lifecycle, prompt, text, CharacterId, FactDraft, HistoryMessage, MemoryStore,
+    extract, index, lifecycle, prompt, text, CharacterId, FactDraft, HistoryMessage, MemoryStore,
 };
 
 const FIXTURE: &str = include_str!("../fixtures/memory_task2_extended.json");
@@ -182,6 +182,11 @@ fn lifecycle_archive_restore_and_editable_ids_are_stable() {
     let fixture: serde_json::Value = serde_json::from_str(FIXTURE).expect("fixture JSON");
     let lifecycle_fixture = &fixture["lifecycle"];
     let now = lifecycle_fixture["now"].as_i64().expect("now");
+    let ttl = &lifecycle_fixture["legacy_ttl_days"];
+    for (kind, key) in [("event", "event"), ("promise", "promise"), ("joke", "joke")] {
+        let days = ttl[key].as_i64().expect("legacy TTL days");
+        assert_eq!(extract::moment_ttl_seconds(kind), Some(days * 86_400), "TTL for {kind}");
+    }
     let root = root("lifecycle");
     let kira = character("kira");
     let store = MemoryStore::open(&root, &kira).expect("open store");
