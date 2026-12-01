@@ -497,6 +497,7 @@ class RustEmotionRuntime:
         self._runtime.restore_snapshot_json(
             cid, json.dumps(aggregate, allow_nan=False, ensure_ascii=False), timestamp
         )
+        self._mark_dirty(cid, timestamp)
 
 
     def record_error_json(self, character_id: str, evidence_ids_json: str, now: int) -> int:
@@ -504,7 +505,9 @@ class RustEmotionRuntime:
         evidence_ids = json.loads(str(evidence_ids_json))
         if not isinstance(evidence_ids, list) or any(not isinstance(item, str) for item in evidence_ids):
             raise ValueError("evidence_ids_json must encode a list of strings")
-        return int(self._runtime.record_error_json(cid, json.dumps(evidence_ids), int(now)))
+        result = int(self._runtime.record_error_json(cid, json.dumps(evidence_ids), int(now)))
+        self._mark_dirty(cid, float(now))
+        return result
 
     def publish_reflection_json(self, character_id: str, payload: str, now: int) -> None:
         cid = self._id(character_id)
@@ -514,6 +517,7 @@ class RustEmotionRuntime:
         self._runtime.publish_reflection_json(
             cid, json.dumps(hint, allow_nan=False, ensure_ascii=False), int(now)
         )
+        self._mark_dirty(cid, float(now))
 
     def record_user_confirmed_capability(
         self,
@@ -551,6 +555,7 @@ class RustEmotionRuntime:
             raise RustEmotionRuntimeUnavailable(
                 "Rust user-confirmed evidence returned an invalid character-scoped result"
             )
+        self._mark_dirty(cid, float(now))
         return result
 
     def record_uncertainty(self, character_id: str) -> int:
