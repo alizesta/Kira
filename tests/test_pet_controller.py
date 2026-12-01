@@ -28,6 +28,15 @@ def make(settings):
 
 
 class PetControllerTests(unittest.TestCase):
+    def test_perching_is_temporarily_disabled_even_when_previously_enabled(self):
+        window, pet, _ = make({"companion_perch": True, "companion_hang": True})
+        pet._begin_drag()
+        self.assertEqual(pet.state, "dragging")
+        pet._end_drag()
+        self.assertEqual(pet.state, "free")
+        self.assertIsNone(pet.surface)
+        self.assertFalse(pet._tick.isActive())
+
     def test_plain_drag_when_perch_and_hang_are_off(self):
         window, pet, _ = make({"companion_perch": False, "companion_hang": False})
         pet.press(QPoint(300, 300))
@@ -74,6 +83,7 @@ class PetControllerTests(unittest.TestCase):
 
     def test_released_character_falls_when_feet_are_near_a_window_top(self):
         window, pet, _ = make({})
+        pet.on = lambda key: True  # explicitly exercise the physics path while its runtime pause is active
         window.resize(300, 600)
         window.move(200, 100)
         from kira.perch import Surface
@@ -87,6 +97,7 @@ class PetControllerTests(unittest.TestCase):
 
     def test_released_character_falls_when_feet_are_near_the_taskbar(self):
         window, pet, _ = make({})
+        pet.on = lambda key: True  # explicitly exercise the physics path while its runtime pause is active
         window.resize(300, 600)
         window.move(200, 100)
         from kira.perch import Surface
