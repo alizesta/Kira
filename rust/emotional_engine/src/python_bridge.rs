@@ -1327,8 +1327,9 @@ impl PySelfAwarenessRuntime {
                         .map_err(|error| PyValueError::new_err(error.to_string()))?
                 }),
             };
+            let restore_id = id.clone();
             self.with_runtime(py, id.as_str(), move |runtime| {
-                restore_stored_envelope(runtime, &id, &candidate, now, runtime_config_json)
+                restore_stored_envelope(runtime, &restore_id, &candidate, now, runtime_config_json)
                     .map_err(PyValueError::new_err)
             })?;
             return Ok(captured_at);
