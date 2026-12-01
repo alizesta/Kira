@@ -162,6 +162,20 @@ class NativeMemoryMigrationTests(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, "no facts table"):
                 build_legacy_bundle(root, "kira")
 
+    def test_malformed_persona_collections_fail_closed(self):
+        cases = (
+            ({"facts": "not-a-list"}, "facts"),
+            ({"moments": [None]}, "moments record 0"),
+            ({"summaries": [None]}, "summary record 0"),
+            ({"voice": [123]}, "voice records"),
+        )
+        for payload, expected_error in cases:
+            with self.subTest(payload=payload), tempfile.TemporaryDirectory() as temp:
+                root = Path(temp)
+                _write_json(root / "kira_persona_memory.json", payload)
+                with self.assertRaisesRegex(RuntimeError, expected_error):
+                    build_legacy_bundle(root, "kira")
+
     def test_migration_marker_is_written_only_after_verification(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
