@@ -94,6 +94,18 @@ pub struct EvidenceRecord {
     pub created_at: i64,
 }
 
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct MemoryCounts {
+    pub active_facts: usize,
+    pub archived_facts: usize,
+    pub superseded_facts: usize,
+    pub uncertain_facts: usize,
+    pub summaries: usize,
+    pub voice_samples: usize,
+    pub habits_messages: u64,
+    pub quarantine_items: usize,
+}
+
 pub struct MemoryStore {
     character_id: CharacterId,
     directory: PathBuf,
@@ -927,6 +939,75 @@ impl MemoryStore {
             return Err(MemoryError::JournalMode { expected: "wal".to_owned(), actual: journal_mode });
         }
         Ok(())
+    }
+
+    /// Count all character-owned memory rows without a display/list limit.
+    pub fn memory_counts(&self, character_id: &CharacterId) -> Result<MemoryCounts, MemoryError> {
+        self.ensure_scope(character_id)?;
+        let connection = self.open_reader(character_id)?;
+        let counts: (i64,i64,i64,i64,i64,i64,i64,i64) = connection.query_row(
+            "SELECT
+                (SELECT COUNT(*) FROM facts WHERE character_id=?1 AND tier='active'),
+                (SELECT COUNT(*) FROM facts WHERE character_id=?1 AND tier='archive'),
+                (SELECT COUNT(*) FROM facts WHERE character_id=?1 AND status='superseded'),
+                (SELECT COUNT(*) FROM facts WHERE character_id=?1 AND status='uncertain'),
+                (SELECT COUNT(*) FROM summaries WHERE character_id=?1),
+                (SELECT COUNT(*) FROM voice_samples WHERE character_id=?1),
+                COALESCE((SELECT messages FROM habits WHERE character_id=?1),0),
+                (SELECT COUNT(*) FROM quarantine WHERE character_id=?1)",
+            params![character_id.as_str()],
+            |row| Ok((row.get(0)?,row.get(1)?,row.get(2)?,row.get(3)?,row.get(4)?,row.get(5)?,row.get(6)?,row.get(7)?)),
+        )?;
+        Ok(MemoryCounts {
+            active_facts: counts.0.max(0) as usize, archived_facts: counts.1.max(0) as usize,
+            superseded_facts: counts.2.max(0) as usize, uncertain_facts: counts.3.max(0) as usize,
+            summaries: counts.4.max(0) as usize, voice_samples: counts.5.max(0) as usize,
+            habits_messages: counts.6.max(0) as u64, quarantine_items: counts.7.max(0) as usize,
+        })
+    }
+
+    /// Archive every expired or long-superseded fact in one transaction and refresh its derived index rows.
+    pub fn archive_due_facts(
+        &self,
+        character_id: &CharacterId,
+        now: i64,
+        superseded_before: i64,
+    ) -> Result<(usize, usize), MemoryError> {
+        self.ensure_scope(character_id)?;
+        if now < 0 || superseded_before < 0 {
+            return Err(MemoryError::InvalidInput("archive timestamps must be non-negative"));
+        }
+        let mut connection = self.lock_writer()?;
+        let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let mut statement = transaction.prepare(
+            "SELECT id, CASE WHEN valid_to IS NOT NULL AND valid_to<=?2 THEN 1 ELSE 0 END
+             FROM facts WHERE character_id=?1 AND tier='active'
+             AND ((valid_to IS NOT NULL AND valid_to<=?2) OR (status='superseded' AND updated_at<=?3))
+             ORDER BY id",
+        )?;
+        let rows = statement.query_map(params![character_id.as_str(), now, superseded_before], |row| {
+            Ok((row.get::<_,String>(0)?,row.get::<_,i64>(1)? != 0))
+        })?;
+        let mut due = Vec::new();
+        for row in rows { due.push(row?); }
+        drop(statement);
+        let mut expired = 0usize;
+        let mut superseded = 0usize;
+        for (id, is_expired) in due {
+            transaction.execute(
+                "UPDATE facts SET tier='archive',updated_at=?3 WHERE character_id=?1 AND id=?2",
+                params![character_id.as_str(), id, now],
+            )?;
+            crate::index::refresh_fact(&transaction, character_id, &id)?;
+            if is_expired { expired += 1; } else { superseded += 1; }
+        }
+        transaction.execute(
+            "INSERT INTO meta(key,value) VALUES('last_archive_sweep',?1),('last_archive_count',?2)
+             ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+            params![now.to_string(), (expired + superseded).to_string()],
+        )?;
+        transaction.commit()?;
+        Ok((expired, superseded))
     }
 
     /// Add a user-authored note and its optional source quote atomically.
