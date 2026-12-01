@@ -137,6 +137,17 @@ fn prompt_fixture_covers_kira_ren_mika_and_budget_boundaries() {
             let limit = budget.as_u64().expect("budget") as usize;
             let bounded = prompt::build_block(&store, &id, &older, false, now, None, limit).expect("bounded block");
             assert!(bounded.chars().count() <= limit, "{name} exceeded {limit}");
+            let budget_key = limit.to_string();
+            let expected_sections = fixture["prompt_blocks"]["expected_sections"][name][&budget_key]
+                .as_array().expect("expected sections");
+            if limit == 300 {
+                let header = fixture["prompt_blocks"]["characters"][name]["full_header"].as_str().expect("full header");
+                assert_eq!(bounded, header, "header-only budget for {name}");
+            } else {
+                for section in expected_sections {
+                    assert!(bounded.contains(section.as_str().expect("section")), "missing {name} section at {limit}");
+                }
+            }
         }
         let tiny = prompt::build_block(&store, &id, &older, false, now, None, 1).expect("tiny block");
         assert!(tiny.is_empty());
