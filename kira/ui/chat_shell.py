@@ -205,7 +205,8 @@ class _Sparkline(QWidget):
         self._freq = self._shape[1]
         self._phase = 0.0
         self._timer = QTimer(self)
-        self._timer.setInterval(40)
+        self._timer.setInterval(16)                          # ~60 fps
+        self._timer.setTimerType(Qt.PreciseTimer)
         self._timer.timeout.connect(self._tick)
 
     def set_mood(self, emotion: str, intensity: int = 40) -> None:
@@ -221,9 +222,9 @@ class _Sparkline(QWidget):
 
     def _tick(self) -> None:
         amp, freq, speed = self._shape
-        self._amp += (amp - self._amp) * 0.08               # glide between moods instead of jumping
-        self._freq += (freq - self._freq) * 0.08
-        self._phase += speed
+        self._amp += (amp - self._amp) * 0.033              # glide between moods instead of jumping (same pace as 25 fps)
+        self._freq += (freq - self._freq) * 0.033
+        self._phase += speed * 0.4                          # per-frame step scaled so the wave moves as fast as before
         self.update()
 
     def paintEvent(self, _event) -> None:                  # noqa: N802 - Qt API

@@ -1,3 +1,6 @@
+## 2026-12-01 06:10 Iran — Mood wave runs at 60 fps
+- `_Sparkline` timer 40 ms -> 16 ms (precise timer); per-frame steps scaled so the speed and mood glide are unchanged.
+
 ## 2026-12-01 06:00 Iran — Mood wave: soft single-colour neon bloom
 - `kira/ui/chat_shell.py` `_Sparkline`: one violet (character colour) tube with a thin bright core and a wide, smooth bloom (22 additive passes), like the reference picture; the hard drop-shadow effect is gone and the widget is 56 px high so the bloom is not clipped.
 
