@@ -267,7 +267,12 @@ class PersonaMemoryService:
                 with self._lock:
                     self._vector_workers.discard(character_id)
 
-        threading.Thread(target=worker, name=f"kira-memory-vectors-{character_id}", daemon=True).start()
+        try:
+            threading.Thread(target=worker, name=f"kira-memory-vectors-{character_id}", daemon=True).start()
+        except RuntimeError:
+            with self._lock:
+                self._vector_workers.discard(character_id)
+            _log.warning("Could not start native vector worker for %s", character_id, exc_info=True)
 
     def retrieve(
         self, character_id: str, query: str, limit: int = 6, now: float | None = None,
@@ -336,7 +341,12 @@ class PersonaMemoryService:
                 with self._lock:
                     self._backfill_workers.discard(character_id)
 
-        threading.Thread(target=worker, name=f"kira-memory-backfill-{character_id}", daemon=True).start()
+        try:
+            threading.Thread(target=worker, name=f"kira-memory-backfill-{character_id}", daemon=True).start()
+        except RuntimeError:
+            with self._lock:
+                self._backfill_workers.discard(character_id)
+            _log.warning("Could not start native history backfill for %s", character_id, exc_info=True)
 
     def backfill_history(self, character_id: str, limit: int = 3000) -> dict[str, Any]:
         from .. import memory as chat_memory
