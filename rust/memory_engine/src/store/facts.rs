@@ -68,7 +68,7 @@ impl MemoryStore {
     ) -> Result<Vec<FactRecord>, MemoryError> {
         self.ensure_scope(character_id)?;
         let connection = self.open_reader(character_id)?;
-        let limit = limit.clamp(1, 10_000) as i64;
+        let limit = limit.clamp(1, 100_000) as i64;
         let sql = if include_archived {
             "SELECT id, character_id, subject, predicate, value, text, category, status, tier, source_kind, valid_from, valid_to, supersedes, legacy, origin_key, created_at, updated_at FROM facts WHERE character_id=?1 ORDER BY updated_at DESC, id LIMIT ?2"
         } else {
