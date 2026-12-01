@@ -135,3 +135,46 @@ impl InitiativeContext {
         Ok(())
     }
 }
+
+#[cfg(test)]
+mod contract_tests {
+    use super::*;
+
+    fn character() -> CharacterId {
+        CharacterId::new("kira").unwrap_or_else(|error| panic!("valid test character: {error}"))
+    }
+
+    #[test]
+    fn message_affect_requires_valid_scope_time_and_confidence() {
+        let value = MessageAffect {
+            contract_version: CROSS_DOMAIN_CONTRACT_VERSION,
+            character_id: character(), message_id: "msg-1".to_owned(),
+            occurred_at: 10.0, state_labels: vec!["calm".to_owned()], confidence: 0.8,
+        };
+        assert!(value.validate().is_ok());
+        let mut invalid = value;
+        invalid.confidence = 1.1;
+        assert!(invalid.validate().is_err());
+    }
+
+    #[test]
+    fn initiative_context_rejects_cross_character_candidates() {
+        let character_id = character();
+        let other = CharacterId::new("ren").unwrap_or_else(|error| panic!("valid test character: {error}"));
+        let context = InitiativeContext {
+            contract_version: CROSS_DOMAIN_CONTRACT_VERSION,
+            character_id: character_id.clone(), evaluated_at: 20.0,
+            emotion: EmotionProjection {
+                contract_version: CROSS_DOMAIN_CONTRACT_VERSION, character_id: character_id.clone(),
+                observed_at: 19.0, dominant_state: "calm".to_owned(), intensity: 30.0,
+                energy: 70.0, last_interaction_at: Some(18.0),
+            },
+            candidates: vec![MemoryCandidate {
+                contract_version: CROSS_DOMAIN_CONTRACT_VERSION, character_id: other,
+                candidate_id: "fact-1".to_owned(), kind: "fact".to_owned(),
+                text: "A memory".to_owned(), created_at: 17.0, relevance: 0.7,
+            }],
+        };
+        assert!(context.validate().is_err());
+    }
+}
