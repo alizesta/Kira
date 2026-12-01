@@ -12,7 +12,6 @@ pub mod text;
 pub mod vectors;
 pub mod python;
 
-pub use python::{MemoryEngineError, PyMemoryEngine};
 
 pub use error::MemoryError;
 pub use ids::{CharacterId, FactId};
