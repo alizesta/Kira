@@ -105,7 +105,10 @@ class NativeMemoryMigrationTests(unittest.TestCase):
                 "moments": [{"id": "moment-1", "kind": "promise", "text": "Call tomorrow", "ts": 100}],
                 "summaries": [{"id": "summary-1", "text": "Prefers tea", "source_ids": ["persona-1"]}],
                 "voice": ["Warm tone", "Warm tone", "Short answers"],
-                "habits": {"hours": [1] * 24, "messages": 12, "chars": 300},
+                "habits": {
+                    "hours": [1] * 24, "messages": 12, "chars": 300,
+                    "first_seen": 1000, "first_seen_date": "2025-01-02",
+                },
                 "summarized": 55,
             })
             db = root / "kira_evidence.sqlite3"
@@ -123,6 +126,8 @@ class NativeMemoryMigrationTests(unittest.TestCase):
             self.assertEqual(bundle["facts"][0]["evidence"][0]["quote"], "I like tea")
             self.assertEqual(bundle["metadata"]["history_watermark"], "77")
             self.assertEqual(bundle["metadata"]["writer_cursor"], "88")
+            self.assertEqual(bundle["habits"]["first_seen"], 1000)
+            self.assertEqual(bundle["habits"]["first_seen_date"], "2025-01-02")
             self.assertEqual(db.read_bytes(), before)  # source DB remains untouched
 
     def test_voice_samples_are_not_silently_truncated(self):
