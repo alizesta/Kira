@@ -36,15 +36,16 @@ class ConsoleLogCaptureTests(unittest.TestCase):
     def test_logging_records_are_added_to_attached_page(self):
         import logging
 
-        capture = ConsoleLogCapture()
-        output = QPlainTextEdit()
-        capture.attach(output)
-        try:
-            capture.install()
-            logging.getLogger("kira.test").warning("runtime log marker")
-            self.assertIn("runtime log marker", output.toPlainText())
-        finally:
-            capture.restore()
+        with tempfile.TemporaryDirectory() as temporary:
+            capture = ConsoleLogCapture(log_directory=Path(temporary))
+            output = QPlainTextEdit()
+            capture.attach(output)
+            try:
+                capture.install()
+                logging.getLogger("kira.test").warning("runtime log marker")
+                self.assertIn("runtime log marker", output.toPlainText())
+            finally:
+                capture.restore()
 
     def test_request_trace_info_records_are_merged(self):
         import logging
