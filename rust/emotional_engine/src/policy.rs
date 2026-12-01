@@ -1,8 +1,17 @@
+//! The aggregate stays here so defaults, validation and versioning remain atomic; scoring tables are split into policy submodules.
 //! Versioned, validated emotion policy defaults.
 //!
 //! This registry is the single source for deterministic tuning values. Treat every value as a
 //! compatibility contract: change it only with an explicit owner-approved policy version.
 use kira_core::PolicyVersion;
+
+mod signal_effects;
+mod transition_effects;
+mod behavior_scoring;
+
+pub use signal_effects::{signal_effects, SignalEffects, SignalValues};
+pub use transition_effects::{feedback_emotion_effects, reply_behavior_effects};
+pub use behavior_scoring::{emotion_bias, behavior_transition_bias, memory_signal_bias, behavior_base_score};
 
 pub const POLICY_VERSION: PolicyVersion = PolicyVersion::INITIAL;
 
@@ -740,228 +749,6 @@ impl EmotionPolicy {
 
 
 /// Static value tables used by canonical signal-to-state policy.
-pub type SignalValues = &'static [(&'static str, f64)];
-pub type SignalEffects = (SignalValues, SignalValues, SignalValues);
-
-pub fn signal_effects(signal: &str) -> Option<SignalEffects> {
-    let (emotions, behaviors, suppressions): (SignalValues, SignalValues, SignalValues) =
-        match signal {
-            "down" => (
-                &[("sad", 15.0), ("affectionate", 24.0), ("protective", 18.0)],
-                &[("gentle", 16.0), ("quiet", 12.0)],
-                &[("playful", -12.0), ("teasing", -18.0), ("sarcastic", -14.0)],
-            ),
-            "stressed" => (
-                &[("fearful", 5.0), ("protective", 22.0), ("calm", 12.0)],
-                &[("focused", 18.0), ("gentle", 10.0)],
-                &[("playful", -10.0), ("teasing", -12.0), ("sarcastic", -10.0)],
-            ),
-            "hostile" => (
-                &[("angry", 16.0), ("annoyed", 18.0), ("sad", 5.0)],
-                &[("stubborn", 12.0), ("reserved", 12.0), ("sulking", 10.0)],
-                &[("affectionate", -5.0)],
-            ),
-            "frustrated" => (
-                &[("frustrated", 18.0), ("protective", 14.0)],
-                &[("focused", 18.0), ("protective", 10.0)],
-                &[("sarcastic", -5.0)],
-            ),
-            "praise" => (
-                &[
-                    ("proud", 18.0),
-                    ("happy", 10.0),
-                    ("shy", 8.0),
-                    ("smug", 8.0),
-                    ("embarrassed", 6.0),
-                    ("arrogant", 4.0),
-                ],
-                &[("cheerful", 12.0), ("playful", 8.0)],
-                &[],
-            ),
-            "flirt" => (
-                &[
-                    ("affectionate", 16.0),
-                    ("flirty", 20.0),
-                    ("shy", 8.0),
-                    ("embarrassed", 8.0),
-                    ("tsundere", 6.0),
-                ],
-                &[("flirty", 18.0), ("affectionate", 12.0)],
-                &[],
-            ),
-            "thanks" => (
-                &[("grateful", 12.0), ("happy", 8.0), ("content", 8.0)],
-                &[("gentle", 8.0), ("affectionate", 8.0)],
-                &[],
-            ),
-            "excited" => (
-                &[("excited", 22.0), ("happy", 14.0)],
-                &[("energetic", 14.0), ("cheerful", 12.0)],
-                &[],
-            ),
-            "joke" => (
-                &[("laughing", 18.0), ("playful", 16.0)],
-                &[("playful", 20.0), ("teasing", 12.0)],
-                &[],
-            ),
-            "apology" => (
-                &[("relieved", 8.0), ("affectionate", 10.0)],
-                &[("gentle", 12.0), ("sulking", -14.0)],
-                &[("stubborn", -10.0)],
-            ),
-            "goodbye" => (
-                &[("sad", 5.0), ("affectionate", 10.0)],
-                &[("quiet", 8.0)],
-                &[],
-            ),
-            "jealous" => (
-                &[("jealous", 20.0), ("annoyed", 6.0)],
-                &[("sulking", 16.0), ("clingy", 10.0)],
-                &[],
-            ),
-            "bored" => (
-                &[("playful", 16.0), ("curious", 12.0), ("excited", 8.0)],
-                &[("playful", 16.0), ("energetic", 14.0)],
-                &[("sulking", -6.0)],
-            ),
-            "achievement" => (
-                &[("proud", 22.0), ("happy", 14.0), ("excited", 10.0)],
-                &[("cheerful", 14.0), ("playful", 8.0)],
-                &[],
-            ),
-            "hurt" => (
-                &[
-                    ("guilty", 20.0),
-                    ("disappointed", 6.0),
-                    ("sad", 8.0),
-                    ("affectionate", 10.0),
-                ],
-                &[("gentle", 16.0), ("quiet", 10.0)],
-                &[("teasing", -20.0), ("sarcastic", -16.0), ("playful", -12.0)],
-            ),
-            "gaming" => (
-                &[
-                    ("excited", 18.0),
-                    ("playful", 12.0),
-                    ("curious", 8.0),
-                    ("hopeful", 10.0),
-                ],
-                &[("energetic", 14.0), ("playful", 12.0)],
-                &[],
-            ),
-            _ => return None,
-        };
-    Some((emotions, behaviors, suppressions))
-}
-
-/// Emotion impulses applied by each explicit feedback category.
-pub fn feedback_emotion_effects(category: crate::events::FeedbackCategory) -> &'static [(&'static str, f64)] {
-    use crate::events::FeedbackCategory;
-    match category {
-        FeedbackCategory::DislikedTeasing => &[("guilty", 12.0), ("disappointed", 6.0)],
-        FeedbackCategory::LikedTeasing => &[("smug", 14.0), ("teasing", 10.0)],
-        FeedbackCategory::LikedSupport => &[("content", 14.0), ("affectionate", 6.0)],
-        FeedbackCategory::DislikedFormality => &[("playful", 8.0), ("embarrassed", 6.0)],
-        FeedbackCategory::LikedCuriosity => &[("curious", 12.0), ("hopeful", 6.0)],
-        FeedbackCategory::AccuracyCorrection => &[("embarrassed", 14.0), ("guilty", 8.0)],
-    }
-}
-
-/// Behavior impulses attached to an emotion selected for the generated reply.
-pub fn reply_behavior_effects(emotion: &str) -> &'static [(&'static str, f64)] {
-    match emotion {
-        "happy" => &[("cheerful", 8.0)],
-        "sad" => &[("quiet", 8.0), ("gentle", 10.0)],
-        "angry" => &[("stubborn", 6.0)],
-        "fearful" => &[("reserved", 8.0), ("quiet", 6.0)],
-        "disgusted" => &[("reserved", 5.0)],
-        "proud" => &[("playful", 6.0)],
-        "smug" => &[("teasing", 9.0)],
-        "playful" => &[("playful", 10.0)],
-        "teasing" => &[("teasing", 10.0)],
-        "tsundere" => &[("tsundere", 10.0), ("stubborn", 5.0)],
-        "affectionate" => &[("affectionate", 10.0), ("gentle", 6.0)],
-        "flirty" => &[("flirty", 10.0)],
-        "shy" | "embarrassed" => &[("reserved", 6.0)],
-        "jealous" => &[("sulking", 8.0)],
-        "laughing" => &[("playful", 10.0)],
-        "protective" => &[("protective", 10.0)],
-        "excited" => &[("energetic", 10.0), ("cheerful", 8.0)],
-        "thinking" => &[("focused", 8.0)],
-        "calm" => &[("gentle", 6.0)],
-        _ => &[],
-    }
-}
-
-/// Emotion-to-delivery score adjustments. Kept in the policy module so tuning has one owner.
-pub fn emotion_bias(emotion: &str, behaviour: &str) -> f64 {
-    match (emotion, behaviour) {
-        ("protective","protective")=>18.0,("protective","gentle")=>8.0,
-        ("calm","gentle")=>10.0,("calm","focused")=>4.0,("calm","balanced")=>6.0,
-        ("sad","gentle")=>24.0,("sad","quiet")=>18.0,("sad","protective")=>8.0,
-        ("fearful","gentle")=>14.0,("fearful","quiet")=>12.0,("fearful","protective")=>12.0,
-        ("angry","assertive")=>16.0,("angry","focused")=>8.0,("angry","tsundere")=>5.0,
-        ("annoyed","assertive")=>12.0,("annoyed","teasing")=>4.0,
-        ("frustrated","focused")=>16.0,("frustrated","protective")=>10.0,
-        ("happy","playful")=>12.0,("happy","affectionate")=>8.0,
-        ("excited","playful")=>12.0,("excited","confident")=>8.0,
-        ("curious","curious")=>18.0,
-        ("shy","affectionate")=>8.0,("shy","quiet")=>8.0,("shy","tsundere")=>10.0,
-        ("jealous","tsundere")=>18.0,("jealous","teasing")=>8.0,
-        ("flirty","flirty")=>18.0,("flirty","affectionate")=>8.0,("flirty","teasing")=>5.0,
-        ("affectionate","affectionate")=>18.0,("affectionate","gentle")=>6.0,
-        ("proud","confident")=>18.0,("proud","teasing")=>6.0,
-        ("disappointed","quiet")=>10.0,("disappointed","assertive")=>8.0,
-        ("relieved","affectionate")=>8.0,("relieved","playful")=>5.0,_=>0.0
-    }
-}
-
-/// Behavior-history persistence bias.
-pub fn behavior_transition_bias(source: &str, target: &str) -> f64 {
-    match (source,target) {
-        ("playful","playful")=>18.0,("teasing","teasing")=>20.0,
-        ("tsundere","tsundere")=>24.0,("sarcastic","teasing")=>8.0,("sarcastic","assertive")=>8.0,
-        ("quiet","quiet")=>18.0,("affectionate","affectionate")=>18.0,
-        ("clingy","affectionate")=>8.0,("clingy","tsundere")=>5.0,
-        ("stubborn","assertive")=>12.0,("sulking","quiet")=>10.0,("sulking","tsundere")=>8.0,
-        ("cheerful","playful")=>10.0,("protective","protective")=>18.0,
-        ("focused","focused")=>20.0,("flirty","flirty")=>20.0,
-        ("flirty","affectionate")=>10.0,("flirty","teasing")=>8.0,
-        ("gentle","gentle")=>18.0,("energetic","playful")=>8.0,("energetic","confident")=>5.0,_=>0.0
-    }
-}
-
-/// Memory-signal-to-delivery score adjustments.
-pub fn memory_signal_bias(signal: &str, target: &str) -> f64 {
-    match (signal,target) {
-        ("down","gentle")=>10.0,("down","protective")=>8.0,
-        ("stressed","protective")=>10.0,("stressed","focused")=>8.0,
-        ("joke","playful")=>8.0,("joke","teasing")=>5.0,
-        ("praise","confident")=>6.0,("praise","affectionate")=>5.0,
-        ("flirt","affectionate")=>8.0,("flirt","teasing")=>5.0,
-        ("apology","gentle")=>8.0,("apology","affectionate")=>5.0,
-        ("jealous","tsundere")=>8.0,("excited","playful")=>8.0,("excited","confident")=>4.0,_=>0.0
-    }
-}
-
-/// Trait-weighted baseline score for each supported delivery behavior.
-pub fn behavior_base_score(name: &str, traits: &std::collections::BTreeMap<String, f64>) -> f64 {
-    let value = |key: &str| traits.get(key).copied().unwrap_or(0.0);
-    let p=value("playfulness"); let w=value("warmth"); let c=value("curiosity");
-    let cf=value("confidence"); let a=value("assertiveness"); let te=value("teasing");
-    let e=value("empathy"); let i=value("independence"); let pa=value("patience"); let ca=value("carefulness");
-    match name {
-        "playful"=>p*20.0,"teasing"=>te*20.0,"gentle"=>e*18.0,
-        "protective"=>e*8.0+w*4.0,"focused"=>pa*5.0+ca*3.0,
-        "assertive"=>a*18.0,"affectionate"=>w*20.0,"curious"=>c*20.0,
-        "quiet"=>4.0,"tsundere"=>i*12.0+te*8.0,"confident"=>cf*20.0,
-        "sarcastic"=>te*9.0+a*5.0,"clingy"=>w*9.0+i*2.0,
-        "stubborn"=>a*9.0+i*8.0,"sulking"=>i*4.0+e*5.0,
-        "cheerful"=>p*10.0+w*6.0,"reserved"=>pa*7.0+ca*7.0,
-        "flirty"=>cf*7.0+w*8.0,"energetic"=>p*9.0+cf*7.0,"balanced"=>10.0,_=>0.0
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
