@@ -36,10 +36,15 @@ fn run(size: usize, root: &PathBuf) -> Result<(), Box<dyn std::error::Error>> {
     }
     drop(connection);
     store.rebuild_index(&character)?;
+    let query = "سفر اضطراب";
+    let warmup = store.retrieve(&character, query, 6, i64::MAX - 1, 2_000)?;
+    if warmup.first().is_none_or(|fact| !fact.text.contains("سفر و اضطراب")) {
+        return Err(format!("retrieval correctness preflight failed at {size} facts").into());
+    }
     let mut samples = Vec::with_capacity(50);
     for _ in 0..50 {
         let started = Instant::now();
-        let _ = store.retrieve(&character, "سفر اضطراب", 6, i64::MAX - 1, 2_000)?;
+        let _ = store.retrieve(&character, query, 6, i64::MAX - 1, 2_000)?;
         samples.push(started.elapsed());
     }
     let p50 = percentile(&mut samples.clone(), 50);
