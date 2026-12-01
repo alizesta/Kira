@@ -63,7 +63,7 @@ def _read_evidence_database(path: Path) -> tuple[list[dict], dict, list[dict]]:
             quarantine = []
             if "quarantine" in tables:
                 quarantine = [
-                    {"reason": str(row["reason"] or "legacy quarantine"),
+                    {"reason": str(row["reason"] or "").strip() or "legacy quarantine",
                      "payload": str(row["payload"] or "{}"),
                      "created_at": _stamp(row["created_at"])}
                     for row in connection.execute("SELECT reason,payload,created_at FROM quarantine ORDER BY id")
@@ -163,14 +163,19 @@ def _persona_bundle(data_dir: Path, character_id: str) -> tuple[dict, dict]:
             })
 
     voice = persona.get("voice", [])
-    if isinstance(voice, list):
-        bundle["voice"].extend(str(item) for item in voice if isinstance(item, str) and item.strip())
     if character_id != "kira":
         voice_path = data_dir / "characters" / character_id / "voice_memory.json"
         voice_data = _read_json(voice_path)
         extra_voice = voice_data.get("voice", [])
         if isinstance(extra_voice, list):
-            bundle["voice"] = [item for item in extra_voice if isinstance(item, str) and item.strip()]
+            voice = extra_voice
+    if isinstance(voice, list):
+        unique_voice = list(dict.fromkeys(item for item in voice if isinstance(item, str) and item.strip()))
+        bundle["voice"] = [
+            {"id": "legacy-voice-" + hashlib.sha1(text.encode("utf-8")).hexdigest()[:16],
+             "text": text, "ts": index}
+            for index, text in enumerate(unique_voice[-30:])
+        ]
 
     habits = persona.get("habits")
     if isinstance(habits, dict):
@@ -191,7 +196,6 @@ def _persona_bundle(data_dir: Path, character_id: str) -> tuple[dict, dict]:
                 and str(day)[:10][4:5] == "-" and str(day)[:10][7:8] == "-"
             ))[-400:],
         }
-    bundle["voice"] = list(dict.fromkeys(bundle["voice"]))
     bundle["metadata"]["summarized"] = str(_stamp(persona.get("summarized")))
     return bundle, persona
 
