@@ -1,4 +1,5 @@
 use super::*;
+use pyo3::exceptions::PyTimeoutError;
 use std::{
     sync::{atomic::{AtomicUsize, Ordering}, mpsc, Arc, Mutex, OnceLock},
     thread,
