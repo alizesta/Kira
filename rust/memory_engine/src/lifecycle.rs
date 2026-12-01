@@ -172,6 +172,10 @@ pub fn initiative_candidates(store: &MemoryStore, character_id: &CharacterId, no
         candidate.validate().map_err(|_| MemoryError::InvalidInput("stored Initiative candidate violates the shared contract"))?;
         candidates.push(candidate);
     }
+    if candidates.len() > 64 {
+        let excess = candidates.len() - 64;
+        candidates.drain(..excess);
+    }
     Ok(candidates)
 }
 
