@@ -205,7 +205,7 @@ fn lifecycle_archive_restore_and_editable_ids_are_stable() {
         assert_eq!(legacy["id"].as_str().expect("id").len(), 8);
         assert!(legacy["algorithm"].as_str().expect("algorithm").contains("sha1"));
     }
-    assert!(fixture["editable_ids"]["legacy_evidence_id"]["example"].as_str().expect("ev id").starts_with("ev:"));
+    assert_eq!(fixture["editable_ids"]["legacy_evidence_id"]["example"].as_str().expect("ev id"), "ev:7376e5af93e1");
     drop(store);
     let _ = fs::remove_dir_all(root);
 }
