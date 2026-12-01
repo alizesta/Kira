@@ -74,16 +74,28 @@ impl PyCharacterState {
             .map_err(|error| PyValueError::new_err(error.to_string()))
     }
 
-    pub fn snapshot_json(&mut self, now: f64) -> PyResult<String> {
+    pub fn snapshot_json(&self, py: Python<'_>, now: f64) -> PyResult<String> {
+        let runtime_handle = Arc::clone(&self.runtime);
+        py.detach(move || {
+            let mut runtime = runtime_handle.lock()
+                .map_err(|_| PyRuntimeError::new_err("Rust emotion runtime lock is poisoned"))?;
         self.state
             .snapshot_json(&self.character_id, now)
             .map_err(|error| PyValueError::new_err(error.to_string()))
+    
+        })
     }
 
-    pub fn restore_snapshot_json(&mut self, payload: &str, now: f64) -> PyResult<()> {
+    pub fn restore_snapshot_json(&self, py: Python<'_>, payload: &str, now: f64) -> PyResult<()> {
+        let runtime_handle = Arc::clone(&self.runtime);
+        py.detach(move || {
+            let mut runtime = runtime_handle.lock()
+                .map_err(|_| PyRuntimeError::new_err("Rust emotion runtime lock is poisoned"))?;
         self.state
             .restore_snapshot_json(&self.character_id, payload, now)
             .map_err(|error| PyValueError::new_err(error.to_string()))
+    
+        })
     }
 
     pub fn observe_user_signals_json(&mut self, payload: &str, now: f64) -> PyResult<()> {
@@ -97,7 +109,11 @@ impl PyCharacterState {
     }
 
     /// Apply one validated canonical event through the per-character aggregate.
-    pub fn apply_event_json(&mut self, payload: &str) -> PyResult<String> {
+    pub fn apply_event_json(&self, py: Python<'_>, payload: &str) -> PyResult<String> {
+        let runtime_handle = Arc::clone(&self.runtime);
+        py.detach(move || {
+            let mut runtime = runtime_handle.lock()
+                .map_err(|_| PyRuntimeError::new_err("Rust emotion runtime lock is poisoned"))?;
         let envelope: EmotionEvent = serde_json::from_str(payload)
             .map_err(|error| PyValueError::new_err(error.to_string()))?;
         let outcome = self
@@ -109,6 +125,8 @@ impl PyCharacterState {
             EventApplyOutcome::Duplicate => "duplicate",
         }
         .to_owned())
+    
+        })
     }
 
     pub fn emotional_state_json(&self) -> PyResult<String> {
@@ -127,7 +145,11 @@ impl PyCharacterState {
         serde_json::to_string(model).map_err(|error| PyValueError::new_err(error.to_string()))
     }
 
-    pub fn replace_self_model_json(&mut self, payload: &str, now: i64) -> PyResult<()> {
+    pub fn replace_self_model_json(&self, py: Python<'_>, payload: &str, now: i64) -> PyResult<()> {
+        let runtime_handle = Arc::clone(&self.runtime);
+        py.detach(move || {
+            let mut runtime = runtime_handle.lock()
+                .map_err(|_| PyRuntimeError::new_err("Rust emotion runtime lock is poisoned"))?;
         if now < 0 {
             return Err(PyValueError::new_err("now must be non-negative"));
         }
@@ -136,40 +158,66 @@ impl PyCharacterState {
         self.state
             .replace_self_model(&self.character_id, model, now as f64)
             .map_err(|error| PyValueError::new_err(error.to_string()))
+    
+        })
     }
 
     pub fn record_uncertainty(&mut self) -> PyResult<u64> {
+        let runtime_handle = Arc::clone(&self.runtime);
+        py.detach(move || {
+            let mut runtime = runtime_handle.lock()
+                .map_err(|_| PyRuntimeError::new_err("Rust emotion runtime lock is poisoned"))?;
         self.state
             .record_uncertainty(&self.character_id)
             .map_err(|error| PyValueError::new_err(error.to_string()))
+    
+        })
     }
 
-    pub fn record_error_json(&mut self, evidence_ids_json: &str, now: i64) -> PyResult<u64> {
+    pub fn record_error_json(&self, py: Python<'_>, evidence_ids_json: &str, now: i64) -> PyResult<u64> {
+        let runtime_handle = Arc::clone(&self.runtime);
+        py.detach(move || {
+            let mut runtime = runtime_handle.lock()
+                .map_err(|_| PyRuntimeError::new_err("Rust emotion runtime lock is poisoned"))?;
         let evidence_ids: Vec<String> = serde_json::from_str(evidence_ids_json)
             .map_err(|error| PyValueError::new_err(error.to_string()))?;
         self.state
             .record_error(&self.character_id, &evidence_ids, now)
             .map_err(|error| PyValueError::new_err(error.to_string()))
+    
+        })
     }
 
     pub fn record_verified_correction_json(
-        &mut self,
+        &self, py: Python<'_>,
         evidence_ids_json: &str,
         now: i64,
     ) -> PyResult<u64> {
+        let runtime_handle = Arc::clone(&self.runtime);
+        py.detach(move || {
+            let mut runtime = runtime_handle.lock()
+                .map_err(|_| PyRuntimeError::new_err("Rust emotion runtime lock is poisoned"))?;
         let evidence_ids: Vec<String> = serde_json::from_str(evidence_ids_json)
             .map_err(|error| PyValueError::new_err(error.to_string()))?;
         self.state
             .record_verified_correction(&self.character_id, &evidence_ids, now)
             .map_err(|error| PyValueError::new_err(error.to_string()))
+    
+        })
     }
 
-    pub fn publish_reflection_json(&mut self, payload: &str, now: i64) -> PyResult<()> {
+    pub fn publish_reflection_json(&self, py: Python<'_>, payload: &str, now: i64) -> PyResult<()> {
+        let runtime_handle = Arc::clone(&self.runtime);
+        py.detach(move || {
+            let mut runtime = runtime_handle.lock()
+                .map_err(|_| PyRuntimeError::new_err("Rust emotion runtime lock is poisoned"))?;
         let hint: ReflectionHint = serde_json::from_str(payload)
             .map_err(|error| PyValueError::new_err(error.to_string()))?;
         self.state
             .publish_reflection(&self.character_id, hint, now)
             .map_err(|error| PyValueError::new_err(error.to_string()))
+    
+        })
     }
 
     pub fn create_emotional_memory_json(&mut self, payload: &str, now: i64) -> PyResult<String> {
@@ -595,13 +643,17 @@ impl PySelfAwarenessRuntime {
     /// Read and migrate legacy emotion files entirely inside the native Rust importer.
     #[pyo3(signature = (profile_json, runtime_state_path, legacy_mood_path, now, runtime_config_json=None))]
     pub fn import_legacy_runtime_files(
-        &mut self,
+        &self, py: Python<'_>,
         profile_json: &str,
         runtime_state_path: &str,
         legacy_mood_path: &str,
         now: f64,
         runtime_config_json: Option<&str>,
     ) -> PyResult<String> {
+        let runtime_handle = Arc::clone(&self.runtime);
+        py.detach(move || {
+            let mut runtime = runtime_handle.lock()
+                .map_err(|_| PyRuntimeError::new_err("Rust emotion runtime lock is poisoned"))?;
         let profile: CharacterProfile = serde_json::from_str(profile_json)
             .map_err(|error| PyValueError::new_err(error.to_string()))?;
         let imported = crate::legacy_import::convert_files(
@@ -636,20 +688,26 @@ impl PySelfAwarenessRuntime {
             .map_err(|error| PyValueError::new_err(error.to_string()))?;
         // Install only this character. Replacing the whole runtime would silently drop every
         // other registered character; the aggregate restore is atomic and keeps them untouched.
-        self.runtime
+        runtime
             .restore_aggregate_json(&profile.id, &aggregate, now)
             .map_err(|error| PyValueError::new_err(error.to_string()))?;
         Ok(aggregate)
+    
+        })
     }
 
     #[pyo3(signature = (profile_json, now, runtime_config_json=None, emotional_state_json=None))]
     pub fn register_json(
-        &mut self,
+        &self, py: Python<'_>,
         profile_json: &str,
         now: f64,
         runtime_config_json: Option<&str>,
         emotional_state_json: Option<&str>,
     ) -> PyResult<String> {
+        let runtime_handle = Arc::clone(&self.runtime);
+        py.detach(move || {
+            let mut runtime = runtime_handle.lock()
+                .map_err(|_| PyRuntimeError::new_err("Rust emotion runtime lock is poisoned"))?;
         let profile: CharacterProfile =
             serde_json::from_str(profile_json).map_err(|e| PyValueError::new_err(e.to_string()))?;
         let default_engine = EmotionalEngine::new(now).map_err(PyValueError::new_err)?;
@@ -665,10 +723,12 @@ impl PySelfAwarenessRuntime {
         let state = emotional_state_json.unwrap_or(&default_state);
         let engine = EmotionalEngine::from_snapshot_parts(state, &config, now)
             .map_err(PyValueError::new_err)?;
-        self.runtime
+        runtime
             .register_with_engine(profile, engine)
             .map_err(|e| PyValueError::new_err(e.to_string()))?;
         Ok("registered".to_owned())
+    
+        })
     }
 
     /// Apply a canonical typed event envelope; returns false when its ID was already accepted.
@@ -681,13 +741,17 @@ impl PySelfAwarenessRuntime {
     }
 
     pub fn observe_user_turn_json(
-        &mut self,
+        &self, py: Python<'_>,
         id: &str,
         signals_json: &str,
         model_signals_json: &str,
         weight: f64,
         now: f64,
     ) -> PyResult<()> {
+        let runtime_handle = Arc::clone(&self.runtime);
+        py.detach(move || {
+            let mut runtime = runtime_handle.lock()
+                .map_err(|_| PyRuntimeError::new_err("Rust emotion runtime lock is poisoned"))?;
         let id =
             CharacterId::new(id.to_owned()).map_err(|e| PyValueError::new_err(e.to_string()))?;
         let signals: Vec<String> =
@@ -699,23 +763,29 @@ impl PySelfAwarenessRuntime {
             model_signals: parse_signals_strict(model_names)?,
             model_weight: weight,
         };
-        self.runtime
+        runtime
             .observe_user_turn(&id, &turn, now)
             .map_err(|e| PyValueError::new_err(e.to_string()))
+    
+        })
     }
 
     pub fn observe_reply_json(
-        &mut self,
+        &self, py: Python<'_>,
         id: &str,
         emotions_json: &str,
         intensity: f64,
         now: f64,
     ) -> PyResult<()> {
+        let runtime_handle = Arc::clone(&self.runtime);
+        py.detach(move || {
+            let mut runtime = runtime_handle.lock()
+                .map_err(|_| PyRuntimeError::new_err("Rust emotion runtime lock is poisoned"))?;
         let id =
             CharacterId::new(id.to_owned()).map_err(|e| PyValueError::new_err(e.to_string()))?;
         let emotions: Vec<String> = serde_json::from_str(emotions_json)
             .map_err(|e| PyValueError::new_err(e.to_string()))?;
-        self.runtime
+        runtime
             .observe_reply(
                 &id,
                 &ReplyObservation {
@@ -725,31 +795,43 @@ impl PySelfAwarenessRuntime {
                 now,
             )
             .map_err(|e| PyValueError::new_err(e.to_string()))
+    
+        })
     }
 
-    pub fn observe_feedback(&mut self, id: &str, category: &str, now: f64) -> PyResult<()> {
+    pub fn observe_feedback(&self, py: Python<'_>, id: &str, category: &str, now: f64) -> PyResult<()> {
+        let runtime_handle = Arc::clone(&self.runtime);
+        py.detach(move || {
+            let mut runtime = runtime_handle.lock()
+                .map_err(|_| PyRuntimeError::new_err("Rust emotion runtime lock is poisoned"))?;
         let id =
             CharacterId::new(id.to_owned()).map_err(|e| PyValueError::new_err(e.to_string()))?;
         let category = FeedbackCategory::parse(category)
             .ok_or_else(|| PyValueError::new_err("unknown feedback category"))?;
-        self.runtime
+        runtime
             .observe_feedback(&id, category, now)
             .map_err(|e| PyValueError::new_err(e.to_string()))
+    
+        })
     }
 
     /// Select delivery behaviour in the native Rust policy for one registered character.
     pub fn decide_behavior_json(
-        &self,
+        &self, py: Python<'_>,
         id: &str,
         user_text: &str,
         mood_json: &str,
         mode_name: &str,
         initiative: &str,
     ) -> PyResult<String> {
+        let runtime_handle = Arc::clone(&self.runtime);
+        py.detach(move || {
+            let mut runtime = runtime_handle.lock()
+                .map_err(|_| PyRuntimeError::new_err("Rust emotion runtime lock is poisoned"))?;
         let id = CharacterId::new(id.to_owned())
             .map_err(|error| PyValueError::new_err(error.to_string()))?;
         // A registered character is required; this prevents ambient/global policy state.
-        self.runtime
+        runtime
             .learning_json(&id)
             .map_err(|error| PyValueError::new_err(error.to_string()))?;
         let mood: serde_json::Value = serde_json::from_str(mood_json)
@@ -766,22 +848,34 @@ impl PySelfAwarenessRuntime {
         }
         let decision = behavior::decide(user_text, &mood, mode_name, initiative);
         serde_json::to_string(&decision).map_err(|error| PyValueError::new_err(error.to_string()))
+    
+        })
     }
 
     /// Return the stable production snapshot DTO from the native character aggregate.
     pub fn production_snapshot_json(
-        &mut self,
+        &self, py: Python<'_>,
         id: &str,
         now: f64,
         query: Option<&str>,
     ) -> PyResult<String> {
+        let runtime_handle = Arc::clone(&self.runtime);
+        py.detach(move || {
+            let mut runtime = runtime_handle.lock()
+                .map_err(|_| PyRuntimeError::new_err("Rust emotion runtime lock is poisoned"))?;
         let id = CharacterId::new(id.to_owned())
             .map_err(|error| PyValueError::new_err(error.to_string()))?;
-        self.runtime.production_snapshot_json(&id, now, query)
+        runtime.production_snapshot_json(&id, now, query)
             .map_err(|error| PyValueError::new_err(error.to_string()))
+    
+        })
     }
 
-    pub fn view_json(&mut self, id: &str, now: f64) -> PyResult<String> {
+    pub fn view_json(&self, py: Python<'_>, id: &str, now: f64) -> PyResult<String> {
+        let runtime_handle = Arc::clone(&self.runtime);
+        py.detach(move || {
+            let mut runtime = runtime_handle.lock()
+                .map_err(|_| PyRuntimeError::new_err("Rust emotion runtime lock is poisoned"))?;
         let id =
             CharacterId::new(id.to_owned()).map_err(|e| PyValueError::new_err(e.to_string()))?;
         let view = self
@@ -804,6 +898,8 @@ impl PySelfAwarenessRuntime {
             "learning": learning_projection
         });
         serde_json::to_string(&projection).map_err(|e| PyValueError::new_err(e.to_string()))
+    
+        })
     }
 
     pub fn replace_self_model_json(&mut self, id: &str, payload: &str, now: f64) -> PyResult<()> {
@@ -864,21 +960,31 @@ impl PySelfAwarenessRuntime {
             .map_err(|e| PyValueError::new_err(e.to_string()))
     }
 
-    pub fn restore_memories_json(&mut self, id: &str, payload: &str, now: i64) -> PyResult<()> {
+    pub fn restore_memories_json(&self, py: Python<'_>, id: &str, payload: &str, now: i64) -> PyResult<()> {
+        let runtime_handle = Arc::clone(&self.runtime);
+        py.detach(move || {
+            let mut runtime = runtime_handle.lock()
+                .map_err(|_| PyRuntimeError::new_err("Rust emotion runtime lock is poisoned"))?;
         let id =
             CharacterId::new(id.to_owned()).map_err(|e| PyValueError::new_err(e.to_string()))?;
-        self.runtime
+        runtime
             .restore_memories(&id, payload, now)
             .map_err(|e| PyValueError::new_err(e.to_string()))
+    
+        })
     }
 
     pub fn recall_memories_json(
-        &self,
+        &self, py: Python<'_>,
         id: &str,
         query: Option<&str>,
         now: i64,
         limit: usize,
     ) -> PyResult<String> {
+        let runtime_handle = Arc::clone(&self.runtime);
+        py.detach(move || {
+            let mut runtime = runtime_handle.lock()
+                .map_err(|_| PyRuntimeError::new_err("Rust emotion runtime lock is poisoned"))?;
         let id =
             CharacterId::new(id.to_owned()).map_err(|e| PyValueError::new_err(e.to_string()))?;
         let records = self
@@ -886,14 +992,22 @@ impl PySelfAwarenessRuntime {
             .recall_memories(&id, query, now, limit)
             .map_err(|e| PyValueError::new_err(e.to_string()))?;
         serde_json::to_string(&records).map_err(|e| PyValueError::new_err(e.to_string()))
+    
+        })
     }
 
-    pub fn memories_json(&self, id: &str, now: i64) -> PyResult<String> {
+    pub fn memories_json(&self, py: Python<'_>, id: &str, now: i64) -> PyResult<String> {
+        let runtime_handle = Arc::clone(&self.runtime);
+        py.detach(move || {
+            let mut runtime = runtime_handle.lock()
+                .map_err(|_| PyRuntimeError::new_err("Rust emotion runtime lock is poisoned"))?;
         let id =
             CharacterId::new(id.to_owned()).map_err(|e| PyValueError::new_err(e.to_string()))?;
-        self.runtime
+        runtime
             .memories_json(&id, now)
             .map_err(|e| PyValueError::new_err(e.to_string()))
+    
+        })
     }
 
     pub fn snapshot_json(&mut self, id: &str, now: f64) -> PyResult<String> {
@@ -915,30 +1029,40 @@ impl PySelfAwarenessRuntime {
 
     /// Persist the complete native aggregate and rotate its validated recovery generation.
     pub fn save_persisted_snapshot(
-        &mut self,
+        &self, py: Python<'_>,
         id: &str,
         directory: &str,
         now: f64,
     ) -> PyResult<String> {
+        let runtime_handle = Arc::clone(&self.runtime);
+        py.detach(move || {
+            let mut runtime = runtime_handle.lock()
+                .map_err(|_| PyRuntimeError::new_err("Rust emotion runtime lock is poisoned"))?;
         let id = CharacterId::new(id.to_owned())
             .map_err(|error| PyValueError::new_err(error.to_string()))?;
-        let aggregate = self.runtime.aggregate_snapshot_json(&id, now)
+        let aggregate = runtime.aggregate_snapshot_json(&id, now)
             .map_err(|error| PyValueError::new_err(error.to_string()))?;
         let path = crate::persistence::save_sidecar(Path::new(directory), &id, now, &aggregate)
             .map_err(PyValueError::new_err)?;
         Ok(path.to_string_lossy().into_owned())
+    
+        })
     }
 
     /// Restore the newest valid per-character sidecar; a rejected candidate leaves Rust state unchanged.
     #[pyo3(signature = (id, directory, now, runtime_config_json=None, minimum_captured_at=0.0))]
     pub fn restore_persisted_snapshot(
-        &mut self,
+        &self, py: Python<'_>,
         id: &str,
         directory: &str,
         now: f64,
         runtime_config_json: Option<&str>,
         minimum_captured_at: f64,
     ) -> PyResult<f64> {
+        let runtime_handle = Arc::clone(&self.runtime);
+        py.detach(move || {
+            let mut runtime = runtime_handle.lock()
+                .map_err(|_| PyRuntimeError::new_err("Rust emotion runtime lock is poisoned"))?;
         let id = CharacterId::new(id.to_owned())
             .map_err(|error| PyValueError::new_err(error.to_string()))?;
         let candidates = crate::persistence::load_sidecar_candidates(
@@ -956,7 +1080,7 @@ impl PySelfAwarenessRuntime {
         let mut failures = Vec::new();
         for candidate in candidates {
             match restore_stored_envelope(
-                &mut self.runtime,
+                &mut runtime,
                 &id,
                 &candidate,
                 now,
@@ -973,6 +1097,8 @@ impl PySelfAwarenessRuntime {
             "no persisted sidecar could be restored ({})",
             failures.join("; ")
         )))
+    
+        })
     }
 
     /// Open one character by restoring its newest valid generation or importing legacy files once.
@@ -1063,61 +1189,91 @@ impl PySelfAwarenessRuntime {
 
     /// Capture a durable pre-transition rollback point from the native aggregate.
     pub fn capture_rollback_point(
-        &mut self,
+        &self, py: Python<'_>,
         id: &str,
         directory: &str,
         now: f64,
     ) -> PyResult<String> {
+        let runtime_handle = Arc::clone(&self.runtime);
+        py.detach(move || {
+            let mut runtime = runtime_handle.lock()
+                .map_err(|_| PyRuntimeError::new_err("Rust emotion runtime lock is poisoned"))?;
         let id = CharacterId::new(id.to_owned())
             .map_err(|error| PyValueError::new_err(error.to_string()))?;
-        let aggregate = self.runtime.aggregate_snapshot_json(&id, now)
+        let aggregate = runtime.aggregate_snapshot_json(&id, now)
             .map_err(|error| PyValueError::new_err(error.to_string()))?;
         let path = crate::persistence::save_rollback_point(
             Path::new(directory), &id, now, &aggregate,
         )
         .map_err(PyValueError::new_err)?;
         Ok(path.to_string_lossy().into_owned())
+    
+        })
     }
 
     /// Restore the durable Rust rollback checkpoint without invoking the retired Python engine.
     pub fn restore_rollback_point(
-        &mut self,
+        &self, py: Python<'_>,
         id: &str,
         directory: &str,
         now: f64,
     ) -> PyResult<f64> {
+        let runtime_handle = Arc::clone(&self.runtime);
+        py.detach(move || {
+            let mut runtime = runtime_handle.lock()
+                .map_err(|_| PyRuntimeError::new_err("Rust emotion runtime lock is poisoned"))?;
         let id = CharacterId::new(id.to_owned())
             .map_err(|error| PyValueError::new_err(error.to_string()))?;
         let (captured_at, aggregate) = crate::persistence::load_rollback_point(
             Path::new(directory), &id, now,
         )
         .map_err(PyValueError::new_err)?;
-        self.runtime.restore_aggregate_json(&id, &aggregate, now)
+        runtime.restore_aggregate_json(&id, &aggregate, now)
             .map_err(|error| PyValueError::new_err(error.to_string()))?;
         Ok(captured_at)
+    
+        })
     }
 
-    pub fn learning_json(&self, id: &str) -> PyResult<String> {
+    pub fn learning_json(&self, py: Python<'_>, id: &str) -> PyResult<String> {
+        let runtime_handle = Arc::clone(&self.runtime);
+        py.detach(move || {
+            let mut runtime = runtime_handle.lock()
+                .map_err(|_| PyRuntimeError::new_err("Rust emotion runtime lock is poisoned"))?;
         let id =
             CharacterId::new(id.to_owned()).map_err(|e| PyValueError::new_err(e.to_string()))?;
-        self.runtime
+        runtime
             .learning_json(&id)
             .map_err(|e| PyValueError::new_err(e.to_string()))
+    
+        })
     }
 
-    pub fn rollback_learning(&mut self, id: &str, version: u64, now: f64) -> PyResult<u64> {
+    pub fn rollback_learning(&self, py: Python<'_>, id: &str, version: u64, now: f64) -> PyResult<u64> {
+        let runtime_handle = Arc::clone(&self.runtime);
+        py.detach(move || {
+            let mut runtime = runtime_handle.lock()
+                .map_err(|_| PyRuntimeError::new_err("Rust emotion runtime lock is poisoned"))?;
         let id =
             CharacterId::new(id.to_owned()).map_err(|e| PyValueError::new_err(e.to_string()))?;
-        self.runtime
+        runtime
             .rollback_learning(&id, version, now)
             .map_err(|e| PyValueError::new_err(e.to_string()))
+    
+        })
     }
 
-    pub fn restore_learning_json(&mut self, id: &str, payload: &str, now: f64) -> PyResult<()> {
+    pub fn restore_learning_json(&self, py: Python<'_>, id: &str, payload: &str, now: f64) -> PyResult<()> {
+        let runtime_handle = Arc::clone(&self.runtime);
+        py.detach(move || {
+            let mut runtime = runtime_handle.lock()
+                .map_err(|_| PyRuntimeError::new_err("Rust emotion runtime lock is poisoned"))?;
         let id =
             CharacterId::new(id.to_owned()).map_err(|e| PyValueError::new_err(e.to_string()))?;
-        self.runtime
+        runtime
             .restore_learning_json(&id, payload, now)
             .map_err(|e| PyValueError::new_err(e.to_string()))
+    
+        })
     }
 }
