@@ -153,8 +153,7 @@ restored_snapshot = restored.snapshot(103.0)
 if restored_snapshot["emotions"] != snapshot["emotions"]:
     raise RuntimeError("State round-trip changed the emotion projection")
 
-memory_marker = "Smoke-test memory marker: violet lantern."
-with tempfile.TemporaryDirectory(prefix="kira-memory-smoke-") as data_dir:
+def exercise_memory_runtime(data_dir):
     memory_events = []
     if not memory_package.set_runtime_log_sink(
         lambda component, operation, status, duration_ms, trace_id, details:
@@ -164,7 +163,7 @@ with tempfile.TemporaryDirectory(prefix="kira-memory-smoke-") as data_dir:
     memory = memory_package.MemoryEngine(data_dir, "kira", timeout_ms=2_000)
     if memory.character_id != "kira":
         raise RuntimeError("MemoryEngine opened with the wrong character scope")
-
+    
     # Exercise the normal observation path; extraction may legitimately reject
     # a message, so a deterministic note is added to make retrieval assertions stable.
     memory.observe_message(
@@ -177,7 +176,7 @@ with tempfile.TemporaryDirectory(prefix="kira-memory-smoke-") as data_dir:
         True,
     )
     memory.add_note(memory_marker, 1_800_000_001)
-
+    
     # The same data root must still produce physically and logically isolated stores.
     other_characters = {}
     for character_id in ("ren", "mika"):
@@ -185,7 +184,7 @@ with tempfile.TemporaryDirectory(prefix="kira-memory-smoke-") as data_dir:
         other_marker = f"{character_id} private smoke marker."
         other.add_note(other_marker, 1_800_000_001)
         other_characters[character_id] = (other, other_marker)
-
+    
     retrieved = json.loads(memory.retrieve(
         "violet lantern",
         None,
@@ -198,7 +197,7 @@ with tempfile.TemporaryDirectory(prefix="kira-memory-smoke-") as data_dir:
         memory_marker in str(item.get("text", "")) for item in retrieved
     ):
         raise RuntimeError("Memory retrieval did not return the inserted smoke-test note")
-
+    
     for character_id, (other, other_marker) in other_characters.items():
         own_results = json.loads(other.retrieve(
             f"{character_id} private smoke marker",
@@ -212,7 +211,7 @@ with tempfile.TemporaryDirectory(prefix="kira-memory-smoke-") as data_dir:
             raise RuntimeError(f"{character_id} memory store did not return its own note")
         if any(other_marker in str(item.get("text", "")) for item in retrieved):
             raise RuntimeError(f"{character_id} memory leaked into Kira's retrieval")
-
+    
     block = memory.build_block(
         "[]",
         False,
@@ -222,11 +221,13 @@ with tempfile.TemporaryDirectory(prefix="kira-memory-smoke-") as data_dir:
     )
     if not isinstance(block, str) or memory_marker not in block:
         raise RuntimeError("Memory build_block did not include the retrieved smoke-test note")
-
+    
+    # Drain the asynchronous observation worker before the shutdown checkpoint.
+    memory.stop_observation_worker()
     backup_path = Path(memory.checkpoint_and_backup())
     if not backup_path.is_file():
         raise RuntimeError("Memory checkpoint did not produce a backup file")
-
+    
     memory.forget_all("memory-smoke-watermark")
     remaining = json.loads(memory.retrieve(
         "violet lantern",
@@ -266,6 +267,10 @@ with tempfile.TemporaryDirectory(prefix="kira-memory-smoke-") as data_dir:
             "Memory Rust telemetry did not report: "
             + ", ".join(sorted(missing_memory_operations))
         )
+    
+
+with tempfile.TemporaryDirectory(prefix="kira-memory-smoke-") as data_dir:
+    exercise_memory_runtime(data_dir)
 
 print(
     "PyO3 runtime smoke test passed:",
