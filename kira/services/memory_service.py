@@ -8,11 +8,9 @@ import threading
 import time
 import uuid
 from datetime import datetime, timezone
-from pathlib import Path
 from typing import Any
 
 from ..config import DATA_DIR
-from ..memory_migration import migrate_character
 
 _log = logging.getLogger(__name__)
 _VALID_CHARACTERS = frozenset({"kira", "ren", "mika"})
@@ -127,7 +125,6 @@ class MemoryServiceAdapter:
                     "Python memory fallback is intentionally disabled."
                 ) from exc
             engine = kira_memory_engine.MemoryEngine(str(DATA_DIR), character_id, timeout_ms=250)
-            migrate_character(engine, Path(DATA_DIR), character_id)
             self._engines[character_id] = engine
             self._schedule_backfill_worker(character_id)
             return engine
