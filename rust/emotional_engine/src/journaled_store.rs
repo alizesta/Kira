@@ -228,10 +228,15 @@ mod tests {
 
     fn aggregate(id: &CharacterId, timestamp: f64) -> String {
         serde_json::json!({
-            "schema_version": 4,
+            "schema_version": crate::AGGREGATE_SNAPSHOT_SCHEMA,
             "character_id": id.as_str(),
             "captured_at": timestamp,
-            "snapshot": {}
+            "profile": {},
+            "emotional_state": {},
+            "runtime_config": {},
+            "self_model": {},
+            "emotional_memories": [],
+            "learning": {}
         }).to_string()
     }
 
