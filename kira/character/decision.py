@@ -62,10 +62,17 @@ class DecisionEngine:
         payload = dict(mood or {})
         if self.traits is not None:
             payload["personality_traits"] = dict(self.traits)
-        character_id = str(payload.get("character_id") or MoodStateService().current_character_id())
-        native = integration().decide_behavior(
-            character_id, str(user_text or ""), payload, str(mode_name or "chat"), str(initiative or "wait")
-        )
+        mood_service = MoodStateService()
+        character_id = str(payload.get("character_id") or mood_service.current_character_id())
+        # Decision calls can occur outside a chat turn; open this character's authoritative
+        # Rust aggregate before requesting its delivery policy.
+        with mood_service.character_scope(character_id):
+            character_id = mood_service.current_character_id()
+            payload["character_id"] = character_id
+            native = integration().decide_behavior(
+                character_id, str(user_text or ""), payload,
+                str(mode_name or "chat"), str(initiative or "wait"),
+            )
         return CharacterDecision(
             behaviour=native["behaviour"],
             intensity=native["intensity"],

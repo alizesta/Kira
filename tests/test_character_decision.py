@@ -67,14 +67,10 @@ class CharacterDecisionTests(unittest.TestCase):
                 self.assertEqual(decision.behaviour, behaviour)
 
     def test_mood_prompt_uses_the_active_profile_decision(self):
-        class FakeRuntime:
-            @staticmethod
-            def build_prompt(*_args, **_kwargs):
-                return ""
-
         expected = {"kira": "playful", "ren": "curious", "mika": "affectionate"}
         for character_id, behaviour in expected.items():
             snapshot = {
+                "character_id": character_id,
                 "emotion": "neutral", "intensity": 10, "secondary_emotions": [],
                 "emotional_components": [], "energy": 76, "energy_label": "normal",
                 "behaviors": [], "away_hours": 0, "user_states": [],
@@ -82,19 +78,24 @@ class CharacterDecisionTests(unittest.TestCase):
                 "relationship": {"closeness": 28, "trust": 50, "tension": 0},
                 "emotional_memories": [],
             }
-            with self.subTest(character=character_id), \
-                 mock.patch.object(mood, "_ensure_runtime_migration"), \
-                 mock.patch.object(mood, "_runtime_for", return_value=FakeRuntime()), \
-                 mock.patch.object(mood, "current", return_value=snapshot):
-                block = mood.build_block("chat", query="سلام")
+            with self.subTest(character=character_id):
+                with mood.character_scope(character_id, CHARACTERS[character_id]["traits"]):
+                    with mock.patch.object(mood, "_rust_snapshot", return_value=snapshot):
+                        with mock.patch("kira_emotional_engine.build_emotional_prompt_json", return_value=""):
+                            block = mood.build_block("chat", query="سلام")
             self.assertIn("[CHARACTER DECISION]", block)
             self.assertIn(f"Selected behaviour: {behaviour}", block)
 
     def test_task_and_serious_context_override_personality_flavour(self):
         for character_id in ("kira", "ren", "mika"):
             engine = DecisionEngine(CHARACTERS[character_id]["traits"])
-            task = engine.decide("یک فایل بساز", {"emotion": "neutral"}, "task")
-            serious = engine.decide("من خیلی افسرده‌ام", {"emotion": "happy"})
+            with mood.character_scope(character_id, CHARACTERS[character_id]["traits"]):
+                task = engine.decide(
+                    "یک فایل بساز", {"character_id": character_id, "emotion": "neutral"}, "task"
+                )
+                serious = engine.decide(
+                    "من خیلی افسرده‌ام", {"character_id": character_id, "emotion": "happy"}
+                )
             self.assertEqual(task.behaviour, "focused")
             self.assertTrue(serious.serious_context)
             self.assertIn(serious.behaviour, ("gentle", "protective", "quiet"))
@@ -132,11 +133,12 @@ class CharacterDecisionTests(unittest.TestCase):
     def test_serious_context_remains_stronger_than_task_mode_for_every_profile(self):
         for character_id in ("kira", "ren", "mika"):
             engine = DecisionEngine(CHARACTERS[character_id]["traits"])
-            decision = engine.decide(
-                "عمل جراحی پدرم فرداست و می‌ترسم",
-                {"emotion": "happy", "energy": 90, "user_states": ["stressed"]},
-                "task",
-            )
+            with mood.character_scope(character_id, CHARACTERS[character_id]["traits"]):
+                decision = engine.decide(
+                    "عمل جراحی پدرم فرداست و می‌ترسم",
+                    {"character_id": character_id, "emotion": "happy", "energy": 90, "user_states": ["stressed"]},
+                    "task",
+                )
             self.assertTrue(decision.serious_context)
             self.assertIn(decision.behaviour, ("gentle", "protective", "quiet"))
 
@@ -184,45 +186,25 @@ class CharacterDecisionTests(unittest.TestCase):
         )
         self.assertEqual(perturbed.behaviour, first.behaviour)
 
-    def test_runtime_snapshot_failure_retains_active_profile_traits_and_logs(self):
-        ren_traits = CHARACTERS["ren"]["traits"]
+    def test_runtime_snapshot_failure_propagates_without_python_state_fallback(self):
+        with mock.patch.object(mood, "_open_rust_runtime", side_effect=OSError("state store unavailable")):
+            with self.assertRaisesRegex(OSError, "state store unavailable"):
+                mood._runtime_snapshot()
 
-        class BrokenRuntime:
-            base_traits = ren_traits
+    def test_runtime_construction_failure_propagates_for_the_requested_character(self):
+        with mock.patch.object(mood, "_open_rust_runtime", side_effect=OSError("runtime unavailable")):
+            with mock.patch.object(mood, "_current_character_id", return_value="ren"):
+                with self.assertRaisesRegex(OSError, "runtime unavailable"):
+                    mood._runtime_snapshot()
 
-            @staticmethod
-            def snapshot(*_args, **_kwargs):
-                raise OSError("state store unavailable")
+    def test_runtime_initialization_failure_aborts_prompt_instead_of_using_python_fallback(self):
+        with mock.patch.object(mood, "_rust_snapshot", side_effect=OSError("runtime unavailable")):
+            with self.assertRaisesRegex(OSError, "runtime unavailable"):
+                mood.build_block("chat", query="سلام")
 
-        with mock.patch.object(mood, "_runtime_for", return_value=BrokenRuntime()):
-            with self.assertLogs("kira.mood", level="ERROR"):
-                snapshot = mood._runtime_snapshot()
-        self.assertEqual(snapshot["personality_traits"], ren_traits)
-
-    def test_runtime_construction_failure_keeps_ren_baseline_traits(self):
-        ren_traits = CHARACTERS["ren"]["traits"]
-        with mock.patch.object(mood, "_current_character_id", return_value="ren"), \
-             mock.patch.object(mood, "_runtime_for", side_effect=OSError("runtime unavailable")):
-            with self.assertLogs("kira.mood", level="ERROR"):
-                snapshot = mood._runtime_snapshot()
-        self.assertEqual(snapshot["personality_traits"], ren_traits)
-
-    def test_runtime_initialization_failure_does_not_abort_prompt_generation(self):
-        self.addCleanup(mood._RUNTIME_INIT_FAILURES.discard, "ren")
-        with mock.patch.object(mood, "_current_character_id", return_value="ren"), \
-             mock.patch.object(mood, "_runtime_for", side_effect=OSError("runtime unavailable")):
-            with self.assertLogs("kira.mood", level="ERROR"):
-                block = mood.build_block("chat", query="سلام")
-        self.assertIn("[CHARACTER DECISION]", block)
-        self.assertIn("curiosity=0.92", block)
-
-    def test_decision_failure_is_logged_and_returns_safe_prompt(self):
-        class FakeRuntime:
-            @staticmethod
-            def build_prompt(*_args, **_kwargs):
-                return ""
-
+    def test_decision_failure_fails_closed_without_python_fallback(self):
         snapshot = {
+            "character_id": "ren",
             "emotion": "neutral", "intensity": 0, "secondary_emotions": [],
             "emotional_components": [], "energy": 76, "energy_label": "normal",
             "behaviors": [], "away_hours": 0, "user_states": [],
@@ -230,14 +212,14 @@ class CharacterDecisionTests(unittest.TestCase):
             "relationship": {"closeness": 28, "trust": 50, "tension": 0},
             "emotional_memories": [],
         }
-        with mock.patch.object(mood, "_ensure_runtime_migration"), \
-             mock.patch.object(mood, "_runtime_for", return_value=FakeRuntime()), \
-             mock.patch.object(mood, "current", return_value=snapshot), \
-             mock.patch("kira.character.decision.DecisionEngine.decide", side_effect=RuntimeError("engine failed")):
-            with self.assertLogs("kira.mood", level="ERROR"):
-                block = mood.build_block("chat", query="سلام")
-        self.assertIn("[CHARACTER DECISION — SAFE FALLBACK]", block)
-        self.assertIn("Never let character style change accuracy", block)
+        from kira.emotion.rust_runtime_integration import integration
+        runtime = integration()
+        with mood.character_scope("ren", CHARACTERS["ren"]["traits"]):
+            with mock.patch.object(mood, "_rust_snapshot", return_value=snapshot):
+                with mock.patch("kira_emotional_engine.build_emotional_prompt_json", return_value=""):
+                    with mock.patch.object(runtime, "decide_behavior", side_effect=RuntimeError("engine failed")):
+                        with self.assertRaisesRegex(RuntimeError, "engine failed"):
+                            mood.build_block("chat", query="سلام")
 
     def test_latest_history_message_reaches_the_final_provider_prompt(self):
         history = [
@@ -247,13 +229,8 @@ class CharacterDecisionTests(unittest.TestCase):
         ]
         query = latest_user_text(history)
         self.assertEqual(query, history[-1]["content"])
-
-        class FakeRuntime:
-            @staticmethod
-            def build_prompt(*_args, **_kwargs):
-                return ""
-
         snapshot = {
+            "character_id": "mika",
             "emotion": "neutral", "intensity": 10, "secondary_emotions": [],
             "emotional_components": [], "energy": 76, "energy_label": "normal",
             "behaviors": [], "away_hours": 0, "user_states": ["stressed"],
@@ -261,11 +238,10 @@ class CharacterDecisionTests(unittest.TestCase):
             "relationship": {"closeness": 28, "trust": 50, "tension": 0},
             "emotional_memories": [],
         }
-        with mock.patch.object(mood, "_ensure_runtime_migration"), \
-             mock.patch.object(mood, "_runtime_for", return_value=FakeRuntime()), \
-             mock.patch.object(mood, "current", return_value=snapshot):
-            mood_block = mood.build_block("chat", query=query)
-
+        with mood.character_scope("mika", CHARACTERS["mika"]["traits"]):
+            with mock.patch.object(mood, "_rust_snapshot", return_value=snapshot):
+                with mock.patch("kira_emotional_engine.build_emotional_prompt_json", return_value=""):
+                    mood_block = mood.build_block("chat", query=query)
         builder = ContextBuilder(lambda _settings, **kwargs: kwargs["mood_block"])
         result = builder.build(ContextRequest(
             character_id="mika", messages=history, mood=mood_block,

@@ -86,8 +86,9 @@ class MainWindowFeatureDependencyTests(unittest.TestCase):
         from kira.ui.window_presentation_context import WindowPresentationContext
 
         window = QObject()
-        window.presentation_context = WindowPresentationContext(window, FeatureControllerRegistry({}))
         controller = WindowFeatureController(window)
+        registry = FeatureControllerRegistry({"test_controller": controller})
+        window.presentation_context = WindowPresentationContext(window, registry)
 
         window.presentation_context.state._closing = False
         self.assertFalse(controller.context.state._closing)

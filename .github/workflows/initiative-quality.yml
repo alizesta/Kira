@@ -89,7 +89,7 @@ permissions:
 jobs:
   initiative-quality:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 25
     steps:
       - name: Check out source
         uses: actions/checkout@v4
@@ -97,10 +97,17 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+      - name: Set up Rust
+        uses: dtolnay/rust-toolchain@stable
       - name: Install Linux Qt runtime libraries
         run: sudo apt-get update && sudo apt-get install -y libegl1 libgl1
       - name: Install runtime dependencies
         run: python -m pip install -r requirements.txt
+      - name: Build and install the native emotion runtime
+        run: |
+          python -m pip install maturin
+          maturin build --manifest-path rust/emotional_engine/Cargo.toml --release --out target/wheels
+          python -m pip install target/wheels/*.whl
       - name: Run initiative policy and character decision tests
         run: >-
           python -m unittest

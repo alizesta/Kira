@@ -2,8 +2,15 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
+from functools import partial
+from inspect import isclass, isroutine
 from types import MappingProxyType
 from typing import Callable
+
+
+def _is_factory(value: object) -> bool:
+    """Identify factories without mistaking callable Qt controller instances for factories."""
+    return isroutine(value) or isclass(value) or isinstance(value, partial)
 
 
 QT_EVENT_OWNERS = {
@@ -31,10 +38,10 @@ class FeatureControllerRegistry:
         if self._lazy_factories:
             # Keep already-built controllers available immediately; defer only factories.
             self._factories = MappingProxyType({
-                name: value for name, value in snapshot.items() if callable(value)
+                name: value for name, value in snapshot.items() if _is_factory(value)
             })
             self._controllers = {
-                name: value for name, value in snapshot.items() if not callable(value)
+                name: value for name, value in snapshot.items() if not _is_factory(value)
             }
         else:
             self._factories = MappingProxyType({})
