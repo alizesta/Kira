@@ -5,7 +5,7 @@
 > **Scope:** Finish and harden the Rust ownership of (1) the emotion/self-awareness system and (2) the long-term memory module, and give both a shared structure. The earlier migration tasks are complete at source level and have been removed from this tracker; only remaining work is listed.
 > **Naming:** Emotion work is `Emotion Hardening Task N`; memory work is `Memory Finalization Task N`; cross-cutting structure work is `Structure Task N`. Groups are independent unless a task states a dependency.
 > **Ordering note:** `Structure Task 1` (shared crate) should land before `Emotion Hardening Task 3` and `Memory Finalization Task 4` so that persistence/store code is not rewritten twice. `Structure Task 3` part (b) must land before `Emotion Hardening Task 5`.
-> **Designs:** Memory target design: [`MEMORY_ARCHITECTURE.md`](MEMORY_ARCHITECTURE.md). Emotion ownership boundary: [`ARCHITECTURE.md`](ARCHITECTURE.md) (contains historical sections; Emotion Hardening Task 6 rewrites it as current-state only).
+> **Designs:** Memory target design: [`MEMORY_ARCHITECTURE.md`](MEMORY_ARCHITECTURE.md). Emotion ownership boundary: [`ARCHITECTURE.md`](ARCHITECTURE.md) (current-state contract).
 
 ## Mandatory Tracker & Agent Rules
 
@@ -183,18 +183,23 @@
 - No intentional behavior/tuning changes were made. Compile-time and runtime regression confirmation remains with the owner as requested.
 
 ## Emotion Hardening Task 6 — Schema Unification, Legacy Removal, Documentation, Profile Acceptance
-**Status:** [~] — @Tina (2026-12-01); implementing canonical aggregate and current-state documentation. Legacy removal/profile acceptance remain owner-gated.
-**Depends on:** Tasks 3 and 5. Two parts are owner-gated.
+**Status:** [~] — canonical schema and current-state documentation implemented; legacy-reader retirement and profile/scenario approval remain owner-gated (2026-12-01).
+**Depends on:** Tasks 3 and 5 — satisfied.
 
-**Scope**
-- Collapse stacked schemas into one versioned aggregate format (no JSON-inside-JSON); keep a bounded migration window for older formats, then remove `legacy_import` and schema-1/2 paths after owner confirms migration on real data.
-- Rewrite `rust/ARCHITECTURE.md`, `rust/PYTHON_BRIDGE.md`, `PARITY_MATRIX.md` as current-state documents; move history out of the architecture document.
-- **Owner-gated:** approve the per-character profile table (reaction tempo, absence/return sensitivity, ambiguity handling, momentum/recovery, hysteresis) — no agent may invent values. **Owner-gated:** end the verification waiver and run the behavioral-naturalness scenarios (low-confidence input, short absence, noisy-signal hysteresis, continuous time, interleaved characters).
+**Implemented**
+- Introduced canonical aggregate schema v5: one top-level versioned document with profile, emotional state, runtime config, self-model, emotional memories and learning. Domain payloads are JSON objects/arrays, not JSON-encoded strings; no nested snapshot envelope is emitted.
+- Aggregate capture/restore validates character scope, timestamps, self-model, emotional engine/configuration and learning before mutation. Added a schema-v5 flat-document round-trip regression test (authored; not executed).
+- SQLite checkpoint/journal payload remains the complete aggregate document. New sidecar writes use the direct schema-v5 document; the in-memory restore adapter normalizes it for the existing restore coordinator.
+- Kept bounded schema-v3/v4 and sidecar schema-1/2 readers as migration-only compatibility paths. They are intentionally retained until the owner verifies migration against copied real Kira/Ren/Mika data; legacy files are not deleted.
+- Rewrote `rust/ARCHITECTURE.md` and `rust/PYTHON_BRIDGE.md` as current-state documents. Replaced the emotion section of `rust/PARITY_MATRIX.md` while preserving the long-term-memory parity section.
 
-**Acceptance criteria**
-- One aggregate schema, no legacy readers after the window.
-- Documents describe only the current system.
-- Profile values and scenario outcomes are recorded only after the owner supplies/approves them.
+**Owner-gated — not completed**
+- Confirm repeatable migration on copies of real Kira, Ren and Mika data; compare state/evidence/memory identities and counts and verify source files remain byte-for-byte unchanged. Only then authorize removal of schema-v3/v4, sidecar schema-1/2 and `legacy_import` compatibility readers.
+- Approve per-character reaction tempo, absence/return sensitivity, ambiguity handling, momentum/recovery and hysteresis values. No values were invented.
+- Run and approve low-confidence input, short absence, noisy-signal hysteresis, continuous-time and interleaved-character naturalness scenarios.
+
+**Verification**
+- Static source review only. Cargo format/check/Clippy/tests, PyO3 build/import, sidecar/SQLite migration, real-data migration and runtime scenarios were not run, per owner-managed testing rules.
 
 ---
 
