@@ -3,7 +3,6 @@ from __future__ import annotations
 
 import json
 import logging
-from functools import wraps
 import re
 import threading
 import time
@@ -17,15 +16,11 @@ from .character import repetition
 
 _log = logging.getLogger(__name__)
 
-_runtime_migrated = False
 _ACTIVE_CHARACTER_ID = "kira"
 _ACTIVE_CHARACTER_CONTEXT: ContextVar[str | None] = ContextVar("mood_active_character", default=None)
-_RUNTIME_CACHE: dict[str, "LegacyEmotionFileAdapter"] = {}
+_RUNTIME_CACHE: dict[str, "LegacyEmotionSource"] = {}
 _CHARACTER_BASELINES: dict[str, dict[str, float]] = {"kira": dict(BASE_TRAITS)}
-_RUNTIME_MIGRATED_IDS: set[str] = set()
 _RUNTIME_CACHE_LOCK = threading.RLock()
-_RUNTIME_RECOVERY_CHECKED: set[str] = set()
-_RUNTIME_INIT_FAILURES: set[str] = set()
 _RUNTIME_TRANSITION_LOCKS: dict[str, threading.RLock] = {}
 _RUNTIME_TRANSITION_LOCKS_GUARD = threading.Lock()
 
@@ -49,8 +44,7 @@ def _serialize_character_transition(function):
         with _runtime_transition_lock(owner):
             token = _ACTIVE_CHARACTER_CONTEXT.set(owner)
             try:
-                _ensure_runtime_migration(strict=True)
-                _ensure_rust_authority(owner)
+                        _ensure_rust_authority(owner)
                 return function(*args, **kwargs)
             except Exception:
                 _log.exception(
@@ -93,7 +87,7 @@ def _runtime_path(character_id=None):
     return DATA_DIR / "characters" / owner / "emotional_state.json"
 
 
-class LegacyEmotionFileAdapter:
+class LegacyEmotionSource:
     """Expose legacy file locations to Rust; Python never parses or interprets emotion state."""
     def __init__(self, character_id: str, base_traits: dict[str, float]):
         self.character_id = character_id
@@ -112,19 +106,14 @@ def _normalise_character_traits(values):
     return {key: supplied.get(key, baseline) for key, baseline in BASE_TRAITS.items()}
 
 
-def _runtime_for(character_id=None) -> LegacyEmotionFileAdapter | None:
+def _runtime_for(character_id=None) -> LegacyEmotionSource | None:
     owner = _safe_character_id(character_id) if character_id is not None else _current_character_id()
     with _RUNTIME_CACHE_LOCK:
-        if owner not in _RUNTIME_RECOVERY_CHECKED:
-            from .emotion.rust_runtime_integration import integration
-
-            integration().recover_interrupted_authority(owner)
-            _RUNTIME_RECOVERY_CHECKED.add(owner)
-        if rust_authority_enabled(owner):
+        if rust_runtime_open(owner):
             return None
         source = _RUNTIME_CACHE.get(owner)
         if source is None:
-            source = LegacyEmotionFileAdapter(
+            source = LegacyEmotionSource(
                 owner, _CHARACTER_BASELINES.get(owner, dict(BASE_TRAITS)),
             )
             _RUNTIME_CACHE[owner] = source
@@ -148,38 +137,6 @@ def _canonical_rust_event(character_id, now, provenance, payload, confidence=1.0
     }
 
 
-def set_rust_authority_enabled(
-    character_id,
-    enabled,
-    acceptance=None,
-    *,
-    owner_approved_unverified=False,
-    clear_rollback_disable=False,
-):
-    """Enable Rust authority; disabling it would reintroduce the retired Python engine."""
-    if enabled is not True:
-        raise RuntimeError("Rust is the only supported emotion authority; disabling it is prohibited.")
-    from .emotion.rust_runtime_integration import integration
-
-    owner = _safe_character_id(character_id)
-    with _runtime_transition_lock(owner):
-        token = _ACTIVE_CHARACTER_CONTEXT.set(owner)
-        try:
-            if rust_authority_enabled(owner):
-                return
-            _ensure_runtime_migration(strict=True)
-            runtime = _runtime_for(owner)
-            integration().set_authority_enabled(
-                owner,
-                enabled,
-                acceptance,
-                runtime=runtime,
-                owner_approved_unverified=owner_approved_unverified,
-                clear_rollback_disable=clear_rollback_disable,
-            )
-        finally:
-            _ACTIVE_CHARACTER_CONTEXT.reset(token)
-
 def record_rust_user_confirmed_capability(
     character_id, capability, evidence_id, now=None, confidence=1.0, limit=None, correction=False,
 ):
@@ -194,7 +151,7 @@ def record_rust_user_confirmed_capability(
     )
 
 
-def rust_authority_enabled(character_id=None):
+def rust_runtime_open(character_id=None):
     """Return whether the character's Rust aggregate is the active production authority."""
     from .emotion.rust_runtime_integration import integration
 
@@ -207,7 +164,6 @@ def _rust_authoritative_snapshot(now=None, query=None, character_id=None):
     with _runtime_transition_lock(owner):
         token = _ACTIVE_CHARACTER_CONTEXT.set(owner)
         try:
-            _ensure_runtime_migration(strict=True)
             _ensure_rust_authority(owner)
         finally:
             _ACTIVE_CHARACTER_CONTEXT.reset(token)
@@ -242,7 +198,7 @@ def _apply_authoritative_feedback(now, category):
 def set_character_traits(character_id, base_traits=None):
     """Read or update a character profile baseline; Rust owns it after import."""
     owner = _safe_character_id(character_id)
-    if rust_authority_enabled(owner):
+    if rust_runtime_open(owner):
         from .emotion.rust_runtime_integration import integration
 
         baseline = integration().baseline_traits(owner)
@@ -278,7 +234,7 @@ def character_scope(character_id, base_traits=None):
 
 def set_active_character(character_id, base_traits=None):
     """Select a visible profile and ensure its Rust aggregate is ready before use."""
-    global _ACTIVE_CHARACTER_ID, _runtime_migrated
+    global _ACTIVE_CHARACTER_ID
     safe_id = _safe_character_id(character_id)
     with _runtime_transition_lock(safe_id):
         _ACTIVE_CHARACTER_ID = safe_id
@@ -286,71 +242,27 @@ def set_active_character(character_id, base_traits=None):
             set_character_traits(safe_id, base_traits)
         _ensure_runtime_migration(strict=True)
         _ensure_rust_authority(safe_id)
-        _runtime_migrated = safe_id in _RUNTIME_MIGRATED_IDS
         return _ACTIVE_CHARACTER_ID
 
 
-def _ensure_runtime_migration(*, strict=False):
-    """Prepare raw legacy files for the native importer; never instantiate Python emotion logic."""
-    global _runtime_migrated
-    owner = _current_character_id()
-    with _RUNTIME_CACHE_LOCK:
-        if owner in _RUNTIME_MIGRATED_IDS:
-            _runtime_migrated = owner == _ACTIVE_CHARACTER_ID
-            return
-        try:
-            source = _runtime_for(owner)
-            if source is None and not rust_authority_enabled(owner):
-                raise RuntimeError(f"no native or legacy state source is available for {owner}")
-        except Exception:
-            if owner not in _RUNTIME_INIT_FAILURES:
-                _log.exception("Could not prepare native emotion import for character %s", owner)
-                _RUNTIME_INIT_FAILURES.add(owner)
-            _runtime_migrated = False if owner == _ACTIVE_CHARACTER_ID else _runtime_migrated
-            if strict:
-                raise
-            return
-        _RUNTIME_INIT_FAILURES.discard(owner)
-        _RUNTIME_MIGRATED_IDS.add(owner)
-        _runtime_migrated = owner == _ACTIVE_CHARACTER_ID
-
-
 def _ensure_rust_authority(character_id=None):
-    """Import legacy files natively and activate Rust without a Python emotion runtime."""
+    """Open or restore the native Rust character runtime; never fall back to Python."""
     owner = _safe_character_id(character_id) if character_id is not None else _current_character_id()
-    if rust_authority_enabled(owner):
+    if rust_runtime_open(owner):
         with _RUNTIME_CACHE_LOCK:
             _RUNTIME_CACHE.pop(owner, None)
-            _RUNTIME_MIGRATED_IDS.add(owner)
         return True
     from .emotion.rust_runtime_integration import integration
 
-    manager = integration()
-    if manager.is_authority_rollback_disabled(owner):
-        raise RuntimeError(
-            f"Rust authority is explicitly disabled for character {owner}; refusing Python emotion fallback"
-        )
-    token = _ACTIVE_CHARACTER_CONTEXT.set(owner)
-    try:
-        _ensure_runtime_migration(strict=True)
-        source = _runtime_for(owner)
-        if source is None:
-            raise RuntimeError(f"legacy import source is unavailable for character {owner}")
-        manager.set_authority_enabled(
-            owner,
-            True,
-            runtime=source,
-            owner_approved_unverified=True,
-        )
-    finally:
-        _ACTIVE_CHARACTER_CONTEXT.reset(token)
-    if not rust_authority_enabled(owner):
-        raise RuntimeError(f"Rust emotion authority did not activate for character {owner}")
+    source = _runtime_for(owner)
+    if source is None:
+        raise RuntimeError(f"legacy import source is unavailable for character {owner}")
+    integration().open_character(owner, source)
+    if not rust_runtime_open(owner):
+        raise RuntimeError(f"Rust character runtime did not open for {owner}")
     with _RUNTIME_CACHE_LOCK:
         _RUNTIME_CACHE.pop(owner, None)
-        _RUNTIME_MIGRATED_IDS.add(owner)
     return True
-
 
 
 def detect_user_states(text) -> list[str]:
