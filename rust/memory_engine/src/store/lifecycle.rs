@@ -117,6 +117,14 @@ impl MemoryStore {
         character_id: &CharacterId,
     ) -> Result<PathBuf, MemoryError> {
         self.ensure_scope(character_id)?;
+        // Idle pooled readers retain Windows file handles. Release them before
+        // requesting an exclusive WAL truncate during graceful shutdown.
+        let idle_readers = {
+            let mut readers = self.readers.lock().map_err(|_| MemoryError::LockPoisoned)?;
+            std::mem::take(&mut *readers)
+        };
+        drop(idle_readers);
+
         let connection = self.lock_writer()?;
         kira_core::sqlite::checkpoint_truncate(&connection)?;
         create_verified_backup(&connection, &self.directory, character_id)
