@@ -174,6 +174,14 @@ def _persona_bundle(data_dir: Path, character_id: str) -> tuple[dict, dict]:
             "count": _stamp(item.get("count")), "source_ids": source_ids,
         })
 
+    unique_summaries: dict[str, dict] = {}
+    for summary in bundle["summaries"]:
+        previous = unique_summaries.get(summary["id"])
+        if previous is not None and previous != summary:
+            raise RuntimeError(f"Conflicting legacy summaries share ID {summary['id']!r}")
+        unique_summaries.setdefault(summary["id"], summary)
+    bundle["summaries"] = list(unique_summaries.values())
+
     voice = _require_list(persona, "voice", persona_path.name)
     if character_id != "kira":
         voice_path = data_dir / "characters" / character_id / "voice_memory.json"
@@ -189,23 +197,40 @@ def _persona_bundle(data_dir: Path, character_id: str) -> tuple[dict, dict]:
     ]
 
     habits = persona.get("habits")
-    if isinstance(habits, dict):
+    if habits is not None:
+        if not isinstance(habits, dict):
+            raise RuntimeError(f"Legacy habits in {persona_path.name} must be an object")
         hours = habits.get("hours", [0] * 24)
         if not isinstance(hours, list) or len(hours) != 24:
-            hours = [0] * 24
+            raise RuntimeError(f"Legacy habit hours in {persona_path.name} must contain 24 counters")
         days = habits.get("days", [])
         if not isinstance(days, list):
-            days = []
+            raise RuntimeError(f"Legacy habit days in {persona_path.name} must be a list")
+        normalized_days = []
+        for day in days:
+            if not isinstance(day, (str, int, float)):
+                raise RuntimeError(f"Legacy habit day in {persona_path.name} has an unsupported value")
+            day_text = str(day)[:10]
+            if len(day_text) != 10 or day_text[4:5] != "-" or day_text[7:8] != "-":
+                raise RuntimeError(f"Legacy habit day {day!r} in {persona_path.name} is malformed")
+            normalized_days.append(day_text)
+        unique_days = list(dict.fromkeys(normalized_days))
+        if len(unique_days) > 400:
+            raise RuntimeError(f"Legacy habit days in {persona_path.name} exceed the 400-day storage limit")
+        hour_counts = [_stamp(value) for value in hours]
+        messages = _stamp(habits.get("messages"))
+        chars = _stamp(habits.get("chars"))
+        first_seen = _stamp(habits.get("first_seen"))
+        if any(value > 1_000_000_000 for value in hour_counts + [messages, chars]):
+            raise RuntimeError(f"Legacy habit counters in {persona_path.name} exceed the Rust storage limit")
+        if first_seen > 4_102_444_800:
+            raise RuntimeError(f"Legacy first_seen in {persona_path.name} exceeds the supported timestamp range")
         bundle["habits"] = {
-            "hours": [min(1_000_000_000, _stamp(value)) for value in hours],
-            "messages": min(1_000_000_000, _stamp(habits.get("messages"))),
-            "chars": min(1_000_000_000, _stamp(habits.get("chars"))),
-            "first_seen": min(4_102_444_800, _stamp(habits.get("first_seen"))),
-            "days": list(dict.fromkeys(
-                str(day)[:10] for day in days
-                if isinstance(day, (str, int, float)) and len(str(day)[:10]) == 10
-                and str(day)[:10][4:5] == "-" and str(day)[:10][7:8] == "-"
-            ))[-400:],
+            "hours": hour_counts,
+            "messages": messages,
+            "chars": chars,
+            "first_seen": first_seen,
+            "days": unique_days,
         }
     bundle["metadata"]["summarized"] = str(_stamp(persona.get("summarized")))
     return bundle, persona
