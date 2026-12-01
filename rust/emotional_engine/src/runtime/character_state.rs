@@ -1,4 +1,5 @@
 //! Per-character aggregate state and its scoped state transitions.
+//! Kept cohesive because cross-domain mutations stage and commit private aggregate fields atomically.
 use crate::events::{EmotionEvent, EmotionEventPayload, EventApplyOutcome};
 use crate::identity::{CharacterId, CharacterProfile};
 use crate::introspection::{SelfModel, SelfModelError};
