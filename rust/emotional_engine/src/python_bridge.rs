@@ -731,9 +731,7 @@ impl PySelfAwarenessRuntime {
             .restore_aggregate_json(&profile.id, &aggregate, now)
             .map_err(|error| PyValueError::new_err(error.to_string()))?;
         Ok(aggregate)
-    
-        })
-    }
+        }
 
     #[pyo3(signature = (profile_json, now, runtime_config_json=None, emotional_state_json=None))]
     pub fn register_json(
@@ -764,9 +762,7 @@ impl PySelfAwarenessRuntime {
             .register_with_engine(profile, engine)
             .map_err(|e| PyValueError::new_err(e.to_string()))?;
         Ok("registered".to_owned())
-    
-        })
-    }
+        }
 
     /// Apply a canonical typed event envelope; returns false when its ID was already accepted.
     pub fn apply_event_json(&self, py: Python<'_>, payload: &str) -> PyResult<bool> {
@@ -802,9 +798,6 @@ impl PySelfAwarenessRuntime {
         runtime
             .observe_user_turn(&id, &turn, now)
             .map_err(|e| PyValueError::new_err(e.to_string()))
-    
-        })
-    
         })
     }
 
@@ -830,9 +823,6 @@ impl PySelfAwarenessRuntime {
                 now,
             )
             .map_err(|e| PyValueError::new_err(e.to_string()))
-    
-        })
-    
         })
     }
 
@@ -845,9 +835,6 @@ impl PySelfAwarenessRuntime {
         runtime
             .observe_feedback(&id, category, now)
             .map_err(|e| PyValueError::new_err(e.to_string()))
-    
-        })
-    
         })
     }
 
@@ -881,9 +868,6 @@ impl PySelfAwarenessRuntime {
         }
         let decision = behavior::decide(user_text, &mood, mode_name, initiative);
         serde_json::to_string(&decision).map_err(|error| PyValueError::new_err(error.to_string()))
-    
-        })
-    
         })
     }
 
@@ -899,9 +883,6 @@ impl PySelfAwarenessRuntime {
             .map_err(|error| PyValueError::new_err(error.to_string()))?;
         runtime.production_snapshot_json(&id, now, query)
             .map_err(|error| PyValueError::new_err(error.to_string()))
-    
-        })
-    
         })
     }
 
@@ -927,9 +908,6 @@ impl PySelfAwarenessRuntime {
             "learning": learning_projection
         });
         serde_json::to_string(&projection).map_err(|e| PyValueError::new_err(e.to_string()))
-    
-        })
-    
         })
     }
 
@@ -942,9 +920,6 @@ impl PySelfAwarenessRuntime {
         runtime
             .replace_self_model(&id, model, now)
             .map_err(|e| PyValueError::new_err(e.to_string()))
-    
-        })
-    
         })
     }
 
@@ -955,9 +930,6 @@ impl PySelfAwarenessRuntime {
         runtime
             .record_uncertainty(&id)
             .map_err(|e| PyValueError::new_err(e.to_string()))
-    
-        })
-    
         })
     }
 
@@ -975,9 +947,6 @@ impl PySelfAwarenessRuntime {
         runtime
             .record_error(&id, &evidence_ids, now)
             .map_err(|e| PyValueError::new_err(e.to_string()))
-    
-        })
-    
         })
     }
 
@@ -995,9 +964,6 @@ impl PySelfAwarenessRuntime {
         runtime
             .record_verified_correction(&id, &evidence_ids, now)
             .map_err(|e| PyValueError::new_err(e.to_string()))
-    
-        })
-    
         })
     }
 
@@ -1010,9 +976,6 @@ impl PySelfAwarenessRuntime {
         runtime
             .publish_reflection(&id, hint, now)
             .map_err(|e| PyValueError::new_err(e.to_string()))
-    
-        })
-    
         })
     }
 
@@ -1023,9 +986,6 @@ impl PySelfAwarenessRuntime {
         runtime
             .restore_memories(&id, payload, now)
             .map_err(|e| PyValueError::new_err(e.to_string()))
-    
-        })
-    
         })
     }
 
@@ -1043,9 +1003,6 @@ impl PySelfAwarenessRuntime {
             .recall_memories(&id, query, now, limit)
             .map_err(|e| PyValueError::new_err(e.to_string()))?;
         serde_json::to_string(&records).map_err(|e| PyValueError::new_err(e.to_string()))
-    
-        })
-    
         })
     }
 
@@ -1056,9 +1013,6 @@ impl PySelfAwarenessRuntime {
         runtime
             .memories_json(&id, now)
             .map_err(|e| PyValueError::new_err(e.to_string()))
-    
-        })
-    
         })
     }
 
@@ -1069,9 +1023,6 @@ impl PySelfAwarenessRuntime {
         runtime
             .aggregate_snapshot_json(&id, now)
             .map_err(|e| PyValueError::new_err(e.to_string()))
-    
-        })
-    
         })
     }
 
@@ -1082,9 +1033,6 @@ impl PySelfAwarenessRuntime {
         runtime
             .restore_aggregate_json(&id, payload, now)
             .map_err(|e| PyValueError::new_err(e.to_string()))
-    
-        })
-    
         })
     }
 
@@ -1104,9 +1052,6 @@ impl PySelfAwarenessRuntime {
         let path = crate::persistence::save_sidecar(Path::new(directory), &id, now, &aggregate)
             .map_err(PyValueError::new_err)?;
         Ok(path.to_string_lossy().into_owned())
-    
-        })
-    
         })
     }
 
@@ -1155,9 +1100,6 @@ impl PySelfAwarenessRuntime {
             "no persisted sidecar could be restored ({})",
             failures.join("; ")
         )))
-    
-        })
-    
         })
     }
 
@@ -1262,9 +1204,6 @@ impl PySelfAwarenessRuntime {
         )
         .map_err(PyValueError::new_err)?;
         Ok(path.to_string_lossy().into_owned())
-    
-        })
-    
         })
     }
 
@@ -1285,9 +1224,6 @@ impl PySelfAwarenessRuntime {
         runtime.restore_aggregate_json(&id, &aggregate, now)
             .map_err(|error| PyValueError::new_err(error.to_string()))?;
         Ok(captured_at)
-    
-        })
-    
         })
     }
 
@@ -1298,9 +1234,6 @@ impl PySelfAwarenessRuntime {
         runtime
             .learning_json(&id)
             .map_err(|e| PyValueError::new_err(e.to_string()))
-    
-        })
-    
         })
     }
 
@@ -1311,9 +1244,6 @@ impl PySelfAwarenessRuntime {
         runtime
             .rollback_learning(&id, version, now)
             .map_err(|e| PyValueError::new_err(e.to_string()))
-    
-        })
-    
         })
     }
 
@@ -1324,9 +1254,6 @@ impl PySelfAwarenessRuntime {
         runtime
             .restore_learning_json(&id, payload, now)
             .map_err(|e| PyValueError::new_err(e.to_string()))
-    
-        })
-    
         })
     }
 }
