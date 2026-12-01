@@ -74,11 +74,19 @@ def _read_evidence_database(path: Path) -> tuple[list[dict], dict, list[dict]]:
                 persona_id = str(row.get("persona_id") or "").strip()
                 legacy_id = persona_id or f"ev:{old_id}"
                 proofs = []
+                seen_quotes: set[str] = set()
                 for proof in evidence_by_fact.get(old_id, []):
+                    quote = str(proof.get("quote") or "")
+                    # The Rust evidence table has a unique (character, fact, quote)
+                    # constraint. Normalize the source bundle to that same identity
+                    # so duplicate legacy rows do not make verification impossible.
+                    if not quote.strip() or quote in seen_quotes:
+                        continue
+                    seen_quotes.add(quote)
                     proofs.append({
                         "message_id": proof.get("message_id"),
                         "speaker": str(proof.get("speaker") or "user"),
-                        "quote": str(proof.get("quote") or ""),
+                        "quote": quote,
                         "created_at": _stamp(proof.get("created_at")),
                     })
                 valid_from = _stamp(row.get("valid_from"), _stamp(row.get("created_at")))
