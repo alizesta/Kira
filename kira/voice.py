@@ -612,6 +612,7 @@ class Speaker(QObject):
                 s.gen, idx, result[0] if result else "", result[1] if result else []
             )
             idx += 1
+
     def _synth(self, s, idx, text):
         """Synthesize one sentence with emotion prosody, clause pauses and cache isolation."""
         from . import local_voice
