@@ -202,3 +202,66 @@ pub fn preserve_corrupt_database(directory: &Path, id: &CharacterId) -> Result<(
     kira_core::sqlite::preserve_corrupt_file(&path)
         .map_err(|error| format!("cannot preserve corrupt emotion database: {error}"))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    fn test_directory() -> PathBuf {
+        let nonce = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
+        let path = std::env::temp_dir().join(format!("kira-emotion-sqlite-{nonce}"));
+        fs::create_dir_all(&path).unwrap();
+        path
+    }
+
+    fn character(value: &str) -> CharacterId {
+        CharacterId::new(value.to_owned()).unwrap()
+    }
+
+    fn aggregate(id: &CharacterId, timestamp: f64) -> String {
+        serde_json::json!({
+            "schema_version": 4,
+            "character_id": id.as_str(),
+            "captured_at": timestamp,
+            "snapshot": {}
+        }).to_string()
+    }
+
+    #[test]
+    fn missing_store_read_does_not_create_directory_or_database() {
+        let root = test_directory();
+        let absent = root.join("not-created");
+        assert_eq!(load_checkpoint(&absent, &character("kira")).unwrap(), None);
+        assert!(!absent.exists());
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn checkpoint_is_character_scoped_and_latest_generation_is_restored() {
+        let directory = test_directory();
+        let kira = character("kira");
+        let ren = character("ren");
+        save_checkpoint(&directory, &kira, 10.0, &aggregate(&kira, 10.0)).unwrap();
+        save_checkpoint(&directory, &kira, 11.0, &aggregate(&kira, 11.0)).unwrap();
+
+        let (captured_at, payload) = load_checkpoint(&directory, &kira).unwrap().unwrap();
+        assert_eq!(captured_at, 11.0);
+        let decoded: Value = serde_json::from_str(&payload).unwrap();
+        assert_eq!(decoded["character_id"], "kira");
+        assert!(load_checkpoint(&directory, &ren).unwrap().is_none());
+
+        fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
+    fn older_checkpoint_cannot_replace_newer_generation() {
+        let directory = test_directory();
+        let kira = character("kira");
+        save_checkpoint(&directory, &kira, 12.0, &aggregate(&kira, 12.0)).unwrap();
+        assert!(save_checkpoint(&directory, &kira, 11.0, &aggregate(&kira, 11.0)).is_err());
+        let (captured_at, _) = load_checkpoint(&directory, &kira).unwrap().unwrap();
+        assert_eq!(captured_at, 12.0);
+        fs::remove_dir_all(directory).unwrap();
+    }
+}
