@@ -220,14 +220,11 @@ Order: Memory Task 1 → 2 → 3 → 4 → 5 → 6 → 7. Tasks 2 and 3 may proc
 - Rewired the existing `MemoryService` contract and the prompt, runtime-settings, memory-window, reflection, and model-writer paths to the shared native service. `memory_top_k`, `evidence_memory`, embedding configuration, usage hooks, and per-character cursors are mapped.
 - Added read-only, repeatable migration for all three characters, including persona facts/moments, summaries, habits, voice samples, evidence facts/quotes, supersession links, quarantine rows, and legacy cursors. Legacy list IDs are retained through origin-key aliases; migration is marked complete only after native category/evidence counts verify. No legacy source is modified.
 - Added 500-row character-scoped history backfill with original timestamps and Rust watermarks, the Python embedding-provider vector worker, and the optional isolated fixture parity harness `scripts/memory_shadow_parity.py`.
-- Static review also made quarantine imports replay-safe and prevents a stale summary cursor from deleting imported summaries.
+- Static review made quarantine imports replay-safe, prevents stale summary cursors from deleting imported summaries, rejects incomplete/rejected migration batches before writing the completion marker, preserves naive-UTC chat timestamps during local habit backfill, and retries backfill requests that arrive while a worker is active.
+- Runtime settings now initialize the memory dependency in order and pass the usage-ledger callback to embedding requests. Forget-all reads a strict per-character chat watermark and fails explicitly instead of risking history resurrection after a database read error.
 
 **Owner verification**
 - No Cargo build, Python import, tests, migration against real user data, benchmark, or GitHub Actions run. Those remain owner-run acceptance gates.
-- Rewire the application `MemoryService` (the only consumer-facing contract; public signatures unchanged) to the native engine for Initiative, ContextBuilder, RuntimeSettings, the memory window, and the system-prompt builder.
-- Implement read-only, idempotent, verified import of legacy data for all characters (`kira_persona_memory*.json`, `characters/<id>/voice_memory.json`, `kira_evidence.sqlite3` and per-character evidence databases); legacy files are never modified.
-- Implement history backfill from chat rows supplied by Python in batches (watermark in the store), the model-writer cursor, the vector job loop that calls the existing embedding provider, and settings mapping (`evidence_memory`, `memory_top_k`, embedding configuration).
-- Add the optional Python shadow/parity harness (owner-run) comparing native output with the frozen fixtures.
 
 **Acceptance criteria**
 - After running the updater, the app uses the native memory engine with no manual steps.
