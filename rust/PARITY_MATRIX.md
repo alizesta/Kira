@@ -1,48 +1,46 @@
-# Rust emotion migration — source and acceptance matrix
+# Rust Emotion and Memory — Parity / Acceptance Matrix
 
-**Production branch:** new-main  
-**Status basis:** static source review only. The repository owner runs all tests and Windows acceptance; this file does not claim runtime verification.
+**Production branch:** `new-main`  
+**Status basis:** source-level review only. The repository owner runs builds, tests, Windows acceptance and real-data migration. This matrix does not claim runtime verification.
 
-| Capability | Production owner | Source status | Owner verification still required |
+## Emotion runtime parity
+
+| Capability | Production owner | Current source contract | Owner verification still required |
 |---|---|---|---|
-| Per-character emotional state and deterministic transitions | Rust aggregate | Implemented in the native character runtime | Native build/import; event and transition parity |
-| User-state, feedback and reply classification | Rust classifier | Native facade is wired to the production mood path | Full vocabulary, invalid-input and confidence-boundary parity |
-| Behavior decisions and initiative policy | Rust behavior module | Production decision adapter delegates to Rust | Decision parity, sensitive-context and deterministic tie-break cases |
-| Relationship, energy, decay and emotion continuity | Rust aggregate | Native state and time progression are persisted | Timing/decay boundaries and restart continuity |
-| Emotional memory, learning, self-model and reflection policy | Rust aggregate | Character-scoped facade and evidence validation are wired | Retention, provenance, confidence, deduplication and recovery |
-| Emotion tag parsing and semantic normalization | Rust bridge/domain API | Python extracts transport wrappers; Rust parses supported emotion metadata and validates values | Supported syntax, malformed/partial tags and output compatibility |
-| Emotion library/config validation and resolution | Rust library API | Python supplies source assets/config; Rust validates and resolves runtime policy | Kira/Ren/Mika profile parity and malformed-config rejection |
-| Emotional prompt-state composition | Rust prompt builder | Production prompt path calls native builder | Prompt projection parity for chat/strict modes |
-| Snapshot save/restore, recovery and rollback | Rust persistence | Native per-character sidecar operations and recovery markers are wired | Crash injection, corrupted primary fallback, rollback and restart |
-| Character isolation | Rust CharacterId + per-character aggregate/store | Character IDs are carried through the native boundary and sidecar paths | Concurrent Kira/Ren/Mika isolation under Windows |
-| Python application and presentation adapters | Python | Qt/UI, LLM/audio/provider calls, raw tool-result collection and avatar rendering remain application-owned | Confirm no retired Python emotion authority or silent fallback remains |
+| Character state and deterministic transitions | Rust `CharacterState` / `EmotionalEngine` | One isolated aggregate per validated character ID; typed events stage emotion and relationship changes atomically | Native build/import; event ordering, duplicate delivery, timestamp and transition parity |
+| User-state, feedback and reply classification | Rust classifier and bridge | Production mood adapter delegates deterministic classification and normalization to Rust | Full vocabulary, invalid-input and confidence-boundary parity |
+| Behavior decisions and initiative policy | Rust behavior module | Production decision adapter calls native behavior policy | Decision parity, sensitive-context handling and deterministic tie-break cases |
+| Relationship, energy, decay and continuity | Rust aggregate | Relationship is owned by `CharacterState`; explicit time and policy-versioned runtime configuration are persisted | Timing/decay boundaries and restart continuity |
+| Emotional memory, learning and self-model | Rust aggregate | Character-scoped stores, evidence validation, bounded learning history and rollback | Retention, provenance, confidence, deduplication and recovery |
+| Emotion parsing and semantic normalization | Rust bridge/domain API | Python extracts transport wrappers; Rust validates supported emotion metadata | Supported syntax, malformed/partial tags and output compatibility |
+| Emotion library/configuration | Rust library API | Python supplies source documents; Rust validates and resolves library entries | Kira/Ren/Mika profile parity and malformed-config rejection |
+| Prompt-state composition | Rust prompt builder and projection | Native builder returns typed/structured projection data to the adapter | Chat/strict-mode projection parity |
+| Aggregate persistence | Rust aggregate + journaled SQLite store | Canonical schema v5 is one aggregate document; SQLite checkpoint and bounded journal store the same payload transactionally | Build/import, save/restart, journal recovery, corruption preservation and backup restore |
+| Legacy migration | Native Rust readers/importer | Schema v3/v4 and sidecar schema 1/2 readers remain temporarily; current writes emit schema v5 | Repeatable migration on copied real Kira/Ren/Mika data; source hashes unchanged before retiring readers |
+| Python application boundary | Python | Qt/UI, avatar rendering, LLM/audio/TTS providers, chat database and external tool execution remain application-owned | Confirm no retired Python emotion authority or silent fallback remains |
 
-## Source review findings
+## Canonical emotion schema
 
-- Production reads and canonical mutations are routed through the native Rust aggregate after first-access migration.
-- Rust errors propagate after authority activation; the retired Python emotion engine is not a production fallback.
-- The Python adapter supplies character identity, timestamps, legacy file paths and transport/application inputs. It does not own deterministic emotional decisions or interpret persisted emotional snapshots.
-- Canonical state-changing events, emotional-memory writes and Self-Model evidence mutations are persisted at their mutation boundary; semantic snapshots persist time-driven progression before returning.
-- Startup checks interrupted-authority markers and restores the newest valid acknowledged Rust generation before exposing the character.
-- Shutdown is not the sole durability boundary because state changes are persisted as they occur. Normal application shutdown still needs its usual resource cleanup.
-- The old shadow/diagnostic descriptions in earlier bridge documentation were historical and have been replaced by the current production ownership contract.
+Schema v5 is the only aggregate format emitted by the current serializer. It contains `schema_version`, `character_id`, `captured_at`, `profile`, `emotional_state`, `runtime_config`, `self_model`, `emotional_memories` and `learning`. Domain payloads are JSON objects/arrays rather than JSON strings. The former v3 snapshot / v4 aggregate / schema-2 sidecar nesting is accepted only by migration readers and is not emitted by current writes.
 
-## Owner-run acceptance gates
+Legacy readers remain until the owner confirms migration against copied real data. Their continued presence is intentional and is not a claim that the compatibility-removal acceptance criterion has passed.
+
+## Owner-run emotion acceptance gates
 
 | Gate | Required result | Status |
 |---|---|---|
-| Windows Rust release build | Successful build with the supported MSVC toolchain | OWNER TEST PENDING |
-| PyO3 extension | Import and native API smoke test in Kira's target venv | OWNER TEST PENDING |
+| Windows Rust release build | Supported MSVC release build succeeds | OWNER TEST PENDING |
+| PyO3 extension | Import and native API smoke test in Kira's target environment | OWNER TEST PENDING |
 | Rust workspace | Format, check, Clippy and Rust tests pass | OWNER TEST PENDING |
 | Python integration | Relevant emotion integration and persistence suites pass | OWNER TEST PENDING |
-| Character isolation | Concurrent Kira/Ren/Mika operations show no cross-character state or file leakage | OWNER TEST PENDING |
-| Persistence/restart | Save, close, relaunch and recover the last acknowledged generation | OWNER TEST PENDING |
-| Fault recovery | Invalid/corrupt primary and interrupted marker recover safely without partial state | OWNER TEST PENDING |
-| Rollback | Restore one character's checkpoint without affecting the other two | OWNER TEST PENDING |
-| Application acceptance | Kira launches, chats, produces expected emotional prompt/avatar projections and relaunches successfully | OWNER TEST PENDING |
+| Character isolation | Interleaved Kira/Ren/Mika operations show no cross-character state/file leakage | OWNER TEST PENDING |
+| Persistence/restart | Save, close, relaunch and restore the latest acknowledged generation | OWNER TEST PENDING |
+| Fault recovery | Invalid/corrupt primary is preserved; verified backup recovery succeeds | OWNER TEST PENDING |
+| Legacy migration | v3/v4 and sidecar formats migrate repeatably from copied real data with unchanged source files | OWNER TEST PENDING |
+| Behavioral naturalness | Low-confidence input, short absence, noisy-signal hysteresis, continuous time and interleaved-character scenarios meet approved outcomes | OWNER APPROVAL + TEST PENDING |
+| Character profile table | Per-character reaction/absence/ambiguity/momentum/recovery/hysteresis values are explicitly approved | OWNER APPROVAL PENDING |
 
-Do not change an owner-test status based on authored code, static inspection or the existence of test cases. The owner records the actual command/result after running it.
-
+Do not change an owner-test status based on authored code, static inspection or the existence of test cases. The owner records actual commands and outcomes. Do not invent character-specific profile values or scenario outcomes.
 
 ## Memory Engine — Python Parity and Intentional Deviations
 
