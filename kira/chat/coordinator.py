@@ -64,7 +64,7 @@ class ChatCoordinator:
         return len(self._pending)
 
     def submit(self, request: ChatRequest, *, busy: bool = False,
-               force_queue: bool = False) -> SubmissionResult:
+               force_queue: bool = False, defer_dispatch: bool = False) -> SubmissionResult:
         if not isinstance(request, ChatRequest):
             raise TypeError("request must be a ChatRequest")
         if busy or force_queue or self._pending:
@@ -72,7 +72,8 @@ class ChatCoordinator:
                 return SubmissionResult.FULL
             self._pending.append(request)
             return SubmissionResult.QUEUED
-        self._dispatch(request)
+        if not defer_dispatch:
+            self._dispatch(request)
         return SubmissionResult.DISPATCHED
 
     def take_next(self, *, busy: bool = False) -> ChatRequest | None:

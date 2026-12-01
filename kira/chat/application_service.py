@@ -486,6 +486,7 @@ class ChatApplicationService:
             chat_request,
             busy=bool(busy or owner in self._active_by_session),
             force_queue=force_queue or owner in self._dispatch_scheduled,
+            defer_dispatch=True,
         )
         if result is SubmissionResult.FULL:
             state.status = RequestStatus.FAILED
@@ -505,6 +506,8 @@ class ChatApplicationService:
             "request_submitted", session_id=owner, request_id=request_id,
             payload={"queued": result is SubmissionResult.QUEUED},
         )
+        if result is SubmissionResult.DISPATCHED:
+            self._dispatch(owner, chat_request)
         return Submission(
             request=request,
             status=state.status,

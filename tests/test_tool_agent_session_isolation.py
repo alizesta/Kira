@@ -329,7 +329,8 @@ class ToolAgentSessionIsolationTests(unittest.TestCase):
                  patch.object(mood, "_CHARACTER_BASELINES", {"kira": dict(mood.BASE_TRAITS)}), \
                  patch.object(mood, "_ACTIVE_CHARACTER_ID", "kira"), \
                  patch.object(mood, "is_character_runtime_open", return_value=False), \
-                 patch.object(mood, "_open_rust_runtime"):
+                 patch.object(mood, "_open_rust_runtime"), \
+                 patch("kira.emotion.library.Library.load", return_value=object()):
                 mood.set_active_character("kira")
                 with mood.character_scope("ren"):
                     self.assertEqual(mood._current_character_id(), "ren")
@@ -349,7 +350,8 @@ class ToolAgentSessionIsolationTests(unittest.TestCase):
                  patch.object(mood, "_CHARACTER_BASELINES", {"kira": dict(mood.BASE_TRAITS)}), \
                  patch.object(mood, "_ACTIVE_CHARACTER_ID", "kira"), \
                  patch.object(mood, "is_character_runtime_open", return_value=False), \
-                 patch.object(mood, "_open_rust_runtime"):
+                 patch.object(mood, "_open_rust_runtime"), \
+                 patch("kira.emotion.library.Library.load", return_value=object()):
                 mood.set_active_character("kira")
                 with mood.character_scope("ren"):
                     self.assertEqual(mood._current_character_id(), "ren")
