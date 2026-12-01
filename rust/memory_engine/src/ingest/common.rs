@@ -1,5 +1,7 @@
 use super::*;
 
+pub(super) const MAX_QUARANTINE_ITEMS_PER_CHARACTER: i64 = 500;
+
 pub(super) fn stable_hash(value: &str) -> String {
     let mut first = 0xcbf29ce484222325_u64;
     let mut second = 0x84222325cbf29ce4_u64;
@@ -45,6 +47,15 @@ pub(super) fn quarantine_tx(
             truncate_chars(payload, 800),
             now
         ],
+    )?;
+    transaction.execute(
+        "DELETE FROM quarantine WHERE character_id=?1 AND id NOT IN (
+            SELECT id FROM quarantine
+            WHERE character_id=?1
+            ORDER BY created_at DESC, id DESC
+            LIMIT ?2
+        )",
+        params![character_id.as_str(), MAX_QUARANTINE_ITEMS_PER_CHARACTER],
     )?;
     Ok(())
 }
