@@ -787,6 +787,7 @@ pub struct UserConfirmedCapabilityOutcome {
 
 impl SelfModel {
     /// Apply explicitly user-confirmed capability evidence and optional correction atomically.
+    #[allow(clippy::too_many_arguments)]
     pub fn record_user_confirmed_capability(
         &mut self,
         character_id: &CharacterId,

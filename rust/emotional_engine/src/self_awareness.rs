@@ -13,7 +13,6 @@ use crate::introspection::{EvidenceStatus, ReflectionHint, SelfModel, MAX_TOOL_O
 use crate::memory::{EmotionalMemory, MemoryError, MemoryKind, MemoryProvenance};
 pub use crate::policy::{DEFAULT_MODEL_SIGNAL_WEIGHT, DEFAULT_REPLY_INTENSITY};
 use crate::runtime::{CharacterRegistry, CharacterState};
-use crate::snapshot::SnapshotError;
 use crate::EmotionalEngine;
 mod types;
 use crate::policy::MEMORY_TEXT_MAX_CHARS;

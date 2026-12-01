@@ -247,6 +247,7 @@ impl MemoryStore {
     ) -> Result<Option<HabitRecord>, MemoryError> {
         self.ensure_scope(character_id)?;
         let connection = self.open_reader(character_id)?;
+        #[allow(clippy::type_complexity)]
         let row: Option<(String, i64, i64, Option<i64>, Option<String>, String)> = connection.query_row(
             "SELECT hour_counts, messages, chars, first_seen, first_seen_date, days FROM habits WHERE character_id=?1",
             params![character_id.as_str()],

@@ -4,6 +4,7 @@ use crate::introspection::SelfModelError;
 
 impl SelfAwarenessRuntime {
     /// Record explicit user-confirmed capability evidence atomically in the character's self-model.
+    #[allow(clippy::too_many_arguments)]
     pub fn record_user_confirmed_capability(
         &mut self,
         id: &CharacterId,

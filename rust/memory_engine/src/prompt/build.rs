@@ -10,6 +10,7 @@ pub fn build_block(
     build_block_hybrid(store, character_id, older, voice_samples, now, query, None, None, 1, FACTS_SHOWN, budget)
 }
 
+#[allow(clippy::too_many_arguments)]
 pub fn build_block_hybrid(
     store: &MemoryStore,
     character_id: &CharacterId,
@@ -50,8 +51,9 @@ pub fn build_block_hybrid(
             // Keep identity facts available even when lexical recall is narrow.
             // Do not fall back to ranking the entire corpus: that can inject
             // unrelated memories when retrieval intentionally returns no match.
-            let mut pinned: Vec<_> = all_facts.iter().cloned()
+            let mut pinned: Vec<_> = all_facts.iter()
                 .filter(|fact| matches!(fact.predicate.as_str(), "name" | "nick" | "pref_len") && fact.status == "active")
+                .cloned()
                 .collect();
             for fact in pinned.drain(..).rev() {
                 if !selected.iter().any(|existing| existing.id == fact.id) { selected.insert(0, fact); }

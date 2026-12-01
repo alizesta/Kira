@@ -177,10 +177,9 @@ fn contains_reply_keyword(text: &str, keyword: &str) -> bool {
         };
         let start = offset + relative;
         let end = start + keyword.len();
-        let left_ok = !first_is_ascii_word
-            || !is_ascii_word_char(text[..start].chars().next_back());
-        let right_ok = !last_is_ascii_word
-            || !is_ascii_word_char(text[end..].chars().next());
+        let left_ok =
+            !first_is_ascii_word || !is_ascii_word_char(text[..start].chars().next_back());
+        let right_ok = !last_is_ascii_word || !is_ascii_word_char(text[end..].chars().next());
         if left_ok && right_ok {
             return true;
         }
@@ -714,8 +713,9 @@ mod reply_tests {
 
     #[test]
     fn persian_negation_lookahead_never_slices_inside_utf8() {
-        assert!(classify_user_message("زیر فشارم و نگرانی ولم نمی‌کنه")
-            .contains(&UserSignal::Stressed));
+        assert!(
+            classify_user_message("زیر فشارم و نگرانی ولم نمی‌کنه").contains(&UserSignal::Stressed)
+        );
     }
 
     #[test]
@@ -728,7 +728,11 @@ mod reply_tests {
             Some(("happy".to_owned(), 30))
         );
         assert_eq!(
-            classify_reply_emotion("the greatness of this result", &emotions, &serde_json::Value::Null),
+            classify_reply_emotion(
+                "the greatness of this result",
+                &emotions,
+                &serde_json::Value::Null
+            ),
             None
         );
         assert_eq!(

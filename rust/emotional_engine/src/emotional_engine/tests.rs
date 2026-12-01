@@ -452,7 +452,9 @@ fn configured_relationship_deltas_apply_to_all_relationship_paths() {
     assert_eq!(engine.relationship.as_ref().unwrap().tension, 3.1);
     assert_eq!(engine.relationship.as_ref().unwrap().familiarity, 12.6);
 
-    engine.observe_relationship_reply(vec!["happy".into()]);
+    engine
+        .observe_relationship_reply(vec!["happy".into()])
+        .unwrap();
     assert!((engine.relationship.as_ref().unwrap().closeness - 30.3).abs() < 0.0001);
 
     engine

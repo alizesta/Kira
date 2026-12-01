@@ -279,7 +279,9 @@ fn all_twenty_python_reply_emotions_match_behavior_effects_and_reply_events() {
         engine
             .observe_reply(vec![emotion.clone()], 60.0, 50_000.0)
             .expect("supported reply emotion must be accepted");
-        engine.observe_relationship_reply(vec![emotion.clone()]);
+        engine
+            .observe_relationship_reply(vec![emotion.clone()])
+            .expect("relationship reply must be accepted");
         let state = snapshot(&engine);
 
         assert_eq!(

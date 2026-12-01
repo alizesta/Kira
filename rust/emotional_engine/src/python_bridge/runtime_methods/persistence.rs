@@ -182,6 +182,7 @@ impl PySelfAwarenessRuntime {
         profile_json, directory, legacy_directory, runtime_state_path, legacy_mood_path,
         now, runtime_config_json=None
     ))]
+    #[allow(clippy::too_many_arguments)]
     pub fn open_character_json(
         &self,
         py: Python<'_>,

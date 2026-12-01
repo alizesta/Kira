@@ -103,6 +103,7 @@ impl MemoryStore {
     }
 
     /// Hybrid retrieval with candidate-restricted vector similarity and RRF.
+    #[allow(clippy::too_many_arguments)]
     pub fn retrieve_hybrid(
         &self,
         character_id: &CharacterId,

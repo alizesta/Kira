@@ -136,7 +136,7 @@ fn tokens(value: &str) -> HashSet<String> {
     for word in expanded_words {
         expanded.insert(word.clone());
         let characters: Vec<char> = word.chars().collect();
-        if characters.len() >= crate::policy::MEMORY_TOKEN_NGRAM_WINDOW + 1 {
+        if characters.len() > crate::policy::MEMORY_TOKEN_NGRAM_WINDOW {
             for window in characters.windows(crate::policy::MEMORY_TOKEN_NGRAM_WINDOW) {
                 expanded.insert(format!("#{}", window.iter().collect::<String>()));
             }

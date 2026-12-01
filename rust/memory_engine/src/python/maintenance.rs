@@ -83,7 +83,6 @@ impl PyMemoryEngine {
     }
 
     /// Flush the WAL and create a verified rotating backup during graceful shutdown.
-
     fn checkpoint_and_backup(&self, py: Python<'_>) -> PyResult<String> {
         let store = Arc::clone(&self.store);
         let character = self.character_id.clone();

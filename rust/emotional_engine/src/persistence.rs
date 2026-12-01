@@ -354,6 +354,32 @@ pub fn load_sidecar_candidates(
     Ok(candidates)
 }
 
+pub fn save_rollback_point(
+    directory: &Path,
+    id: &CharacterId,
+    captured_at: f64,
+    aggregate_payload: &str,
+) -> Result<PathBuf, String> {
+    if !captured_at.is_finite() || captured_at < 0.0 {
+        return Err("rollback checkpoint timestamp is invalid".to_owned());
+    }
+    let aggregate: Value = serde_json::from_str(aggregate_payload)
+        .map_err(|error| format!("rollback aggregate JSON is invalid: {error}"))?;
+    if !aggregate_matches(&aggregate, id, captured_at) {
+        return Err("rollback checkpoint has an invalid character scope or timestamp".to_owned());
+    }
+    // Rollback points use the same canonical aggregate document; no second envelope schema.
+    let path = rollback_path(directory, id);
+    atomic_write(&path, &encode(&aggregate)?)?;
+    let read_back = read_json(&path)?
+        .ok_or_else(|| "rollback checkpoint disappeared after write".to_owned())?;
+    if read_back != aggregate {
+        return Err("rollback checkpoint read-back did not match captured state".to_owned());
+    }
+    Ok(path)
+}
+
+#[cfg(test)]
 pub fn save_sidecar(
     directory: &Path,
     id: &CharacterId,
@@ -413,53 +439,6 @@ pub fn save_sidecar(
         return Err("persisted aggregate read-back did not match the saved generation".to_owned());
     }
     Ok(primary)
-}
-
-pub fn save_rollback_point(
-    directory: &Path,
-    id: &CharacterId,
-    captured_at: f64,
-    aggregate_payload: &str,
-) -> Result<PathBuf, String> {
-    if !captured_at.is_finite() || captured_at < 0.0 {
-        return Err("rollback checkpoint timestamp is invalid".to_owned());
-    }
-    let aggregate: Value = serde_json::from_str(aggregate_payload)
-        .map_err(|error| format!("rollback aggregate JSON is invalid: {error}"))?;
-    if !aggregate_matches(&aggregate, id, captured_at) {
-        return Err("rollback checkpoint has an invalid character scope or timestamp".to_owned());
-    }
-    // Rollback points use the same canonical aggregate document; no second envelope schema.
-    let path = rollback_path(directory, id);
-    atomic_write(&path, &encode(&aggregate)?)?;
-    let read_back = read_json(&path)?
-        .ok_or_else(|| "rollback checkpoint disappeared after write".to_owned())?;
-    if read_back != aggregate {
-        return Err("rollback checkpoint read-back did not match captured state".to_owned());
-    }
-    Ok(path)
-}
-
-pub fn seal_recovery_generation(directory: &Path, id: &CharacterId) -> Result<PathBuf, String> {
-    let primary = sidecar_path(directory, id);
-    let candidate = read_envelope(&primary, id, f64::MAX)
-        .ok_or_else(|| "cannot seal an invalid or missing primary aggregate sidecar".to_owned())?;
-    if candidate.schema_version != SIDECAR_SCHEMA_VERSION {
-        return Err("cannot seal a legacy sidecar generation".to_owned());
-    }
-    let backup = backup_path(directory, id);
-    let aggregate = candidate.value.get("aggregate");
-    let backup_value = match aggregate {
-        Some(aggregate)
-            if aggregate.get("schema_version").and_then(Value::as_u64)
-                == Some(AGGREGATE_SCHEMA) =>
-        {
-            aggregate
-        }
-        _ => &candidate.value,
-    };
-    atomic_write(&backup, &encode(backup_value)?)?;
-    Ok(backup)
 }
 
 pub fn load_rollback_point(

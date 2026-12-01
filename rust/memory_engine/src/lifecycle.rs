@@ -157,7 +157,7 @@ pub fn consolidate_summaries(
             break;
         }
         summaries.sort_by_key(|summary| summary.ts);
-        let merge_count = summaries.len().saturating_sub(11).max(2).min(4);
+        let merge_count = summaries.len().saturating_sub(11).clamp(2, 4);
         let merging = &summaries[..merge_count];
         let mut source_ids = Vec::<String>::new();
         let mut text_parts = Vec::<String>::new();
@@ -403,6 +403,7 @@ pub fn forget_all(
     store.clear_all_memory(character_id, history_watermark)
 }
 
+#[allow(clippy::field_reassign_with_default)]
 pub fn stats(store: &MemoryStore, character_id: &CharacterId) -> Result<MemoryStats, MemoryError> {
     let counts = store.memory_counts(character_id)?;
     let mut result = MemoryStats::default();

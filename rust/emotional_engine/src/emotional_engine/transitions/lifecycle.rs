@@ -121,6 +121,7 @@ pub(in crate::emotional_engine) fn observe_return(
     Ok(())
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(in crate::emotional_engine) fn observe_initiative(
     state: &mut EmotionalState,
     relationship: &mut RelationshipState,

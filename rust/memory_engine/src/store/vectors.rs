@@ -135,6 +135,7 @@ impl MemoryStore {
 
     /// Similarity is restricted to supplied lexical candidates when the corpus exceeds
     /// the in-memory flat-index cap; smaller corpora use a quantized in-process flat index.
+    #[allow(clippy::too_many_arguments)]
     pub fn semantic_search(
         &self,
         character_id: &CharacterId,

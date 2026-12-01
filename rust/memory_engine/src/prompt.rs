@@ -6,7 +6,7 @@ mod digest;
 mod render;
 #[cfg(test)]
 mod tests;
-pub(super) use digest::*;
+use digest::*;
 pub(super) use render::*;
 
 pub const DEFAULT_BLOCK_BUDGET: usize = 4_200;

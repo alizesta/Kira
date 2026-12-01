@@ -58,6 +58,7 @@ impl PyMemoryEngine {
         .map_err(map_error)
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn retrieve(
         &self,
         py: Python<'_>,
@@ -152,6 +153,7 @@ impl PyMemoryEngine {
         .map_err(map_error)
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn enqueue_observation(
         &self,
         message_id: &str,

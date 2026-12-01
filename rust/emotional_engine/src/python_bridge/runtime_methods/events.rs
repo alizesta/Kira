@@ -12,6 +12,7 @@ impl PySelfAwarenessRuntime {
     }
 
     /// Prepare a validated create/reinforce memory event entirely in Rust.
+    #[allow(clippy::too_many_arguments)]
     pub fn prepare_memory_event_json(
         &self,
         py: Python<'_>,
@@ -37,6 +38,7 @@ impl PySelfAwarenessRuntime {
     }
 
     /// Prepare a memory event and return its payload as a native Python mapping.
+    #[allow(clippy::too_many_arguments)]
     pub fn prepare_memory_event<'py>(
         &self,
         py: Python<'py>,

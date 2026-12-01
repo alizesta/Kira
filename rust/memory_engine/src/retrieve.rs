@@ -381,6 +381,7 @@ pub fn reciprocal_rank_fusion(rankings: &[Vec<String>], k: f64) -> HashMap<Strin
 
 /// Combine candidate-only BM25 and vector rankings with reciprocal-rank fusion.
 /// Vector generation remains outside Rust; this function only consumes a supplied vector.
+#[allow(clippy::too_many_arguments)]
 pub fn retrieve_hybrid_cached(
     connection: &Connection,
     character_id: &CharacterId,

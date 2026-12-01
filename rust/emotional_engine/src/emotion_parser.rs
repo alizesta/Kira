@@ -192,7 +192,7 @@ pub fn parse_reply_tags(value: &str, library: &Value) -> Result<String, String> 
     for line in raw.lines() {
         let bare = line
             .trim()
-            .trim_end_matches(|c: char| matches!(c, '.' | '!' | ',' | ':' | ';'))
+            .trim_end_matches(['.', '!', ',', ':', ';'])
             .trim();
         if legacy_moods
             .iter()

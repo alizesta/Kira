@@ -115,6 +115,7 @@ pub(super) fn supersession_candidates(
     Ok(candidates)
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(super) fn ingest_fact_tx(
     transaction: &Transaction<'_>,
     character_id: &CharacterId,
@@ -250,6 +251,7 @@ pub(super) fn ingest_fact_tx(
     Ok(true)
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(super) fn fact_draft(
     subject: &str,
     predicate: &str,
@@ -398,6 +400,7 @@ pub(super) fn update_habits_tx(
     now: i64,
     flags: &ObservationFlags,
 ) -> Result<(), MemoryError> {
+    #[allow(clippy::type_complexity)]
     let row: Option<(String, i64, i64, Option<i64>, Option<String>, String)> = transaction.query_row(
         "SELECT hour_counts, messages, chars, first_seen, first_seen_date, days FROM habits WHERE character_id=?1",
         params![character_id.as_str()],

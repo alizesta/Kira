@@ -36,6 +36,7 @@ impl EmotionalEngine {
         })
     }
 
+    #[allow(private_interfaces, private_bounds)]
     pub(crate) fn with_relationship<T>(
         &mut self,
         relationship: &mut RelationshipState,

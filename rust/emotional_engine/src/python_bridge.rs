@@ -1,7 +1,7 @@
 //! PyO3 adapters for the pure-Rust per-character runtime and snapshot contracts.
 //! PyO3 methods are split by responsibility; multiple method blocks preserve the single Python class surface.
 use crate::behavior;
-use crate::events::{EmotionEvent, FeedbackCategory, UserSignal};
+use crate::events::{EmotionEvent, FeedbackCategory};
 use crate::identity::{CharacterId, CharacterProfile};
 use crate::introspection::{ReflectionHint, SelfModel};
 use crate::self_awareness::{ReplyObservation, SelfAwarenessRuntime, UserTurn};

@@ -33,6 +33,7 @@ impl PyMemoryEngine {
         .map_err(map_error)
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn observe_message(
         &self,
         py: Python<'_>,
@@ -111,6 +112,7 @@ impl PyMemoryEngine {
     }
 
     #[pyo3(signature = (older_json, voice_samples, now, query, budget, query_vector_json=None, model_tag=None, index_version=1, top_k=6))]
+    #[allow(clippy::too_many_arguments)]
     fn build_block(
         &self,
         py: Python<'_>,
@@ -173,7 +175,6 @@ impl PyMemoryEngine {
                 )
             })
         })
-        .map_err(|error| error)
     }
 
     fn list_items(
@@ -209,7 +210,6 @@ impl PyMemoryEngine {
                 .map_err(MemoryError::from)
             })
         })
-        .map_err(|error| error)
     }
 
     fn initiative_candidates_json(&self, py: Python<'_>, now: i64) -> PyResult<String> {
@@ -222,7 +222,6 @@ impl PyMemoryEngine {
                 serde_json::to_string(&candidates).map_err(MemoryError::from)
             })
         })
-        .map_err(|error| error)
     }
 
     fn update_item(&self, py: Python<'_>, item_id: &str, text: &str, now: i64) -> PyResult<bool> {

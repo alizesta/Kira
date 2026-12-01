@@ -34,7 +34,7 @@ pub struct PyMemoryEngine {
     pub(super) store: Arc<MemoryStore>,
     pub(super) character_id: CharacterId,
     pub(super) timeout_ms: u64,
-    pub(super) observation_worker: std::sync::Mutex<Option<ObservationWorker>>,
+    pub(in crate::python) observation_worker: std::sync::Mutex<Option<ObservationWorker>>,
 }
 
 #[pymodule]
@@ -50,7 +50,7 @@ fn kira_memory_engine(module: &Bound<'_, PyModule>) -> PyResult<()> {
 }
 
 impl PyMemoryEngine {
-    pub(super) fn observation_sender(
+    pub(in crate::python) fn observation_sender(
         &self,
     ) -> PyResult<std::sync::mpsc::SyncSender<ObservationJob>> {
         let mut slot = self.observation_worker.lock().map_err(|_| {

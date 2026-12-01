@@ -61,7 +61,7 @@ pub(super) fn compact_digest_line(text: &str, max_chars: usize, query: Option<&s
     }
     let mut end = (start + max_chars).min(chars.len());
     let excerpt: String = chars[start..end].iter().collect();
-    if let Some(boundary) = excerpt.rfind(|c: char| matches!(c, '.' | '!' | '?' | '؟' | '。')) {
+    if let Some(boundary) = excerpt.rfind(['.', '!', '?', '؟', '。']) {
         if boundary >= max_chars * 55 / 100 {
             end = start + excerpt[..=boundary].chars().count();
         }
@@ -76,26 +76,4 @@ pub(super) fn compact_digest_line(text: &str, max_chars: usize, query: Option<&s
         chars[start..end].iter().collect::<String>().trim_end(),
         if end < chars.len() { "…" } else { "" }
     )
-}
-
-/// Render the legacy habit observations; local dates were captured at ingestion.
-pub(super) fn habit_lines(habits: &crate::store::HabitRecord) -> Vec<String> {
-    let mut lines = Vec::new();
-    if let Some((hour, count)) = habits
-        .hour_counts
-        .iter()
-        .enumerate()
-        .max_by_key(|(_, count)| *count)
-    {
-        if *count > 0 {
-            lines.push(format!("Usually active around {hour:02}:00 (observed)"));
-        }
-    }
-    if habits.days.len() >= 2 {
-        lines.push(format!(
-            "Active on {} distinct days (observed)",
-            habits.days.len()
-        ));
-    }
-    lines
 }

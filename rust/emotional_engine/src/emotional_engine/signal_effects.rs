@@ -58,7 +58,6 @@ pub(super) const BEHAVIORS: &[&str] = &[
     "formal",
     "energetic",
 ];
-pub(super) type SignalValues = crate::policy::SignalValues;
 pub(super) type SignalEffects = crate::policy::SignalEffects;
 
 pub(super) fn signal_effects(signal: &str) -> Option<SignalEffects> {

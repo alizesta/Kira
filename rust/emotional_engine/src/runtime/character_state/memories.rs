@@ -1,6 +1,5 @@
 //! memories operations for the character-scoped aggregate.
 use super::*;
-use crate::registry::CharacterRegistry;
 
 impl CharacterState {
     pub fn create_emotional_memory(
@@ -81,6 +80,7 @@ impl CharacterState {
 mod tests {
     use super::*;
     use crate::memory::MemoryKind;
+    use crate::registry::CharacterRegistry;
     use std::collections::BTreeMap;
 
     fn profile(id: &str, name: &str) -> CharacterProfile {

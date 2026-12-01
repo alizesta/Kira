@@ -4,6 +4,7 @@ use super::super::*;
 #[pymethods]
 impl PySelfAwarenessRuntime {
     /// Record explicit user-confirmed capability evidence through native self-model policy.
+    #[allow(clippy::too_many_arguments)]
     pub fn record_user_confirmed_capability_json(
         &self,
         py: Python<'_>,
