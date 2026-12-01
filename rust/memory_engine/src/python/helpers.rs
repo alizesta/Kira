@@ -1,5 +1,4 @@
 use super::*;
-use crate::prompt;
 
 pub(super) fn map_error(error: MemoryError) -> PyErr {
     if matches!(
