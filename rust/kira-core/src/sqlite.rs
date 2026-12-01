@@ -181,3 +181,27 @@ pub fn preserve_corrupt_file(path: &Path) -> Result<(), CoreError> {
     }
     Ok(())
 }
+
+/// Find backup files by caller-supplied naming convention, newest first.
+pub fn backup_candidates(
+    directory: &Path,
+    prefix: &str,
+    suffix: &str,
+) -> Result<Vec<std::path::PathBuf>, CoreError> {
+    let mut candidates = Vec::new();
+    for entry in std::fs::read_dir(directory)? {
+        let entry = entry?;
+        let name = entry.file_name();
+        let name = name.to_string_lossy();
+        if name.starts_with(prefix) && name.ends_with(suffix) {
+            candidates.push(entry.path());
+        }
+    }
+    candidates.sort_by_key(|path| {
+        std::fs::metadata(path)
+            .and_then(|metadata| metadata.modified())
+            .unwrap_or(std::time::UNIX_EPOCH)
+    });
+    candidates.reverse();
+    Ok(candidates)
+}
