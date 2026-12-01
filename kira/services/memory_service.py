@@ -171,6 +171,27 @@ class MemoryServiceAdapter:
             raise RuntimeError("Native memory engine returned an invalid item list")
         return items
 
+    def initiative_candidates(self, character_id: str, now: float | None = None) -> list[dict[str, Any]]:
+        """Return versioned, character-scoped event/promise DTOs from the Rust memory engine."""
+        character_id = self._character(character_id)
+        if not self.is_ready(character_id):
+            self.warm_up(character_id)
+            return []
+        raw = self._engine(character_id).initiative_candidates_json(self._now(now))
+        values = json.loads(raw)
+        if not isinstance(values, list):
+            raise RuntimeError("Native memory engine returned an invalid Initiative candidate list")
+        from ..core.contracts import MemoryCandidate
+        candidates = []
+        for value in values:
+            if not isinstance(value, dict):
+                raise RuntimeError("Native memory engine returned an invalid Initiative candidate")
+            candidate = MemoryCandidate.from_mapping(value)
+            if candidate.character_id != character_id:
+                raise RuntimeError("Native memory engine returned a cross-character Initiative candidate")
+            candidates.append(candidate.to_mapping())
+        return candidates
+
     def add_note(self, character_id: str, text: str) -> bool:
         self._engine(character_id).add_note(str(text or ""), self._now())
         return True
