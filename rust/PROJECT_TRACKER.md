@@ -236,18 +236,19 @@ Order: Memory Task 1 → 2 → 3 → 4 → 5 → 6 → 7. Tasks 2 and 3 may proc
 - Management operations (edit, delete, forget, migrate) raise explicit errors.
 
 ### Memory Task 6 — Python Boundary Cleanup
-**Status:** [ ] TODO
+**Status:** [x] DONE — IMPLEMENTATION COMPLETE; OWNER TESTING PENDING (@ChatGPT)
+
+**Progress:** Removed the duplicate Python persona/evidence memory implementations and their module-owned character-scope ContextVar plumbing. Production long-term memory now uses only the Rust-backed MemoryServiceAdapter; the Python embedding module is provider-only and no longer imports the retired evidence domain models. Removed the obsolete evidence_memory setting and its silent legacy gate; the model writer remains controlled by brain_memory_writer. Updated the memory dialog's failure wording and rewrote the memory architecture note. Replaced tests that exercised deleted Python implementations with Python/Rust boundary regressions and updated brain writer/reflection tests to use the native service adapter. memory_migration.py remains as a read-only one-time importer for legacy JSON/SQLite data. Reviewed voice_memory.py: it manages TTS/ASR model resources only and is unrelated to long-term memory, so it remains unchanged. Tests were not run; owner-run verification remains.
 
 **Scope**
-- Remove `kira/persona_memory.py`, `kira/evidence_memory.py`, `kira/evidence_memory_index.py`, `kira/evidence_memory_models.py`, `kira/evidence_memory_repository.py`, `kira/evidence_memory_retrieval.py`, `kira/evidence_memory_storage.py`, and the character-scope ContextVar plumbing they own; review `kira/voice_memory.py`.
-- Keep only: the application `MemoryService` adapter, embedding-provider calls (`evidence_memory_embeddings.py` or its renamed provider-only successor), the LLM memory-writer prompt/call, and UI/lifecycle glue.
+- Remove kira/persona_memory.py, kira/evidence_memory.py, kira/evidence_memory_index.py, kira/evidence_memory_models.py, kira/evidence_memory_repository.py, kira/evidence_memory_retrieval.py, kira/evidence_memory_storage.py, and the character-scope ContextVar plumbing they own; review kira/voice_memory.py.
+- Keep only: the application MemoryService adapter, embedding-provider calls (evidence_memory_embeddings.py or its renamed provider-only successor), the LLM memory-writer prompt/call, and UI/lifecycle glue.
 - Update imports and tests; remove obsolete adapters and dead settings paths.
 
 **Acceptance criteria**
 - Python contains no duplicate authoritative implementation or silent fallback for memory responsibilities owned by Rust.
 - No production module imports a removed memory module.
 - Only the adapters listed in Scope remain.
-
 ### Memory Task 7 — Integration & Acceptance
 **Status:** [ ] TODO
 
