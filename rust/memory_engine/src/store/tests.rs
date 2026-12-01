@@ -1,7 +1,5 @@
 use super::*;
 
-    use super::*;
-
     fn fact_draft(value: &str) -> FactDraft {
         FactDraft {
             subject: "user".to_owned(),
