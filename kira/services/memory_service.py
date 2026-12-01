@@ -31,8 +31,6 @@ class MemoryServiceAdapter:
         self._vector_requested: set[str] = set()
         self._backfill_workers: set[str] = set()
         self._backfill_requested: set[str] = set()
-        self._observation_queues: dict[str, queue.Queue] = {}
-        self._observation_workers: set[str] = set()
         self._warmup_workers: set[str] = set()
         self._query_embedding_workers: set[str] = set()
         self._stopping = False
@@ -58,7 +56,6 @@ class MemoryServiceAdapter:
         deadline = time.monotonic() + 15.0
         worker_sets = (
             self._warmup_workers,
-            self._observation_workers,
             self._backfill_workers,
             self._vector_workers,
             self._query_embedding_workers,
@@ -66,14 +63,8 @@ class MemoryServiceAdapter:
         while True:
             with self._lock:
                 active = any(worker_set for worker_set in worker_sets)
-                pending = sum(items.qsize() for items in self._observation_queues.values())
                 engines = tuple(self._engines.items())
             if not active:
-                if pending:
-                    _log.warning(
-                        "%d queued memory observations will be recovered from durable chat history on next startup",
-                        pending,
-                    )
                 break
             if time.monotonic() >= deadline:
                 raise RuntimeError(
@@ -83,6 +74,16 @@ class MemoryServiceAdapter:
 
         failures = []
         for character_id, engine in engines:
+            try:
+                worker_errors = json.loads(engine.stop_observation_worker())
+                if worker_errors:
+                    _log.warning(
+                        "Native observation worker reported %d errors for %s; durable history backfill will retry",
+                        len(worker_errors), character_id,
+                    )
+            except Exception as exc:
+                failures.append(f"{character_id} observation drain: {type(exc).__name__}: {exc}")
+                _log.exception("Native observation queue drain failed for %s", character_id)
             try:
                 backup_path = engine.checkpoint_and_backup()
                 _log.info("Native memory checkpoint and verified backup completed for %s: %s", character_id, backup_path)
@@ -102,7 +103,6 @@ class MemoryServiceAdapter:
             self._settings.clear()
             self._usage_hooks.clear()
             self._cooldowns.clear()
-            self._observation_queues.clear()
 
     @staticmethod
     def _character(character_id: str) -> str:
@@ -212,7 +212,7 @@ class MemoryServiceAdapter:
         return max(0, int(chat_memory.max_message_id_strict(character_id)))
 
     def observe(self, character_id: str, role: str, content: str) -> None:
-        """Queue a saved chat message; native migration/extraction never blocks the chat/UI thread."""
+        """Submit a saved chat message to the character-scoped Rust observation queue."""
         try:
             from .. import memory as chat_memory
             from ..style_probe import classify
@@ -224,67 +224,23 @@ class MemoryServiceAdapter:
             content = str(content or "")
             message_id = chat_memory.message_id_for(role, content, character_id)
             if message_id is None:
-                # Never persist an unwatermarked transient ID. The durable chat
-                # history backfill will pick this message up once it is committed.
+                # The durable chat database remains the source for history reads.
                 self._schedule_backfill_worker(character_id)
                 return
             local_now = datetime.now().astimezone()
-            item = (str(message_id), role, content, int(local_now.timestamp()), local_now.date().isoformat(),
-                    local_now.hour, role != "assistant" or not classify(content, mode="chat"))
-            with self._lock:
-                if self._stopping:
-                    return
-                pending = self._observation_queues.setdefault(character_id, queue.Queue(maxsize=5_000))
-                pending.put_nowait(item)
-            self._schedule_observation_worker(character_id)
-        except queue.Full:
-            _log.warning("Native memory observation queue is full for %s; history backfill will recover the message", character_id)
-            self._schedule_backfill_worker(character_id)
+            self._engine(character_id).enqueue_observation(
+                str(message_id), role, content, int(local_now.timestamp()),
+                local_now.date().isoformat(), local_now.hour,
+                role != "assistant" or not classify(content, mode="chat"),
+            )
+            self._schedule_vector_worker(character_id)
         except Exception:
-            _log.warning("Could not queue native memory observation for %s", character_id, exc_info=True)
+            _log.warning("Could not submit native memory observation for %s", character_id, exc_info=True)
             try:
                 self._schedule_backfill_worker(self._character(character_id))
             except Exception:
                 _log.debug("History recovery could not be scheduled", exc_info=True)
 
-    def _schedule_observation_worker(self, character_id: str) -> None:
-        with self._lock:
-            pending = self._observation_queues.get(character_id)
-            if self._stopping or pending is None or pending.empty() or character_id in self._observation_workers:
-                return
-            self._observation_workers.add(character_id)
-
-        def worker() -> None:
-            try:
-                while True:
-                    try:
-                        message_id, role, content, timestamp, local_date, local_hour, style_ok = pending.get(timeout=0.25)
-                    except queue.Empty:
-                        break
-                    try:
-                        self._engine(character_id).observe_message(
-                            str(message_id), role, content, timestamp, local_date, local_hour, bool(style_ok),
-                        )
-                        self._schedule_vector_worker(character_id)
-                    except Exception:
-                        _log.warning("Native memory observation failed for %s", character_id, exc_info=True)
-                        self._schedule_backfill_worker(character_id)
-                    finally:
-                        pending.task_done()
-            finally:
-                with self._lock:
-                    self._observation_workers.discard(character_id)
-                    restart = not pending.empty()
-                if restart:
-                    self._schedule_observation_worker(character_id)
-
-        try:
-            threading.Thread(target=worker, name=f"kira-memory-observe-{character_id}", daemon=True).start()
-        except RuntimeError:
-            with self._lock:
-                self._observation_workers.discard(character_id)
-            _log.warning("Could not start native observation worker for %s", character_id, exc_info=True)
-            self._schedule_backfill_worker(character_id)
     def _query_embedding_bounded(self, character_id: str, query: str, config: dict, settings: dict):
         result_queue: queue.Queue = queue.Queue(maxsize=1)
         with self._lock:
@@ -471,6 +427,7 @@ class MemoryServiceAdapter:
         from ..evidence_memory_embeddings import EmbeddingService
 
         engine = self._engine(character_id)
+        engine.flush_observations()
         batch = json.loads(engine.pending_vector_batch(max(1, min(int(limit), 64))))
         if not batch:
             return 0
