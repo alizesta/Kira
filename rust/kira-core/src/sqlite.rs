@@ -205,3 +205,16 @@ pub fn backup_candidates(
     candidates.reverse();
     Ok(candidates)
 }
+
+/// Generate a collision-resistant suffix for temporary and backup filenames.
+pub fn unique_file_stamp() -> String {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    static SEQUENCE: AtomicU64 = AtomicU64::new(0);
+    let nanos = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |duration| duration.as_nanos());
+    let sequence = SEQUENCE.fetch_add(1, Ordering::Relaxed);
+    format!("{nanos:032x}-{sequence:08x}")
+}
