@@ -290,7 +290,7 @@
 **Status:** [ ] TODO — owner-run
 **Depends on:** Tasks 1–3.
 
-**Preparation:** Added `tests/test_native_memory_migration.py` with isolated synthetic coverage for Kira/Ren/Mika source separation, persona/evidence merging, read-only SQLite access, corrupt-source fail-closed behavior, and migration-marker verification. Not executed, per owner-managed testing rules.
+**Preparation:** Added `tests/test_native_memory_migration.py` with isolated synthetic coverage for Kira/Ren/Mika source separation, persona/evidence merging, read-only SQLite access, corrupt-source fail-closed behavior, and migration-marker verification. Raised migration import and verification limits from 10k to 100k records so the verification path can cover the benchmark corpus size. Not executed, per owner-managed testing rules.
 
 **Checklist (owner)**
 - Build with the updater/build script; run `cargo fmt --check`, `cargo clippy -- -D warnings`, `cargo test` for `rust/memory_engine`, and the smoke test.
