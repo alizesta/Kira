@@ -14,7 +14,6 @@ use std::time::{SystemTime, UNIX_EPOCH};
             valid_from: 1,
             valid_to: None,
             supersedes: Vec::new(),
-            legacy: false,
             origin_key: None,
         }
     }
@@ -146,52 +145,49 @@ use std::time::{SystemTime, UNIX_EPOCH};
     }
 
     #[test]
-    fn legacy_migration_record_writes_are_safe_to_replay() {
+    fn native_fact_and_content_upserts_are_idempotent() {
         let nonce = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
-        let root = std::env::temp_dir().join(format!("kira-memory-migration-replay-{nonce}"));
+        let root = std::env::temp_dir().join(format!("kira-memory-native-upsert-{nonce}"));
         let character = CharacterId::new("kira").unwrap();
         let store = MemoryStore::open(&root, &character).unwrap();
 
-        let mut legacy_draft = fact_draft("tea");
-        legacy_draft.legacy = true;
-        legacy_draft.source_kind = "legacy".to_owned();
-        legacy_draft.origin_key = Some("legacy:fact-1".to_owned());
-        let fact = store.create_fact(&character, &legacy_draft, 10).unwrap();
-        let replayed_fact = store.create_fact(&character, &legacy_draft, 11).unwrap();
-        assert_eq!(fact.id, replayed_fact.id);
-        assert_eq!(store.list_legacy_fact_origins(&character).unwrap(), vec!["legacy:fact-1".to_owned()]);
+        let mut draft = fact_draft("tea");
+        draft.origin_key = Some("fact:stable-id".to_owned());
+        let fact = store.create_fact(&character, &draft, 10).unwrap();
+        let replayed = store.create_fact(&character, &draft, 11).unwrap();
+        assert_eq!(fact.id, replayed.id);
         assert!(store.add_evidence(&character, &fact.id, Some("message-1"), "user", "I like tea", 11).unwrap());
         assert!(!store.add_evidence(&character, &fact.id, Some("message-2"), "user", "I like tea", 12).unwrap());
         assert_eq!(store.evidence_count(&character).unwrap(), 1);
 
         let summary = SummaryRecord {
-            id: "legacy-summary-1".to_owned(),
+            id: "summary-1".to_owned(),
             text: "first version".to_owned(),
             ts: 10,
             count: 1,
             source_ids: "[]".to_owned(),
         };
         store.put_summary(&character, &summary).unwrap();
-        let updated_summary = SummaryRecord { text: "replayed version".to_owned(), ..summary };
+        let updated_summary = SummaryRecord { text: "updated version".to_owned(), ..summary };
         store.put_summary(&character, &updated_summary).unwrap();
         let summaries = store.list_summaries(&character, 10).unwrap();
         assert_eq!(summaries.len(), 1);
-        assert_eq!(summaries[0].text, "replayed version");
+        assert_eq!(summaries[0].text, "updated version");
 
         let voice = VoiceSampleRecord {
-            id: "legacy-voice-1".to_owned(),
+            id: "voice-1".to_owned(),
             text: "first voice".to_owned(),
             ts: 1,
         };
         store.put_voice_sample(&character, &voice).unwrap();
-        let updated_voice = VoiceSampleRecord { text: "replayed voice".to_owned(), ..voice };
+        let updated_voice = VoiceSampleRecord { text: "updated voice".to_owned(), ..voice };
         store.put_voice_sample(&character, &updated_voice).unwrap();
         let voices = store.list_voice_samples(&character, 10).unwrap();
         assert_eq!(voices.len(), 1);
-        assert_eq!(voices[0].text, "replayed voice");
+        assert_eq!(voices[0].text, "updated voice");
 
-        assert_ne!(store.quarantine(&character, "legacy rejection", "{\"id\":1}", 20).unwrap(), 0);
-        assert_eq!(store.quarantine(&character, "legacy rejection", "{\"id\":1}", 20).unwrap(), 0);
+        assert_ne!(store.quarantine(&character, "rejected input", "{\\"id\\":1}", 20).unwrap(), 0);
+        assert_eq!(store.quarantine(&character, "rejected input", "{\\"id\\":1}", 20).unwrap(), 0);
         assert_eq!(store.memory_counts(&character).unwrap().quarantine_items, 1);
 
         drop(store);
