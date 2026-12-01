@@ -45,6 +45,7 @@ REQUIRED_RELEASE_FILES = frozenset(
         "kira/ui/main_window_support.py",
         "reactions.json",
         "assets/kira_character.png",
+        "assets/characters/kira_overlay_portrait.jpg",
         "assets/kira_icon.ico",
         "assets/kira_icon.png",
         "emotion_library/manifest.json",
