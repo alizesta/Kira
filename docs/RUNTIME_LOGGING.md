@@ -53,6 +53,8 @@ Queue saturation increments a dropped-event counter, reported with the next
 successfully queued Rust event. Graceful emotion/memory shutdown drains pending
 native events before the shared file writer is flushed.
 
+The in-app Logs page also includes a persistent Issues / Warnings sidebar. Distinct error and warning signatures are stored in `runtime_issues.json` beside the weekly archive; repeated occurrences update the count and last-seen time instead of creating duplicate entries. The registry is loaded on the next launch, so known issues remain visible across restarts. Clearing the live text view does not clear this issue history.
+
 The shared writer notifies the in-app Logs page from its own worker thread.
 Thus direct structured events, Python/Qt output, request traces, startup
 performance records and Rust telemetry appear in the same live view and weekly

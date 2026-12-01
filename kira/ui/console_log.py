@@ -1,6 +1,8 @@
 """Capture Python streams, logging and Qt diagnostics in Kira's live log page."""
 from __future__ import annotations
 
+import hashlib
+import json
 import logging
 import re
 import sys
@@ -11,7 +13,10 @@ from pathlib import Path
 
 from PySide6.QtCore import QObject, Signal, QtMsgType, qInstallMessageHandler
 from PySide6.QtGui import QColor, QFont, QSyntaxHighlighter, QTextCharFormat
-from PySide6.QtWidgets import QHBoxLayout, QLabel, QPlainTextEdit, QPushButton, QVBoxLayout, QWidget
+from PySide6.QtWidgets import (
+    QFrame, QHBoxLayout, QLabel, QListWidget, QListWidgetItem,
+    QPlainTextEdit, QPushButton, QSplitter, QVBoxLayout, QWidget,
+)
 
 from ..runtime_logging import get_runtime_log_writer
 
@@ -141,10 +146,126 @@ class _RuntimeLogHighlighter(QSyntaxHighlighter):
             self.setFormat(0, len(text), self._warning_format)
 
 
+class _PersistentIssueRegistry:
+    """Persist distinct error/warning signatures across application launches."""
+
+    _ERROR_RE = re.compile(
+        r"\b(?:ERROR|CRITICAL|FATAL|PANIC(?:KED)?|FAILED|BUG)\b"
+        r"|\b[A-Za-z_]\w*(?:Error|Exception)\b"
+        r'|"(?:status|level|severity)"\s*:\s*"(?:error|critical|fatal|bug|failed)"',
+        re.IGNORECASE,
+    )
+    _WARNING_RE = re.compile(
+        r"\bWARN(?:ING)?\b"
+        r'|"(?:status|level|severity)"\s*:\s*"warning"',
+        re.IGNORECASE,
+    )
+    _PREFIX_RE = re.compile(r"^\d{4}-\d{2}-\d{2}T[^ ]+ \[[^]]+\] \[thread=\d+\]\s*")
+    _ANSI_RE = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]")
+    _UUID_RE = re.compile(
+        r"\b[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\b",
+        re.IGNORECASE,
+    )
+
+    def __init__(self, path: Path):
+        self._path = Path(path)
+        self._lock = threading.RLock()
+        self._issues = self._load()
+
+    def set_path(self, path: Path) -> None:
+        with self._lock:
+            target = Path(path)
+            if target == self._path:
+                return
+            self._path = target
+            self._issues = self._load()
+
+    def _load(self) -> dict:
+        try:
+            payload = json.loads(self._path.read_text(encoding="utf-8"))
+            rows = payload.get("issues", []) if isinstance(payload, dict) else []
+            return {
+                str(row["fingerprint"]): row
+                for row in rows
+                if isinstance(row, dict)
+                and row.get("fingerprint")
+                and row.get("severity") in ("error", "warning")
+                and isinstance(row.get("message"), str)
+            }
+        except (OSError, ValueError, TypeError, KeyError):
+            return {}
+
+    @classmethod
+    def _classify(cls, rendered: str):
+        message = cls._PREFIX_RE.sub("", str(rendered)).strip()
+        message = cls._ANSI_RE.sub("", message)
+        if not message:
+            return None, ""
+        if cls._ERROR_RE.search(message):
+            return "error", message
+        if cls._WARNING_RE.search(message):
+            return "warning", message
+        return None, message
+
+    @classmethod
+    def _fingerprint(cls, severity: str, message: str) -> str:
+        normalized = cls._UUID_RE.sub("<UUID>", message)
+        normalized = re.sub(r"0x[0-9a-fA-F]+", "0x<ADDR>", normalized)
+        normalized = re.sub(r"(?i)(line\s+)\d+", r"\1<LINE>", normalized)
+        normalized = re.sub(r"\s+", " ", normalized).strip().casefold()
+        return hashlib.sha256(f"{severity}\0{normalized}".encode("utf-8")).hexdigest()
+
+    def record(self, rendered: str):
+        severity, message = self._classify(rendered)
+        if severity is None:
+            return None
+        fingerprint = self._fingerprint(severity, message)
+        now = datetime.now().astimezone().isoformat(timespec="seconds")
+        with self._lock:
+            entry = self._issues.get(fingerprint)
+            if entry is None:
+                entry = {
+                    "fingerprint": fingerprint,
+                    "severity": severity,
+                    "message": message,
+                    "first_seen": now,
+                    "last_seen": now,
+                    "count": 0,
+                }
+                self._issues[fingerprint] = entry
+            entry["count"] = int(entry.get("count", 0)) + 1
+            entry["last_seen"] = now
+            try:
+                self._path.parent.mkdir(parents=True, exist_ok=True)
+                temporary = self._path.with_name(self._path.name + ".tmp")
+                temporary.write_text(
+                    json.dumps(
+                        {"version": 1, "issues": list(self._issues.values())},
+                        ensure_ascii=False,
+                        indent=2,
+                    ),
+                    encoding="utf-8",
+                )
+                temporary.replace(self._path)
+            except OSError:
+                # Issue tracking must never interrupt normal logging.
+                pass
+            return dict(entry)
+
+    def snapshot(self):
+        with self._lock:
+            return sorted(
+                (dict(item) for item in self._issues.values()),
+                key=lambda item: item.get("last_seen", ""),
+                reverse=True,
+            )
+
+
 class ConsoleLogCapture(QObject):
     """Qt viewer adapter over the UI-independent process-wide log writer."""
 
     line_ready = Signal(str)
+    issue_ready = Signal(dict)
 
     def __init__(self, *, log_directory: Path | None = None):
         super().__init__()
@@ -159,13 +280,21 @@ class ConsoleLogCapture(QObject):
         self._previous_request_trace_level: int | None = None
         self._installed = False
         self._writer = get_runtime_log_writer(log_directory)
+        issue_directory = self._writer.log_directory or Path.cwd()
+        self._issue_registry = _PersistentIssueRegistry(issue_directory / "runtime_issues.json")
+        self._issue_list = None
+        self._issue_detail = None
+        self._issue_items = {}
         self.line_ready.connect(self._append_line)
-        self._live_listener = self.line_ready.emit
+        self.issue_ready.connect(self._append_issue)
+        self._live_listener = self._on_writer_line
         self._writer.add_listener(self._live_listener)
 
     def set_log_directory(self, directory: Path) -> bool:
         try:
-            self._writer.set_log_directory(Path(directory))
+            target = Path(directory)
+            self._writer.set_log_directory(target)
+            self._issue_registry.set_path(target / "runtime_issues.json")
             return True
         except (OSError, TypeError, ValueError):
             return False
@@ -186,6 +315,70 @@ class ConsoleLogCapture(QObject):
         trace_logger.setLevel(logging.INFO)
         self._previous_qt_handler = qInstallMessageHandler(self._handle_qt_message)
         self._installed = True
+
+    def _on_writer_line(self, line: str):
+        issue = self._issue_registry.record(line)
+        if issue is not None:
+            self.issue_ready.emit(issue)
+        self.line_ready.emit(line)
+
+    def attach_issues(self, widget: QListWidget, detail: QPlainTextEdit | None = None):
+        self._issue_list = widget
+        self._issue_detail = detail
+        self._issue_items.clear()
+        widget.clear()
+        for issue in self._issue_registry.snapshot():
+            self._append_issue(issue)
+        widget.currentItemChanged.connect(self._show_issue_detail)
+
+    def _append_issue(self, issue: dict):
+        if self._issue_list is None:
+            return
+        fingerprint = str(issue.get("fingerprint") or "")
+        if not fingerprint:
+            return
+        item = self._issue_items.get(fingerprint)
+        severity = str(issue.get("severity") or "error")
+        message = str(issue.get("message") or "")
+        count = int(issue.get("count") or 1)
+        prefix = "ERROR" if severity == "error" else "WARNING"
+        label = message.replace("\n", " ").strip()
+        if len(label) > 88:
+            label = label[:85] + "..."
+        if item is None:
+            item = QListWidgetItem()
+            item.setData(Qt.ItemDataRole.UserRole, fingerprint)
+            self._issue_list.insertItem(0, item)
+            self._issue_items[fingerprint] = item
+        item.setText(f"{prefix} · {label}  ({count})")
+        item.setToolTip(
+            f"{message}\n\nFirst seen: {issue.get('first_seen', '')}"
+            f"\nLast seen: {issue.get('last_seen', '')}\nOccurrences: {count}"
+        )
+        item.setForeground(QColor("#FF5B6E" if severity == "error" else "#FFD166"))
+        if self._issue_list.currentItem() is item:
+            self._show_issue_detail(item, None)
+
+    def _show_issue_detail(self, current, _previous=None):
+        if self._issue_detail is None:
+            return
+        if current is None:
+            self._issue_detail.clear()
+            return
+        fingerprint = str(current.data(Qt.ItemDataRole.UserRole) or "")
+        issue = next(
+            (entry for entry in self._issue_registry.snapshot()
+             if entry.get("fingerprint") == fingerprint),
+            None,
+        )
+        if issue is None:
+            self._issue_detail.clear()
+            return
+        self._issue_detail.setPlainText(
+            f"{issue['severity'].upper()}\n{issue['message']}\n\n"
+            f"Occurrences: {issue['count']}\nFirst seen: {issue['first_seen']}"
+            f"\nLast seen: {issue['last_seen']}"
+        )
 
     def attach(self, widget: QPlainTextEdit):
         self._widget = widget
@@ -259,14 +452,38 @@ def build_console_log_page(capture: ConsoleLogCapture, parent=None, *, title_tex
     toolbar.addWidget(title)
     toolbar.addStretch(1)
     toolbar.addWidget(clear_button)
-    output = QPlainTextEdit(page)
+    splitter = QSplitter(Qt.Orientation.Horizontal, page)
+    issues_panel = QFrame(splitter)
+    issues_panel.setObjectName("runtimeIssueSidebar")
+    issues_layout = QVBoxLayout(issues_panel)
+    issues_layout.setContentsMargins(8, 8, 8, 8)
+    issues_title = QLabel("Issues / Warnings", issues_panel)
+    issues_title.setObjectName("runtimeIssueTitle")
+    issue_list = QListWidget(issues_panel)
+    issue_list.setObjectName("runtimeIssueList")
+    issue_list.setMinimumWidth(210)
+    issue_detail = QPlainTextEdit(issues_panel)
+    issue_detail.setObjectName("runtimeIssueDetail")
+    issue_detail.setReadOnly(True)
+    issue_detail.setMaximumHeight(150)
+    issues_layout.addWidget(issues_title)
+    issues_layout.addWidget(issue_list, 1)
+    issues_layout.addWidget(issue_detail)
+
+    output = QPlainTextEdit(splitter)
     output.setObjectName("runtimeLogOutput")
     output.setReadOnly(True)
     output.setMaximumBlockCount(5000)
     output.setLineWrapMode(QPlainTextEdit.LineWrapMode.NoWrap)
+    splitter.addWidget(issues_panel)
+    splitter.addWidget(output)
+    splitter.setStretchFactor(0, 0)
+    splitter.setStretchFactor(1, 1)
+    splitter.setSizes([270, 850])
     clear_button.clicked.connect(output.clear)
     layout.addLayout(toolbar)
-    layout.addWidget(output, 1)
+    layout.addWidget(splitter, 1)
     capture.attach(output)
+    capture.attach_issues(issue_list, issue_detail)
     page.setObjectName("runtimeLogPage")
     return page

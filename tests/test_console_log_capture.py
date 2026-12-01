@@ -59,6 +59,44 @@ class ConsoleLogCaptureTests(unittest.TestCase):
             finally:
                 capture.restore()
 
+    def test_issue_sidebar_deduplicates_and_persists_across_restarts(self):
+        from PySide6.QtWidgets import QListWidget
+
+        with tempfile.TemporaryDirectory() as temporary:
+            log_dir = Path(temporary)
+            first = ConsoleLogCapture(log_directory=log_dir)
+            first_list = QListWidget()
+            first_detail = QPlainTextEdit()
+            first.attach_issues(first_list, first_detail)
+            try:
+                first.write_line("ERROR provider connection failed", source="test")
+                first.write_line("ERROR provider connection failed", source="test")
+                first.write_line("WARNING provider retry scheduled", source="test")
+                self.assertTrue(first.flush_file())
+                self.app.processEvents()
+                self.assertEqual(first_list.count(), 2)
+            finally:
+                first.restore()
+
+            second = ConsoleLogCapture(log_directory=log_dir)
+            second_list = QListWidget()
+            second.attach_issues(second_list, QPlainTextEdit())
+            try:
+                second.write_line("ERROR provider connection failed", source="test")
+                self.assertTrue(second.flush_file())
+                self.app.processEvents()
+                self.assertEqual(second_list.count(), 2)
+                error_item = next(
+                    second_list.item(index)
+                    for index in range(second_list.count())
+                    if second_list.item(index).text().startswith("ERROR")
+                )
+                self.assertIn("(3)", error_item.text())
+                self.assertIn("Occurrences: 3", error_item.toolTip())
+                self.assertTrue((log_dir / "runtime_issues.json").is_file())
+            finally:
+                second.restore()
+
     def test_stdout_is_tee_captured_before_page_is_attached(self):
         capture = ConsoleLogCapture()
         original_stdout = sys.stdout
