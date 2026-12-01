@@ -36,6 +36,13 @@ if not native_path or not any(native_path.endswith(suffix) for suffix in EXTENSI
         + repr(native_path)
     )
 
+memory_path = getattr(memory_package, "__file__", None)
+if not memory_path or not any(memory_path.endswith(suffix) for suffix in EXTENSION_SUFFIXES):
+    raise RuntimeError(
+        "kira_memory_engine did not resolve to a compiled extension: "
+        + repr(memory_path)
+    )
+
 engine = native_module.EmotionalEngine.with_config(now=100.0)
 engine.observe_user_message(["down"], 100.0)
 engine.on_model_signals(["praise"], 101.0, 0.6)
@@ -91,6 +98,14 @@ with tempfile.TemporaryDirectory(prefix="kira-memory-smoke-") as data_dir:
     )
     memory.add_note(memory_marker, 1_800_000_001)
 
+    # The same data root must still produce physically and logically isolated stores.
+    other_characters = {}
+    for character_id in ("ren", "mika"):
+        other = memory_package.MemoryEngine(data_dir, character_id, timeout_ms=2_000)
+        other_marker = f"{character_id} private smoke marker."
+        other.add_note(other_marker, 1_800_000_001)
+        other_characters[character_id] = (other, other_marker)
+
     retrieved = json.loads(memory.retrieve(
         "violet lantern",
         None,
@@ -103,6 +118,20 @@ with tempfile.TemporaryDirectory(prefix="kira-memory-smoke-") as data_dir:
         memory_marker in str(item.get("text", "")) for item in retrieved
     ):
         raise RuntimeError("Memory retrieval did not return the inserted smoke-test note")
+
+    for character_id, (other, other_marker) in other_characters.items():
+        own_results = json.loads(other.retrieve(
+            f"{character_id} private smoke marker",
+            None,
+            None,
+            1,
+            6,
+            1_800_000_002,
+        ))
+        if not any(other_marker in str(item.get("text", "")) for item in own_results):
+            raise RuntimeError(f"{character_id} memory store did not return its own note")
+        if any(other_marker in str(item.get("text", "")) for item in retrieved):
+            raise RuntimeError(f"{character_id} memory leaked into Kira's retrieval")
 
     block = memory.build_block(
         "[]",
@@ -131,6 +160,18 @@ with tempfile.TemporaryDirectory(prefix="kira-memory-smoke-") as data_dir:
         raise RuntimeError("Memory forget_all left retrievable facts behind")
     if json.loads(memory.stats_json()).get("history_watermark") != "memory-smoke-watermark":
         raise RuntimeError("Memory forget_all did not persist the history watermark")
+    for character_id, (other, other_marker) in other_characters.items():
+        remaining_other = json.loads(other.retrieve(
+            f"{character_id} private smoke marker",
+            None,
+            None,
+            1,
+            6,
+            1_800_000_004,
+        ))
+        if not any(other_marker in str(item.get("text", "")) for item in remaining_other):
+            raise RuntimeError(f"Kira forget_all unexpectedly affected {character_id}'s memory")
+        other.checkpoint_and_backup()
     memory.checkpoint_and_backup()
 
 print(
