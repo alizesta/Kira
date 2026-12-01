@@ -482,7 +482,8 @@ mod tests {
         assert!(relevant.contains("He has an exam tomorrow"));
         assert!(relevant.contains("["));
         let small_talk = build_block(&kira_store, &kira, &[], false, now, Some("hello"), DEFAULT_BLOCK_BUDGET).unwrap();
-        assert!(small_talk.is_empty());
+        assert!(small_talk.contains("His name is Arman"));
+        assert!(!small_talk.contains("exam tomorrow"));
 
         drop(kira_store);
         drop(ren_store);
