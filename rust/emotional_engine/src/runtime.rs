@@ -1,6 +1,6 @@
 //! Character runtime module: the hard isolation boundary for Kira, Ren and Mika.
 mod character_state;
-pub use character_state::CharacterState;
+pub use character_state::{CharacterState, CHARACTER_STATE_SCHEMA};
 pub use crate::registry::CharacterRegistry;
 
 #[cfg(test)]
