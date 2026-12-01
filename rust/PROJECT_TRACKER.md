@@ -414,3 +414,11 @@ The owner explicitly approved dropping the existing long-term-memory contents in
 - Ledger/relationship moves keep snapshots readable (or a documented migration exists).
 
 
+
+
+## Cross-cutting source review follow-up — 2026-12-01
+
+- Hardened Rust classifier matching: ASCII English phrases now require word boundaries; Persian negation recognizes the `نمی` prefix rather than any preceding final `ن`. Added focused regression cases for substring false positives and negation.
+- Replaced the stale workspace README with current three-crate ownership, both extension build instructions, locked workspace verification commands and explicit owner acceptance gates.
+- Static source review only. No Cargo build, Rust/Python tests, PyO3 import, benchmark or Windows runtime verification was run.
+- Older PR #325 contains a superseded Python integration refactor; its independent classifier hardening is now represented directly on `new-main`. PR #331 is documentation-only and based on an outdated base SHA; do not merge it blindly over current architecture/tracker documentation.
