@@ -9,6 +9,7 @@ from pathlib import Path
 from unittest import mock
 
 from kira import auto_agent as aa
+from kira.tools.autonomy import AutonomyMixin
 
 
 class Script:
@@ -758,7 +759,7 @@ class ReliabilityTests(AgentBase):
 
 class TaskPreferenceMemoryTests(unittest.TestCase):
     def test_task_preference_uses_the_active_character_memory_service(self):
-        agent = object.__new__(aa.AutonomyMixin)
+        agent = object.__new__(AutonomyMixin)
         memory_service = mock.Mock()
         with (
             mock.patch(
