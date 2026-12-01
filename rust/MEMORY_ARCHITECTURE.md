@@ -99,7 +99,7 @@ Vector generation stays in Python; Rust stores, validates dimension/model contra
 - Storage caps no longer exist; former caps (40 facts, 30 moments, 12 summaries) become *prompt-display budgets* only.
 - Expired events/promises and long-superseded facts move to `tier=archive`: removed from the postings index and from default recall, still listable and restorable. Nothing is automatically deleted; archive actions are counted in `stats()`.
 - Old summaries are merged with their source ids preserved.
-- `forget_all` clears all memory-owned rows in one transaction and advances the history watermark so forgotten messages are not re-imported. `forget_conversation` clears summaries and voice samples only.
+- `forget_all` clears all memory-owned rows in one transaction, advances both the history watermark and writer cursor, compacts the SQLite file, and removes recovery snapshots so forgotten messages or backups cannot restore the old memory. `forget_conversation` clears summaries and voice samples only.
 
 ## 9. Failure and isolation model
 
