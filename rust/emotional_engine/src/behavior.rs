@@ -9,12 +9,7 @@ const BEHAVIOURS: &[&str] = &[
     "clingy", "stubborn", "sulking", "cheerful", "reserved", "flirty",
     "energetic", "balanced",
 ];
-const TRAITS: &[(&str, f64)] = &[
-    ("playfulness", 0.78), ("warmth", 0.76), ("curiosity", 0.72),
-    ("confidence", 0.78), ("assertiveness", 0.62), ("teasing", 0.68),
-    ("empathy", 0.84), ("independence", 0.58), ("patience", 0.70),
-    ("carefulness", 0.76),
-];
+use crate::learning::DEFAULT_BASELINE;
 
 #[derive(Debug, Clone, Serialize)]
 pub struct CharacterDecision {
@@ -227,7 +222,7 @@ pub fn decide(user_text: &str, mood: &Value, mode_name: &str, initiative: &str) 
     let serious=serious_context(&text,mood);
     let mut traits=BTreeMap::new();
     let supplied=mood.get("personality_traits");
-    for (key,default) in TRAITS {
+    for (key,default) in &DEFAULT_BASELINE {
         let value=number(supplied.and_then(|v|v.get(*key)),*default);
         traits.insert((*key).to_owned(),clamp(value,0.0,1.0));
     }
