@@ -780,6 +780,22 @@ class SqliteChatRepository:
         except (sqlite3.Error, OSError):
             return 0
 
+    def max_message_id_strict(self, character_id=None):
+        """Return the watermark or raise; forget-all must never reset it after a read failure."""
+        try:
+            with self._lock, self._db() as con:
+                if character_id is None:
+                    row = con.execute("SELECT COALESCE(MAX(id), 0) FROM messages").fetchone()
+                else:
+                    row = con.execute(
+                        "SELECT COALESCE(MAX(id), 0) FROM messages WHERE character_id=?",
+                        (_character_id(character_id),),
+                    ).fetchone()
+                return int(row[0])
+        except (sqlite3.Error, OSError) as exc:
+            self._note_error(exc)
+            raise PersistenceError(f"Could not read the chat history watermark: {exc}") from exc
+
     def message_count(self, character_id=None, conversation_id=None):
         try:
             with self._lock, self._db() as con:
