@@ -1,5 +1,5 @@
-#[cfg(test)]
-mod tests {
+use super::*;
+
     use super::*;
 
     fn fact_draft(value: &str) -> FactDraft {
@@ -185,5 +185,3 @@ mod tests {
         drop(store);
         fs::remove_dir_all(root).unwrap();
     }
-}
-
