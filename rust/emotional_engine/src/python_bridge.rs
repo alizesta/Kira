@@ -994,6 +994,19 @@ impl PySelfAwarenessRuntime {
     }
 
     /// Select delivery behaviour in the native Rust policy for one registered character.
+    /// Decide behavior from a typed mood dictionary and return a native Python mapping.
+    pub fn decide_behavior<'py>(
+        &self, py: Python<'py>, id: &str, user_text: &str,
+        mood: &Bound<'_, PyDict>, mode_name: &str, initiative: &str,
+    ) -> PyResult<Bound<'py, PyAny>> {
+        let json = py.import("json")?;
+        let mood_json: String = json.call_method1("dumps", (mood,))?.extract()?;
+        let encoded = self.decide_behavior_json(
+            py, id, user_text, &mood_json, mode_name, initiative,
+        )?;
+        py.import("json")?.call_method1("loads", (encoded,))
+    }
+
     pub fn decide_behavior_json(
         &self, py: Python<'_>,
         id: &str,
