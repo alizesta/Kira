@@ -8,6 +8,18 @@ use serde_json::{json, Value};
 
 const MAX_MIGRATION_ITEMS: usize = 100_000;
 const MAX_EVIDENCE_PER_FACT: usize = 100_000;
+const MAX_TOTAL_EVIDENCE: usize = 1_000_000;
+
+fn read_bundle_array(
+    object: &serde_json::Map<String, Value>,
+    key: &'static str,
+) -> Result<Vec<Value>, MemoryError> {
+    match object.get(key) {
+        None => Ok(Vec::new()),
+        Some(Value::Array(items)) => Ok(items.clone()),
+        Some(_) => Err(MemoryError::InvalidInput("legacy bundle collection must be an array")),
+    }
+}
 
 fn validate_collection_limit(
     actual: usize,
@@ -30,11 +42,15 @@ fn validate_bundle_limits(
     validate_collection_limit(summaries.len(), MAX_MIGRATION_ITEMS, "legacy summary count exceeds migration limit")?;
     validate_collection_limit(voices.len(), MAX_MIGRATION_ITEMS, "legacy voice count exceeds migration limit")?;
     validate_collection_limit(quarantine.len(), MAX_MIGRATION_ITEMS, "legacy quarantine count exceeds migration limit")?;
+    let mut total_evidence = 0usize;
     for fact in facts {
         if let Some(evidence) = fact.get("evidence").and_then(Value::as_array) {
-            validate_collection_limit(evidence.len(), MAX_EVIDENCE_PER_FACT, "legacy evidence count exceeds migration limit")?;
+            validate_collection_limit(evidence.len(), MAX_EVIDENCE_PER_FACT, "legacy evidence count exceeds per-fact migration limit")?;
+            total_evidence = total_evidence.checked_add(evidence.len())
+                .ok_or(MemoryError::InvalidInput("legacy evidence count overflow"))?;
         }
     }
+    validate_collection_limit(total_evidence, MAX_TOTAL_EVIDENCE, "legacy evidence count exceeds total migration limit")?;
     Ok(())
 }
 
@@ -45,10 +61,10 @@ pub fn import_legacy_bundle(
     now: i64,
 ) -> Result<String, MemoryError> {
     let object = bundle.as_object().ok_or_else(|| MemoryError::InvalidInput("legacy bundle must be an object"))?;
-    let facts = object.get("facts").and_then(Value::as_array).cloned().unwrap_or_default();
-    let summaries = object.get("summaries").and_then(Value::as_array).cloned().unwrap_or_default();
-    let voices = object.get("voice").and_then(Value::as_array).cloned().unwrap_or_default();
-    let quarantine = object.get("quarantine").and_then(Value::as_array).cloned().unwrap_or_default();
+    let facts = read_bundle_array(object, "facts")?;
+    let summaries = read_bundle_array(object, "summaries")?;
+    let voices = read_bundle_array(object, "voice")?;
+    let quarantine = read_bundle_array(object, "quarantine")?;
     let habits = object.get("habits").cloned();
     let metadata = object.get("metadata").and_then(Value::as_object).cloned().unwrap_or_default();
     validate_bundle_limits(&facts, &summaries, &voices, &quarantine)?;
