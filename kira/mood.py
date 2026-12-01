@@ -45,7 +45,7 @@ def _serialize_character_transition(function):
         with _runtime_transition_lock(owner):
             token = _ACTIVE_CHARACTER_CONTEXT.set(owner)
             try:
-                        _open_rust_runtime(owner)
+                _open_rust_runtime(owner)
                 return function(*args, **kwargs)
             except Exception:
                 _log.exception(
