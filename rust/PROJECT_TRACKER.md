@@ -563,7 +563,7 @@ The owner explicitly approved dropping the existing long-term-memory contents in
 **Confirmed findings recorded for Task 2**
 - `PI-01` High — `kira-release.yml` read `steps.release-version.outputs.version` from a different job; the publish job had no local output producer. Fixed by adding the version-reading step inside `package-and-release` and a regression guard.
 - `PI-02` High — `EventBus._pending` was an unbounded deque during slow subscriber delivery. Fixed with a 256-publication cap and explicit `EventBusBackpressureError` backpressure.
-- `PI-03` High — the SQLite emergency JSONL spool was intentionally unbounded on disk. Fixed with a 64 MiB cap; the existing 500-entry RAM cache remains bounded and overflow is reported without silently accepting a non-durable message.
+- `PI-03` High — the SQLite emergency JSONL spool was intentionally unbounded on disk. Fixed with a 16 MiB disk-spool cap plus a 500-entry/16 MiB RAM-cache cap; overflow is reported without silently accepting a non-durable message.
 - `PI-04` Medium — chat `message_count` converted SQLite read failures into a false zero. Fixed by raising `PersistenceError` through the legacy facade.
 - `PI-05` Medium — cleanup exceptions after failed module/service startup were suppressed. They are now logged with module/service context; cleanup failure still requires owner runtime observation.
 - `PI-06` Medium — `TaskStore.clear()` discarded in-memory state even when saving the filtered history or unlinking the full history file failed, allowing cleared tasks to reappear after restart. Fixed with commit-or-rollback behavior and explicit failure return; added regression cases.
@@ -596,7 +596,7 @@ The owner explicitly approved dropping the existing long-term-memory contents in
 **Implemented so far (2026-12-02)**
 - `PI-01`: release workflow version output is now produced in the publishing job; added a regression guard in `tests/test_release_package.py`.
 - `PI-02`: bounded the shared EventBus pending queue and added a concurrent backpressure regression case in `tests/test_chat_events.py`.
-- `PI-03`: bounded the durable chat emergency spool to 64 MiB while preserving the existing 500-entry in-memory fallback; added a persistence regression case.
+- `PI-03`: bounded the durable chat emergency spool to 16 MiB and the in-memory fallback to 500 entries/16 MiB; added a persistence regression case.
 - `PI-04`: database count failures now raise `PersistenceError` rather than looking like an empty history; added a regression case.
 - `PI-05`: module and unpublished-service cleanup failures are logged instead of discarded.
 - `PI-06`: task-history clear now commits the disk change before discarding in-memory plans; failed save/unlink preserves the prior state and returns `False`.
