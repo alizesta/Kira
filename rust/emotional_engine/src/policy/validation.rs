@@ -228,6 +228,7 @@ impl EmotionPolicy {
             || self.max_unseen_model_signals_per_turn == 0
             || self.projection_secondary_output_count == 0
             || self.projection_active_behavior_output_count == 0
+            || self.self_awareness_recall_result_limit == 0
             || self.seconds_per_day == 0.0 || self.projection_seconds_per_hour == 0.0
             || self.projection_away_hours_precision == 0.0
             || self.default_relationship_trust > 100.0
