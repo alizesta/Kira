@@ -207,25 +207,25 @@
 
 ## Memory Agent Brief (current state, read before any Memory Finalization Task)
 
-**Verification note:** written from reading `rust/memory_engine/src/{lib,store,retrieve,python}.rs`, `fixtures/memory_task3_retrieval.json`, `kira/services/memory_service.py`, `kira/memory_migration.py`, `scripts/build_rust_extension.bat`, the previous tracker progress notes, and file listings. NOT read in detail: `ingest.rs`, `extract.rs`, `prompt.rs`, `lifecycle.rs`, `text.rs`, `index.rs`, `vectors.rs`, `tests/store.rs`, `examples/memory_retrieval_bench.rs`, `scripts/memory_shadow_parity.py`. Nothing has been built or run.
+**Verification note:** refreshed after Memory Finalization Task 6 by reading the current memory engine, store schema, Python adapter, architecture and tracker. No Cargo build, extension import, tests, benchmarks or runtime checks were run.
 
-**1. What exists**
-- Crate `rust/memory_engine` (`kira-memory-engine`, lib `kira_memory_engine`, `maturin` package, feature `python-extension`; workspace member). Source sizes (bytes): `store.rs` 92k, `ingest.rs` 47k, `python.rs` 38k, `prompt.rs` 28k, `lifecycle.rs` 20k, `extract.rs` 19k, `retrieve.rs` 18k, `index.rs` 18k, `text.rs` 13k, `vectors.rs` 5k, `error.rs` 3k, `ids.rs` 2k. Tests: `tests/store.rs` plus inline unit tests. Example: `examples/memory_retrieval_bench.rs`. Fixtures: `memory_task2_parity.json` (about 11 KB) and `memory_task3_retrieval.json` (about 0.4 KB: ONE query over four documents).
-- Store: `{DATA_DIR}/memory_v3/<character_id>/memory.sqlite3`, schema version 3, WAL, one writer connection (mutex) and a new read-only connection per read, `character_id` verified on open, IMMEDIATE transactions, idempotency through `processed_messages`, `integrity_check` + foreign-key check, damaged files preserved, verified online backups (keep 3), checkpoint on shutdown. Tables: meta, characters, facts (tier active/archive, status, `origin_key`), evidence, summaries, voice_samples, habits, processed_messages, quarantine, postings, doc_stats, term_stats, vectors (quantized), embedding_indexes, pending_vectors.
-- Retrieval: candidate-only BM25 from `postings` (k1 1.4, b 0.75, relative threshold 0.35, per-term DF cap 2 000 — terms above the cap are skipped), pinned identity facts (name, nick, pref_len, max 3), uncertain weight 0.7, "earlier value" window 14 days, hybrid RRF (k 60) with cosine floor `max(0.45, best − 0.15)`. Vector flat-index cap 20 000 (passed from `python.rs`); above it, candidate-restricted similarity.
-- Python boundary: `kira/services/memory_service.py` (`MemoryServiceAdapter`, alias `MemoryService`) calls `kira_memory_engine.MemoryEngine` (timeout 250 ms per read; reads run on a worker thread; native calls release the GIL via `py.detach`). It owns worker scheduling (observation queue 5 000, backfill, vector, warm-up), query-embedding with a 120 ms budget, route-based `budget_for`, and shutdown draining with a 15 s deadline. While an engine is still warming up, `build_block` returns an empty block for that turn.
-- Existing memory data: intentionally not imported. The old `memory_v2` database and legacy JSON/SQLite files are disconnected from runtime; the new `memory_v3` store starts empty. `kira/memory.py` remains the chat-history shim; `kira/voice_memory.py` is unrelated (TTS/ASR resources).
+**1. Current structure**
+- Crate: `rust/memory_engine` (`kira-memory-engine`, PyO3 extension, `python-extension` feature).
+- Store: `{DATA_DIR}/memory_v3/<character_id>/memory.sqlite3`, schema version 3, WAL, per-character writer/readers, strict character identity, IMMEDIATE transactions, processed-message idempotency, integrity checks, verified rotating backups and shutdown checkpoint.
+- Fact identity: Rust-generated `FactId`; the internal `origin_key` is only a deterministic idempotency key for native ingestion. No legacy flag or legacy-ID alias remains.
+- Retrieval: indexed BM25 candidates, pinned identity facts, uncertainty/status/time filters, cached quantized-vector index, hybrid RRF, and candidate-restricted similarity above the flat-index cap.
+- Python boundary: `kira/services/memory_service.py` is the application adapter. It retains chat-history access, embedding-provider calls, route budgeting, worker scheduling and lifecycle; memory policy, storage, extraction, indexing, retrieval, prompt blocks and retention remain Rust-owned.
+- Existing memory data: old `memory_v2` databases and old persona/evidence JSON or SQLite memory files are intentionally disconnected and never imported. Chat-history backfill remains a separate supported input through the normal Rust observation pipeline.
 - Build: `scripts/build_rust_extension.bat` builds and installs both wheels and runs `scripts/smoke_test_rust_extension.py`.
 
-**2. Known gaps (the tasks below fix them)**
-- `rust/Cargo.lock` has not been regenerated for `regex`, `rusqlite` and the memory crate, so a `--locked` build fails.
-- No frozen parity fixtures for the memory block, summaries/maintain, lifecycle, or multi-query retrieval; the Python reference was deleted, so the reference outputs must be recovered from git history (`kira/persona_memory.py`, `kira/evidence_memory*.py` before their removal).
-- Hybrid retrieval rebuilds the in-process flat vector index from SQLite on every query (up to 20 000 vectors), contrary to the design; lexical retrieval issues one SELECT per candidate; each read opens a new SQLite connection and spawns a thread.
-- `store.rs`, `ingest.rs`, `python.rs`, `prompt.rs` exceed the repository's module-size rule.
-- Nothing has been compiled, tested, benchmarked, or run on real user data.
+**2. Remaining verification**
+- Run the updater/build, `cargo check --workspace`, formatting/Clippy and Rust/Python regression tests.
+- Run the fixture-driven parity suite and Persian synthetic retrieval benchmarks at 1k/10k/100k facts.
+- Verify crash recovery, backup restore, `forget_all`, `forget_conversation`, cross-character isolation, shutdown checkpoint and Windows application startup.
+- No performance or runtime acceptance result is claimed until the owner runs these checks.
 
 **3. Rules for Memory tasks**
-- Port behavior, not defects; fixtures are the reference. Every intentional deviation is listed in `PARITY_MATRIX.md`.
+- Follow `MEMORY_ARCHITECTURE.md`; Rust owns memory behavior and persistence.
 - No Python reimplementation or silent fallback; failing/slow reads degrade to no memory block for that turn with a diagnostic; management operations raise explicit errors.
 - Old memory files are not read or modified. Embedding generation, the LLM memory writer, route budgeting and chat-history row access stay in Python.
 - Allowed dependencies: `rusqlite` (bundled, backup), `regex`, `serde`, `serde_json`, `pyo3`. Record anything else in the task first.
