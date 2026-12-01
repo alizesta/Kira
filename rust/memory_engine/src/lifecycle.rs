@@ -233,7 +233,12 @@ pub fn stats(store: &MemoryStore, character_id: &CharacterId) -> Result<MemorySt
     result.voice_samples = counts.voice_samples;
     result.habits_messages = counts.habits_messages;
     result.quarantine_items = counts.quarantine_items;
-    result.archived_this_sweep = store.get_meta(character_id, "last_archive_count")?.unwrap_or_default().parse().unwrap_or(0);
+    result.archived_this_sweep = match store.get_meta(character_id, "last_archive_count")? {
+        Some(value) => value.parse::<usize>().map_err(|_| {
+            MemoryError::CorruptDatabase("invalid last archive count metadata".to_owned())
+        })?,
+        None => 0,
+    };
     result.history_watermark = store.get_meta(character_id, "history_watermark")?.unwrap_or_default();
     result.retention_policy = "No automatic fact deletion; expired events/promises and superseded facts older than 90 days are archived and remain restorable.".to_owned();
     Ok(result)
