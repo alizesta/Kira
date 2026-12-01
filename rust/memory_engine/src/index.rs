@@ -403,6 +403,13 @@ mod tests {
         assert!(kira_store.delete_fact(&kira,&created.id).unwrap());
         assert_eq!(kira_store.get_meta(&kira,"vector_count").unwrap().as_deref(),Some("0"));
         assert!(kira_store.retrieve(&kira,"گرافیک بازی",6,6,crate::retrieve::DEFAULT_TERM_DF_CAP).unwrap().is_empty());
+        let after_delete = kira_store.retrieve_hybrid(
+            &kira, "an unrelated semantic query", Some(&[1.0,0.0,0.0]),
+            Some("test-embedding"), 1, 6, 7,
+            crate::retrieve::DEFAULT_TERM_DF_CAP, 10,
+        ).unwrap();
+        assert!(after_delete.iter().all(|item| item.id != created.id.as_str()),
+            "deleted facts must not survive in the cached semantic index");
 
         drop(kira_store);
         drop(ren_store);
