@@ -1169,18 +1169,20 @@ fn initialize_or_verify_schema(
              CREATE INDEX pending_vectors_order ON pending_vectors(character_id,queued_at,fact_id);"
         )?;
         transaction.execute(
-            "INSERT OR IGNORE INTO meta(key,value) VALUES('vector_count','0')",
+            "INSERT OR IGNORE INTO meta(key,value) VALUES
+             ('doc_count','0'),('total_doc_len','0'),('vector_count','0')",
             [],
         )?;
+        // Build the derived retrieval index before committing the schema version.
+        // If rebuilding fails, SQLite rolls back both the schema change and metadata,
+        // so the next open can safely retry the complete migration.
+        crate::index::rebuild_index_tx(&transaction, character_id)?;
         transaction.execute(
             "UPDATE meta SET value=?1 WHERE key='schema_version'",
             params![SCHEMA_VERSION.to_string()],
         )?;
         transaction.pragma_update(None, "user_version", SCHEMA_VERSION)?;
         transaction.commit()?;
-        let rebuild = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
-        crate::index::rebuild_index_tx(&rebuild, character_id)?;
-        rebuild.commit()?;
     } else if version < SCHEMA_VERSION {
         return Err(MemoryError::SchemaVersion { found: version, supported: SCHEMA_VERSION });
     }
