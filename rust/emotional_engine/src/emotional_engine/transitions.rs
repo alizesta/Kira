@@ -51,7 +51,7 @@ pub(super) fn advance(
         config.decay_rate,
         &[
             // Reuse the canonical initial behavior profile from the policy registry.
-            crate::policy::DEFAULT_INITIAL_EMOTIONAL_BEHAVIORS
+            &crate::policy::DEFAULT_INITIAL_EMOTIONAL_BEHAVIORS
         ],
     );
     // Saturate before multiplication: elapsed * recovery_rate can overflow even
