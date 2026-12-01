@@ -146,6 +146,69 @@ pub fn retrieve_lexical(
         }
     }
 
+    let mut uncertain_pairs = HashSet::<(String, String)>::new();
+    let mut earlier_pairs = HashSet::<(String, String)>::new();
+    for (candidate, _, tier) in candidate_rows.values() {
+        if tier != "active" || !is_single_valued(&candidate.predicate) { continue; }
+        let pair = (candidate.subject.clone(), candidate.predicate.clone());
+        if candidate.status == "uncertain" {
+            uncertain_pairs.insert(pair.clone());
+        }
+        if now.saturating_sub(candidate.created_at) < EARLIER_VALUE_WINDOW_SECONDS {
+            earlier_pairs.insert(pair);
+        }
+    }
+
+    let mut certain_pairs = HashSet::<(String, String)>::new();
+    for chunk in uncertain_pairs.iter().collect::<Vec<_>>().chunks(200) {
+        let pairs = chunk.iter().enumerate().map(|(index, _)| {
+            format!("(?{},?{})", index * 2 + 3, index * 2 + 4)
+        }).collect::<Vec<_>>().join(",");
+        let sql = format!(
+            "SELECT DISTINCT subject,predicate FROM facts
+             WHERE character_id=?1 AND status='active' AND tier='active'
+             AND (valid_to IS NULL OR valid_to>?2) AND (subject,predicate) IN ({pairs})"
+        );
+        let mut values: Vec<rusqlite::types::Value> = vec![character_id.as_str().into(), now.into()];
+        for (subject, predicate) in chunk {
+            values.push(subject.as_str().into());
+            values.push(predicate.as_str().into());
+        }
+        let mut statement = connection.prepare(&sql)?;
+        let rows = statement.query_map(rusqlite::params_from_iter(values), |row| {
+            Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+        })?;
+        for row in rows { certain_pairs.insert(row?); }
+    }
+
+    let mut earlier_values = HashMap::<(String, String), String>::new();
+    for chunk in earlier_pairs.iter().collect::<Vec<_>>().chunks(200) {
+        let pairs = chunk.iter().enumerate().map(|(index, _)| {
+            format!("(?{},?{})", index * 2 + 3, index * 2 + 4)
+        }).collect::<Vec<_>>().join(",");
+        let sql = format!(
+            "SELECT subject,predicate,value FROM facts
+             WHERE character_id=?1 AND status='superseded' AND updated_at>?2
+             AND (subject,predicate) IN ({pairs}) ORDER BY updated_at DESC"
+        );
+        let mut values: Vec<rusqlite::types::Value> = vec![
+            character_id.as_str().into(),
+            now.saturating_sub(EARLIER_VALUE_WINDOW_SECONDS).into(),
+        ];
+        for (subject, predicate) in chunk {
+            values.push(subject.as_str().into());
+            values.push(predicate.as_str().into());
+        }
+        let mut statement = connection.prepare(&sql)?;
+        let rows = statement.query_map(rusqlite::params_from_iter(values), |row| {
+            Ok(((row.get::<_, String>(0)?, row.get::<_, String>(1)?), row.get::<_, String>(2)?))
+        })?;
+        for row in rows {
+            let (pair, value) = row?;
+            earlier_values.entry(pair).or_insert(value);
+        }
+    }
+
     let mut scored = Vec::new();
     for (fact_id, frequencies) in candidate_tf {
         let Some((candidate, valid_to, tier)) = candidate_rows.remove(&fact_id) else { continue; };
@@ -173,21 +236,11 @@ pub fn retrieve_lexical(
     let output_limit = limit.max(1).saturating_add(output.len());
     let mut seen: HashSet<String> = output.iter().map(|item| item.id.clone()).collect();
     for (candidate, mut score) in scored {
-        if candidate.status == "uncertain" && is_single_valued(&candidate.predicate) {
-            let has_certain: bool = connection.query_row(
-                "SELECT EXISTS(SELECT 1 FROM facts WHERE character_id=?1 AND subject=?2 AND predicate=?3 AND status='active' AND tier='active' AND (valid_to IS NULL OR valid_to>?4))",
-                params![character_id.as_str(),candidate.subject,candidate.predicate,now],
-                |row| row.get(0),
-            )?;
-            if has_certain { continue; }
-        }
+        let pair = (candidate.subject.clone(), candidate.predicate.clone());
+        if candidate.status == "uncertain" && certain_pairs.contains(&pair) { continue; }
         if candidate.status == "uncertain" { score *= UNCERTAIN_WEIGHT; }
         if !seen.insert(candidate.id.clone()) { continue; }
-        let earlier = if is_single_valued(&candidate.predicate)
-            && now.saturating_sub(candidate.created_at) < EARLIER_VALUE_WINDOW_SECONDS
-        {
-            earlier_value(connection, character_id, &candidate, now)?
-        } else { None };
+        let earlier = earlier_values.get(&pair).cloned();
         output.push(RetrievedFact {
             id: candidate.id, subject: candidate.subject, predicate: candidate.predicate,
             value: candidate.value, text: candidate.text, category: candidate.category,
