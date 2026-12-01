@@ -398,25 +398,32 @@ pub fn summarize(messages: &[crate::lifecycle::HistoryMessage]) -> String {
             let union = words.union(&other).count().max(1);
             intersection as f64 / union as f64 > 0.5
         });
-        if !duplicate { picked.push((users[index].0, text.chars().take(90).collect())); }
+        if !duplicate {
+            let mut excerpt: String = text.chars().take(90).collect();
+            if text.chars().count() > 90 { excerpt.push('…'); }
+            picked.push((users[index].0, excerpt));
+        }
         if picked.len() == 5 { break; }
     }
     picked.sort_by_key(|(index, _)| *index);
-    let mut result = format!("{} of the user's messages. Things they brought up: {}", users.len(),
+    let mut result = format!("{} of his messages. Things he brought up: {}", users.len(),
         picked.into_iter().map(|(_, text)| text).collect::<Vec<_>>().join("; "));
-    let mut states = std::collections::HashMap::<String, usize>::new();
+    let mut states = Vec::<(String, usize)>::new();
     for message in messages.iter().filter(|message| message.role == "user") {
         for state in &message.state_labels {
             if ["down","stressed","frustrated","excited","praise","flirt"].contains(&state.as_str()) {
-                *states.entry(state.clone()).or_default() += 1;
+                if let Some((_, count)) = states.iter_mut().find(|(name, _)| name == state) {
+                    *count += 1;
+                } else {
+                    states.push((state.clone(), 1));
+                }
             }
         }
     }
     if !states.is_empty() {
-        let mut ordered: Vec<_> = states.into_iter().collect();
-        ordered.sort_by_key(|(_, count)| std::cmp::Reverse(*count));
-        let rendered = ordered.into_iter().map(|(name,count)| format!("{name} x{count}")).collect::<Vec<_>>().join(", ");
-        result.push_str(&format!(". They sounded: {rendered}"));
+        states.sort_by_key(|(_, count)| std::cmp::Reverse(*count));
+        let rendered = states.into_iter().map(|(name,count)| format!("{name} x{count}")).collect::<Vec<_>>().join(", ");
+        result.push_str(&format!(". He sounded: {rendered}"));
     }
     result.chars().take(700).collect()
 }
