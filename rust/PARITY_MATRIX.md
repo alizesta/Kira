@@ -72,3 +72,21 @@ Rust unit coverage now reads the frozen fixture's actual `text` and `extraction`
 
 The model writer prompt and LLM call remain Python-owned. Rust accepts the resulting JSON batch, validates every citation against the supplied source events, applies supersession/uncertainty/correction policy, and commits facts, evidence, quarantine records, and the batch idempotency marker atomically.
 
+
+
+## Memory Task 4 — Prompt and Lifecycle Source Review
+
+| Capability | Rust owner | Source status | Owner verification still required |
+|---|---|---|---|
+| Prompt memory block | `memory_engine::prompt` | Character-specific headers; fact/moment/summary/digest/voice/habit/interest sections; query relevance; complete-line budget fitting | Frozen fixed-store Python output fixtures, exact section ordering and budget-boundary parity |
+| Older-topic digest and follow-up query | `memory_engine::prompt` | User-only Kira digest, excerpt-around-match compaction, short anaphoric join with small-talk gate | Persian/English/mixed follow-up and excerpt parity |
+| Extractive summaries | `memory_engine::prompt` + `lifecycle` | User-message extraction, caller-supplied state labels, deterministic cursor and source-id persistence | Summary selection, state-count and chat-replacement parity |
+| Summary consolidation | `memory_engine::lifecycle` | Old summaries merge without losing source message IDs | Repeated consolidation and restart/idempotency checks |
+| TTL and archive lifecycle | `memory_engine::lifecycle` | Expired and long-superseded facts move to archive; explicit restore; no automatic deletion | TTL boundary, archive index removal/restore and retention statistics |
+| Memory-window operations | `memory_engine::lifecycle` + `store` | List/edit/delete/note/forget APIs; stable fact ID; edit clears stale evidence and refreshes index in one transaction; forget-all advances watermark | Owner CRUD, evidence and cross-character isolation checks |
+
+Intentional Task 4 safety/retention decisions:
+- No fixed storage caps: display limits are applied only while building the prompt; stored facts and moments are not silently discarded.
+- Editing a fact invalidates its old evidence rows atomically rather than preserving citations that may no longer support the edited text.
+- Legacy chat rows without character identity are included in the older-topic digest only for Kira; they are never attributed to Ren or Mika.
+- Archive is reversible and does not delete data. No archive-size pruning policy is enabled.
