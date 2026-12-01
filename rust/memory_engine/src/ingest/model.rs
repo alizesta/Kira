@@ -130,8 +130,7 @@ fn validate_model_fact(
         None | Some(Value::Null) => None,
         Some(Value::String(value)) if value.trim().is_empty() => None,
         Some(Value::String(value)) => {
-            let date = value.get(..10).ok_or_else(|| "valid_to must begin with YYYY-MM-DD".to_owned())?;
-            Some(parse_date_epoch(date).map_err(|_| "valid_to is not a valid calendar date".to_owned())?)
+            Some(parse_date_epoch(value).map_err(|_| "valid_to must be a valid YYYY-MM-DD calendar date".to_owned())?)
         }
         _ => return Err("valid_to must be an ISO date string".to_owned()),
     };
