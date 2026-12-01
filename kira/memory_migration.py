@@ -25,6 +25,13 @@ def _legacy_persona_id(kind: str, text: str) -> str:
     return hashlib.sha1(f"{kind}|{text}".encode("utf-8")).hexdigest()[:8]
 
 
+def _require_list(payload: dict, key: str, source: str) -> list:
+    value = payload.get(key, [])
+    if not isinstance(value, list):
+        raise RuntimeError(f"Legacy memory field {key!r} in {source} must be a list")
+    return value
+
+
 def _read_json(path: Path) -> dict:
     if not path.exists():
         return {}
@@ -121,15 +128,13 @@ def _persona_bundle(data_dir: Path, character_id: str) -> tuple[dict, dict]:
     bundle: dict[str, Any] = {"facts": [], "summaries": [], "voice": [], "habits": {}, "quarantine": [], "metadata": {}}
 
     for group, category in (("facts", "permanent"), ("moments", "event")):
-        values = persona.get(group, [])
-        if not isinstance(values, list):
-            continue
-        for item in values:
+        values = _require_list(persona, group, persona_path.name)
+        for index, item in enumerate(values):
             if not isinstance(item, dict):
-                continue
+                raise RuntimeError(f"Legacy {group} record {index} in {persona_path.name} is not an object")
             text = str(item.get("text") or "").strip()
             if not text:
-                continue
+                raise RuntimeError(f"Legacy {group} record {index} in {persona_path.name} has no text")
             kind = str(item.get("kind") or ("event" if group == "moments" else "note"))
             timestamp = _stamp(item.get("ts"))
             legacy_id = str(item.get("id") or _legacy_persona_id(kind, text))
@@ -146,14 +151,13 @@ def _persona_bundle(data_dir: Path, character_id: str) -> tuple[dict, dict]:
                 "evidence": [],
             })
 
-    summaries = persona.get("summaries", [])
-    if isinstance(summaries, list):
-        for index, item in enumerate(summaries):
-            if not isinstance(item, dict):
-                continue
-            text = str(item.get("text") or "").strip()
-            if not text:
-                continue
+    summaries = _require_list(persona, "summaries", persona_path.name)
+    for index, item in enumerate(summaries):
+        if not isinstance(item, dict):
+            raise RuntimeError(f"Legacy summary record {index} in {persona_path.name} is not an object")
+        text = str(item.get("text") or "").strip()
+        if not text:
+            raise RuntimeError(f"Legacy summary record {index} in {persona_path.name} has no text")
             ts = _stamp(item.get("ts"))
             legacy_id = str(item.get("id") or f"legacy-summary-{index}-{hashlib.sha1(text.encode()).hexdigest()[:12]}")
             source_ids = item.get("source_ids", [])
@@ -170,20 +174,19 @@ def _persona_bundle(data_dir: Path, character_id: str) -> tuple[dict, dict]:
                 "count": _stamp(item.get("count")), "source_ids": source_ids,
             })
 
-    voice = persona.get("voice", [])
+    voice = _require_list(persona, "voice", persona_path.name)
     if character_id != "kira":
         voice_path = data_dir / "characters" / character_id / "voice_memory.json"
         voice_data = _read_json(voice_path)
-        extra_voice = voice_data.get("voice", [])
-        if isinstance(extra_voice, list):
-            voice = extra_voice
-    if isinstance(voice, list):
-        unique_voice = list(dict.fromkeys(item for item in voice if isinstance(item, str) and item.strip()))
-        bundle["voice"] = [
+        voice = _require_list(voice_data, "voice", voice_path.name)
+    if any(not isinstance(item, str) for item in voice):
+        raise RuntimeError(f"Legacy voice records in {persona_path.name} must all be strings")
+    unique_voice = list(dict.fromkeys(item for item in voice if item.strip()))
+    bundle["voice"] = [
             {"id": "legacy-voice-" + hashlib.sha1(text.encode("utf-8")).hexdigest()[:16],
              "text": text, "ts": index}
-            for index, text in enumerate(unique_voice[-30:])
-        ]
+        for index, text in enumerate(unique_voice[-30:])
+    ]
 
     habits = persona.get("habits")
     if isinstance(habits, dict):
