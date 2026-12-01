@@ -23,8 +23,8 @@ pub fn interaction_memory_candidates(signals: &[UserSignal]) -> Vec<(&'static st
         }
         seen.push(*signal);
         let impact = match signal {
-            UserSignal::Down | UserSignal::Stressed => 16.0,
-            UserSignal::Excited | UserSignal::Apology | UserSignal::Goodbye => 9.0,
+            UserSignal::Down | UserSignal::Stressed => crate::policy::MEMORY_CANDIDATE_DOWN_STRESSED_IMPACT,
+            UserSignal::Excited | UserSignal::Apology | UserSignal::Goodbye => crate::policy::MEMORY_CANDIDATE_EXCITED_APOLOGY_GOODBYE_IMPACT,
             _ => continue,
         };
         candidates.push((signal.as_str(), impact));
