@@ -1,3 +1,6 @@
+## 2026-12-01 06:30 Iran — Mood wave: faded ends, tangled lines when confused, a wave form per behaviour
+- `kira/ui/chat_shell.py` `_Sparkline`: both ends of the line fade out (gradient alpha); `confused` draws 3 interleaved lines and `thinking` 2; each behaviour family has its own wave form (`wave_kind`/`_wave_value`): calm sine, sad drooping, angry pointed, excited bouncing arcs, fearful trembling, affectionate/flirty/protective ECG beat, arrogant smooth square, bored near-flat.
+
 ## 2026-12-01 06:10 Iran — Mood wave runs at 60 fps
 - `_Sparkline` timer 40 ms -> 16 ms (precise timer); per-frame steps scaled so the speed and mood glide are unchanged.
 

@@ -183,6 +183,8 @@ def wave_shape(emotion: str, intensity: int) -> tuple[float, float, float]:
     """(amplitude 0-1, waves across the card, speed) for Kira's tone: anger = big waves, worry = small, dense ones."""
     strength = max(0.0, min(1.0, intensity / 100.0))
     emotion = (emotion or "neutral").lower()
+    if emotion in _WAVE_LINES:                                  # a confused / thinking mind: a few slow, wide, tangled lines
+        return 0.5 + 0.3 * strength, 2.4 + 1.0 * strength, 0.14 + 0.08 * strength
     if emotion in _INTENSE:
         return 0.55 + 0.45 * strength, 3.0 + 2.0 * strength, 0.22 + 0.2 * strength
     if emotion in _ANXIOUS:
@@ -192,8 +194,61 @@ def wave_shape(emotion: str, intensity: int) -> tuple[float, float, float]:
     return 0.35 + 0.25 * strength, 2.2 + 1.2 * strength, 0.1 + 0.08 * strength
 
 
+_WAVE_KINDS = {
+    "droop": {"sad", "disappointed", "lonely", "nostalgic", "guilty"},
+    "sharp": {"angry", "frustrated", "annoyed", "disgusted", "jealous"},
+    "pulse": {"excited", "laughing", "happy", "playful", "teasing", "surprised"},
+    "flutter": {"fearful", "shy", "embarrassed", "curious"},
+    "heartbeat": {"affectionate", "flirty", "protective"},
+    "square": {"arrogant", "smug", "tsundere", "confident"},
+    "bored": {"bored"},
+}
+# extra lines for a confused / thinking mind: (frequency x, phase offset, amplitude x, brightness x)
+_WAVE_LINES = {
+    "confused": ((1.0, 0.0, 1.0, 1.0), (1.43, 2.1, 0.85, 0.62), (0.67, 4.0, 0.9, 0.62)),
+    "thinking": ((1.0, 0.0, 1.0, 1.0), (1.3, 2.6, 0.8, 0.6)),
+}
+_SINGLE_LINE = ((1.0, 0.0, 1.0, 1.0),)
+
+
+def wave_kind(emotion: str) -> tuple[str, tuple]:
+    """(wave form, line set) of one behaviour: every emotion family draws its own kind of wave."""
+    emotion = (emotion or "neutral").lower()
+    lines = _WAVE_LINES.get(emotion, _SINGLE_LINE)
+    for kind, names in _WAVE_KINDS.items():
+        if emotion in names:
+            return kind, lines
+    return "sine", lines
+
+
+def _gauss(x: float, centre: float, width: float) -> float:
+    return math.exp(-(((x - centre) / width) ** 2))
+
+
+def _wave_value(kind: str, t: float, freq: float, phase: float) -> float:
+    """One point of a wave form in [-1, 1]; `t` is the position across the card."""
+    a = t * freq * 2 * math.pi + phase
+    if kind == "droop":                                      # sagging, tiring wave
+        return math.sin(a) * (1 - 0.6 * t) - 0.25
+    if kind == "sharp":                                      # pointed peaks: anger, annoyance
+        return 0.88 * (2 / math.pi) * math.asin(math.sin(a)) + 0.12 * math.sin(2 * a)
+    if kind == "pulse":                                      # bouncy arcs: joy, play
+        return 2 * abs(math.sin(a / 2)) - 1
+    if kind == "flutter":                                    # nervous trembling on top of a small wave
+        return 0.6 * math.sin(a) + 0.4 * math.sin(2.7 * a + phase * 1.7)
+    if kind == "heartbeat":                                  # ECG beat: tenderness, flirting, protecting
+        p = (a / (2 * math.pi)) % 1.0
+        return (0.15 * _gauss(p, 0.1, 0.045) - 0.18 * _gauss(p, 0.27, 0.014) + 1.0 * _gauss(p, 0.3, 0.016)
+                - 0.3 * _gauss(p, 0.335, 0.016) + 0.3 * _gauss(p, 0.58, 0.06) - 0.1)
+    if kind == "square":                                     # smooth, self-assured plateaus
+        return math.tanh(2.6 * math.sin(a))
+    if kind == "bored":                                      # almost flat, lazily drifting
+        return 0.5 * math.sin(a) + 0.2 * math.sin(a * 0.37 + 1.0)
+    return math.sin(a) + 0.12 * math.sin(a * 3.1 - phase * 1.3)
+
+
 class _Sparkline(QWidget):
-    """The living wave of the "Kira's Mood" card: it follows the tone of Kira's current emotion."""
+    """The living wave of the "Kira's Mood" card: its form follows Kira's current behaviour."""
 
     def __init__(self, parent=None) -> None:
         super().__init__(parent)
@@ -201,6 +256,7 @@ class _Sparkline(QWidget):
         self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
         self.setFixedHeight(56)
         self._shape = wave_shape("calm", 40)
+        self._kind, self._lines = wave_kind("calm")
         self._amp = self._shape[0]
         self._freq = self._shape[1]
         self._phase = 0.0
@@ -211,6 +267,7 @@ class _Sparkline(QWidget):
 
     def set_mood(self, emotion: str, intensity: int = 40) -> None:
         self._shape = wave_shape(emotion, intensity)
+        self._kind, self._lines = wave_kind(emotion)
 
     def showEvent(self, event) -> None:                    # noqa: N802 - Qt API
         self._timer.start()
@@ -227,36 +284,54 @@ class _Sparkline(QWidget):
         self._phase += speed * 0.4                          # per-frame step scaled so the wave moves as fast as before
         self.update()
 
+    def _trace(self, w: int, h: int, inset: int, freq_k: float, phase_k: float, amp_k: float) -> QPainterPath:
+        amp = max(self._amp, 0.55) * amp_k * (1.7 if self._kind == "heartbeat" else 1.0)   # never a flat line; heartbeats need height
+        freq = self._freq * freq_k
+        phase = self._phase * (1 if phase_k == 0 else -1.15) + phase_k
+        path = QPainterPath()
+        for x in range(0, w + 1, 2):
+            t = x / max(1, w)
+            envelope = math.sin(math.pi * t) ** 0.5          # calm at both ends like a pulse line
+            y = h / 2 - _wave_value(self._kind, t, freq, phase) * amp * (h / 2 - 9) * envelope      # up = positive
+            path.moveTo(x + inset, y) if x == 0 else path.lineTo(x + inset, y)
+        return path
+
     def paintEvent(self, _event) -> None:                  # noqa: N802 - Qt API
         painter = QPainter(self)
         painter.setRenderHint(QPainter.Antialiasing)
         inset = 9                                           # keep the line and its glow inside the card
         w, h = self.width() - 2 * inset, self.height()
-        amp = max(self._amp, 0.55)                          # never a flat line, even for a neutral mood
-        path = QPainterPath()
-        for x in range(0, w + 1, 2):
-            t = x / max(1, w)
-            envelope = math.sin(math.pi * t) ** 0.5          # calm at both ends like a pulse line
-            y = h / 2 + math.sin(t * self._freq * 2 * math.pi + self._phase) * amp * (h / 2 - 9) * envelope
-            y += math.sin(t * self._freq * 3.1 * math.pi - self._phase * 1.3) * amp * 3 * envelope
-            path.moveTo(x + inset, y) if x == 0 else path.lineTo(x + inset, y)
         base = QColor(dash_theme.second("#a78bfa"))          # one soft neon tube: a thin bright core inside a wide, smooth bloom
-        painter.setCompositionMode(QPainter.CompositionMode_Plus)    # light adds up, so the bloom fades smoothly into the dark
-        steps = 22
-        for index in range(steps):
-            fall = index / (steps - 1)                       # 0 = widest/faintest, 1 = tightest/strongest
-            width = 28.0 - 25.0 * fall
-            glow = QColor(base)
-            glow.setAlpha(int(5 + 20 * fall ** 1.8))
-            painter.setPen(QPen(glow, width, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
+
+        def faded(colour: QColor, alpha: int) -> QBrush:    # both ends of the line melt into the dark
+            tube = QLinearGradient(inset, 0, inset + w, 0)
+            clear = QColor(colour)
+            clear.setAlpha(0)
+            solid = QColor(colour)
+            solid.setAlpha(max(0, min(255, alpha)))
+            tube.setColorAt(0.0, clear)
+            tube.setColorAt(0.16, solid)
+            tube.setColorAt(0.84, solid)
+            tube.setColorAt(1.0, clear)
+            return QBrush(tube)
+
+        many = len(self._lines) > 1
+        steps = 12 if many else 22
+        for freq_k, phase_k, amp_k, bright in self._lines:
+            path = self._trace(w, h, inset, freq_k, phase_k, amp_k)
+            painter.setCompositionMode(QPainter.CompositionMode_Plus)    # light adds up, so the bloom fades smoothly
+            for index in range(steps):
+                fall = index / (steps - 1)                   # 0 = widest/faintest, 1 = tightest/strongest
+                width = 28.0 - 25.0 * fall
+                alpha = (5 + 20 * fall ** 1.8) * (1.0 if many else 1.0) * bright
+                painter.setPen(QPen(faded(base, int(alpha)), width, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
+                painter.drawPath(path)
+            painter.setCompositionMode(QPainter.CompositionMode_SourceOver)
+            halo = QColor(base).lighter(118)
+            painter.setPen(QPen(faded(halo, int(170 * bright)), 2.0, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
             painter.drawPath(path)
-        painter.setCompositionMode(QPainter.CompositionMode_SourceOver)
-        halo = QColor(base).lighter(118)
-        halo.setAlpha(170)
-        painter.setPen(QPen(halo, 2.0, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
-        painter.drawPath(path)
-        painter.setPen(QPen(QColor(base).lighter(165), 0.9, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
-        painter.drawPath(path)
+            painter.setPen(QPen(faded(QColor(base).lighter(165), int(255 * bright)), 0.9, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
+            painter.drawPath(path)
 
 
 class _Portrait(QWidget):
