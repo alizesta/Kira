@@ -29,6 +29,9 @@ class RustEmotionIntegration:
         self._registry_lock = threading.Lock()
         self._opening: dict[str, threading.Event] = {}
         self._runtimes: dict[str, RustEmotionRuntime] = {}
+        # Baseline traits are immutable for an opened character; avoid a PyO3
+        # mutex crossing on every animation/render tick.
+        self._baseline_traits: dict[str, dict[str, float]] = {}
 
     def _classification_facade(self, character_id: str) -> RustEmotionRuntime:
         """Resolve the already-open character facade without Python-side state locks."""
@@ -235,9 +238,10 @@ class RustEmotionIntegration:
         if aggregate is None:
             raise RustEmotionRuntimeError("opened Rust aggregate is unavailable")
         try:
-            # Projection and checkpoint must describe the same generation. The native
-            # method holds the per-character Rust mutex across both operations.
-            return aggregate.production_snapshot_and_save(character_id, now, query)
+            # Per-frame projection is read-only from the persistence perspective.
+            # Mutations are checkpointed on a coalesced cadence; close_character
+            # performs the mandatory final flush.
+            return aggregate.production_snapshot_with_checkpoint(character_id, now, query)
         except Exception as error:
             raise RustEmotionRuntimeError(
                 f"Rust authoritative read failed for {character_id}; refusing Python fallback"
@@ -264,8 +268,14 @@ class RustEmotionIntegration:
         aggregate = self._runtimes.get(cid)
         if aggregate is None:
             raise RustEmotionRuntimeError(f"Rust aggregate is unavailable for character {cid}")
+        cached = self._baseline_traits.get(cid)
+        if cached is not None:
+            return dict(cached)
         try:
-            return aggregate.baseline_traits(cid)
+            traits = aggregate.baseline_traits(cid)
+            with self._registry_lock:
+                cached = self._baseline_traits.setdefault(cid, dict(traits))
+            return dict(cached)
         except (TypeError, ValueError, KeyError) as error:
             raise RustEmotionRuntimeError(
                 f"Rust baseline traits are invalid for character {cid}"
@@ -307,6 +317,7 @@ class RustEmotionIntegration:
             )
             with self._registry_lock:
                 self._runtimes[cid] = runtime
+                self._baseline_traits.pop(cid, None)
         except Exception as error:
             raise RustEmotionRuntimeError(
                 f"Rust character lifecycle could not open {cid}; refusing Python fallback"
@@ -332,6 +343,7 @@ class RustEmotionIntegration:
         with self._registry_lock:
             if self._runtimes.get(cid) is runtime:
                 self._runtimes.pop(cid, None)
+                self._baseline_traits.pop(cid, None)
 
     def shutdown(self) -> None:
         """Flush every opened character before the application exits."""
