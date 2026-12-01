@@ -201,4 +201,4 @@ The boundary uses narrow typed APIs, validated identifiers, explicit timestamps 
 
 Kira's target is a Rust-first modular monolith. The existing Python application is not to be rewritten wholesale. Rust Core development should extend the current shared foundation and gradually assume runtime responsibilities while preserving established application and domain contracts.
 
-The first Rust Core milestone is not to move every feature into Rust. It is to establish a domain-neutral Kernel and runtime boundary that can host the existing Rust Emotion and Memory engines and progressively connect the Python-owned application modules without coupling the Kernel to their implementations.
+The initial Rust Core work is not to move every feature into Rust. It is to establish a domain-neutral Kernel and runtime boundary that can host the existing Rust Emotion and Memory engines and progressively connect the Python-owned application modules without coupling the Kernel to their implementations.
