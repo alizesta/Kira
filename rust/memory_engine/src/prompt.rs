@@ -1,6 +1,6 @@
 //! Prompt projection for the Rust-owned long-term memory store.
 use crate::{CharacterId, MemoryError, MemoryStore};
-use crate::store::{FactRecord, SummaryRecord};
+use crate::store::FactRecord;
 
 pub const DEFAULT_BLOCK_BUDGET: usize = 4_200;
 pub const FACTS_SHOWN: usize = 14;
@@ -148,7 +148,7 @@ pub fn build_block(
 
 fn select_facts(facts: &[FactRecord], query: Option<&str>, limit: usize, now: i64) -> Vec<FactRecord> {
     let current: Vec<_> = facts.iter().filter(|f| f.valid_to.is_none_or(|expiry| expiry > now)).collect();
-    let mut pinned: Vec<_> = current.iter().filter(|f| matches!(f.predicate.as_str(), "name" | "nick" | "pref_len") && f.status == "active").map(|f| (*f).clone()).collect();
+    let mut pinned: Vec<_> = current.iter().filter(|f| matches!(f.predicate.as_str(), "name" | "nick" | "pref_len") && f.status == "active").map(|f| (**f).clone()).collect();
     pinned.sort_by_key(|f| std::cmp::Reverse(f.updated_at));
     pinned.truncate(3);
     let pinned_ids: std::collections::HashSet<_> = pinned.iter().map(|f| f.id.as_str().to_owned()).collect();
