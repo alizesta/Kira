@@ -330,10 +330,12 @@ class ApplicationServiceBoundaryTests(unittest.TestCase):
         engine = Mock()
         with patch("kira.memory.message_id_for", return_value=42), patch.object(
             service, "_engine", return_value=engine
-        ), patch.object(service, "_schedule_vector_worker") as schedule:
+        ) as engine_for_character, patch.object(
+            service, "_schedule_vector_worker"
+        ) as schedule:
             service.observe("mika", "user", "hello")
 
-        service._engine.assert_called_once_with("mika")
+        engine_for_character.assert_called_once_with("mika")
         engine.enqueue_observation.assert_called_once()
         schedule.assert_called_once_with("mika")
 
@@ -348,7 +350,7 @@ class ApplicationServiceBoundaryTests(unittest.TestCase):
         engine.build_block.return_value = "isolated memory"
         with patch.object(service, "is_ready", return_value=True), patch.object(
             service, "_embedding_config", return_value=(None, {})
-        ), patch.object(service, "_engine", return_value=engine), patch.object(
+        ), patch.object(service, "_engine", return_value=engine) as engine_for_character, patch.object(
             service, "_now", return_value=1234
         ):
             result = service.build_block(
@@ -356,7 +358,7 @@ class ApplicationServiceBoundaryTests(unittest.TestCase):
             )
 
         self.assertEqual(result, "isolated memory")
-        service._engine.assert_called_once_with("ren")
+        engine_for_character.assert_called_once_with("ren")
         engine.build_block.assert_called_once_with(
             '[{"role":"user","content":"hello"}]',
             False,
@@ -379,10 +381,10 @@ class ApplicationServiceBoundaryTests(unittest.TestCase):
         service = MemoryServiceAdapter()
         engine = Mock()
         engine.list_items.return_value = json.dumps(expected_items)
-        with patch.object(service, "_engine", return_value=engine):
+        with patch.object(service, "_engine", return_value=engine) as engine_for_character:
             self.assertEqual(service.list_items("ren", now=1234.5), expected_items)
 
-        service._engine.assert_called_once_with("ren")
+        engine_for_character.assert_called_once_with("ren")
         engine.list_items.assert_called_once_with(True, 10_000, 1234)
 
     def test_mood_service_delegates_current_and_reset(self):
