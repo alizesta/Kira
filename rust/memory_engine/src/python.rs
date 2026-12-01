@@ -6,6 +6,7 @@ use crate::{
     store::{FactDraft, HabitRecord, SummaryRecord, VoiceSampleRecord},
     CharacterId, FactId, MemoryError, MemoryStore,
 };
+use kira_core::MessageAffect;
 use pyo3::{create_exception, exceptions::{PyException, PyTimeoutError, PyValueError}, prelude::*};
 use serde_json::{json, Value};
 use std::{
@@ -327,11 +328,25 @@ impl PyMemoryEngine {
         let mut messages = Vec::with_capacity(rows.len().min(10_000));
         for row in rows.iter().take(10_000) {
             let object = row.as_object().ok_or_else(|| PyValueError::new_err("history row must be an object"))?;
+            let message_id = object.get("id").map(|v| if let Some(s)=v.as_str(){s.to_owned()}else{v.to_string()}).unwrap_or_default();
+            let state_labels = if let Some(raw_affect) = object.get("affect") {
+                let affect: MessageAffect = serde_json::from_value(raw_affect.clone())
+                    .map_err(|error| PyValueError::new_err(format!("invalid message affect: {error}")))?;
+                affect.validate().map_err(|error| PyValueError::new_err(error.to_string()))?;
+                if affect.character_id != self.character_id || affect.message_id != message_id {
+                    return Err(PyValueError::new_err("message affect character or message ID mismatch"));
+                }
+                affect.state_labels
+            } else {
+                object.get("state_labels").and_then(Value::as_array)
+                    .map(|items| items.iter().filter_map(Value::as_str).map(str::to_owned).collect())
+                    .unwrap_or_default()
+            };
             messages.push(HistoryMessage {
-                id: object.get("id").map(|v| if let Some(s)=v.as_str(){s.to_owned()}else{v.to_string()}).unwrap_or_default(),
+                id: message_id,
                 role: object.get("role").and_then(Value::as_str).unwrap_or_default().to_owned(),
                 content: object.get("content").and_then(Value::as_str).unwrap_or_default().to_owned(),
-                state_labels: object.get("state_labels").and_then(Value::as_array).map(|items| items.iter().filter_map(Value::as_str).map(str::to_owned).collect()).unwrap_or_default(),
+                state_labels,
             });
         }
         let store = Arc::clone(&self.store);
