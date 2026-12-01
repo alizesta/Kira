@@ -189,7 +189,7 @@ class MemoryServiceAdapter:
             candidate = MemoryCandidate.from_mapping(value)
             if candidate.character_id != character_id:
                 raise RuntimeError("Native memory engine returned a cross-character Initiative candidate")
-            candidates.append(candidate.to_mapping())
+            candidates.append(value)
         return candidates
 
     def add_note(self, character_id: str, text: str) -> bool:
