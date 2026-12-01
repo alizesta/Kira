@@ -497,7 +497,9 @@ class ChatCodeGuiTests(unittest.TestCase):
         self.cc.confirm = lambda *a, **k: False
         self.script_model("SHOULD NOT BE USED")
         self.send("پروژه را چک کن و درست کن")
-        self.assertIn("لغو شد", self.chat_text())
+        self.assertIn("اجازه‌ی اجرای مأموریت را تأیید نکردی", self.chat_text())
+        self.assertIn("هیچ فایلی تغییر نکرد", self.chat_text())
+        self.assertNotIn("مأموریت لغو شد", self.chat_text())
         self.assertFalse(list(self.cc.auto_dir.glob("*.zip")))
 
     def test_a_plain_question_is_investigated_read_only_without_a_file_name(self):
