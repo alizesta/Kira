@@ -101,8 +101,9 @@ pub fn build_block(
     }
 
     let mut moments: Vec<FactRecord> = facts.iter()
+        .filter(|f| f.status != "retracted")
         .filter(|f| matches!(f.predicate.as_str(), "event" | "promise" | "joke" | "moment")
-            || matches!(f.category.as_str(), "event") && f.status != "retracted")
+            || f.category == "event")
         .filter(|f| f.valid_to.is_none_or(|expiry| expiry > now))
         .cloned().collect();
     moments = rank_facts(moments, query);
@@ -179,7 +180,8 @@ pub fn build_block(
 
 fn select_facts(facts: &[FactRecord], query: Option<&str>, limit: usize, now: i64) -> Vec<FactRecord> {
     let current: Vec<_> = facts.iter().filter(|fact| {
-        fact.valid_to.is_none_or(|expiry| expiry > now)
+        fact.status != "retracted"
+            && fact.valid_to.is_none_or(|expiry| expiry > now)
             && !matches!(fact.predicate.as_str(), "event" | "promise" | "joke" | "moment")
             && fact.category != "event"
     }).cloned().collect();
