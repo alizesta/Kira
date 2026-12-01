@@ -488,14 +488,14 @@ pub(super) fn observe_initiative(
 
 fn apply_absence_effects(state: &mut EmotionalState, config: &RuntimeConfig, gap: f64, _now: f64) {
     if gap >= config.away_after_s {
-        bump_emotion(state, "affectionate", 12.0);
-        bump_emotion(state, "lonely", 5.0);
-        bump_behavior(state, "clingy", 5.0);
+        bump_emotion(state, "affectionate", crate::policy::ABSENCE_AFFECTION_BOOST);
+        bump_emotion(state, "lonely", crate::policy::ABSENCE_LONELY_BOOST);
+        bump_behavior(state, "clingy", crate::policy::ABSENCE_CLINGY_BOOST);
         if gap >= config.very_long_away_s {
-            bump_emotion(state, "nostalgic", 10.0);
+            bump_emotion(state, "nostalgic", crate::policy::VERY_LONG_ABSENCE_NOSTALGIC_BOOST);
         }
     } else if gap >= config.wait_after_s {
-        bump_emotion(state, "bored", 6.0);
+        bump_emotion(state, "bored", crate::policy::WAITING_BORED_BOOST);
     }
 }
 
@@ -522,9 +522,9 @@ fn record_event(
     at: f64,
     detail: String,
 ) {
-    let detail: String = detail.chars().take(crate::policy::MAX_EVENT_DETAIL_CHARS).collect();
+    let detail: String = detail.chars().take(crate::policy::MAX_LIBRARY_EVENT_DETAIL_CHARS).collect();
     state.recent_events.push(RecentEvent {
-        name: name.chars().take(crate::policy::MAX_EVENT_NAME_CHARS).collect(),
+        name: name.chars().take(crate::policy::MAX_LIBRARY_EVENT_NAME_CHARS).collect(),
         at,
         detail,
     });
@@ -555,8 +555,8 @@ fn bump_emotion(state: &mut EmotionalState, name: &str, amount: f64) {
 }
 
 /// Select a semantic lead emotion without oscillating on near-ties.
-/// A challenger must exceed the current leader by 8 points; an empty state
-/// needs a minimum score of 8 before exposing a dominant emotion.
+/// A challenger must exceed the current leader by the registered switch margin;
+/// an empty state needs the registered minimum score before exposing a dominant emotion.
 fn refresh_active_emotion(state: &mut EmotionalState) {
     let challenger = state
         .emotions
