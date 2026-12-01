@@ -286,7 +286,7 @@ pub(crate) fn remove_fact(
     connection.execute("DELETE FROM pending_vectors WHERE character_id=?1 AND fact_id=?2", params![character_id.as_str(),fact_id])?;
     let removed_vector = connection.execute("DELETE FROM vectors WHERE character_id=?1 AND fact_id=?2", params![character_id.as_str(),fact_id])?;
     if removed_vector > 0 {
-        connection.execute("UPDATE meta SET value=CAST(MAX(0,CAST(value AS INTEGER)-1) AS TEXT) WHERE key='vector_count'", [])?;
+        adjust_vector_count(connection, -1)?;
     }
     for term in old_terms {
         let df: i64 = connection.query_row(
