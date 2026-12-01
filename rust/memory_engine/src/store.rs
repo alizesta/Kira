@@ -2,7 +2,6 @@
 use crate::{CharacterId, FactId, MemoryError};
 use kira_core::validate_unix_timestamp;
 use rusqlite::{
-    backup::Backup,
     params, Connection, OpenFlags, OptionalExtension, Transaction, TransactionBehavior,
 };
 use std::{
@@ -1547,15 +1546,7 @@ fn initialize_or_verify_schema(
 }
 
 fn verify_integrity(connection: &Connection) -> Result<(), MemoryError> {
-    let result: String = connection.query_row("PRAGMA integrity_check", [], |row| row.get(0))?;
-    if result != "ok" {
-        return Err(MemoryError::CorruptDatabase(result));
-    }
-    let mut statement = connection.prepare("PRAGMA foreign_key_check")?;
-    let mut violations = statement.query([])?;
-    if violations.next()?.is_some() {
-        return Err(MemoryError::CorruptDatabase("foreign-key integrity check failed".to_owned()));
-    }
+    kira_core::sqlite::verify_integrity(connection)?;
     Ok(())
 }
 
@@ -1885,12 +1876,7 @@ fn open_verified_backup(path: &Path, character_id: &CharacterId) -> Result<Conne
 }
 
 fn open_read_only_file(path: &Path) -> Result<Connection, MemoryError> {
-    let connection = Connection::open_with_flags(
-        path,
-        OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
-    )?;
-    connection.busy_timeout(BUSY_TIMEOUT)?;
-    Ok(connection)
+    Ok(kira_core::sqlite::open_read_only(path)?)
 }
 
 fn restore_backup_file(
@@ -1923,20 +1909,9 @@ fn create_verified_backup(
     if temporary.exists() {
         fs::remove_file(&temporary)?;
     }
+    kira_core::sqlite::create_online_backup(source, &temporary)?;
     {
-        let mut destination = Connection::open(&temporary)?;
-        destination.busy_timeout(BUSY_TIMEOUT)?;
-        {
-            let mut backup = Backup::new(source, &mut destination)?;
-            backup.run_to_completion(16, Duration::from_millis(10), None)?;
-        }
-        destination.execute_batch("PRAGMA journal_mode=DELETE;")?;
-        let journal_mode: String =
-            destination.query_row("PRAGMA journal_mode", [], |row| row.get(0))?;
-        if !journal_mode.eq_ignore_ascii_case("delete") {
-            return Err(MemoryError::JournalMode { expected: "delete".to_owned(), actual: journal_mode });
-        }
-        verify_integrity(&destination)?;
+        let destination = open_read_only_file(&temporary)?;
         verify_identity(&destination, character_id)?;
     }
     File::open(&temporary)?.sync_all()?;
