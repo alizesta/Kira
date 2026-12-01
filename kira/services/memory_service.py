@@ -133,6 +133,32 @@ class PersonaMemoryService:
             _log.warning("Native memory block unavailable for %s; continuing without memory", character_id, exc_info=True)
             return ""
 
+    def query_from_context(self, context: list[dict[str, Any]] | None) -> str:
+        payload = json.dumps(context or [], ensure_ascii=False, separators=(",", ":"))
+        # This is deterministic prompt-query shaping, not a Python memory fallback.
+        engine = self._engine("kira")
+        return engine.query_from_context(payload)
+
+    @staticmethod
+    def budget_for(settings: dict[str, Any], router=None) -> int:
+        """Keep route-dependent prompt budgeting in Python; memory content policy stays in Rust."""
+        default_budget = 4200
+        try:
+            info = router.preview_route() if router is not None else None
+            if info and info.get("kind") == "local":
+                config = (settings.get("providers") or {}).get("ollama") or {}
+                route = next((item for item in (settings.get("routes") or [])
+                              if item.get("id") == info.get("route_id")), {})
+                num_ctx = int(route.get("num_ctx") or config.get("num_ctx") or 4096)
+                try:
+                    from ..ollama_client import CHARS_PER_TOKEN
+                except ImportError:
+                    CHARS_PER_TOKEN = 3.2
+                return max(800, min(default_budget, int(num_ctx * float(CHARS_PER_TOKEN) * 0.10)))
+        except Exception:
+            _log.debug("Could not calculate route-specific native memory budget", exc_info=True)
+        return default_budget
+
     def needs_summary(self, character_id: str, total: int, window: int) -> bool:
         return bool(self._engine(character_id).needs_summary(max(0, int(total)), max(0, int(window))))
 
