@@ -152,7 +152,14 @@ use std::time::{SystemTime, UNIX_EPOCH};
         let character = CharacterId::new("kira").unwrap();
         let store = MemoryStore::open(&root, &character).unwrap();
 
-        let fact = store.create_fact(&character, &fact_draft("tea"), 10).unwrap();
+        let mut legacy_draft = fact_draft("tea");
+        legacy_draft.legacy = true;
+        legacy_draft.source_kind = "legacy".to_owned();
+        legacy_draft.origin_key = Some("legacy:fact-1".to_owned());
+        let fact = store.create_fact(&character, &legacy_draft, 10).unwrap();
+        let replayed_fact = store.create_fact(&character, &legacy_draft, 11).unwrap();
+        assert_eq!(fact.id, replayed_fact.id);
+        assert_eq!(store.list_legacy_fact_origins(&character).unwrap(), vec!["legacy:fact-1".to_owned()]);
         assert!(store.add_evidence(&character, &fact.id, Some("message-1"), "user", "I like tea", 11).unwrap());
         assert!(!store.add_evidence(&character, &fact.id, Some("message-2"), "user", "I like tea", 12).unwrap());
         assert_eq!(store.evidence_count(&character).unwrap(), 1);
