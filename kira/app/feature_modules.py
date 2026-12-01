@@ -32,7 +32,7 @@ APPLICATION_FEATURE_DEPENDENCIES = {
     "desktop_context": (),
     "provider": (),
     "coding_agent": (),
-    "runtime_settings": (),
+    "runtime_settings": ("memory",),
     "vision": ("game_mode", "desktop_capture"),
     "chat_application": ("chat_history", "conversation_lifecycle"),
     "session_application": ("chat_application",),
