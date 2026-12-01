@@ -1049,6 +1049,14 @@ impl PySelfAwarenessRuntime {
         })
     }
 
+    /// Return the character view as a native Python dictionary.
+    pub fn view<'py>(
+        &self, py: Python<'py>, id: &str, now: f64,
+    ) -> PyResult<Bound<'py, PyAny>> {
+        let encoded = self.view_json(py, id, now)?;
+        py.import("json")?.call_method1("loads", (encoded,))
+    }
+
     pub fn view_json(&self, py: Python<'_>, id: &str, now: f64) -> PyResult<String> {
         self.with_runtime(py, id, move |runtime| {
         let id =
