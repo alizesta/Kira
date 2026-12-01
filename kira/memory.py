@@ -6,7 +6,6 @@ preserves the historical public functions used by existing Kira integrations.
 from __future__ import annotations
 
 import contextlib
-import sqlite3
 from pathlib import Path
 
 from .config import DB_PATH
@@ -171,8 +170,6 @@ def message_id_for(role, content, character_id=None):
 def message_count(character_id=None, conversation_id=None):
     try:
         return repository.message_count(character_id, conversation_id)
-    except (sqlite3.Error, OSError):
-        return 0
     finally:
         _sync_out()
 
