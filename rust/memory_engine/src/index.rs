@@ -382,6 +382,13 @@ mod tests {
             &kira,"test-embedding",1,&[1.0,0.0,0.0],&[created.id.to_string()],10,3
         ).unwrap();
         assert_eq!(semantic.len(),1);
+        let hybrid = kira_store.retrieve_hybrid(
+            &kira, "an unrelated semantic query", Some(&[1.0,0.0,0.0]),
+            Some("test-embedding"), 1, 6, 3,
+            crate::retrieve::DEFAULT_TERM_DF_CAP, 10,
+        ).unwrap();
+        assert!(hybrid.iter().any(|item| item.id == created.id.as_str()),
+            "semantic-only candidates must be hydrated into hybrid results");
         assert!(ren_store.retrieve(&ren,"سفر اضطراب",6,2,crate::retrieve::DEFAULT_TERM_DF_CAP).unwrap().is_empty());
 
         let changed = draft("کاربر درباره گرافیک و بازی صحبت کرد","گرافیک و بازی");
