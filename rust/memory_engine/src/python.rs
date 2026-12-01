@@ -268,6 +268,16 @@ impl PyMemoryEngine {
         })).map_err(|error| error)
     }
 
+    fn initiative_candidates_json(&self, py: Python<'_>, now: i64) -> PyResult<String> {
+        let store = Arc::clone(&self.store);
+        let character = self.character_id.clone();
+        let timeout = self.timeout_ms;
+        py.detach(move || bounded_read(store, timeout, move |store| {
+            let candidates = lifecycle::initiative_candidates(&store, &character, now)?;
+            serde_json::to_string(&candidates).map_err(MemoryError::from)
+        })).map_err(|error| error)
+    }
+
     fn update_item(&self, py: Python<'_>, item_id: &str, text: &str, now: i64) -> PyResult<bool> {
         let store = Arc::clone(&self.store);
         let character = self.character_id.clone();
