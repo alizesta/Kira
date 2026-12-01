@@ -87,6 +87,11 @@
 
 ## Emotion Hardening Task 2 — Rust-Owned Concurrency
 **Status:** [~] — @ChatGPT (2026-12-01)
+
+**Implementation progress (2026-12-01)**
+- Moved stateful PyO3 facade calls onto a Rust-owned per-facade mutex and detached their native work from the GIL. The production integration constructs one facade per character, so Kira, Ren and Mika do not share that mutex.
+- Removed Python `RLock`, `WeakValueDictionary`, transition-lock and lock-order workarounds from `kira/emotion/rust_runtime_integration.py` and `kira/mood.py`. Python now performs adapter lookup only; native calls serialize on the Rust side.
+- Build/import and tests have not been run, per owner-managed verification rules. Final source review and owner concurrency verification remain pending.
 **Depends on:** Task 1 (may be claimed together with it by one agent).
 
 **Scope**
