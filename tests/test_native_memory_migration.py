@@ -168,6 +168,8 @@ class NativeMemoryMigrationTests(unittest.TestCase):
             ({"moments": [None]}, "moments record 0"),
             ({"summaries": [None]}, "summary record 0"),
             ({"voice": [123]}, "voice records"),
+            ({"habits": {"hours": [1]}}, "24 counters"),
+            ({"summaries": [{"id": "s1", "text": "one", "source_ids": "broken-json"}]}, "malformed source_ids"),
         )
         for payload, expected_error in cases:
             with self.subTest(payload=payload), tempfile.TemporaryDirectory() as temp:
@@ -175,6 +177,18 @@ class NativeMemoryMigrationTests(unittest.TestCase):
                 _write_json(root / "kira_persona_memory.json", payload)
                 with self.assertRaisesRegex(RuntimeError, expected_error):
                     build_legacy_bundle(root, "kira")
+
+    def test_conflicting_duplicate_summary_ids_fail_closed(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            _write_json(root / "kira_persona_memory.json", {
+                "summaries": [
+                    {"id": "same-id", "text": "first"},
+                    {"id": "same-id", "text": "different"},
+                ],
+            })
+            with self.assertRaisesRegex(RuntimeError, "Conflicting legacy summaries"):
+                build_legacy_bundle(root, "kira")
 
     def test_migration_marker_is_written_only_after_verification(self):
         with tempfile.TemporaryDirectory() as temp:
