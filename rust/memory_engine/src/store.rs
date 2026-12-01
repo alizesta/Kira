@@ -1880,6 +1880,20 @@ mod tests {
     }
 
     #[test]
+    fn memory_store_keeps_the_existing_character_allowlist() {
+        let root = std::env::temp_dir().join(format!(
+            "kira-memory-character-allowlist-{}",
+            std::process::id()
+        ));
+        let custom = CharacterId::new("custom-character").unwrap();
+        assert!(matches!(
+            MemoryStore::open(&root, &custom),
+            Err(MemoryError::InvalidCharacterId(_))
+        ));
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
     fn editing_fact_content_keeps_its_stable_character_scoped_id() {
         let nonce = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
         let root = std::env::temp_dir().join(format!("kira-memory-fact-id-{nonce}"));
