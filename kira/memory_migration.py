@@ -37,9 +37,9 @@ def _read_json(path: Path) -> dict:
     return payload
 
 
-def _read_evidence_database(path: Path) -> tuple[list[dict], dict]:
+def _read_evidence_database(path: Path) -> tuple[list[dict], dict, list[dict]]:
     if not path.exists():
-        return [], {}
+        return [], {}, []
     uri = path.resolve().as_uri() + "?mode=ro"
     try:
         connection = sqlite3.connect(uri, uri=True, timeout=3)
@@ -60,6 +60,14 @@ def _read_evidence_database(path: Path) -> tuple[list[dict], dict]:
             meta = {}
             if "meta" in tables:
                 meta = {str(row[0]): str(row[1]) for row in connection.execute("SELECT key,value FROM meta")}
+            quarantine = []
+            if "quarantine" in tables:
+                quarantine = [
+                    {"reason": str(row["reason"] or "legacy quarantine"),
+                     "payload": str(row["payload"] or "{}"),
+                     "created_at": _stamp(row["created_at"])}
+                    for row in connection.execute("SELECT reason,payload,created_at FROM quarantine ORDER BY id")
+                ]
             output = []
             for row in facts_rows:
                 old_id = str(row.get("id") or "")
@@ -91,7 +99,7 @@ def _read_evidence_database(path: Path) -> tuple[list[dict], dict]:
                     "updated_at": _stamp(row.get("updated_at"), valid_from),
                     "evidence": proofs,
                 })
-            return output, meta
+            return output, meta, quarantine
         finally:
             connection.close()
     except sqlite3.Error as exc:
@@ -102,7 +110,7 @@ def _persona_bundle(data_dir: Path, character_id: str) -> tuple[dict, dict]:
     persona_path = data_dir / ("kira_persona_memory.json" if character_id == "kira"
                                else f"kira_persona_memory_{character_id}.json")
     persona = _read_json(persona_path)
-    bundle: dict[str, Any] = {"facts": [], "summaries": [], "voice": [], "habits": {}, "metadata": {}}
+    bundle: dict[str, Any] = {"facts": [], "summaries": [], "voice": [], "habits": {}, "quarantine": [], "metadata": {}}
 
     for group, category in (("facts", "permanent"), ("moments", "event")):
         values = persona.get(group, [])
@@ -192,7 +200,8 @@ def build_legacy_bundle(data_dir: Path, character_id: str) -> tuple[dict, dict]:
     bundle, _ = _persona_bundle(data_dir, character_id)
     evidence_path = (data_dir / "kira_evidence.sqlite3" if character_id == "kira"
                      else data_dir / "characters" / character_id / "kira_evidence.sqlite3")
-    evidence_facts, meta = _read_evidence_database(evidence_path)
+    evidence_facts, meta, quarantine = _read_evidence_database(evidence_path)
+    bundle["quarantine"] = quarantine
 
     # Evidence-backed rows are imported first. A persona_id maps them onto the
     # original editable-list ID; unlinked rows retain the legacy ev:<id> key.
@@ -218,6 +227,7 @@ def build_legacy_bundle(data_dir: Path, character_id: str) -> tuple[dict, dict]:
         "evidence": bundle["legacy_evidence_rows"],
         "summaries": len(bundle["summaries"]),
         "voice": len(bundle["voice"]),
+        "quarantine": len(bundle["quarantine"]),
         "habits": bool(bundle.get("habits")),
     }
 
@@ -238,6 +248,7 @@ def migrate_character(engine, data_dir: Path, character_id: str) -> dict:
         "evidence": actual.get("evidence", 0) >= expected["evidence"],
         "summaries": actual.get("summaries", 0) >= expected["summaries"],
         "voice": actual.get("voice", 0) >= min(expected["voice"], 30),
+        "quarantine": actual.get("quarantine", 0) >= expected["quarantine"],
         "habits": not expected["habits"] or bool(actual.get("habits")),
     }
     failed = [key for key, passed in checks.items() if not passed]
