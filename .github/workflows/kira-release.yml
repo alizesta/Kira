@@ -229,6 +229,12 @@ jobs:
       - name: Validate version and build metadata
         run: python scripts/build_metadata.py --check
 
+      - name: Read validated release version
+        id: release-version
+        run: |
+          python scripts/build_metadata.py --print > build-metadata.json
+          python -c "import json, pathlib; data=json.loads(pathlib.Path('build-metadata.json').read_text(encoding='utf-8')); print('version=' + data['version'])" >> "$GITHUB_OUTPUT"
+
       - name: Run portable regression tests (GUI and Windows tests excluded)
         run: >-
           python -m unittest
