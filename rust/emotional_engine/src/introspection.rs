@@ -659,3 +659,101 @@ mod tool_evidence_tests {
         assert_eq!(model.error_count, 1);
     }
 }
+
+pub const MAX_CAPABILITY_NAME_CHARS: usize = 64;
+pub const MAX_EVIDENCE_ID_CHARS: usize = 96;
+pub const MAX_LIMIT_DESCRIPTION_CHARS: usize = 180;
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct UserConfirmedCapabilityOutcome {
+    pub capability: String,
+    pub evidence_id: String,
+    pub limit_recorded: bool,
+    pub correction_recorded: bool,
+}
+
+impl SelfModel {
+    /// Apply explicitly user-confirmed capability evidence and optional correction atomically.
+    pub fn record_user_confirmed_capability(
+        &mut self,
+        character_id: &CharacterId,
+        capability: &str,
+        evidence_id: &str,
+        now: i64,
+        confidence: f64,
+        limit: Option<&str>,
+        correction: bool,
+    ) -> Result<UserConfirmedCapabilityOutcome, SelfModelError> {
+        if !confidence.is_finite() || !(0.0..=1.0).contains(&confidence) || confidence == 0.0 {
+            return Err(SelfModelError::InvalidCapability);
+        }
+        let name: String = capability.split_whitespace().collect::<Vec<_>>().join(" ")
+            .chars().take(MAX_CAPABILITY_NAME_CHARS).collect();
+        let key = evidence_id.trim();
+        let description: String = limit.unwrap_or("").split_whitespace()
+            .collect::<Vec<_>>().join(" ").chars().take(MAX_LIMIT_DESCRIPTION_CHARS).collect();
+        if name.is_empty() || key.is_empty() || key.len() > MAX_EVIDENCE_ID_CHARS {
+            return Err(SelfModelError::InvalidEvidence);
+        }
+        if self.evidence.iter().any(|item| item.id == key) {
+            return Err(SelfModelError::DuplicateEvidence);
+        }
+        self.record_evidence(CapabilityEvidence {
+            id: key.to_owned(),
+            source: EvidenceSource::UserConfirmation,
+            observed_at: now,
+        }, now)?;
+
+        let mut evidence_ids = self.capabilities.iter()
+            .find(|item| item.capability.eq_ignore_ascii_case(&name))
+            .map(|item| item.evidence_ids.clone()).unwrap_or_default();
+        if !evidence_ids.iter().any(|saved| saved == key) {
+            evidence_ids.push(key.to_owned());
+        }
+        if evidence_ids.len() > MAX_EVIDENCE_REFERENCES {
+            let excess = evidence_ids.len() - MAX_EVIDENCE_REFERENCES;
+            evidence_ids.drain(0..excess);
+        }
+        self.set_capability(CapabilityEstimate {
+            capability: name.clone(),
+            confidence,
+            evidence_count: evidence_ids.len() as u32,
+            evidence_status: EvidenceStatus::Verified,
+            evidence_ids,
+            last_verified_at: now,
+        }, now as f64)?;
+
+        if !description.is_empty() {
+            let mut limit_ids = self.limits.iter()
+                .find(|item| item.capability.eq_ignore_ascii_case(&name)
+                    && item.description.eq_ignore_ascii_case(&description))
+                .map(|item| item.evidence_ids.clone()).unwrap_or_default();
+            if !limit_ids.iter().any(|saved| saved == key) {
+                limit_ids.push(key.to_owned());
+            }
+            if limit_ids.len() > MAX_EVIDENCE_REFERENCES {
+                let excess = limit_ids.len() - MAX_EVIDENCE_REFERENCES;
+                limit_ids.drain(0..excess);
+            }
+            self.set_limit(CapabilityLimit {
+                capability: name.clone(),
+                description: description.clone(),
+                confidence,
+                evidence_status: EvidenceStatus::Verified,
+                evidence_ids: limit_ids,
+                last_verified_at: now,
+            }, now as f64)?;
+        }
+        if correction {
+            self.record_verified_correction(character_id, &[key.to_owned()], now)?;
+        }
+
+        Ok(UserConfirmedCapabilityOutcome {
+            capability: name,
+            evidence_id: key.to_owned(),
+            limit_recorded: !description.is_empty(),
+            correction_recorded: correction,
+        })
+    }
+}
+
