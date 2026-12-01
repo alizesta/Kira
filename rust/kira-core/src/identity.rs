@@ -47,6 +47,7 @@ impl fmt::Display for CharacterId {
 pub enum CoreError {
     InvalidCharacterId(String),
     InvalidTimestamp(&'static str),
+    InvalidContract(&'static str),
     #[cfg(feature = "sqlite")]
     Sqlite(rusqlite::Error),
     #[cfg(feature = "sqlite")]
@@ -66,6 +67,7 @@ impl fmt::Display for CoreError {
         match self {
             Self::InvalidCharacterId(_) => f.write_str("InvalidId"),
             Self::InvalidTimestamp(message) => f.write_str(message),
+            Self::InvalidContract(message) => f.write_str(message),
             #[cfg(feature = "sqlite")]
             Self::Sqlite(error) => write!(f, "SQLite error: {error}"),
             #[cfg(feature = "sqlite")]
