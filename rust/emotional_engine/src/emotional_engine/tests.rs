@@ -39,12 +39,13 @@ fn configured_engine_with_relationship_deltas() -> EmotionalEngine {
 #[test]
 fn fresh_python_loaded_epoch_state_does_not_accrue_time_before_first_anchor() {
     let mut state = EmotionalState::default();
+    let mut relationship = RelationshipState::default();
     state.behaviors.clear();
 
-    transitions::advance(&mut state, &RuntimeConfig::default(), 86_400.0).unwrap();
+    transitions::advance(&mut state, &mut relationship, &RuntimeConfig::default(), 86_400.0).unwrap();
 
     assert_eq!(state.energy, 76.0);
-    assert_eq!(state.relationship, Default::default());
+    assert_eq!(relationship, Default::default());
     assert_eq!(state.updated_at, 86_400.0);
     assert_eq!(state.behaviors.get("playful"), Some(&15.0));
     assert_eq!(state.behaviors.get("affectionate"), Some(&14.0));
@@ -79,12 +80,12 @@ fn epoch_state_with_empty_maps_still_recovers_energy_and_relationship() {
     engine.state.emotions.clear();
     engine.state.behaviors.clear();
     engine.state.energy = 76.0;
-    engine.state.relationship.tension = 50.0;
+    engine.relationship.as_mut().unwrap().tension = 50.0;
 
     engine.advance(86_400.0).unwrap();
 
     assert_eq!(engine.state.energy, 100.0);
-    assert_eq!(engine.state.relationship.tension, 48.0);
+    assert_eq!(engine.relationship.as_ref().unwrap().tension, 48.0);
 }
 
 #[test]
@@ -135,7 +136,7 @@ fn unknown_feedback_is_rejected_without_state_change() {
         .observe_relationship_feedback("made_up_feedback")
         .is_err());
     assert!(engine.state.emotions.is_empty());
-    assert_eq!(engine.state.relationship.trust, 50.0);
+    assert_eq!(engine.relationship.as_ref().unwrap().trust, 50.0);
 }
 
 #[test]
@@ -356,7 +357,7 @@ fn zero_elapsed_is_stable_and_extreme_elapsed_saturates_without_overflow() {
     let mut engine = EmotionalEngine::new(1_000.0).unwrap();
     engine.state.emotions.insert("excited".into(), 88.0);
     engine.state.energy = 76.0;
-    engine.state.relationship.tension = 50.0;
+    engine.relationship.as_mut().unwrap().tension = 50.0;
 
     engine.advance(1_000.0).unwrap();
     assert_eq!(engine.state.emotions["excited"], 88.0);
@@ -365,9 +366,9 @@ fn zero_elapsed_is_stable_and_extreme_elapsed_saturates_without_overflow() {
     engine.advance(f64::MAX).unwrap();
     assert!(engine.state.emotions.is_empty());
     assert_eq!(engine.state.energy, 100.0);
-    assert_eq!(engine.state.relationship.tension, 0.0);
+    assert_eq!(engine.relationship.as_ref().unwrap().tension, 0.0);
     assert!(engine.state.energy.is_finite());
-    assert!(engine.state.relationship.tension.is_finite());
+    assert!(engine.relationship.as_ref().unwrap().tension.is_finite());
     assert!(engine.state.updated_at.is_finite());
     assert!(engine.state.emotion_momentum.values().all(|value| value.is_finite()));
 }
@@ -393,12 +394,12 @@ fn serialization_round_trip_preserves_state() {
     assert_eq!(restored.state.emotions, engine.state.emotions);
     assert_eq!(restored.state.energy, engine.state.energy);
     assert_eq!(
-        restored.state.relationship.closeness,
-        engine.state.relationship.closeness
+        restored.relationship.as_ref().unwrap().closeness,
+        engine.relationship.as_ref().unwrap().closeness
     );
     assert_eq!(
-        restored.state.relationship.familiarity,
-        engine.state.relationship.familiarity
+        restored.relationship.as_ref().unwrap().familiarity,
+        engine.relationship.as_ref().unwrap().familiarity
     );
 }
 
@@ -424,32 +425,32 @@ fn configured_relationship_deltas_apply_to_all_relationship_paths() {
         .observe_relationship_signals(vec!["apology".into(), "hostile".into()], false)
         .unwrap();
 
-    assert_eq!(engine.state.relationship.closeness, 29.5);
-    assert!((engine.state.relationship.comfort - 45.3).abs() < 0.0001);
-    assert_eq!(engine.state.relationship.trust, 50.9);
-    assert_eq!(engine.state.relationship.tension, 3.1);
-    assert_eq!(engine.state.relationship.familiarity, 12.6);
+    assert_eq!(engine.relationship.as_ref().unwrap().closeness, 29.5);
+    assert!((engine.relationship.as_ref().unwrap().comfort - 45.3).abs() < 0.0001);
+    assert_eq!(engine.relationship.as_ref().unwrap().trust, 50.9);
+    assert_eq!(engine.relationship.as_ref().unwrap().tension, 3.1);
+    assert_eq!(engine.relationship.as_ref().unwrap().familiarity, 12.6);
 
     engine.observe_relationship_reply(vec!["happy".into()]);
-    assert!((engine.state.relationship.closeness - 30.3).abs() < 0.0001);
+    assert!((engine.relationship.as_ref().unwrap().closeness - 30.3).abs() < 0.0001);
 
     engine
         .observe_relationship_feedback("liked_support")
         .unwrap();
-    assert!((engine.state.relationship.comfort - 46.4).abs() < 0.0001);
-    assert!((engine.state.relationship.trust - 52.1).abs() < 0.0001);
+    assert!((engine.relationship.as_ref().unwrap().comfort - 46.4).abs() < 0.0001);
+    assert!((engine.relationship.as_ref().unwrap().trust - 52.1).abs() < 0.0001);
 
     engine
         .observe_relationship_feedback("disliked_teasing")
         .unwrap();
-    assert!((engine.state.relationship.comfort - 48.6).abs() < 0.0001);
-    assert!((engine.state.relationship.trust - 54.4).abs() < 0.0001);
-    assert!((engine.state.relationship.tension - 2.2).abs() < 0.0001);
+    assert!((engine.relationship.as_ref().unwrap().comfort - 48.6).abs() < 0.0001);
+    assert!((engine.relationship.as_ref().unwrap().trust - 54.4).abs() < 0.0001);
+    assert!((engine.relationship.as_ref().unwrap().tension - 2.2).abs() < 0.0001);
 
     engine
         .observe_relationship_feedback("accuracy_correction")
         .unwrap();
-    assert!((engine.state.relationship.trust - 53.1).abs() < 0.0001);
+    assert!((engine.relationship.as_ref().unwrap().trust - 53.1).abs() < 0.0001);
 }
 
 #[test]
@@ -459,9 +460,9 @@ fn model_inferred_signals_use_configured_relationship_deltas_without_counting_me
         .on_model_signals(vec!["thanks".into()], 1_000.0, 0.6)
         .unwrap();
 
-    assert_eq!(engine.state.relationship.closeness, 29.5);
-    assert!((engine.state.relationship.comfort - 45.7).abs() < 0.0001);
-    assert_eq!(engine.state.relationship.familiarity, 12.0);
+    assert_eq!(engine.relationship.as_ref().unwrap().closeness, 29.5);
+    assert!((engine.relationship.as_ref().unwrap().comfort - 45.7).abs() < 0.0001);
+    assert_eq!(engine.relationship.as_ref().unwrap().familiarity, 12.0);
 }
 
 #[test]
@@ -486,9 +487,9 @@ fn partial_relationship_delta_json_keeps_python_defaults_and_ignores_unknown_key
         .observe_user_message(vec!["thanks".into()], 1_000.0)
         .unwrap();
 
-    assert_eq!(engine.state.relationship.closeness, 28.5);
-    assert_eq!(engine.state.relationship.comfort, 45.1);
-    assert!((engine.state.relationship.familiarity - 12.025).abs() < 0.0001);
+    assert_eq!(engine.relationship.as_ref().unwrap().closeness, 28.5);
+    assert_eq!(engine.relationship.as_ref().unwrap().comfort, 45.1);
+    assert!((engine.relationship.as_ref().unwrap().familiarity - 12.025).abs() < 0.0001);
 }
 
 #[test]
@@ -588,15 +589,15 @@ fn restore_keeps_full_runtime_and_relationship_delta_policy() {
     restored
         .observe_relationship_signals(vec!["thanks".into()], false)
         .unwrap();
-    assert_eq!(restored.state.relationship.closeness, 31.0);
+    assert_eq!(restored.relationship.as_ref().unwrap().closeness, 31.0);
 
     restored
         .observe_relationship_signals(vec!["hostile".into()], false)
         .unwrap();
-    assert_eq!(restored.state.relationship.tension, 3.1);
+    assert_eq!(restored.relationship.as_ref().unwrap().tension, 3.1);
 
     restored.advance(1_060.0).unwrap();
-    assert!((restored.state.relationship.tension - (3.1 - 4.0 * 60.0 / 86_400.0)).abs() < 0.0001);
+    assert!((restored.relationship.as_ref().unwrap().tension - (3.1 - 4.0 * 60.0 / 86_400.0)).abs() < 0.0001);
     assert!((restored.state.energy - 74.1).abs() < 0.0001);
     restored.observe_user_message(Vec::new(), 1_100.0).unwrap();
     assert_eq!(restored.state.emotions["bored"], 6.0);
@@ -637,24 +638,24 @@ fn configured_policy_and_batched_message_match_python_runtime_rules() {
 
     // Duplicate signals are ignored; one energy charge and one message count apply.
     assert!((engine.state.energy - 73.5).abs() < 0.0001);
-    assert!((engine.state.relationship.closeness - 28.12).abs() < 0.0001);
-    assert!((engine.state.relationship.comfort - 45.1).abs() < 0.0001);
-    assert!((engine.state.relationship.familiarity - 12.025).abs() < 0.0001);
+    assert!((engine.relationship.as_ref().unwrap().closeness - 28.12).abs() < 0.0001);
+    assert!((engine.relationship.as_ref().unwrap().comfort - 45.1).abs() < 0.0001);
+    assert!((engine.relationship.as_ref().unwrap().familiarity - 12.025).abs() < 0.0001);
     assert_eq!(engine.state.last_signal, "praise");
 
     engine
         .observe_reply(vec!["happy".into()], 40.0, 1_000.0)
         .unwrap();
     assert!((engine.state.energy - 72.25).abs() < 0.0001);
-    engine.state.relationship.tension = 8.0;
+    engine.relationship.as_mut().unwrap().tension = 8.0;
     engine.advance(1_060.0).unwrap();
     assert!((engine.state.emotions["sad"] - 7.5).abs() < 0.001);
     assert!((engine.state.energy - 72.85).abs() < 0.0001);
-    assert!((engine.state.relationship.tension - (8.0 - 4.0 * 60.0 / 86_400.0)).abs() < 0.0001);
-    let tension_after_elapsed = engine.state.relationship.tension;
+    assert!((engine.relationship.as_ref().unwrap().tension - (8.0 - 4.0 * 60.0 / 86_400.0)).abs() < 0.0001);
+    let tension_after_elapsed = engine.relationship.as_ref().unwrap().tension;
     engine.advance(1_060.0).unwrap();
     assert!(engine.advance(1_000.0).is_err());
-    assert_eq!(engine.state.relationship.tension, tension_after_elapsed);
+    assert_eq!(engine.relationship.as_ref().unwrap().tension, tension_after_elapsed);
 }
 
 #[test]
@@ -684,7 +685,7 @@ fn unknown_batched_signals_are_ignored_like_python_without_dropping_the_message(
         "down,not_a_real_signal,thanks"
     );
     // Unknown tags do not block the normal one-message familiarity increment.
-    assert!((engine.state.relationship.familiarity - 12.025).abs() < 0.0001);
+    assert!((engine.relationship.as_ref().unwrap().familiarity - 12.025).abs() < 0.0001);
 }
 
 #[test]
@@ -778,7 +779,7 @@ fn model_signals_apply_reduced_effects_without_energy_or_message_count() {
     assert_eq!(engine.state.behaviors["teasing"], 0.0);
     assert_eq!(engine.state.behaviors["sarcastic"], 0.0);
     assert_eq!(engine.state.energy, 76.0);
-    assert_eq!(engine.state.relationship.familiarity, 12.0);
+    assert_eq!(engine.relationship.as_ref().unwrap().familiarity, 12.0);
     assert_eq!(engine.state.last_signal, "");
     assert_eq!(engine.state.last_user_signals, vec!["down"]);
     assert_eq!(engine.state.recent_events.len(), 1);
@@ -793,7 +794,7 @@ fn model_signals_skip_message_signals_and_deduplicate_new_signals() {
         .observe_user_message(vec!["down".into()], 1_000.0)
         .unwrap();
     let energy_after_message = engine.state.energy;
-    let familiarity_after_message = engine.state.relationship.familiarity;
+    let familiarity_after_message = engine.relationship.as_ref().unwrap().familiarity;
 
     engine
         .on_model_signals(
@@ -815,11 +816,11 @@ fn model_signals_skip_message_signals_and_deduplicate_new_signals() {
     assert_eq!(engine.state.last_user_signals, vec!["down", "thanks"]);
     assert_eq!(engine.state.energy, energy_after_message);
     assert_eq!(
-        engine.state.relationship.familiarity,
+        engine.relationship.as_ref().unwrap().familiarity,
         familiarity_after_message
     );
-    assert!((engine.state.relationship.closeness - 28.12).abs() < 0.0001);
-    assert!((engine.state.relationship.comfort - 45.10).abs() < 0.0001);
+    assert!((engine.relationship.as_ref().unwrap().closeness - 28.12).abs() < 0.0001);
+    assert!((engine.relationship.as_ref().unwrap().comfort - 45.10).abs() < 0.0001);
     assert_eq!(engine.state.recent_events.last().unwrap().detail, "thanks");
 }
 
@@ -841,6 +842,7 @@ fn repeated_or_unknown_model_signals_do_not_add_events_or_mutate_state() {
     assert_eq!(engine.state.last_user_signals, vec!["gaming", "joke"]);
     assert_eq!(engine.state.recent_events[0].detail, "gaming,joke");
     let before = engine.state.clone();
+    let before_relationship = engine.relationship.clone();
 
     engine
         .on_model_signals(
@@ -852,7 +854,7 @@ fn repeated_or_unknown_model_signals_do_not_add_events_or_mutate_state() {
 
     assert_eq!(engine.state.emotions, before.emotions);
     assert_eq!(engine.state.behaviors, before.behaviors);
-    assert_eq!(engine.state.relationship, before.relationship);
+    assert_eq!(engine.relationship.as_ref().unwrap(), before_relationship.as_ref().unwrap());
     assert_eq!(engine.state.energy, before.energy);
     assert_eq!(engine.state.last_user_signals, before.last_user_signals);
     assert_eq!(engine.state.recent_events.len(), before.recent_events.len());
@@ -868,9 +870,9 @@ fn zero_weight_model_signals_keep_relationship_semantics() {
     assert_eq!(engine.state.emotions["grateful"], 0.0);
     assert_eq!(engine.state.emotions["happy"], 0.0);
     assert_eq!(engine.state.emotions["content"], 0.0);
-    assert_eq!(engine.state.relationship.closeness, 28.12);
-    assert_eq!(engine.state.relationship.comfort, 45.1);
-    assert_eq!(engine.state.relationship.familiarity, 12.0);
+    assert_eq!(engine.relationship.as_ref().unwrap().closeness, 28.12);
+    assert_eq!(engine.relationship.as_ref().unwrap().comfort, 45.1);
+    assert_eq!(engine.relationship.as_ref().unwrap().familiarity, 12.0);
     assert_eq!(engine.state.energy, 76.0);
     assert_eq!(engine.state.recent_events[0].name, "model_user_signal");
 }
@@ -1044,8 +1046,9 @@ fn pure_transition_advance_updates_emotion_energy_and_relationship_together() {
         updated_at: 1_000.0,
         ..EmotionalState::default()
     };
+    let mut relationship = RelationshipState::default();
     state.emotions.insert("sad".to_string(), 20.0);
-    state.relationship.tension = 8.0;
+    relationship.tension = 8.0;
     let config = RuntimeConfig {
         emotion_half_life_s: 60.0,
         energy_recovery_per_second: 0.01,
@@ -1053,11 +1056,11 @@ fn pure_transition_advance_updates_emotion_energy_and_relationship_together() {
         ..RuntimeConfig::default()
     };
 
-    super::transitions::advance(&mut state, &config, 1_060.0).unwrap();
+    super::transitions::advance(&mut state, &mut relationship, &config, 1_060.0).unwrap();
 
     assert_eq!(state.emotions["sad"], 10.0);
     assert!((state.energy - 76.6).abs() < 0.0001);
-    assert!((state.relationship.tension - (8.0 - 4.0 * 60.0 / 86_400.0)).abs() < 0.0001);
+    assert!((relationship.tension - (8.0 - 4.0 * 60.0 / 86_400.0)).abs() < 0.0001);
     assert_eq!(state.updated_at, 1_060.0);
 }
 
@@ -1068,9 +1071,11 @@ fn pure_user_message_transition_preserves_single_charge_and_relationship_count()
         ..EmotionalState::default()
     };
     let config = RuntimeConfig::default();
+    let mut relationship = RelationshipState::default();
 
     super::transitions::observe_user_message(
         &mut state,
+        &mut relationship,
         &config,
         vec!["thanks".to_string(), "thanks".to_string()],
         1_000.0,
@@ -1079,8 +1084,8 @@ fn pure_user_message_transition_preserves_single_charge_and_relationship_count()
 
     assert_eq!(state.emotions["grateful"], 12.0);
     assert!((state.energy - 75.3).abs() < 0.0001);
-    assert!((state.relationship.closeness - 28.12).abs() < 0.0001);
-    assert!((state.relationship.familiarity - 12.025).abs() < 0.0001);
+    assert!((relationship.closeness - 28.12).abs() < 0.0001);
+    assert!((relationship.familiarity - 12.025).abs() < 0.0001);
     assert_eq!(state.recent_events.len(), 1);
     assert_eq!(state.recent_events[0].name, "user_message");
 }
@@ -1089,12 +1094,13 @@ fn pure_user_message_transition_preserves_single_charge_and_relationship_count()
 fn pure_state_decoder_rejects_unknown_emotions_and_out_of_range_relationships() {
     let valid = r#"{"schema":1,"updated_at":1000.0,"emotions":{},"behaviors":{},"energy":76.0,"relationship":{"trust":50.0,"closeness":28.0,"familiarity":12.0,"comfort":45.0,"tension":0.0},"last_signal":""}"#;
     assert!(super::state::decode(valid).is_ok());
+    assert!(super::relationship_from_state_json(valid).is_ok());
 
     let unknown_emotion = valid.replace("\"emotions\":{}", "\"emotions\":{\"unsupported\":1.0}");
     assert!(super::state::decode(&unknown_emotion).is_err());
 
     let invalid_relationship = valid.replace("\"tension\":0.0", "\"tension\":101.0");
-    assert!(super::state::decode(&invalid_relationship).is_err());
+    assert!(super::relationship_from_state_json(&invalid_relationship).is_err());
 
     let invalid_last_interaction = valid.replace(
         r#""last_signal":"""#,

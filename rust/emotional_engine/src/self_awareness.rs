@@ -394,8 +394,7 @@ impl SelfAwarenessRuntime {
         now: f64,
     ) -> Result<(), SelfAwarenessError> {
         self.state_mut(id)?
-            .emotional_engine_mut(id)?
-            .observe_typed_turn(&turn.signals, &turn.model_signals, turn.model_weight, now)
+            .observe_typed_turn(id, &turn.signals, &turn.model_signals, turn.model_weight, now)
             .map_err(SelfAwarenessError::Emotion)
     }
 
@@ -406,8 +405,7 @@ impl SelfAwarenessRuntime {
         now: f64,
     ) -> Result<(), SelfAwarenessError> {
         self.state_mut(id)?
-            .emotional_engine_mut(id)?
-            .observe_typed_reply(&reply.emotions, reply.intensity, now)
+            .observe_typed_reply(id, &reply.emotions, reply.intensity, now)
             .map_err(SelfAwarenessError::Emotion)
     }
 
@@ -432,8 +430,7 @@ impl SelfAwarenessRuntime {
         now: f64,
     ) -> Result<(), SelfAwarenessError> {
         self.state_mut(id)?
-            .emotional_engine_mut(id)?
-            .trigger_typed_event(event, detail, effects, now)
+            .trigger_typed_event(id, event, detail, effects, now)
             .map_err(SelfAwarenessError::Emotion)
     }
 
@@ -529,9 +526,8 @@ impl SelfAwarenessRuntime {
             display_name: state.profile().display_name.clone(),
             identity_version: state.profile().identity_version,
             emotional_state_json: state
-                .emotional_engine(id)?
-                .to_state_json()
-                .map_err(SelfAwarenessError::Emotion)?,
+                .emotional_state_json(id)
+                .map_err(SelfAwarenessError::Snapshot)?,
             verified_capabilities: Vec::new(),
             inferred_capabilities: Vec::new(),
             unknown_capabilities: Vec::new(),

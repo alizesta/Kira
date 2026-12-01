@@ -1,6 +1,5 @@
 //! Serializable emotional state and deterministic numeric transition helpers.
 use super::signal_effects::{BEHAVIORS, EMOTIONS};
-use crate::relationship::RelationshipState;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
@@ -18,7 +17,6 @@ pub(super) struct EmotionalState {
     pub(super) emotions: BTreeMap<String, f64>,
     pub(super) behaviors: BTreeMap<String, f64>,
     pub(super) energy: f64,
-    pub(super) relationship: RelationshipState,
     #[serde(default)]
     pub(super) last_signal: String,
     #[serde(default)]
@@ -48,7 +46,6 @@ impl Default for EmotionalState {
                 ("sarcastic".to_string(), 6.0),
             ]),
             energy: 76.0,
-            relationship: RelationshipState::default(),
             last_signal: String::new(),
             last_interaction: 0.0,
             last_user_signals: Vec::new(),
@@ -134,16 +131,6 @@ pub(super) fn decode(payload: &str) -> Result<EmotionalState, String> {
     let invalid_behaviors = state.behaviors.iter().any(|(key, value)| {
         !BEHAVIORS.contains(&key.as_str()) || !value.is_finite() || !(0.0..=100.0).contains(value)
     });
-    let relationship_values = [
-        state.relationship.trust,
-        state.relationship.closeness,
-        state.relationship.familiarity,
-        state.relationship.comfort,
-        state.relationship.tension,
-    ];
-    let invalid_relationship = relationship_values
-        .iter()
-        .any(|value| !value.is_finite() || !(0.0..=100.0).contains(value));
     let invalid_momentum = state.emotion_momentum.iter().any(|(key, value)| {
         !EMOTIONS.contains(&key.as_str()) || !value.is_finite() || !(-100.0..=100.0).contains(value)
     }) || state.active_emotion.as_ref().is_some_and(|name| {
@@ -166,7 +153,6 @@ pub(super) fn decode(payload: &str) -> Result<EmotionalState, String> {
         || !(0.0..=100.0).contains(&state.energy)
         || invalid_emotions
         || invalid_behaviors
-        || invalid_relationship
         || invalid_recent_events
         || invalid_momentum
     {

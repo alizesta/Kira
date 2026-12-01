@@ -17,6 +17,7 @@ use self::state::EmotionalState;
 use crate::events::{
     EmotionEvent, EmotionEventPayload, FeedbackCategory, RuntimeEventEffects, UserSignal,
 };
+use crate::relationship::RelationshipState;
 use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyList};
 
@@ -25,6 +26,7 @@ use pyo3::types::{PyDict, PyList};
 pub struct EmotionalEngine {
     state: EmotionalState,
     config: RuntimeConfig,
+    relationship: Option<RelationshipState>,
 }
 
 #[pymethods]
@@ -83,8 +85,9 @@ impl EmotionalEngine {
 
     /// Advance decay and energy recovery using a caller-supplied Unix timestamp.
     pub fn advance(&mut self, now: f64) -> PyResult<()> {
-        transitions::advance(&mut self.state, &self.config, now)
-            .map_err(pyo3::exceptions::PyValueError::new_err)
+        self.with_standalone_relationship(|state, relationship, config| {
+            transitions::advance(state, relationship, config, now)
+        }).map_err(pyo3::exceptions::PyValueError::new_err)
     }
 
     /// Apply a single classified signal using the message-level compatibility path.
@@ -137,8 +140,9 @@ impl EmotionalEngine {
     /// Time progression, energy cost and relationship message counting happen once
     /// per message, not once per signal. Inputs are fully validated before mutation.
     pub fn observe_user_message(&mut self, signals: Vec<String>, now: f64) -> PyResult<()> {
-        transitions::observe_user_message(&mut self.state, &self.config, signals, now)
-            .map_err(pyo3::exceptions::PyValueError::new_err)
+        self.with_standalone_relationship(|state, relationship, config| {
+            transitions::observe_user_message(state, relationship, config, signals, now)
+        }).map_err(pyo3::exceptions::PyValueError::new_err)
     }
 
     /// Apply additional user signals inferred by the language model.
@@ -152,14 +156,18 @@ impl EmotionalEngine {
         now: f64,
         weight: f64,
     ) -> PyResult<()> {
-        transitions::on_model_signals(&mut self.state, &self.config, signals, now, weight)
-            .map_err(pyo3::exceptions::PyValueError::new_err)
+        self.with_standalone_relationship(|state, relationship, config| {
+            transitions::on_model_signals(state, relationship, config, signals, now, weight)
+        }).map_err(pyo3::exceptions::PyValueError::new_err)
     }
 
     /// Manually advance relationship time only when `advance(now)` has not already
     /// processed the same elapsed interval. Never apply the same interval twice.
-    pub fn advance_relationship(&mut self, elapsed_seconds: f64) {
-        transitions::advance_relationship(&mut self.state, &self.config, elapsed_seconds);
+    pub fn advance_relationship(&mut self, elapsed_seconds: f64) -> PyResult<()> {
+        self.with_standalone_relationship(|_state, relationship, config| {
+            transitions::advance_relationship(relationship, config, elapsed_seconds);
+            Ok(())
+        }).map_err(pyo3::exceptions::PyValueError::new_err)
     }
 
     /// Apply already-classified relationship signals. Unknown values are rejected.
@@ -168,22 +176,22 @@ impl EmotionalEngine {
         signals: Vec<String>,
         count_message: bool,
     ) -> PyResult<()> {
-        transitions::observe_relationship_signals(
-            &mut self.state,
-            &self.config,
-            signals,
-            count_message,
-        )
-        .map_err(pyo3::exceptions::PyValueError::new_err)
+        self.with_standalone_relationship(|_state, relationship, config| {
+            transitions::observe_relationship_signals(relationship, config, signals, count_message)
+        }).map_err(pyo3::exceptions::PyValueError::new_err)
     }
 
-    pub fn observe_relationship_reply(&mut self, emotions: Vec<String>) {
-        transitions::observe_relationship_reply(&mut self.state, &self.config, emotions);
+    pub fn observe_relationship_reply(&mut self, emotions: Vec<String>) -> PyResult<()> {
+        self.with_standalone_relationship(|_state, relationship, config| {
+            transitions::observe_relationship_reply(relationship, config, emotions);
+            Ok(())
+        }).map_err(pyo3::exceptions::PyValueError::new_err)
     }
 
     pub fn observe_relationship_feedback(&mut self, category: &str) -> PyResult<()> {
-        transitions::observe_relationship_feedback(&mut self.state, &self.config, category)
-            .map_err(pyo3::exceptions::PyValueError::new_err)
+        self.with_standalone_relationship(|state, relationship, config| {
+            transitions::observe_relationship_feedback(state, relationship, config, category)
+        }).map_err(pyo3::exceptions::PyValueError::new_err)
     }
 
     /// Apply a configured emotion-library event through its numeric runtime effects.
@@ -198,8 +206,9 @@ impl EmotionalEngine {
     ) -> PyResult<()> {
         let effects = RuntimeEventEffects::from_json(effects_json)
             .map_err(pyo3::exceptions::PyValueError::new_err)?;
-        transitions::trigger_event(&mut self.state, &self.config, event, detail, now, &effects)
-            .map_err(pyo3::exceptions::PyValueError::new_err)
+        self.with_standalone_relationship(|state, relationship, config| {
+            transitions::trigger_event(state, relationship, config, event, detail, now, &effects)
+        }).map_err(pyo3::exceptions::PyValueError::new_err)
     }
 
     /// Carry forward emotions selected for the character's last reply.
@@ -210,8 +219,9 @@ impl EmotionalEngine {
         intensity: f64,
         now: f64,
     ) -> PyResult<()> {
-        transitions::observe_reply(&mut self.state, &self.config, emotions, intensity, now)
-            .map_err(pyo3::exceptions::PyValueError::new_err)
+        self.with_standalone_relationship(|state, relationship, config| {
+            transitions::observe_reply(state, relationship, config, emotions, intensity, now)
+        }).map_err(pyo3::exceptions::PyValueError::new_err)
     }
 
     fn snapshot(&mut self, py: Python<'_>, now: f64) -> PyResult<Py<PyDict>> {
@@ -224,12 +234,16 @@ impl EmotionalEngine {
         for (key, value) in &self.state.behaviors {
             behaviors.set_item(key, value)?;
         }
+        let relationship_state = self.relationship.as_ref()
+            .ok_or_else(|| pyo3::exceptions::PyValueError::new_err(
+                "relationship state is owned by CharacterState",
+            ))?;
         let relationship = PyDict::new(py);
-        relationship.set_item("trust", self.state.relationship.trust)?;
-        relationship.set_item("closeness", self.state.relationship.closeness)?;
-        relationship.set_item("familiarity", self.state.relationship.familiarity)?;
-        relationship.set_item("comfort", self.state.relationship.comfort)?;
-        relationship.set_item("tension", self.state.relationship.tension)?;
+        relationship.set_item("trust", relationship_state.trust)?;
+        relationship.set_item("closeness", relationship_state.closeness)?;
+        relationship.set_item("familiarity", relationship_state.familiarity)?;
+        relationship.set_item("comfort", relationship_state.comfort)?;
+        relationship.set_item("tension", relationship_state.tension)?;
         let result = PyDict::new(py);
         result.set_item("schema", self.state.schema)?;
         result.set_item("updated_at", self.state.updated_at)?;
@@ -259,14 +273,17 @@ impl EmotionalEngine {
     }
 
     pub fn to_json(&self) -> PyResult<String> {
-        serde_json::to_string(&self.state)
-            .map_err(|error| pyo3::exceptions::PyValueError::new_err(error.to_string()))
+        self.to_state_json().map_err(pyo3::exceptions::PyValueError::new_err)
     }
 
     #[staticmethod]
     fn from_json(payload: &str) -> PyResult<Self> {
         let state = Self::decode_state(payload)?;
-        Self::from_state_and_config(state, RuntimeConfig::default())
+        let relationship = relationship_from_state_json(payload)
+            .map_err(pyo3::exceptions::PyValueError::new_err)?;
+        let mut engine = Self::from_state_and_config(state, RuntimeConfig::default())?;
+        engine.relationship = Some(relationship);
+        Ok(engine)
     }
 
     /// Restore persisted state while retaining the caller's current runtime policy.
@@ -304,7 +321,11 @@ impl EmotionalEngine {
         .resolve(relationship_deltas_json)
         .map_err(pyo3::exceptions::PyValueError::new_err)?;
         let state = Self::decode_state(payload)?;
-        Self::from_state_and_config(state, config)
+        let relationship = relationship_from_state_json(payload)
+            .map_err(pyo3::exceptions::PyValueError::new_err)?;
+        let mut engine = Self::from_state_and_config(state, config)?;
+        engine.relationship = Some(relationship);
+        Ok(engine)
     }
 }
 
@@ -389,7 +410,7 @@ impl EmotionalEngine {
             ..EmotionalState::default()
         };
         let config = RuntimeConfig::default().validate()?;
-        Ok(Self { state, config })
+        Ok(Self { state, config, relationship: Some(RelationshipState::default()) })
     }
 
     /// Advance the deterministic state through the native Rust API.
@@ -404,8 +425,25 @@ impl EmotionalEngine {
     }
 
     pub fn advance_native(&mut self, now: f64) -> Result<(), String> {
-        self.validate_advance_time(now)?;
-        transitions::advance(&mut self.state, &self.config, now)
+        self.with_standalone_relationship(|state, relationship, config| {
+            if !now.is_finite() || now < state.updated_at {
+                return Err("emotional state timestamp cannot move backwards".to_string());
+            }
+            transitions::advance(state, relationship, config, now)
+        })
+    }
+
+    pub(crate) fn advance_native_with_relationship(
+        &mut self,
+        now: f64,
+        relationship: &mut RelationshipState,
+    ) -> Result<(), String> {
+        self.with_relationship(relationship, |state, relation, config| {
+            if !now.is_finite() || now < state.updated_at {
+                return Err("emotional state timestamp cannot move backwards".to_string());
+            }
+            transitions::advance(state, relation, config, now)
+        })
     }
 
     /// Apply one canonical event exactly once. All validation and transitions happen
@@ -420,119 +458,88 @@ impl EmotionalEngine {
         event: &EmotionEvent,
         profile_traits: &std::collections::BTreeMap<String, f64>,
     ) -> Result<bool, String> {
-        event.validate()?;
-        let mut next = self.state.clone();
-        match &event.payload {
-            EmotionEventPayload::UserMessage { signals } => {
-                let names = signals
-                    .iter()
-                    .map(|signal| signal.as_str().to_string())
-                    .collect();
-                transitions::observe_user_message_with_confidence(
-                    &mut next,
-                    &self.config,
-                    names,
-                    event.occurred_at,
-                    event.confidence,
-                )?;
-            }
-            EmotionEventPayload::MemoryCreated { .. }
-            | EmotionEventPayload::MemoryReinforced { .. }
-            | EmotionEventPayload::MemoriesPruned => {
-                transitions::advance(&mut next, &self.config, event.occurred_at)?;
-            }
-            EmotionEventPayload::Feedback {
-                category,
-                evidence_confidence,
-            } => {
-                transitions::advance(&mut next, &self.config, event.occurred_at)?;
-                transitions::observe_relationship_feedback_with_confidence(
-                    &mut next,
-                    &self.config,
-                    category.as_str(),
-                    *evidence_confidence * event.confidence,
-                )?;
-            }
-            EmotionEventPayload::ModelSignals { signals, weight } => {
-                let names = signals
-                    .iter()
-                    .map(|signal| signal.as_str().to_string())
-                    .collect();
-                transitions::on_model_signals(
-                    &mut next,
-                    &self.config,
-                    names,
-                    event.occurred_at,
-                    *weight * event.confidence,
-                )?;
-            }
-            EmotionEventPayload::Reply {
-                emotions,
-                intensity,
-            } => {
-                transitions::observe_reply(
-                    &mut next,
-                    &self.config,
-                    emotions.clone(),
-                    *intensity * event.confidence,
-                    event.occurred_at,
-                )?;
-                transitions::observe_relationship_reply(&mut next, &self.config, emotions.clone());
-            }
-            EmotionEventPayload::LibraryEvent {
-                name,
-                detail,
-                effects,
-            } => {
-                let mut scaled_effects = effects.clone();
-                for amount in scaled_effects.runtime_emotions.values_mut() {
-                    *amount *= event.confidence;
-                }
-                for amount in scaled_effects.runtime_behaviors.values_mut() {
-                    *amount *= event.confidence;
-                }
-                transitions::trigger_event(
-                    &mut next,
-                    &self.config,
-                    name,
-                    detail.as_deref(),
-                    event.occurred_at,
-                    &scaled_effects,
-                )?;
-            }
-            EmotionEventPayload::Absence { elapsed_seconds } => {
-                transitions::observe_absence(
-                    &mut next,
-                    &self.config,
-                    *elapsed_seconds,
-                    event.occurred_at,
-                )?;
-            }
-            EmotionEventPayload::Return => {
-                transitions::observe_return(&mut next, &self.config, event.occurred_at)?;
-            }
-            EmotionEventPayload::Initiative {
-                kind,
-                intensity,
-                detail,
-            } => {
-                transitions::observe_initiative(
-                    &mut next,
-                    &self.config,
-                    profile_traits,
-                    kind,
-                    *intensity * event.confidence,
-                    detail.as_deref(),
-                    event.occurred_at,
-                )?;
-            }
-            EmotionEventPayload::Reset => {
-                transitions::reset(&mut next, event.occurred_at)?;
-            }
-        }
+        let mut relationship = self.relationship.clone().ok_or_else(|| {
+            "relationship state is owned by CharacterState".to_string()
+        })?;
+        let applied = self.apply_event_with_profile_and_relationship(event, profile_traits, &mut relationship)?;
+        self.relationship = Some(relationship);
+        Ok(applied)
+    }
 
-        self.state = next;
-        Ok(true)
+    pub(crate) fn apply_event_with_profile_and_relationship(
+        &mut self,
+        event: &EmotionEvent,
+        profile_traits: &std::collections::BTreeMap<String, f64>,
+        relationship: &mut RelationshipState,
+    ) -> Result<bool, String> {
+        event.validate()?;
+        self.with_relationship(relationship, |state, relation, config| {
+            match &event.payload {
+                EmotionEventPayload::UserMessage { signals } => {
+                    let names = signals.iter().map(|signal| signal.as_str().to_string()).collect();
+                    transitions::observe_user_message_with_confidence(
+                        state, relation, config, names, event.occurred_at, event.confidence,
+                    )?;
+                }
+                EmotionEventPayload::MemoryCreated { .. }
+                | EmotionEventPayload::MemoryReinforced { .. }
+                | EmotionEventPayload::MemoriesPruned => {
+                    transitions::advance(state, relation, config, event.occurred_at)?;
+                }
+                EmotionEventPayload::Feedback { category, evidence_confidence } => {
+                    transitions::advance(state, relation, config, event.occurred_at)?;
+                    transitions::observe_relationship_feedback_with_confidence(
+                        state, relation, config, category.as_str(),
+                        *evidence_confidence * event.confidence,
+                    )?;
+                }
+                EmotionEventPayload::ModelSignals { signals, weight } => {
+                    let names = signals.iter().map(|signal| signal.as_str().to_string()).collect();
+                    transitions::on_model_signals(
+                        state, relation, config, names, event.occurred_at,
+                        *weight * event.confidence,
+                    )?;
+                }
+                EmotionEventPayload::Reply { emotions, intensity } => {
+                    transitions::observe_reply(
+                        state, relation, config, emotions.clone(),
+                        *intensity * event.confidence, event.occurred_at,
+                    )?;
+                    transitions::observe_relationship_reply(relation, config, emotions.clone());
+                }
+                EmotionEventPayload::LibraryEvent { name, detail, effects } => {
+                    let mut scaled_effects = effects.clone();
+                    for amount in scaled_effects.runtime_emotions.values_mut() {
+                        *amount *= event.confidence;
+                    }
+                    for amount in scaled_effects.runtime_behaviors.values_mut() {
+                        *amount *= event.confidence;
+                    }
+                    transitions::trigger_event(
+                        state, relation, config, name, detail.as_deref(),
+                        event.occurred_at, &scaled_effects,
+                    )?;
+                }
+                EmotionEventPayload::Absence { elapsed_seconds } => {
+                    transitions::observe_absence(
+                        state, relation, config, *elapsed_seconds, event.occurred_at,
+                    )?;
+                }
+                EmotionEventPayload::Return => {
+                    transitions::observe_return(state, relation, config, event.occurred_at)?;
+                }
+                EmotionEventPayload::Initiative { kind, intensity, detail } => {
+                    transitions::observe_initiative(
+                        state, relation, config, profile_traits, kind,
+                        *intensity * event.confidence, detail.as_deref(), event.occurred_at,
+                    )?;
+                }
+                EmotionEventPayload::Reset => {
+                    transitions::reset(state, relation, event.occurred_at)?;
+                }
+            }
+            Ok(true)
+        })
     }
 
     pub fn state_updated_at(&self) -> f64 {
@@ -541,7 +548,22 @@ impl EmotionalEngine {
 
     /// Serialize only the domain state; runtime policy remains supplied by the adapter.
     pub fn to_state_json(&self) -> Result<String, String> {
-        serde_json::to_string(&self.state).map_err(|error| error.to_string())
+        let relationship = self.relationship.as_ref().ok_or_else(|| {
+            "relationship state is owned by CharacterState".to_string()
+        })?;
+        self.to_state_json_with_relationship(relationship)
+    }
+
+    pub(crate) fn to_state_json_with_relationship(
+        &self,
+        relationship: &RelationshipState,
+    ) -> Result<String, String> {
+        let mut value = serde_json::to_value(&self.state).map_err(|error| error.to_string())?;
+        value.as_object_mut()
+            .ok_or_else(|| "emotional state snapshot must be an object".to_string())?
+            .insert("relationship".to_owned(), serde_json::to_value(relationship)
+                .map_err(|error| error.to_string())?);
+        serde_json::to_string(&value).map_err(|error| error.to_string())
     }
 
     /// Serialize the validated runtime policy so a new aggregate can recover exact behavior.
@@ -555,15 +577,27 @@ impl EmotionalEngine {
         config_payload: &str,
         now: f64,
     ) -> Result<Self, String> {
+        let (mut engine, relationship) =
+            Self::from_snapshot_parts_for_aggregate(state_payload, config_payload, now)?;
+        engine.relationship = Some(relationship);
+        Ok(engine)
+    }
+
+    pub(crate) fn from_snapshot_parts_for_aggregate(
+        state_payload: &str,
+        config_payload: &str,
+        now: f64,
+    ) -> Result<(Self, RelationshipState), String> {
         if !now.is_finite() || now < 0.0 {
             return Err("now must be a finite non-negative timestamp".to_string());
         }
         let state = state::decode(state_payload)?;
         state.validate_at(now)?;
+        let relationship = relationship_from_state_json(state_payload)?;
         let config: RuntimeConfig = serde_json::from_str(config_payload)
             .map_err(|error| format!("invalid runtime policy snapshot: {error}"))?;
         let config = config.validate()?;
-        Ok(Self { state, config })
+        Ok((Self { state, config, relationship: None }, relationship))
     }
 
     /// Restore state while retaining this engine's existing validated runtime policy.
@@ -573,9 +607,11 @@ impl EmotionalEngine {
         }
         let state = state::decode(payload)?;
         state.validate_at(now)?;
+        let relationship = relationship_from_state_json(payload)?;
         Ok(Self {
             state,
             config: self.config,
+            relationship: Some(relationship),
         })
     }
 
@@ -586,8 +622,9 @@ impl EmotionalEngine {
         }
         let state = state::decode(payload)?;
         state.validate_at(now)?;
+        let relationship = relationship_from_state_json(payload)?;
         let config = RuntimeConfig::default().validate()?;
-        Ok(Self { state, config })
+        Ok(Self { state, config, relationship: Some(relationship) })
     }
 
     /// Expose the latest accepted user-signal names for native duplicate suppression.
@@ -601,29 +638,51 @@ impl EmotionalEngine {
         signals: &[UserSignal],
         now: f64,
     ) -> Result<(), String> {
-        let names = signals
-            .iter()
-            .map(|signal| signal.as_str().to_string())
-            .collect();
-        transitions::observe_user_message(&mut self.state, &self.config, names, now)
+        let mut relationship = self.relationship.clone().ok_or_else(|| {
+            "relationship state is owned by CharacterState".to_string()
+        })?;
+        self.observe_typed_user_message_with_relationship(signals, now, &mut relationship)?;
+        self.relationship = Some(relationship);
+        Ok(())
     }
 
-    /// Apply additional typed model-inferred signals at a finite caller-selected weight.
+    pub(crate) fn observe_typed_user_message_with_relationship(
+        &mut self,
+        signals: &[UserSignal],
+        now: f64,
+        relationship: &mut RelationshipState,
+    ) -> Result<(), String> {
+        self.with_relationship(relationship, |state, relation, config| {
+            transitions::observe_user_message(state, relation, config, signal_names(signals), now)
+        })
+    }
+
     pub fn observe_typed_model_signals(
         &mut self,
         signals: &[UserSignal],
         now: f64,
         weight: f64,
     ) -> Result<(), String> {
-        let names = signals
-            .iter()
-            .map(|signal| signal.as_str().to_string())
-            .collect();
-        transitions::on_model_signals(&mut self.state, &self.config, names, now, weight)
+        let mut relationship = self.relationship.clone().ok_or_else(|| {
+            "relationship state is owned by CharacterState".to_string()
+        })?;
+        self.observe_typed_model_signals_with_relationship(signals, now, weight, &mut relationship)?;
+        self.relationship = Some(relationship);
+        Ok(())
     }
 
-    /// Apply one typed user turn atomically: classified signals first, then any
-    /// model-inferred signals at `model_weight`. A rejection leaves state unchanged.
+    pub(crate) fn observe_typed_model_signals_with_relationship(
+        &mut self,
+        signals: &[UserSignal],
+        now: f64,
+        weight: f64,
+        relationship: &mut RelationshipState,
+    ) -> Result<(), String> {
+        self.with_relationship(relationship, |state, relation, config| {
+            transitions::on_model_signals(state, relation, config, signal_names(signals), now, weight)
+        })
+    }
+
     pub fn observe_typed_turn(
         &mut self,
         signals: &[UserSignal],
@@ -631,55 +690,92 @@ impl EmotionalEngine {
         model_weight: f64,
         now: f64,
     ) -> Result<(), String> {
-        let mut next = self.state.clone();
-        transitions::observe_user_message(&mut next, &self.config, signal_names(signals), now)?;
-        if !model_signals.is_empty() {
-            transitions::on_model_signals(
-                &mut next,
-                &self.config,
-                signal_names(model_signals),
-                now,
-                model_weight,
-            )?;
-        }
-        self.state = next;
+        let mut relationship = self.relationship.clone().ok_or_else(|| {
+            "relationship state is owned by CharacterState".to_string()
+        })?;
+        self.observe_typed_turn_with_relationship(
+            signals, model_signals, model_weight, now, &mut relationship,
+        )?;
+        self.relationship = Some(relationship);
         Ok(())
     }
 
-    /// Carry forward reply emotions and apply their relationship effect atomically.
+    pub(crate) fn observe_typed_turn_with_relationship(
+        &mut self,
+        signals: &[UserSignal],
+        model_signals: &[UserSignal],
+        model_weight: f64,
+        now: f64,
+        relationship: &mut RelationshipState,
+    ) -> Result<(), String> {
+        self.with_relationship(relationship, |state, relation, config| {
+            transitions::observe_user_message(state, relation, config, signal_names(signals), now)?;
+            if !model_signals.is_empty() {
+                transitions::on_model_signals(
+                    state, relation, config, signal_names(model_signals), now, model_weight,
+                )?;
+            }
+            Ok(())
+        })
+    }
+
     pub fn observe_typed_reply(
         &mut self,
         emotions: &[String],
         intensity: f64,
         now: f64,
     ) -> Result<(), String> {
-        let mut next = self.state.clone();
-        transitions::observe_reply(&mut next, &self.config, emotions.to_vec(), intensity, now)?;
-        transitions::observe_relationship_reply(&mut next, &self.config, emotions.to_vec());
-        self.state = next;
+        let mut relationship = self.relationship.clone().ok_or_else(|| {
+            "relationship state is owned by CharacterState".to_string()
+        })?;
+        self.observe_typed_reply_with_relationship(emotions, intensity, now, &mut relationship)?;
+        self.relationship = Some(relationship);
         Ok(())
     }
 
-    /// Progress time, then apply explicit feedback's emotion and relationship impulse atomically.
+    pub(crate) fn observe_typed_reply_with_relationship(
+        &mut self,
+        emotions: &[String],
+        intensity: f64,
+        now: f64,
+        relationship: &mut RelationshipState,
+    ) -> Result<(), String> {
+        self.with_relationship(relationship, |state, relation, config| {
+            transitions::observe_reply(state, relation, config, emotions.to_vec(), intensity, now)?;
+            transitions::observe_relationship_reply(relation, config, emotions.to_vec());
+            Ok(())
+        })
+    }
+
     pub fn observe_typed_feedback(
         &mut self,
         category: FeedbackCategory,
         now: f64,
         confidence: f64,
     ) -> Result<(), String> {
-        let mut next = self.state.clone();
-        transitions::advance(&mut next, &self.config, now)?;
-        transitions::observe_relationship_feedback_with_confidence(
-            &mut next,
-            &self.config,
-            category.as_str(),
-            confidence,
-        )?;
-        self.state = next;
+        let mut relationship = self.relationship.clone().ok_or_else(|| {
+            "relationship state is owned by CharacterState".to_string()
+        })?;
+        self.observe_typed_feedback_with_relationship(category, now, confidence, &mut relationship)?;
+        self.relationship = Some(relationship);
         Ok(())
     }
 
-    /// Apply a validated emotion-library event without a JSON round trip, atomically.
+    pub(crate) fn observe_typed_feedback_with_relationship(
+        &mut self,
+        category: FeedbackCategory,
+        now: f64,
+        confidence: f64,
+        relationship: &mut RelationshipState,
+    ) -> Result<(), String> {
+        self.with_relationship(relationship, |state, relation, config| {
+            transitions::advance(state, relation, config, now)?;
+            transitions::observe_relationship_feedback_with_confidence(
+                state, relation, config, category.as_str(), confidence,
+            )
+        })
+    }
+
     pub fn trigger_typed_event(
         &mut self,
         event: &str,
@@ -687,22 +783,91 @@ impl EmotionalEngine {
         effects: &RuntimeEventEffects,
         now: f64,
     ) -> Result<(), String> {
-        let mut next = self.state.clone();
-        transitions::trigger_event(&mut next, &self.config, event, detail, now, effects)?;
-        self.state = next;
+        let mut relationship = self.relationship.clone().ok_or_else(|| {
+            "relationship state is owned by CharacterState".to_string()
+        })?;
+        self.trigger_typed_event_with_relationship(event, detail, effects, now, &mut relationship)?;
+        self.relationship = Some(relationship);
         Ok(())
+    }
+
+    pub(crate) fn trigger_typed_event_with_relationship(
+        &mut self,
+        event: &str,
+        detail: Option<&str>,
+        effects: &RuntimeEventEffects,
+        now: f64,
+        relationship: &mut RelationshipState,
+    ) -> Result<(), String> {
+        self.with_relationship(relationship, |state, relation, config| {
+            transitions::trigger_event(state, relation, config, event, detail, now, effects)
+        })
+    }
+
+    fn with_standalone_relationship<T>(
+        &mut self,
+        operation: impl FnOnce(&mut EmotionalState, &mut RelationshipState, &RuntimeConfig) -> Result<T, String>,
+    ) -> Result<T, String> {
+        let mut relationship = self.relationship.clone().ok_or_else(|| {
+            "relationship state is owned by CharacterState".to_string()
+        })?;
+        let output = self.with_relationship(&mut relationship, operation)?;
+        self.relationship = Some(relationship);
+        Ok(output)
+    }
+
+    pub(crate) fn take_relationship_for_aggregate(&mut self) -> Result<RelationshipState, String> {
+        self.relationship.take().ok_or_else(|| {
+            "relationship state has already been transferred to an aggregate".to_string()
+        })
+    }
+
+    pub(crate) fn observe_relationship_signals_with_relationship(
+        &mut self,
+        signals: Vec<String>,
+        count_message: bool,
+        relationship: &mut RelationshipState,
+    ) -> Result<(), String> {
+        self.with_relationship(relationship, |_state, relation, config| {
+            transitions::observe_relationship_signals(relation, config, signals, count_message)
+        })
+    }
+
+    pub(crate) fn with_relationship<T>(
+        &mut self,
+        relationship: &mut RelationshipState,
+        operation: impl FnOnce(&mut EmotionalState, &mut RelationshipState, &RuntimeConfig) -> Result<T, String>,
+    ) -> Result<T, String> {
+        let mut next_state = self.state.clone();
+        let mut next_relationship = relationship.clone();
+        let output = operation(&mut next_state, &mut next_relationship, &self.config)?;
+        self.state = next_state;
+        *relationship = next_relationship;
+        Ok(output)
     }
 
     fn from_state_and_config(state: EmotionalState, config: RuntimeConfig) -> PyResult<Self> {
         let config = config
             .validate()
             .map_err(pyo3::exceptions::PyValueError::new_err)?;
-        Ok(Self { state, config })
+        Ok(Self { state, config, relationship: Some(RelationshipState::default()) })
     }
 
     fn decode_state(payload: &str) -> PyResult<EmotionalState> {
         state::decode(payload).map_err(pyo3::exceptions::PyValueError::new_err)
     }
+}
+
+fn relationship_from_state_json(payload: &str) -> Result<RelationshipState, String> {
+    let value: serde_json::Value = serde_json::from_str(payload)
+        .map_err(|error| error.to_string())?;
+    let relationship = value.get("relationship")
+        .map(|value| serde_json::from_value::<RelationshipState>(value.clone())
+            .map_err(|error| format!("invalid relationship snapshot: {error}")))
+        .transpose()?
+        .unwrap_or_default();
+    relationship.validate()?;
+    Ok(relationship)
 }
 
 fn signal_names(signals: &[UserSignal]) -> Vec<String> {

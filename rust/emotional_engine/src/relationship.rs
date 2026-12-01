@@ -102,6 +102,15 @@ impl Default for RelationshipState {
     }
 }
 impl RelationshipState {
+    /// Validate persisted relationship values before they enter the character aggregate.
+    pub fn validate(&self) -> Result<(), String> {
+        let values = [self.trust, self.closeness, self.familiarity, self.comfort, self.tension];
+        if values.iter().any(|value| !value.is_finite() || !(0.0..=100.0).contains(value)) {
+            return Err("relationship values must be finite and within [0, 100]".to_string());
+        }
+        Ok(())
+    }
+
     fn clamp(value: f64) -> f64 {
         if value.is_finite() {
             value.clamp(0.0, 100.0)

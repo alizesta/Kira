@@ -362,20 +362,21 @@
 - No domain imports another domain's internals; the rename is complete or explicitly deferred by the owner.
 
 ## Structure Task 3 — Orchestration and State Ownership
-**Status:** [~] — @Hana (2026-12-01); orchestration/bridge and aggregate event-ledger ownership implemented; relationship ownership remains.
+**Status:** [x] DONE — IMPLEMENTATION COMPLETE; OWNER BUILD / IMPORT / TEST / REAL-DATA VERIFICATION PENDING (2026-12-01)
 
 **Implementation**
-- (a) Moved the bounded 5,000-entry observation queue, observation worker, backfill-batch execution, flush barrier and shutdown drain into the per-character Rust memory engine. Python no longer owns an observation queue or observation worker.
-- The Python adapter now only reads durable chat-history rows, supplies local-time/style metadata, submits bounded batches to Rust, and retains embedding-provider calls, route budgeting and chat-database access.
+- (a) Moved the bounded 5,000-entry observation queue, observation worker, backfill-batch execution, flush barrier and shutdown drain into the per-character Rust memory engine. Python now submits bounded batches and retains only chat-database access, embedding-provider calls and route budgeting.
 - (c) Legacy bundle import and verification business logic live in `memory_engine/src/migrate.rs`; the PyO3 bridge only parses/dispatches and maps results.
-- (b, partial) Moved the canonical processed-event ledger to `CharacterState`, with bounded/deduplicated IDs and schema-v3 snapshot read/write compatibility. Fixed aggregate construction and restore so new characters start with an empty ledger and restored characters recover it from the snapshot.
-- No new Cargo dependency was added.
+- (b) `CharacterState` is now the sole relationship owner alongside the canonical processed-event ledger. `RelationshipState` was removed from `EmotionalState`; transition APIs receive the aggregate-owned relation explicitly.
+- Typed user turns, model signals, replies, feedback, library events, absence/return/initiative transitions, time advancement and reset stage emotional and relationship state together; rejected operations leave both unchanged.
+- Schema-v3 snapshots retain the existing nested `relationship` key. Restore extracts and validates it into `CharacterState`; legacy payloads without the key receive the default relation.
+- `SelfAwarenessRuntime` and `PyCharacterState` now route mutation and emotional-state serialization through the aggregate API. No new Cargo dependency was added.
 
 **Remaining scope**
-- (b) Move `RelationshipState` out of `EmotionalState` and into `CharacterState` as its sole owner. Update transition boundaries to receive the aggregate-owned relationship state, preserve schema-v3 snapshot compatibility, and keep rejected events atomic. This part is still open; do not mark Structure Task 3 complete until the engine and adapter call paths no longer own relationship state.
+- No implementation work remains in this task. Owner build, PyO3 import, tests and real-data verification are pending.
 
 **Verification**
-- Static source review only: Rust queue is bounded and character-scoped; worker processes observations/backfill serially; flush precedes vector reads; shutdown drains and joins before checkpoint; Python observation queue/thread code is removed.
+- Static source review: no relationship field or `state.relationship` references remain in `EmotionalState`/transition code; aggregate-managed engine instances have no standalone relationship; adapter calls use `CharacterState`; snapshot-v3 key shape is preserved; event and transition updates are staged atomically.
 - No Cargo build, Python import, tests, local CI or GitHub Actions were run. Owner verification remains pending.
 
 **Acceptance criteria**

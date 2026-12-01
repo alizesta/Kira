@@ -117,9 +117,7 @@ impl PyCharacterState {
         let signals: Vec<UserSignal> = serde_json::from_str(payload)
             .map_err(|error| PyValueError::new_err(error.to_string()))?;
         state
-            .emotional_engine_mut(character_id)
-            .map_err(|error| PyValueError::new_err(error.to_string()))?
-            .observe_typed_user_message(&signals, now)
+            .observe_typed_user_message(character_id, &signals, now)
             .map_err(PyValueError::new_err)
     
         })
@@ -145,10 +143,8 @@ impl PyCharacterState {
     pub fn emotional_state_json(&self, py: Python<'_>) -> PyResult<String> {
         self.with_state(py, move |state, character_id| {
         state
-            .emotional_engine(character_id)
-            .map_err(|error| PyValueError::new_err(error.to_string()))?
-            .to_state_json()
-            .map_err(PyValueError::new_err)
+            .emotional_state_json(character_id)
+            .map_err(|error| PyValueError::new_err(error.to_string()))
     
         })
     }

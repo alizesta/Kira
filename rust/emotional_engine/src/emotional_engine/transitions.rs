@@ -3,10 +3,12 @@ use super::config::RuntimeConfig;
 use super::signal_effects::{signal_effects, SignalEffects, BEHAVIORS, EMOTIONS};
 use super::state::{clamp, decay, round_three, EmotionalState, RecentEvent};
 use crate::events::{FeedbackCategory, RuntimeEventEffects, UserSignal};
+use crate::relationship::RelationshipState;
 use std::collections::{BTreeMap, HashSet};
 
 pub(super) fn advance(
     state: &mut EmotionalState,
+    relationship: &mut RelationshipState,
     config: &RuntimeConfig,
     now: f64,
 ) -> Result<(), String> {
@@ -23,7 +25,7 @@ pub(super) fn advance(
         && state.emotions.is_empty()
         && state.behaviors.is_empty()
         && state.energy == 76.0
-        && state.relationship == Default::default()
+        && *relationship == Default::default()
         && state.last_signal.is_empty()
         && state.last_interaction == 0.0
         && state.last_user_signals.is_empty()
@@ -63,9 +65,7 @@ pub(super) fn advance(
     } else {
         state.energy = clamp(state.energy + elapsed * recovery_rate);
     }
-    state
-        .relationship
-        .advance_with_recovery(elapsed, config.relationship_tension_recovery_per_day);
+    relationship.advance_with_recovery(elapsed, config.relationship_tension_recovery_per_day);
     let momentum_decay_factor = 0.5_f64.powf(
         (elapsed / config.emotion_half_life_s) * config.decay_rate,
     );
@@ -82,15 +82,17 @@ pub(super) fn advance(
 
 pub(super) fn observe_user_message(
     state: &mut EmotionalState,
+    relationship: &mut RelationshipState,
     config: &RuntimeConfig,
     signals: Vec<String>,
     now: f64,
 ) -> Result<(), String> {
-    observe_user_message_with_confidence(state, config, signals, now, 1.0)
+    observe_user_message_with_confidence(state, relationship, config, signals, now, 1.0)
 }
 
 pub(super) fn observe_user_message_with_confidence(
     state: &mut EmotionalState,
+    relationship: &mut RelationshipState,
     config: &RuntimeConfig,
     signals: Vec<String>,
     now: f64,
@@ -119,7 +121,7 @@ pub(super) fn observe_user_message_with_confidence(
         .collect();
     let parsed: Vec<UserSignal> = recognized.iter().map(|(_, parsed, _)| *parsed).collect();
 
-    advance(state, config, now)?;
+    advance(state, relationship, config, now)?;
     state.energy = clamp(state.energy - config.user_message_energy_cost);
     for (signal, _parsed, (emotions, behaviors, suppressions)) in recognized {
         for (name, amount) in emotions {
@@ -167,9 +169,7 @@ pub(super) fn observe_user_message_with_confidence(
     relationship_deltas.apology_trust *= confidence;
     relationship_deltas.hostile_tension *= confidence;
     relationship_deltas.hostile_comfort *= confidence;
-    state
-        .relationship
-        .on_user_signals(&parsed, true, &relationship_deltas);
+    relationship.on_user_signals(&parsed, true, &relationship_deltas);
     if signals.is_empty() {
         state.last_signal.clear();
     }
@@ -178,6 +178,7 @@ pub(super) fn observe_user_message_with_confidence(
 
 pub(super) fn on_model_signals(
     state: &mut EmotionalState,
+    relationship: &mut RelationshipState,
     config: &RuntimeConfig,
     signals: Vec<String>,
     now: f64,
@@ -186,7 +187,7 @@ pub(super) fn on_model_signals(
     if !weight.is_finite() || !(0.0..=1.0).contains(&weight) {
         return Err("model signal weight must be finite and within [0, 1]".to_string());
     }
-    advance(state, config, now)?;
+    advance(state, relationship, config, now)?;
 
     let already_seen: HashSet<String> = state.last_user_signals.iter().cloned().collect();
     let mut submitted = HashSet::new();
@@ -236,25 +237,23 @@ pub(super) fn on_model_signals(
     relationship_deltas.apology_trust *= weight;
     relationship_deltas.hostile_tension *= weight;
     relationship_deltas.hostile_comfort *= weight;
-    state
-        .relationship
-        .on_user_signals(&parsed_signals, false, &relationship_deltas);
+    relationship.on_user_signals(&parsed_signals, false, &relationship_deltas);
     Ok(())
 }
 
 pub(super) fn advance_relationship(
-    state: &mut EmotionalState,
+    relationship: &mut RelationshipState,
     config: &RuntimeConfig,
     elapsed_seconds: f64,
 ) {
-    state.relationship.advance_with_recovery(
+    relationship.advance_with_recovery(
         elapsed_seconds,
         config.relationship_tension_recovery_per_day,
     );
 }
 
 pub(super) fn observe_relationship_signals(
-    state: &mut EmotionalState,
+    relationship: &mut RelationshipState,
     config: &RuntimeConfig,
     signals: Vec<String>,
     count_message: bool,
@@ -264,32 +263,30 @@ pub(super) fn observe_relationship_signals(
         .map(|value| UserSignal::parse(value))
         .collect();
     let parsed = parsed.ok_or_else(|| "unsupported relationship signal".to_string())?;
-    state
-        .relationship
-        .on_user_signals(&parsed, count_message, &config.relationship_deltas);
+    relationship.on_user_signals(&parsed, count_message, &config.relationship_deltas);
     Ok(())
 }
 
 pub(super) fn observe_relationship_reply(
-    state: &mut EmotionalState,
+    relationship: &mut RelationshipState,
     config: &RuntimeConfig,
     emotions: Vec<String>,
 ) {
-    state
-        .relationship
-        .on_reply(&emotions, &config.relationship_deltas);
+    relationship.on_reply(&emotions, &config.relationship_deltas);
 }
 
 pub(super) fn observe_relationship_feedback(
     state: &mut EmotionalState,
+    relationship: &mut RelationshipState,
     config: &RuntimeConfig,
     category: &str,
 ) -> Result<(), String> {
-    observe_relationship_feedback_with_confidence(state, config, category, 1.0)
+    observe_relationship_feedback_with_confidence(state, relationship, config, category, 1.0)
 }
 
 pub(super) fn observe_relationship_feedback_with_confidence(
     state: &mut EmotionalState,
+    relationship: &mut RelationshipState,
     config: &RuntimeConfig,
     category: &str,
     confidence: f64,
@@ -317,13 +314,14 @@ pub(super) fn observe_relationship_feedback_with_confidence(
     deltas.disliked_teasing_trust *= confidence;
     deltas.disliked_teasing_tension *= confidence;
     deltas.accuracy_correction_trust *= confidence;
-    state.relationship.on_feedback(parsed, &deltas);
+    relationship.on_feedback(parsed, &deltas);
     Ok(())
 }
 
 /// Apply data-driven emotion/behavior impulses from a validated emotion-library event.
 pub(super) fn trigger_event(
     state: &mut EmotionalState,
+    relationship: &mut RelationshipState,
     config: &RuntimeConfig,
     event: &str,
     detail: Option<&str>,
@@ -331,7 +329,7 @@ pub(super) fn trigger_event(
     effects: &RuntimeEventEffects,
 ) -> Result<(), String> {
     effects.validate()?;
-    advance(state, config, now)?;
+    advance(state, relationship, config, now)?;
     for (name, amount) in &effects.runtime_emotions {
         bump_emotion(state, name, *amount);
     }
@@ -350,6 +348,7 @@ pub(super) fn trigger_event(
 
 pub(super) fn observe_reply(
     state: &mut EmotionalState,
+    relationship: &mut RelationshipState,
     config: &RuntimeConfig,
     emotions: Vec<String>,
     intensity: f64,
@@ -358,7 +357,7 @@ pub(super) fn observe_reply(
     if !intensity.is_finite() || !(0.0..=100.0).contains(&intensity) {
         return Err("reply intensity must be finite and within [0, 100]".to_string());
     }
-    advance(state, config, now)?;
+    advance(state, relationship, config, now)?;
     let level = intensity;
     let weights = [0.88, 0.58, 0.40];
     let mut seen_emotions = HashSet::new();
@@ -411,6 +410,7 @@ pub(super) fn observe_reply(
 
 pub(super) fn observe_absence(
     state: &mut EmotionalState,
+    relationship: &mut RelationshipState,
     config: &RuntimeConfig,
     elapsed_seconds: f64,
     now: f64,
@@ -421,7 +421,7 @@ pub(super) fn observe_absence(
     if elapsed_seconds > now {
         return Err("absence duration cannot exceed the event timestamp".to_string());
     }
-    advance(state, config, now)?;
+    advance(state, relationship, config, now)?;
     state.last_interaction = now - elapsed_seconds;
     record_event(
         state,
@@ -435,10 +435,11 @@ pub(super) fn observe_absence(
 
 pub(super) fn observe_return(
     state: &mut EmotionalState,
+    relationship: &mut RelationshipState,
     config: &RuntimeConfig,
     now: f64,
 ) -> Result<(), String> {
-    advance(state, config, now)?;
+    advance(state, relationship, config, now)?;
     let gap = if state.last_interaction > 0.0 {
         (now - state.last_interaction).max(0.0)
     } else {
@@ -458,6 +459,7 @@ pub(super) fn observe_return(
 
 pub(super) fn observe_initiative(
     state: &mut EmotionalState,
+    relationship: &mut RelationshipState,
     config: &RuntimeConfig,
     profile_traits: &BTreeMap<String, f64>,
     kind: &str,
@@ -473,7 +475,7 @@ pub(super) fn observe_initiative(
     {
         return Err("initiative kind or intensity is invalid".to_string());
     }
-    advance(state, config, now)?;
+    advance(state, relationship, config, now)?;
     let (trait_name, emotion, behavior) = match kind {
         "check_in" => ("warmth", "affectionate", "gentle"),
         "comfort" => ("empathy", "protective", "gentle"),
@@ -530,7 +532,11 @@ fn apply_absence_effects(state: &mut EmotionalState, config: &RuntimeConfig, gap
     }
 }
 
-pub(super) fn reset(state: &mut EmotionalState, now: f64) -> Result<(), String> {
+pub(super) fn reset(
+    state: &mut EmotionalState,
+    relationship: &mut RelationshipState,
+    now: f64,
+) -> Result<(), String> {
     if !now.is_finite() || now < state.updated_at {
         return Err("reset timestamp must be valid and monotonic".to_string());
     }
@@ -538,6 +544,7 @@ pub(super) fn reset(state: &mut EmotionalState, now: f64) -> Result<(), String> 
         updated_at: now,
         ..EmotionalState::default()
     };
+    *relationship = RelationshipState::default();
     Ok(())
 }
 

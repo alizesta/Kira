@@ -7,6 +7,8 @@ use crate::learning::{
 };
 use crate::memory::{EmotionalMemory, EmotionalMemoryStore, MemoryCreateOutcome, MemoryError};
 use crate::snapshot::{CharacterSnapshot, SnapshotError};
+use crate::relationship::RelationshipState;
+use crate::events::UserSignal;
 use crate::EmotionalEngine;
 use std::collections::HashMap;
 
@@ -57,6 +59,7 @@ fn with_snapshot_event_ledger(payload: &str, ids: &[String]) -> Result<String, S
 pub struct CharacterState {
     profile: CharacterProfile,
     emotional_engine: EmotionalEngine,
+    relationship: RelationshipState,
     self_model: SelfModel,
     emotional_memories: EmotionalMemoryStore,
     learning: LearningState,
@@ -114,7 +117,7 @@ impl CharacterState {
             .record_feedback(character_id, FeedbackEvidence::explicit(category), now)
             .map_err(|error| error.to_string())?;
         self.emotional_engine
-            .observe_typed_feedback(category, now, 1.0)?;
+            .observe_typed_feedback_with_relationship(category, now, 1.0, &mut self.relationship)?;
         self.learning = next_learning;
         Ok(outcome)
     }
@@ -170,6 +173,99 @@ impl CharacterState {
     }
 
     /// Access this character's self-model only after checking the caller's character scope.
+    /// Read the aggregate-owned relationship state after verifying character scope.
+    pub fn relationship(&self, character_id: &CharacterId) -> Result<&RelationshipState, SnapshotError> {
+        if &self.profile.id != character_id {
+            return Err(SnapshotError::ScopeMismatch);
+        }
+        Ok(&self.relationship)
+    }
+
+    /// Serialize the historical emotional-state DTO without moving relationship ownership back
+    /// into EmotionalEngine or changing the persisted schema-v3 JSON shape.
+    pub fn emotional_state_json(&self, character_id: &CharacterId) -> Result<String, SnapshotError> {
+        if &self.profile.id != character_id {
+            return Err(SnapshotError::ScopeMismatch);
+        }
+        self.emotional_engine
+            .to_state_json_with_relationship(&self.relationship)
+            .map_err(SnapshotError::InvalidEmotionalState)
+    }
+
+    pub fn observe_typed_user_message(
+        &mut self,
+        character_id: &CharacterId,
+        signals: &[UserSignal],
+        now: f64,
+    ) -> Result<(), String> {
+        if &self.profile.id != character_id {
+            return Err("event character scope mismatch".to_string());
+        }
+        self.emotional_engine
+            .observe_typed_user_message_with_relationship(signals, now, &mut self.relationship)
+    }
+
+    pub fn observe_typed_turn(
+        &mut self,
+        character_id: &CharacterId,
+        signals: &[UserSignal],
+        model_signals: &[UserSignal],
+        model_weight: f64,
+        now: f64,
+    ) -> Result<(), String> {
+        if &self.profile.id != character_id {
+            return Err("event character scope mismatch".to_string());
+        }
+        self.emotional_engine.observe_typed_turn_with_relationship(
+            signals, model_signals, model_weight, now, &mut self.relationship,
+        )
+    }
+
+    pub fn observe_typed_reply(
+        &mut self,
+        character_id: &CharacterId,
+        emotions: &[String],
+        intensity: f64,
+        now: f64,
+    ) -> Result<(), String> {
+        if &self.profile.id != character_id {
+            return Err("event character scope mismatch".to_string());
+        }
+        self.emotional_engine.observe_typed_reply_with_relationship(
+            emotions, intensity, now, &mut self.relationship,
+        )
+    }
+
+    pub fn observe_relationship_signals(
+        &mut self,
+        character_id: &CharacterId,
+        signals: Vec<String>,
+        count_message: bool,
+    ) -> Result<(), String> {
+        if &self.profile.id != character_id {
+            return Err("event character scope mismatch".to_string());
+        }
+        self.emotional_engine.observe_relationship_signals_with_relationship(
+            signals, count_message, &mut self.relationship,
+        )
+    }
+
+    pub fn trigger_typed_event(
+        &mut self,
+        character_id: &CharacterId,
+        event: &str,
+        detail: Option<&str>,
+        effects: &crate::events::RuntimeEventEffects,
+        now: f64,
+    ) -> Result<(), String> {
+        if &self.profile.id != character_id {
+            return Err("event character scope mismatch".to_string());
+        }
+        self.emotional_engine.trigger_typed_event_with_relationship(
+            event, detail, effects, now, &mut self.relationship,
+        )
+    }
+
     pub fn self_model(&self, character_id: &CharacterId) -> Result<&SelfModel, SelfModelError> {
         if &self.profile.id != character_id {
             return Err(SelfModelError::ScopeMismatch);
@@ -272,11 +368,16 @@ impl CharacterState {
             .map_err(|_| "invalid character profile")?;
         let character_id = profile.id.clone();
         let learning = LearningState::with_defaults(character_id.clone(), &profile.baseline_traits);
+        let mut emotional_engine = emotional_engine;
+        let relationship = emotional_engine
+            .take_relationship_for_aggregate()
+            .map_err(|_| "relationship state has already been transferred")?;
         Ok(Self {
             learning,
             emotional_memories: EmotionalMemoryStore::new(character_id.clone()),
             profile,
             emotional_engine,
+            relationship,
             self_model: SelfModel::for_character(character_id),
             schema_version: CHARACTER_STATE_SCHEMA,
             processed_event_ids: Vec::new(),
@@ -298,7 +399,10 @@ impl CharacterState {
             return Ok(EventApplyOutcome::Duplicate);
         }
         let mut next_engine = self.emotional_engine.clone();
-        next_engine.apply_event_with_profile(&envelope, &self.profile.baseline_traits)?;
+        let mut next_relationship = self.relationship.clone();
+        next_engine.apply_event_with_profile_and_relationship(
+            &envelope, &self.profile.baseline_traits, &mut next_relationship,
+        )?;
         let mut next_learning = self.learning.clone();
         let mut next_memories = self.emotional_memories.clone();
         let mut next_self_model = self.self_model.clone();
@@ -356,6 +460,7 @@ impl CharacterState {
             _ => {}
         }
         self.emotional_engine = next_engine;
+        self.relationship = next_relationship;
         self.learning = next_learning;
         self.emotional_memories = next_memories;
         self.self_model = next_self_model;
@@ -390,7 +495,7 @@ impl CharacterState {
             return Err(SnapshotError::InvalidSelfModel);
         }
         self.emotional_engine
-            .advance_native(now)
+            .advance_native_with_relationship(now, &mut self.relationship)
             .map_err(SnapshotError::InvalidEmotionalState)?;
         // Expired memories remain stored like Python's EmotionalRuntime; recall
         // filters by TTL and explicit pruning is a separate, destructive operation.
@@ -406,7 +511,7 @@ impl CharacterState {
     ) -> Result<CharacterSnapshot, SnapshotError> {
         self.advance(character_id, now)?;
         let emotional_engine_json = with_snapshot_event_ledger(
-            &self.emotional_engine.to_state_json()
+            &self.emotional_engine.to_state_json_with_relationship(&self.relationship)
                 .map_err(SnapshotError::InvalidEmotionalState)?,
             &self.processed_event_ids,
         )?;
@@ -453,12 +558,14 @@ impl CharacterState {
         if !self_model.bind_to(expected_id) {
             return Err(SnapshotError::InvalidSelfModel);
         }
-        let emotional_engine = EmotionalEngine::from_snapshot_parts(
-            &snapshot.emotional_engine_json,
-            &snapshot.runtime_config_json,
-            snapshot.captured_at,
-        )
-        .map_err(SnapshotError::InvalidEmotionalState)?;
+        let (emotional_engine, relationship) =
+            EmotionalEngine::from_snapshot_parts_for_aggregate(
+                &snapshot.emotional_engine_json,
+                &snapshot.runtime_config_json,
+                snapshot.captured_at,
+            )
+            .map_err(SnapshotError::InvalidEmotionalState)?;
+        relationship.validate().map_err(SnapshotError::InvalidEmotionalState)?;
         let mut emotional_memories = EmotionalMemoryStore::new(expected_id.clone());
         let memories_json = serde_json::to_string(&snapshot.emotional_memories)
             .map_err(|error| SnapshotError::Serialization(error.to_string()))?;
@@ -472,6 +579,7 @@ impl CharacterState {
         let mut restored = Self {
             profile: self.profile.clone(),
             emotional_engine,
+            relationship,
             self_model,
             emotional_memories,
             // Snapshot schema v3 does not carry learning, so a restore keeps it unchanged.
@@ -505,12 +613,14 @@ impl CharacterState {
         if !self_model.bind_to(expected_id) {
             return Err(SnapshotError::InvalidSelfModel);
         }
-        let emotional_engine = EmotionalEngine::from_snapshot_parts(
-            &snapshot.emotional_engine_json,
-            &snapshot.runtime_config_json,
-            snapshot.captured_at,
-        )
-        .map_err(SnapshotError::InvalidEmotionalState)?;
+        let (emotional_engine, relationship) =
+            EmotionalEngine::from_snapshot_parts_for_aggregate(
+                &snapshot.emotional_engine_json,
+                &snapshot.runtime_config_json,
+                snapshot.captured_at,
+            )
+            .map_err(SnapshotError::InvalidEmotionalState)?;
+        relationship.validate().map_err(SnapshotError::InvalidEmotionalState)?;
         let mut emotional_memories = EmotionalMemoryStore::new(expected_id.clone());
         let memories_json = serde_json::to_string(&snapshot.emotional_memories)
             .map_err(|error| SnapshotError::Serialization(error.to_string()))?;
@@ -527,6 +637,7 @@ impl CharacterState {
         let mut restored = Self {
             profile: snapshot.profile,
             emotional_engine,
+            relationship,
             self_model,
             emotional_memories,
             learning,
@@ -714,24 +825,21 @@ mod tests {
         registry
             .insert(CharacterState::new(profile("mika", "Mika")).unwrap())
             .unwrap();
+        let kira_id = CharacterId::new("kira").unwrap();
+        let mika_id = CharacterId::new("mika").unwrap();
         registry
-            .get_mut(&CharacterId::new("kira").unwrap())
+            .get_mut(&kira_id)
             .unwrap()
-            .emotional_engine
-            .observe_signal("praise", 100.0)
+            .observe_typed_user_message(&kira_id, &[UserSignal::Praise], 100.0)
             .unwrap();
         registry
-            .get_mut(&CharacterId::new("kira").unwrap())
+            .get_mut(&kira_id)
             .unwrap()
-            .emotional_engine
-            .observe_relationship_signals(vec!["thanks".into()], true)
+            .observe_relationship_signals(&kira_id, vec!["thanks".into()], true)
             .unwrap();
 
-        let mika = &registry
-            .get(&CharacterId::new("mika").unwrap())
-            .unwrap()
-            .emotional_engine;
-        let mika_json = mika.to_json().unwrap();
+        let mika = registry.get(&mika_id).unwrap();
+        let mika_json = mika.emotional_state_json(&mika_id).unwrap();
         assert!(mika_json.contains("\"emotions\":{}"));
         assert!(mika_json.contains("\"closeness\":28.0"));
         assert!(mika_json.contains("\"familiarity\":12.0"));
@@ -827,10 +935,9 @@ mod tests {
         )
         .unwrap();
         kira.create_emotional_memory(&kira_id, kira_memory, 100).unwrap();
-        kira.emotional_engine_mut(&kira_id)
-            .unwrap()
-            .observe_signal("praise", 100.0)
-            .unwrap();
+        kira.observe_typed_user_message(
+            &kira_id, &[UserSignal::Praise], 100.0,
+        ).unwrap();
 
         let ren = registry.get_mut(&ren_id).unwrap();
         for _ in 0..3 {
@@ -843,10 +950,9 @@ mod tests {
             100.0,
         )
         .unwrap();
-        ren.emotional_engine_mut(&ren_id)
-            .unwrap()
-            .observe_relationship_signals(vec!["thanks".into()], true)
-            .unwrap();
+        ren.observe_relationship_signals(
+            &ren_id, vec!["thanks".into()], true,
+        ).unwrap();
 
         let reset = EmotionEvent {
             event_id: "kira-reset-only".into(),
@@ -882,7 +988,7 @@ mod tests {
             .is_some());
         assert_eq!(ren_after.profile().display_name, "Ren");
         let ren_emotions: serde_json::Value = serde_json::from_str(
-            &ren_after.emotional_engine(&ren_id).unwrap().to_state_json().unwrap(),
+            &ren_after.emotional_state_json(&ren_id).unwrap(),
         )
         .unwrap();
         assert!(
@@ -910,21 +1016,13 @@ mod tests {
             state.apply_event(&id, event.clone()).unwrap(),
             EventApplyOutcome::Applied
         );
-        let after_first = state
-            .emotional_engine(&id)
-            .unwrap()
-            .to_state_json()
-            .unwrap();
+        let after_first = state.emotional_state_json(&id).unwrap();
         assert_eq!(
             state.apply_event(&id, event).unwrap(),
             EventApplyOutcome::Duplicate
         );
         assert_eq!(
-            state
-                .emotional_engine(&id)
-                .unwrap()
-                .to_state_json()
-                .unwrap(),
+            state.emotional_state_json(&id).unwrap(),
             after_first
         );
 
@@ -940,11 +1038,7 @@ mod tests {
         };
         assert!(state.apply_event(&id, stale).is_err());
         assert_eq!(
-            state
-                .emotional_engine(&id)
-                .unwrap()
-                .to_state_json()
-                .unwrap(),
+            state.emotional_state_json(&id).unwrap(),
             after_first
         );
 
@@ -960,11 +1054,7 @@ mod tests {
         };
         assert!(state.apply_event(&id, foreign).is_err());
         assert_eq!(
-            state
-                .emotional_engine(&id)
-                .unwrap()
-                .to_state_json()
-                .unwrap(),
+            state.emotional_state_json(&id).unwrap(),
             after_first
         );
     }
