@@ -28,7 +28,7 @@ SCHEMA_VERSION = 2
 SNAPSHOTS_KEEP = 5
 MAX_PENDING_MESSAGES = 500
 MAX_PENDING_MEMORY_BYTES = 16 * 1024 * 1024
-MAX_PENDING_SPOOL_BYTES = 64 * 1024 * 1024
+MAX_PENDING_SPOOL_BYTES = 16 * 1024 * 1024
 # Connection timeout policy is owned by sqlite_connection.SqliteConnectionManager.
 
 
