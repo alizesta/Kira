@@ -165,8 +165,13 @@
 - Routed runtime defaults, memory limits, recall scoring, introspection capacities, projection thresholds, and the aggregate event-ledger bound through the policy registry.
 - No tuning values were changed intentionally; no new dependencies were added.
 
+**Additional implementation completed**
+- Split `PyCharacterState` into `python_bridge/character_state.rs` and extracted stateless PyO3 functions into `python_bridge/functions.rs`; preserved the public re-exports and Python-visible symbols.
+- Added a one-line rationale for keeping the remaining `PySelfAwarenessRuntime` PyO3 registration block together until a safe multi-`#[pymethods]` split is available.
+- Runtime policy validation now checks the versioned policy defaults and uses centralized bounds for decay/event history.
+
 **Remaining**
-- Complete the responsibility-based splits for `python_bridge.rs`, `self_awareness.rs`, and `runtime.rs`; `emotional_engine.rs` already delegates to config/state/transitions/signal-effects submodules.
+- Complete the responsibility-based splits for the remaining `PySelfAwarenessRuntime` facade, `self_awareness.rs`, and `runtime.rs`; `emotional_engine.rs` already delegates to config/state/transitions/signal-effects submodules.
 - Finish auditing remaining inline tuning values and add policy validation/regression coverage.
 - Owner build/import/tests remain pending and were not run.
 
