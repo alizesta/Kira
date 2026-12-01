@@ -23,5 +23,5 @@ def test_first_checkout_rollback_checks_revision_and_preserves_untracked_files()
     assert "git -C $RepoRoot diff --quiet" in rollback
     assert "git -C $RepoRoot diff --cached --quiet" in rollback
     assert "git -C $RepoRoot ls-files" in rollback
-    assert ".Replace('\\\\','/')" in rollback
+    assert ".Replace('\\','/')" in rollback
     assert "if (-not $savedPaths.ContainsKey($relativePath))" in rollback
