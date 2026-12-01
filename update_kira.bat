@@ -133,7 +133,7 @@ if not errorlevel 1 (
 )
 
 rem Record the exact updated revision so rollback cannot discard later user commits.
-powershell -NoProfile -Command "$backupRoot=Join-Path $env:KIRA_REPO_DIR 'backup_prev'; $stamp=(Get-Content -LiteralPath (Join-Path $backupRoot 'LATEST.txt') -Raw).Trim(); $snapshot=Join-Path $backupRoot $stamp; $head=(& git -C $env:KIRA_REPO_DIR rev-parse HEAD); if($LASTEXITCODE -ne 0){exit 1}; [IO.File]::WriteAllText((Join-Path $snapshot 'UPDATED_COMMIT.txt'),$head.Trim())"
+powershell -NoProfile -Command "$backupRoot=Join-Path $env:KIRA_REPO_DIR 'backup_prev'; $stamp=(Get-Content -LiteralPath (Join-Path $backupRoot 'LATEST.txt') -Raw).Trim(); $snapshot=Join-Path $backupRoot $stamp; $head=(& git -C $env:KIRA_REPO_DIR rev-parse HEAD); if($LASTEXITCODE -ne 0){exit 1}; $branch=(& git -C $env:KIRA_REPO_DIR branch --show-current); if($LASTEXITCODE -ne 0){exit 1}; [IO.File]::WriteAllText((Join-Path $snapshot 'UPDATED_COMMIT.txt'),$head.Trim()); [IO.File]::WriteAllText((Join-Path $snapshot 'UPDATED_BRANCH.txt'),$branch.Trim())"
 if errorlevel 1 goto :sync_fail
 
 echo.
