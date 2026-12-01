@@ -475,7 +475,7 @@ impl MemoryStore {
     ) -> Result<FactRecord, MemoryError> {
         self.ensure_scope(character_id)?;
         let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
-        if text.chars().count() < 2 || text.chars().count() > 2_000 || now < 0 {
+        if text.chars().count() < 2 || text.chars().count() > 200 || now < 0 {
             return Err(MemoryError::InvalidInput("edited memory text or timestamp is invalid"));
         }
         let mut connection = self.lock_writer()?;
@@ -938,18 +938,19 @@ impl MemoryStore {
         now: i64,
     ) -> Result<FactRecord, MemoryError> {
         self.ensure_scope(character_id)?;
-        let text = text.trim();
-        if text.is_empty() || text.chars().count() > 2_000 || now < 0 {
+        let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
+        if text.chars().count() < 3 || text.chars().count() > 200 || now < 0 {
             return Err(MemoryError::InvalidInput("note text or timestamp is invalid"));
         }
         if let Some(source) = quote {
-            if !crate::text::quote_in(source, text) {
+            if !crate::text::quote_in(source, &text) {
                 return Err(MemoryError::InvalidInput("note quote must occur in the supplied source text"));
             }
         }
+        let label = format!("He asked her to remember: {text}");
         let draft = FactDraft {
-            subject: "user".to_owned(), predicate: "note".to_owned(), value: text.to_owned(),
-            text: text.to_owned(), category: "permanent".to_owned(), status: "active".to_owned(),
+            subject: "user".to_owned(), predicate: "note".to_owned(), value: text,
+            text: label, category: "permanent".to_owned(), status: "active".to_owned(),
             tier: "active".to_owned(), source_kind: "manual".to_owned(), valid_from: now,
             valid_to: None, supersedes: Vec::new(), legacy: false, origin_key: None,
         };
