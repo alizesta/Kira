@@ -221,7 +221,7 @@ impl MemoryStore {
         Ok(record)
     }
 
-    /// Read one fact through a fresh read-only WAL connection.
+    /// Read one fact through a verified, pooled read-only WAL connection.
     pub fn get_fact(
         &self,
         character_id: &CharacterId,
@@ -1270,10 +1270,10 @@ impl MemoryStore {
                     OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
                 )?;
                 connection.busy_timeout(BUSY_TIMEOUT)?;
-                verify_identity(&connection, character_id)?;
                 connection
             }
         };
+        verify_identity(&connection, character_id)?;
         Ok(ReaderConnection { connection: ManuallyDrop::new(connection), pool: &self.readers })
     }
 }
