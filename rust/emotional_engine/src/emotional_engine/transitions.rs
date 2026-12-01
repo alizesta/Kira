@@ -28,7 +28,6 @@ pub(super) fn advance(
         && state.last_interaction == 0.0
         && state.last_user_signals.is_empty()
         && state.recent_events.is_empty()
-        && state.processed_event_ids.is_empty()
         && state.emotion_momentum.is_empty()
         && state.active_emotion.is_none();
     let elapsed = if fresh_unanchored_state {
