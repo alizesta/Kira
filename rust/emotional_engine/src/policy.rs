@@ -23,6 +23,18 @@ pub const DEFAULT_WAIT_AFTER_SECONDS: f64 = 2_700.0;
 pub const DEFAULT_AWAY_AFTER_SECONDS: f64 = 21_600.0;
 pub const DEFAULT_VERY_LONG_AWAY_SECONDS: f64 = 86_400.0;
 
+// Behavior-selection thresholds; score adjustments remain in the behavior policy.
+pub const BEHAVIOR_LOW_ENERGY_THRESHOLD: f64 = 25.0;
+pub const BEHAVIOR_RELATIONSHIP_TENSION_THRESHOLD: f64 = 55.0;
+pub const BEHAVIOR_SECONDARY_MIN_SCORE: f64 = 8.0;
+pub const BEHAVIOR_SECONDARY_SCORE_RATIO: f64 = 0.65;
+pub const BEHAVIOR_SECONDARY_MARGIN_MIN: f64 = 10.0;
+pub const BEHAVIOR_SECONDARY_MARGIN_RATIO: f64 = 0.35;
+pub const BEHAVIOR_MAX_SECONDARY_COUNT: usize = 2;
+pub const BEHAVIOR_INTENSITY_MULTIPLIER: f64 = 1.35;
+pub const BEHAVIOR_INTENSITY_MIN: f64 = 20.0;
+pub const BEHAVIOR_INTENSITY_MAX: f64 = 100.0;
+
 // Character trait baseline and explicit-feedback learning defaults.
 pub const DEFAULT_BASELINE_TRAITS: [(&str, f64); 10] = [
     ("playfulness", 0.78), ("warmth", 0.76), ("curiosity", 0.72),
@@ -234,6 +246,16 @@ pub struct EmotionPolicy {
     pub relationship_disliked_teasing_trust: f64,
     pub relationship_disliked_teasing_tension: f64,
     pub relationship_accuracy_correction_trust: f64,
+    pub behavior_low_energy_threshold: f64,
+    pub behavior_relationship_tension_threshold: f64,
+    pub behavior_secondary_min_score: f64,
+    pub behavior_secondary_score_ratio: f64,
+    pub behavior_secondary_margin_min: f64,
+    pub behavior_secondary_margin_ratio: f64,
+    pub behavior_max_secondary_count: usize,
+    pub behavior_intensity_multiplier: f64,
+    pub behavior_intensity_min: f64,
+    pub behavior_intensity_max: f64,
 }
 
 impl Default for EmotionPolicy {
@@ -335,6 +357,16 @@ impl Default for EmotionPolicy {
             relationship_disliked_teasing_trust: RELATIONSHIP_DISLIKED_TEASING_TRUST,
             relationship_disliked_teasing_tension: RELATIONSHIP_DISLIKED_TEASING_TENSION,
             relationship_accuracy_correction_trust: RELATIONSHIP_ACCURACY_CORRECTION_TRUST,
+            behavior_low_energy_threshold: BEHAVIOR_LOW_ENERGY_THRESHOLD,
+            behavior_relationship_tension_threshold: BEHAVIOR_RELATIONSHIP_TENSION_THRESHOLD,
+            behavior_secondary_min_score: BEHAVIOR_SECONDARY_MIN_SCORE,
+            behavior_secondary_score_ratio: BEHAVIOR_SECONDARY_SCORE_RATIO,
+            behavior_secondary_margin_min: BEHAVIOR_SECONDARY_MARGIN_MIN,
+            behavior_secondary_margin_ratio: BEHAVIOR_SECONDARY_MARGIN_RATIO,
+            behavior_max_secondary_count: BEHAVIOR_MAX_SECONDARY_COUNT,
+            behavior_intensity_multiplier: BEHAVIOR_INTENSITY_MULTIPLIER,
+            behavior_intensity_min: BEHAVIOR_INTENSITY_MIN,
+            behavior_intensity_max: BEHAVIOR_INTENSITY_MAX,
         }
     }
 }
@@ -368,6 +400,10 @@ impl EmotionPolicy {
             self.relationship_liked_feedback_comfort, self.relationship_liked_feedback_trust,
             self.relationship_disliked_teasing_comfort, self.relationship_disliked_teasing_trust,
             self.relationship_disliked_teasing_tension, self.relationship_accuracy_correction_trust,
+            self.behavior_low_energy_threshold, self.behavior_relationship_tension_threshold,
+            self.behavior_secondary_min_score, self.behavior_secondary_score_ratio,
+            self.behavior_secondary_margin_min, self.behavior_secondary_margin_ratio,
+            self.behavior_intensity_multiplier, self.behavior_intensity_min, self.behavior_intensity_max,
             self.away_hours_threshold_seconds, self.unknown_interaction_age_seconds,
         ];
         if numeric_values.iter().any(|value| !value.is_finite() || *value < 0.0)
@@ -415,6 +451,11 @@ impl EmotionPolicy {
             || self.max_reflection_hint_chars == 0 || self.reflection_cooldown_seconds < 0
             || self.reflection_window_seconds <= 0 || self.max_reflections_per_window == 0
             || self.max_reflection_evidence_references == 0
+            || self.behavior_max_secondary_count == 0
+            || self.behavior_secondary_score_ratio > 1.0
+            || self.behavior_secondary_margin_ratio > 1.0
+            || self.behavior_intensity_min > self.behavior_intensity_max
+            || self.behavior_intensity_max > 100.0
             || self.projection_recent_event_count == 0 || self.projection_memory_id_max_chars == 0
             || self.learning_max_offset <= 0.0 || self.learning_max_offset > 1.0
             || self.learning_max_step_delta <= 0.0 || self.learning_max_step_delta > self.learning_max_offset
