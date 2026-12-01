@@ -59,6 +59,8 @@ performance records and Rust telemetry appear in the same live view and weekly
 archive. The viewer remains a subscriber; it does not participate in the
 application's decisions or own file persistence.
 
+The in-app viewer colors error, critical, fatal, exception, traceback, panic, failure and bug records red, and warning records yellow. Traceback continuation lines are also red. This is presentation-only: the weekly archive and sidecar contents remain plain text and unchanged.
+
 ## Verification status
 
 Regression coverage covers stream/logging capture, weekly file naming,

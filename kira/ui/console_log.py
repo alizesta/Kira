@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import logging
+import re
 import sys
 import threading
 from collections import deque
@@ -9,6 +10,7 @@ from datetime import datetime
 from pathlib import Path
 
 from PySide6.QtCore import QObject, Signal, QtMsgType, qInstallMessageHandler
+from PySide6.QtGui import QColor, QFont, QSyntaxHighlighter, QTextCharFormat
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QPlainTextEdit, QPushButton, QVBoxLayout, QWidget
 
 from ..runtime_logging import get_runtime_log_writer
@@ -85,6 +87,60 @@ class _QtLogHandler(logging.Handler):
             self.handleError(record)
 
 
+
+class _RuntimeLogHighlighter(QSyntaxHighlighter):
+    """Apply severity colors to the viewer without changing archived log text."""
+
+    _TRACEBACK_STATE = 1
+    _ERROR_RE = re.compile(
+        r"\\b(?:ERROR|CRITICAL|FATAL|EXCEPTION|TRACEBACK|PANIC(?:KED)?|FAILED|BUG)\\b"
+        r"|\\b[A-Za-z_]\\w*(?:Error|Exception)\\b"
+        r'|"(?:status|level|severity)"\\s*:\\s*"(?:error|critical|fatal|bug|failed)"',
+        re.IGNORECASE,
+    )
+    _WARNING_RE = re.compile(
+        r"\\bWARN(?:ING)?\\b"
+        r'|"(?:status|level|severity)"\\s*:\\s*"warning"',
+        re.IGNORECASE,
+    )
+    _TRACEBACK_START_RE = re.compile(r"\\bTraceback \\(most recent call last\\):", re.IGNORECASE)
+    _EXCEPTION_END_RE = re.compile(r"\\b[A-Za-z_]\\w*(?:Error|Exception)\\b")
+    _NEW_LEVEL_RE = re.compile(r"\\b(?:DEBUG|INFO|WARNING|WARN|ERROR|CRITICAL|FATAL)\\b", re.IGNORECASE)
+
+    def __init__(self, document):
+        super().__init__(document)
+        self._error_format = QTextCharFormat()
+        self._error_format.setForeground(QColor("#FF5B6E"))
+        self._error_format.setFontWeight(QFont.Weight.Bold)
+        self._warning_format = QTextCharFormat()
+        self._warning_format.setForeground(QColor("#FFD166"))
+        self._warning_format.setFontWeight(QFont.Weight.Bold)
+
+    def highlightBlock(self, text: str) -> None:
+        previous_traceback = self.previousBlockState() == self._TRACEBACK_STATE
+        traceback_start = bool(self._TRACEBACK_START_RE.search(text))
+        exception_end = bool(self._EXCEPTION_END_RE.search(text))
+
+        if self._ERROR_RE.search(text):
+            self.setFormat(0, len(text), self._error_format)
+            if traceback_start:
+                self.setCurrentBlockState(self._TRACEBACK_STATE)
+            elif previous_traceback and not exception_end and not self._NEW_LEVEL_RE.search(text):
+                self.setCurrentBlockState(self._TRACEBACK_STATE)
+            else:
+                self.setCurrentBlockState(0)
+            return
+
+        if previous_traceback and text.strip() and not self._NEW_LEVEL_RE.search(text):
+            self.setFormat(0, len(text), self._error_format)
+            self.setCurrentBlockState(self._TRACEBACK_STATE)
+            return
+
+        self.setCurrentBlockState(0)
+        if self._WARNING_RE.search(text):
+            self.setFormat(0, len(text), self._warning_format)
+
+
 class ConsoleLogCapture(QObject):
     """Qt viewer adapter over the UI-independent process-wide log writer."""
 
@@ -93,6 +149,7 @@ class ConsoleLogCapture(QObject):
     def __init__(self, *, log_directory: Path | None = None):
         super().__init__()
         self._widget = None
+        self._highlighter = None
         self._backlog = deque(maxlen=1500)
         self._original_stdout, self._original_stderr = sys.stdout, sys.stderr
         self._stdout = _LineStream(self._original_stdout, self, "stdout")
@@ -132,6 +189,7 @@ class ConsoleLogCapture(QObject):
 
     def attach(self, widget: QPlainTextEdit):
         self._widget = widget
+        self._highlighter = _RuntimeLogHighlighter(widget.document())
         for line in self._backlog:
             widget.appendPlainText(line)
         self._backlog.clear()

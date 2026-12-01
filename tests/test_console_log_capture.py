@@ -20,6 +20,45 @@ class ConsoleLogCaptureTests(unittest.TestCase):
     def setUpClass(cls):
         cls.app = QApplication.instance() or QApplication([])
 
+
+    def test_viewer_colors_errors_red_warnings_yellow_and_tracebacks_red(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            capture = ConsoleLogCapture(log_directory=Path(temporary))
+            output = QPlainTextEdit()
+            capture.attach(output)
+            try:
+                output.appendPlainText(
+                    "2026-12-02T10:00:00 [stdout] [thread=1] Traceback (most recent call last):"
+                )
+                output.appendPlainText(
+                    '2026-12-02T10:00:00 [stdout] [thread=1]   File "app.py", line 2'
+                )
+                output.appendPlainText(
+                    "2026-12-02T10:00:00 [stdout] [thread=1] ValueError: invalid state"
+                )
+                output.appendPlainText(
+                    "2026-12-02T10:00:00 [python-logging] [thread=1] WARNING runtime caution"
+                )
+                output.appendPlainText(
+                    "2026-12-02T10:00:00 [python-logging] [thread=1] INFO normal message"
+                )
+                self.app.processEvents()
+
+                def has_color(block_number, expected):
+                    block = output.document().findBlockByNumber(block_number)
+                    return any(
+                        item.format.foreground().color().name().upper() == expected
+                        for item in block.layout().formats()
+                    )
+
+                self.assertTrue(has_color(0, "#FF5B6E"))
+                self.assertTrue(has_color(1, "#FF5B6E"))
+                self.assertTrue(has_color(2, "#FF5B6E"))
+                self.assertTrue(has_color(3, "#FFD166"))
+                self.assertFalse(output.document().findBlockByNumber(4).layout().formats())
+            finally:
+                capture.restore()
+
     def test_stdout_is_tee_captured_before_page_is_attached(self):
         capture = ConsoleLogCapture()
         original_stdout = sys.stdout
