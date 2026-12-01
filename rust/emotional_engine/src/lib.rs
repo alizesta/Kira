@@ -6,6 +6,7 @@ pub mod emotion_library;
 mod legacy_import;
 mod journaled_store;
 mod persistence;
+pub mod policy;
 mod projection;
 pub mod behavior;
 pub mod classifier;
