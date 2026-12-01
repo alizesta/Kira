@@ -139,7 +139,7 @@ pub fn save_checkpoint(
     transaction.commit().map_err(|error| format!("cannot commit emotion checkpoint: {error}"))?;
 
     validate(&connection, id).map_err(|error| error.to_string())?;
-    if generation % BACKUP_INTERVAL == 0 {
+    if generation == 1 || generation % BACKUP_INTERVAL == 0 {
         let prefix = backup_prefix(id);
         create_rotating_backup(
             &connection, directory, &prefix, ".sqlite3", 3,
@@ -159,9 +159,21 @@ pub fn load_checkpoint(
     }
     let connection = open_read_only(&path)
         .map_err(|error| format!("cannot open emotion database read-only: {error}"))?;
-    validate(&connection, id).map_err(|error| {
-        format!("emotion database validation failed (file preserved): {error}")
-    })?;
+    if let Err(validation_error) = validate(&connection, id) {
+        drop(connection);
+        // Preserve the damaged primary and WAL/SHM bytes before attempting a
+        // verified backup restore. A failed recovery never deletes the damaged copy.
+        kira_core::sqlite::preserve_corrupt_file(&path)
+            .map_err(|error| format!("database is corrupt ({validation_error}); preservation failed: {error}"))?;
+        let prefix = backup_prefix(id);
+        kira_core::sqlite::restore_latest_backup(
+            directory, &path, &prefix, ".sqlite3",
+            |backup| validate(backup, id),
+        ).map_err(|error| format!(
+            "database was preserved after validation failure ({validation_error}); verified backup restore failed: {error}"
+        ))?;
+        return load_checkpoint(directory, id);
+    }
     let row: Option<(f64, String)> = connection.query_row(
         "SELECT captured_at,payload FROM emotion_checkpoint WHERE character_id=?1",
         params![id.as_str()], |row| Ok((row.get(0)?, row.get(1)?)),
