@@ -1,6 +1,65 @@
 //! Validation for the complete versioned emotion policy aggregate.
 use super::*;
 
+fn registered_scoring_tables_are_valid() -> bool {
+    const SIGNALS: &[&str] = &[
+        "down", "stressed", "hostile", "frustrated", "praise", "flirt", "thanks", "excited",
+        "joke", "apology", "goodbye", "jealous", "bored", "achievement", "hurt", "gaming",
+    ];
+    const BEHAVIORS: &[&str] = &[
+        "playful", "teasing", "gentle", "protective", "focused", "assertive", "affectionate",
+        "curious", "quiet", "tsundere", "confident", "sarcastic", "clingy", "stubborn",
+        "sulking", "cheerful", "reserved", "flirty", "energetic", "balanced",
+    ];
+    const EMOTIONS: &[&str] = &[
+        "protective", "calm", "sad", "fearful", "angry", "annoyed", "frustrated", "happy",
+        "excited", "curious", "shy", "jealous", "flirty", "affectionate", "proud",
+        "disappointed", "relieved", "neutral", "surprised", "thinking", "hopeful", "guilty",
+        "grateful", "nostalgic", "content", "smug", "laughing", "disgusted", "embarrassed",
+    ];
+    for signal in SIGNALS {
+        let Some((emotions, behaviors, suppressions)) = signal_effects(signal) else {
+            return false;
+        };
+        if emotions.iter().chain(behaviors).chain(suppressions)
+            .any(|(_, value)| !value.is_finite() || value.abs() > ENERGY_MAX)
+        {
+            return false;
+        }
+    }
+    let categories = [
+        crate::events::FeedbackCategory::DislikedTeasing,
+        crate::events::FeedbackCategory::LikedTeasing,
+        crate::events::FeedbackCategory::LikedSupport,
+        crate::events::FeedbackCategory::DislikedFormality,
+        crate::events::FeedbackCategory::LikedCuriosity,
+        crate::events::FeedbackCategory::AccuracyCorrection,
+    ];
+    if categories.iter().any(|category| feedback_emotion_effects(*category)
+        .iter().any(|(_, value)| !value.is_finite() || value.abs() > ENERGY_MAX))
+    {
+        return false;
+    }
+    for emotion in EMOTIONS {
+        if reply_behavior_effects(emotion).iter()
+            .any(|(_, value)| !value.is_finite() || value.abs() > ENERGY_MAX)
+        {
+            return false;
+        }
+        for behavior in BEHAVIORS {
+            if !emotion_bias(emotion, behavior).is_finite()
+                || !behavior_transition_bias(emotion, behavior).is_finite()
+                || !memory_signal_bias(emotion, behavior).is_finite()
+            {
+                return false;
+            }
+        }
+    }
+    let baseline: std::collections::BTreeMap<String, f64> = DEFAULT_BASELINE_TRAITS
+        .iter().map(|(name, value)| ((*name).to_owned(), *value)).collect();
+    BEHAVIORS.iter().all(|behavior| behavior_base_score(behavior, &baseline).is_finite())
+}
+
 impl EmotionPolicy {
     /// Validate every numeric tuning value and every ordered/capacity constraint.
     pub fn validate(self) -> Result<Self, &'static str> {
