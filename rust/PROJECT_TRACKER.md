@@ -211,10 +211,10 @@
 
 **1. What exists**
 - Crate `rust/memory_engine` (`kira-memory-engine`, lib `kira_memory_engine`, `maturin` package, feature `python-extension`; workspace member). Source sizes (bytes): `store.rs` 92k, `ingest.rs` 47k, `python.rs` 38k, `prompt.rs` 28k, `lifecycle.rs` 20k, `extract.rs` 19k, `retrieve.rs` 18k, `index.rs` 18k, `text.rs` 13k, `vectors.rs` 5k, `error.rs` 3k, `ids.rs` 2k. Tests: `tests/store.rs` plus inline unit tests. Example: `examples/memory_retrieval_bench.rs`. Fixtures: `memory_task2_parity.json` (about 11 KB) and `memory_task3_retrieval.json` (about 0.4 KB: ONE query over four documents).
-- Store: `{DATA_DIR}/memory_v2/<character_id>/memory.sqlite3`, schema version 2, WAL, one writer connection (mutex) and a new read-only connection per read, `character_id` verified on open, IMMEDIATE transactions, idempotency through `processed_messages`, `integrity_check` + foreign-key check, damaged files preserved, verified online backups (keep 3), checkpoint on shutdown. Tables: meta, characters, facts (tier active/archive, status, `origin_key`), evidence, summaries, voice_samples, habits, processed_messages, quarantine, postings, doc_stats, term_stats, vectors (quantized), embedding_indexes, pending_vectors.
+- Store: `{DATA_DIR}/memory_v3/<character_id>/memory.sqlite3`, schema version 3, WAL, one writer connection (mutex) and a new read-only connection per read, `character_id` verified on open, IMMEDIATE transactions, idempotency through `processed_messages`, `integrity_check` + foreign-key check, damaged files preserved, verified online backups (keep 3), checkpoint on shutdown. Tables: meta, characters, facts (tier active/archive, status, `origin_key`), evidence, summaries, voice_samples, habits, processed_messages, quarantine, postings, doc_stats, term_stats, vectors (quantized), embedding_indexes, pending_vectors.
 - Retrieval: candidate-only BM25 from `postings` (k1 1.4, b 0.75, relative threshold 0.35, per-term DF cap 2 000 — terms above the cap are skipped), pinned identity facts (name, nick, pref_len, max 3), uncertain weight 0.7, "earlier value" window 14 days, hybrid RRF (k 60) with cosine floor `max(0.45, best − 0.15)`. Vector flat-index cap 20 000 (passed from `python.rs`); above it, candidate-restricted similarity.
 - Python boundary: `kira/services/memory_service.py` (`MemoryServiceAdapter`, alias `MemoryService`) calls `kira_memory_engine.MemoryEngine` (timeout 250 ms per read; reads run on a worker thread; native calls release the GIL via `py.detach`). It owns worker scheduling (observation queue 5 000, backfill, vector, warm-up), query-embedding with a 120 ms budget, route-based `budget_for`, and shutdown draining with a 15 s deadline. While an engine is still warming up, `build_block` returns an empty block for that turn.
-- Legacy: `kira/memory_migration.py` imports the old JSON/SQLite once per character (read-only, marker `legacy_migration_v1`, verified by counts and ids). Removed from `kira/`: `persona_memory.py`, `evidence_memory*.py` except `evidence_memory_embeddings.py` (provider-only). `kira/memory.py` is only the chat-history shim; `kira/voice_memory.py` is unrelated (TTS/ASR resources). `scripts/memory_shadow_parity.py` is an optional harness.
+- Existing memory data: intentionally not imported. The old `memory_v2` database and legacy JSON/SQLite files are disconnected from runtime; the new `memory_v3` store starts empty. `kira/memory.py` remains the chat-history shim; `kira/voice_memory.py` is unrelated (TTS/ASR resources).
 - Build: `scripts/build_rust_extension.bat` builds and installs both wheels and runs `scripts/smoke_test_rust_extension.py`.
 
 **2. Known gaps (the tasks below fix them)**
@@ -227,7 +227,7 @@
 **3. Rules for Memory tasks**
 - Port behavior, not defects; fixtures are the reference. Every intentional deviation is listed in `PARITY_MATRIX.md`.
 - No Python reimplementation or silent fallback; failing/slow reads degrade to no memory block for that turn with a diagnostic; management operations raise explicit errors.
-- Legacy files are never modified or deleted by migration. Embedding generation, the LLM memory writer, route budgeting and chat history stay in Python.
+- Old memory files are not read or modified. Embedding generation, the LLM memory writer, route budgeting and chat-history row access stay in Python.
 - Allowed dependencies: `rusqlite` (bundled, backup), `regex`, `serde`, `serde_json`, `pyo3`. Record anything else in the task first.
 
 ## Memory Finalization Task 1 — Build Readiness and Lockfile
@@ -388,7 +388,7 @@ The owner explicitly approved dropping the existing long-term-memory contents in
 
 **Implementation**
 - (a) Moved the bounded 5,000-entry observation queue, observation worker, backfill-batch execution, flush barrier and shutdown drain into the per-character Rust memory engine. Python now submits bounded batches and retains only chat-database access, embedding-provider calls and route budgeting.
-- (c) Legacy bundle import and verification business logic live in `memory_engine/src/migrate.rs`; the PyO3 bridge only parses/dispatches and maps results.
+- (c) The former legacy bundle importer and verification API were removed under Memory Finalization Task 6; the PyO3 bridge contains no migration logic.
 - (b) `CharacterState` is now the sole relationship owner alongside the canonical processed-event ledger. `RelationshipState` was removed from `EmotionalState`; transition APIs receive the aggregate-owned relation explicitly.
 - Typed user turns, model signals, replies, feedback, library events, absence/return/initiative transitions, time advancement and reset stage emotional and relationship state together; rejected operations leave both unchanged.
 - Schema-v3 snapshots retain the existing nested `relationship` key. Restore extracts and validates it into `CharacterState`; legacy payloads without the key receive the default relation.
