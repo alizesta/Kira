@@ -26,7 +26,7 @@ impl PyMemoryEngine {
     }
 
     fn get_cursor(&self, py: Python<'_>, key: &str) -> PyResult<Option<String>> {
-        if !matches!(key, "history_watermark" | "writer_cursor" | "summarized" | "legacy_migration_v1") {
+        if !matches!(key, "history_watermark" | "writer_cursor" | "summarized") {
             return Err(PyValueError::new_err("unsupported memory cursor"));
         }
         let store = Arc::clone(&self.store);
@@ -87,29 +87,6 @@ impl PyMemoryEngine {
                 .map(|path| path.to_string_lossy().into_owned())
         }).map_err(map_error)
     }
-
-
-    fn import_legacy_bundle_json(&self, py: Python<'_>, bundle_json: &str, now: i64) -> PyResult<String> {
-        let bundle = parse_json(bundle_json, "legacy memory bundle")?;
-        let store = Arc::clone(&self.store);
-        let character = self.character_id.clone();
-        py.detach(move || crate::migrate::import_legacy_bundle(&store, &character, bundle, now))
-            .map_err(map_error)
-    }
-
-
-    fn verification_json(&self, py: Python<'_>) -> PyResult<String> {
-        let store = Arc::clone(&self.store);
-        let character = self.character_id.clone();
-        let timeout = self.timeout_ms.max(5_000);
-        py.detach(move || bounded_read(store, timeout, move |store| {
-            crate::migrate::verification(&store, &character)
-        }))
-    }
-
-
-
-
 
 
     fn rebuild_index(&self, py: Python<'_>) -> PyResult<usize> {
