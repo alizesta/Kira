@@ -1,0 +1,108 @@
+use super::*;
+
+struct ReaderConnection<'a> {
+    connection: ManuallyDrop<Connection>,
+    pool: &'a Mutex<Vec<Connection>>,
+}
+
+impl Deref for ReaderConnection<'_> {
+    type Target = Connection;
+    fn deref(&self) -> &Self::Target {
+        &*self.connection
+    }
+}
+
+impl Drop for ReaderConnection<'_> {
+    fn drop(&mut self) {
+        // SAFETY: the lease owns exactly one initialized connection; ManuallyDrop
+        // prevents automatic destruction, and Drop takes that ownership once.
+        let connection = unsafe { ManuallyDrop::take(&mut self.connection) };
+        if let Ok(mut pool) = self.pool.lock() {
+            if pool.len() < READ_CONNECTION_POOL_CAPACITY {
+                pool.push(connection);
+            }
+        }
+    }
+}
+
+
+impl MemoryStore {
+    pub fn open(data_dir: impl AsRef<Path>, character_id: &CharacterId) -> Result<Self, MemoryError> {
+        if !matches!(character_id.as_str(), "kira" | "ren" | "mika") {
+            return Err(MemoryError::InvalidCharacterId(character_id.as_str().to_owned()));
+        }
+        let directory = data_dir.as_ref().join("memory_v2").join(character_id.as_str());
+        fs::create_dir_all(&directory)?;
+        let database_path = directory.join("memory.sqlite3");
+
+        if database_path.exists() {
+            match open_writer(&database_path, character_id) {
+                Ok(connection) => {
+                    return Ok(Self {
+                        character_id: character_id.clone(),
+                        directory,
+                        database_path,
+                        writer: Mutex::new(connection),
+                        readers: Mutex::new(Vec::new()),
+                        vector_index: Mutex::new(None),
+                    });
+                }
+                Err(error) if is_corruption(&error) => {
+                    preserve_damaged_database(&database_path)?;
+                    restore_backup_file(&directory, &database_path, character_id)?;
+                }
+                Err(error) => return Err(error),
+            }
+        } else if !backup_candidates(&directory)?.is_empty() {
+            // If backup files exist but none verify, fail closed instead of
+            // silently creating an empty store and hiding recoverable data.
+            restore_backup_file(&directory, &database_path, character_id)?;
+        }
+
+        let connection = open_writer(&database_path, character_id)?;
+        Ok(Self {
+            character_id: character_id.clone(),
+            directory,
+            database_path,
+            writer: Mutex::new(connection),
+            readers: Mutex::new(Vec::new()),
+            vector_index: Mutex::new(None),
+        })
+    }
+
+    pub fn database_path(&self, character_id: &CharacterId) -> Result<&Path, MemoryError> {
+        self.ensure_scope(character_id)?;
+        Ok(&self.database_path)
+    }
+
+    /// Insert a fact in one IMMEDIATE transaction. A repeated origin_key is
+    /// idempotent and returns the already-imported row without changing its ID.
+    fn ensure_scope(&self, character_id: &CharacterId) -> Result<(), MemoryError> {
+        if character_id != &self.character_id {
+            return Err(MemoryError::CharacterMismatch {
+                expected: self.character_id.to_string(),
+                actual: character_id.to_string(),
+            });
+        }
+        Ok(())
+    }
+
+    fn lock_writer(&self) -> Result<std::sync::MutexGuard<'_, Connection>, MemoryError> {
+        self.writer.lock().map_err(|_| MemoryError::LockPoisoned)
+    }
+
+    fn open_reader(&self, character_id: &CharacterId) -> Result<ReaderConnection<'_>, MemoryError> {
+        self.ensure_scope(character_id)?;
+        let pooled = self.readers.lock().map_err(|_| MemoryError::LockPoisoned)?.pop();
+        let connection = match pooled {
+            Some(connection) => connection,
+            None => {
+                open_read_only_file(&self.database_path)?
+            }
+        };
+        verify_identity(&connection, character_id)?;
+        Ok(ReaderConnection { connection: ManuallyDrop::new(connection), pool: &self.readers })
+    }
+}
+
+}
