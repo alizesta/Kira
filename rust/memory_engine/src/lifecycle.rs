@@ -209,11 +209,13 @@ pub fn update_item(store: &MemoryStore, character_id: &CharacterId, item_id: &st
     if text.chars().count() < 2 || text.chars().count() > 200 {
         return Err(MemoryError::InvalidInput("edited memory text is outside the supported range"));
     }
-    if let Some(fact) = store.list_facts(character_id, true, 10_000)?.into_iter().find(|fact| fact.id.as_str() == item_id) {
-        store.edit_fact_text(character_id, &fact.id, &text, now)?;
-        return Ok(true);
+    if let Ok(fact_id) = FactId::parse(character_id, item_id.to_owned()) {
+        if store.get_fact(character_id, &fact_id)?.is_some() {
+            store.edit_fact_text(character_id, &fact_id, &text, now)?;
+            return Ok(true);
+        }
     }
-    if let Some(summary) = store.list_summaries(character_id, 10_000)?.into_iter().find(|summary| summary.id == item_id) {
+    if let Some(summary) = store.get_summary(character_id, item_id)? {
         store.put_summary(character_id, &SummaryRecord {
             id: summary.id, text, ts: summary.ts, count: summary.count, source_ids: summary.source_ids,
         })?;
@@ -223,13 +225,12 @@ pub fn update_item(store: &MemoryStore, character_id: &CharacterId, item_id: &st
 }
 
 pub fn delete_item(store: &MemoryStore, character_id: &CharacterId, item_id: &str) -> Result<bool, MemoryError> {
-    if let Some(fact) = store.list_facts(character_id, true, 10_000)? .into_iter().find(|fact| fact.id.as_str() == item_id) {
-        return store.delete_fact(character_id, &fact.id);
+    if let Ok(fact_id) = FactId::parse(character_id, item_id.to_owned()) {
+        if store.get_fact(character_id, &fact_id)?.is_some() {
+            return store.delete_fact(character_id, &fact_id);
+        }
     }
-    if store.list_summaries(character_id, 10_000)?.iter().any(|summary| summary.id == item_id) {
-        return store.delete_summary(character_id, item_id);
-    }
-    Ok(false)
+    store.delete_summary(character_id, item_id)
 }
 
 /// Conversation forget intentionally preserves facts, moments and observed habits.
