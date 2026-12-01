@@ -362,6 +362,21 @@ def current(now=None, query=None) -> dict:
     return _rust_snapshot(now, query)
 
 
+def initiative_projection(now=None, character_id=None) -> dict:
+    """Return the versioned Rust-owned emotion DTO for Initiative decisions."""
+    owner = _safe_character_id(character_id) if character_id is not None else _current_character_id()
+    token = _ACTIVE_CHARACTER_CONTEXT.set(owner)
+    try:
+        _open_rust_runtime(owner)
+    finally:
+        _ACTIVE_CHARACTER_CONTEXT.reset(token)
+    from .emotion.rust_runtime_integration import integration
+
+    manager = integration()
+    timestamp = time.time() if now is None else float(now)
+    return manager.initiative_projection(owner, timestamp)
+
+
 def _runtime_snapshot(now=None, query=None):
     """Compatibility name for callers; the returned state is always Rust-owned."""
     return _rust_snapshot(now, query)
