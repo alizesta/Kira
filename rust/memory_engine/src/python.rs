@@ -10,7 +10,7 @@ use pyo3::{create_exception, exceptions::{PyException, PyTimeoutError, PyValueEr
 use serde_json::{json, Value};
 use std::{
     path::Path,
-    sync::{mpsc, Arc},
+    sync::{atomic::{AtomicUsize, Ordering}, mpsc, Arc},
     thread,
     time::Duration,
 };
@@ -41,6 +41,17 @@ fn parse_json(value: &str, label: &str) -> PyResult<Value> {
 
 /// Reads execute on a detached worker so a slow SQLite read cannot hold the GIL.
 /// The worker owns an Arc and can safely finish after the caller's read deadline.
+const MAX_PENDING_MEMORY_READS: usize = 8;
+static ACTIVE_MEMORY_READS: AtomicUsize = AtomicUsize::new(0);
+
+struct ActiveMemoryRead;
+
+impl Drop for ActiveMemoryRead {
+    fn drop(&mut self) {
+        ACTIVE_MEMORY_READS.fetch_sub(1, Ordering::AcqRel);
+    }
+}
+
 fn bounded_read<T, F>(
     store: Arc<MemoryStore>,
     timeout_ms: u64,
@@ -50,14 +61,23 @@ where
     T: Send + 'static,
     F: FnOnce(Arc<MemoryStore>) -> Result<T, MemoryError> + Send + 'static,
 {
+    let active = ACTIVE_MEMORY_READS.fetch_add(1, Ordering::AcqRel);
+    if active >= MAX_PENDING_MEMORY_READS {
+        ACTIVE_MEMORY_READS.fetch_sub(1, Ordering::AcqRel);
+        return Err(MemoryEngineError::new_err("too many pending native memory reads"));
+    }
     let (sender, receiver) = mpsc::sync_channel(1);
-    thread::Builder::new()
+    let worker = thread::Builder::new()
         .name("kira-memory-read".to_owned())
         .spawn(move || {
+            let _active_guard = ActiveMemoryRead;
             let result = operation(store);
             let _ = sender.send(result);
-        })
-        .map_err(|error| MemoryEngineError::new_err(format!("could not start memory read worker: {error}")))?;
+        });
+    if let Err(error) = worker {
+        ACTIVE_MEMORY_READS.fetch_sub(1, Ordering::AcqRel);
+        return Err(MemoryEngineError::new_err(format!("could not start memory read worker: {error}")));
+    }
     match receiver.recv_timeout(Duration::from_millis(timeout_ms.max(1))) {
         Ok(result) => result.map_err(map_error),
         Err(mpsc::RecvTimeoutError::Timeout) => Err(PyTimeoutError::new_err(
