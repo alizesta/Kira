@@ -111,7 +111,8 @@ fn validate_envelope(
             let aggregate = value
                 .get("aggregate")
                 .ok_or_else(|| "aggregate sidecar body is missing".to_owned())?;
-            if aggregate.get("schema_version").and_then(Value::as_u64) != Some(LEGACY_AGGREGATE_SCHEMA)
+            let aggregate_schema = aggregate.get("schema_version").and_then(Value::as_u64);
+            if !matches!(aggregate_schema, Some(LEGACY_AGGREGATE_SCHEMA) | Some(AGGREGATE_SCHEMA))
                 || aggregate.get("character_id").and_then(Value::as_str) != Some(id.as_str())
                 || number(aggregate, "captured_at").is_none_or(|stored| (stored - captured_at).abs() > TIMESTAMP_TOLERANCE) {
                 return Err("legacy aggregate sidecar body failed scope or timestamp validation".to_owned());
