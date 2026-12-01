@@ -3,6 +3,7 @@ use crate::identity::CharacterId;
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 use std::fmt;
+use crate::policy::{MAX_CAPABILITY_ESTIMATES, MAX_CAPABILITY_LIMITS, MAX_EVIDENCE_REFERENCES, MAX_REFLECTION_EVIDENCE_REFERENCES, MAX_REFLECTION_HINT_CHARS, MAX_REFLECTIONS_PER_WINDOW, MAX_REFLECTION_TTL_SECONDS, MAX_SELF_MODEL_EVIDENCE, MAX_TOOL_OBSERVATIONS, REFLECTION_COOLDOWN_SECONDS, REFLECTION_WINDOW_SECONDS};
 
 mod evidence;
 mod reflection;
@@ -14,17 +15,17 @@ pub use evidence::{
 };
 pub use reflection::ReflectionHint;
 
-pub const MAX_REFLECTION_HINT_CHARS: usize = 220;
-pub const MAX_TOOL_OBSERVATIONS: usize = 8;
-pub const MAX_REFLECTION_TTL_SECONDS: i64 = 3_600;
-pub const MAX_SELF_MODEL_EVIDENCE: usize = 128;
-pub const MAX_CAPABILITY_ESTIMATES: usize = 64;
-pub const MAX_CAPABILITY_LIMITS: usize = 64;
-pub const MAX_EVIDENCE_REFERENCES: usize = 16;
-pub const REFLECTION_COOLDOWN_SECONDS: i64 = 300;
-pub const REFLECTION_WINDOW_SECONDS: i64 = 86_400;
-pub const MAX_REFLECTIONS_PER_WINDOW: u32 = 12;
-pub const MAX_REFLECTION_EVIDENCE_REFERENCES: usize = 12;
+pub const MAX_REFLECTION_HINT_CHARS: usize = crate::policy::MAX_REFLECTION_HINT_CHARS;
+pub const MAX_TOOL_OBSERVATIONS: usize = crate::policy::MAX_TOOL_OBSERVATIONS;
+pub const MAX_REFLECTION_TTL_SECONDS: i64 = crate::policy::MAX_REFLECTION_TTL_SECONDS;
+pub const MAX_SELF_MODEL_EVIDENCE: usize = crate::policy::MAX_SELF_MODEL_EVIDENCE;
+pub const MAX_CAPABILITY_ESTIMATES: usize = crate::policy::MAX_CAPABILITY_ESTIMATES;
+pub const MAX_CAPABILITY_LIMITS: usize = crate::policy::MAX_CAPABILITY_LIMITS;
+pub const MAX_EVIDENCE_REFERENCES: usize = crate::policy::MAX_EVIDENCE_REFERENCES;
+pub const REFLECTION_COOLDOWN_SECONDS: i64 = crate::policy::REFLECTION_COOLDOWN_SECONDS;
+pub const REFLECTION_WINDOW_SECONDS: i64 = crate::policy::REFLECTION_WINDOW_SECONDS;
+pub const MAX_REFLECTIONS_PER_WINDOW: u32 = crate::policy::MAX_REFLECTIONS_PER_WINDOW;
+pub const MAX_REFLECTION_EVIDENCE_REFERENCES: usize = crate::policy::MAX_REFLECTION_EVIDENCE_REFERENCES;
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
 #[serde(deny_unknown_fields)]
