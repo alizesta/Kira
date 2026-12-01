@@ -3,7 +3,7 @@ use super::*;
 
 impl SelfAwarenessRuntime {
 
-    /// Capture and restore the complete schema-v4 aggregate, including learning.
+    /// Capture and restore the complete schema-v5 aggregate, including learning.
     pub fn aggregate_snapshot_json(
         &mut self,
         id: &CharacterId,
