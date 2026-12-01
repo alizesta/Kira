@@ -13,6 +13,25 @@ fn runtime_config_differs(
     Ok(stored_aggregate.get("runtime_config") != Some(&configured))
 }
 
+fn production_snapshot_and_save(
+    runtime: &mut SelfAwarenessRuntime,
+    id: &CharacterId,
+    directory: &Path,
+    now: f64,
+    query: Option<&str>,
+) -> Result<String, String> {
+    // Projection advances transient state (for example, reflection expiry). Capture and
+    // persist it while the caller still owns this character's Rust runtime mutex.
+    let projection = runtime
+        .production_snapshot_json(id, now, query)
+        .map_err(|error| error.to_string())?;
+    let aggregate = runtime
+        .aggregate_snapshot_json(id, now)
+        .map_err(|error| error.to_string())?;
+    crate::journaled_store::save_checkpoint(directory, id, now, &aggregate)?;
+    Ok(projection)
+}
+
 #[pymethods]
 impl PySelfAwarenessRuntime {
     pub fn restore_memories_json(
@@ -105,6 +124,30 @@ impl PySelfAwarenessRuntime {
                     .map_err(PyValueError::new_err)?;
             Ok(path.to_string_lossy().into_owned())
         })
+    }
+
+    /// Project current state and persist that exact generation under one character lock.
+    #[pyo3(signature = (id, directory, now, query=None))]
+    pub fn production_snapshot_and_save<'py>(
+        &self,
+        py: Python<'py>,
+        id: &str,
+        directory: &str,
+        now: f64,
+        query: Option<&str>,
+    ) -> PyResult<Bound<'py, PyAny>> {
+        let encoded = self.with_runtime(
+            "production_snapshot_and_save",
+            py,
+            id,
+            move |runtime| {
+                let id = CharacterId::new(id.to_owned())
+                    .map_err(|error| PyValueError::new_err(error.to_string()))?;
+                production_snapshot_and_save(runtime, &id, Path::new(directory), now, query)
+                    .map_err(PyValueError::new_err)
+            },
+        )?;
+        py.import("json")?.call_method1("loads", (encoded,))
     }
 
     /// Restore the newest valid per-character sidecar; a rejected candidate leaves Rust state unchanged.
