@@ -157,7 +157,7 @@
 - Python receives typed results for all hot-path calls; no behavior or output-contract change (same keys/values).
 
 ## Emotion Hardening Task 5 — Policy Registry and Module Split
-**Status:** [ ] TODO
+**Status:** [~] - @Tina (2026-12-01); implementation in progress
 **Depends on:** Task 4 and Structure Task 3 part (b) (relationship/ledger ownership), so modules are not split twice.
 
 **Scope**
