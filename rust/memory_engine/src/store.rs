@@ -897,6 +897,88 @@ impl MemoryStore {
         Ok(())
     }
 
+    /// Add a user-authored note and its optional source quote atomically.
+    pub fn add_note(
+        &self,
+        character_id: &CharacterId,
+        text: &str,
+        quote: Option<&str>,
+        now: i64,
+    ) -> Result<FactRecord, MemoryError> {
+        self.ensure_scope(character_id)?;
+        let text = text.trim();
+        if text.is_empty() || text.chars().count() > 2_000 || now < 0 {
+            return Err(MemoryError::InvalidInput("note text or timestamp is invalid"));
+        }
+        if let Some(source) = quote {
+            if !crate::text::quote_in(source, text) {
+                return Err(MemoryError::InvalidInput("note quote must occur in the supplied source text"));
+            }
+        }
+        let draft = FactDraft {
+            subject: "user".to_owned(), predicate: "note".to_owned(), value: text.to_owned(),
+            text: text.to_owned(), category: "permanent".to_owned(), status: "active".to_owned(),
+            tier: "active".to_owned(), source_kind: "manual".to_owned(), valid_from: now,
+            valid_to: None, supersedes: Vec::new(), legacy: false, origin_key: None,
+        };
+        let mut connection = self.lock_writer()?;
+        let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let id = FactId::generate(character_id);
+        insert_fact(&transaction, character_id, &id, &draft, now)?;
+        if let Some(source) = quote {
+            transaction.execute(
+                "INSERT INTO evidence(character_id,fact_id,message_id,speaker,quote,created_at) VALUES(?1,?2,NULL,'user',?3,?4)",
+                params![character_id.as_str(), id.as_str(), source, now],
+            )?;
+        }
+        crate::index::refresh_fact(&transaction, character_id, id.as_str())?;
+        let record = query_fact(&transaction, character_id, &id)?
+            .ok_or_else(|| MemoryError::CorruptDatabase("note insert could not be read back".to_owned()))?;
+        transaction.commit()?;
+        Ok(record)
+    }
+
+    /// Forget the current conversation's voice samples and summaries in one transaction.
+    pub fn clear_conversation_memory(&self, character_id: &CharacterId) -> Result<usize, MemoryError> {
+        self.ensure_scope(character_id)?;
+        let mut connection = self.lock_writer()?;
+        let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let summaries = transaction.execute("DELETE FROM summaries WHERE character_id=?1", params![character_id.as_str()])?;
+        let voices = transaction.execute("DELETE FROM voice_samples WHERE character_id=?1", params![character_id.as_str()])?;
+        transaction.execute("INSERT INTO meta(key,value) VALUES('summarized','0') ON CONFLICT(key) DO UPDATE SET value='0'", [])?;
+        transaction.commit()?;
+        Ok(summaries + voices)
+    }
+
+    /// Clear all memory-owned data atomically and advance the backfill watermark.
+    pub fn clear_all_memory(&self, character_id: &CharacterId, history_watermark: &str) -> Result<(), MemoryError> {
+        self.ensure_scope(character_id)?;
+        if history_watermark.trim().is_empty() || history_watermark.len() > 256 {
+            return Err(MemoryError::InvalidInput("history watermark is required"));
+        }
+        let mut connection = self.lock_writer()?;
+        let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        transaction.execute("DELETE FROM facts WHERE character_id=?1", params![character_id.as_str()])?;
+        transaction.execute("DELETE FROM summaries WHERE character_id=?1", params![character_id.as_str()])?;
+        transaction.execute("DELETE FROM voice_samples WHERE character_id=?1", params![character_id.as_str()])?;
+        transaction.execute("DELETE FROM habits WHERE character_id=?1", params![character_id.as_str()])?;
+        transaction.execute("DELETE FROM processed_messages WHERE character_id=?1", params![character_id.as_str()])?;
+        transaction.execute("DELETE FROM quarantine WHERE character_id=?1", params![character_id.as_str()])?;
+        transaction.execute("DELETE FROM term_stats WHERE character_id=?1", params![character_id.as_str()])?;
+        transaction.execute("DELETE FROM embedding_indexes WHERE character_id=?1", params![character_id.as_str()])?;
+        transaction.execute(
+            "UPDATE meta SET value='0' WHERE key IN ('doc_count','total_doc_len','vector_count')",
+            [],
+        )?;
+        transaction.execute(
+            "INSERT INTO meta(key,value) VALUES('history_watermark',?1),('writer_cursor','0'),('summarized','0'),('last_archive_count','0')
+             ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+            params![history_watermark],
+        )?;
+        transaction.commit()?;
+        Ok(())
+    }
+
     fn ensure_scope(&self, character_id: &CharacterId) -> Result<(), MemoryError> {
         if character_id != &self.character_id {
             return Err(MemoryError::CharacterMismatch {
