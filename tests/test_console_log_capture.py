@@ -26,6 +26,8 @@ class ConsoleLogCaptureTests(unittest.TestCase):
         try:
             capture.install()
             sys.stdout.write("startup console marker\n")
+            self.assertTrue(capture.flush_file())
+            self.app.processEvents()
             output = QPlainTextEdit()
             capture.attach(output)
             self.assertIn("startup console marker", output.toPlainText())
@@ -43,6 +45,8 @@ class ConsoleLogCaptureTests(unittest.TestCase):
             try:
                 capture.install()
                 logging.getLogger("kira.test").warning("runtime log marker")
+                self.assertTrue(capture.flush_file())
+                self.app.processEvents()
                 self.assertIn("runtime log marker", output.toPlainText())
             finally:
                 capture.restore()
