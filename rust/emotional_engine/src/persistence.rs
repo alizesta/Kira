@@ -1,5 +1,6 @@
 //! Durable, character-scoped persistence for Rust-owned emotional aggregates.
 use crate::identity::CharacterId;
+use kira_core::validate_finite_timestamp;
 use serde_json::{json, Value};
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read, Write};
@@ -24,7 +25,7 @@ fn io_error(context: &str, error: io::Error) -> String {
 }
 
 fn finite_timestamp(value: Option<f64>) -> Option<f64> {
-    value.filter(|number| number.is_finite() && *number >= 0.0)
+    value.and_then(|number| validate_finite_timestamp(number).ok())
 }
 
 fn exact_keys(value: &Value, keys: &[&str]) -> bool {
