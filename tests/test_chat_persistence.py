@@ -61,6 +61,15 @@ class SaveAndRestoreTests(IsolatedDb):
         memory.add_message("user", "x" * 50000)                                  # very long text is stored whole
         self.assertEqual(len(self.texts()[-1]), 50000)
 
+    def test_message_count_does_not_misreport_database_failure_as_empty_history(self):
+        with mock.patch.object(
+            memory.repository,
+            "message_count",
+            side_effect=sqlite3.OperationalError("database is locked"),
+        ):
+            with self.assertRaisesRegex(sqlite3.OperationalError, "database is locked"):
+                memory.message_count()
+
     def test_every_connection_is_closed(self):
         opened, closed = [], []
         real = sqlite3.connect
