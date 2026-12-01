@@ -212,7 +212,7 @@ Order: Memory Task 1 → 2 → 3 → 4 → 5 → 6 → 7. Tasks 2 and 3 may proc
 - Character blocks never contain another character's data.
 
 ### Memory Task 5 — Python Bridge, Migration & Cutover
-**Status:** [ ] TODO
+**Status:** [~] - @Hana
 
 **Scope**
 - Implement the PyO3 boundary (typed API from the architecture document, GIL released during native calls, per-call time budget, errors mapped to explicit Python exceptions) and build/packaging through the existing wheel and updater path used by the emotional engine.
