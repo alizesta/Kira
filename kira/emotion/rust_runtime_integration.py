@@ -90,7 +90,7 @@ class RustEmotionIntegration:
                 pass
             if not character_id in self._runtimes:
                 raise RustEmotionRuntimeError(
-                    "trusted self-model writes require active Rust authority; Python rollback mode is read-only"
+                    "trusted self-model writes require an open Rust runtime"
                 )
         with self._lock_for(character_id):
             facade = self._runtimes.get(character_id)
@@ -125,7 +125,7 @@ class RustEmotionIntegration:
                 pass
             if not character_id in self._runtimes:
                 raise RustEmotionRuntimeError(
-                    "self-model observations require active Rust authority; Python rollback mode is read-only"
+                    "self-model observations require an open Rust runtime"
                 )
         with self._lock_for(character_id):
             facade = self._runtimes.get(character_id)
@@ -142,7 +142,7 @@ class RustEmotionIntegration:
         with self._lock_for(character_id):
             if not character_id in self._runtimes:
                 raise RustEmotionRuntimeError(
-                    f"Rust emotion authority is not active for character {character_id}"
+                    f"Rust emotion runtime is not open for character {character_id}"
                 )
             aggregate = self._runtimes.get(character_id)
             if aggregate is None:
@@ -161,7 +161,7 @@ class RustEmotionIntegration:
         with self._lock_for(character_id):
             if not character_id in self._runtimes:
                 raise RustEmotionRuntimeError(
-                    f"Rust emotion authority is not active for character {character_id}"
+                    f"Rust emotion runtime is not open for character {character_id}"
                 )
             aggregate = self._runtimes.get(character_id)
             if aggregate is None:
@@ -172,11 +172,11 @@ class RustEmotionIntegration:
                 raise RustEmotionRuntimeError("Rust model-signal deduplication failed") from error
 
     def default_model_signal_weight(self, character_id: str) -> float:
-        """Read the model-signal evidence weight from the active Rust authority."""
+        """Read the model-signal evidence weight from the open Rust runtime."""
         with self._lock_for(character_id):
             if not character_id in self._runtimes:
                 raise RustEmotionRuntimeError(
-                    f"Rust emotion authority is not active for character {character_id}"
+                    f"Rust emotion runtime is not open for character {character_id}"
                 )
             aggregate = self._runtimes.get(character_id)
             if aggregate is None:
@@ -195,7 +195,7 @@ class RustEmotionIntegration:
         with self._lock_for(character_id):
             if not character_id in self._runtimes:
                 raise RustEmotionRuntimeError(
-                    f"Rust emotion authority is not active for character {character_id}"
+                    f"Rust emotion runtime is not open for character {character_id}"
                 )
             aggregate = self._runtimes.get(character_id)
             if aggregate is None:
@@ -217,7 +217,7 @@ class RustEmotionIntegration:
         with self._lock_for(character_id):
             if not character_id in self._runtimes:
                 raise RustEmotionRuntimeError(
-                    f"Rust behavior authority is not active for character {character_id}"
+                    f"Rust behavior runtime is not open for character {character_id}"
                 )
             aggregate = self._runtimes.get(character_id)
             if aggregate is None:
@@ -243,10 +243,10 @@ class RustEmotionIntegration:
     ) -> dict[str, Any]:
         with self._lock_for(character_id):
             if not character_id in self._runtimes:
-                raise RustEmotionRuntimeError("Rust production authority is not accepted for this character")
+                raise RustEmotionRuntimeError("Rust production runtime is not open for this character")
             aggregate = self._runtimes.get(character_id)
             if aggregate is None:
-                raise RustEmotionRuntimeError("accepted Rust authority aggregate is unavailable")
+                raise RustEmotionRuntimeError("opened Rust aggregate is unavailable")
             try:
                 # A semantic read advances time and may expire transient self-model state.
                 # Persist that generation before returning it to the production caller.
@@ -369,7 +369,7 @@ class RustEmotionIntegration:
     ) -> None:
         with self._lock_for(character_id):
             if not character_id in self._runtimes:
-                raise RustEmotionRuntimeError("Rust authority is not accepted for this character")
+                raise RustEmotionRuntimeError("Rust runtime is not open for this character")
             aggregate = self._runtimes.get(character_id)
             if aggregate is None:
                 raise RustEmotionRuntimeError("authoritative memory aggregate is unavailable")
@@ -381,7 +381,7 @@ class RustEmotionIntegration:
         """Apply Rust-selected interaction-memory candidates; Python only persists the DTOs."""
         with self._lock_for(character_id):
             if not character_id in self._runtimes:
-                raise RustEmotionRuntimeError("Rust authority is not active for interaction memories")
+                raise RustEmotionRuntimeError("Rust runtime is not open for interaction memories")
             aggregate = self._runtimes.get(character_id)
             if aggregate is None:
                 raise RustEmotionRuntimeError("authoritative memory aggregate is unavailable")
@@ -394,7 +394,7 @@ class RustEmotionIntegration:
     ) -> float | None:
         with self._lock_for(character_id):
             if not character_id in self._runtimes:
-                raise RustEmotionRuntimeError("Rust authority is not active for reply-memory decisions")
+                raise RustEmotionRuntimeError("Rust runtime is not open for reply-memory decisions")
             aggregate = self._runtimes.get(character_id)
             if aggregate is None:
                 raise RustEmotionRuntimeError("authoritative memory aggregate is unavailable")
@@ -406,7 +406,7 @@ class RustEmotionIntegration:
         """Apply one canonical event to the native character aggregate and persist it."""
         with self._lock_for(character_id):
             if not character_id in self._runtimes:
-                raise RustEmotionRuntimeError("Rust authority is not active for canonical events")
+                raise RustEmotionRuntimeError("Rust runtime is not open for canonical events")
             aggregate = self._runtimes.get(character_id)
             if aggregate is None:
                 raise RustEmotionRuntimeError("Rust emotional aggregate is unavailable")
