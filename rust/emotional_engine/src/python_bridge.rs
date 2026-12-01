@@ -1,5 +1,5 @@
 //! PyO3 adapters for the pure-Rust per-character runtime and snapshot contracts.
-//! The remaining runtime facade stays in one #[pymethods] block to preserve its Python registration surface; character-state and stateless adapters are split into sibling modules.
+//! PyO3 methods are split by responsibility; multiple method blocks preserve the single Python class surface.
 use crate::behavior;
 use crate::events::{EmotionEvent, FeedbackCategory, UserSignal};
 use crate::identity::{CharacterId, CharacterProfile};
@@ -18,6 +18,7 @@ pub use character_state::PyCharacterState;
 
 mod functions;
 pub use functions::{resolve_emotion_reaction_json, load_emotion_library_json, parse_reply_tags_json, build_emotional_prompt_json, validate_emotion_library_document_json, resolve_emotion_name_json};
+pub(super) use functions::{parse_signals_strict, parse_supported_model_signals};
 
 #[pyclass(name = "SelfAwarenessRuntime")]
 pub struct PySelfAwarenessRuntime {
