@@ -1,11 +1,16 @@
 """Lifecycle adapter for exposing an application service through dependency injection."""
 from __future__ import annotations
+
+import logging
 import threading
 
 from collections.abc import Callable
 from typing import Any
 
 from ..core.interfaces.application_module import DependencyRegistry, ModuleEventBus
+
+
+_LOGGER = logging.getLogger(__name__)
 
 
 class _LazyServiceProxy:
@@ -187,7 +192,10 @@ class ServiceModule:
             try:
                 self._call_optional(instance, "stop")
             except Exception:
-                pass
+                _LOGGER.exception(
+                    "Service %s stop cleanup failed after startup error",
+                    self.service_key,
+                )
         cleanup = getattr(instance, "dispose", None)
         if not callable(cleanup):
             cleanup = getattr(instance, "close", None)
@@ -195,7 +203,10 @@ class ServiceModule:
             try:
                 cleanup()
             except Exception:
-                pass
+                _LOGGER.exception(
+                    "Service %s final cleanup failed after startup error",
+                    self.service_key,
+                )
 
     @property
     def is_active(self) -> bool:
