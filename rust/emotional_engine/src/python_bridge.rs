@@ -59,7 +59,7 @@ impl PySelfAwarenessRuntime {
     }
 
     #[track_caller]
-    fn with_runtime<T, F>(&self, py: Python<'_>, character_id: &str, operation: F) -> PyResult<T>
+    fn with_runtime<T, F>(&self, operation_name: &'static str, py: Python<'_>, character_id: &str, operation: F) -> PyResult<T>
     where
         T: Send,
         F: FnOnce(&mut SelfAwarenessRuntime) -> PyResult<T> + Send,
@@ -68,7 +68,7 @@ impl PySelfAwarenessRuntime {
         let caller = std::panic::Location::caller();
         kira_core::telemetry::measure_result(
             "emotion_engine",
-            "character_runtime_call",
+            operation_name,
             None,
             vec![
                 ("character_id".to_owned(), character_id.to_owned()),

@@ -22,7 +22,7 @@ impl PySelfAwarenessRuntime {
         payload: &str,
         now: i64,
     ) -> PyResult<()> {
-        self.with_runtime(py, id, move |runtime| {
+        self.with_runtime("restore_memories_json", py, id, move |runtime| {
             let id = CharacterId::new(id.to_owned())
                 .map_err(|e| PyValueError::new_err(e.to_string()))?;
             runtime
@@ -39,7 +39,7 @@ impl PySelfAwarenessRuntime {
         now: i64,
         limit: usize,
     ) -> PyResult<String> {
-        self.with_runtime(py, id, move |runtime| {
+        self.with_runtime("recall_memories_json", py, id, move |runtime| {
             let id = CharacterId::new(id.to_owned())
                 .map_err(|e| PyValueError::new_err(e.to_string()))?;
             let records = runtime
@@ -50,7 +50,7 @@ impl PySelfAwarenessRuntime {
     }
 
     pub fn memories_json(&self, py: Python<'_>, id: &str, now: i64) -> PyResult<String> {
-        self.with_runtime(py, id, move |runtime| {
+        self.with_runtime("memories_json", py, id, move |runtime| {
             let id = CharacterId::new(id.to_owned())
                 .map_err(|e| PyValueError::new_err(e.to_string()))?;
             runtime
@@ -60,7 +60,7 @@ impl PySelfAwarenessRuntime {
     }
 
     pub fn snapshot_json(&self, py: Python<'_>, id: &str, now: f64) -> PyResult<String> {
-        self.with_runtime(py, id, move |runtime| {
+        self.with_runtime("snapshot_json", py, id, move |runtime| {
             let id = CharacterId::new(id.to_owned())
                 .map_err(|e| PyValueError::new_err(e.to_string()))?;
             runtime
@@ -76,7 +76,7 @@ impl PySelfAwarenessRuntime {
         payload: &str,
         now: f64,
     ) -> PyResult<()> {
-        self.with_runtime(py, id, move |runtime| {
+        self.with_runtime("restore_snapshot_json", py, id, move |runtime| {
             let id = CharacterId::new(id.to_owned())
                 .map_err(|e| PyValueError::new_err(e.to_string()))?;
             runtime
@@ -94,7 +94,7 @@ impl PySelfAwarenessRuntime {
         directory: &str,
         now: f64,
     ) -> PyResult<String> {
-        self.with_runtime(py, id, move |runtime| {
+        self.with_runtime("save_persisted_snapshot", py, id, move |runtime| {
             let id = CharacterId::new(id.to_owned())
                 .map_err(|error| PyValueError::new_err(error.to_string()))?;
             let aggregate = runtime
@@ -128,7 +128,7 @@ impl PySelfAwarenessRuntime {
                 "emotion recovery timestamp range is invalid",
             ));
         }
-        self.with_runtime(py, id, move |runtime| {
+        self.with_runtime("restore_persisted_snapshot", py, id, move |runtime| {
             let id = CharacterId::new(id.to_owned())
                 .map_err(|error| PyValueError::new_err(error.to_string()))?;
             if let Some((captured_at, payload)) =
@@ -229,7 +229,7 @@ impl PySelfAwarenessRuntime {
                 }),
             };
             let restore_id = id.clone();
-            self.with_runtime(py, id.as_str(), move |runtime| {
+            self.with_runtime("open_character_json", py, id.as_str(), move |runtime| {
                 restore_stored_envelope(runtime, &restore_id, &candidate, now, runtime_config_json)
                     .map_err(PyValueError::new_err)
             })?;
@@ -237,7 +237,7 @@ impl PySelfAwarenessRuntime {
                 || runtime_config_changed
             {
                 let snapshot_id = id.clone();
-                let migrated = self.with_runtime(py, id.as_str(), move |runtime| {
+                let migrated = self.with_runtime("open_character_json", py, id.as_str(), move |runtime| {
                     runtime
                         .aggregate_snapshot_json(&snapshot_id, now)
                         .map_err(|error| PyValueError::new_err(error.to_string()))
@@ -274,7 +274,7 @@ impl PySelfAwarenessRuntime {
             for candidate in candidates {
                 let restore_id = id.clone();
                 let restore_candidate = candidate.clone();
-                let restored = self.with_runtime(py, id.as_str(), move |runtime| {
+                let restored = self.with_runtime("open_character_json", py, id.as_str(), move |runtime| {
                     restore_stored_envelope(
                         runtime,
                         &restore_id,
@@ -287,7 +287,7 @@ impl PySelfAwarenessRuntime {
                 match restored {
                     Ok(()) => {
                         let snapshot_id = id.clone();
-                        let aggregate = self.with_runtime(py, id.as_str(), move |runtime| {
+                        let aggregate = self.with_runtime("open_character_json", py, id.as_str(), move |runtime| {
                             runtime
                                 .aggregate_snapshot_json(&snapshot_id, now)
                                 .map_err(|error| PyValueError::new_err(error.to_string()))
@@ -323,7 +323,7 @@ impl PySelfAwarenessRuntime {
             runtime_config_json,
         )?;
         let snapshot_id = id.clone();
-        let aggregate = self.with_runtime(py, id.as_str(), move |runtime| {
+        let aggregate = self.with_runtime("open_character_json", py, id.as_str(), move |runtime| {
             runtime
                 .aggregate_snapshot_json(&snapshot_id, now)
                 .map_err(|error| PyValueError::new_err(error.to_string()))
@@ -354,7 +354,7 @@ impl PySelfAwarenessRuntime {
         directory: &str,
         now: f64,
     ) -> PyResult<String> {
-        self.with_runtime(py, id, move |runtime| {
+        self.with_runtime("capture_rollback_point", py, id, move |runtime| {
             let id = CharacterId::new(id.to_owned())
                 .map_err(|error| PyValueError::new_err(error.to_string()))?;
             let aggregate = runtime
@@ -375,7 +375,7 @@ impl PySelfAwarenessRuntime {
         directory: &str,
         now: f64,
     ) -> PyResult<f64> {
-        self.with_runtime(py, id, move |runtime| {
+        self.with_runtime("restore_rollback_point", py, id, move |runtime| {
             let id = CharacterId::new(id.to_owned())
                 .map_err(|error| PyValueError::new_err(error.to_string()))?;
             let (captured_at, aggregate) =
@@ -389,7 +389,7 @@ impl PySelfAwarenessRuntime {
     }
 
     pub fn learning_json(&self, py: Python<'_>, id: &str) -> PyResult<String> {
-        self.with_runtime(py, id, move |runtime| {
+        self.with_runtime("learning_json", py, id, move |runtime| {
             let id = CharacterId::new(id.to_owned())
                 .map_err(|e| PyValueError::new_err(e.to_string()))?;
             runtime
@@ -405,7 +405,7 @@ impl PySelfAwarenessRuntime {
         version: u64,
         now: f64,
     ) -> PyResult<u64> {
-        self.with_runtime(py, id, move |runtime| {
+        self.with_runtime("rollback_learning", py, id, move |runtime| {
             let id = CharacterId::new(id.to_owned())
                 .map_err(|e| PyValueError::new_err(e.to_string()))?;
             runtime
@@ -421,7 +421,7 @@ impl PySelfAwarenessRuntime {
         payload: &str,
         now: f64,
     ) -> PyResult<()> {
-        self.with_runtime(py, id, move |runtime| {
+        self.with_runtime("restore_learning_json", py, id, move |runtime| {
             let id = CharacterId::new(id.to_owned())
                 .map_err(|e| PyValueError::new_err(e.to_string()))?;
             runtime

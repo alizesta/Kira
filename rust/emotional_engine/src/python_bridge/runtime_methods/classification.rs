@@ -21,7 +21,7 @@ impl PySelfAwarenessRuntime {
         let capability = capability.to_owned();
         let evidence_id = evidence_id.to_owned();
         let limit = limit.map(str::to_owned);
-        self.with_runtime(py, character_id, move |runtime| {
+        self.with_runtime("record_user_confirmed_capability_json", py, character_id, move |runtime| {
             runtime
                 .record_user_confirmed_capability(
                     &id,
@@ -49,7 +49,7 @@ impl PySelfAwarenessRuntime {
             .map_err(|error| PyValueError::new_err(error.to_string()))?;
         let tools_json = tools_json.to_owned();
         let hint_json = hint_json.map(str::to_owned);
-        self.with_runtime(py, character_id, move |runtime| {
+        self.with_runtime("observe_tool_evidence_json", py, character_id, move |runtime| {
             runtime
                 .observe_tool_evidence_json(&id, &tools_json, hint_json.as_deref(), now)
                 .map_err(|error| PyValueError::new_err(error.to_string()))
@@ -70,7 +70,7 @@ impl PySelfAwarenessRuntime {
             .map_err(|error| PyValueError::new_err(error.to_string()))?;
         let signals = parse_supported_model_signals(&names);
         let scope = id.clone();
-        self.with_runtime(py, scope.as_str(), move |runtime| {
+        self.with_runtime("unseen_model_signals_json", py, scope.as_str(), move |runtime| {
             let unseen = runtime
                 .unseen_model_signals(&id, &signals)
                 .map_err(|error| PyValueError::new_err(error.to_string()))?;
@@ -90,7 +90,7 @@ impl PySelfAwarenessRuntime {
             .map_err(|error| PyValueError::new_err(error.to_string()))?;
         let signals = parse_supported_model_signals(&names);
         let scope = id.clone();
-        self.with_runtime(py, scope.as_str(), move |runtime| {
+        self.with_runtime("unseen_model_signals", py, scope.as_str(), move |runtime| {
             let unseen = runtime
                 .unseen_model_signals(&id, &signals)
                 .map_err(|error| PyValueError::new_err(error.to_string()))?;
@@ -111,7 +111,7 @@ impl PySelfAwarenessRuntime {
         let id = CharacterId::new(id.to_owned())
             .map_err(|error| PyValueError::new_err(error.to_string()))?;
         let scope = id.clone();
-        let traits = self.with_runtime(py, scope.as_str(), move |runtime| {
+        let traits = self.with_runtime("baseline_traits", py, scope.as_str(), move |runtime| {
             runtime
                 .baseline_traits(&id)
                 .map_err(|error| PyValueError::new_err(error.to_string()))
@@ -128,7 +128,7 @@ impl PySelfAwarenessRuntime {
         let id = CharacterId::new(id.to_owned())
             .map_err(|error| PyValueError::new_err(error.to_string()))?;
         let scope = id.clone();
-        self.with_runtime(py, scope.as_str(), move |runtime| {
+        self.with_runtime("baseline_traits_json", py, scope.as_str(), move |runtime| {
             let traits = runtime
                 .baseline_traits(&id)
                 .map_err(|error| PyValueError::new_err(error.to_string()))?;

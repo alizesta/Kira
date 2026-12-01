@@ -28,7 +28,7 @@ impl PySelfAwarenessRuntime {
         let kind = kind.to_owned();
         let text = text.to_owned();
         let signal = signal.map(str::to_owned);
-        self.with_runtime(py, character_id, move |runtime| {
+        self.with_runtime("prepare_memory_event_json", py, character_id, move |runtime| {
             let payload = runtime
                 .prepare_memory_event(&id, &kind, &text, impact, now, signal.as_deref())
                 .map_err(|error| PyValueError::new_err(error.to_string()))?;
@@ -54,7 +54,7 @@ impl PySelfAwarenessRuntime {
         let kind = kind.to_owned();
         let text = text.to_owned();
         let signal = signal.map(str::to_owned);
-        let encoded = self.with_runtime(py, character_id, move |runtime| {
+        let encoded = self.with_runtime("prepare_memory_event", py, character_id, move |runtime| {
             let payload = runtime
                 .prepare_memory_event(&id, &kind, &text, impact, now, signal.as_deref())
                 .map_err(|error| PyValueError::new_err(error.to_string()))?;
@@ -116,7 +116,7 @@ impl PySelfAwarenessRuntime {
         let profile: CharacterProfile = serde_json::from_str(profile_json)
             .map_err(|error| PyValueError::new_err(error.to_string()))?;
         let runtime_key = profile.id.as_str().to_owned();
-        self.with_runtime(py, &runtime_key, move |runtime| {
+        self.with_runtime("import_legacy_runtime_files", py, &runtime_key, move |runtime| {
             let imported = crate::legacy_import::convert_files(
                 &profile,
                 runtime_state_path,
@@ -167,7 +167,7 @@ impl PySelfAwarenessRuntime {
         let profile: CharacterProfile =
             serde_json::from_str(profile_json).map_err(|e| PyValueError::new_err(e.to_string()))?;
         let runtime_key = profile.id.as_str().to_owned();
-        self.with_runtime(py, &runtime_key, move |runtime| {
+        self.with_runtime("register_json", py, &runtime_key, move |runtime| {
             let default_engine = EmotionalEngine::new(now).map_err(PyValueError::new_err)?;
             let default_state = default_engine
                 .to_state_json()
@@ -195,7 +195,7 @@ impl PySelfAwarenessRuntime {
         let event: EmotionEvent = serde_json::from_str(&encoded)
             .map_err(|error| PyValueError::new_err(error.to_string()))?;
         let runtime_key = event.character_id.as_str().to_owned();
-        self.with_runtime(py, &runtime_key, move |runtime| {
+        self.with_runtime("apply_event", py, &runtime_key, move |runtime| {
             runtime
                 .apply_event(&event)
                 .map_err(|error| PyValueError::new_err(error.to_string()))
@@ -207,7 +207,7 @@ impl PySelfAwarenessRuntime {
         let event: EmotionEvent = serde_json::from_str(payload)
             .map_err(|error| PyValueError::new_err(error.to_string()))?;
         let runtime_key = event.character_id.clone();
-        self.with_runtime(py, &runtime_key, move |runtime| {
+        self.with_runtime("apply_event_json", py, &runtime_key, move |runtime| {
             runtime
                 .apply_event(&event)
                 .map_err(|error| PyValueError::new_err(error.to_string()))
@@ -224,7 +224,7 @@ impl PySelfAwarenessRuntime {
         weight: f64,
         now: f64,
     ) -> PyResult<()> {
-        self.with_runtime(py, id, move |runtime| {
+        self.with_runtime("observe_user_turn", py, id, move |runtime| {
             let id = CharacterId::new(id.to_owned())
                 .map_err(|error| PyValueError::new_err(error.to_string()))?;
             let turn = UserTurn {
@@ -247,7 +247,7 @@ impl PySelfAwarenessRuntime {
         intensity: f64,
         now: f64,
     ) -> PyResult<()> {
-        self.with_runtime(py, id, move |runtime| {
+        self.with_runtime("observe_reply", py, id, move |runtime| {
             let id = CharacterId::new(id.to_owned())
                 .map_err(|error| PyValueError::new_err(error.to_string()))?;
             runtime
@@ -272,7 +272,7 @@ impl PySelfAwarenessRuntime {
         weight: f64,
         now: f64,
     ) -> PyResult<()> {
-        self.with_runtime(py, id, move |runtime| {
+        self.with_runtime("observe_user_turn_json", py, id, move |runtime| {
             let id = CharacterId::new(id.to_owned())
                 .map_err(|e| PyValueError::new_err(e.to_string()))?;
             let signals: Vec<String> = serde_json::from_str(signals_json)
@@ -298,7 +298,7 @@ impl PySelfAwarenessRuntime {
         intensity: f64,
         now: f64,
     ) -> PyResult<()> {
-        self.with_runtime(py, id, move |runtime| {
+        self.with_runtime("observe_reply_json", py, id, move |runtime| {
             let id = CharacterId::new(id.to_owned())
                 .map_err(|e| PyValueError::new_err(e.to_string()))?;
             let emotions: Vec<String> = serde_json::from_str(emotions_json)

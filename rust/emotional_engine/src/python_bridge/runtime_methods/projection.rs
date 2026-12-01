@@ -10,7 +10,7 @@ impl PySelfAwarenessRuntime {
         category: &str,
         now: f64,
     ) -> PyResult<()> {
-        self.with_runtime(py, id, move |runtime| {
+        self.with_runtime("observe_feedback", py, id, move |runtime| {
             let id = CharacterId::new(id.to_owned())
                 .map_err(|e| PyValueError::new_err(e.to_string()))?;
             let category = FeedbackCategory::parse(category)
@@ -48,7 +48,7 @@ impl PySelfAwarenessRuntime {
         mode_name: &str,
         initiative: &str,
     ) -> PyResult<String> {
-        self.with_runtime(py, id, move |runtime| {
+        self.with_runtime("decide_behavior_json", py, id, move |runtime| {
             let id = CharacterId::new(id.to_owned())
                 .map_err(|error| PyValueError::new_err(error.to_string()))?;
             // A registered character is required; this prevents ambient/global policy state.
@@ -81,7 +81,7 @@ impl PySelfAwarenessRuntime {
         now: f64,
         query: Option<&str>,
     ) -> PyResult<Bound<'py, PyAny>> {
-        let encoded = self.with_runtime(py, id, move |runtime| {
+        let encoded = self.with_runtime("production_snapshot", py, id, move |runtime| {
             let id = CharacterId::new(id.to_owned())
                 .map_err(|error| PyValueError::new_err(error.to_string()))?;
             runtime
@@ -99,7 +99,7 @@ impl PySelfAwarenessRuntime {
         now: f64,
         query: Option<&str>,
     ) -> PyResult<String> {
-        self.with_runtime(py, id, move |runtime| {
+        self.with_runtime("production_snapshot_json", py, id, move |runtime| {
             let id = CharacterId::new(id.to_owned())
                 .map_err(|error| PyValueError::new_err(error.to_string()))?;
             runtime
@@ -115,7 +115,7 @@ impl PySelfAwarenessRuntime {
         id: &str,
         now: f64,
     ) -> PyResult<String> {
-        self.with_runtime(py, id, move |runtime| {
+        self.with_runtime("initiative_projection_json", py, id, move |runtime| {
             let character_id = CharacterId::new(id.to_owned())
                 .map_err(|error| PyValueError::new_err(error.to_string()))?;
             let raw = runtime
@@ -167,7 +167,7 @@ impl PySelfAwarenessRuntime {
     }
 
     pub fn view_json(&self, py: Python<'_>, id: &str, now: f64) -> PyResult<String> {
-        self.with_runtime(py, id, move |runtime| {
+        self.with_runtime("view_json", py, id, move |runtime| {
         let id =
             CharacterId::new(id.to_owned()).map_err(|e| PyValueError::new_err(e.to_string()))?;
         let view = runtime
@@ -198,7 +198,7 @@ impl PySelfAwarenessRuntime {
         payload: &str,
         now: f64,
     ) -> PyResult<()> {
-        self.with_runtime(py, id, move |runtime| {
+        self.with_runtime("replace_self_model_json", py, id, move |runtime| {
             let id = CharacterId::new(id.to_owned())
                 .map_err(|e| PyValueError::new_err(e.to_string()))?;
             let model: SelfModel =
@@ -210,7 +210,7 @@ impl PySelfAwarenessRuntime {
     }
 
     pub fn record_uncertainty(&self, py: Python<'_>, id: &str) -> PyResult<u64> {
-        self.with_runtime(py, id, move |runtime| {
+        self.with_runtime("record_uncertainty", py, id, move |runtime| {
             let id = CharacterId::new(id.to_owned())
                 .map_err(|e| PyValueError::new_err(e.to_string()))?;
             runtime
@@ -226,7 +226,7 @@ impl PySelfAwarenessRuntime {
         evidence_ids_json: &str,
         now: i64,
     ) -> PyResult<u64> {
-        self.with_runtime(py, id, move |runtime| {
+        self.with_runtime("record_error_json", py, id, move |runtime| {
             let id = CharacterId::new(id.to_owned())
                 .map_err(|e| PyValueError::new_err(e.to_string()))?;
             let evidence_ids: Vec<String> = serde_json::from_str(evidence_ids_json)
@@ -244,7 +244,7 @@ impl PySelfAwarenessRuntime {
         evidence_ids_json: &str,
         now: i64,
     ) -> PyResult<u64> {
-        self.with_runtime(py, id, move |runtime| {
+        self.with_runtime("record_verified_correction_json", py, id, move |runtime| {
             let id = CharacterId::new(id.to_owned())
                 .map_err(|e| PyValueError::new_err(e.to_string()))?;
             let evidence_ids: Vec<String> = serde_json::from_str(evidence_ids_json)
@@ -262,7 +262,7 @@ impl PySelfAwarenessRuntime {
         payload: &str,
         now: i64,
     ) -> PyResult<()> {
-        self.with_runtime(py, id, move |runtime| {
+        self.with_runtime("publish_reflection_json", py, id, move |runtime| {
             let id = CharacterId::new(id.to_owned())
                 .map_err(|e| PyValueError::new_err(e.to_string()))?;
             let hint: ReflectionHint =
