@@ -15,7 +15,7 @@ All DTOs carry `contract_version = 1`, reject unknown JSON fields, validate fini
 
 ## Naming boundary
 
-The existing emotion-aggregate records named `EmotionalMemory` are not records from the long-term-memory engine. Proposed terminology: rename those records to **AffectiveTrace** (interaction / character-emotion trace); reserve **LongTermMemory** for facts, moments, summaries and voice samples managed by `kira-memory-engine`. This is a proposal only: Rust type names and persisted JSON keys remain unchanged until the repository owner approves the rename and its migration plan.
+The existing emotion-aggregate records named `EmotionalMemory` are not records from the long-term-memory engine. Proposed terminology: rename those records to **AffectiveTrace** (interaction / character-emotion trace); reserve **LongTermMemory** for facts, moments, summaries and voice samples managed by `kira-memory-engine`. **Decision: rename deferred.** Keep the existing `EmotionalMemory` Rust type names and persisted JSON keys unchanged for this migration. A future rename must be a separate, owner-approved compatibility task with an explicit read-old/write-new migration; no implicit schema or serialized-key change is authorized here.
 
 ## Event and idempotency rules
 
