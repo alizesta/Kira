@@ -7,7 +7,7 @@ import queue
 import threading
 import time
 import uuid
-from datetime import datetime
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
@@ -29,6 +29,7 @@ class MemoryServiceAdapter:
         self._lock = threading.RLock()
         self._vector_workers: set[str] = set()
         self._backfill_workers: set[str] = set()
+        self._backfill_requested: set[str] = set()
         self._observation_queues: dict[str, queue.Queue] = {}
         self._observation_workers: set[str] = set()
         self._warmup_workers: set[str] = set()
@@ -252,9 +253,6 @@ class MemoryServiceAdapter:
                     restart = not pending.empty()
                 if restart:
                     self._schedule_observation_worker(character_id)
-                else:
-                    # Catch rows dropped while a previous backfill worker was active.
-                    self._schedule_backfill_worker(character_id)
 
         try:
             threading.Thread(target=worker, name=f"kira-memory-observe-{character_id}", daemon=True).start()
@@ -521,7 +519,7 @@ class MemoryServiceAdapter:
                 parsed = datetime.fromisoformat(str(created).replace("Z", "+00:00"))
                 if parsed.tzinfo is None:
                     # Legacy chat timestamps were written with gmtime() as naive UTC.
-                    parsed = parsed.replace(tzinfo=__import__("datetime").timezone.utc)
+                    parsed = parsed.replace(tzinfo=timezone.utc)
                 stamp = parsed.astimezone()
             except (TypeError, ValueError):
                 stamp = datetime.now().astimezone()
@@ -553,6 +551,10 @@ class MemoryServiceAdapter:
             finally:
                 with self._lock:
                     self._backfill_workers.discard(character_id)
+                    retry = character_id in self._backfill_requested
+                    self._backfill_requested.discard(character_id)
+                if retry:
+                    self._schedule_backfill_worker(character_id)
 
         try:
             threading.Thread(target=worker, name=f"kira-memory-backfill-{character_id}", daemon=True).start()
