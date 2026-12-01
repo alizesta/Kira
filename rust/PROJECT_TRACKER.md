@@ -294,28 +294,28 @@
 - No production module above about 400 lines without a one-line reason in its header.
 - All fixtures and existing tests compile unchanged apart from module paths.
 
-## Memory Finalization Task 5 — Owner Acceptance on Real Data
-**Status:** [ ] TODO — owner-run
-**Depends on:** Tasks 1–3.
+## Memory Finalization Task 5 — Real-Data Migration Acceptance
+**Status:** [x] WAIVED — OWNER AUTHORIZED A FRESH MEMORY STORE; EXISTING MEMORY DATA WILL NOT BE IMPORTED (2026-12-01).
 
-**Preparation:** Added `tests/test_native_memory_migration.py` with isolated synthetic coverage for Kira/Ren/Mika source separation, persona/evidence merging, read-only SQLite access, corrupt-source fail-closed behavior, and migration-marker verification. Raised migration import limits; removed silent iterator truncation and added preflight rejection for malformed/oversized bundles (100k facts/summaries/voice/quarantine, 100k evidence per fact, 1m evidence total). Made fact/evidence/summary/voice/quarantine/habit writes replay-safe, deduplicated evidence after all legacy fact rows are merged, and made evidence reports retry-stable. Verification now queries every legacy fact origin, summary ID, and voice ID without the former 100k display cap. SQLite row counts and per-fact evidence volume are preflighted before loading. The Python adapter now fails closed on malformed persona collections, conflicting summary IDs, malformed source references, and habit data that would otherwise be truncated; it imports all valid legacy voice samples instead of silently keeping only the last 30. Added Rust boundary/shape and store-level replay tests, plus Python fixtures for duplicate evidence across merged facts, malformed source collections, habits, conflicting summaries, and retention of more than 30 voice samples, and preservation of `first_seen_date`. Added `scripts/audit_native_memory_migration.py`: it copies only legacy Kira/Ren/Mika source files into disposable directories, runs a fresh native import, compares fact/evidence/summary/voice/quarantine/habit identities and counts, and verifies both copied and original legacy files remain byte-for-byte unchanged. The Rust importer now rejects a pre-existing native fact whose content conflicts with the same legacy origin instead of treating the origin key alone as proof of equivalence. Habit bundles are fully parsed and validated in Rust before any import write (24 bounded counters, calendar-valid unique day keys, bounded timestamps); absent habits remain absent instead of creating a zero-filled record. Python and Rust now agree on strict `YYYY-MM-DD` validation. Conflicting evidence rows that reuse one `persona_id` but disagree on fact content fail closed rather than silently merging; duplicate persona IDs with conflicting content are also rejected. Supersession JSON and legacy aliases are validated before import, so malformed links cannot silently disappear. Store-level Rust coverage checks fact-origin replay, evidence uniqueness, summary/voice upserts, and quarantine deduplication; new Rust/Python migration cases cover malformed habits, missing habits, impossible dates, conflicting identities and malformed supersession links. Not executed, per owner-managed testing rules.
-
-**Checklist (owner)**
-- Run `python scripts/audit_native_memory_migration.py --data-dir "<copy-of-data-dir>"` against a copied data directory; inspect per-character identity/count reports and source-file immutability.
-- Build with the updater/build script; run `cargo fmt --check`, `cargo clippy -- -D warnings`, `cargo test` for `rust/memory_engine`, and the smoke test.
-- Run migration on a COPY of the real data directory for kira, ren and mika; compare per-category counts and ids; confirm legacy files are untouched.
-- Run the 1k/10k/100k benchmark; compare against the targets in `MEMORY_ARCHITECTURE.md` (retrieval p95 ≤ 25 ms at 100k facts excluding embedding-provider time; observation ≤ 10 ms per message).
-- Crash/recovery checks (kill during write, corrupt primary with and without backup), `forget_all`/`forget_conversation` behavior, cross-character isolation, shutdown checkpoint, updater rollback.
-- Record the outcome here (pass/fail per item).
+The owner explicitly approved dropping the existing long-term-memory contents instead of migrating them. The application now opens a fresh schema-v3 store under `memory_v3/<character_id>`; old `memory_v2` databases and legacy JSON/SQLite files are not read or imported. They are left untouched on disk and disconnected from runtime. Chat-history ingestion defined by the memory architecture remains a separate normal input path.
 
 ## Memory Finalization Task 6 — Remove Migration Scaffolding
-**Status:** [ ] TODO — BLOCKED until Task 5 passes and the owner approves
+**Status:** [x] DONE — IMPLEMENTATION COMPLETE; OWNER BUILD / TEST VERIFICATION PENDING (2026-12-01).
 
-**Scope**
-- Remove `kira/memory_migration.py`, `import_legacy_bundle_json`/`verification_json` and the `legacy_migration_v1` cursor handling, and `scripts/memory_shadow_parity.py`; update docs.
+**Implementation**
+- Removed the Python legacy memory loader and its first-open startup call.
+- Removed the Rust legacy bundle importer/verification module, PyO3 import APIs, and `legacy_migration_v1` cursor support.
+- Removed migration-only scripts and tests. The memory engine no longer reads old JSON or SQLite memory formats.
+- Introduced a clean schema-v3 store at `memory_v3/<character_id>/memory.sqlite3`; old `memory_v2` stores are not opened. Removed the legacy fact flag and legacy-ID display aliases; native facts use their Rust-generated IDs. The internal origin key remains for native ingestion idempotency.
+- Kept the tracker-defined chat-history backfill, which ingests chat rows through the normal Rust observation pipeline and is not a legacy memory-file migration.
+
+**Verification**
+- Static references and module declarations reviewed after removal. Cargo build, extension import, tests and runtime checks remain owner-managed and were not run.
 
 **Acceptance criteria**
-- No code path reads the old JSON/SQLite memory formats; the adapter and native engine contain no migration code.
+- No code path reads the old JSON/SQLite memory formats.
+- The Python adapter and native engine contain no legacy memory migration implementation.
+- A first open creates a fresh character-scoped schema-v3 store without importing the old memory database.
 
 ---
 
@@ -331,7 +331,7 @@
 4. **Ambiguous naming.** "Emotional memory" (inside the emotion aggregate: interaction / character-emotion records) and "memory" (the long-term memory engine) share a word and are unrelated data domains.
 5. **Relationship and ledger ownership (to confirm).** A `relationship` module exists and the engine also applies relationship transitions; the processed-event ledger lives inside the engine instead of the aggregate.
 6. **Python orchestration.** `kira/services/memory_service.py` (about 28 KB) owns the observation queue (5 000), history backfill, vector job loop, warm-up and shutdown draining; it is more than a thin adapter. Embedding provider calls and route budgeting legitimately stay in Python.
-7. **Business logic in a bridge file.** `import_legacy_bundle_json` and `verification_json` are implemented inside `memory_engine/src/python.rs`.
+7. **Migration scaffolding.** The legacy bundle importer, verification API and first-open Python migration are removed by Memory Finalization Task 6.
 
 ## Structure Task 1 — Shared Core Crate
 **Status:** [x] DONE — IMPLEMENTATION COMPLETE; OWNER LOCKFILE GENERATION / TESTING PENDING (2026-12-01)
