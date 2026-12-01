@@ -208,11 +208,6 @@ pub fn has_database(directory: &Path, id: &CharacterId) -> bool {
     db_path(directory, id).exists()
 }
 
-pub fn preserve_corrupt_database(directory: &Path, id: &CharacterId) -> Result<(), String> {
-    let path = db_path(directory, id);
-    kira_core::sqlite::preserve_corrupt_file(&path)
-        .map_err(|error| format!("cannot preserve corrupt emotion database: {error}"))
-}
 
 #[cfg(test)]
 mod tests {
