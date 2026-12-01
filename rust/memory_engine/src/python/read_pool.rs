@@ -1,7 +1,7 @@
 use super::*;
 use pyo3::exceptions::PyTimeoutError;
 use std::{
-    sync::{atomic::{AtomicUsize, Ordering}, mpsc, Arc, Mutex, OnceLock},
+    sync::{atomic::{AtomicUsize, Ordering}, mpsc, Mutex, OnceLock},
     thread,
     time::Duration,
 };
