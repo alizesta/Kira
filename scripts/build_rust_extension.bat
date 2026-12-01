@@ -103,7 +103,35 @@ if errorlevel 1 (
 )
 popd
 
-"%KIRA_PYTHON%" -c "import kira_emotional_engine as m; required=('EmotionalEngine','CharacterState','SelfAwarenessRuntime'); missing=[name for name in required if not hasattr(m,name)]; assert not missing, 'Missing extension exports: '+', '.join(missing); print('PyO3 extension import OK:', ', '.join(required), 'from', m.__file__)"
+rem Build and install the independent long-term memory extension with the same toolchain.
+pushd rust\memory_engine
+"%KIRA_PYTHON%" -m maturin build --release --features python-extension --interpreter "%KIRA_PYTHON%" --out target/wheels
+if errorlevel 1 (
+    popd
+    echo ERROR: Memory PyO3 wheel build failed.
+    exit /b 1
+)
+if not exist "target\wheels\kira_memory_engine-*.whl" (
+    popd
+    echo ERROR: Maturin did not produce the expected kira_memory_engine wheel.
+    exit /b 1
+)
+set "KIRA_MEMORY_WHEEL="
+for %%F in (target\wheels\kira_memory_engine-*.whl) do set "KIRA_MEMORY_WHEEL=%%F"
+if not defined KIRA_MEMORY_WHEEL (
+    popd
+    echo ERROR: Maturin did not produce the expected kira_memory_engine wheel.
+    exit /b 1
+)
+"%KIRA_PYTHON%" -m pip install --force-reinstall "%KIRA_MEMORY_WHEEL%"
+if errorlevel 1 (
+    popd
+    echo ERROR: Could not install the memory wheel into the selected Python environment.
+    exit /b 1
+)
+popd
+
+"%KIRA_PYTHON%" -c "import kira_emotional_engine as e; required=('EmotionalEngine','CharacterState','SelfAwarenessRuntime'); missing=[name for name in required if not hasattr(e,name)]; assert not missing, 'Missing emotion exports: '+', '.join(missing); import kira_memory_engine as m; assert hasattr(m, 'MemoryEngine'), 'Missing MemoryEngine export'; print('PyO3 extension imports OK:', ', '.join(required), '+ MemoryEngine')"
 if errorlevel 1 (
     echo ERROR: Built extension could not be imported or is missing required exports.
     exit /b 1
