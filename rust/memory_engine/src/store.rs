@@ -29,4 +29,5 @@ pub use types::{
     EvidenceRecord, FactDraft, FactRecord, HabitRecord, MemoryCounts, MemoryStore,
     SummaryRecord, VoiceSampleRecord,
 };
+use schema::*;
 pub(crate) use schema::{insert_fact, query_fact_by_origin, validate_supersedes};
