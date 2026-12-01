@@ -3,6 +3,28 @@ use super::*;
 #[pymethods]
 impl PyMemoryEngine {
 
+
+    fn flush_observations(&self, py: Python<'_>) -> PyResult<String> {
+        let sender = self.observation_sender()?;
+        py.detach(move || {
+            let errors = flush_observations(sender)?;
+            serde_json::to_string(&errors).map_err(|error| error.to_string())
+        }).map_err(PyValueError::new_err)
+    }
+
+    fn stop_observation_worker(&self, py: Python<'_>) -> PyResult<String> {
+        let worker = self.observation_worker.lock()
+            .map_err(|_| MemoryEngineError::new_err("native observation worker lock is poisoned"))?
+            .take();
+        match worker {
+            None => Ok("[]".to_owned()),
+            Some(worker) => py.detach(move || {
+                let errors = worker.shutdown()?;
+                serde_json::to_string(&errors).map_err(|error| error.to_string())
+            }).map_err(PyValueError::new_err),
+        }
+    }
+
     fn get_cursor(&self, py: Python<'_>, key: &str) -> PyResult<Option<String>> {
         if !matches!(key, "history_watermark" | "writer_cursor" | "summarized" | "legacy_migration_v1") {
             return Err(PyValueError::new_err("unsupported memory cursor"));
