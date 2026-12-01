@@ -574,48 +574,44 @@ class Speaker(QObject):
     # ---- worker thread: makes the sentences in order, never more than PREFETCH ahead of playback ----
     def _run_session(self, s):
         idx = 0
-        try:
-            while True:
-                with s.cond:
-                    while True:
-                        if s.gen != self._gen:
-                            return
-                        if idx < len(s.sentences) and idx <= s.next_play + PREFETCH:
-                            break
-                        if s.input_done and idx >= len(s.sentences):
-                            return
-                        s.cond.wait(0.25)
-                    text = s.sentences[idx]
-                try:
-                    if idx in s.paths:
-                        result = (s.paths[idx], [])
-                    elif callable(s.synthesizer):
-                        result = run_with_retry(
-                            lambda: s.synthesizer(text, s),
-                            cancel_event=lambda: s.gen != self._gen,
-                        )
-                    else:
-                        result = run_with_retry(
-                            lambda: self._synth(s, idx, text),
-                            cancel_event=lambda: s.gen != self._gen,
-                        )
-                except Exception as exc:
-                    result = None
-                    if s.gen == self._gen:
-                        self._failed.emit(
-                            s.gen, f"ساخت صدا ناموفق بود: {type(exc).__name__}: {exc}"
-                        )
-                if s.gen != self._gen:
-                    if result:
-                        self._remove_temp(result[0])
-                    return
-                self._ready.emit(
-                    s.gen, idx, result[0] if result else "", result[1] if result else []
-                )
-                idx += 1
-        finally:
-            pass
-
+        while True:
+            with s.cond:
+                while True:
+                    if s.gen != self._gen:
+                        return
+                    if idx < len(s.sentences) and idx <= s.next_play + PREFETCH:
+                        break
+                    if s.input_done and idx >= len(s.sentences):
+                        return
+                    s.cond.wait(0.25)
+                text = s.sentences[idx]
+            try:
+                if idx in s.paths:
+                    result = (s.paths[idx], [])
+                elif callable(s.synthesizer):
+                    result = run_with_retry(
+                        lambda: s.synthesizer(text, s),
+                        cancel_event=lambda: s.gen != self._gen,
+                    )
+                else:
+                    result = run_with_retry(
+                        lambda: self._synth(s, idx, text),
+                        cancel_event=lambda: s.gen != self._gen,
+                    )
+            except Exception as exc:
+                result = None
+                if s.gen == self._gen:
+                    self._failed.emit(
+                        s.gen, f"ساخت صدا ناموفق بود: {type(exc).__name__}: {exc}"
+                    )
+            if s.gen != self._gen:
+                if result:
+                    self._remove_temp(result[0])
+                return
+            self._ready.emit(
+                s.gen, idx, result[0] if result else "", result[1] if result else []
+            )
+            idx += 1
     def _synth(self, s, idx, text):
         """Synthesize one sentence with emotion prosody, clause pauses and cache isolation."""
         from . import local_voice
