@@ -5,6 +5,24 @@ use std::collections::{HashMap, HashSet};
 
 pub const BM25_K1: f64 = 1.4;
 pub const BM25_B: f64 = 0.75;
+
+/// Update the persisted vector count without SQLite's permissive CAST behavior.
+pub(crate) fn adjust_vector_count(connection: &Connection, delta: i64) -> Result<(), MemoryError> {
+    let raw: String = connection.query_row(
+        "SELECT value FROM meta WHERE key='vector_count'",
+        [],
+        |row| row.get(0),
+    )?;
+    let current = raw.parse::<i64>()
+        .map_err(|_| MemoryError::CorruptDatabase("invalid vector count metadata".to_owned()))?;
+    let next = current.checked_add(delta).filter(|value| *value >= 0)
+        .ok_or_else(|| MemoryError::CorruptDatabase("vector count metadata underflow or overflow".to_owned()))?;
+    connection.execute(
+        "UPDATE meta SET value=?1 WHERE key='vector_count'",
+        params![next.to_string()],
+    )?;
+    Ok(())
+}
 pub(crate) fn refresh_fact(
     connection: &Connection,
     character_id: &CharacterId,
@@ -38,10 +56,7 @@ pub(crate) fn refresh_fact(
         params![character_id.as_str(), fact_id],
     )?;
     if removed_vector > 0 {
-        connection.execute(
-            "UPDATE meta SET value=CAST(MAX(0,CAST(value AS INTEGER)-1) AS TEXT) WHERE key='vector_count'",
-            [],
-        )?;
+        adjust_vector_count(connection, -1)?;
     }
 
     let fact: Option<(String, String, String, String)> = connection.query_row(
@@ -201,6 +216,15 @@ pub(crate) fn rebuild_index_tx(
     transaction.execute(
         "UPDATE meta SET value=?1 WHERE key='total_doc_len'",
         params![total_length.to_string()],
+    )?;
+    let vector_count: i64 = transaction.query_row(
+        "SELECT COUNT(*) FROM vectors WHERE character_id=?1",
+        params![character_id.as_str()],
+        |row| row.get(0),
+    )?;
+    transaction.execute(
+        "UPDATE meta SET value=?1 WHERE key='vector_count'",
+        params![vector_count.to_string()],
     )?;
     transaction.execute(
         "DELETE FROM pending_vectors WHERE character_id=?1
