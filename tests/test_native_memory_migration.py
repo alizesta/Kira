@@ -209,6 +209,8 @@ class NativeMemoryMigrationTests(unittest.TestCase):
             ({"summaries": [None]}, "summary record 0"),
             ({"voice": [123]}, "voice records"),
             ({"habits": {"hours": [1]}}, "24 counters"),
+            ({"habits": {"hours": [0] * 24, "days": ["2025-02-30"]}}, "habit day"),
+            ({"habits": {"hours": [0] * 24, "first_seen_date": "2025-02-30"}}, "first_seen_date"),
             ({"summaries": [{"id": "s1", "text": "one", "source_ids": "broken-json"}]}, "malformed source_ids"),
         )
         for payload, expected_error in cases:
