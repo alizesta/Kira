@@ -287,3 +287,93 @@ pub fn verify_schema_contract(
     }
     Ok(version)
 }
+
+/// Create, validate, atomically publish, and rotate a bounded set of SQLite backups.
+/// Invalid/corrupt backups are retained for diagnosis but are not counted toward retention.
+pub fn create_rotating_backup<F>(
+    source: &Connection,
+    directory: &Path,
+    prefix: &str,
+    suffix: &str,
+    retention: usize,
+    validate: F,
+) -> Result<std::path::PathBuf, CoreError>
+where
+    F: Fn(&Connection) -> Result<(), CoreError>,
+{
+    if retention == 0 {
+        return Err(CoreError::Integrity(
+            "backup retention must be at least one".to_owned(),
+        ));
+    }
+    let stamp = unique_file_stamp();
+    let temporary = directory.join(format!("{prefix}{stamp}.tmp"));
+    let destination = directory.join(format!("{prefix}{stamp}{suffix}"));
+    create_online_backup(source, &temporary)?;
+    {
+        let connection = open_read_only(&temporary)?;
+        validate(&connection)?;
+    }
+    File::open(&temporary)?.sync_all()?;
+    std::fs::rename(&temporary, &destination)?;
+
+    let mut verified = Vec::new();
+    for candidate in backup_candidates(directory, prefix, suffix)? {
+        let result = (|| {
+            let connection = open_read_only(&candidate)?;
+            verify_integrity(&connection)?;
+            validate(&connection)
+        })();
+        match result {
+            Ok(()) => verified.push(candidate),
+            Err(CoreError::Integrity(_)) => continue,
+            Err(error) => return Err(error),
+        }
+    }
+    for old in verified.into_iter().skip(retention) {
+        std::fs::remove_file(old)?;
+    }
+    Ok(destination)
+}
+
+/// Restore the newest valid backup using a temporary file and atomic rename.
+pub fn restore_latest_backup<F>(
+    directory: &Path,
+    database_path: &Path,
+    prefix: &str,
+    suffix: &str,
+    validate: F,
+) -> Result<std::path::PathBuf, CoreError>
+where
+    F: Fn(&Connection) -> Result<(), CoreError>,
+{
+    for backup in backup_candidates(directory, prefix, suffix)? {
+        let validation = (|| {
+            let connection = open_read_only(&backup)?;
+            verify_integrity(&connection)?;
+            validate(&connection)
+        })();
+        match validation {
+            Ok(()) => {
+                let temporary = directory.join(format!(
+                    "restore.{}.tmp",
+                    unique_file_stamp()
+                ));
+                std::fs::copy(&backup, &temporary)?;
+                {
+                    let restored = open_read_only(&temporary)?;
+                    verify_integrity(&restored)?;
+                    validate(&restored)?;
+                }
+                File::open(&temporary)?.sync_all()?;
+                std::fs::rename(&temporary, database_path)?;
+                return Ok(backup);
+            }
+            Err(CoreError::Integrity(_)) => continue,
+            Err(error) => return Err(error),
+        }
+    }
+    Err(CoreError::Integrity(
+        "no verified backup is available".to_owned(),
+    ))
+}
