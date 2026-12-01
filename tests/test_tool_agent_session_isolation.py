@@ -324,11 +324,11 @@ class ToolAgentSessionIsolationTests(unittest.TestCase):
     def test_mood_context_keeps_background_character_state_separate(self):
         with TemporaryDirectory() as temp:
             root = Path(temp)
-            with patch.object(mood, "DATA_DIR", root), \\
-                 patch.object(mood, "_RUNTIME_CACHE", {}), \\
-                 patch.object(mood, "_CHARACTER_BASELINES", {"kira": dict(mood.BASE_TRAITS)}), \\
-                 patch.object(mood, "_ACTIVE_CHARACTER_ID", "kira"), \\
-                 patch.object(mood, "is_character_runtime_open", return_value=False), \\
+            with patch.object(mood, "DATA_DIR", root), \
+                 patch.object(mood, "_RUNTIME_CACHE", {}), \
+                 patch.object(mood, "_CHARACTER_BASELINES", {"kira": dict(mood.BASE_TRAITS)}), \
+                 patch.object(mood, "_ACTIVE_CHARACTER_ID", "kira"), \
+                 patch.object(mood, "is_character_runtime_open", return_value=False), \
                  patch.object(mood, "_open_rust_runtime"):
                 mood.set_active_character("kira")
                 with mood.character_scope("ren"):
@@ -344,11 +344,11 @@ class ToolAgentSessionIsolationTests(unittest.TestCase):
 
     def test_mood_character_scope_restores_nested_context(self):
         with TemporaryDirectory() as temp:
-            with patch.object(mood, "DATA_DIR", Path(temp)), \\
-                 patch.object(mood, "_RUNTIME_CACHE", {}), \\
-                 patch.object(mood, "_CHARACTER_BASELINES", {"kira": dict(mood.BASE_TRAITS)}), \\
-                 patch.object(mood, "_ACTIVE_CHARACTER_ID", "kira"), \\
-                 patch.object(mood, "is_character_runtime_open", return_value=False), \\
+            with patch.object(mood, "DATA_DIR", Path(temp)), \
+                 patch.object(mood, "_RUNTIME_CACHE", {}), \
+                 patch.object(mood, "_CHARACTER_BASELINES", {"kira": dict(mood.BASE_TRAITS)}), \
+                 patch.object(mood, "_ACTIVE_CHARACTER_ID", "kira"), \
+                 patch.object(mood, "is_character_runtime_open", return_value=False), \
                  patch.object(mood, "_open_rust_runtime"):
                 mood.set_active_character("kira")
                 with mood.character_scope("ren"):
