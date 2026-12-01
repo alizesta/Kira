@@ -2007,6 +2007,23 @@ mod tests {
     }
 
     #[test]
+    fn integrity_check_rejects_retrieval_counter_mismatch() {
+        let nonce = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
+        let root = std::env::temp_dir().join(format!("kira-memory-counter-integrity-{nonce}"));
+        let character = CharacterId::new("kira").unwrap();
+        let store = MemoryStore::open(&root, &character).unwrap();
+
+        store.set_meta(&character, "vector_count", "1").unwrap();
+        assert!(matches!(
+            store.integrity_check(&character),
+            Err(MemoryError::CorruptDatabase(_))
+        ));
+
+        drop(store);
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
     fn idempotent_operation_and_message_marker_share_one_transaction() {
         let nonce = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
         let root = std::env::temp_dir().join(format!("kira-memory-idempotent-{nonce}"));
