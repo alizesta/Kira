@@ -86,12 +86,19 @@
 - Every public Python adapter method either maps 1:1 to a Rust call or is removed.
 
 ## Emotion Hardening Task 2 — Rust-Owned Concurrency
-**Status:** [~] — @ChatGPT (2026-12-01)
+**Status:** [x] CODE COMPLETE — OWNER TESTS / BUILD VERIFICATION PENDING (2026-12-01)
 
-**Implementation progress (2026-12-01)**
-- Added a Rust mutex to each direct `CharacterState` PyO3 adapter and a Rust-owned mutex to each `SelfAwarenessRuntime` facade; production creates one facade per character. Stateful and CPU-heavy PyO3 calls use `Python::detach` so they do not hold the GIL while running.
-- Removed Python `RLock`, `WeakValueDictionary`, mood transition locks and lock-order workarounds. The integration retains only a short registry mutex plus per-character open event to prevent duplicate runtime construction; it is never held across a native call. Mood contains no state locks.
-- Build/import and tests have not been run, per owner-managed verification rules. Final source review and owner concurrency verification remain pending.
+**Implementation**
+- `PyCharacterState` owns its own `Arc<Mutex<CharacterState>>`; state operations run through `Python::detach`.
+- `PySelfAwarenessRuntime` resolves a validated character ID to its own `Arc<Mutex<SelfAwarenessRuntime>>`. The registry `RwLock` is used only to clone/create handles and is released before native work; distinct characters therefore have distinct state mutexes.
+- Stateful and CPU-heavy PyO3 calls release the GIL. Rust lock ordering is documented: resolve/clone under registry lock, release it, then acquire only the selected character mutex; never reacquire the registry while holding a character mutex.
+- Removed Python `RLock`, `WeakValueDictionary`, mood transition locks and lock-order workarounds. `mood.py` has no state locks. Integration retains a short registry-only `Lock` and per-character `Event` solely to prevent duplicate runtime construction; neither is held across native calls.
+- Added Rust regression test `runtime_registry_uses_one_lock_per_character` to verify same-character lock identity and cross-character lock independence.
+
+**Verification**
+- Static source review completed: no stale Python RLock/WeakValueDictionary/transition-lock references; no old single-runtime field references; Rust delimiters balanced; per-character isolation regression test present.
+- Cargo build/import and tests were not run, per owner-managed verification rules. Owner must run the new Rust test plus the relevant extension build/import and application concurrency checks before approval.
+
 **Depends on:** Task 1 (may be claimed together with it by one agent).
 
 **Scope**
@@ -101,7 +108,6 @@
 **Acceptance criteria**
 - Concurrent operations on different characters never block each other; operations on one character are serialized by Rust.
 - Python contains no lock around emotion state.
-
 ## Emotion Hardening Task 3 — Persistence: Reads Do Not Write; Journaled Storage
 **Status:** [ ] TODO
 **Depends on:** Task 1 and Structure Task 1 (shared crate provides the store/backup/recovery primitives).
