@@ -8,7 +8,8 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 pub const SIDECAR_SCHEMA_VERSION: u32 = 2;
-const AGGREGATE_SCHEMA: u64 = 4;
+const AGGREGATE_SCHEMA: u64 = 5;
+const LEGACY_AGGREGATE_SCHEMA: u64 = 4;
 const MAX_PERSISTED_BYTES: u64 = 32 * 1024 * 1024;
 const TIMESTAMP_TOLERANCE: f64 = 1e-6;
 static TEMP_SEQUENCE: AtomicU64 = AtomicU64::new(0);
@@ -56,6 +57,16 @@ fn validate_envelope(
         .and_then(Value::as_u64)
         .and_then(|version| u32::try_from(version).ok())
         .ok_or_else(|| "sidecar schema version is invalid".to_owned())?;
+    // Canonical schema-v5 aggregate is stored directly; there is no sidecar wrapper.
+    if u64::from(schema) == AGGREGATE_SCHEMA {
+        if value.get("character_id").and_then(Value::as_str) != Some(id.as_str()) {
+            return Err("aggregate character scope mismatch".to_owned());
+        }
+        let captured_at = finite_timestamp(number(value, "captured_at"))
+            .ok_or_else(|| "aggregate capture timestamp is invalid".to_owned())?;
+        if captured_at > now { return Err("aggregate snapshot is from the future".to_owned()); }
+        return Ok(StoredEnvelope { schema_version: schema, captured_at, value: value.clone() });
+    }
     if value.get("character_id").and_then(Value::as_str) != Some(id.as_str()) {
         return Err("sidecar character scope mismatch".to_owned());
     }
@@ -100,8 +111,10 @@ fn validate_envelope(
             let aggregate = value
                 .get("aggregate")
                 .ok_or_else(|| "aggregate sidecar body is missing".to_owned())?;
-            if !aggregate_matches(aggregate, id, captured_at) {
-                return Err("aggregate sidecar body failed scope or timestamp validation".to_owned());
+            if aggregate.get("schema_version").and_then(Value::as_u64) != Some(LEGACY_AGGREGATE_SCHEMA)
+                || aggregate.get("character_id").and_then(Value::as_str) != Some(id.as_str())
+                || number(aggregate, "captured_at").is_none_or(|stored| (stored - captured_at).abs() > TIMESTAMP_TOLERANCE) {
+                return Err("legacy aggregate sidecar body failed scope or timestamp validation".to_owned());
             }
         }
         _ => return Err(format!("unsupported sidecar schema version: {schema}")),
@@ -330,13 +343,11 @@ pub fn save_sidecar(
         return Err("native aggregate failed persistence scope or timestamp validation".to_owned());
     }
 
-    let envelope = json!({
-        "schema_version": SIDECAR_SCHEMA_VERSION,
-        "character_id": id.as_str(),
-        "captured_at": now,
-        "aggregate": aggregate,
-    });
-    let encoded = encode(&envelope)?;
+    if aggregate.get("schema_version").and_then(Value::as_u64) != Some(AGGREGATE_SCHEMA) {
+        return Err("only canonical schema-v5 aggregates may be written".to_owned());
+    }
+    // Persist the aggregate itself as the sole versioned document (no schema-2 sidecar wrapper).
+    let encoded = encode(&aggregate)?;
     let primary = sidecar_path(directory, id);
     let backup = backup_path(directory, id);
     let candidates = load_sidecar_candidates(directory, id, 0.0, f64::MAX)?;
