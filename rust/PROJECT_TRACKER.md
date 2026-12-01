@@ -433,3 +433,27 @@ The owner explicitly approved dropping the existing long-term-memory contents in
 - Closed superseded PR #331 without merging: its head was 14 commits ahead and 1,267 behind current new-main, its Python observer implementation is superseded by the Rust-native evidence policy, and its docs are superseded by the 2026-12-01 audit/bridge documents. Other inspected Rust branches are stale or superseded by the current aggregate/module split; no safe unmerged implementation delta remains to transplant. The old wheel-workflow branch was not merged because it would add GitHub Actions usage outside the owner's reserved quota.
 - `new-main` is 3,163 commits ahead of `main`, while `main` is 3 commits ahead of `new-main`; their merge base is not the current project state. Do not merge the working branch into `main` as part of this test handoff.
 - Verification remains source-only. The editing environment has no Cargo/Rust toolchain; no build, Python import, Rust/Python tests, CI or GitHub Actions were run. The owner should run `scripts\\build_rust_extension.bat`, which builds/installs both extensions and invokes the isolated smoke test.
+
+
+## Cross-cutting Runtime Logging and Native Telemetry — 2026-12-01
+
+**Status:** [x] IMPLEMENTATION COMPLETE — OWNER BUILD / IMPORT / TEST / WINDOWS RUNTIME VERIFICATION PENDING
+
+**Implementation**
+- Added a process-wide, UI-independent `RuntimeLogWriter` in `kira/runtime_logging.py`; producers submit to a bounded 8,192-entry queue and one daemon writer performs file persistence.
+- Added weekly ISO-week archives at `DATA_DIR/logs/runtime-YYYY-Www.log`. A new week automatically starts a new file; prior weeks are retained. Existing request/Gemini/Vision JSONL files and startup-performance JSONL remain compatibility sidecars written by the same worker.
+- The in-app Logs page subscribes to the writer. It receives Python stdout/stderr, propagated Python logging, Qt diagnostics, structured events, request traces, startup timing, and native Rust telemetry through the same asynchronous fan-out.
+- Added safe lifecycle records for startup, ModuleManager transitions, EventBus publication metadata, and Chat request milestones. Chat message/response bodies and EventBus payload values are not serialized into structured lifecycle records.
+- Added `kira_core::telemetry`: each extension has a bounded 1,024-event native queue, non-blocking producer sends, a dedicated `KiraRustTelemetry` worker, panic isolation, dropped-event accounting, and a bounded shutdown drain.
+- Instrumented named `SelfAwarenessRuntime` operations and MemoryEngine store/API operations with status and elapsed time. Character scope is recorded as `character_id`, not mislabelled as a request trace ID. Rust telemetry sinks forward metadata only; they do not carry prompt, message, memory text, or provider payloads.
+- Added PyO3 sink-install and flush APIs for both extensions. Flush releases the GIL while waiting so the native telemetry worker can invoke the Python sink without deadlocking.
+- Extended `scripts/smoke_test_rust_extension.py` to install both native sinks, exercise emotion and memory calls, and assert that their telemetry arrives before shutdown.
+- Added regression coverage for stream/logging capture, weekly rotation, safe Rust forwarding, live subscribers, and credential redaction.
+
+**Verification**
+- Source and Git tree were reviewed. No Cargo build, maturin build, Python import, pytest run, Windows application launch, performance measurement, or GitHub Actions run was performed here.
+- The owner should run `scripts\\build_rust_extension.bat`; it builds and installs both PyO3 wheels, checks the exported sink/flush APIs through the extended smoke test, then returns control for the owner’s full application test.
+
+**Non-goals / isolation**
+- The logger does not participate in policy, routing, provider selection, retry, tool execution, or module decisions.
+- Queue saturation or disk failure drops diagnostics rather than blocking application operations.

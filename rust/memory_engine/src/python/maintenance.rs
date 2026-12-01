@@ -7,8 +7,8 @@ impl PyMemoryEngine {
         kira_core::telemetry::measure_result(
             "memory_engine",
             "flush_observations",
-            Some(self.character_id.as_str()),
-            Vec::new(),
+            None,
+            vec![("character_id".to_owned(), self.character_id.as_str().to_owned())],
             || py.detach(move || {
             let errors = flush_observations(sender)?;
             serde_json::to_string(&errors).map_err(|error| error.to_string())
@@ -27,8 +27,8 @@ impl PyMemoryEngine {
             Some(worker) => kira_core::telemetry::measure_result(
             "memory_engine",
             "stop_observation_worker",
-            Some(self.character_id.as_str()),
-            Vec::new(),
+            None,
+            vec![("character_id".to_owned(), self.character_id.as_str().to_owned())],
             || py
                 .detach(move || {
                     let errors = worker.shutdown()?;
@@ -49,8 +49,8 @@ impl PyMemoryEngine {
         kira_core::telemetry::measure_result(
             "memory_engine",
             "get_cursor",
-            Some(self.character_id.as_str()),
-            Vec::new(),
+            None,
+            vec![("character_id".to_owned(), self.character_id.as_str().to_owned())],
             || py.detach(move || {
             bounded_read(store, timeout, move |store| {
                 store.get_meta(&character, &key)
@@ -69,8 +69,8 @@ impl PyMemoryEngine {
         kira_core::telemetry::measure_result(
             "memory_engine",
             "set_cursor",
-            Some(self.character_id.as_str()),
-            Vec::new(),
+            None,
+            vec![("character_id".to_owned(), self.character_id.as_str().to_owned())],
             || py.detach(move || store.set_meta(&character, &key, &value)))
             .map_err(map_error)
     }
@@ -82,8 +82,8 @@ impl PyMemoryEngine {
         kira_core::telemetry::measure_result(
             "memory_engine",
             "stats_json",
-            Some(self.character_id.as_str()),
-            Vec::new(),
+            None,
+            vec![("character_id".to_owned(), self.character_id.as_str().to_owned())],
             || py.detach(move || bounded_read(store, timeout, move |store| {
             let stats = lifecycle::stats(&store, &character)?;
             serde_json::to_string(&json!({
@@ -104,8 +104,8 @@ impl PyMemoryEngine {
         kira_core::telemetry::measure_result(
             "memory_engine",
             "health_json",
-            Some(self.character_id.as_str()),
-            Vec::new(),
+            None,
+            vec![("character_id".to_owned(), self.character_id.as_str().to_owned())],
             || py.detach(move || bounded_read(store, timeout, move |store| {
             store.integrity_check(&character)?;
             Ok(json!({"ok":true,"character_id":character.as_str(),"schema_version":crate::SCHEMA_VERSION}).to_string())
@@ -120,8 +120,8 @@ impl PyMemoryEngine {
         kira_core::telemetry::measure_result(
             "memory_engine",
             "checkpoint_and_backup",
-            Some(&trace_id),
-            Vec::new(),
+            None,
+            vec![("character_id".to_owned(), trace_id)],
             || py.detach(move || {
                 store
                     .checkpoint_and_backup(&character)
@@ -136,8 +136,8 @@ impl PyMemoryEngine {
         kira_core::telemetry::measure_result(
             "memory_engine",
             "rebuild_index",
-            Some(self.character_id.as_str()),
-            Vec::new(),
+            None,
+            vec![("character_id".to_owned(), self.character_id.as_str().to_owned())],
             || py.detach(move || store.rebuild_index(&character)))
             .map_err(map_error)
     }

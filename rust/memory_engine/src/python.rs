@@ -40,8 +40,10 @@ pub struct PyMemoryEngine {
 
 #[pyfunction]
 #[pyo3(signature = (timeout_ms=1500))]
-fn flush_runtime_log_sink(timeout_ms: u64) -> bool {
-    kira_core::telemetry::flush(std::time::Duration::from_millis(timeout_ms.min(10_000)))
+fn flush_runtime_log_sink(py: Python<'_>, timeout_ms: u64) -> bool {
+    py.detach(move || {
+        kira_core::telemetry::flush(std::time::Duration::from_millis(timeout_ms.min(10_000)))
+    })
 }
 
 #[pyfunction]

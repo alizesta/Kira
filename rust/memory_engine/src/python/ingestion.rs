@@ -49,8 +49,8 @@ impl PyMemoryEngine {
         kira_core::telemetry::measure_result(
             "memory_engine",
             "ingest_model_facts",
-            Some(self.character_id.as_str()),
-            Vec::new(),
+            None,
+            vec![("character_id".to_owned(), self.character_id.as_str().to_owned())],
             || py.detach(move || {
             ingest::ingest_model_facts(&store, &character, &batch_id, &raw_json, &sources, now).map(
                 |report| {
@@ -89,8 +89,8 @@ impl PyMemoryEngine {
         kira_core::telemetry::measure_result(
             "memory_engine",
             "retrieve",
-            Some(&trace_id),
-            Vec::new(),
+            None,
+            vec![("character_id".to_owned(), trace_id)],
             || py.detach(move || {
                 bounded_read(store, timeout, move |store| {
                     let results = store.retrieve_hybrid(
@@ -126,8 +126,8 @@ impl PyMemoryEngine {
         kira_core::telemetry::measure_result(
             "memory_engine",
             "pending_vector_batch",
-            Some(self.character_id.as_str()),
-            Vec::new(),
+            None,
+            vec![("character_id".to_owned(), self.character_id.as_str().to_owned())],
             || py.detach(move || {
             bounded_read(store, timeout, move |store| {
                 let batch = store.pending_vector_batch(&character, limit)?;
@@ -160,8 +160,8 @@ impl PyMemoryEngine {
         kira_core::telemetry::measure_result(
             "memory_engine",
             "save_vector",
-            Some(self.character_id.as_str()),
-            Vec::new(),
+            None,
+            vec![("character_id".to_owned(), self.character_id.as_str().to_owned())],
             || py.detach(move || {
             store.save_vector(
                 &character,
@@ -223,8 +223,8 @@ impl PyMemoryEngine {
         kira_core::telemetry::measure_result(
             "memory_engine",
             "backfill_history_batch",
-            Some(self.character_id.as_str()),
-            Vec::new(),
+            None,
+            vec![("character_id".to_owned(), self.character_id.as_str().to_owned())],
             || py.detach(move || enqueue_backfill(sender, rows_json, now.max(0))))
             .map_err(PyValueError::new_err)
     }

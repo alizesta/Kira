@@ -138,12 +138,14 @@ class RustEmotionRuntime:
             raise RustEmotionRuntimeUnavailable(
                 f"Rust could not flush character {cid} during shutdown"
             ) from error
+        finally:
+            # Release the GIL inside the native flush so the telemetry worker can finish its callback.
+            try:
+                self._runtime.flush_runtime_log_sink(1500)
+            except Exception:
+                pass
         if not isinstance(saved_path, str) or not saved_path:
             raise RustEmotionRuntimeUnavailable("native character close returned no persistence path")
-        try:
-            self._runtime.flush_runtime_log_sink(1500)
-        except Exception:
-            pass
         self._dirty_since.pop(cid, None)
         self._last_saved_at.pop(cid, None)
         return Path(saved_path)

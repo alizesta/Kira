@@ -17,6 +17,8 @@ import kira_memory_engine as memory_package
 native_module = emotion_module
 
 REQUIRED_EXPORTS = ("EmotionalEngine", "CharacterState", "SelfAwarenessRuntime")
+REQUIRED_EMOTION_TELEMETRY = ("set_runtime_log_sink", "flush_runtime_log_sink")
+REQUIRED_MEMORY_TELEMETRY = ("set_runtime_log_sink", "flush_runtime_log_sink")
 missing = [name for name in REQUIRED_EXPORTS if not hasattr(native_module, name)]
 if missing:
     raise RuntimeError("kira_emotional_engine is missing exports: " + ", ".join(missing))
@@ -25,6 +27,24 @@ if not callable(getattr(memory_package, "MemoryEngine", None)):
     raise RuntimeError("kira_memory_engine extension is missing MemoryEngine")
 if not callable(getattr(memory_package.MemoryEngine, "checkpoint_and_backup", None)):
     raise RuntimeError("kira_memory_engine is missing the graceful-shutdown checkpoint API")
+missing_emotion_telemetry = [
+    name for name in REQUIRED_EMOTION_TELEMETRY
+    if not callable(getattr(native_module.SelfAwarenessRuntime, name, None))
+]
+if missing_emotion_telemetry:
+    raise RuntimeError(
+        "kira_emotional_engine is missing telemetry APIs: "
+        + ", ".join(missing_emotion_telemetry)
+    )
+missing_memory_telemetry = [
+    name for name in REQUIRED_MEMORY_TELEMETRY
+    if not callable(getattr(memory_package, name, None))
+]
+if missing_memory_telemetry:
+    raise RuntimeError(
+        "kira_memory_engine is missing telemetry APIs: "
+        + ", ".join(missing_memory_telemetry)
+    )
 
 native_path = getattr(native_module, "__file__", None)
 if not native_path or not any(native_path.endswith(suffix) for suffix in EXTENSION_SUFFIXES):
@@ -39,6 +59,31 @@ if not memory_path or not any(memory_path.endswith(suffix) for suffix in EXTENSI
         "kira_memory_engine did not resolve to a compiled extension: "
         + repr(memory_path)
     )
+
+emotion_events = []
+emotion_runtime = native_module.SelfAwarenessRuntime()
+if not emotion_runtime.set_runtime_log_sink(
+    lambda component, operation, status, duration_ms, trace_id, details:
+        emotion_events.append((component, operation, status, duration_ms, trace_id, details))
+):
+    raise RuntimeError("Emotion Rust telemetry sink could not be installed")
+emotion_runtime.register_json(
+    json.dumps({
+        "id": "kira",
+        "display_name": "Kira",
+        "identity_version": 1,
+        "baseline_traits": {},
+    }),
+    100.0,
+)
+emotion_runtime.observe_user_turn("kira", ["down"], [], 0.0, 101.0)
+if not emotion_runtime.flush_runtime_log_sink(3000):
+    raise RuntimeError("Emotion Rust telemetry queue did not drain")
+if not any(
+    component == "emotion_engine" and operation == "observe_user_turn"
+    for component, operation, *_ in emotion_events
+):
+    raise RuntimeError("Emotion Rust telemetry did not report observe_user_turn")
 
 engine = native_module.EmotionalEngine.with_config(now=100.0)
 engine.observe_user_message(["down"], 100.0)
@@ -78,6 +123,12 @@ if restored_snapshot["emotions"] != snapshot["emotions"]:
 
 memory_marker = "Smoke-test memory marker: violet lantern."
 with tempfile.TemporaryDirectory(prefix="kira-memory-smoke-") as data_dir:
+    memory_events = []
+    if not memory_package.set_runtime_log_sink(
+        lambda component, operation, status, duration_ms, trace_id, details:
+            memory_events.append((component, operation, status, duration_ms, trace_id, details))
+    ):
+        raise RuntimeError("Memory Rust telemetry sink could not be installed")
     memory = memory_package.MemoryEngine(data_dir, "kira", timeout_ms=2_000)
     if memory.character_id != "kira":
         raise RuntimeError("MemoryEngine opened with the wrong character scope")
@@ -170,10 +221,24 @@ with tempfile.TemporaryDirectory(prefix="kira-memory-smoke-") as data_dir:
             raise RuntimeError(f"Kira forget_all unexpectedly affected {character_id}'s memory")
         other.checkpoint_and_backup()
     memory.checkpoint_and_backup()
+    if not memory_package.flush_runtime_log_sink(3000):
+        raise RuntimeError("Memory Rust telemetry queue did not drain")
+    required_memory_operations = {"open_store", "observe_message", "retrieve", "checkpoint_and_backup"}
+    recorded_memory_operations = {
+        operation for component, operation, *_ in memory_events
+        if component == "memory_engine"
+    }
+    missing_memory_operations = required_memory_operations - recorded_memory_operations
+    if missing_memory_operations:
+        raise RuntimeError(
+            "Memory Rust telemetry did not report: "
+            + ", ".join(sorted(missing_memory_operations))
+        )
 
 print(
     "PyO3 runtime smoke test passed:",
     ", ".join(REQUIRED_EXPORTS),
+    "+ emotion/memory Rust telemetry",
     "+ MemoryEngine observe/retrieve/build_block/checkpoint_and_backup/forget_all",
     "(emotion extension:",
     native_path,

@@ -12,8 +12,8 @@ impl PyMemoryEngine {
         let store = kira_core::telemetry::measure_result(
             "memory_engine",
             "open_store",
-            Some(&trace_id),
-            Vec::new(),
+            None,
+            vec![("character_id".to_owned(), trace_id)],
             || MemoryStore::open(Path::new(data_dir), &character_id),
         )
         .map_err(map_error)?;
@@ -36,8 +36,8 @@ impl PyMemoryEngine {
         kira_core::telemetry::measure_result(
             "memory_engine",
             "database_path",
-            Some(self.character_id.as_str()),
-            Vec::new(),
+            None,
+            vec![("character_id".to_owned(), self.character_id.as_str().to_owned())],
             || py.detach(move || {
             store
                 .database_path(&character)
@@ -72,8 +72,8 @@ impl PyMemoryEngine {
         kira_core::telemetry::measure_result(
             "memory_engine",
             "observe_message",
-            Some(&trace_id),
-            Vec::new(),
+            None,
+            vec![("character_id".to_owned(), trace_id)],
             || py.detach(move || {
                 ingest::observe_message(
                     &store,
@@ -122,8 +122,8 @@ impl PyMemoryEngine {
         kira_core::telemetry::measure_result(
             "memory_engine",
             "current_value",
-            Some(self.character_id.as_str()),
-            Vec::new(),
+            None,
+            vec![("character_id".to_owned(), self.character_id.as_str().to_owned())],
             || py.detach(move || {
             bounded_read(store, timeout, move |store| {
                 store.current_value(&character, &subject, &predicate, now)
@@ -185,8 +185,8 @@ impl PyMemoryEngine {
         kira_core::telemetry::measure_result(
             "memory_engine",
             "build_block",
-            Some(self.character_id.as_str()),
-            Vec::new(),
+            None,
+            vec![("character_id".to_owned(), self.character_id.as_str().to_owned())],
             || py.detach(move || {
             bounded_read(store, timeout, move |store| {
                 prompt::build_block_hybrid(
@@ -219,8 +219,8 @@ impl PyMemoryEngine {
         kira_core::telemetry::measure_result(
             "memory_engine",
             "list_items",
-            Some(self.character_id.as_str()),
-            Vec::new(),
+            None,
+            vec![("character_id".to_owned(), self.character_id.as_str().to_owned())],
             || py.detach(move || {
             bounded_read(store, timeout, move |store| {
                 let items = lifecycle::list_items(
@@ -254,8 +254,8 @@ impl PyMemoryEngine {
         kira_core::telemetry::measure_result(
             "memory_engine",
             "initiative_candidates",
-            Some(&trace_id),
-            Vec::new(),
+            None,
+            vec![("character_id".to_owned(), trace_id)],
             || py.detach(move || {
                 bounded_read(store, timeout, move |store| {
                     let candidates = lifecycle::initiative_candidates(&store, &character, now)?;
@@ -273,8 +273,8 @@ impl PyMemoryEngine {
         kira_core::telemetry::measure_result(
             "memory_engine",
             "update_item",
-            Some(self.character_id.as_str()),
-            Vec::new(),
+            None,
+            vec![("character_id".to_owned(), self.character_id.as_str().to_owned())],
             || py.detach(move || lifecycle::update_item(&store, &character, &id, &text, now)))
             .map_err(map_error)
     }
@@ -286,8 +286,8 @@ impl PyMemoryEngine {
         kira_core::telemetry::measure_result(
             "memory_engine",
             "delete_item",
-            Some(self.character_id.as_str()),
-            Vec::new(),
+            None,
+            vec![("character_id".to_owned(), self.character_id.as_str().to_owned())],
             || py.detach(move || lifecycle::delete_item(&store, &character, &id)))
             .map_err(map_error)
     }
@@ -299,8 +299,8 @@ impl PyMemoryEngine {
         kira_core::telemetry::measure_result(
             "memory_engine",
             "add_note",
-            Some(self.character_id.as_str()),
-            Vec::new(),
+            None,
+            vec![("character_id".to_owned(), self.character_id.as_str().to_owned())],
             || py.detach(move || {
             lifecycle::add_note(&store, &character, &text, None, now)
                 .map(|fact| fact.id.to_string())
@@ -314,8 +314,8 @@ impl PyMemoryEngine {
         kira_core::telemetry::measure_result(
             "memory_engine",
             "forget_conversation",
-            Some(self.character_id.as_str()),
-            Vec::new(),
+            None,
+            vec![("character_id".to_owned(), self.character_id.as_str().to_owned())],
             || py.detach(move || lifecycle::forget_conversation(&store, &character)))
             .map_err(map_error)
     }
@@ -327,8 +327,8 @@ impl PyMemoryEngine {
         kira_core::telemetry::measure_result(
             "memory_engine",
             "forget_all",
-            Some(self.character_id.as_str()),
-            Vec::new(),
+            None,
+            vec![("character_id".to_owned(), self.character_id.as_str().to_owned())],
             || py.detach(move || lifecycle::forget_all(&store, &character, &watermark)))
             .map_err(map_error)
     }
@@ -340,8 +340,8 @@ impl PyMemoryEngine {
         kira_core::telemetry::measure_result(
             "memory_engine",
             "needs_summary",
-            Some(self.character_id.as_str()),
-            Vec::new(),
+            None,
+            vec![("character_id".to_owned(), self.character_id.as_str().to_owned())],
             || py.detach(move || {
             bounded_read(store, timeout, move |store| {
                 lifecycle::needs_summary(&store, &character, total, window)
@@ -416,8 +416,8 @@ impl PyMemoryEngine {
         kira_core::telemetry::measure_result(
             "memory_engine",
             "maintain",
-            Some(self.character_id.as_str()),
-            Vec::new(),
+            None,
+            vec![("character_id".to_owned(), self.character_id.as_str().to_owned())],
             || py.detach(move || lifecycle::maintain(&store, &character, &messages, window, now)))
             .map_err(map_error)
     }

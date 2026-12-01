@@ -55,3 +55,34 @@ def test_runtime_writer_notifies_live_listeners_even_without_disk_persistence(tm
     assert writer.flush(1.0)
     assert seen == [rendered]
     writer.remove_listener(listener)
+
+
+
+def test_forward_rust_event_is_written_to_the_shared_archive_without_secrets(
+    tmp_path, monkeypatch
+):
+    import json
+
+    writer = runtime_logging.RuntimeLogWriter()
+    writer.set_log_directory(tmp_path)
+    monkeypatch.setattr(runtime_logging, "get_runtime_log_writer", lambda: writer)
+
+    runtime_logging.forward_rust_event(
+        "emotion_engine",
+        "observe_user_turn",
+        "success",
+        1.25,
+        None,
+        {
+            "character_id": "mika",
+            "api_key": "sk-abcdefghijklmnopqrstuvwxyz",
+        },
+    )
+
+    assert writer.flush(1.0)
+    archive = next(tmp_path.glob("runtime-*.log"))
+    content = archive.read_text(encoding="utf-8")
+    assert '"operation":"observe_user_turn"' in content
+    assert '"character_id":"mika"' in content
+    assert "[REDACTED]" in content
+    assert "sk-abcdefghijklmnopqrstuvwxyz" not in content
