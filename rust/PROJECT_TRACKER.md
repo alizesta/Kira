@@ -165,6 +165,7 @@
 - Routed runtime defaults, memory limits, recall scoring, introspection capacities, projection thresholds, and the aggregate event-ledger bound through the policy registry. No tuning values were intentionally changed and no dependency was added.
 - Split `PyCharacterState` and stateless PyO3 functions into `python_bridge/character_state.rs` and `python_bridge/functions.rs`, preserving re-exports.
 - Extracted `CharacterRegistry` into `registry.rs` and the per-character aggregate implementation into `runtime/character_state.rs`; `runtime.rs` retains the compatibility re-exports and regression tests.
+- Extracted self-awareness error/DTO types into `self_awareness/types.rs` while preserving the original public re-exports.
 - Added policy validation regression tests for default compatibility values and invalid numeric bounds. Tests were added but not executed.
 
 **Remaining**
