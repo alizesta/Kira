@@ -166,14 +166,8 @@ pub(in crate::emotional_engine) fn on_model_signals(
         now,
         new_signals.join(","),
     );
-    let mut relationship_deltas = config.relationship_deltas;
-    relationship_deltas.thanks_closeness *= weight;
-    relationship_deltas.thanks_comfort *= weight;
-    relationship_deltas.apology_tension *= weight;
-    relationship_deltas.apology_trust *= weight;
-    relationship_deltas.hostile_tension *= weight;
-    relationship_deltas.hostile_comfort *= weight;
-    relationship.on_user_signals(&parsed_signals, false, &relationship_deltas);
+    // Model evidence reduces emotion/behavior impulses only; relationship semantics stay unweighted.
+    relationship.on_user_signals(&parsed_signals, false, &config.relationship_deltas);
     Ok(())
 }
 

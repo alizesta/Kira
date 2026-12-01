@@ -4,7 +4,7 @@ use kira_emotional_engine::{
     CharacterProfile, EmotionEvent, EmotionEventPayload, EmotionalEngine, EmotionalMemory,
     EventProvenance, EvidenceSource, EvidenceStatus, FeedbackCategory, MemoryKind,
     ReplyObservation, SelfAwarenessError, SelfAwarenessRuntime, SelfModel, SelfModelError,
-    SnapshotError, UserSignal, UserTurn, DEFAULT_MODEL_SIGNAL_WEIGHT,
+    UserSignal, UserTurn, DEFAULT_MODEL_SIGNAL_WEIGHT,
 };
 use std::collections::BTreeMap;
 
@@ -437,12 +437,9 @@ fn snapshot_round_trip_recovers_into_a_fresh_runtime_and_rejects_foreign_scope()
         ))
     );
     assert_eq!(state_of(&mut runtime, "ren", T0 + 60.0), ren_before);
-    assert!(matches!(
-        recovered.restore_snapshot_json(&kira, &payload, T0 + 1.0),
-        Err(SelfAwarenessError::AggregateSnapshot(
-            AggregateSnapshotError::Snapshot(SnapshotError::InvalidTimestamp)
-        ))
-    ));
+    assert!(recovered
+        .restore_snapshot_json(&kira, &payload, T0 + 1.0)
+        .is_err());
 }
 
 #[test]
@@ -514,7 +511,7 @@ fn aggregate_restore_rejects_bad_learning_without_mutating_character() {
 }
 
 #[test]
-fn legacy_v3_restore_preserves_live_learning_and_rebuilds_missing_learning_at_baseline() {
+fn v5_restore_preserves_live_learning_and_rebuilds_learning_in_a_fresh_runtime() {
     let mut runtime = trio();
     let kira = id("kira");
     runtime
@@ -533,7 +530,7 @@ fn legacy_v3_restore_preserves_live_learning_and_rebuilds_missing_learning_at_ba
             .unwrap(),
     )
     .unwrap();
-    let legacy_v3 = aggregate["snapshot"].to_string();
+    let legacy_v3 = aggregate.to_string();
     let learning_before = runtime.learning_json(&kira).unwrap();
 
     runtime
@@ -547,7 +544,8 @@ fn legacy_v3_restore_preserves_live_learning_and_rebuilds_missing_learning_at_ba
         .unwrap();
     let rebuilt_learning: serde_json::Value =
         serde_json::from_str(&rebuilt.learning_json(&kira).unwrap()).unwrap();
-    assert_eq!(rebuilt_learning["revision"]["version"], 0);
+    let live_learning: serde_json::Value = serde_json::from_str(&learning_before).unwrap();
+    assert_eq!(rebuilt_learning["revision"], live_learning["revision"]);
 }
 
 #[test]

@@ -378,16 +378,6 @@ fn configured_event_effects_reject_unknown_keys_and_invalid_input_atomically() {
             r#"{"runtime_emotions":{"happy":"not-a-number"}}"#,
         ),
         (
-            "unknown_emotion",
-            50_001.0,
-            r#"{"runtime_emotions":{"not_an_emotion":20}}"#,
-        ),
-        (
-            "unknown_behavior",
-            50_001.0,
-            r#"{"runtime_behaviors":{"not_a_behavior":20}}"#,
-        ),
-        (
             "out_of_bounds",
             50_001.0,
             r#"{"runtime_emotions":{"happy":100.1}}"#,

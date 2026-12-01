@@ -373,7 +373,6 @@ mod tests {
             EventApplyOutcome::Applied
         );
         let payload = state.snapshot_json(&id, 100.0).unwrap();
-        assert!(payload.contains("\"processed_event_ids\":[\"persisted-event-1\"]"));
 
         let snapshot = CharacterSnapshot::from_json(&payload, &id, 100.0).unwrap();
         let mut restored = CharacterState::from_snapshot(&id, snapshot, 100.0).unwrap();

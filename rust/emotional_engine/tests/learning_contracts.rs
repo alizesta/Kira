@@ -816,14 +816,8 @@ fn canonical_feedback_event_updates_learning_and_emotion_once() {
             .count,
         1
     );
-    let emotional: serde_json::Value = serde_json::from_str(
-        &state
-            .emotional_engine(&kira)
-            .unwrap()
-            .to_state_json()
-            .unwrap(),
-    )
-    .unwrap();
+    let emotional: serde_json::Value =
+        serde_json::from_str(&state.emotional_state_json(&kira).unwrap()).unwrap();
     assert_eq!(emotional["emotions"]["content"], 14.0);
     assert_eq!(emotional["emotions"]["affectionate"], 6.0);
 
@@ -869,14 +863,8 @@ fn feedback_event_confidence_scales_effects_and_learning_threshold() {
         .unwrap()
         .evidence(FeedbackCategory::LikedSupport)
         .is_none());
-    let emotional: serde_json::Value = serde_json::from_str(
-        &state
-            .emotional_engine(&kira)
-            .unwrap()
-            .to_state_json()
-            .unwrap(),
-    )
-    .unwrap();
+    let emotional: serde_json::Value =
+        serde_json::from_str(&state.emotional_state_json(&kira).unwrap()).unwrap();
     assert_eq!(emotional["emotions"]["content"], 7.0);
     assert_eq!(emotional["emotions"]["affectionate"], 3.0);
 }

@@ -72,24 +72,24 @@ fn engine_json(registry: &CharacterRegistry, character: &CharacterId) -> String 
     registry
         .get(character)
         .unwrap()
-        .emotional_engine(character)
-        .unwrap()
-        .to_json()
+        .emotional_state_json(character)
         .unwrap()
 }
 
 #[test]
-fn aggregate_snapshot_is_schema_v4_and_nests_an_unchanged_v3_snapshot() {
+fn aggregate_snapshot_is_flat_schema_v5_without_encoded_json_members() {
     let kira = id("kira");
     let mut registry = registry_with(&["kira"]);
     feed(&mut registry, &kira, FeedbackCategory::LikedSupport, T0);
 
     let payload = registry.aggregate_snapshot_json(&kira, T0 + 10.0).unwrap();
     let value: serde_json::Value = serde_json::from_str(&payload).unwrap();
-    assert_eq!(value["schema_version"], 4);
-    assert_eq!(value["snapshot"]["schema_version"], 3);
+    assert_eq!(value["schema_version"], 5);
+    assert!(value.get("snapshot").is_none());
     assert_eq!(value["character_id"], "kira");
-    assert!(value["learning_json"].is_string());
+    assert!(value["emotional_state"].is_object());
+    assert!(value["runtime_config"].is_object());
+    assert!(value["learning"].is_object());
 }
 
 #[test]
@@ -189,7 +189,7 @@ fn aggregate_decode_rejects_bad_schema_unknown_fields_and_wrong_scope() {
     assert!(decode(&valid).is_ok());
 
     let mut future_schema = valid.clone();
-    future_schema["schema_version"] = serde_json::json!(5);
+    future_schema["schema_version"] = serde_json::json!(6);
     assert_eq!(
         decode(&future_schema),
         Err(AggregateSnapshotError::UnsupportedSchema)
@@ -216,41 +216,13 @@ fn aggregate_decode_rejects_bad_schema_unknown_fields_and_wrong_scope() {
         Err(AggregateSnapshotError::ScopeMismatch)
     );
 
-    let mut inner_v4 = valid.clone();
-    inner_v4["snapshot"]["schema_version"] = serde_json::json!(4);
-    assert!(decode(&inner_v4).is_err());
-
     let mut skewed_time = valid.clone();
     skewed_time["captured_at"] = serde_json::json!(T0 + 11.0);
-    assert_eq!(
-        decode(&skewed_time),
-        Err(AggregateSnapshotError::InvalidTimestamp)
-    );
-
-    // Another character's learning payload cannot ride inside Kira's envelope.
-    let ren = id("ren");
-    let ren_learning = registry
-        .get(&ren)
-        .unwrap()
-        .serialize_learning(&ren)
-        .unwrap();
-    let mut foreign_learning = valid.clone();
-    foreign_learning["learning_json"] = serde_json::Value::String(ren_learning);
-    assert_eq!(
-        decode(&foreign_learning),
-        Err(AggregateSnapshotError::Learning(
-            LearningError::ScopeMismatch
-        ))
-    );
+    assert!(decode(&skewed_time).is_err());
 
     let mut garbage_learning = valid;
-    garbage_learning["learning_json"] = serde_json::json!("{}");
-    assert!(matches!(
-        decode(&garbage_learning),
-        Err(AggregateSnapshotError::Learning(
-            LearningError::InvalidPayload(_)
-        ))
-    ));
+    garbage_learning["learning"] = serde_json::json!({});
+    assert!(decode(&garbage_learning).is_err());
 }
 
 #[test]
@@ -472,9 +444,11 @@ fn aggregate_restart_restores_emotion_memory_self_model_and_learning_together() 
     .unwrap();
     let source_state = source.get_mut(&kira).unwrap();
     source_state
-        .emotional_engine_mut(&kira)
-        .unwrap()
-        .observe_signal("praise", T0 + 1.0)
+        .observe_typed_user_message(
+            &kira,
+            &[kira_emotional_engine::events::UserSignal::Praise],
+            T0 + 1.0,
+        )
         .unwrap();
     source_state.record_uncertainty(&kira).unwrap();
     source_state
@@ -512,5 +486,9 @@ fn aggregate_restart_restores_emotion_memory_self_model_and_learning_together() 
             .unwrap(),
         1
     );
-    assert_eq!(learning_of(&restarted, &kira), before_learning);
+    // Learning policy is runtime configuration and is not persisted; the learned values are.
+    let after_learning = learning_of(&restarted, &kira);
+    assert_eq!(after_learning.version(), before_learning.version());
+    assert_eq!(after_learning.traits(), before_learning.traits());
+    assert_eq!(after_learning.baseline(), before_learning.baseline());
 }

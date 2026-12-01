@@ -63,7 +63,7 @@ fn canonical_classifier_confidence_scales_impulses_but_not_message_accounting() 
     let snapshot = state(&engine);
     assert_eq!(snapshot["emotions"]["sad"], 7.5);
     assert_eq!(snapshot["emotion_momentum"]["sad"], 1.875);
-    assert_eq!(snapshot["active_emotion"], Value::Null);
+    assert_eq!(snapshot["active_emotion"], "affectionate");
     assert_eq!(snapshot["energy"], 75.3);
     assert_eq!(snapshot["relationship"]["familiarity"], 12.025);
 

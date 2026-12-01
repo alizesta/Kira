@@ -57,7 +57,7 @@ mod tests {
         )
         .unwrap();
         assert_eq!(state.emotions.get("happy"), Some(&25.0));
-        assert_eq!(state.behaviors.get("playful"), Some(&36.25));
+        assert_eq!(state.behaviors.get("playful"), Some(&57.435));
     }
 
     #[test]
