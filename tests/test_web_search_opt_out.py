@@ -22,6 +22,16 @@ class ExplicitWebOptOutTests(unittest.TestCase):
             with self.subTest(message=message):
                 self.assertEqual(websearch.plan(message), (None, False))
 
+    def test_casual_checkins_and_search_corrections_never_trigger_search(self):
+        for message in (
+            "خوب چه خبرا؟",
+            "چه خبر؟",
+            "کسکش حال خودتو پرسیدم چرا کردی",
+            "حال خودتو پرسیدم چرا سرچ کردی",
+        ):
+            with self.subTest(message=message):
+                self.assertEqual(websearch.plan(message), (None, False))
+
     def test_topical_current_information_still_triggers_search(self):
         self.assertIsNotNone(websearch.plan("قیمت دلار الان چنده؟")[0])
         self.assertIsNotNone(websearch.plan("آخرین اخبار فناوری چیست؟")[0])
