@@ -183,7 +183,7 @@
 - No intentional behavior/tuning changes were made. Compile-time and runtime regression confirmation remains with the owner as requested.
 
 ## Emotion Hardening Task 6 — Schema Unification, Legacy Removal, Documentation, Profile Acceptance
-**Status:** [ ] TODO
+**Status:** [~] — @Tina (2026-12-01); implementing canonical aggregate and current-state documentation. Legacy removal/profile acceptance remain owner-gated.
 **Depends on:** Tasks 3 and 5. Two parts are owner-gated.
 
 **Scope**
