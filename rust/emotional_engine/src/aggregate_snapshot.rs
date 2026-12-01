@@ -302,6 +302,10 @@ mod tests {
             restored.emotional_state_json(&id).unwrap(),
             state.emotional_state_json(&id).unwrap(),
         );
+        assert_eq!(
+            restored.serialize_learning(&id).unwrap(),
+            state.serialize_learning(&id).unwrap(),
+        );
     }
 
     #[test]
