@@ -51,11 +51,12 @@ pub(crate) fn refresh_fact(
     ).optional()?;
     if let Some((display, value, status, tier)) = fact {
         if tier == "active" && matches!(status.as_str(), "active" | "uncertain") {
+            // MIN() always returns one row, with SQL NULL when no evidence exists.
             let quote: Option<String> = connection.query_row(
                 "SELECT MIN(quote) FROM evidence WHERE character_id=?1 AND fact_id=?2",
                 params![character_id.as_str(), fact_id],
-                |row| row.get(0),
-            ).optional()?;
+                |row| row.get::<_, Option<String>>(0),
+            )?;
             let features = text::tokens(&format!("{display} {value} {}", quote.unwrap_or_default()));
             let mut frequencies: HashMap<String, i64> = HashMap::new();
             for feature in features {
