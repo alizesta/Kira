@@ -756,6 +756,27 @@ class ReliabilityTests(AgentBase):
 
 
 
+class TaskPreferenceMemoryTests(unittest.TestCase):
+    def test_task_preference_uses_the_active_character_memory_service(self):
+        agent = object.__new__(aa.AutonomyMixin)
+        memory_service = mock.Mock()
+        with (
+            mock.patch(
+                "kira.services.mood_service.MoodStateService.current_character_id",
+                return_value="ren",
+            ),
+            mock.patch(
+                "kira.services.memory_service.get_default_memory_service",
+                return_value=memory_service,
+            ),
+        ):
+            agent._remember_task_preference("همیشه قبل از حذف فایل‌ها تأیید بگیر")
+
+        memory_service.add_note.assert_called_once_with(
+            "ren", "ترجیح در انجام کارها: همیشه قبل از حذف فایل‌ها تأیید بگیر"
+        )
+
+
 class BoundedExecutionOutputTests(unittest.TestCase):
     def test_verbose_process_output_is_bounded_and_retains_the_final_complete_line(self):
         with tempfile.TemporaryDirectory() as directory:
