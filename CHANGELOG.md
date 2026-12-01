@@ -1,3 +1,7 @@
+## 2026-12-01 05:25 Iran — Thinner emblem lines with more detail; thinner neon mood wave
+- `assets/icons/cat.svg`, `bull.svg`, `snake.svg`: new `<!--finer-->` marker (hairline strokes, `k=0.4` in `kira/ui_icons.py`) plus extra detail (fur ticks, horn ridges, nostril rings, snake scales/brows/eye rims).
+- `kira/ui/chat_shell.py` `_Sparkline`: Kira's mood wave has a 1 px bright core with a soft coloured bloom (narrower, lower-alpha passes and a lighter drop-shadow) instead of the thick opaque line.
+
 ## 2026-12-01 00:40 Iran — Mika's snake is a front-facing head; character emblem moved next to "Online"
 - `assets/icons/snake.svg`: Mika's emblem is now the head of a snake seen from the front (like Kira's cat and Ren's bull), not the whole serpent.
 - `kira/ui/chat_shell.py` `_picture_tabs`: the neon emblem no longer sits on the character picture; it takes the place of the green dot before "Online / آنلاین" in each character tab (`_place_status_badge`, kept in place by `_BadgePlacer` on resize/show).

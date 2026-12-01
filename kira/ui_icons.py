@@ -88,7 +88,7 @@ def _svg_pixmap(source, colour):
     painter = QPainter(pm)
     painter.setRenderHint(QPainter.Antialiasing)
     intensity = max(0.0, min(1.0, _GLOW_INTENSITY))
-    k = 0.58 if "<!--thin-->" in source else 1.0                  # detailed drawings (cat, bull) use finer lines
+    k = 0.4 if "<!--finer-->" in source else 0.58 if "<!--thin-->" in source else 1.0   # detailed drawings: hairline (emblems) / fine (cat, bull faces)
     for alpha, width in ((14 + 42 * intensity, 6.8 + intensity),
                          (24 + 62 * intensity, 4.4 + 0.7 * intensity),
                          (38 + 82 * intensity, 2.8 + 0.4 * intensity)):

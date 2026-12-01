@@ -206,8 +206,8 @@ class _Sparkline(QWidget):
         self._phase = 0.0
         glow = QGraphicsDropShadowEffect(self)               # real bloom around the whole line, not only the painted halo passes
         glow.setOffset(0, 0)
-        glow.setBlurRadius(22)
-        glow.setColor(QColor(dash_theme.second("#a78bfa")))
+        glow.setBlurRadius(18)
+        glow.setColor(QColor(dash_theme.second("#a78bfa")).lighter(120))
         self.setGraphicsEffect(glow)
         self._timer = QTimer(self)
         self._timer.setInterval(40)
@@ -244,14 +244,14 @@ class _Sparkline(QWidget):
             y = h / 2 + math.sin(t * self._freq * 2 * math.pi + self._phase) * amp * (h / 2 - 9) * envelope
             y += math.sin(t * self._freq * 3.1 * math.pi - self._phase * 1.3) * amp * 3 * envelope
             path.moveTo(x + inset, y) if x == 0 else path.lineTo(x + inset, y)
-        base = dash_theme.second("#a78bfa")                  # neon heartbeat line: wide soft bloom passes, then a bright core
-        for width, alpha in ((14, 34), (10, 60), (7, 110), (4.4, 200)):
+        base = dash_theme.second("#a78bfa")                  # neon heartbeat line: thin bright core, soft coloured bloom around it
+        for width, alpha in ((7.0, 22), (4.6, 44), (2.8, 90), (1.7, 150)):
             glow = QColor(base)
             glow.setAlpha(alpha)
             painter.setPen(QPen(glow, width, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
             painter.drawPath(path)
-        core = QColor(base).lighter(175)
-        painter.setPen(QPen(core, 2.4, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
+        core = QColor(base).lighter(210)
+        painter.setPen(QPen(core, 1.0, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
         painter.drawPath(path)
 
 
