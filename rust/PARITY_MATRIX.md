@@ -138,4 +138,9 @@ The recovered fixture now includes Persian, English and mixed-language lexical r
 | Evidence editable IDs | Retired evidence list exposed `ev:`-prefixed identifiers | Rust-native editable memory items expose the character-scoped fact ID, not an `ev:` alias. This is a deliberate API identifier change; callers must use the ID returned by the Rust memory window rather than synthesize legacy `ev:` IDs. |
 | Storage caps | Python capped persona facts/moments/voice samples and pruned old evidence rows | Rust does not silently discard authoritative facts/moments; display limits are applied at projection time. This is a documented retention deviation, not an untested parity claim. |
 
+| Model-inferred signal relationship deltas | Relationship deltas for model-inferred signals are applied at full configured value; the evidence weight scales only emotion/behavior impulses | Rust `on_model_signals` applies unweighted relationship deltas without counting the message (confirmed by parity and lib tests). **Owner approval pending.** |
+| Active emotion | Not present in the Python model | Rust exposes a hysteresis-based `active_emotion` (minimum score 8.0, switch margin from policy constants). New Rust-only contract; **owner approval pending.** |
+| Aggregate snapshot schema | Legacy nested v3/v4 snapshots | Rust writes flat schema v5 (no encoded JSON members); v4 stays readable. Direct bare v3 restore is no longer exercised by tests. **Owner approval pending.** |
+| Unknown runtime-event effect names | Python ignores unknown emotion/behavior names | Preserved: unknown names are ignored; non-numeric or out-of-range values are rejected atomically. |
+
 The extended fixtures preserve the historical Python behavior as a comparison point, not as a mandate to reintroduce Python storage or its retention defects. Owner approval is still required for any deviation explicitly marked as approval-gated in the tracker.
