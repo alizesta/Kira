@@ -4,7 +4,7 @@ use kira_core::PolicyVersion;
 pub const POLICY_VERSION: PolicyVersion = PolicyVersion::INITIAL;
 
 // Temporal decay and energy dynamics.
-pub const DEFAULT_DECAY_RATE: f64 = 1.0;
+pub const DEFAULT_DECAY_RATE: f64 = REN_DECAY_RATE;
 pub const EMOTION_HALF_LIFE_SECONDS: f64 = 22.0 * 60.0;
 pub const BEHAVIOR_HALF_LIFE_SECONDS: f64 = 55.0 * 60.0;
 pub const ENERGY_RECOVERY_PER_SECOND: f64 = 0.0032;
@@ -60,7 +60,7 @@ pub const BEHAVIOR_SECONDARY_MARGIN_RATIO: f64 = 0.35;
 pub const BEHAVIOR_MAX_SECONDARY_COUNT: usize = 2;
 pub const BEHAVIOR_INTENSITY_MULTIPLIER: f64 = 1.35;
 pub const BEHAVIOR_INTENSITY_MIN: f64 = 20.0;
-pub const BEHAVIOR_INTENSITY_MAX: f64 = 100.0;
+pub const BEHAVIOR_INTENSITY_MAX: f64 = ENERGY_MAX;
 
 // Initiative, momentum and active-emotion stabilization.
 pub const INITIATIVE_NEUTRAL_TRAIT_FACTOR: f64 = 0.5;
@@ -154,7 +154,7 @@ pub const MAX_REPLY_EMOTIONS: usize = 3;
 pub const MAX_LIBRARY_EVENT_NAME_CHARS: usize = 80;
 pub const MAX_LIBRARY_EVENT_DETAIL_CHARS: usize = 180;
 pub const MAX_INITIATIVE_DETAIL_CHARS: usize = 64;
-pub const MAX_RUNTIME_EVENT_EFFECT: f64 = 100.0;
+pub const MAX_RUNTIME_EVENT_EFFECT: f64 = ENERGY_MAX;
 
 // Event ledger and history bounds.
 pub const MAX_PROCESSED_EVENT_IDS: usize = 256;
@@ -170,7 +170,7 @@ pub const MAX_MEMORY_RECORDS: usize = 120;
 pub const INTERACTION_MEMORY_TTL_SECONDS: i64 = 45 * 86_400;
 pub const CHARACTER_EMOTION_MEMORY_TTL_SECONDS: i64 = 90 * 86_400;
 pub const MEMORY_REINFORCEMENT_IMPACT: f64 = 4.0;
-pub const MEMORY_MAX_IMPACT: f64 = 100.0;
+pub const MEMORY_MAX_IMPACT: f64 = ENERGY_MAX;
 pub const MEMORY_RECALL_IMPACT_WEIGHT: f64 = 0.22;
 pub const MEMORY_RECALL_RECENCY_BASE: f64 = 12.0;
 pub const MEMORY_RECALL_RECENCY_HALF_LIFE_SECONDS: f64 = 14.0 * 86_400.0;
@@ -197,7 +197,7 @@ pub const MIN_VISIBLE_EMOTION_INTENSITY: f64 = 0.8;
 pub const PROJECTION_SECONDARY_EMOTION_MIN: f64 = 20.0;
 pub const PROJECTION_ACTIVE_BEHAVIOR_MIN: f64 = 16.0;
 pub const PROJECTION_DEFAULT_EMOTION_INTENSITY: f64 = 16.0;
-pub const PROJECTION_DEFAULT_ENERGY: f64 = 76.0;
+pub const PROJECTION_DEFAULT_ENERGY: f64 = DEFAULT_INITIAL_ENERGY;
 pub const ENERGY_EXHAUSTED_MAX: i64 = 15;
 pub const ENERGY_TIRED_MAX: i64 = 35;
 pub const ENERGY_LOW_MAX: i64 = 55;
