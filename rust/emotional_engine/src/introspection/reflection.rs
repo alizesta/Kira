@@ -31,7 +31,7 @@ impl ReflectionHint {
             && self
                 .evidence_ids
                 .iter()
-                .all(|id| !id.trim().is_empty() && id.len() <= 96)
+                .all(|id| !id.trim().is_empty() && id.len() <= crate::policy::MAX_EVIDENCE_ID_CHARS)
             && self.evidence_ids.iter().collect::<HashSet<_>>().len() == self.evidence_ids.len()
             && self.created_at >= 0
             && self.expires_at > self.created_at
