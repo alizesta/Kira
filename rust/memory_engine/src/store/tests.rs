@@ -146,6 +146,52 @@ use std::time::{SystemTime, UNIX_EPOCH};
     }
 
     #[test]
+    fn legacy_migration_record_writes_are_safe_to_replay() {
+        let nonce = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
+        let root = std::env::temp_dir().join(format!("kira-memory-migration-replay-{nonce}"));
+        let character = CharacterId::new("kira").unwrap();
+        let store = MemoryStore::open(&root, &character).unwrap();
+
+        let fact = store.create_fact(&character, &fact_draft("tea"), 10).unwrap();
+        assert!(store.add_evidence(&character, &fact.id, Some("message-1"), "user", "I like tea", 11).unwrap());
+        assert!(!store.add_evidence(&character, &fact.id, Some("message-2"), "user", "I like tea", 12).unwrap());
+        assert_eq!(store.evidence_count(&character).unwrap(), 1);
+
+        let summary = SummaryRecord {
+            id: "legacy-summary-1".to_owned(),
+            text: "first version".to_owned(),
+            ts: 10,
+            count: 1,
+            source_ids: "[]".to_owned(),
+        };
+        store.put_summary(&character, &summary).unwrap();
+        let updated_summary = SummaryRecord { text: "replayed version".to_owned(), ..summary };
+        store.put_summary(&character, &updated_summary).unwrap();
+        let summaries = store.list_summaries(&character, 10).unwrap();
+        assert_eq!(summaries.len(), 1);
+        assert_eq!(summaries[0].text, "replayed version");
+
+        let voice = VoiceSampleRecord {
+            id: "legacy-voice-1".to_owned(),
+            text: "first voice".to_owned(),
+            ts: 1,
+        };
+        store.put_voice_sample(&character, &voice).unwrap();
+        let updated_voice = VoiceSampleRecord { text: "replayed voice".to_owned(), ..voice };
+        store.put_voice_sample(&character, &updated_voice).unwrap();
+        let voices = store.list_voice_samples(&character, 10).unwrap();
+        assert_eq!(voices.len(), 1);
+        assert_eq!(voices[0].text, "replayed voice");
+
+        assert_ne!(store.quarantine(&character, "legacy rejection", "{\"id\":1}", 20).unwrap(), 0);
+        assert_eq!(store.quarantine(&character, "legacy rejection", "{\"id\":1}", 20).unwrap(), 0);
+        assert_eq!(store.memory_counts(&character).unwrap().quarantine_items, 1);
+
+        drop(store);
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
     fn idempotent_operation_and_message_marker_share_one_transaction() {
         let nonce = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
         let root = std::env::temp_dir().join(format!("kira-memory-idempotent-{nonce}"));
