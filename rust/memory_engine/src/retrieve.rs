@@ -58,7 +58,9 @@ pub fn retrieve_lexical(
     if !text::needs_recall(&query) {
         return pinned_only(connection, character_id, limit, now);
     }
-    let features = text::query_tokens(&query);
+    let mut features = text::query_tokens(&query);
+    features.sort_unstable();
+    features.dedup();
     if features.is_empty() {
         return pinned_only(connection, character_id, limit, now);
     }
@@ -87,7 +89,7 @@ pub fn retrieve_lexical(
     let effective_df_cap = if term_df_cap == 0 { DEFAULT_TERM_DF_CAP } else { term_df_cap };
     let mut term_data = Vec::new();
     let mut candidate_tf: HashMap<String, HashMap<String, i64>> = HashMap::new();
-    for term in features.iter().collect::<HashSet<_>>() {
+    for term in &features {
         let df: i64 = connection.query_row(
             "SELECT df FROM term_stats WHERE character_id=?1 AND term=?2",
             params![character_id.as_str(), term],
