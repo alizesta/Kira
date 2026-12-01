@@ -255,11 +255,21 @@
 - The benchmark reports numbers; the agent does not claim any.
 
 ## Memory Finalization Task 4 — Split Oversized Modules
-**Status:** [~] — @ChatGPT (2026-12-01)
-**Depends on:** Task 2 and Structure Task 1 (shared primitives move out of `store.rs` first, then the remainder is split).
+**Status:** [x] DONE — IMPLEMENTATION COMPLETE; OWNER BUILD / TEST VERIFICATION PENDING (2026-12-01)
+**Depends on:** Task 2 and Structure Task 1.
+
+**Implementation**
+- Split `store.rs` into connection, schema, facts, evidence, content, vectors, lifecycle and types modules; shared SQLite/backup primitives remain in `kira-core`.
+- Split `ingest.rs` into common, observation and model-ingestion modules.
+- Split `prompt.rs` into block construction, query/budget fitting, summary and existing render/digest modules.
+- Split the PyO3 bridge into focused API, ingestion, maintenance, helper and bounded-read-pool modules; Python-visible class and method names remain unchanged.
+- Static size review: all production files in these module groups are at or below 400 lines (largest: `ingest/common.rs`, 391 lines). No new Cargo dependencies.
+
+**Verification**
+- Reviewed module declarations, exports, function placement and character-scoped store call paths after the split. No build, import, tests, CI or GitHub Actions were run; owner verification remains required.
 
 **Scope**
-- Split `store.rs`, `ingest.rs`, `python.rs`, `prompt.rs` into focused submodules (for example store: schema/migrations, facts, evidence, meta/lifecycle; python: one file per API area) with no behavior or Python-visible change. Keep exports in `lib.rs`. Backup/recovery/identity primitives live in the shared crate after `Structure Task 1`.
+- Split `store.rs`, `ingest.rs`, `python.rs`, `prompt.rs` into focused submodules with no behavior or Python-visible change. Keep exports in `lib.rs`. Backup/recovery/identity primitives live in the shared crate after `Structure Task 1`.
 
 **Acceptance criteria**
 - No production module above about 400 lines without a one-line reason in its header.
