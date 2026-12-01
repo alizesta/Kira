@@ -27,7 +27,7 @@ from kira.emotion.runtime import (
     EmotionalRuntime,
 )
 from kira.emotion.rust_shadow import RustEmotionShadow
-from kira.emotion.rust_self_awareness_shadow import RustSelfAwarenessShadow
+from kira.emotion.rust_emotion_runtime import RustEmotionRuntime
 from kira.emotion.rust_persistence import (
     RustCharacterStatePersistence,
     RustSnapshotPersistenceError,
@@ -357,7 +357,7 @@ class RustEmotionShadowIntegrationTests(unittest.TestCase):
 
     def test_shared_self_awareness_registry_isolates_all_private_domains_concurrently(self) -> None:
         with tempfile.TemporaryDirectory(prefix="kira-rust-three-character-") as directory:
-            facade = RustSelfAwarenessShadow.create(directory)
+            facade = RustEmotionRuntime.create(directory)
             profiles = (
                 ("kira", "Kira", 0.31, "liked_support", "kira_only_capability", "praise"),
                 ("ren", "Ren", 0.57, "disliked_teasing", "ren_only_capability", "hostile"),
@@ -493,7 +493,7 @@ class RustEmotionShadowIntegrationTests(unittest.TestCase):
                 path=Path(directory) / "python-state.json",
                 clock=lambda: base,
             )
-            facade = RustSelfAwarenessShadow.create(directory)
+            facade = RustEmotionRuntime.create(directory)
             facade.register(
                 "kira", "Kira", python.base_traits, base,
                 library=library, python_state=python._state,
