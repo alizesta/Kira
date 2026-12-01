@@ -29,18 +29,29 @@ pub fn build_block(
 ) -> Result<String, MemoryError> {
     if now < 0 { return Err(MemoryError::InvalidInput("prompt timestamp must be non-negative")); }
     if budget == 0 { return Ok(String::new()); }
-    let relevant = match query {
-        Some(q) if !q.trim().is_empty() => store.retrieve(character_id, q, FACTS_SHOWN, now, 2_000)?,
-        _ => Vec::new(),
-    };
-    let facts = if query.is_some() {
-        relevant.iter().map(|item| item.id.clone()).collect::<std::collections::HashSet<_>>();
-        relevant.iter().filter_map(|item| {
-            store.list_facts(character_id, false, 10_000).ok()?.into_iter().find(|f| f.id.as_str() == item.id)
-        }).collect::<Vec<_>>()
-    } else {
-        store.list_facts(character_id, false, 10_000)?
-    };
+    let all_facts = store.list_facts(character_id, false, 10_000)?;
+    let mut facts = if let Some(q) = query.filter(|value| !value.trim().is_empty()) {
+        let recalled = store.retrieve(character_id, q, FACTS_SHOWN, now, 2_000)?;
+        let positions: std::collections::HashMap<String, usize> = recalled.iter().enumerate()
+            .map(|(index, item)| (item.id.clone(), index)).collect();
+        let mut selected: Vec<_> = all_facts.into_iter()
+            .filter(|fact| positions.contains_key(fact.id.as_str())).collect();
+        selected.sort_by_key(|fact| positions.get(fact.id.as_str()).copied().unwrap_or(usize::MAX));
+        if selected.is_empty() {
+            let mut fallback = store.list_facts(character_id, false, 10_000)?;
+            rank_facts(&mut fallback, Some(q));
+            fallback
+        } else {
+            // Keep identity facts available even when lexical recall is narrow.
+            let mut pinned: Vec<_> = store.list_facts(character_id, false, 10_000)?.into_iter()
+                .filter(|fact| matches!(fact.predicate.as_str(), "name" | "nick" | "pref_len") && fact.status == "active")
+                .collect();
+            for fact in pinned.drain(..).rev() {
+                if !selected.iter().any(|existing| existing.id == fact.id) { selected.insert(0, fact); }
+            }
+            selected
+        }
+    } else { all_facts };
     let mut parts = Vec::new();
 
     let selected_facts = select_facts(&facts, query, FACTS_SHOWN);
