@@ -15,11 +15,10 @@ use crate::memory::{EmotionalMemory, MemoryError, MemoryKind, MemoryProvenance};
 use crate::runtime::{CharacterRegistry, CharacterState};
 use crate::snapshot::SnapshotError;
 use crate::EmotionalEngine;
+use crate::policy::{DEFAULT_MODEL_SIGNAL_WEIGHT, DEFAULT_REPLY_INTENSITY, MEMORY_TEXT_MAX_CHARS};
 use std::fmt;
 
 /// Mirrors the Python-visible defaults of `on_model_signals` and `observe_reply`.
-pub const DEFAULT_MODEL_SIGNAL_WEIGHT: f64 = 0.6;
-pub const DEFAULT_REPLY_INTENSITY: f64 = 35.0;
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum SelfAwarenessError {
@@ -244,7 +243,7 @@ impl SelfAwarenessRuntime {
         if !impact.is_finite() {
             return Err(SelfAwarenessError::Memory(MemoryError::InvalidImpact));
         }
-        let text: String = text.trim().chars().take(280).collect();
+        let text: String = text.trim().chars().take(MEMORY_TEXT_MAX_CHARS).collect();
         if text.is_empty() {
             return Ok(None);
         }
