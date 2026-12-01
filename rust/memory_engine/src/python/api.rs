@@ -33,11 +33,16 @@ impl PyMemoryEngine {
     fn database_path(&self, py: Python<'_>) -> PyResult<String> {
         let store = Arc::clone(&self.store);
         let character = self.character_id.clone();
-        py.detach(move || {
+        kira_core::telemetry::measure_result(
+            "memory_engine",
+            "database_path",
+            Some(self.character_id.as_str()),
+            Vec::new(),
+            || py.detach(move || {
             store
                 .database_path(&character)
                 .map(|path| path.to_string_lossy().into_owned())
-        })
+        }))
         .map_err(map_error)
     }
 
@@ -114,11 +119,16 @@ impl PyMemoryEngine {
         let predicate = predicate.to_owned();
         let subject = subject.to_owned();
         let timeout = self.timeout_ms;
-        py.detach(move || {
+        kira_core::telemetry::measure_result(
+            "memory_engine",
+            "current_value",
+            Some(self.character_id.as_str()),
+            Vec::new(),
+            || py.detach(move || {
             bounded_read(store, timeout, move |store| {
                 store.current_value(&character, &subject, &predicate, now)
             })
-        })
+        }))
     }
 
     fn query_from_context(&self, context_json: &str) -> PyResult<String> {
@@ -172,7 +182,12 @@ impl PyMemoryEngine {
         let store = Arc::clone(&self.store);
         let character = self.character_id.clone();
         let timeout = self.timeout_ms;
-        py.detach(move || {
+        kira_core::telemetry::measure_result(
+            "memory_engine",
+            "build_block",
+            Some(self.character_id.as_str()),
+            Vec::new(),
+            || py.detach(move || {
             bounded_read(store, timeout, move |store| {
                 prompt::build_block_hybrid(
                     &store,
@@ -188,7 +203,7 @@ impl PyMemoryEngine {
                     budget,
                 )
             })
-        })
+        }))
     }
 
     fn list_items(
@@ -201,7 +216,12 @@ impl PyMemoryEngine {
         let store = Arc::clone(&self.store);
         let character = self.character_id.clone();
         let timeout = self.timeout_ms;
-        py.detach(move || {
+        kira_core::telemetry::measure_result(
+            "memory_engine",
+            "list_items",
+            Some(self.character_id.as_str()),
+            Vec::new(),
+            || py.detach(move || {
             bounded_read(store, timeout, move |store| {
                 let items = lifecycle::list_items(
                     &store,
@@ -223,7 +243,7 @@ impl PyMemoryEngine {
                 ))
                 .map_err(MemoryError::from)
             })
-        })
+        }))
     }
 
     fn initiative_candidates_json(&self, py: Python<'_>, now: i64) -> PyResult<String> {
@@ -250,7 +270,12 @@ impl PyMemoryEngine {
         let character = self.character_id.clone();
         let id = item_id.to_owned();
         let text = text.to_owned();
-        py.detach(move || lifecycle::update_item(&store, &character, &id, &text, now))
+        kira_core::telemetry::measure_result(
+            "memory_engine",
+            "update_item",
+            Some(self.character_id.as_str()),
+            Vec::new(),
+            || py.detach(move || lifecycle::update_item(&store, &character, &id, &text, now)))
             .map_err(map_error)
     }
 
@@ -258,7 +283,12 @@ impl PyMemoryEngine {
         let store = Arc::clone(&self.store);
         let character = self.character_id.clone();
         let id = item_id.to_owned();
-        py.detach(move || lifecycle::delete_item(&store, &character, &id))
+        kira_core::telemetry::measure_result(
+            "memory_engine",
+            "delete_item",
+            Some(self.character_id.as_str()),
+            Vec::new(),
+            || py.detach(move || lifecycle::delete_item(&store, &character, &id)))
             .map_err(map_error)
     }
 
@@ -266,17 +296,27 @@ impl PyMemoryEngine {
         let store = Arc::clone(&self.store);
         let character = self.character_id.clone();
         let text = text.to_owned();
-        py.detach(move || {
+        kira_core::telemetry::measure_result(
+            "memory_engine",
+            "add_note",
+            Some(self.character_id.as_str()),
+            Vec::new(),
+            || py.detach(move || {
             lifecycle::add_note(&store, &character, &text, None, now)
                 .map(|fact| fact.id.to_string())
-        })
+        }))
         .map_err(map_error)
     }
 
     fn forget_conversation(&self, py: Python<'_>) -> PyResult<usize> {
         let store = Arc::clone(&self.store);
         let character = self.character_id.clone();
-        py.detach(move || lifecycle::forget_conversation(&store, &character))
+        kira_core::telemetry::measure_result(
+            "memory_engine",
+            "forget_conversation",
+            Some(self.character_id.as_str()),
+            Vec::new(),
+            || py.detach(move || lifecycle::forget_conversation(&store, &character)))
             .map_err(map_error)
     }
 
@@ -284,7 +324,12 @@ impl PyMemoryEngine {
         let store = Arc::clone(&self.store);
         let character = self.character_id.clone();
         let watermark = history_watermark.to_owned();
-        py.detach(move || lifecycle::forget_all(&store, &character, &watermark))
+        kira_core::telemetry::measure_result(
+            "memory_engine",
+            "forget_all",
+            Some(self.character_id.as_str()),
+            Vec::new(),
+            || py.detach(move || lifecycle::forget_all(&store, &character, &watermark)))
             .map_err(map_error)
     }
 
@@ -292,11 +337,16 @@ impl PyMemoryEngine {
         let store = Arc::clone(&self.store);
         let character = self.character_id.clone();
         let timeout = self.timeout_ms;
-        py.detach(move || {
+        kira_core::telemetry::measure_result(
+            "memory_engine",
+            "needs_summary",
+            Some(self.character_id.as_str()),
+            Vec::new(),
+            || py.detach(move || {
             bounded_read(store, timeout, move |store| {
                 lifecycle::needs_summary(&store, &character, total, window)
             })
-        })
+        }))
     }
 
     fn maintain(&self, py: Python<'_>, rows_json: &str, window: usize, now: i64) -> PyResult<bool> {
@@ -363,7 +413,12 @@ impl PyMemoryEngine {
         }
         let store = Arc::clone(&self.store);
         let character = self.character_id.clone();
-        py.detach(move || lifecycle::maintain(&store, &character, &messages, window, now))
+        kira_core::telemetry::measure_result(
+            "memory_engine",
+            "maintain",
+            Some(self.character_id.as_str()),
+            Vec::new(),
+            || py.detach(move || lifecycle::maintain(&store, &character, &messages, window, now)))
             .map_err(map_error)
     }
 }

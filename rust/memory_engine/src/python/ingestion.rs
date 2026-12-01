@@ -46,7 +46,12 @@ impl PyMemoryEngine {
         let character = self.character_id.clone();
         let batch_id = batch_id.to_owned();
         let raw_json = raw_json.to_owned();
-        py.detach(move || {
+        kira_core::telemetry::measure_result(
+            "memory_engine",
+            "ingest_model_facts",
+            Some(self.character_id.as_str()),
+            Vec::new(),
+            || py.detach(move || {
             ingest::ingest_model_facts(&store, &character, &batch_id, &raw_json, &sources, now).map(
                 |report| {
                     report.map(|item| {
@@ -54,7 +59,7 @@ impl PyMemoryEngine {
                     })
                 },
             )
-        })
+        }))
         .map_err(map_error)
     }
 
@@ -118,7 +123,12 @@ impl PyMemoryEngine {
         let store = Arc::clone(&self.store);
         let character = self.character_id.clone();
         let timeout = self.timeout_ms;
-        py.detach(move || {
+        kira_core::telemetry::measure_result(
+            "memory_engine",
+            "pending_vector_batch",
+            Some(self.character_id.as_str()),
+            Vec::new(),
+            || py.detach(move || {
             bounded_read(store, timeout, move |store| {
                 let batch = store.pending_vector_batch(&character, limit)?;
                 serde_json::to_string(
@@ -129,7 +139,7 @@ impl PyMemoryEngine {
                 )
                 .map_err(MemoryError::from)
             })
-        })
+        }))
     }
 
     fn save_vector(
@@ -147,7 +157,12 @@ impl PyMemoryEngine {
         let character = self.character_id.clone();
         let fact_id = FactId::parse(&character, fact_id.to_owned()).map_err(map_error)?;
         let model_tag = model_tag.to_owned();
-        py.detach(move || {
+        kira_core::telemetry::measure_result(
+            "memory_engine",
+            "save_vector",
+            Some(self.character_id.as_str()),
+            Vec::new(),
+            || py.detach(move || {
             store.save_vector(
                 &character,
                 &fact_id,
@@ -156,7 +171,7 @@ impl PyMemoryEngine {
                 &vector,
                 now,
             )
-        })
+        }))
         .map_err(map_error)
     }
 
@@ -205,7 +220,12 @@ impl PyMemoryEngine {
     ) -> PyResult<String> {
         let sender = self.observation_sender()?;
         let rows_json = rows_json.to_owned();
-        py.detach(move || enqueue_backfill(sender, rows_json, now.max(0)))
+        kira_core::telemetry::measure_result(
+            "memory_engine",
+            "backfill_history_batch",
+            Some(self.character_id.as_str()),
+            Vec::new(),
+            || py.detach(move || enqueue_backfill(sender, rows_json, now.max(0))))
             .map_err(PyValueError::new_err)
     }
 }
