@@ -9,10 +9,8 @@ continues to enforce permissions, confirmations and execution safety.
 """
 from __future__ import annotations
 
-import json
 import logging
 import re
-import threading
 import time
 
 from . import protocol, planner
