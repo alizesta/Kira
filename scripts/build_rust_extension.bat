@@ -75,6 +75,13 @@ if errorlevel 1 (
 )
 
 pushd rust\emotional_engine
+rem Force the native crate to rebuild so an older incremental PyO3 artifact cannot be reused.
+cargo clean -p kira-emotional-engine
+if errorlevel 1 (
+    popd
+    echo ERROR: Could not clean the kira-emotional-engine build artifacts.
+    exit /b 1
+)
 "%KIRA_PYTHON%" -m maturin build --release --features python-extension --interpreter "%KIRA_PYTHON%" --out target/wheels
 if errorlevel 1 (
     popd
@@ -131,7 +138,7 @@ if errorlevel 1 (
 )
 popd
 
-"%KIRA_PYTHON%" -c "import kira_emotional_engine as e; required=('EmotionalEngine','CharacterState','SelfAwarenessRuntime'); missing=[name for name in required if not hasattr(e,name)]; assert not missing, 'Missing emotion exports: '+', '.join(missing); import kira_memory_engine as m; memory_required=('MemoryEngine','query_from_context','normalize_text'); missing_memory=[name for name in memory_required if not hasattr(m,name)]; assert not missing_memory, 'Missing memory exports: '+', '.join(missing_memory); assert hasattr(m.MemoryEngine, 'checkpoint_and_backup'), 'Missing memory shutdown checkpoint API'; print('PyO3 extension imports OK:', ', '.join(required), '+ '+', '.join(memory_required))"
+"%KIRA_PYTHON%" -c "import kira_emotional_engine as e; required=('EmotionalEngine','CharacterState','SelfAwarenessRuntime'); missing=[name for name in required if not hasattr(e,name)]; assert not missing, 'Missing emotion exports: '+', '.join(missing); assert callable(getattr(e.SelfAwarenessRuntime, 'production_snapshot_and_save', None)), 'Missing SelfAwarenessRuntime.production_snapshot_and_save; rebuild the Rust emotion crate'; import kira_memory_engine as m; memory_required=('MemoryEngine','query_from_context','normalize_text'); missing_memory=[name for name in memory_required if not hasattr(m,name)]; assert not missing_memory, 'Missing memory exports: '+', '.join(missing_memory); assert hasattr(m.MemoryEngine, 'checkpoint_and_backup'), 'Missing memory shutdown checkpoint API'; print('PyO3 extension imports OK:', ', '.join(required), '+ atomic snapshot/checkpoint + '+', '.join(memory_required))"
 if errorlevel 1 (
     echo ERROR: Built extension could not be imported or is missing required exports.
     exit /b 1
