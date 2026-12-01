@@ -156,7 +156,7 @@ pub fn list_items(store: &MemoryStore, character_id: &CharacterId, include_archi
     let mut items = Vec::new();
     for fact in store.list_facts(character_id, include_archived, limit)? {
         let is_moment = matches!(fact.predicate.as_str(), "event" | "promise" | "joke" | "moment") || fact.category == "event";
-        if is_moment && fact.valid_to.is_some_and(|expiry| expiry <= now) { continue; }
+        if !include_archived && is_moment && fact.valid_to.is_some_and(|expiry| expiry <= now) { continue; }
         items.push(MemoryItem {
             id: if fact.legacy { fact.origin_key.clone().unwrap_or_else(|| fact.id.to_string()) } else { fact.id.to_string() },
             group: if is_moment { "moment" } else { "fact" }.to_owned(),
@@ -278,6 +278,19 @@ mod tests {
             source_kind: "user".to_owned(), valid_from: now, valid_to, supersedes: Vec::new(),
             legacy: false, origin_key: None,
         }
+    }
+
+    #[test]
+    fn archived_expired_moments_remain_visible_in_archive_window() {
+        let (root, store, character) = test_store();
+        let created = store.create_fact(&character, &fact(10, Some(20)), 10).unwrap();
+        archive_expired(&store, &character, 21).unwrap();
+        let active = list_items(&store, &character, false, 20, 21).unwrap();
+        assert!(!active.iter().any(|item| item.id == created.id.to_string()));
+        let archived = list_items(&store, &character, true, 20, 21).unwrap();
+        assert!(archived.iter().any(|item| item.id == created.id.to_string() && item.archived));
+        drop(store);
+        let _ = fs::remove_dir_all(root);
     }
 
     #[test]
