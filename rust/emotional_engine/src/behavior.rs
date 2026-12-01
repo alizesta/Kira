@@ -180,7 +180,7 @@ pub fn decide(user_text: &str, mood: &Value, mode_name: &str, initiative: &str) 
         let tension=number(rel.get("tension"),0.0);
         if *name=="affectionate" { score += (closeness-crate::policy::BEHAVIOR_RELATIONSHIP_CLOSENESS_THRESHOLD).max(0.0)*crate::policy::BEHAVIOR_RELATIONSHIP_CLOSENESS_WEIGHT; }
         if (*name=="gentle"||*name=="balanced") && trust<crate::policy::BEHAVIOR_RELATIONSHIP_TRUST_THRESHOLD { score += (crate::policy::BEHAVIOR_RELATIONSHIP_TRUST_THRESHOLD-trust)*crate::policy::BEHAVIOR_RELATIONSHIP_TRUST_WEIGHT; }
-        if (*name=="gentle"||*name=="assertive") && tension>=crate::policy::BEHAVIOR_RELATIONSHIP_TENSION_THRESHOLD { score += crate::policy::BEHAVIOR_RELATIONSHIP_TENSION_CAP.min((tension-crate::policy::BEHAVIOR_RELATIONSHIP_TENSION_THRESHOLD)*crate::policy::BEHAVIOR_RELATIONSHIP_TENSION_WEIGHT); }
+        if (*name=="gentle"||*name=="assertive") && tension>=crate::policy::BEHAVIOR_RELATIONSHIP_SCORE_TENSION_THRESHOLD { score += crate::policy::BEHAVIOR_RELATIONSHIP_TENSION_CAP.min((tension-crate::policy::BEHAVIOR_RELATIONSHIP_SCORE_TENSION_THRESHOLD)*crate::policy::BEHAVIOR_RELATIONSHIP_TENSION_WEIGHT); }
         if let Some(memories)=mood.get("emotional_memories").and_then(Value::as_array) {
             for memory in memories.iter().take(crate::policy::BEHAVIOR_MEMORY_CONTEXT_MAX_COUNT) {
                 let signal=memory.get("signal").and_then(Value::as_str)
