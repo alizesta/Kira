@@ -311,7 +311,7 @@ impl MemoryStore {
             subject: "user".to_owned(), predicate: "note".to_owned(), value: text,
             text: label, category: "permanent".to_owned(), status: "active".to_owned(),
             tier: "active".to_owned(), source_kind: "manual".to_owned(), valid_from: now,
-            valid_to: None, supersedes: Vec::new(), legacy: false, origin_key: None,
+            valid_to: None, supersedes: Vec::new(), origin_key: None,
         };
         let mut connection = self.lock_writer()?;
         let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
