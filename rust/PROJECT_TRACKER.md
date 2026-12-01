@@ -457,3 +457,90 @@ The owner explicitly approved dropping the existing long-term-memory contents in
 **Non-goals / isolation**
 - The logger does not participate in policy, routing, provider selection, retry, tool execution, or module decisions.
 - Queue saturation or disk failure drops diagnostics rather than blocking application operations.
+
+# PART D — CORE KERNEL & RUNTIME ARCHITECTURE
+
+> **Scope boundary:** This part tracks the next architecture-evolution phase. It does not change the completed Emotion/Memory migration statuses above, and it does not authorize replacing working Python application services before equivalent Rust contracts and lifecycle behavior exist.
+>
+> **Current baseline:** `new-main` at `33d17f440385ce6f3ab9e80b33606d4759abe6ab` (2026-12-01). Source-level review only; owner-managed build, import, tests and Windows runtime acceptance remain pending.
+>
+> **Current-state facts**
+> - The Rust workspace contains `kira-core`, `emotional_engine` and `memory_engine`. `kira-core` currently provides shared identity, validation, time, policy-version, cross-domain DTO, SQLite/recovery and telemetry primitives. It is a shared foundation, not yet the complete application Kernel.
+> - Python currently owns the production composition root, dependency container, application ModuleManager/lifecycle, EventBus, feature factories, Qt/UI lifecycle, providers and platform adapters.
+> - Emotion and long-term Memory are Rust-owned domains with typed PyO3 boundaries. Their shared DTOs and ownership rules are documented in `CROSS_DOMAIN_CONTRACT.md`.
+> - Do not duplicate or remove the existing Python ModuleManager/EventBus/DI during the Kernel work. First define compatibility contracts and a staged ownership transition.
+> - The architecture maturity labels in the 2026-12-01 review are qualitative source estimates, not measured runtime scores; they are intentionally not used as completion percentages here.
+
+## Core Architecture Task 1 — Current-State Inventory and Boundary Decisions
+**Status:** [x] SOURCE AUDIT COMPLETE — DESIGN BASELINE ONLY (2026-12-01).
+
+**Recorded decisions**
+- Treat `kira-core` as the shared Rust foundation; do not describe it as a complete Kernel.
+- Keep Python as the current application composition and integration layer while Rust Core contracts are introduced incrementally.
+- The future Kernel boundary covers identity, application/module lifecycle contracts, module and capability registration, contract/version registry, and core configuration.
+- The future Runtime boundary covers bounded task execution, scheduling, cancellation, timeout, event delivery and orchestration. Do not conflate the existing notification EventBus with a service-call router.
+- Domain modules remain independently owned. Core may depend on their public contracts, never their internal implementations.
+- Keep LLM/provider calls, Qt/UI, audio/TTS, platform APIs and external integrations behind Python adapters unless a separate measured latency or ownership requirement justifies native execution.
+
+**Verification boundary:** this is a source/documentation audit. It is not a Rust build, runtime test or implementation of the proposed Kernel/Runtime.
+
+## Core Architecture Task 2 — Kernel Lifecycle and Registries
+**Status:** [ ] NOT STARTED — DESIGN/IMPLEMENTATION PENDING.
+
+**Scope**
+- Define stable Rust contracts for application lifecycle, module metadata, module dependencies, module states and lifecycle errors.
+- Introduce a Rust module registry and capability registry with deterministic registration, validation and duplicate/conflict handling.
+- Define versioned contract registration and typed core configuration without importing feature implementations.
+- Specify how the existing Python ModuleManager and DependencyContainer adapt to these contracts during migration; preserve current startup/shutdown order and rollback behavior.
+
+**Acceptance criteria**
+- Core lifecycle and registry APIs are deterministic, typed and independently testable.
+- No feature-domain implementation is imported by `kira-core`.
+- Existing Python composition remains functional until an explicitly verified adapter/cutover is approved.
+
+## Core Architecture Task 3 — Bounded Runtime and Task Scheduling
+**Status:** [ ] NOT STARTED — DESIGN/IMPLEMENTATION PENDING.
+
+**Scope**
+- Define task identity, priority, admission limits, execution state, cancellation, deadlines/timeouts, shutdown and error propagation.
+- Add a bounded scheduler/executor only after its ownership and resource limits are specified.
+- Provide explicit runtime lifecycle and drain semantics; avoid unbounded worker creation or hidden background work.
+- Keep provider/network calls and Qt-bound work in their current adapters; the Runtime coordinates contracts rather than owning external SDKs.
+
+**Acceptance criteria**
+- Task lifecycle and cancellation semantics are explicit and race-safe.
+- Queue saturation and shutdown behavior are bounded and observable.
+- No duplicate scheduler or competing lifecycle owner is introduced.
+
+## Core Architecture Task 4 — Module Contracts and Runtime Orchestration
+**Status:** [ ] NOT STARTED — DESIGN/IMPLEMENTATION PENDING.
+
+**Scope**
+- Define the public module interface and dependency/capability requirements shared by Rust and Python modules.
+- Specify event envelope, delivery, ordering, idempotency and failure semantics; preserve the distinction between notifications and direct service calls.
+- Add a compatibility adapter for current Python modules and Rust Emotion/Memory extensions.
+- Keep cross-domain data on the versioned DTOs in `kira-core::contracts`; do not add domain-to-domain internal imports.
+
+**Acceptance criteria**
+- Each module has one lifecycle owner and one documented public contract.
+- Cross-language calls validate version and character scope at the boundary.
+- Existing Emotion/Memory and Python feature workflows remain compatible.
+
+## Core Architecture Task 5 — Intelligence and External Adapter Boundaries
+**Status:** [ ] NOT STARTED — DESIGN/IMPLEMENTATION PENDING.
+
+**Scope**
+- Inventory and consolidate Context Builder, Inference Gateway, Policy Engine, Decision Coordinator and Response Composer responsibilities across existing Python services.
+- Standardize provider/plugin contracts for LLM, TTS, STT, OCR/Vision, Search and Tools without moving provider SDKs into the Kernel.
+- Define explicit timeout, retry, cancellation, telemetry and error-classification contracts at adapter boundaries.
+- Preserve the rule that external/model output is untrusted input and cannot bypass domain validation or policy.
+
+**Acceptance criteria**
+- Intelligence policy has explicit owners and does not leak into UI or provider adapters.
+- Provider adapters are replaceable through stable contracts.
+- Kernel/Runtime remain provider- and UI-neutral.
+
+## Owner verification gate for Part D
+- The owner remains responsible for Windows builds, PyO3 imports, Rust/Python tests and interactive application acceptance.
+- No GitHub Actions, local tests or runtime checks are claimed by this architecture plan.
+- Implement tasks in order; do not mark design-only work as implementation complete.
