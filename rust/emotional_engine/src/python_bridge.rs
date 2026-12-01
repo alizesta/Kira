@@ -1067,6 +1067,39 @@ impl PySelfAwarenessRuntime {
         })
     }
 
+    /// Return a validated, versioned emotion projection for Initiative.
+    pub fn initiative_projection_json(
+        &self, py: Python<'_>, id: &str, now: f64,
+    ) -> PyResult<String> {
+        self.with_runtime(py, id, move |runtime| {
+            let character_id = CharacterId::new(id.to_owned())
+                .map_err(|error| PyValueError::new_err(error.to_string()))?;
+            let raw = runtime.production_snapshot_json(&character_id, now, None)
+                .map_err(|error| PyValueError::new_err(error.to_string()))?;
+            let snapshot: serde_json::Value = serde_json::from_str(&raw)
+                .map_err(|error| PyValueError::new_err(error.to_string()))?;
+            let dominant_state = snapshot.get("emotion").and_then(serde_json::Value::as_str)
+                .ok_or_else(|| PyValueError::new_err("emotion projection has no dominant state"))?;
+            let intensity = snapshot.get("intensity").and_then(serde_json::Value::as_f64)
+                .ok_or_else(|| PyValueError::new_err("emotion projection has no intensity"))?;
+            let energy = snapshot.get("energy").and_then(serde_json::Value::as_f64)
+                .ok_or_else(|| PyValueError::new_err("emotion projection has no energy"))?;
+            let age = snapshot.get("age").and_then(serde_json::Value::as_f64)
+                .ok_or_else(|| PyValueError::new_err("emotion projection has no activity age"))?;
+            let projection = kira_core::EmotionProjection {
+                contract_version: kira_core::CROSS_DOMAIN_CONTRACT_VERSION,
+                character_id,
+                observed_at: now,
+                dominant_state: dominant_state.to_owned(),
+                intensity,
+                energy,
+                last_interaction_at: if age < 1.0e8 { Some((now - age).max(0.0)) } else { None },
+            };
+            projection.validate().map_err(|error| PyValueError::new_err(error.to_string()))?;
+            serde_json::to_string(&projection).map_err(|error| PyValueError::new_err(error.to_string()))
+        })
+    }
+
     /// Return the character view as a native Python dictionary.
     pub fn view<'py>(
         &self, py: Python<'py>, id: &str, now: f64,
