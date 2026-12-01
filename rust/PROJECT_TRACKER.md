@@ -638,3 +638,18 @@ The owner explicitly approved dropping the existing long-term-memory contents in
 - The three code-file diffs and the method signature/call path were statically reviewed. No Cargo build, PyO3 build/import, test or application runtime was run by the assistant.
 - Owner must fully exit Kira (including background processes), pull `new-main`, run `scripts\\build_rust_extension.bat`, confirm the smoke-test output includes `atomic emotion snapshot/checkpoint`, then relaunch Kira.
 - If the fresh build fails at the new method check, the build now stops before Kira is launched and exposes the remaining extension packaging/build mismatch. If the smoke test passes but an already-running Kira still logs the old error, that process must be restarted to load the rebuilt `.pyd`.
+
+
+## Owner-reported Emotion frame-loop persistence overhead — 2026-12-01
+
+**Status:** [x] SOURCE FIX IMPLEMENTED — OWNER BUILD / WINDOWS RUNTIME VERIFICATION PENDING.
+
+**Evidence and correction**
+- The supplied runtime log showed `baseline_traits` and `production_snapshot_and_save` on nearly every avatar frame. The latter normally took 15–30 ms and twice took approximately 0.97–0.99 seconds.
+- `RustEmotionIntegration.authoritative_snapshot` was calling the combined projection-and-SQLite-checkpoint operation on every frame. Rendering now uses the existing native production projection and requests a checkpoint only when the facade has pending mutations. Existing dirty-state coalescing remains in effect, and `close_character` still performs the mandatory final flush.
+- Immutable baseline traits are cached per opened character in the integration adapter, avoiding repeated PyO3/runtime-lock crossings. The cache is cleared when the character closes and refreshed on the next open.
+- No persistence format, native ABI, emotion policy, or character ownership boundary was changed.
+
+**Verification boundary**
+- Reviewed the source call path and confirmed the Rust runtime adapter already exposes the non-checkpointing production projection and dirty-state save machinery.
+- No Cargo build, PyO3 rebuild/import, tests, benchmark, or Windows runtime session was run. Owner should rebuild/restart Kira and inspect the same telemetry operations; expected result is frame projections without a checkpoint write on every frame, with checkpoint writes only for dirty state and final close.
