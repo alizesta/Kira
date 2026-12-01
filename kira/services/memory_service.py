@@ -87,7 +87,7 @@ class PersonaMemoryService:
     @staticmethod
     def _chat_max_message_id(character_id: str) -> int:
         from .. import memory as chat_memory
-        return max(0, int(chat_memory.max_message_id()))
+        return max(0, int(chat_memory.max_message_id(character_id)))
 
     def observe(self, character_id: str, role: str, content: str) -> None:
         """Observe a saved message without allowing memory failures to break the chat pipeline."""
