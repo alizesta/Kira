@@ -137,9 +137,14 @@ class ModuleManager:
                 record.error += "; rollback: " + "; ".join(rollback_errors)
             if isinstance(exc, ModuleManagerError) and not rollback_errors:
                 raise
+            self._record_runtime_event(
+                "module_activation_failed", key, status="error",
+                error_type=type(exc).__name__,
+            )
             raise ModuleManagerError(
                 f"Could not activate module '{key}': {record.error}"
             ) from exc
+        self._record_runtime_event("module_activated", key, status="success")
 
     def deactivate(self, module_id: str) -> None:
         """Stop a feature's runtime resources without unregistering its service."""
@@ -169,6 +174,7 @@ class ModuleManager:
             raise ModuleManagerError(
                 f"Could not deactivate module '{key}': {record.error}"
             ) from exc
+        self._record_runtime_event("module_deactivated", key, status="success")
 
     @staticmethod
     def _rollback_failed_activation(record: _ModuleRecord) -> list[str]:
@@ -227,6 +233,7 @@ class ModuleManager:
             raise ModuleManagerError(f"Module has been disposed: {module_id}")
 
         record.state = ModuleState.STARTING
+        self._record_runtime_event("module_starting", module_id)
         start_called = False
         try:
             for dependency in record.dependencies:
@@ -249,6 +256,7 @@ class ModuleManager:
                 record.active = True
             record.state = ModuleState.STARTED
             record.error = None
+            self._record_runtime_event("module_started", module_id, status="success")
             if module_id not in self._start_order:
                 self._start_order.append(module_id)
         except Exception as exc:
@@ -271,6 +279,10 @@ class ModuleManager:
                 self._creation_order.remove(module_id)
             record.state = ModuleState.FAILED
             record.error = f"{type(exc).__name__}: {exc}"
+            self._record_runtime_event(
+                "module_start_failed", module_id, status="error",
+                error_type=type(exc).__name__,
+            )
             if isinstance(exc, ModuleManagerError):
                 raise
             raise ModuleManagerError(f"Could not start module '{module_id}': {record.error}") from exc
@@ -305,7 +317,12 @@ class ModuleManager:
         except Exception as exc:
             record.state = ModuleState.FAILED
             record.error = f"{type(exc).__name__}: {exc}"
+            self._record_runtime_event(
+                "module_stop_failed", module_id, status="error",
+                error_type=type(exc).__name__,
+            )
             raise ModuleManagerError(f"Could not stop module '{module_id}': {record.error}") from exc
+        self._record_runtime_event("module_stopped", module_id, status="success")
 
     def disable(self, module_id: str) -> None:
         record = self._record(module_id)
@@ -396,7 +413,34 @@ class ModuleManager:
                 self._start_order.remove(module_id)
             if module_id in self._creation_order:
                 self._creation_order.remove(module_id)
+        self._record_runtime_event(
+            "module_manager_shutdown",
+            "all",
+            status="error" if errors else "success",
+            error_type="ModuleShutdownError" if errors else None,
+        )
         return errors
+
+    def _record_runtime_event(
+        self,
+        operation: str,
+        module_id: str,
+        *,
+        status: str = "info",
+        error_type: str | None = None,
+    ) -> None:
+        """Emit safe lifecycle telemetry only when the process logger is active."""
+        try:
+            from ..runtime_logging import peek_runtime_log_writer
+
+            writer = peek_runtime_log_writer()
+            if writer is not None:
+                details = {"module_id": str(module_id)}
+                if error_type:
+                    details["error_type"] = error_type
+                writer.record_event("module_manager", operation, status=status, details=details)
+        except Exception:
+            pass
 
     def _active_dependents(self, module_id: str) -> list[str]:
         return [

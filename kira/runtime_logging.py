@@ -138,6 +138,12 @@ _WRITER: RuntimeLogWriter | None = None
 _WRITER_LOCK = threading.Lock()
 
 
+def peek_runtime_log_writer() -> RuntimeLogWriter | None:
+    """Return the active writer without creating/configuring one (safe for optional hooks)."""
+    with _WRITER_LOCK:
+        return _WRITER
+
+
 def get_runtime_log_writer(log_directory: Path | None = None) -> RuntimeLogWriter:
     global _WRITER
     with _WRITER_LOCK:

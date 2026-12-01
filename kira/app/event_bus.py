@@ -135,7 +135,9 @@ class EventBus:
 
     def publish(self, event_name: str, **payload: Any) -> EventPublishReport:
         """Publish a legacy event with keyword payload (backward compatible)."""
-        return self._enqueue(event_name, dict(payload), typed_event=None)
+        report = self._enqueue(event_name, dict(payload), typed_event=None)
+        self._record_publication(report, typed=False, field_count=len(payload))
+        return report
 
     def publish_event(self, event: PublishedEvent) -> EventPublishReport:
         """Publish an immutable typed event without depending on its feature package."""
@@ -163,7 +165,33 @@ class EventBus:
             "payload": event.payload,
             "metadata": event.metadata,
         }
-        return self._enqueue(event_name, payload, typed_event=event)
+        report = self._enqueue(event_name, payload, typed_event=event)
+        self._record_publication(report, typed=True, field_count=len(payload))
+        return report
+
+    @staticmethod
+    def _record_publication(report: EventPublishReport, *, typed: bool, field_count: int) -> None:
+        """Best-effort telemetry; never inspect or serialize event payload values."""
+        try:
+            from ..runtime_logging import peek_runtime_log_writer
+
+            writer = peek_runtime_log_writer()
+            if writer is not None:
+                writer.record_event(
+                    "event_bus",
+                    "event_published",
+                    status="queued" if report.queued else "delivered",
+                    details={
+                        "event_name": report.event_name,
+                        "sequence": report.sequence,
+                        "delivered": report.delivered,
+                        "failure_count": len(report.failures),
+                        "typed": typed,
+                        "field_count": field_count,
+                    },
+                )
+        except Exception:
+            pass
 
     def _enqueue(
         self, event_name: Any, payload: dict[str, Any], *, typed_event: Any | None
