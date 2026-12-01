@@ -28,7 +28,6 @@ fn draft(predicate: &str, value: &str, text: &str, status: &str, category: &str,
         valid_from: 0,
         valid_to,
         supersedes: Vec::new(),
-        legacy: false,
         origin_key: None,
     }
 }
