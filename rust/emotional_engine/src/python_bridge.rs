@@ -16,11 +16,25 @@ use std::sync::{Arc, Mutex};
 #[pyclass(name = "CharacterState")]
 pub struct PyCharacterState {
     character_id: CharacterId,
-    state: CharacterState,
+    state: Arc<Mutex<CharacterState>>,
 }
 
 #[pymethods]
 impl PyCharacterState {
+    fn with_state<T, F>(&self, py: Python<'_>, operation: F) -> PyResult<T>
+    where
+        T: Send,
+        F: FnOnce(&mut CharacterState, &CharacterId) -> PyResult<T> + Send,
+    {
+        let state = Arc::clone(&self.state);
+        let character_id = self.character_id.clone();
+        py.detach(move || {
+            let mut guard = state.lock()
+                .map_err(|_| PyRuntimeError::new_err("Rust character state lock is poisoned"))?;
+            operation(&mut guard, &character_id)
+        })
+    }
+
     #[new]
     #[pyo3(signature = (character_id, display_name, identity_version=1, baseline_traits_json="{}", runtime_config_json=None))]
     pub fn new(
@@ -59,7 +73,7 @@ impl PyCharacterState {
             .map_err(|error| PyValueError::new_err(error.to_string()))?;
         Ok(Self {
             character_id: id,
-            state,
+            state: Arc::new(Mutex::new(state)),
         })
     }
 
@@ -68,154 +82,205 @@ impl PyCharacterState {
         self.character_id.as_str().to_owned()
     }
 
-    pub fn advance(&mut self, now: f64) -> PyResult<()> {
-        self.state
-            .advance(&self.character_id, now)
+    pub fn advance(&self, py: Python<'_>, now: f64) -> PyResult<()> {
+        self.with_state(py, move |state, character_id| {
+        state
+            .advance(character_id, now)
             .map_err(|error| PyValueError::new_err(error.to_string()))
+    
+        })
     }
 
-    pub fn snapshot_json(&mut self, now: f64) -> PyResult<String> {
-        self.state
-            .snapshot_json(&self.character_id, now)
+    pub fn snapshot_json(&self, py: Python<'_>, now: f64) -> PyResult<String> {
+        self.with_state(py, move |state, character_id| {
+        state
+            .snapshot_json(character_id, now)
             .map_err(|error| PyValueError::new_err(error.to_string()))
+    
+        })
     }
 
-    pub fn restore_snapshot_json(&mut self, payload: &str, now: f64) -> PyResult<()> {
-        self.state
-            .restore_snapshot_json(&self.character_id, payload, now)
+    pub fn restore_snapshot_json(&self, py: Python<'_>, payload: &str, now: f64) -> PyResult<()> {
+        self.with_state(py, move |state, character_id| {
+        state
+            .restore_snapshot_json(character_id, payload, now)
             .map_err(|error| PyValueError::new_err(error.to_string()))
+    
+        })
     }
 
-    pub fn observe_user_signals_json(&mut self, payload: &str, now: f64) -> PyResult<()> {
+    pub fn observe_user_signals_json(&self, py: Python<'_>, payload: &str, now: f64) -> PyResult<()> {
+        self.with_state(py, move |state, character_id| {
         let signals: Vec<UserSignal> = serde_json::from_str(payload)
             .map_err(|error| PyValueError::new_err(error.to_string()))?;
-        self.state
-            .emotional_engine_mut(&self.character_id)
+        state
+            .emotional_engine_mut(character_id)
             .map_err(|error| PyValueError::new_err(error.to_string()))?
             .observe_typed_user_message(&signals, now)
             .map_err(PyValueError::new_err)
+    
+        })
     }
 
     /// Apply one validated canonical event through the per-character aggregate.
-    pub fn apply_event_json(&mut self, payload: &str) -> PyResult<String> {
+    pub fn apply_event_json(&self, py: Python<'_>, payload: &str) -> PyResult<String> {
+        self.with_state(py, move |state, character_id| {
         let envelope: EmotionEvent = serde_json::from_str(payload)
             .map_err(|error| PyValueError::new_err(error.to_string()))?;
         let outcome = self
             .state
-            .apply_event(&self.character_id, envelope)
+            .apply_event(character_id, envelope)
             .map_err(PyValueError::new_err)?;
         Ok(match outcome {
             EventApplyOutcome::Applied => "applied",
             EventApplyOutcome::Duplicate => "duplicate",
         }
         .to_owned())
+    
+        })
     }
 
     pub fn emotional_state_json(&self) -> PyResult<String> {
-        self.state
-            .emotional_engine(&self.character_id)
+        self.with_state(py, move |state, character_id| {
+        state
+            .emotional_engine(character_id)
             .map_err(|error| PyValueError::new_err(error.to_string()))?
             .to_state_json()
             .map_err(PyValueError::new_err)
+    
+        })
     }
 
     pub fn self_model_json(&self) -> PyResult<String> {
+        self.with_state(py, move |state, character_id| {
         let model = self
             .state
-            .self_model(&self.character_id)
+            .self_model(character_id)
             .map_err(|error| PyValueError::new_err(error.to_string()))?;
         serde_json::to_string(model).map_err(|error| PyValueError::new_err(error.to_string()))
+    
+        })
     }
 
-    pub fn replace_self_model_json(&mut self, payload: &str, now: i64) -> PyResult<()> {
+    pub fn replace_self_model_json(&self, py: Python<'_>, payload: &str, now: i64) -> PyResult<()> {
+        self.with_state(py, move |state, character_id| {
         if now < 0 {
             return Err(PyValueError::new_err("now must be non-negative"));
         }
         let model: SelfModel = serde_json::from_str(payload)
             .map_err(|error| PyValueError::new_err(error.to_string()))?;
-        self.state
-            .replace_self_model(&self.character_id, model, now as f64)
+        state
+            .replace_self_model(character_id, model, now as f64)
             .map_err(|error| PyValueError::new_err(error.to_string()))
+    
+        })
     }
 
     pub fn record_uncertainty(&mut self) -> PyResult<u64> {
-        self.state
-            .record_uncertainty(&self.character_id)
+        self.with_state(py, move |state, character_id| {
+        state
+            .record_uncertainty(character_id)
             .map_err(|error| PyValueError::new_err(error.to_string()))
+    
+        })
     }
 
-    pub fn record_error_json(&mut self, evidence_ids_json: &str, now: i64) -> PyResult<u64> {
+    pub fn record_error_json(&self, py: Python<'_>, evidence_ids_json: &str, now: i64) -> PyResult<u64> {
+        self.with_state(py, move |state, character_id| {
         let evidence_ids: Vec<String> = serde_json::from_str(evidence_ids_json)
             .map_err(|error| PyValueError::new_err(error.to_string()))?;
-        self.state
-            .record_error(&self.character_id, &evidence_ids, now)
+        state
+            .record_error(character_id, &evidence_ids, now)
             .map_err(|error| PyValueError::new_err(error.to_string()))
+    
+        })
     }
 
     pub fn record_verified_correction_json(
-        &mut self,
+        &self, py: Python<'_>,
         evidence_ids_json: &str,
         now: i64,
     ) -> PyResult<u64> {
+        self.with_state(py, move |state, character_id| {
         let evidence_ids: Vec<String> = serde_json::from_str(evidence_ids_json)
             .map_err(|error| PyValueError::new_err(error.to_string()))?;
-        self.state
-            .record_verified_correction(&self.character_id, &evidence_ids, now)
+        state
+            .record_verified_correction(character_id, &evidence_ids, now)
             .map_err(|error| PyValueError::new_err(error.to_string()))
+    
+        })
     }
 
-    pub fn publish_reflection_json(&mut self, payload: &str, now: i64) -> PyResult<()> {
+    pub fn publish_reflection_json(&self, py: Python<'_>, payload: &str, now: i64) -> PyResult<()> {
+        self.with_state(py, move |state, character_id| {
         let hint: ReflectionHint = serde_json::from_str(payload)
             .map_err(|error| PyValueError::new_err(error.to_string()))?;
-        self.state
-            .publish_reflection(&self.character_id, hint, now)
+        state
+            .publish_reflection(character_id, hint, now)
             .map_err(|error| PyValueError::new_err(error.to_string()))
+    
+        })
     }
 
-    pub fn create_emotional_memory_json(&mut self, payload: &str, now: i64) -> PyResult<String> {
+    pub fn create_emotional_memory_json(&self, py: Python<'_>, payload: &str, now: i64) -> PyResult<String> {
+        self.with_state(py, move |state, character_id| {
         let memory: EmotionalMemory = serde_json::from_str(payload)
             .map_err(|error| PyValueError::new_err(error.to_string()))?;
         let outcome = self
             .state
-            .create_emotional_memory(&self.character_id, memory, now)
+            .create_emotional_memory(character_id, memory, now)
             .map_err(|error| PyValueError::new_err(error.to_string()))?;
         Ok(match outcome {
             MemoryCreateOutcome::Created => "created".to_owned(),
             MemoryCreateOutcome::Reinforced => "reinforced".to_owned(),
         })
+    
+        })
     }
 
-    pub fn restore_emotional_memories_json(&mut self, payload: &str, now: i64) -> PyResult<()> {
-        self.state
-            .restore_emotional_memories(&self.character_id, payload, now)
+    pub fn restore_emotional_memories_json(&self, py: Python<'_>, payload: &str, now: i64) -> PyResult<()> {
+        self.with_state(py, move |state, character_id| {
+        state
+            .restore_emotional_memories(character_id, payload, now)
             .map_err(|error| PyValueError::new_err(error.to_string()))
+    
+        })
     }
 
     pub fn recall_emotional_memories_json(
-        &self,
+        &self, py: Python<'_>,
         query: Option<&str>,
         now: i64,
         limit: usize,
     ) -> PyResult<String> {
+        self.with_state(py, move |state, character_id| {
         let records = self
             .state
-            .recall_emotional_memories(&self.character_id, query, now, limit)
+            .recall_emotional_memories(character_id, query, now, limit)
             .map_err(|error| PyValueError::new_err(error.to_string()))?;
         serde_json::to_string(&records).map_err(|error| PyValueError::new_err(error.to_string()))
+    
+        })
     }
 
-    pub fn emotional_memories_json(&self, now: i64) -> PyResult<String> {
-        self.state
-            .serialize_emotional_memories(&self.character_id, now)
+    pub fn emotional_memories_json(&self, py: Python<'_>, now: i64) -> PyResult<String> {
+        self.with_state(py, move |state, character_id| {
+        state
+            .serialize_emotional_memories(character_id, now)
             .map_err(|error| PyValueError::new_err(error.to_string()))
+    
+        })
     }
 
     pub fn runtime_config_json(&self) -> PyResult<String> {
-        self.state
-            .emotional_engine(&self.character_id)
+        self.with_state(py, move |state, character_id| {
+        state
+            .emotional_engine(character_id)
             .map_err(|error| PyValueError::new_err(error.to_string()))?
             .to_runtime_config_json()
             .map_err(PyValueError::new_err)
+    
+        })
     }
 }
 
