@@ -446,8 +446,10 @@ fn restore_stored_envelope(
 
 #[pyclass(name = "SelfAwarenessRuntime")]
 pub struct PySelfAwarenessRuntime {
-    // The registry lock is held only to clone/insert a per-character runtime handle.
-    // Each character owns an independent mutex; no native call holds the registry lock.
+    // Lock order: runtime_for briefly acquires the registry RwLock to clone/create an
+    // Arc, releases it, and only then with_runtime acquires that character's Mutex.
+    // Never acquire the registry lock while holding a character Mutex; native calls
+    // never hold the registry lock. Each character has an independent runtime lock.
     runtimes: Arc<RwLock<HashMap<String, Arc<Mutex<SelfAwarenessRuntime>>>>>,
 }
 
