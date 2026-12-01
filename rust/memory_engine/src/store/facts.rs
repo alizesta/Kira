@@ -72,7 +72,7 @@ impl MemoryStore {
         let sql = if include_archived {
             "SELECT id, character_id, subject, predicate, value, text, category, status, tier, source_kind, valid_from, valid_to, supersedes, origin_key, created_at, updated_at FROM facts WHERE character_id=?1 ORDER BY updated_at DESC, id LIMIT ?2"
         } else {
-            "SELECT id, character_id, subject, predicate, value, text, category, status, tier, source_kind, valid_from, valid_to, supersedes, legacy, origin_key, created_at, updated_at FROM facts WHERE character_id=?1 AND tier='active' ORDER BY updated_at DESC, id LIMIT ?2"
+            "SELECT id, character_id, subject, predicate, value, text, category, status, tier, source_kind, valid_from, valid_to, supersedes, origin_key, created_at, updated_at FROM facts WHERE character_id=?1 AND tier='active' ORDER BY updated_at DESC, id LIMIT ?2"
         };
         let mut statement = connection.prepare(sql)?;
         let rows = statement.query_map(params![character_id.as_str(), limit], map_fact)?;
