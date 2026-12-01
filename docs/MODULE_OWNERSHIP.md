@@ -158,7 +158,7 @@ The Chat core modules should depend on Python data contracts and narrow Protocol
 |---|---|---|
 | Bootstrap & DI | `kira/ui/bootstrap.py`, `dependency_container.py`, `module_manager.py` | `bootstrap.py` registers the complete feature graph and owns construction of application-level/runtime dependencies; the Qt window composition accepts injected dependencies and creates only UI/device adapters. |
 | Character profiles | `kira/services/character_service.py`, `kira/characters`, CharactersPage | CharacterProfileService owns profile create/update/delete, preference/resource normalization and personality mutation; UI owns forms and Qt page coordination. |
-| Memory | `kira/services`, `persona_memory.py`, `evidence_memory.py`, `memory.py` | Memory service is registered/injected; legacy sources/adapters remain. |
+| Memory | `rust/memory_engine`, `kira/services/memory_service.py`, `kira/memory_migration.py`, `kira/evidence_memory_embeddings.py`, `kira/memory.py` | Rust owns all long-term memory policy and per-character persistence. MemoryServiceAdapter is the only application contract; migration is read-only, embeddings are provider-only, and `kira/memory.py` is chat-history compatibility only. ModuleManager shutdown drains workers and checkpoints/backups opened character stores. |
 | Voice | `kira/core/interfaces/voice_service.py`, `kira/app/voice_application.py`, `voice_composition.py`, `voice.py`, `listener.py`, `local_voice.py` | VoiceApplicationService implements VoiceService and owns microphone lifecycle, speech/stream/file delegation and wake/sleep/stop transcript policy; Speaker/Listener remain injected adapters. |
 | Mood / emotional state | `kira/core/interfaces/mood_service.py`, `kira/services/mood_service.py`, legacy backend `kira/mood.py` | The lifecycle-managed `MoodStateService` exposes the complete character-scoped Mood API. It is the only production adapter allowed to import the legacy backend; UI consumers resolve it through `WindowPresentationContext.services`. |
 | Avatar presentation | `face.py`, `vrm_avatar.py`, `companion.py`, `emotion/*`, `body.py`, `rig.py` | Avatar rendering and animation remain presentation capabilities; they consume mood/avatar hints and do not own persistent emotional state. |
@@ -182,7 +182,7 @@ Static code supports this design. Runtime isolation across concurrent sessions, 
 - `kira/oldmain.py` has been removed; new production code must not reintroduce imports from that path.
 - `kira/services/chat_history_service.py` is an adapter over the persistence facade; it is not a second database owner.
 - `kira/attachments.py` is a compatibility facade; canonical Chat attachment/content processing is under `kira/chat/`.
-- `kira/memory.py` and `kira/persona_memory.py` remain legacy/compatibility memory paths while service boundaries are adopted.
+- `kira/memory.py` remains only a compatibility shim for `kira/chat/persistence.py` chat-history access; it is not a long-term memory implementation.
 
 The legacy imports `kira/chat/organization.py`, `kira/chat/search.py` and `kira/chat/transfer.py` are compatibility facades over the new Application/Domain modules. Remove them only after static call-site review, integration wiring and an approved migration; TASK 016 does not remove them.
 
