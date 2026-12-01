@@ -28,8 +28,8 @@ pub(super) fn rank(
             continue;
         }
 
-        let age_days = now.saturating_sub(memory.reinforced_at).max(0) as f64 / 86_400.0;
-        let recency = crate::policy::MEMORY_RECALL_RECENCY_BASE * 0.5_f64.powf(age_days / (MEMORY_RECALL_RECENCY_HALF_LIFE_SECONDS / 86_400.0));
+        let age_days = now.saturating_sub(memory.reinforced_at).max(0) as f64 / crate::policy::SECONDS_PER_DAY;
+        let recency = crate::policy::MEMORY_RECALL_RECENCY_BASE * 0.5_f64.powf(age_days / (MEMORY_RECALL_RECENCY_HALF_LIFE_SECONDS / crate::policy::SECONDS_PER_DAY));
         let signal_bonus = match memory.signal() {
             Some(
                 UserSignal::Down | UserSignal::Stressed | UserSignal::Excited | UserSignal::Apology,
@@ -99,7 +99,7 @@ fn tokens(value: &str) -> HashSet<String> {
     ];
     let mut expanded_words = HashSet::new();
     for word in words {
-        if word.chars().count() < 2 || STOP_WORDS.contains(&word.as_str()) {
+        if word.chars().count() < crate::policy::MEMORY_MIN_TOKEN_CHARS || STOP_WORDS.contains(&word.as_str()) {
             continue;
         }
         expanded_words.insert(word.clone());
@@ -126,7 +126,7 @@ fn tokens(value: &str) -> HashSet<String> {
         expanded.insert(word.clone());
         let characters: Vec<char> = word.chars().collect();
         if characters.len() >= 4 {
-            for window in characters.windows(3) {
+            for window in characters.windows(crate::policy::MEMORY_TOKEN_NGRAM_WINDOW) {
                 expanded.insert(format!("#{}", window.iter().collect::<String>()));
             }
         }
