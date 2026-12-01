@@ -117,7 +117,7 @@ impl FeedbackEvidence {
     pub fn explicit(category: FeedbackCategory) -> Self {
         Self {
             category,
-            confidence: 1.0,
+            confidence: crate::policy::DEFAULT_CLASSIFIER_CONFIDENCE,
         }
     }
 }
