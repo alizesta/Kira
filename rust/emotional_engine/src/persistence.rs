@@ -508,6 +508,9 @@ mod tests {
         let ren = character("ren");
 
         save_sidecar(&directory, &kira, 10.0, &aggregate(&kira, 10.0)).unwrap();
+        let first_generation = read_json(&sidecar_path(&directory, &kira)).unwrap().unwrap();
+        assert_eq!(first_generation["schema_version"].as_u64(), Some(AGGREGATE_SCHEMA));
+        assert!(first_generation.get("aggregate").is_none());
         save_sidecar(&directory, &kira, 11.0, &aggregate(&kira, 11.0)).unwrap();
 
         let candidates = load_sidecar_candidates(&directory, &kira, 0.0, 20.0).unwrap();
