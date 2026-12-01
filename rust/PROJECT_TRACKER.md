@@ -124,7 +124,7 @@
 - Migration from existing sidecars is repeatable and verified; old files are not modified.
 
 ## Emotion Hardening Task 4 — Typed Boundary, Projection Module, Policy Placement
-**Status:** [ ] TODO
+**Status:** [~] — @ChatGPT (2026-12-01)
 
 **Scope**
 - Replace JSON-string payloads across PyO3 with typed DTOs/dicts for the hot paths (events, projections, snapshots remain a Rust-internal format).
