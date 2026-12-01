@@ -48,6 +48,18 @@ class IntentTests(unittest.TestCase):
                      "باگ لود آواتار را پیدا کن و درست کن", "fix the crash in my project", "پروژه رو بررسی کن و تست‌ها رو بزن"):
             self.assertEqual(self.intent(text), ("task", True), text)
 
+    def test_first_person_bug_fixes_are_not_misread_as_kira_missions(self):
+        for text in (
+            "بزا یکم باگ داری اینا رو هم درست کنم آی مود میدم بهت",
+            "بذار خودم باگ‌های پروژه رو درست کنم",
+            "می‌خوام این باگ‌ها رو خودم رفع کنم",
+            "من این مشکل رو بررسی کنم و بعد بهت خبر می‌دم",
+        ):
+            self.assertEqual(self.intent(text), ("chat", True), text)
+
+        # An imperative addressed to Kira remains a project task.
+        self.assertEqual(self.intent("باگ‌های پروژه رو پیدا کن و درستشون کن"), ("task", True))
+
     def test_project_questions_are_read_only_questions(self):
         for text in ("چرا آواتار دوبعدی قبل از VRM لود میشه؟", "کدوم فایل مسئول routes هست؟",
                      "Traceback (most recent call last):\n  File \"a.py\", line 3\nValueError: x"):
