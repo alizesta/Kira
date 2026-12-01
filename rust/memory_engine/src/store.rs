@@ -376,10 +376,7 @@ impl MemoryStore {
             params![character_id.as_str(), fact_id.as_str(), model_tag, dimensions, quantized.to_bytes(), f64::from(quantized.scale)],
         )?;
         if !vector_exists {
-            transaction.execute(
-                "UPDATE meta SET value=CAST(CAST(value AS INTEGER)+1 AS TEXT) WHERE key='vector_count'",
-                [],
-            )?;
+            crate::index::adjust_vector_count(&transaction, 1)?;
         }
         transaction.execute(
             "DELETE FROM pending_vectors WHERE character_id=?1 AND fact_id=?2",
