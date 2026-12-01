@@ -3,22 +3,25 @@ from __future__ import annotations
 
 from typing import Any
 
-from .. import evidence_memory, usage
+from .. import usage
 
 
 class RuntimeSettingsApplicationService:
-    """Apply persisted settings to shared application services and capabilities."""
+    """Apply settings to the Rust-owned memory service and shared capabilities."""
 
-    @staticmethod
-    def configure(settings: dict[str, Any]) -> None:
-        """Initialize global settings consumers during application composition."""
+    def __init__(self, memory_service) -> None:
+        if memory_service is None:
+            raise TypeError("memory_service is required")
+        self._memory_service = memory_service
+
+    def configure(self, settings: dict[str, Any]) -> None:
+        """Initialize all character-scoped native memory adapters during composition."""
         usage.install(settings)
-        evidence_memory.configure(settings)
+        for character_id in ("kira", "ren", "mika"):
+            self._memory_service.configure(settings, character_id=character_id)
 
-    @staticmethod
-    def apply(settings: dict[str, Any], tool_agent=None) -> None:
-        """Update capability and global settings consumers after the settings dialog saves."""
+    def apply(self, settings: dict[str, Any], tool_agent=None) -> None:
+        """Update embedding/provider settings after the settings dialog saves."""
         if tool_agent is not None:
             tool_agent.set_settings(settings)
-        evidence_memory.configure(settings)
-        usage.install(settings)
+        self.configure(settings)
