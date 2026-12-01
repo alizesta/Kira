@@ -44,6 +44,7 @@ pub const LEARNING_REPETITION_THRESHOLD: u32 = 2;
 pub const LEARNING_MIN_CONFIDENCE: f64 = 0.8;
 pub const LEARNING_COOLDOWN_SECONDS: f64 = 8.0 * 3_600.0;
 pub const LEARNING_MAX_HISTORY_VERSIONS: usize = 16;
+pub const LEARNING_MIN_HISTORY_VERSIONS: usize = 1;
 pub const LEARNING_MAX_ALLOWED_HISTORY_VERSIONS: usize = 64;
 
 // Signal and reply defaults.
