@@ -1,6 +1,6 @@
 # Kira Memory Engine — Target Architecture
 
-> **Status:** implementation in progress. Memory Tasks 1 and 3 have Rust implementations; Memory Task 2 remains owner-deferred (its remaining lockfile/build gate is not part of Memory Task 4); Memory Task 4 prompt/lifecycle implementation is source-reviewed and complete, with owner fixture parity and build/tests pending; Tasks 5–7 remain pending. No owner-run build, tests, migration checks, or benchmarks are claimed. The tracker is the source of truth for task status.
+> **Status:** implementation in progress. Memory Tasks 1 and 3 have Rust implementations; Memory Task 2 remains owner-deferred (its remaining lockfile/build gate is not part of Memory Task 4); Memory Task 4 prompt/lifecycle implementation is source-reviewed and complete; Memory Task 5 PyO3 bridge, service cutover, read-only migration, backfill, writer/vector integration and packaging are implemented, with owner build/runtime/parity verification pending; Tasks 6–7 remain pending. No owner-run build, tests, migration checks, or benchmarks are claimed. The tracker is the source of truth for task status.
 > **Replaces:** `kira/persona_memory.py` and `kira/evidence_memory*.py` (the whole Memory module, not individual files).
 > **Not in scope:** chat history (`kira/chat/persistence.py`, `kira/memory.py` is only its compatibility shim), emotion engine, avatar/UI, provider transport.
 
@@ -125,3 +125,14 @@ Evidence: frozen parity fixtures generated from the Python implementations (norm
 ## 13. Dependencies (recorded per tracker rule 9)
 
 `rusqlite` (features `bundled`, `backup`), `regex`, `serde`, `serde_json`, `pyo3` (already used by the emotional engine). No other crates. IDs, time and errors use `std` only.
+
+
+## 12. Python bridge and first-open migration (Memory Task 5)
+
+The application now uses `kira_memory_engine` through the singleton `kira.services.memory_service.MemoryService`. The bridge binds one `CharacterId` per engine instance, releases the GIL for native operations, applies a 250 ms budget to chat-path reads, and maps validation, storage and timeout failures to Python exceptions. The prompt path degrades to an empty memory block on a failed/slow read and logs the diagnostic; management methods do not swallow errors.
+
+Legacy import is read-only and repeatable. It imports Kira/Ren/Mika persona facts and moments, summaries, habits, voice samples, evidence facts and quotes, quarantine records, and the old history/writer cursors. Legacy IDs are retained as `origin_key` aliases so existing memory-window edit/delete IDs continue to work. Old supersession references are remapped to native fact IDs after the first import pass. The native migration marker is committed only after per-category counts, including evidence and quarantine, are verified. Derived vectors are regenerated through the existing Python embedding provider; source JSON and SQLite files are never modified.
+
+Chat-history backfill is a background, per-character worker. Python supplies ordered rows in batches of at most 500 with original local date/hour/timestamp and the style-probe result. Rust records processed message IDs and advances the watermark only after a batch succeeds. Runtime settings map `evidence_memory`, `memory_top_k`, embedding backend/model/provider, and usage reporting into the native service. The optional writer still runs as a Python LLM call; Rust validates the returned facts, quote provenance, idempotency, and writer cursor.
+
+The updater builds and installs both Rust wheels. If either native extension fails to build or import, update exits with an error and does not silently revert memory authority to Python. Owner-run build, fixture, migration-on-real-data, and Windows runtime acceptance remain pending.
