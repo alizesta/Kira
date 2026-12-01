@@ -418,6 +418,8 @@ The owner explicitly approved dropping the existing long-term-memory contents in
 
 ## Cross-cutting source review follow-up — 2026-12-01
 
+- Corrected a lockfile drift found during final manifest review: `kira-emotional-engine` declares `rusqlite` directly, but its package dependency list in `Cargo.lock` omitted it. The lock entry now includes the already-resolved `rusqlite` package; `cargo metadata --locked` has not been run after this correction.
+
 - Hardened Rust classifier matching: ASCII English phrases now require word boundaries; Persian negation recognizes the `نمی` prefix rather than any preceding final `ن`. Added focused regression cases for substring false positives and negation.
 - Replaced the stale workspace README with current three-crate ownership, both extension build instructions, locked workspace verification commands and explicit owner acceptance gates.
 - Static source review only. No Cargo build, Rust/Python tests, PyO3 import, benchmark or Windows runtime verification was run.
