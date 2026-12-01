@@ -38,7 +38,7 @@ impl PyMemoryEngine {
 
 
     fn set_cursor(&self, py: Python<'_>, key: &str, value: &str) -> PyResult<()> {
-        if !matches!(key, "writer_cursor" | "summarized" | "legacy_migration_v1") {
+        if !matches!(key, "writer_cursor" | "summarized") {
             return Err(PyValueError::new_err("unsupported memory cursor"));
         }
         let store = Arc::clone(&self.store);
