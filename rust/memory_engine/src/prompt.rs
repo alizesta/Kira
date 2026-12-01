@@ -83,10 +83,9 @@ pub fn build_block(
         .filter(|f| matches!(f.predicate.as_str(), "event" | "promise" | "joke" | "moment")
             || matches!(f.category.as_str(), "event") && f.status != "retracted")
         .filter(|f| f.valid_to.is_none_or(|expiry| expiry > now))
-        .filter(|f| query.is_none_or(|q| overlap(&f.text, q) > 0))
         .cloned().collect();
     moments = rank_facts(moments, query);
-    if query.is_none() { moments.truncate(MOMENTS_SHOWN); } else { moments.truncate(MOMENTS_SHOWN); }
+    if moments.len() > MOMENTS_SHOWN { moments.drain(..moments.len() - MOMENTS_SHOWN); }
     if !moments.is_empty() {
         let heading = if character_id.as_str() == "kira" { "Moments and things he told her (dated; they may be over by now, so ask rather than assume):" } else { "Moments this character remembers (dated; they may be over by now, so ask rather than assume):" };
         let mut section = heading.to_owned();
@@ -258,13 +257,11 @@ fn digest(messages: &[OlderMessage], query: Option<&str>) -> Vec<String> {
             (text.chars().count() >= 8).then_some((i, text.chars().take(2_000).collect()))
         }).collect();
     if let Some(q) = query {
-        rows.retain(|(_, text)| overlap(text, q) > 0);
         let texts = rows.iter().map(|(_, text)| text.clone()).collect::<Vec<_>>();
         let indices = crate::index::rank_texts(&texts, q);
         rows = indices.into_iter().filter_map(|index| rows.get(index).cloned()).collect();
-    } else {
-        rows.truncate(DIGEST_LINES);
-        rows.reverse();
+    } else if rows.len() > DIGEST_LINES {
+        rows.drain(..rows.len() - DIGEST_LINES);
     }
     rows.into_iter().take(DIGEST_LINES).map(|(_, text)| compact_digest_line(&text, 240, query)).collect()
 }
@@ -331,14 +328,22 @@ pub fn fit_memory_block(header: &str, parts: &[String], budget: usize) -> String
 
 /// Join short anaphoric follow-ups to the preceding user turn; never join small talk.
 pub fn query_from_context(previous_user: &str, current: &str) -> String {
-    let current = current.split_whitespace().collect::<Vec<_>>().join(" ");
+    let query = current.split_whitespace().collect::<Vec<_>>().join(" ");
     let previous = previous_user.split_whitespace().collect::<Vec<_>>().join(" ");
-    if current.is_empty() { return current; }
-    if current.chars().count() >= 25 || previous.is_empty() || !crate::text::needs_recall(&current) { return current; }
-    let normalized = crate::text::normalize(&current);
-    let anaphoric = ["اون", "اونو", "همون", "همین", "این", "اونم", "چطورش", "بیشتر", "ادامه", "پس", "و", "ولی", "it", "that", "those", "them", "more", "why", "how", "what about"]
-        .iter().any(|token| normalized == *token || normalized.starts_with(&format!("{token} ")));
-    if anaphoric { format!("{previous} {current}") } else { current }
+    if query.is_empty() || query.chars().count() >= 25 || previous.is_empty() || !crate::text::needs_recall(&query) {
+        return query;
+    }
+    let normalized = crate::text::normalize(&query)
+        .trim_matches(|character: char| matches!(character, '.' | '!' | '?' | '؟' | '،' | ','))
+        .to_owned();
+    let pattern = regex::Regex::new(
+        r"(?i)^(?:(?:و\s*)?(?:اون|آن|این|همون|همین)(?:\s+(?:یکی|مورد))?|اولی|دومی|سومی|قبلی|مورد\s+قبلی|that\s+one|the\s+other\s+one|what\s+about\s+(?:it|that)|and\s+(?:it|that))(?:[\s.!?؟،,]|$)"
+    );
+    let is_follow_up = pattern.is_ok_and(|regex| regex.is_match(&normalized));
+    if !is_follow_up { return query; }
+    let previous_chars: Vec<char> = previous.chars().collect();
+    let context: String = previous_chars[previous_chars.len().saturating_sub(200)..].iter().collect();
+    format!("{context} {query}").trim().to_owned()
 }
 
 pub fn summarize(messages: &[crate::lifecycle::HistoryMessage]) -> String {
