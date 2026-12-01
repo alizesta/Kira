@@ -1,6 +1,8 @@
 //! Stateless PyO3 functions for emotion library and reply parsing.
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
+use super::{CharacterId, SelfAwarenessRuntime};
+use crate::events::UserSignal;
 
 /// Resolve an emotion's reaction through native capability gates and fallback chains.
 #[pyfunction]
@@ -93,7 +95,7 @@ pub(super) fn parse_supported_model_signals(names: &[String]) -> Vec<UserSignal>
         .collect()
 }
 
-fn restore_stored_envelope(
+pub(super) fn restore_stored_envelope(
     runtime: &mut SelfAwarenessRuntime,
     id: &CharacterId,
     candidate: &crate::persistence::StoredEnvelope,
