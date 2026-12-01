@@ -10,6 +10,7 @@ import json
 from importlib.machinery import EXTENSION_SUFFIXES
 
 import kira_emotional_engine as engine_package
+import kira_memory_engine as memory_package
 
 
 NATIVE_MODULE_NAME = f"{engine_package.__name__}.kira_emotional_engine"
@@ -25,6 +26,11 @@ for module_label, module in (
         raise RuntimeError(
             f"{module_label} is missing extension exports: " + ", ".join(missing)
         )
+
+if not hasattr(memory_package, "MemoryEngine"):
+    raise RuntimeError("kira_memory_engine package is missing MemoryEngine")
+if not callable(getattr(memory_package.MemoryEngine, "checkpoint_and_backup", None)):
+    raise RuntimeError("kira_memory_engine is missing the graceful-shutdown checkpoint API")
 
 native_path = getattr(native_module, "__file__", None)
 if not native_path or not any(native_path.endswith(suffix) for suffix in EXTENSION_SUFFIXES):
@@ -72,6 +78,7 @@ if restored_snapshot["emotions"] != snapshot["emotions"]:
 print(
     "PyO3 runtime smoke test passed:",
     ", ".join(REQUIRED_EXPORTS),
+    "+ MemoryEngine.checkpoint_and_backup",
     "from",
     native_path,
     "(package wrapper:",
