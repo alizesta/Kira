@@ -1,3 +1,5 @@
+use super::*;
+
 pub struct FactDraft {
     pub subject: String,
     pub predicate: String,
