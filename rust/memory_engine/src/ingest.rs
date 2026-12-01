@@ -447,6 +447,19 @@ pub fn observe_message(
         return Err(MemoryError::InvalidInput("invalid local date, hour, or message timestamp"));
     }
     store.run_idempotent(character_id, message_id, now, |transaction| {
+        // A forget-all operation advances this watermark in the same writer
+        // transaction that clears memory. Queued observations from before that
+        // operation must not repopulate the store when their worker runs later.
+        if let Ok(source_id) = message_id.parse::<i64>() {
+            let watermark: i64 = transaction.query_row(
+                "SELECT COALESCE(CAST((SELECT value FROM meta WHERE key='history_watermark') AS INTEGER), 0)",
+                [],
+                |row| row.get(0),
+            )?;
+            if source_id <= watermark {
+                return Ok(ObservationReport::default());
+            }
+        }
         let mut report = ObservationReport::default();
         if role == "assistant" {
             let reply = extract::clean_reply(content)?;
