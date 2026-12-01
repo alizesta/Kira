@@ -1028,7 +1028,7 @@ impl MemoryStore {
     pub fn checkpoint_and_backup(&self, character_id: &CharacterId) -> Result<PathBuf, MemoryError> {
         self.ensure_scope(character_id)?;
         let connection = self.lock_writer()?;
-        connection.execute_batch("PRAGMA wal_checkpoint(TRUNCATE);")?;
+        kira_core::sqlite::checkpoint_truncate(&connection)?;
         create_verified_backup(&connection, &self.directory, character_id)
     }
 
@@ -1222,7 +1222,8 @@ impl MemoryStore {
 
         // The user explicitly requested a full forget: compact deleted pages and
         // remove every recovery snapshot that could otherwise restore old memory.
-        connection.execute_batch("PRAGMA wal_checkpoint(TRUNCATE); VACUUM;")?;
+        kira_core::sqlite::checkpoint_truncate(&connection)?;
+        connection.execute_batch("VACUUM;")?;
         for entry in fs::read_dir(&self.directory)? {
             let entry = entry?;
             let name = entry.file_name();
@@ -1292,17 +1293,7 @@ fn open_writer(path: &Path, character_id: &CharacterId) -> Result<Connection, Me
         }
     }
 
-    connection.execute_batch("PRAGMA foreign_keys=ON; PRAGMA synchronous=NORMAL; PRAGMA journal_mode=WAL;")?;
-    let journal_mode: String =
-        connection.query_row("PRAGMA journal_mode", [], |row| row.get(0))?;
-    if !journal_mode.eq_ignore_ascii_case("wal") {
-        return Err(MemoryError::JournalMode { expected: "wal".to_owned(), actual: journal_mode });
-    }
-    let foreign_keys: i64 =
-        connection.query_row("PRAGMA foreign_keys", [], |row| row.get(0))?;
-    if foreign_keys != 1 {
-        return Err(MemoryError::InvalidInput("SQLite foreign-key enforcement is unavailable"));
-    }
+    kira_core::sqlite::configure_wal(&connection)?;
     initialize_or_verify_schema(&mut connection, character_id)?;
     if version == 0 {
         verify_integrity(&connection)?;
