@@ -572,6 +572,7 @@ The owner explicitly approved dropping the existing long-term-memory contents in
 - `PI-09` Medium — Rust memory quarantine diagnostics had no per-character retention limit. Fixed at 500 newest records per character, with a Rust regression test that verifies the cap and oldest-record eviction.
 - `PI-10` Medium — the news-feed cover cache retained every image indefinitely and spawned an unbounded number of concurrent download threads during rapid refreshes. Fixed with a 24-entry/24 MiB LRU cache and a four-download concurrency limit; added cache-bound regression coverage.
 - `PI-11` High — updater rollback had no valid source baseline on first ZIP/no-HEAD checkout: it saved only executable/config files and could claim rollback without restoring Python/Rust source. Fixed by taking a full source snapshot in that case, recording the updated branch/commit, and requiring a clean tree plus exact branch/HEAD match before removing only newly tracked files and restoring the snapshot. Added static safety-contract tests.
+- `PI-12` Medium — automatic web routing treated the substring `خبر` as a search intent, so the casual Persian check-in `خوب چه خبرا؟` triggered Google/Tavily requests; conversational corrections about the assistant's own search could also be routed. Added an early conversational-intent exclusion before keyword routing and regression coverage. Explicit `/web` commands and topical current-information queries remain eligible.
 
 
 
@@ -605,6 +606,7 @@ The owner explicitly approved dropping the existing long-term-memory contents in
 - `PI-09`: Rust memory quarantine retains only the newest 500 diagnostics per character.
 - `PI-10`: news-feed image cache and download concurrency are now bounded.
 - `PI-11`: first-checkout updater backups now include the full source tree; rollback validates the exact updated branch/commit and restores only after clean-tree checks.
+- `PI-12`: casual Persian check-ins and corrections about unwanted search no longer trigger automatic web search; explicit web commands and topical queries are preserved. Added regression coverage; tests were not run.
 - All changes are source-only commits ending in `[skip ci]`. No tests, builds or Actions were run. Remaining findings will be remediated after the wider audit identifies and verifies them.
 
 
