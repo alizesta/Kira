@@ -611,13 +611,26 @@ impl PyMemoryEngine {
         let character = self.character_id.clone();
         let timeout = self.timeout_ms.max(5_000);
         py.detach(move || bounded_read(store, timeout, move |store| {
-            let facts = store.list_facts(&character, true, 10_000)?.len();
+            let fact_records = store.list_facts(&character, true, 10_000)?;
+            let fact_origins: Vec<String> = fact_records.iter()
+                .filter(|fact| fact.legacy)
+                .filter_map(|fact| fact.origin_key.clone())
+                .collect();
+            let facts = fact_records.len();
             let evidence = store.evidence_count(&character)?;
-            let summaries = store.list_summaries(&character, 10_000)?.len();
-            let voice = store.list_voice_samples(&character, 10_000)?.len();
+            let summary_records = store.list_summaries(&character, 10_000)?;
+            let summary_ids: Vec<String> = summary_records.iter().map(|item| item.id.clone()).collect();
+            let summaries = summary_records.len();
+            let voice_records = store.list_voice_samples(&character, 10_000)?;
+            let voice_ids: Vec<String> = voice_records.iter().map(|item| item.id.clone()).collect();
+            let voice = voice_records.len();
             let habits = store.get_habits(&character)?.is_some();
             let quarantine = lifecycle::stats(&store, &character)?.quarantine_items;
-            Ok(json!({"facts":facts,"evidence":evidence,"summaries":summaries,"voice":voice,"quarantine":quarantine,"habits":habits}).to_string())
+            Ok(json!({
+                "facts":facts,"fact_origins":fact_origins,"evidence":evidence,
+                "summaries":summaries,"summary_ids":summary_ids,
+                "voice":voice,"voice_ids":voice_ids,"quarantine":quarantine,"habits":habits
+            }).to_string())
         }))
     }
 
