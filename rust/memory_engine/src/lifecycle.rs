@@ -79,7 +79,13 @@ pub fn maintain(
     let end = eligible.min(summarized.saturating_add(SUMMARY_CHUNK));
     let chunk = &rows[summarized..end];
     let summary_text = crate::prompt::summarize(chunk);
-    let source_ids: Vec<String> = chunk.iter().filter(|m| !m.id.trim().is_empty()).map(|m| m.id.clone()).collect();
+    let source_ids: Vec<String> = chunk.iter().enumerate().map(|(offset, message)| {
+        if message.id.trim().is_empty() {
+            format!("row:{}:{:016x}", summarized + offset, stable_hash(&format!("{}|{}", message.role, message.content)))
+        } else {
+            message.id.clone()
+        }
+    }).collect();
     let encoded = serde_json::to_string(&source_ids)?;
     if !summary_text.trim().is_empty() {
         let id = format!("summary-{:016x}", stable_hash(&encoded));
