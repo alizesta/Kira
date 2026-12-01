@@ -3,14 +3,15 @@ use crate::events::UserSignal;
 use crate::identity::CharacterId;
 use serde::{Deserialize, Serialize};
 use std::fmt;
+use crate::policy::{CHARACTER_EMOTION_MEMORY_TTL_SECONDS, INTERACTION_MEMORY_TTL_SECONDS, MAX_MEMORY_RECORDS};
 
 mod recall;
 mod store;
 pub use store::EmotionalMemoryStore;
 
-pub const MAX_MEMORIES: usize = 120;
-pub const INTERACTION_TTL_SECONDS: i64 = 45 * 86_400;
-pub const CHARACTER_EMOTION_TTL_SECONDS: i64 = 90 * 86_400;
+pub const MAX_MEMORIES: usize = MAX_MEMORY_RECORDS;
+pub const INTERACTION_TTL_SECONDS: i64 = INTERACTION_MEMORY_TTL_SECONDS;
+pub const CHARACTER_EMOTION_TTL_SECONDS: i64 = CHARACTER_EMOTION_MEMORY_TTL_SECONDS;
 
 /// Select durable user-interaction memories from already classified Rust signals.
 pub fn interaction_memory_candidates(signals: &[UserSignal]) -> Vec<(&'static str, f64)> {
