@@ -143,11 +143,31 @@ fn read_envelope(
 }
 
 fn sidecar_path(directory: &Path, id: &CharacterId) -> PathBuf {
-    directory.join(format!("{}.self_awareness.shadow.json", id.as_str()))
+    directory.join(format!("{}.emotion.json", id.as_str()))
 }
 
 fn backup_path(directory: &Path, id: &CharacterId) -> PathBuf {
+    directory.join(format!("{}.emotion.json.bak", id.as_str()))
+}
+
+fn legacy_sidecar_path(directory: &Path, id: &CharacterId) -> PathBuf {
+    directory.join(format!("{}.self_awareness.shadow.json", id.as_str()))
+}
+
+fn legacy_backup_path(directory: &Path, id: &CharacterId) -> PathBuf {
     directory.join(format!("{}.self_awareness.shadow.json.bak", id.as_str()))
+}
+
+/// Detect both current and pre-lifecycle filenames without modifying either generation.
+pub fn has_sidecar_files(directory: &Path, id: &CharacterId) -> bool {
+    [
+        sidecar_path(directory, id),
+        backup_path(directory, id),
+        legacy_sidecar_path(directory, id),
+        legacy_backup_path(directory, id),
+    ]
+    .iter()
+    .any(|path| path.exists())
 }
 
 fn rollback_path(directory: &Path, id: &CharacterId) -> PathBuf {
@@ -294,7 +314,12 @@ pub fn load_sidecar_candidates(
     }
 
     let mut candidates = Vec::new();
-    for path in [sidecar_path(directory, id), backup_path(directory, id)] {
+    for path in [
+        sidecar_path(directory, id),
+        backup_path(directory, id),
+        legacy_sidecar_path(directory, id),
+        legacy_backup_path(directory, id),
+    ] {
         if let Some(candidate) = read_envelope(&path, id, now) {
             if candidate.captured_at >= minimum_captured_at {
                 candidates.push(candidate);
