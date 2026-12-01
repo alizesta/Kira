@@ -115,14 +115,20 @@ pub fn retrieve_lexical(
         return pinned_only(connection, character_id, limit, now);
     }
 
-    let mut scored = Vec::new();
-    for (fact_id, frequencies) in candidate_tf {
-        let mut statement = connection.prepare(
+    let candidate_ids: Vec<String> = candidate_tf.keys().cloned().collect();
+    let mut candidate_rows: HashMap<String, (Candidate, Option<i64>, String)> = HashMap::new();
+    for chunk in candidate_ids.chunks(400) {
+        let placeholders = (0..chunk.len()).map(|index| format!("?{}", index + 2)).collect::<Vec<_>>().join(",");
+        let sql = format!(
             "SELECT f.id,f.subject,f.predicate,f.value,f.text,f.category,f.status,f.created_at,f.updated_at,d.len,f.valid_to,f.tier
              FROM facts f JOIN doc_stats d ON d.character_id=f.character_id AND d.fact_id=f.id
-             WHERE f.character_id=?1 AND f.id=?2",
-        )?;
-        let row = statement.query_row(params![character_id.as_str(), fact_id], |row| {
+             WHERE f.character_id=?1 AND f.id IN ({placeholders})"
+        );
+        let mut values: Vec<rusqlite::types::Value> = Vec::with_capacity(chunk.len() + 1);
+        values.push(character_id.as_str().into());
+        values.extend(chunk.iter().cloned().map(Into::into));
+        let mut statement = connection.prepare(&sql)?;
+        let rows = statement.query_map(rusqlite::params_from_iter(values), |row| {
             Ok((
                 Candidate {
                     id: row.get(0)?, subject: row.get(1)?, predicate: row.get(2)?,
@@ -134,7 +140,15 @@ pub fn retrieve_lexical(
                 row.get::<_, String>(11)?,
             ))
         })?;
-        let (candidate, valid_to, tier) = row;
+        for row in rows {
+            let (candidate, valid_to, tier) = row?;
+            candidate_rows.insert(candidate.id.clone(), (candidate, valid_to, tier));
+        }
+    }
+
+    let mut scored = Vec::new();
+    for (fact_id, frequencies) in candidate_tf {
+        let Some((candidate, valid_to, tier)) = candidate_rows.remove(&fact_id) else { continue; };
         if tier != "active" || valid_to.is_some_and(|expiry| expiry <= now) {
             continue;
         }
