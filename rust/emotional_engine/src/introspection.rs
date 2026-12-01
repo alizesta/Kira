@@ -637,6 +637,23 @@ mod tool_evidence_tests {
     }
 
     #[test]
+    fn user_confirmed_capability_records_verified_evidence() {
+        let id = CharacterId::new("mika".to_owned()).expect("valid character id");
+        let mut model = SelfModel::for_character(id.clone());
+
+        let outcome = model.record_user_confirmed_capability(
+            &id, "calendar management", "user:confirmation:1", 200,
+            0.95, Some("cannot edit external calendars"), true,
+        ).expect("confirmed evidence should be accepted");
+
+        assert_eq!(outcome.capability, "calendar management");
+        assert!(outcome.limit_recorded);
+        assert!(outcome.correction_recorded);
+        assert!(model.is_capability_verified("calendar management", 200.0));
+        assert_eq!(model.verified_corrections, 1);
+    }
+
+    #[test]
     fn failed_tool_evidence_does_not_infer_capability() {
         let id = CharacterId::new("ren".to_owned()).expect("valid character id");
         let mut model = SelfModel::for_character(id.clone());
