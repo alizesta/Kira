@@ -412,8 +412,8 @@ pub fn summarize(messages: &[crate::lifecycle::HistoryMessage]) -> String {
     for message in messages.iter().filter(|message| message.role == "user") {
         for state in &message.state_labels {
             if ["down","stressed","frustrated","excited","praise","flirt"].contains(&state.as_str()) {
-                if let Some((_, count)) = states.iter_mut().find(|(name, _)| name == state) {
-                    *count += 1;
+                if let Some(entry) = states.iter_mut().find(|entry| entry.0.as_str() == state.as_str()) {
+                    entry.1 += 1;
                 } else {
                     states.push((state.clone(), 1));
                 }
