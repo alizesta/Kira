@@ -47,7 +47,6 @@ on:
       - "kira/code_agent.py"
       - "kira/tools/agent.py"
       - "kira/tools/registry.py"
-      - "docs/**"
       - "tests/test_api_manager.py"
       - "tests/test_attachments.py"
       - "tests/test_routes.py"
@@ -127,6 +126,11 @@ jobs:
         run: python -m pip install requests
       - name: Validate version and build metadata
         run: python scripts/build_metadata.py --check
+      - name: Read validated release version
+        id: release-version
+        run: |
+          python scripts/build_metadata.py --print > build-metadata.json
+          python -c "import json, pathlib; data=json.loads(pathlib.Path('build-metadata.json').read_text(encoding='utf-8')); print('version=' + data['version'])" >> "$GITHUB_OUTPUT"
       - name: Run news feed regression tests
         run: python -m unittest tests.test_news_feed tests.test_news_sources tests.test_news_post_generator tests.test_release_package
       - name: Check character news Python syntax
@@ -286,10 +290,10 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           target_commitish: ${{ github.sha }}
-          tag_name: v1.2
-          name: Kira 1.2
+          tag_name: v${{ steps.release-version.outputs.version }}
+          name: Kira ${{ steps.release-version.outputs.version }}
           body: |
-            Kira 1.2 — Eye Mode and unified desktop awareness.
+            Kira ${{ steps.release-version.outputs.version }} — desktop application update.
 
             This release consolidates periodic selected-monitor observation, privacy-checked capture, bounded RAM-only DesktopContext, freshness-aware current/historical screen context, optional local OCR and Gemini Live visual sampling (maximum 1 FPS). This is sampled screen input, not continuous 30/60 FPS video. Raw screen frames are not persisted and ordinary chat receives text context rather than automatic screenshots.
 
