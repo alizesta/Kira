@@ -182,7 +182,7 @@ pub(super) fn ingest_fact_tx(
         }
         let supersedes = serde_json::to_string(&draft.supersedes)?;
         transaction.execute(
-            "UPDATE facts SET subject=?3, predicate=?4, value=?5, text=?6, category=?7, status=?8, tier=?9, source_kind=?10, valid_from=?11, valid_to=?12, supersedes=?13, legacy=0, origin_key=?14, created_at=?15, updated_at=?15 WHERE character_id=?1 AND id=?2",
+            "UPDATE facts SET subject=?3, predicate=?4, value=?5, text=?6, category=?7, status=?8, tier=?9, source_kind=?10, valid_from=?11, valid_to=?12, supersedes=?13, origin_key=?14, created_at=?15, updated_at=?15 WHERE character_id=?1 AND id=?2",
             params![
                 character_id.as_str(), existing.id.as_str(), draft.subject, draft.predicate,
                 draft.value, draft.text, draft.category, draft.status, draft.tier,
@@ -233,7 +233,6 @@ pub(super) fn fact_draft(
         valid_from: now,
         valid_to,
         supersedes: Vec::new(),
-        legacy: false,
         origin_key: Some(origin_key(namespace, subject, predicate, value)),
     }
 }
