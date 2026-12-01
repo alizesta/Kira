@@ -303,8 +303,16 @@ impl MemoryStore {
         flat_index_cap: usize,
     ) -> Result<Vec<crate::retrieve::RetrievedFact>, MemoryError> {
         self.ensure_scope(character_id)?;
-        let connection = self.open_reader(character_id)?;
+        if query_vector.is_none() {
+            let connection = self.open_reader(character_id)?;
+            let mut unused_cache = None;
+            return crate::retrieve::retrieve_hybrid_cached(
+                &connection, character_id, query, query_vector, model_tag, index_version,
+                limit, now, term_df_cap, flat_index_cap, &mut unused_cache,
+            );
+        }
         let mut cached = self.vector_index.lock().map_err(|_| MemoryError::LockPoisoned)?;
+        let connection = self.open_reader(character_id)?;
         crate::retrieve::retrieve_hybrid_cached(
             &connection, character_id, query, query_vector, model_tag, index_version,
             limit, now, term_df_cap, flat_index_cap, &mut cached,
