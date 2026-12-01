@@ -23,7 +23,7 @@ def make_runtime_tree(root: Path) -> dict[str, bytes]:
             content = b"@echo off\necho Kira\n"
         elif relative.endswith(".vbs"):
             content = b"Option Explicit\n"
-        elif relative.endswith((".png", ".ico")):
+        elif relative.endswith((".png", ".ico", ".jpg", ".jpeg")):
             content = b"test-binary\n"
         elif relative.endswith(".json"):
             content = b"{}\n"
@@ -68,6 +68,7 @@ class ReleasePackageTests(unittest.TestCase):
             with self.subTest(name=name):
                 self.assertTrue(build_release.should_skip(Path(name)))
         self.assertFalse(build_release.should_skip(Path(".env.example")))
+        self.assertTrue(release_manifest.is_release_path_allowed("assets/characters/kira_overlay_portrait.jpg"))
 
     def test_install_setup_modules_are_required_and_packaged(self):
         required = {
@@ -80,6 +81,7 @@ class ReleasePackageTests(unittest.TestCase):
             "kira/vision_ocr.py",
             "kira/vision_ocr_runtime.py",
             "kira/vision_ocr_tesseract.py",
+            "assets/characters/kira_overlay_portrait.jpg",
         }
         self.assertTrue(required.issubset(release_manifest.REQUIRED_RELEASE_FILES))
         self.assertTrue(required.issubset(release_manifest.ALLOWED_FILES))
