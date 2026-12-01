@@ -82,8 +82,9 @@ pub fn maintain(
     let encoded = serde_json::to_string(&source_ids)?;
     if !summary_text.trim().is_empty() {
         let id = format!("summary-{:016x}", stable_hash(&encoded));
+        let dated = format!("(summary written {}) {summary_text}", crate::prompt::format_date(now));
         store.put_summary(character_id, &SummaryRecord {
-            id, text: summary_text, ts: now, count: chunk.len() as i64, source_ids: encoded,
+            id, text: dated, ts: now, count: chunk.len() as i64, source_ids: encoded,
         })?;
     }
     store.set_meta(character_id, "summarized", &end.to_string())?;
@@ -231,6 +232,7 @@ pub fn stats(store: &MemoryStore, character_id: &CharacterId) -> Result<MemorySt
     }
     result.summaries = store.list_summaries(character_id, 10_000)?.len();
     result.habits_messages = habits.map_or(0, |h| h.messages);
+    result.voice_samples = store.list_voice_samples(character_id, 10_000)?.len();
     result.archived_this_sweep = store.get_meta(character_id, "last_archive_count")?.unwrap_or_default().parse().unwrap_or(0);
     result.history_watermark = store.get_meta(character_id, "history_watermark")?.unwrap_or_default();
     result.retention_policy = "No automatic fact deletion; expired events/promises and superseded facts older than 90 days are archived and remain restorable.".to_owned();
