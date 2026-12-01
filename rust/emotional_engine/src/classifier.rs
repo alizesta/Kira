@@ -30,7 +30,8 @@ pub fn classify_reply_emotion(
                 .iter()
                 .filter(|item| {
                     item.as_str().is_some_and(|keyword| {
-                        !keyword.is_empty() && text.contains(&keyword.to_lowercase())
+                        !keyword.is_empty()
+                            && contains_reply_keyword(&text, &keyword.to_lowercase())
                     })
                 })
                 .count()
@@ -155,6 +156,37 @@ fn negated(text: &str, start: usize, end: usize) -> bool {
 
 fn is_ascii_word_char(ch: Option<char>) -> bool {
     ch.is_some_and(|c| c.is_ascii_alphanumeric() || c == '_')
+}
+
+fn contains_reply_keyword(text: &str, keyword: &str) -> bool {
+    if keyword.is_empty() {
+        return false;
+    }
+    let first_is_ascii_word = keyword
+        .chars()
+        .next()
+        .is_some_and(|ch| ch.is_ascii_alphanumeric() || ch == '_');
+    let last_is_ascii_word = keyword
+        .chars()
+        .next_back()
+        .is_some_and(|ch| ch.is_ascii_alphanumeric() || ch == '_');
+    let mut offset = 0;
+    while offset <= text.len() {
+        let Some(relative) = text[offset..].find(keyword) else {
+            return false;
+        };
+        let start = offset + relative;
+        let end = start + keyword.len();
+        let left_ok = !first_is_ascii_word
+            || !is_ascii_word_char(text[..start].chars().next_back());
+        let right_ok = !last_is_ascii_word
+            || !is_ascii_word_char(text[end..].chars().next());
+        if left_ok && right_ok {
+            return true;
+        }
+        offset = end;
+    }
+    false
 }
 
 fn phrase_has_word_boundaries(text: &str, phrase: &str, start: usize, end: usize) -> bool {
@@ -684,5 +716,24 @@ mod reply_tests {
     fn persian_negation_lookahead_never_slices_inside_utf8() {
         assert!(classify_user_message("زیر فشارم و نگرانی ولم نمی‌کنه")
             .contains(&UserSignal::Stressed));
+    }
+
+    #[test]
+    fn reply_english_keywords_require_ascii_word_boundaries() {
+        let emotions = serde_json::json!([
+            {"id":"happy","priority":10,"keywords":["great","nice"]}
+        ]);
+        assert_eq!(
+            classify_reply_emotion("that was great!", &emotions, &serde_json::Value::Null),
+            Some(("happy".to_owned(), 30))
+        );
+        assert_eq!(
+            classify_reply_emotion("the greatness of this result", &emotions, &serde_json::Value::Null),
+            None
+        );
+        assert_eq!(
+            classify_reply_emotion("a nice result", &emotions, &serde_json::Value::Null),
+            Some(("happy".to_owned(), 30))
+        );
     }
 }
