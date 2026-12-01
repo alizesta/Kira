@@ -198,6 +198,18 @@
 - Existing `emotion_library/reactions.json` decay multipliers are recorded as source-controlled values: Kira `0.8`, Ren `1.0`, Mika `1.4` (the documented shared-half-life multiplier; below 1.0 slows recovery and above 1.0 accelerates it). These do not settle the expanded profile table. Approve reaction tempo, absence/return sensitivity, ambiguity handling, momentum/recovery and hysteresis values; no unconfigured values were invented.
 - Run and approve low-confidence input, short absence, noisy-signal hysteresis, continuous-time and interleaved-character naturalness scenarios.
 
+**Scope**
+- Emit one versioned aggregate document with no nested snapshot/sidecar schema and no JSON-encoded domain members.
+- Keep a bounded, read-only compatibility window for schema-v3 snapshots, schema-v4 aggregate envelopes, sidecar schema-1/2 and the native legacy importer. Remove those readers only after the owner accepts migration from copies of real Kira/Ren/Mika data; never delete source files automatically.
+- Keep architecture, bridge and parity documentation focused on the current implementation rather than implementation history.
+- Record only source-grounded profile values. Expanded per-character tuning and behavioral scenario outcomes require explicit owner approval.
+
+**Acceptance criteria**
+- All new aggregate, SQLite checkpoint/journal, sidecar and rollback writes use schema v5.
+- Schema-v3/v4 and sidecar schema-1/2 migration readers remain functional until real-data migration is verified; after owner approval, obsolete readers and `legacy_import` are removed in a separate reviewed change.
+- Current-state documentation matches the code.
+- Expanded character profile values and naturalness scenarios are approved and recorded, or the owner explicitly waives those acceptance gates.
+
 **Verification**
 - Static source review only. Cargo format/check/Clippy/tests, PyO3 build/import, sidecar/SQLite migration, real-data migration and runtime scenarios were not run, per owner-managed testing rules.
 
