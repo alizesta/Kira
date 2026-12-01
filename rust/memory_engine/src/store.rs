@@ -603,6 +603,20 @@ impl MemoryStore {
         Ok(changed != 0)
     }
 
+    pub fn evidence_count(&self, character_id: &CharacterId) -> Result<usize, MemoryError> {
+        self.ensure_scope(character_id)?;
+        let connection = self.open_reader(character_id)?;
+        let count: i64 = connection.query_row(
+            "SELECT COUNT(*) FROM evidence WHERE character_id=?1",
+            params![character_id.as_str()],
+            |row| row.get(0),
+        )?;
+        if count < 0 {
+            return Err(MemoryError::CorruptDatabase("negative evidence count".to_owned()));
+        }
+        Ok(count as usize)
+    }
+
     pub fn evidence_for_fact(
         &self,
         character_id: &CharacterId,
