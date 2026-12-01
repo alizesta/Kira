@@ -131,7 +131,7 @@ if errorlevel 1 (
 )
 popd
 
-"%KIRA_PYTHON%" -c "import kira_emotional_engine as e; required=('EmotionalEngine','CharacterState','SelfAwarenessRuntime'); missing=[name for name in required if not hasattr(e,name)]; assert not missing, 'Missing emotion exports: '+', '.join(missing); import kira_memory_engine as m; assert hasattr(m, 'MemoryEngine'), 'Missing MemoryEngine export'; print('PyO3 extension imports OK:', ', '.join(required), '+ MemoryEngine')"
+"%KIRA_PYTHON%" -c "import kira_emotional_engine as e; required=('EmotionalEngine','CharacterState','SelfAwarenessRuntime'); missing=[name for name in required if not hasattr(e,name)]; assert not missing, 'Missing emotion exports: '+', '.join(missing); import kira_memory_engine as m; assert hasattr(m, 'MemoryEngine'), 'Missing MemoryEngine export'; assert hasattr(m.MemoryEngine, 'checkpoint_and_backup'), 'Missing memory shutdown checkpoint API'; print('PyO3 extension imports OK:', ', '.join(required), '+ MemoryEngine.checkpoint_and_backup')"
 if errorlevel 1 (
     echo ERROR: Built extension could not be imported or is missing required exports.
     exit /b 1
