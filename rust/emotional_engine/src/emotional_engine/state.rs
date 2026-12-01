@@ -121,11 +121,19 @@ impl EmotionalState {
         if !now.is_finite() || now < 0.0 {
             return Err("now must be a finite non-negative timestamp".to_string());
         }
+        let latest_recent_event_at = self
+            .recent_events
+            .iter()
+            .map(|event| event.at)
+            .fold(0.0_f64, f64::max);
         if self.updated_at > now
             || self.last_interaction > now
-            || self.recent_events.iter().any(|event| event.at > now)
+            || latest_recent_event_at > now
         {
-            return Err("emotional state contains timestamps later than restore time".to_string());
+            return Err(format!(
+                "emotional state contains timestamps later than restore time                  (now={now:.6}, updated_at={:.6}, last_interaction={:.6},                  latest_recent_event_at={latest_recent_event_at:.6})",
+                self.updated_at, self.last_interaction,
+            ));
         }
         Ok(())
     }
