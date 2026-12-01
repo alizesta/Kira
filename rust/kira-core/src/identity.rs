@@ -54,6 +54,8 @@ pub enum CoreError {
     #[cfg(feature = "sqlite")]
     Integrity(String),
     #[cfg(feature = "sqlite")]
+    JournalMode { expected: String, actual: String },
+    #[cfg(feature = "sqlite")]
     CharacterMismatch { expected: String, actual: String },
 }
 
@@ -68,6 +70,8 @@ impl fmt::Display for CoreError {
             Self::Io(error) => write!(f, "filesystem error: {error}"),
             #[cfg(feature = "sqlite")]
             Self::Integrity(message) => write!(f, "SQLite integrity check failed: {message}"),
+            #[cfg(feature = "sqlite")]
+            Self::JournalMode { expected, actual } => write!(f, "SQLite journal mode mismatch: expected {expected}, found {actual}"),
             #[cfg(feature = "sqlite")]
             Self::CharacterMismatch { expected, actual } => write!(f, "database character mismatch: expected {expected}, found {actual}"),
         }
