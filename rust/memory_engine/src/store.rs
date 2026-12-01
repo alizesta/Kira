@@ -938,6 +938,17 @@ impl MemoryStore {
         Ok(record)
     }
 
+    /// Reset summaries and their cursor after chat-history replacement, without touching voice or facts.
+    pub fn reset_summaries(&self, character_id: &CharacterId) -> Result<(), MemoryError> {
+        self.ensure_scope(character_id)?;
+        let mut connection = self.lock_writer()?;
+        let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        transaction.execute("DELETE FROM summaries WHERE character_id=?1", params![character_id.as_str()])?;
+        transaction.execute("INSERT INTO meta(key,value) VALUES('summarized','0') ON CONFLICT(key) DO UPDATE SET value='0'", [])?;
+        transaction.commit()?;
+        Ok(())
+    }
+
     /// Forget the current conversation's voice samples and summaries in one transaction.
     pub fn clear_conversation_memory(&self, character_id: &CharacterId) -> Result<usize, MemoryError> {
         self.ensure_scope(character_id)?;
@@ -945,7 +956,7 @@ impl MemoryStore {
         let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
         let summaries = transaction.execute("DELETE FROM summaries WHERE character_id=?1", params![character_id.as_str()])?;
         let voices = transaction.execute("DELETE FROM voice_samples WHERE character_id=?1", params![character_id.as_str()])?;
-        transaction.execute("INSERT INTO meta(key,value) VALUES('summarized','0') ON CONFLICT(key) DO UPDATE SET value='0'", [])?;
+        transaction.execute("INSERT INTO meta(key,value) VALUES('summarized','0'),('last_reply','') ON CONFLICT(key) DO UPDATE SET value=excluded.value", [])?;
         transaction.commit()?;
         Ok(summaries + voices)
     }
@@ -971,7 +982,7 @@ impl MemoryStore {
             [],
         )?;
         transaction.execute(
-            "INSERT INTO meta(key,value) VALUES('history_watermark',?1),('writer_cursor','0'),('summarized','0'),('last_archive_count','0')
+            "INSERT INTO meta(key,value) VALUES('history_watermark',?1),('writer_cursor','0'),('summarized','0'),('last_archive_count','0'),('last_reply','')
              ON CONFLICT(key) DO UPDATE SET value=excluded.value",
             params![history_watermark],
         )?;
