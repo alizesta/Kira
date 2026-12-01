@@ -274,4 +274,27 @@ mod tests {
             state.emotional_state_json(&id).unwrap(),
         );
     }
+
+    #[test]
+    fn legacy_v4_envelope_is_readable_during_migration_window() {
+        let id = CharacterId::new("ren").unwrap();
+        let profile = CharacterProfile {
+            id: id.clone(),
+            display_name: "Ren".to_owned(),
+            identity_version: 1,
+            baseline_traits: BTreeMap::new(),
+        };
+        let mut state = CharacterState::new(profile).unwrap();
+        let current = AggregateSnapshot::capture(&mut state, &id, 50.0).unwrap();
+        let legacy = serde_json::json!({
+            "schema_version": 4,
+            "character_id": id.as_str(),
+            "captured_at": current.captured_at,
+            "snapshot": current.to_legacy_snapshot().unwrap(),
+            "learning_json": serde_json::to_string(&current.learning).unwrap(),
+        });
+        let decoded = AggregateSnapshot::decode(&legacy.to_string(), &id, 50.0).unwrap();
+        assert!(decoded.learning_json.is_some());
+        assert_eq!(decoded.snapshot.character_id, id);
+    }
 }
