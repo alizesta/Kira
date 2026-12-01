@@ -1284,6 +1284,13 @@ impl PySelfAwarenessRuntime {
         &self, py: Python<'_>, id: &str, directory: &str, now: f64,
         runtime_config_json: Option<&str>, minimum_captured_at: f64,
     ) -> PyResult<f64> {
+        if !now.is_finite() || now < 0.0
+            || !minimum_captured_at.is_finite()
+            || minimum_captured_at < 0.0
+            || minimum_captured_at > now
+        {
+            return Err(PyValueError::new_err("emotion recovery timestamp range is invalid"));
+        }
         self.with_runtime(py, id, move |runtime| {
             let id = CharacterId::new(id.to_owned())
                 .map_err(|error| PyValueError::new_err(error.to_string()))?;
