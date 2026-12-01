@@ -123,6 +123,7 @@ class MemoryServiceAdapter:
     def observe(self, character_id: str, role: str, content: str) -> None:
         """Queue a saved chat message; native migration/extraction never blocks the chat/UI thread."""
         try:
+            from .. import memory as chat_memory
             from ..style_probe import classify
 
             character_id = self._character(character_id)
@@ -130,8 +131,11 @@ class MemoryServiceAdapter:
             if role not in {"user", "assistant", "system", "tool"}:
                 return
             content = str(content or "")
+            message_id = chat_memory.message_id_for(role, content, character_id)
+            if message_id is None:
+                message_id = f"live:{uuid.uuid4().hex}"
             local_now = datetime.now().astimezone()
-            item = (role, content, int(local_now.timestamp()), local_now.date().isoformat(),
+            item = (str(message_id), role, content, int(local_now.timestamp()), local_now.date().isoformat(),
                     local_now.hour, role != "assistant" or not classify(content, mode="chat"))
             with self._lock:
                 pending = self._observation_queues.setdefault(character_id, queue.Queue(maxsize=5_000))
@@ -152,16 +156,12 @@ class MemoryServiceAdapter:
 
         def worker() -> None:
             try:
-                from .. import memory as chat_memory
                 while True:
                     try:
-                        role, content, timestamp, local_date, local_hour, style_ok = pending.get(timeout=0.25)
+                        message_id, role, content, timestamp, local_date, local_hour, style_ok = pending.get(timeout=0.25)
                     except queue.Empty:
                         break
                     try:
-                        message_id = chat_memory.message_id_for(role, content, character_id)
-                        if message_id is None:
-                            message_id = f"live:{uuid.uuid4().hex}"
                         self._engine(character_id).observe_message(
                             str(message_id), role, content, timestamp, local_date, local_hour, bool(style_ok),
                         )
