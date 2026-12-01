@@ -942,6 +942,26 @@ mod tests {
     }
 
     #[test]
+    fn corrupt_history_watermark_rejects_observation_instead_of_repopulating_memory() {
+        let (root, character, store) = test_store("corrupt-history-watermark", "mika");
+        store.set_meta(&character, "history_watermark", "not-a-number").unwrap();
+        let flags = ObservationFlags {
+            local_date: "2024-01-01".to_owned(),
+            local_hour: 12,
+            assistant_style_ok: false,
+        };
+
+        let result = observe_message(
+            &store, &character, "123", "user", "My name is Alex.", 10, &flags,
+        );
+        assert!(matches!(result, Err(MemoryError::CorruptDatabase(_))));
+        assert!(store.list_facts(&character, true, 100).unwrap().is_empty());
+
+        drop(store);
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
     fn model_fact_fixture_policy_requires_user_quotes_and_quarantines_invalid_claims() {
         let fixture: Value =
             serde_json::from_str(include_str!("../fixtures/memory_task2_parity.json")).unwrap();
