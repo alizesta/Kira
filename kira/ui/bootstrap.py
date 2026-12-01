@@ -370,6 +370,12 @@ def run_application(*, transfer_file_port: ChatTransferFilePort | None = None) -
         mark_phase("event_loop_first_tick")
         if data_dir is not None:
             _write_startup_metrics(data_dir, phases, memory_samples)
+        console_log_capture.record_event(
+            "bootstrap",
+            "event_loop_first_tick",
+            duration_ms=phases.get("event_loop_first_tick", {}).get("elapsed_ms"),
+            details={"phases": phases, "memory_samples": memory_samples},
+        )
 
     QTimer.singleShot(0, record_interactive_startup)
     sys.exit(app.exec())

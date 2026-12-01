@@ -137,6 +137,7 @@ class ConsoleLogCapture(QObject):
         self._stderr = _LineStream(self._original_stderr, self, "stderr")
         self._handler = _QtLogHandler(self)
         self._previous_qt_handler = None
+        self._previous_request_trace_level: int | None = None
         self._installed = False
         self._file_queue: queue.Queue = queue.Queue(maxsize=_FILE_QUEUE_CAPACITY)
         self._file_stop = threading.Event()
@@ -181,6 +182,9 @@ class ConsoleLogCapture(QObject):
         sys.stdout = self._stdout
         sys.stderr = self._stderr
         logging.getLogger().addHandler(self._handler)
+        request_trace_logger = logging.getLogger("kira.request_trace")
+        self._previous_request_trace_level = request_trace_logger.level
+        request_trace_logger.setLevel(logging.INFO)
         self._previous_qt_handler = qInstallMessageHandler(self._handle_qt_message)
         self._installed = True
 
@@ -213,8 +217,8 @@ class ConsoleLogCapture(QObject):
                 f"{timestamp} [logger] [thread={thread_id}] "
                 f"Dropped {dropped} diagnostic lines because the file queue was full"
             )
-            self._enqueue_file(log_directory, notice, count_drop=False)
-        self._enqueue_file(log_directory, rendered)
+            self._enqueue_file(log_directory, notice, count_drop=False, recorded_at=moment)
+        self._enqueue_file(log_directory, rendered, recorded_at=moment)
         self.line_ready.emit(rendered)
 
     def record_event(
@@ -248,10 +252,17 @@ class ConsoleLogCapture(QObject):
             )
         self.write_line(payload, source="event")
 
-    def _enqueue_file(self, log_directory: Path | None, line: str, *, count_drop: bool = True):
+    def _enqueue_file(
+        self,
+        log_directory: Path | None,
+        line: str,
+        *,
+        count_drop: bool = True,
+        recorded_at: datetime | None = None,
+    ):
         if log_directory is None or self._file_thread is None:
             return
-        recorded_at = datetime.now().astimezone()
+        recorded_at = recorded_at or datetime.now().astimezone()
         try:
             path = weekly_log_path(log_directory, recorded_at)
             self._file_queue.put_nowait((path, line))
@@ -318,6 +329,9 @@ class ConsoleLogCapture(QObject):
             if sys.stderr is self._stderr:
                 sys.stderr = self._original_stderr
             logging.getLogger().removeHandler(self._handler)
+            if self._previous_request_trace_level is not None:
+                logging.getLogger("kira.request_trace").setLevel(self._previous_request_trace_level)
+                self._previous_request_trace_level = None
             qInstallMessageHandler(self._previous_qt_handler)
             self._installed = False
         self._file_stop.set()

@@ -46,6 +46,21 @@ class ConsoleLogCaptureTests(unittest.TestCase):
         finally:
             capture.restore()
 
+    def test_request_trace_info_records_are_merged(self):
+        import logging
+
+        with tempfile.TemporaryDirectory() as temporary:
+            capture = ConsoleLogCapture(log_directory=Path(temporary))
+            capture.set_log_directory(Path(temporary))
+            try:
+                capture.install()
+                logging.getLogger("kira.request_trace").info("request trace marker")
+                self.assertTrue(capture.flush_file())
+                content = next(Path(temporary).glob("runtime-*.log")).read_text(encoding="utf-8")
+                self.assertIn("request trace marker", content)
+            finally:
+                capture.restore()
+
     def test_file_sink_writes_non_blocking_weekly_text_log(self):
         with tempfile.TemporaryDirectory() as temporary:
             log_dir = Path(temporary) / "logs"

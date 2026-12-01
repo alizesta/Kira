@@ -20,6 +20,8 @@ file. Previous weekly files are retained as an archive and are not overwritten.
 - Python records propagated to the root logging handler.
 - Qt diagnostics, while preserving the previously installed Qt message handler.
 - Explicit structured events sent through `ConsoleLogCapture.record_event()`.
+- Request lifecycle traces from `kira.request_trace`, including provider, Gemini and vision trace records. Their legacy JSONL files remain available; the same records are mirrored into the weekly text archive.
+- Startup completion and phase timings, mirrored from the existing startup-performance measurement.
 
 Each line includes a timezone-aware millisecond timestamp, source and thread ID.
 Structured events can additionally carry a component, operation, status,
