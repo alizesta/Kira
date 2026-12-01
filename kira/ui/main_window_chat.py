@@ -8,7 +8,6 @@ from .main_window_chat_support import (
     QTimer,
     body_ctl,
     create_default_command_registry,
-    evidence_memory,
     match_safe_action,
     message_html,
     modes,
