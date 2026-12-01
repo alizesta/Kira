@@ -103,10 +103,11 @@ class MemoryPythonBoundaryTests(unittest.TestCase):
         self.assertNotIn("evidence_memory_models", source)
         self.assertNotIn("EvidenceVector", source)
 
-    def test_legacy_migration_reads_sources_without_importing_old_runtime(self):
-        source = (KIRA / "memory_migration.py").read_text(encoding="utf-8")
-        self.assertIn("?mode=ro", source)
-        self.assertNotRegex(source, RETIRED_IMPORT)
+    def test_long_term_memory_has_no_legacy_importer(self):
+        self.assertFalse((KIRA / "memory_migration.py").exists())
+        service = (KIRA / "services" / "memory_service.py").read_text(encoding="utf-8")
+        self.assertNotIn("memory_migration", service)
+        self.assertNotIn("migrate_character", service)
 
 
 if __name__ == "__main__":
