@@ -1,7 +1,8 @@
 //! Runtime policy configuration for the deterministic emotional engine.
 use crate::relationship::RelationshipDeltas;
-use crate::policy::{BEHAVIOR_HALF_LIFE_SECONDS, EMOTION_HALF_LIFE_SECONDS, ENERGY_RECOVERY_PER_SECOND, MAX_EVENT_HISTORY, POLICY_VERSION};
+use crate::policy::{BEHAVIOR_HALF_LIFE_SECONDS, DEFAULT_AWAY_AFTER_SECONDS, DEFAULT_RELATIONSHIP_TENSION_RECOVERY_PER_DAY, DEFAULT_REPLY_ENERGY_COST, DEFAULT_USER_MESSAGE_ENERGY_COST, DEFAULT_VERY_LONG_AWAY_SECONDS, DEFAULT_WAIT_AFTER_SECONDS, EMOTION_HALF_LIFE_SECONDS, ENERGY_RECOVERY_PER_SECOND, MAX_DECAY_RATE, MAX_EVENT_HISTORY, MIN_DECAY_RATE, MIN_EVENT_HISTORY, POLICY_VERSION};
 use kira_core::PolicyVersion;
+use crate::policy::EmotionPolicy;
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Copy, Debug, Serialize, Deserialize)]
@@ -32,13 +33,13 @@ impl Default for RuntimeConfig {
             emotion_half_life_s: EMOTION_HALF_LIFE_SECONDS,
             behavior_half_life_s: BEHAVIOR_HALF_LIFE_SECONDS,
             energy_recovery_per_second: ENERGY_RECOVERY_PER_SECOND,
-            user_message_energy_cost: 0.7,
-            reply_energy_cost: 0.35,
-            relationship_tension_recovery_per_day: 2.0,
+            user_message_energy_cost: DEFAULT_USER_MESSAGE_ENERGY_COST,
+            reply_energy_cost: DEFAULT_REPLY_ENERGY_COST,
+            relationship_tension_recovery_per_day: DEFAULT_RELATIONSHIP_TENSION_RECOVERY_PER_DAY,
             relationship_deltas: RelationshipDeltas::default(),
-            wait_after_s: 2_700.0,
-            away_after_s: 21_600.0,
-            very_long_away_s: 86_400.0,
+            wait_after_s: DEFAULT_WAIT_AFTER_SECONDS,
+            away_after_s: DEFAULT_AWAY_AFTER_SECONDS,
+            very_long_away_s: DEFAULT_VERY_LONG_AWAY_SECONDS,
             event_limit: MAX_EVENT_HISTORY,
             decay_rate: 1.0,
         }
@@ -94,8 +95,9 @@ impl ConfigOverrides {
 
 impl RuntimeConfig {
     pub(super) fn validate(self) -> Result<Self, String> {
+        EmotionPolicy::default().validate().map_err(str::to_owned)?;
         self.relationship_deltas.validate()?;
-        if !self.decay_rate.is_finite() || !(0.1..=4.0).contains(&self.decay_rate) {
+        if !self.decay_rate.is_finite() || !(MIN_DECAY_RATE..=MAX_DECAY_RATE).contains(&self.decay_rate) {
             return Err("decay_rate must be finite and within [0.1, 4.0]".into());
         }
         let positive = [
@@ -141,7 +143,7 @@ impl RuntimeConfig {
             );
         }
         Ok(Self {
-            event_limit: self.event_limit.clamp(1, 80),
+            event_limit: self.event_limit.clamp(MIN_EVENT_HISTORY, MAX_EVENT_HISTORY),
             ..self
         })
     }
