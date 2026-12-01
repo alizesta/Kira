@@ -369,27 +369,6 @@ pub(super) fn observe_reply(
             bump_emotion(state, emotion, value - current);
         }
         let behaviors = crate::policy::reply_behavior_effects(emotion);
-            "happy" => &[("cheerful", 8.0)],
-            "sad" => &[("quiet", 8.0), ("gentle", 10.0)],
-            "angry" => &[("stubborn", 6.0)],
-            "fearful" => &[("reserved", 8.0), ("quiet", 6.0)],
-            "disgusted" => &[("reserved", 5.0)],
-            "proud" => &[("playful", 6.0)],
-            "smug" => &[("teasing", 9.0)],
-            "playful" => &[("playful", 10.0)],
-            "teasing" => &[("teasing", 10.0)],
-            "tsundere" => &[("tsundere", 10.0), ("stubborn", 5.0)],
-            "affectionate" => &[("affectionate", 10.0), ("gentle", 6.0)],
-            "flirty" => &[("flirty", 10.0)],
-            "shy" | "embarrassed" => &[("reserved", 6.0)],
-            "jealous" => &[("sulking", 8.0)],
-            "laughing" => &[("playful", 10.0)],
-            "protective" => &[("protective", 10.0)],
-            "excited" => &[("energetic", 10.0), ("cheerful", 8.0)],
-            "thinking" => &[("focused", 8.0)],
-            "calm" => &[("gentle", 6.0)],
-            _ => &[],
-        };
         for (name, amount) in behaviors {
             bump_behavior(state, name, amount * (level / crate::policy::REPLY_BEHAVIOR_INTENSITY_DIVISOR));
         }
