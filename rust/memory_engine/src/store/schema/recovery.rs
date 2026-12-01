@@ -83,3 +83,33 @@ pub(super) fn unique_stamp() -> String {
     kira_core::sqlite::unique_file_stamp()
 }
 
+
+pub(super) fn backup_candidates(directory: &Path) -> Result<Vec<PathBuf>, MemoryError> {
+    kira_core::sqlite::backup_candidates(directory, "memory.backup.", ".sqlite3")
+        .map_err(MemoryError::from)
+}
+
+pub(super) fn open_read_only_file(path: &Path) -> Result<Connection, MemoryError> {
+    Ok(kira_core::sqlite::open_read_only(path)?)
+}
+
+pub(super) fn open_verified_backup(
+    path: &Path,
+    character_id: &CharacterId,
+) -> Result<Connection, MemoryError> {
+    let connection = open_read_only_file(path)?;
+    validate_memory_database(&connection, character_id).map_err(MemoryError::from)?;
+    Ok(connection)
+}
+
+pub(super) fn latest_valid_backup(
+    directory: &Path,
+    character_id: &CharacterId,
+) -> Result<Option<PathBuf>, MemoryError> {
+    for candidate in backup_candidates(directory)? {
+        if open_verified_backup(&candidate, character_id).is_ok() {
+            return Ok(Some(candidate));
+        }
+    }
+    Ok(None)
+}
