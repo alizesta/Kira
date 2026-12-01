@@ -1,0 +1,15 @@
+[package]
+name = "kira-core"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.85"
+description = "Shared identity, validation, and persistence primitives for Kira Rust domains"
+license = "LicenseRef-Proprietary"
+
+[features]
+default = []
+sqlite = ["dep:rusqlite"]
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+rusqlite = { version = "0.32", features = ["bundled", "backup"], optional = true }
