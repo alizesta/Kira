@@ -585,4 +585,62 @@ mod tests {
 
         fs::remove_dir_all(directory).unwrap();
     }
+
+    #[test]
+    fn legacy_schema_two_sidecar_wrapper_is_readable_without_rewriting_source() {
+        let directory = directory();
+        let kira = character("kira");
+        let legacy_aggregate = json!({
+            "schema_version": LEGACY_AGGREGATE_SCHEMA,
+            "character_id": kira.as_str(),
+            "captured_at": 20.0,
+            "snapshot": {},
+            "learning_json": "{}"
+        });
+        let envelope = json!({
+            "schema_version": SIDECAR_SCHEMA_VERSION,
+            "character_id": kira.as_str(),
+            "captured_at": 20.0,
+            "aggregate": legacy_aggregate
+        });
+        let path = sidecar_path(&directory, &kira);
+        atomic_write(&path, &encode(&envelope).unwrap()).unwrap();
+
+        let candidates = load_sidecar_candidates(&directory, &kira, 0.0, 30.0).unwrap();
+        assert_eq!(candidates.len(), 1);
+        assert_eq!(candidates[0].schema_version, SIDECAR_SCHEMA_VERSION);
+        assert_eq!(candidates[0].value["aggregate"]["schema_version"].as_u64(), Some(LEGACY_AGGREGATE_SCHEMA));
+        assert_eq!(read_json(&path).unwrap().unwrap(), envelope);
+
+        fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
+    fn legacy_schema_one_sidecar_shape_is_recognized_without_rewriting_source() {
+        let directory = directory();
+        let kira = character("kira");
+        let envelope = json!({
+            "schema_version": 1,
+            "character_id": kira.as_str(),
+            "captured_at": 21.0,
+            "snapshot": {
+                "character_id": kira.as_str(),
+                "captured_at": 21.0
+            },
+            "learning": {
+                "schema_version": 1,
+                "character_id": kira.as_str()
+            }
+        });
+        let path = legacy_sidecar_path(&directory, &kira);
+        atomic_write(&path, &encode(&envelope).unwrap()).unwrap();
+
+        let candidates = load_sidecar_candidates(&directory, &kira, 0.0, 30.0).unwrap();
+        assert_eq!(candidates.len(), 1);
+        assert_eq!(candidates[0].schema_version, 1);
+        assert_eq!(read_json(&path).unwrap().unwrap(), envelope);
+
+        fs::remove_dir_all(directory).unwrap();
+    }
+
 }
