@@ -386,6 +386,9 @@ impl MemoryStore {
             [],
             |row| row.get::<_, String>(0),
         )?.parse().map_err(|_| MemoryError::CorruptDatabase("invalid vector count metadata".to_owned()))?;
+        if count < 0 {
+            return Err(MemoryError::CorruptDatabase("negative vector count metadata".to_owned()));
+        }
         let mut index = crate::vectors::FlatVectorIndex::new(
             crate::vectors::VectorContract { model_tag: tag, dimensions: dim as usize, index_version },
             flat_index_cap.max(1),
