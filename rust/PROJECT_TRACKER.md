@@ -250,7 +250,8 @@ Order: Memory Task 1 → 2 → 3 → 4 → 5 → 6 → 7. Tasks 2 and 3 may proc
 - No production module imports a removed memory module.
 - Only the adapters listed in Scope remain.
 ### Memory Task 7 — Integration & Acceptance
-**Status:** [ ] TODO
+**Status:** [~] — @ChatGPT
+**Progress:** Reviewing production registration, lifecycle/shutdown durability, bridge/package integration and stale ownership documentation. Owner-run builds, parity, migration, crash-recovery and benchmarks remain excluded from agent execution.
 
 **Scope**
 - Integrate Memory Tasks 1–6 into the production path; update `rust/ARCHITECTURE.md`, `rust/PYTHON_BRIDGE.md`, `PARITY_MATRIX.md` (memory rows), `docs/ARCHITECTURE_MASTER.md` and `docs/MODULE_OWNERSHIP.md` (Memory owner).
