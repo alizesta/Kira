@@ -195,9 +195,9 @@ Order: Memory Task 1 → 2 → 3 → 4 → 5 → 6 → 7. Tasks 2 and 3 may proc
 - Benchmark harness reports p50/p95 retrieval latency; no result is claimed by the agent.
 
 ### Memory Task 4 — Prompt Block, Lifecycle & Consolidation
-**Status:** [~] - @ChatGPT — prompt, summary, archive and memory-window implementation authored; frozen Python prompt fixtures and final source review remain
+**Status:** [~] - @ChatGPT — prompt/lifecycle source review and targeted fixes complete; frozen Python prompt fixtures remain
 
-**Progress:** Added Rust prompt/lifecycle modules, transactional archive/forget/edit operations, summary consolidation with source IDs, complete memory counts, and owner-facing regression tests. Full fixed-store Python prompt fixture capture and owner-run build/tests remain pending.
+**Progress:** Corrected query fallback that could inject unrelated facts, made Ren/Mika annotations user-relative, rendered moments with date/status annotations, and kept expired moments visible in the archive window. Added regression tests for relevance, character wording, and archived-item visibility. Frozen fixed-store Python prompt fixture capture and owner-run build/tests remain pending; tests were not run.
 
 **Scope**
 - Port `build_block` and its helpers to Rust: relevance-based sections (facts, moments, summaries, older-topic digest, voice samples, habits), per-character headers, complete-line budget fitting under a caller-supplied integer budget, excerpt-around-match digest, dated rendering with unsure/changed/may-be-over marks, interest line, and follow-up query composition (`query_from_context`).
