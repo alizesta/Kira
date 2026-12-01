@@ -276,4 +276,27 @@ mod tests {
         assert!(!values.contains_key("below"));
         assert_eq!(values.get("at"), Some(&0.8));
     }
+
+    #[test]
+    fn future_snapshot_timestamp_error_identifies_offending_fields() {
+        let mut state = EmotionalState {
+            updated_at: 11.0,
+            last_interaction: 12.0,
+            recent_events: vec![RecentEvent {
+                name: "test".to_owned(),
+                at: 13.0,
+                detail: String::new(),
+            }],
+            ..EmotionalState::default()
+        };
+
+        let error = state.validate_at(10.0).unwrap_err();
+
+        assert!(error.contains("now=10.000000"));
+        assert!(error.contains("updated_at=11.000000"));
+        assert!(error.contains("last_interaction=12.000000"));
+        assert!(error.contains("latest_recent_event_at=13.000000"));
+        state.updated_at = 10.0;
+        assert!(state.validate_at(10.0).is_err());
+    }
 }
