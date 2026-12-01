@@ -92,7 +92,7 @@ impl MemoryCandidate {
         }
         validate_finite_timestamp(self.created_at)?;
         if self.candidate_id.trim().is_empty() || self.candidate_id.chars().count() > 128
-            || self.kind.trim().is_empty() || self.kind.chars().count() > 48
+            || !matches!(self.kind.as_str(), "event" | "promise")
             || self.text.trim().is_empty() || self.text.chars().count() > 2_000
             || self.relevance.is_some_and(|score| !score.is_finite() || !(0.0..=1.0).contains(&score))
         {
@@ -171,7 +171,7 @@ mod contract_tests {
             },
             candidates: vec![MemoryCandidate {
                 contract_version: CROSS_DOMAIN_CONTRACT_VERSION, character_id: other,
-                candidate_id: "fact-1".to_owned(), kind: "fact".to_owned(),
+                candidate_id: "event-1".to_owned(), kind: "event".to_owned(),
                 text: "A memory".to_owned(), created_at: 17.0, relevance: Some(0.7),
             }],
         };
