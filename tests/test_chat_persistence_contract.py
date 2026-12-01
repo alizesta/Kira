@@ -473,6 +473,26 @@ class SqliteChatRepositoryTests(unittest.TestCase):
         self.assertEqual(reopened.flush_pending(), total)
         self.assertEqual(reopened.message_count("mika", conversation["id"]), total)
 
+    def test_emergency_memory_fallback_is_bounded_by_serialized_bytes(self):
+        from kira.chat.sqlite_repository import SqliteChatRepository
+
+        limited_db = self.db.with_name("limited-memory.sqlite3")
+        with mock.patch("kira.chat.sqlite_repository.MAX_PENDING_MEMORY_BYTES", 256), \
+                mock.patch("kira.chat.sqlite_repository.MAX_PENDING_SPOOL_BYTES", 64):
+            repository = SqliteChatRepository(limited_db)
+        self.assertEqual(repository.init_db(), [])
+
+        with mock.patch.object(
+            repository, "_db",
+            side_effect=sqlite3.OperationalError("database is locked"),
+        ):
+            self.assertFalse(repository.add_message("user", "x" * 200, "kira"))
+            self.assertEqual(repository.pending_count(), 0)
+
+            self.assertFalse(repository.add_message("user", "x" * 20, "kira"))
+            self.assertEqual(repository.pending_count(), 1)
+            self.assertIn("فقط در حافظه", repository.last_error)
+
     def test_emergency_spool_and_memory_fallback_are_both_bounded(self):
         from kira.chat.sqlite_repository import SqliteChatRepository
 
