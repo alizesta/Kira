@@ -113,7 +113,7 @@ def register_application_modules(
 
     def create_runtime_settings_service() -> Any:
         from .runtime_settings_application import RuntimeSettingsApplicationService
-        return RuntimeSettingsApplicationService()
+        return RuntimeSettingsApplicationService(container.resolve("memory_service"))
 
     def create_desktop_capture_service() -> Any:
         from .desktop_capture_application import DesktopCaptureApplicationService
