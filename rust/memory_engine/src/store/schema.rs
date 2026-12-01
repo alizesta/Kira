@@ -30,7 +30,7 @@ pub(super) fn open_writer(path: &Path, character_id: &CharacterId) -> Result<Con
     Ok(connection)
 }
 
-fn initialize_or_verify_schema(
+pub(super) fn initialize_or_verify_schema(
     connection: &mut Connection,
     character_id: &CharacterId,
 ) -> Result<(), MemoryError> {
@@ -250,12 +250,12 @@ fn initialize_or_verify_schema(
     Ok(())
 }
 
-fn verify_integrity(connection: &Connection) -> Result<(), MemoryError> {
+pub(super) fn verify_integrity(connection: &Connection) -> Result<(), MemoryError> {
     kira_core::sqlite::verify_integrity(connection)?;
     Ok(())
 }
 
-fn verify_identity(connection: &Connection, character_id: &CharacterId) -> Result<(), MemoryError> {
+pub(super) fn verify_identity(connection: &Connection, character_id: &CharacterId) -> Result<(), MemoryError> {
     kira_core::sqlite::verify_character_scope(connection, character_id)?;
     let contract = kira_core::sqlite::SchemaContract {
         supported_version: SCHEMA_VERSION,
@@ -313,7 +313,7 @@ fn verify_identity(connection: &Connection, character_id: &CharacterId) -> Resul
     Ok(())
 }
 
-fn map_fact(row: &rusqlite::Row<'_>) -> rusqlite::Result<FactRecord> {
+pub(super) fn map_fact(row: &rusqlite::Row<'_>) -> rusqlite::Result<FactRecord> {
     let id: String = row.get(0)?;
     let character_id: String = row.get(1)?;
     let scoped_character = CharacterId::new(character_id.clone())
@@ -422,7 +422,7 @@ pub(crate) fn validate_supersedes(
     Ok(())
 }
 
-fn valid_day_key(value: &str) -> bool {
+pub(super) fn valid_day_key(value: &str) -> bool {
     let bytes = value.as_bytes();
     bytes.len() == 10
         && bytes[4] == b'-'
@@ -432,7 +432,7 @@ fn valid_day_key(value: &str) -> bool {
         })
 }
 
-fn validate_fact_draft(draft: &FactDraft) -> Result<(), MemoryError> {
+pub(super) fn validate_fact_draft(draft: &FactDraft) -> Result<(), MemoryError> {
     if draft.subject.trim().is_empty()
         || draft.predicate.trim().is_empty()
         || draft.value.trim().is_empty()
@@ -477,7 +477,7 @@ pub(super) fn preserve_damaged_database(path: &Path) -> Result<(), MemoryError> 
     Ok(())
 }
 
-fn memory_error_to_core(error: MemoryError) -> kira_core::CoreError {
+pub(super) fn memory_error_to_core(error: MemoryError) -> kira_core::CoreError {
     match error {
         MemoryError::CharacterMismatch { expected, actual } => {
             kira_core::CoreError::CharacterMismatch { expected, actual }
@@ -492,7 +492,7 @@ fn memory_error_to_core(error: MemoryError) -> kira_core::CoreError {
     }
 }
 
-fn validate_memory_database(
+pub(super) fn validate_memory_database(
     connection: &Connection,
     character_id: &CharacterId,
 ) -> Result<(), kira_core::CoreError> {
@@ -538,7 +538,7 @@ pub(super) fn create_verified_backup(
     )?)
 }
 
-fn unique_stamp() -> String {
+pub(super) fn unique_stamp() -> String {
     kira_core::sqlite::unique_file_stamp()
 }
 
