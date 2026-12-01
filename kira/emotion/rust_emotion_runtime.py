@@ -667,14 +667,6 @@ class RustEmotionRuntime:
             raise RustEmotionRuntimeUnavailable("native persistence returned no sidecar path")
         return Path(path)
 
-    def seal_recovery_generation(self, character_id: str) -> Path:
-        """Seal the restored generation into the native recovery slot."""
-        cid = self._id(character_id)
-        path = self._runtime.seal_recovery_generation(cid, str(self.directory))
-        if not isinstance(path, str) or not path:
-            raise RustEmotionRuntimeUnavailable("native recovery sealing returned no path")
-        return Path(path)
-
     def restore(self, character_id: str, now: float, library: object | None = None) -> float:
         """Restore the newest valid character-scoped generation through Rust."""
         cid = self._id(character_id)
