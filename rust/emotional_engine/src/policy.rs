@@ -83,3 +83,18 @@ impl EmotionPolicy {
         Ok(self)
     }
 }
+
+/// Stable projection thresholds; these preserve the Python-facing output contract.
+pub const PROJECTION_SECONDARY_EMOTION_MIN: f64 = 20.0;
+pub const PROJECTION_ACTIVE_BEHAVIOR_MIN: f64 = 16.0;
+pub const PROJECTION_DEFAULT_EMOTION_INTENSITY: f64 = 16.0;
+pub const PROJECTION_DEFAULT_ENERGY: f64 = 76.0;
+pub const ENERGY_EXHAUSTED_MAX: i64 = 15;
+pub const ENERGY_TIRED_MAX: i64 = 35;
+pub const ENERGY_LOW_MAX: i64 = 55;
+pub const ENERGY_NORMAL_MAX: i64 = 74;
+pub const ENERGY_ACTIVE_MAX: i64 = 90;
+pub const AWAY_HOURS_THRESHOLD_SECONDS: f64 = 6.0 * 3_600.0;
+pub const UNKNOWN_INTERACTION_AGE_SECONDS: f64 = 1.0e9;
+pub const PROJECTION_RECENT_EVENT_COUNT: usize = 12;
+pub const PROJECTION_MEMORY_ID_MAX_CHARS: usize = 64;
