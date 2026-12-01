@@ -251,9 +251,89 @@ fn stable_hash(value: &str) -> u64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::{fs, path::PathBuf, time::{SystemTime, UNIX_EPOCH}};
+
+    fn test_store() -> (PathBuf, MemoryStore, CharacterId) {
+        let stamp = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_nanos());
+        let root = std::env::temp_dir().join(format!("kira-memory-task4-{}-{stamp}", std::process::id()));
+        fs::create_dir_all(&root).unwrap();
+        let character = CharacterId::new("kira").unwrap();
+        let store = MemoryStore::open(&root, &character).unwrap();
+        (root, store, character)
+    }
+
+    fn fact(now: i64, valid_to: Option<i64>) -> FactDraft {
+        FactDraft {
+            subject: "user".to_owned(), predicate: "event".to_owned(),
+            value: "exam".to_owned(), text: "The user has an exam".to_owned(),
+            category: "event".to_owned(), status: "active".to_owned(), tier: "active".to_owned(),
+            source_kind: "user".to_owned(), valid_from: now, valid_to, supersedes: Vec::new(),
+            legacy: false, origin_key: None,
+        }
+    }
+
     #[test]
     fn summary_hash_is_stable() {
         assert_eq!(stable_hash("same"), stable_hash("same"));
         assert_ne!(stable_hash("same"), stable_hash("other"));
+    }
+
+    #[test]
+    fn archive_restore_and_stats_preserve_fact_identity() {
+        let (root, store, character) = test_store();
+        let created = store.create_fact(&character, &fact(10, Some(20)), 10).unwrap();
+        let report = archive_expired(&store, &character, 21).unwrap();
+        assert_eq!(report.archived_expired, 1);
+        let counts = stats(&store, &character).unwrap();
+        assert_eq!(counts.archived_facts, 1);
+        let restored = restore_fact(&store, &character, &created.id, 22).unwrap();
+        assert_eq!(restored.id, created.id);
+        assert_eq!(restored.tier, "active");
+        drop(store);
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn editing_fact_keeps_id_and_invalidates_old_evidence_atomically() {
+        let (root, store, character) = test_store();
+        let created = store.create_fact(&character, &fact(10, None), 10).unwrap();
+        store.add_evidence(&character, &created.id, Some("m1"), "user", "I have an exam", 10).unwrap();
+        assert!(update_item(&store, &character, created.id.as_str(), "The user has a new appointment", 20).unwrap());
+        let edited = store.get_fact(&character, &created.id).unwrap().unwrap();
+        assert_eq!(edited.id, created.id);
+        assert_eq!(edited.text, "The user has a new appointment");
+        assert!(store.evidence_for_fact(&character, &created.id).unwrap().is_empty());
+        drop(store);
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn forget_all_is_atomic_and_advances_history_watermark() {
+        let (root, store, character) = test_store();
+        store.create_fact(&character, &fact(10, None), 10).unwrap();
+        forget_all(&store, &character, "history-row-900").unwrap();
+        assert!(store.list_facts(&character, true, 100).unwrap().is_empty());
+        assert_eq!(store.get_meta(&character, "history_watermark").unwrap().as_deref(), Some("history-row-900"));
+        drop(store);
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn forget_conversation_keeps_facts_and_habits() {
+        let (root, store, character) = test_store();
+        store.create_fact(&character, &fact(10, None), 10).unwrap();
+        store.put_summary(&character, &SummaryRecord {
+            id: "summary-test".to_owned(), text: "old conversation".to_owned(),
+            ts: 10, count: 1, source_ids: "[\"m1\"]".to_owned(),
+        }).unwrap();
+        store.put_voice_sample(&character, &crate::store::VoiceSampleRecord {
+            id: "voice-test".to_owned(), text: "A sufficiently long voice sample".to_owned(), ts: 10,
+        }).unwrap();
+        assert_eq!(forget_conversation(&store, &character).unwrap(), 2);
+        assert_eq!(store.list_facts(&character, false, 10).unwrap().len(), 1);
+        assert!(store.list_summaries(&character, 10).unwrap().is_empty());
+        assert!(store.list_voice_samples(&character, 10).unwrap().is_empty());
+        drop(store);
+        let _ = fs::remove_dir_all(root);
     }
 }
