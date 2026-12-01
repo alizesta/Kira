@@ -129,7 +129,9 @@ fn prompt_fixture_covers_kira_ren_mika_and_budget_boundaries() {
         } else {
             let prefix = fixture["prompt_blocks"]["characters"][name]["header_prefix"].as_str().expect("character header");
             assert!(block.starts_with(prefix), "header for {name}");
+            assert!(relevant.starts_with(prefix), "relevant header for {name}");
             assert!(!block.contains("Earlier topics he raised"), "legacy chat digest leaked into {name}");
+            assert!(!relevant.contains("Earlier topics he raised"), "legacy chat digest leaked into {name}'s query block");
         }
         for budget in fixture["prompt_blocks"]["budgets"].as_array().expect("budgets") {
             let limit = budget.as_u64().expect("budget") as usize;
