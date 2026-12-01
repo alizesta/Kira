@@ -359,10 +359,8 @@ pub fn retrieve_hybrid_cached(
         if rebuild {
             let mut index = crate::vectors::FlatVectorIndex::new(contract, flat_index_cap.max(1));
             let mut statement = connection.prepare(
-                "SELECT v.fact_id,v.quantized,v.scale FROM vectors v
-                 JOIN facts f ON f.character_id=v.character_id AND f.id=v.fact_id
-                 WHERE v.character_id=?1 AND v.model_tag=?2 AND v.dim=?3
-                   AND f.tier='active' AND f.status IN ('active','uncertain')",
+                "SELECT fact_id,quantized,scale FROM vectors
+                 WHERE character_id=?1 AND model_tag=?2 AND dim=?3",
             )?;
             let rows = statement.query_map(params![character_id.as_str(),model,dimensions], |row| {
                 Ok((row.get::<_,String>(0)?,row.get::<_,Vec<u8>>(1)?,row.get::<_,f32>(2)?))
