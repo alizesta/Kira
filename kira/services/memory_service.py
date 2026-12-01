@@ -33,6 +33,69 @@ class MemoryServiceAdapter:
         self._observation_workers: set[str] = set()
         self._warmup_workers: set[str] = set()
         self._query_embedding_workers: set[str] = set()
+        self._stopping = False
+        self._stopped = False
+
+    def start(self) -> None:
+        """Re-enable worker scheduling when the application module restarts."""
+        with self._lock:
+            self._stopping = False
+            self._stopped = False
+
+    def _is_stopping(self) -> bool:
+        with self._lock:
+            return self._stopping
+
+    def stop(self) -> None:
+        """Drain in-flight memory workers, then checkpoint and back up every opened character store."""
+        with self._lock:
+            if self._stopped:
+                return
+            self._stopping = True
+
+        deadline = time.monotonic() + 15.0
+        worker_sets = (
+            self._warmup_workers,
+            self._observation_workers,
+            self._backfill_workers,
+            self._vector_workers,
+            self._query_embedding_workers,
+        )
+        while True:
+            with self._lock:
+                active = any(worker_set for worker_set in worker_sets)
+                pending = any(not items.empty() or items.unfinished_tasks for items in self._observation_queues.values())
+                engines = tuple(self._engines.items())
+            if not active and not pending:
+                break
+            if time.monotonic() >= deadline:
+                raise RuntimeError(
+                    "Memory shutdown timed out before all workers drained; no checkpoint was attempted"
+                )
+            time.sleep(0.05)
+
+        failures = []
+        for character_id, engine in engines:
+            try:
+                backup_path = engine.checkpoint_and_backup()
+                _log.info("Native memory checkpoint and verified backup completed for %s: %s", character_id, backup_path)
+            except Exception as exc:
+                failures.append(f"{character_id}: {type(exc).__name__}: {exc}")
+                _log.exception("Native memory checkpoint/backup failed for %s", character_id)
+        if failures:
+            raise RuntimeError("Memory shutdown could not verify all character backups: " + "; ".join(failures))
+        with self._lock:
+            self._stopped = True
+
+    def dispose(self) -> None:
+        """Release native engine handles after the shutdown checkpoint has completed."""
+        self.stop()
+        with self._lock:
+            self._engines.clear()
+            self._settings.clear()
+            self._usage_hooks.clear()
+            self._cooldowns.clear()
+            self._observation_queues.clear()
 
     @staticmethod
     def _character(character_id: str) -> str:
@@ -68,7 +131,7 @@ class MemoryServiceAdapter:
     def warm_up(self, character_id: str) -> None:
         character_id = self._character(character_id)
         with self._lock:
-            if character_id in self._engines or character_id in self._warmup_workers:
+            if self._stopping or character_id in self._engines or character_id in self._warmup_workers:
                 return
             self._warmup_workers.add(character_id)
 
@@ -139,6 +202,8 @@ class MemoryServiceAdapter:
             item = (str(message_id), role, content, int(local_now.timestamp()), local_now.date().isoformat(),
                     local_now.hour, role != "assistant" or not classify(content, mode="chat"))
             with self._lock:
+                if self._stopping:
+                    return
                 pending = self._observation_queues.setdefault(character_id, queue.Queue(maxsize=5_000))
                 pending.put_nowait(item)
             self._schedule_observation_worker(character_id)
@@ -155,7 +220,7 @@ class MemoryServiceAdapter:
     def _schedule_observation_worker(self, character_id: str) -> None:
         with self._lock:
             pending = self._observation_queues.get(character_id)
-            if pending is None or pending.empty() or character_id in self._observation_workers:
+            if self._stopping or pending is None or pending.empty() or character_id in self._observation_workers:
                 return
             self._observation_workers.add(character_id)
 
@@ -193,7 +258,7 @@ class MemoryServiceAdapter:
     def _query_embedding_bounded(self, character_id: str, query: str, config: dict, settings: dict):
         result_queue: queue.Queue = queue.Queue(maxsize=1)
         with self._lock:
-            if character_id in self._query_embedding_workers:
+            if self._stopping or character_id in self._query_embedding_workers:
                 return None
             self._query_embedding_workers.add(character_id)
             cooldown = self._cooldowns.get(character_id, 0.0)
@@ -338,6 +403,8 @@ class MemoryServiceAdapter:
         """Map RuntimeSettings to the Python-owned embedding provider; Rust receives vectors only."""
         character_id = self._character(character_id)
         with self._lock:
+            if self._stopping:
+                raise RuntimeError("Memory service is stopping")
             self._settings[character_id] = dict(settings or {})
             self._usage_hooks[character_id] = usage_hook
         self.warm_up(character_id)
@@ -351,6 +418,8 @@ class MemoryServiceAdapter:
 
     def process_vector_batch(self, character_id: str, limit: int = 16) -> int:
         character_id = self._character(character_id)
+        if self._is_stopping():
+            return 0
         config, settings = self._embedding_config(character_id)
         if config is None or str(settings.get("evidence_memory", "auto")).strip().lower() == "off":
             return 0
@@ -382,13 +451,13 @@ class MemoryServiceAdapter:
 
     def _schedule_vector_worker(self, character_id: str) -> None:
         with self._lock:
-            if character_id in self._vector_workers or character_id not in self._settings:
+            if self._stopping or character_id in self._vector_workers or character_id not in self._settings:
                 return
             self._vector_workers.add(character_id)
 
         def worker() -> None:
             try:
-                while self.process_vector_batch(character_id, 16):
+                while not self._is_stopping() and self.process_vector_batch(character_id, 16):
                     pass
             except Exception:
                 _log.warning("Native vector indexing failed for %s", character_id, exc_info=True)
@@ -457,13 +526,13 @@ class MemoryServiceAdapter:
 
     def _schedule_backfill_worker(self, character_id: str) -> None:
         with self._lock:
-            if character_id in self._backfill_workers:
+            if self._stopping or character_id in self._backfill_workers:
                 return
             self._backfill_workers.add(character_id)
 
         def worker() -> None:
             try:
-                while True:
+                while not self._is_stopping():
                     report = self.backfill_history(character_id, 500)
                     if int(report.get("processed", 0)) < 500:
                         break
@@ -511,7 +580,6 @@ class MemoryServiceAdapter:
 
 # Backwards-compatible service name used by the application composition root.
 MemoryService = MemoryServiceAdapter
-PersonaMemoryService = MemoryServiceAdapter
 
 
 _DEFAULT_MEMORY_SERVICE = None
