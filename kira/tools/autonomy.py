@@ -123,10 +123,15 @@ class AutonomyMixin:
         if not m or "؟" in text or "?" in text or not _PREF_TASK_TOPIC.search(m.group(1)):
             return
         try:
-            from .. import persona_memory
-            persona_memory.add_note("ترجیح در انجام کارها: " + _safe(m.group(0), 150))
+            from ..services.memory_service import get_default_memory_service
+            from ..services.mood_service import MoodStateService
+
+            character_id = MoodStateService().current_character_id()
+            get_default_memory_service().add_note(
+                character_id, "ترجیح در انجام کارها: " + _safe(m.group(0), 150)
+            )
         except Exception:                                    # noqa: BLE001 - memory is a bonus
-            _LOGGER.debug("Could not store the task preference in persona memory", exc_info=True)
+            _LOGGER.debug("Could not store the task preference in native memory", exc_info=True)
 
     # ------------------------------------------------------------------ the user's commands about the task
     def handle_task_command(self, text: str, *, session_id: str | None = None):
