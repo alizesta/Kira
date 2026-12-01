@@ -352,15 +352,29 @@
 - No domain imports another domain's internals; the rename is complete or explicitly deferred by the owner.
 
 ## Structure Task 3 — Orchestration and State Ownership
-**Status:** [~] — @Hana (2026-12-01); implementing independent parts (b) and (c); part (a) remains owner-decision gated
-**Depends on:** Structure Task 1. Part (a) needs an owner decision.
+**Status:** [~] — @Hana (2026-12-01); bridge-purity part (c) implemented; relationship/ledger ownership refactor and orchestration decision pending.
+**Depends on:** Structure Task 1. Part (a) requires owner decision.
 
-**Scope**
-- (a) **Orchestration (owner decision first):** decide where observation queue, history backfill and shutdown draining live. Recommended: a Rust-owned bounded worker for observation/backfill with explicit drain on shutdown; embedding-provider calls, route budgeting and chat-history reads stay in Python and call small Rust batch APIs. If the owner prefers Python, `memory_service.py` must be reduced to a documented, minimal scheduler with no memory policy. Record the decision in this task.
-- (b) **Relationship and ledger ownership:** confirm finding 5 by reading `relationship.rs` and `emotional_engine.rs`; make the aggregate (`CharacterState`) the single owner of relationship state and the processed-event ledger, with the engine as pure transitions. No behavior or snapshot-visible change.
-- (c) **Bridge purity:** move legacy-import and verification logic out of `memory_engine/src/python.rs` into a `migrate` module (it is deleted later by `Memory Finalization Task 6`); `python.rs` only converts types and maps errors.
+**Progress**
+- (c) Moved legacy bundle import and migration verification from `memory_engine/src/python.rs` into `memory_engine/src/migrate.rs`; the PyO3 methods now parse/dispatch and map results only. The obsolete bridge-only voice-ID helper was removed.
+- (b) Confirmed the audit finding: `RelationshipState` and `processed_event_ids` are fields of the engine's private `EmotionalState`; `CharacterState` currently delegates event idempotency to `EmotionalEngine::apply_event_with_profile`. No serialized ownership change has been made yet.
+- (a) Not changed: observation queue, history backfill and shutdown draining remain Python-owned until the owner selects the scheduler architecture.
+
+**Owner decision required**
+- Choose orchestration: (1) Rust-owned bounded worker for observation/backfill with explicit shutdown drain, keeping embedding-provider calls, route budgeting and chat-history reads in Python; or (2) retain a minimal documented Python scheduler with no memory policy.
+- Confirm whether to proceed with moving relationship state and the processed-event ledger into `CharacterState` with an explicit snapshot migration, or defer that persistence-visible ownership refactor. Existing snapshots remain unchanged pending approval.
+
+**Verification**
+- Static source review only. No Cargo build, Python import, tests, local CI, or GitHub Actions were run.
+
+**Remaining scope**
+- Move relationship state and the processed-event ledger to the aggregate as their sole owners; keep engine transitions pure and preserve snapshot readability with a documented migration.
+- Apply the selected orchestration model and document ownership of queues, backfill, provider calls, route budgeting and shutdown draining.
+- Keep the PyO3 bridge free of migration/verification business logic (implemented above).
 
 **Acceptance criteria**
 - Each piece of state and scheduling has exactly one documented owner.
 - Bridge files contain no business logic.
 - Ledger/relationship moves keep snapshots readable (or a documented migration exists).
+
+
