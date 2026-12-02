@@ -281,7 +281,7 @@ if errorlevel 1 (
     exit /b 1
 )
 
-"%KIRA_PYTHON%" -c "import kira_voice_asr_bridge as a; assert hasattr(a, 'SherpaAsrEngine'); print('Native ASR bridge import OK')"
+"%KIRA_PYTHON%" -c "import kira_voice_asr_bridge as a; required=('SherpaAsrEngine','VadSegmenter','TurnHoldBuffer'); missing=[name for name in required if not hasattr(a,name)]; assert not missing, 'Missing native ASR/VAD exports: '+', '.join(missing); print('Native ASR/VAD bridge import OK')"
 if errorlevel 1 (
     echo ERROR: Native ASR bridge could not be imported.
     exit /b 1
