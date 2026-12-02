@@ -40,9 +40,13 @@ pub fn expand_persian_numbers(input:&str)->String{
  let num=NUM.get_or_init(||Regex::new(r"\d{1,3}(?:,\d{3})*(?:\.\d+)?|\d{4,}").expect("static number regex"));
  replace_captures(&value,num,|c,s|{
   let m=c.get(0).unwrap();let token=m.as_str();
-  if !boundary_ok(s,m.start(),m.end()){return token.into();}
-  let prefix=&s[..m.start()];
-  if prefix.chars().rev().take_while(|ch|ch.is_ascii_alphanumeric()||"_.+-".contains(*ch)).any(|ch|ch.is_ascii_alphabetic()){return token.into();}
+  let before=s[..m.start()].chars().last();let after=s[m.end()..].chars().next();
+  if before.map(|ch|ch.is_alphanumeric()||"._/-".contains(ch)).unwrap_or(false)||after.map(|ch|ch.is_alphanumeric()||"._/-".contains(ch)).unwrap_or(false){return token.into();}
+  let prefix=s[..m.start()].trim_end();
+  let technical=prefix.split_whitespace().last().map(|word|{
+   let mut chars=word.chars();chars.next().map(|first|first.is_ascii_uppercase()&&word.chars().all(|ch|ch.is_ascii_alphanumeric()||"_.+-".contains(ch))).unwrap_or(false)
+  }).unwrap_or(false);
+  if technical{return token.into();}
   let clean=token.replace(',',"");
   if let Some((whole,frac))=clean.split_once('.') {let left=whole.parse::<i64>().ok().map(persian_number_words).unwrap_or_else(||whole.into());let right=frac.chars().filter_map(|d|d.to_digit(10)).map(|d|persian_number_words(d as i64)).collect::<Vec<_>>().join(" ");format!("{left} ممیز {right}")}
   else{clean.parse::<i64>().ok().filter(|n|*n<=999_999_999_999).map(persian_number_words).unwrap_or_else(||token.into())}
