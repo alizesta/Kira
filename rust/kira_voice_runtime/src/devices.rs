@@ -367,14 +367,13 @@ fn publish_capture(
             return;
         }
     };
-    let frame = match AudioFrame::new(spec, metadata, buffer) {
-        Ok(frame) => frame,
-        Err(_) => {
-            metrics.capture_drops.fetch_add(1, Ordering::Relaxed);
-            metrics.callback_errors.fetch_add(1, Ordering::Relaxed);
-            return;
-        }
-    };
+    if valid_samples % usize::from(spec.channels()) != 0 {
+        metrics.capture_drops.fetch_add(1, Ordering::Relaxed);
+        std::mem::forget(buffer);
+        metrics.callback_errors.fetch_add(1, Ordering::Relaxed);
+        return;
+    }
+    let frame = AudioFrame { spec, metadata, buffer };
     if let Err(frame) = producer.try_push(frame) {
         metrics.capture_drops.fetch_add(1, Ordering::Relaxed);
         std::mem::forget(frame);
