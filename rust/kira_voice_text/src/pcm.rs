@@ -36,7 +36,7 @@ impl WavPcm {
     }
     pub fn to_wav(&self)->Result<Vec<u8>,String> {
         let block=usize::from(self.channels)*usize::from(self.bits_per_sample/8);
-        if self.channels==0 || self.sample_rate==0 || block==0 || self.samples.len()%block!=0 { return Err("invalid PCM WAV metadata".into()); }
+        if self.channels==0 || self.sample_rate==0 || !matches!(self.bits_per_sample,8|16|24|32) || block==0 || block>u16::MAX as usize || self.samples.len()%block!=0 { return Err("invalid PCM WAV metadata".into()); }
         let data_len=u32::try_from(self.samples.len()).map_err(|_|"WAV data too large")?;
         let riff_size=data_len.checked_add(36).ok_or("WAV size overflow")?;
         let byte_rate=self.sample_rate.checked_mul(block as u32).ok_or("WAV byte rate overflow")?;
@@ -79,7 +79,7 @@ pub fn prepend_wav_silence(payload:&[u8],pause_ms:u32)->Result<Vec<u8>,String> {
     let mut samples=vec![0;frames.saturating_mul(frame_bytes)];samples.extend_from_slice(&wav.samples);wav.samples=samples;wav.to_wav()
 }
 pub fn envelope_i16(samples:&[i16],sample_rate:u32)->Vec<f32>{
-    if sample_rate==0{return Vec::new();}
+    if sample_rate==0 || samples.is_empty(){return vec![0.0];}
     let hop=((u64::from(sample_rate)*40)/1000).max(1) as usize;
     let mut values=Vec::new();
     for chunk in samples.chunks(hop){
