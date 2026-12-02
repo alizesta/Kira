@@ -196,15 +196,11 @@ class LazyToolAgent:
                 and __import__("re").search(r"ادامه|بده|بزن|continue|resume", str(text or ""), __import__("re").I)
             ):
                 detected.add("web")
-        pending_task = self._active_task(owner) is not None
-        if instance is not None and not pending_task:
-            try:
-                pending_task = bool(instance.has_new_pending_confirmation(owner))
-            except (AttributeError, KeyError, TypeError):
-                pending_task = False
-
-        if mode != "always" and not detected and not pending_task and not protocol.is_actionable_intent(text):
-            return None
+        # In normal auto mode every turn receives the same compact, category-neutral
+        # capability index. The model decides whether tools are needed; local keyword
+        # detection must never prevent an ordinary request from reaching ToolAgent.
+        # Competitive Game Mode remains an explicit restriction: only detected web
+        # requests may pass through while that mode is active.
         if self._pending_competitive_safe_mode and "web" not in detected:
             return None
         return self._get().plan(text, session_id=owner)
