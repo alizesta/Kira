@@ -773,9 +773,9 @@ class SessionController(WindowFeatureController):
                     self._history_message_created_at = previous_timestamp
                     self.context.session._chat_action_turn_id = previous_turn_id
                 shown += 1
-        if shown:
+        if shown and show_restore_marker:
             self.add_chat("system", self.t("history_restored"))
-        else:
+        if not shown:
             self.add_chat("assistant", self.greeting_text())
         return shown
 
