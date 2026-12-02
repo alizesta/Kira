@@ -155,290 +155,34 @@ class _NoModelRouter:
         raise AssertionError("Fast Path must not call the language model")
 
 
-class FastPathIntegrationTests(unittest.TestCase):
-    def _agent(self, status="ok", tool_name="audio_set_volume"):
+class GeminiLedToolPlanningTests(unittest.TestCase):
+    def _agent(self, mode="auto"):
         from kira.tools.agent import ToolAgent
-        agent = ToolAgent.__new__(ToolAgent)
-        agent.settings = {"tools_mode": "auto", "agent_planning": "off"}
-        agent.registry = _Registry(status, tool_name)
-        agent._competitive_safe_mode = False
-        agent._pending_by_session = {}
-        agent._pending_new_sessions = set()
-        agent._init_session_turn_states()
-        return agent
+        return ToolAgent({"tools_mode": mode, "agent_planning": "off"})
 
-    def test_simple_command_runs_registry_without_model_round_trip(self):
+    def test_keyword_phrases_never_select_or_execute_tools(self):
         agent = self._agent()
-        plan = agent.plan("صدا رو روی ۵۰ درصد بذار", session_id="kira")
-        self.assertEqual(plan.fast_call, {"tool": "audio_set_volume", "args": {"percent": 50}, "category": "audio"})
-        chunks = []
-        result = agent.run(_NoModelRouter(), [{"role": "user", "content": "صدا رو روی ۵۰ درصد بذار"}],
-                           "system", 0.2, plan, on_chunk=chunks.append)
-        self.assertTrue(result["fast_path"])
-        self.assertIn("تنظیم شد", result["text"])
-        self.assertEqual(agent.registry.calls, [("audio_set_volume", {"percent": 50})])
-        self.assertEqual(chunks, [result["text"]])
+        for message in (
+            "سلام چه خبر",
+            "یکم درستت کنم، بهت eye vision میدم",
+            "صدا رو روی ۵۰ درصد بذار",
+            "آخرین اخبار فناوری چیست؟",
+        ):
+            with self.subTest(message=message):
+                plan = agent.plan(message, session_id="kira")
+                self.assertIsNotNone(plan)
+                self.assertTrue(plan.index_only)
+                self.assertEqual(plan.schema_categories, set())
+                self.assertIsNone(plan.fast_call)
 
-
-    def test_fast_path_does_not_acquire_web_research_lock(self):
-        class LockProbe:
-            def __init__(self):
-                self.acquire_calls = 0
-                self.release_calls = 0
-
-            def acquire(self, timeout=None):
-                self.acquire_calls += 1
-                return True
-
-            def release(self):
-                self.release_calls += 1
-
-        agent = self._agent()
-        lock = LockProbe()
-        agent._web_research_lock = lock
-        plan = agent.plan("صدا رو روی ۵۰ درصد بذار", session_id="kira")
-        result = agent.run(_NoModelRouter(), [{"role": "user", "content": "صدا رو روی ۵۰ درصد بذار"}],
-                           "system", 0.2, plan)
-        self.assertTrue(result["fast_path"])
-        self.assertEqual(lock.acquire_calls, 0)
-        self.assertEqual(lock.release_calls, 0)
-
-    def test_read_only_system_query_runs_without_model_round_trip(self):
-        agent = self._agent(tool_name="get_system_info")
-        plan = agent.plan("مشخصات سیستم چیه", session_id="kira")
-        self.assertEqual(plan.fast_call, {"tool": "get_system_info", "args": {}, "category": "system"})
-        result = agent.run(_NoModelRouter(), [{"role": "user", "content": "مشخصات سیستم چیه"}],
-                           "system", 0.2, plan)
-        self.assertTrue(result["fast_path"])
-        self.assertIn("مشخصات واقعی سیستم", result["text"])
-        self.assertEqual(agent.registry.calls, [("get_system_info", {})])
-
-    def test_competitive_safe_still_blocks_local_fast_path(self):
-        agent = self._agent(tool_name="get_system_info")
-        agent._competitive_safe_mode = True
+    def test_tools_off_disables_tool_planning(self):
+        agent = self._agent(mode="off")
         self.assertIsNone(agent.plan("مشخصات سیستم چیه", session_id="kira"))
 
-    def test_competitive_safe_ordinary_chat_gets_no_tool_plan(self):
-        agent = self._agent(tool_name="get_system_info")
-        agent._competitive_safe_mode = True
-        self.assertIsNone(agent.plan("سلام، حالت چطوره؟", session_id="kira"))
-
-    def test_competitive_safe_keeps_explicit_web_request(self):
-        agent = self._agent(tool_name="get_system_info")
-        agent._competitive_safe_mode = True
-        plan = agent.plan("در وب درباره پورشه 911 تحقیق کن", session_id="kira")
-        self.assertIsNotNone(plan)
-        self.assertEqual(plan.categories, {"web"})            # local categories stay blocked
-
-    def test_tool_failure_is_reported_without_false_success(self):
-        from kira.tools.registry import ERROR
-        agent = self._agent(ERROR)
-        plan = agent.plan("صدا رو روی ۵۰ درصد بذار", session_id="kira")
-        result = agent.run(_NoModelRouter(), [{"role": "user", "content": "صدا رو روی ۵۰ درصد بذار"}],
-                           "system", 0.2, plan)
-        self.assertIn("❌", result["text"])
-        self.assertNotIn("✅", result["text"])
-        self.assertIn("Windows audio endpoint unavailable", result["text"])
-
-    def test_fast_path_does_not_override_complex_planner_decision(self):
-        from kira.tools.agent import ToolPlan
-        agent = self._agent()
-        agent.decide = lambda text, base: ToolPlan({"audio"}, complex=True)
-        plan = agent.plan("صدا رو روی ۵۰ درصد بذار", session_id="kira")
-        self.assertTrue(plan.complex)
-        self.assertIsNone(plan.fast_call)
-
-    def test_fast_path_rejects_sensitive_registry_tool(self):
-        agent = self._agent(tool_name="get_system_info")
-        agent.registry.get("get_system_info").level = 3
-        plan = agent.plan("مشخصات سیستم چیه", session_id="kira")
-        self.assertIsNotNone(plan)
-        self.assertIsNone(plan.fast_call)
-
-    def test_fast_path_rejects_external_registry_tool(self):
-        agent = self._agent(tool_name="get_system_info")
-        agent.registry.get("get_system_info").external = True
-        plan = agent.plan("مشخصات سیستم چیه", session_id="kira")
-        self.assertIsNotNone(plan)
-        self.assertIsNone(plan.fast_call)
-
-    def test_fast_path_rejects_registry_category_mismatch(self):
-        agent = self._agent(tool_name="get_system_info")
-        agent.registry.get("get_system_info").categories = ("files",)
-        plan = agent.plan("مشخصات سیستم چیه", session_id="kira")
-        self.assertIsNotNone(plan)
-        self.assertIsNone(plan.fast_call)
-
-    def test_fast_path_respects_tools_disabled(self):
-        agent = self._agent(tool_name="get_system_info")
-        agent.settings["tools_mode"] = "off"
-        self.assertIsNone(agent.plan("مشخصات سیستم چیه", session_id="kira"))
-
-    def test_fast_path_requires_registered_tool(self):
-        agent = self._agent(tool_name="get_system_info")
-        del agent.registry.tools["get_system_info"]
-        plan = agent.plan("مشخصات سیستم چیه", session_id="kira")
-        self.assertIsNotNone(plan)
-        self.assertIsNone(plan.fast_call)
-
-
-
-class FastPathRealRegistryBoundaryTests(unittest.TestCase):
-    """Exercise the Fast Path through the production ToolRegistry permission boundary."""
-
-    def _agent(self):
-        from kira.tools.agent import ToolAgent
-        from kira.tools.registry import Tool, ToolRegistry, READ
-
-        registry = ToolRegistry()
-        calls = []
-        registry.register(Tool(
-            "get_system_info",
-            "test-only system information reader",
-            lambda args: calls.append(dict(args)) or "system facts",
-            (),
-            READ,
-            ("system",),
-        ))
-
-        agent = ToolAgent.__new__(ToolAgent)
-        agent.settings = {"tools_mode": "auto", "agent_planning": "off"}
-        agent.registry = registry
-        agent._competitive_safe_mode = False
-        agent._pending_by_session = {}
-        agent._pending_new_sessions = set()
-        agent._init_session_turn_states()
-        registry.execution_guard = agent._game_mode_execution_guard
-        registry.access.require_grants = True
-        return agent, registry, calls
-
-    def _plan(self, agent):
-        plan = agent.plan("مشخصات سیستم چیه", session_id="kira")
-        self.assertIsNotNone(plan)
-        self.assertEqual(
-            plan.fast_call,
-            {"tool": "get_system_info", "args": {}, "category": "system"},
-        )
-        return plan
-
-    def _run(self, agent, plan):
-        return agent.run(
-            _NoModelRouter(),
-            [{"role": "user", "content": "مشخصات سیستم چیه"}],
-            "system",
-            0.2,
-            plan,
-        )
-
-    def test_fast_path_executes_through_real_registry(self):
-        agent, registry, calls = self._agent()
-        plan = self._plan(agent)
-        result = self._run(agent, plan)
-
-        self.assertTrue(result["fast_path"])
-        self.assertEqual(result["tools"][0]["status"], "ok")
-        self.assertIn("system facts", result["text"])
-        self.assertEqual(calls, [{}])
-        journal = registry.access.journal.recent()
-        self.assertEqual(len(journal), 1)
-        self.assertEqual(journal[-1]["tool"], "get_system_info")
-        self.assertEqual(journal[-1]["status"], "ok")
-
-    def test_tools_mode_change_after_planning_is_enforced_at_execution(self):
-        from kira.tools.registry import DENIED
-
-        agent, _registry, calls = self._agent()
-        plan = self._plan(agent)
-        agent.settings["tools_mode"] = "off"
-        result = self._run(agent, plan)
-
-        self.assertEqual(calls, [])
-        self.assertEqual(result["tools"][0]["status"], DENIED)
-        self.assertIn("ابزارها خاموش", result["text"])
-
-    def test_competitive_safe_transition_cancels_pending_fast_call(self):
-        agent, registry, calls = self._agent()
-        plan = self._plan(agent)
-        agent.set_competitive_safe_mode(True)
-        result = self._run(agent, plan)
-
-        self.assertEqual(calls, [])
-        self.assertTrue(result["stopped"])
-        self.assertEqual(result["tools"], [])
-        self.assertEqual(registry.access.journal.recent(), [])
-
-    def test_competitive_safe_execution_guard_denies_fast_call(self):
-        from kira.tools.registry import DENIED
-
-        agent, _registry, calls = self._agent()
-        plan = self._plan(agent)
-        # Exercise the registry's defence-in-depth guard independently of
-        # the public transition method's immediate cancellation.
-        agent._competitive_safe_mode = True
-        result = self._run(agent, plan)
-
-        self.assertEqual(calls, [])
-        self.assertEqual(result["tools"][0]["status"], DENIED)
-        self.assertIn("Competitive Safe", result["text"])
-
-    def test_execution_denials_are_recorded_in_the_real_registry_journal(self):
-        from kira.tools.registry import DENIED
-
-        cases = ("tools_off", "competitive_safe")
-        for case in cases:
-            with self.subTest(case=case):
-                agent, registry, calls = self._agent()
-                plan = self._plan(agent)
-                if case == "tools_off":
-                    agent.settings["tools_mode"] = "off"
-                else:
-                    # Bypass transition cancellation to test the registry's
-                    # execution guard and its journal independently.
-                    agent._competitive_safe_mode = True
-
-                result = self._run(agent, plan)
-
-                self.assertEqual(calls, [])
-                self.assertEqual(result["tools"][0]["status"], DENIED)
-                journal = registry.access.journal.recent()
-                self.assertEqual(len(journal), 1)
-                self.assertEqual(journal[0]["tool"], "get_system_info")
-                self.assertEqual(journal[0]["status"], DENIED)
-
-    def test_same_fast_call_is_not_executed_twice_in_one_turn(self):
-        agent, _registry, calls = self._agent()
-        plan = self._plan(agent)
-        first = self._run(agent, plan)
-        second = self._run(agent, plan)
-
-        self.assertEqual(calls, [{}])
-        self.assertEqual(first["tools"][0]["status"], "ok")
-        self.assertTrue(second["tools"][0]["cached"])
-        journal = agent.registry.access.journal.recent()
-        self.assertEqual(len(journal), 1)
-        self.assertEqual(journal[0]["status"], "ok")
-
-    def test_same_fast_call_can_execute_again_in_a_new_turn(self):
-        agent, registry, calls = self._agent()
-        first_plan = self._plan(agent)
-        first = self._run(agent, first_plan)
-        self.assertEqual(first["tools"][0]["status"], "ok")
-
-        # The lightweight agent fixture does not initialize task persistence;
-        # provide the three per-turn collections used by AutonomyMixin._turn_reset.
-        agent._turn_plan_ids = {}
-        agent._pause_requests = set()
-        agent._cancel_plan_requests = set()
-        agent.begin_turn("kira")
-        second_plan = self._plan(agent)
-        second = self._run(agent, second_plan)
-
-        self.assertEqual(calls, [{}, {}])
-        self.assertEqual(second["tools"][0]["status"], "ok")
-        self.assertFalse(second["tools"][0]["cached"])
-        journal = registry.access.journal.recent()
-        self.assertEqual(len(journal), 2)
-        self.assertEqual([entry["status"] for entry in journal], ["ok", "ok"])
+    def test_empty_cancelled_result_always_has_user_facing_text(self):
+        agent = self._agent(mode="off")
+        result = agent._final({}, "", [], stopped=True)
+        self.assertIn("لغو شد", result["text"])
 
 
 class SemanticPlannerRoutingTests(unittest.TestCase):
