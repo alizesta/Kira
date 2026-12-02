@@ -69,7 +69,7 @@ impl QueueMetrics {
     fn from_inner<T>(inner: &QueueInner<T>) -> Self {
         let head = inner.head.load(Ordering::Acquire);
         let tail = inner.tail.load(Ordering::Acquire);
-        Self { pushed: inner.pushes.load(Ordering::Relaxed), popped: inner.pops.load(Ordering::Relaxed), full_attempts: inner.full.load(Ordering::Relaxed), queued: head.wrapping_sub(tail), capacity: inner.capacity }
+        Self { pushed: inner.pushes.load(Ordering::Relaxed), popped: inner.pops.load(Ordering::Relaxed), full_attempts: inner.full.load(Ordering::Relaxed), queued: head.wrapping_sub(tail).min(inner.capacity), capacity: inner.capacity }
     }
 }
 pub struct BufferPoolAcquire { consumer: SpscConsumer<AudioBuffer> }
