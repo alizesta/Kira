@@ -4,6 +4,8 @@ use kira_voice_runtime::{
     TtsProsodySnapshot, TtsRequest, TtsScheduler, TtsSchedulerConfig,
 };
 use pyo3::{exceptions::{PyRuntimeError, PyValueError}, prelude::*, types::PyDict};
+use kira_voice_runtime::{resolve_voice_route, RouteCapabilities, VoiceRoute, VoiceSettingsSnapshot};
+use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::{
     collections::{HashMap, VecDeque},
     fs,
@@ -530,8 +532,43 @@ fn push_event(
     Ok(())
 }
 
+#[pyfunction]
+fn resolve_route(
+    requested: &str,
+    local_ready: bool,
+    gemini_live_ready: bool,
+    allow_local_fallback: bool,
+) -> PyResult<(String, String)> {
+    catch_unwind(AssertUnwindSafe(|| {
+        let route = VoiceRoute::parse(requested)
+            .map_err(|error| PyValueError::new_err(error.to_string()))?;
+        let decision = resolve_voice_route(route, RouteCapabilities {
+            local_ready,
+            gemini_live_ready,
+            allow_local_fallback,
+        }).map_err(|error| PyRuntimeError::new_err(error.to_string()))?;
+        Ok((
+            decision.active.as_str().to_string(),
+            decision.fallback_reason.unwrap_or("").to_string(),
+        ))
+    }))
+    .map_err(|_| PyRuntimeError::new_err("native voice route policy panicked"))?
+}
+
+#[pyfunction]
+fn validate_settings_snapshot(payload: &str) -> PyResult<String> {
+    catch_unwind(AssertUnwindSafe(|| {
+        VoiceSettingsSnapshot::from_legacy_json(payload)
+            .and_then(|snapshot| snapshot.to_json())
+            .map_err(|error| PyValueError::new_err(error.to_string()))
+    }))
+    .map_err(|_| PyRuntimeError::new_err("native voice settings validation panicked"))?
+}
+
 #[pymodule]
 fn kira_voice_tts_bridge(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_class::<PyTtsRuntime>()?;
+    module.add_function(wrap_pyfunction!(resolve_route, module)?)?;
+    module.add_function(wrap_pyfunction!(validate_settings_snapshot, module)?)?;
     Ok(())
 }
