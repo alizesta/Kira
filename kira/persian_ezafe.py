@@ -10,6 +10,7 @@ import atexit
 import json
 import logging
 import os
+import queue
 import re
 import subprocess
 import threading
@@ -33,6 +34,8 @@ _retry_after = 0.0
 _last_error = ""
 
 _rust_worker = None
+_rust_worker_lines = None
+_rust_worker_reader = None
 _rust_load_failures = 0
 _rust_retry_after = 0.0
 _rust_last_error = ""
@@ -224,11 +227,55 @@ def _resolve_rust_host_path() -> Path:
     )
 
 
+_RUST_WORKER_READY_TIMEOUT_SECONDS = 120.0
+_RUST_WORKER_INFERENCE_TIMEOUT_SECONDS = 15.0
+
+
+def _start_rust_worker_reader(process):
+    """Drain worker stdout on a daemon thread so native inference has a hard timeout."""
+    output = queue.Queue(maxsize=2)
+
+    def pump():
+        stream = process.stdout
+        if stream is None:
+            output.put((False, "Rust ALBERT worker stdout pipe is unavailable"))
+            return
+        try:
+            for line in stream:
+                output.put((True, line))
+        except Exception as exc:
+            output.put((False, f"{type(exc).__name__}: {exc}"))
+        else:
+            output.put((False, "Rust ALBERT worker closed stdout"))
+
+    reader = threading.Thread(
+        target=pump,
+        name="Kira-Persian-Ezafe-Worker-Reader",
+        daemon=True,
+    )
+    reader.start()
+    return output, reader
+
+
+def _read_rust_worker_line_locked(timeout: float) -> str:
+    """Read one worker line with a deadline; the caller owns _lock."""
+    if _rust_worker_lines is None:
+        raise RuntimeError("Rust ALBERT worker stdout reader is unavailable")
+    try:
+        ok, payload = _rust_worker_lines.get(timeout=timeout)
+    except queue.Empty as exc:
+        raise TimeoutError(f"Rust ALBERT worker response exceeded {timeout:.1f}s") from exc
+    if not ok:
+        raise RuntimeError(str(payload))
+    return str(payload)
+
+
 def _close_rust_worker() -> None:
     """Close the persistent child cleanly; stdin EOF tells the worker to exit."""
-    global _rust_worker
+    global _rust_worker, _rust_worker_lines, _rust_worker_reader
     with _lock:
         process, _rust_worker = _rust_worker, None
+        _rust_worker_lines, _rust_worker_reader = None, None
         if process is None:
             return
         try:
@@ -258,8 +305,9 @@ def _schedule_rust_retry_locked(error: BaseException) -> None:
 
 def _load_rust_worker_locked():
     """Start and handshake with the isolated ORT process while holding the worker lock."""
-    global _rust_worker, _rust_load_failures, _rust_retry_after
-    global _rust_last_error, _rust_load_ms, _rust_inference_ms
+    global _rust_worker, _rust_worker_lines, _rust_worker_reader
+    global _rust_load_failures, _rust_retry_after, _rust_last_error
+    global _rust_load_ms, _rust_inference_ms
 
     now = time.monotonic()
     if now < _rust_retry_after:
@@ -296,13 +344,9 @@ def _load_rust_worker_locked():
         )
         if process.stdin is None or process.stdout is None:
             raise RuntimeError("Rust ALBERT worker did not expose its JSON-lines pipes")
+        _rust_worker_lines, _rust_worker_reader = _start_rust_worker_reader(process)
 
-        ready_line = process.stdout.readline()
-        if not ready_line:
-            return_code = process.poll()
-            raise RuntimeError(
-                f"Rust ALBERT worker exited before ready handshake (exit code: {return_code})"
-            )
+        ready_line = _read_rust_worker_line_locked(_RUST_WORKER_READY_TIMEOUT_SECONDS)
         ready = json.loads(ready_line)
         if not isinstance(ready, dict) or not ready.get("ready"):
             detail = ready.get("error", "worker rejected initialization") if isinstance(ready, dict) else ready
@@ -315,6 +359,7 @@ def _load_rust_worker_locked():
         # Repeated worker crashes must increase the cooldown up to its cap.
         return process
     except Exception as exc:
+        _rust_worker_lines, _rust_worker_reader = None, None
         if process is not None:
             try:
                 process.terminate()
@@ -335,13 +380,15 @@ def _load_rust_worker_locked():
 
 def _predict_with_rust_worker(text: str) -> str:
     """Send one text request to the persistent worker and return its native result."""
-    global _rust_worker, _rust_inference_ms, _rust_load_failures, _rust_retry_after
+    global _rust_worker, _rust_worker_lines, _rust_worker_reader
+    global _rust_inference_ms, _rust_load_failures, _rust_retry_after
     global _rust_last_error
     with _lock:
         process = _load_rust_worker_locked()
         if process.stdin is None or process.stdout is None:
             error = RuntimeError("Rust ALBERT worker pipes are unavailable")
             _rust_worker = None
+            _rust_worker_lines, _rust_worker_reader = None, None
             try:
                 process.terminate()
                 process.wait(timeout=2.0)
@@ -356,12 +403,11 @@ def _predict_with_rust_worker(text: str) -> str:
         try:
             process.stdin.write(json.dumps({"text": text}, ensure_ascii=False) + "\n")
             process.stdin.flush()
-            response_line = process.stdout.readline()
-            if not response_line:
-                raise RuntimeError("Rust ALBERT worker closed its output before returning a result")
+            response_line = _read_rust_worker_line_locked(_RUST_WORKER_INFERENCE_TIMEOUT_SECONDS)
             response = json.loads(response_line)
-        except (OSError, ValueError, json.JSONDecodeError, BrokenPipeError) as exc:
+        except (OSError, ValueError, json.JSONDecodeError, BrokenPipeError, RuntimeError, TimeoutError) as exc:
             _rust_worker = None
+            _rust_worker_lines, _rust_worker_reader = None, None
             try:
                 process.terminate()
                 process.wait(timeout=2.0)
