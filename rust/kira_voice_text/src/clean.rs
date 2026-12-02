@@ -26,50 +26,10 @@ pub fn strip_blocks(input:&str)->String {
    text.replace_range(open.start()..open.end()+close.end(),"");
   } else {text.truncate(open.start());break;}
  }
- // Match LeakGuard's non-streaming Harmony filter: only analysis/commentary
- // channels are removed; final and tool channels remain visible.
- loop {
-  let lower=text.to_ascii_lowercase();
-  let Some(start)=lower.find("<|channel|>") else{break;};
-  let channel_start=start+"<|channel|>".len();
-  let rest=lower[channel_start..].trim_start();
-  let channel_len=if rest.starts_with("analysis")&&rest["analysis".len()..].trim_start().starts_with("<|message|>"){Some("analysis".len())}
-   else if rest.starts_with("commentary")&&rest["commentary".len()..].trim_start().starts_with("<|message|>"){Some("commentary".len())}
-   else{None};
-  let Some(channel_len)=channel_len else{
-   let next=channel_start;
-   if next>=lower.len(){break;}
-   // Skip this non-internal channel and continue searching for a later analysis block.
-   let remainder=&lower[next..];
-   if let Some(relative)=remainder.find("<|channel|>"){let next_start=next+relative;
-    // Keep everything before the later marker while allowing the next iteration to process it.
-    if next_start==start {break;}
-    let prefix=text[..next_start].to_owned();
-    let suffix=text[next_start..].to_owned();
-    text=prefix+&suffix;
-    // Search only the suffix on the next pass by moving the marker to the front of a temporary scan.
-    let later=suffix.find("<|channel|>");
-    if later.is_none(){break;}
-    let marker=next_start+later.unwrap();
-    if marker>0 {
-     let before=text[..marker].to_owned();
-     let after=text[marker..].to_owned();
-     text=before+&after;
-    }
-    // A non-internal channel is harmless; stop if no analysis marker follows.
-    let after_marker=&text[marker+"<|channel|>".len()..].to_ascii_lowercase();
-    if !after_marker.trim_start().starts_with("analysis") && !after_marker.trim_start().starts_with("commentary"){break;}
-    continue;
-   }
-   break;
-  };
-  let message_rel=match lower[channel_start..].find("<|message|>"){Some(value)=>value,None=>{break;}};
-  let message_start=channel_start+message_rel+"<|message|>".len();
-  let closes=["<|end|>","<|start|>","<|return|>","<|call|>"];
-  let end=closes.iter().filter_map(|marker|lower[message_start..].find(marker).map(|idx|message_start+idx+marker.len())).min();
-  if let Some(end)=end{text.replace_range(start..end,"");}else{text.truncate(start);break;}
-  let _=channel_len;
- }
+ // Match LeakGuard's non-streaming Harmony filter, including unclosed blocks.
+ static HARM:OnceLock<Regex>=OnceLock::new();
+ let harm=HARM.get_or_init(||Regex::new(r"(?is)<\|channel\|>\s*(?:analysis|commentary)\s*<\|message\|>.*?(?:<\|(?:end|start|return|call)\|>|$)").expect("static Harmony regex"));
+ text=harm.replace_all(&text,"").into_owned();
  static SPECIAL:OnceLock<Regex>=OnceLock::new();
  SPECIAL.get_or_init(||Regex::new(r"(?i)<\|[a-z_]{2,20}\|>(?:\s*(?:assistant|final)\s*<\|message\|>)?").expect("static regex"))
   .replace_all(&text,"").into_owned()
