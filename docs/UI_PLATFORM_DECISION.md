@@ -49,7 +49,7 @@ All are isolated under ui-spike; no dependency was added to requirements.txt or 
 - Glisse documents that a backdrop must be marked with data-glisse-backdrop; its image/video backdrops must be same-origin or CORS-enabled. The prototype marks its local scene backdrop. A refraction-tier label is not evidence that refraction is active.
 - Glisse documents Chromium's live-page refraction path and a fallback to frost/rim where that path is unavailable. Each host must be inspected separately.
 - PySide6 currently declares a broad supported range (>=6.7,<7) in requirements.txt. The actual installed Qt/Chromium build and availability of QtWebEngineWidgets on the owner's machine are not yet verified.
-- QWebEngineView is the Qt WebEngine widget; QWebChannel is the Qt transport exposed to the page. No Core bridge or round-trip benchmark is wired into this prototype yet.
+- QWebEngineView is the Qt WebEngine widget; QWebChannel is the Qt transport exposed to the page. The Qt harness includes an isolated fixed-payload QWebChannel echo bridge and a 500-sample median/P95 benchmark; it is not connected to Kira Core.
 - Tauri 2 on Windows uses the system WebView2 runtime. Its scaffold is separate from the PySide6 host; the same built frontend is intended to be loaded in both.
 - DWM Mica/Acrylic support is already guarded by kira/winfx.py and Windows build 22621+. The Qt host exposes an off/Mica/Acrylic selector. The Tauri scaffold does not yet implement a custom DWM backdrop integration; record its native default window behavior separately. The owner must verify the actual OS build and visual result.
 
