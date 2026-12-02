@@ -26,7 +26,7 @@ _CAPTURE_UTILITY_EXES = frozenset({
     "screenclip.exe",
 })
 _CAPTURE_UTILITY_TITLE = re.compile(
-    r"(?:^|\\b)(?:snipping\\s+tool|screen\\s+snipping|snip\\s*&\\s*sketch)(?:$|\\b)",
+    r"(?:^|\b)(?:snipping\s+tool|screen\s+snipping|snip\s*&\s*sketch)(?:$|\b)",
     re.I,
 )
 
