@@ -75,6 +75,7 @@ class _Speaker:
         self.spoken = []
         self.speech_context = []
         self.stopped = 0
+        self.native_closed = 0
         self.streamed = []
         self.stream_characters = []
         self.stream_reset_character = None
@@ -97,6 +98,9 @@ class _Speaker:
 
     def stop(self):
         self.stopped += 1
+
+    def _close_native_tts(self):
+        self.native_closed += 1
 
     def stream_reset(self, character_id=None):
         self.reset_count += 1
@@ -143,6 +147,11 @@ class VoiceApplicationServiceTests(unittest.TestCase):
             ),
             on_waiting=lambda: self.waiting.append("waiting"),
         )
+
+    def test_live_route_release_cancels_speech_and_closes_native_output_owner(self):
+        self.service.release_output_for_live_route()
+        self.assertEqual(self.speaker.stopped, 1)
+        self.assertEqual(self.speaker.native_closed, 1)
 
     def test_gemini_cloud_tts_is_registered_and_exposes_character_voice_routing(self):
         self.assertIn("gemini_cloud", self.service.tts_bridge.backends)
