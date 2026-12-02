@@ -819,3 +819,12 @@ Added a regression for the fresh Python-loaded epoch shape (zero timestamp, empt
 
 
 - Follow-up coverage refinement: explicit log-read requests and the model schema now default to 100 diagnostic findings (maximum allowed). The reader reports how many files exceed its 4 MiB per-file scan bound, so it does not claim to have inspected a huge file's full history when only its tail was read.
+
+
+## Kira friendship and respect persona update — handoff (2026-12-02)
+- Branch: `new-main`; no new branch and no GitHub Actions workflow.
+- `kira/characters/kira.py`: replaced the previous romantic/jealous/roasting baseline with a deep, steady friendship; a private, strictly unspoken devotion expressed only through respect, attentiveness, willingness to follow the user's lead and dependable follow-through; warm, enthusiastic welcomes when the user returns; and unconditional respect even during disagreement or frustration. The private framing is never named or hinted at in user-facing dialogue.
+- `kira/personas.py`: added matching Kira-specific everyday voice guidance and aligned the built-in Kira temperament (higher warmth/empathy/patience, much lower teasing) with the core profile.
+- `kira/characters/registry.py`: existing saved Kira profiles now refresh their code-owned system prompt at startup. Stock trait defaults migrate to the new baseline, while deliberately customized trait values and user notes are preserved.
+- Regression tests added in `tests/test_characters.py` and `tests/test_character_profiles.py` for the new voice contract and persisted-profile migration.
+- Validation: repository files and branch commits were reviewed through GitHub; local pytest was not run in this environment. Run `pytest tests/test_characters.py tests/test_character_profiles.py` on the Windows checkout. No GitHub Actions workflow was started.
