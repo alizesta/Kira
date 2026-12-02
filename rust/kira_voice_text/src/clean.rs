@@ -20,16 +20,16 @@ pub fn clean_for_speech(input:&str)->String {
 }
 pub fn strip_blocks(input:&str)->String {
  let mut text=input.to_owned();
+ // Match LeakGuard's Harmony analysis/commentary filter before ordinary tags.
+ static HARM:OnceLock<Regex>=OnceLock::new();
+ let harm=HARM.get_or_init(||Regex::new(r"(?is)<\|channel\|>\s*(?:analysis|commentary)\s*<\|message\|>.*?(?:<\|(?:end|start|return|call)\|>|$)").expect("static Harmony regex"));
+ text=harm.replace_all(&text,"").into_owned();
  loop {
   let Some(open)=tag_open_rx().find(&text) else{break;};
   if let Some(close)=tag_close_rx().find(&text[open.end()..]) {
    text.replace_range(open.start()..open.end()+close.end(),"");
   } else {text.truncate(open.start());break;}
  }
- // Match LeakGuard's non-streaming Harmony filter, including unclosed blocks.
- static HARM:OnceLock<Regex>=OnceLock::new();
- let harm=HARM.get_or_init(||Regex::new(r"(?is)<\|channel\|>\s*(?:analysis|commentary)\s*<\|message\|>.*?(?:<\|(?:end|start|return|call)\|>|$)").expect("static Harmony regex"));
- text=harm.replace_all(&text,"").into_owned();
  static SPECIAL:OnceLock<Regex>=OnceLock::new();
  SPECIAL.get_or_init(||Regex::new(r"(?i)<\|[a-z_]{2,20}\|>(?:\s*(?:assistant|final)\s*<\|message\|>)?").expect("static regex"))
   .replace_all(&text,"").into_owned()
