@@ -1,6 +1,6 @@
 //! Process-isolated Shenava CTC integration. All process I/O and decoding run
 //! on a dedicated worker thread; capture/DSP callbacks never wait for ASR.
-use crate::{AudioError, AudioFrame, AudioResult, AudioSpec, RuntimeEvent, SampleFormat};
+use crate::{AudioError, AudioFrame, AudioResult, AudioSpec, DiagnosticRing, MetricQuantiles, RuntimeEvent, SampleFormat};
 use kira_voice_asr_protocol::{MAX_PROTOCOL_LINE_BYTES, MAX_UTTERANCE_SAMPLES, SHENAVA_SAMPLE_RATE};
 use serde_json::{json, Value};
 use std::{
@@ -8,7 +8,7 @@ use std::{
     io::{self, BufRead, Write},
     path::PathBuf,
     process::{Child, ChildStdin, Command, Stdio},
-    sync::mpsc::{self, Receiver, RecvTimeoutError, SyncSender, TryRecvError, TrySendError},
+    sync::{Arc, mpsc::{self, Receiver, RecvTimeoutError, SyncSender, TryRecvError, TrySendError}},
     thread::{self, JoinHandle},
     time::{Duration, Instant},
     collections::{HashSet, VecDeque},
@@ -99,6 +99,7 @@ pub struct SherpaAsrEngine {
     active_turn: Option<u64>,
     samples: Vec<f32>,
     next_job_id: u64,
+    inference_duration_ns: Arc<DiagnosticRing>,
 }
 
 impl SherpaAsrEngine {
@@ -121,13 +122,23 @@ impl SherpaAsrEngine {
         }
     }
 
+    pub fn inference_metrics(&self) -> MetricQuantiles {
+        self.inference_duration_ns.quantiles()
+    }
+
+    pub fn inference_samples_ns(&self) -> Vec<u64> {
+        self.inference_duration_ns.samples()
+    }
+
     pub fn new(config: SherpaAsrConfig) -> AudioResult<Self> {
         let (command_tx, command_rx) = mpsc::sync_channel(2);
         let (cancel_tx, cancel_rx) = mpsc::sync_channel(16);
         let (event_tx, event_rx) = mpsc::channel();
+        let inference_duration_ns = Arc::new(DiagnosticRing::default());
+        let worker_metrics = Arc::clone(&inference_duration_ns);
         let worker = thread::Builder::new()
             .name("Kira-Sherpa-ASR".to_owned())
-            .spawn(move || asr_worker(config, command_rx, cancel_rx, event_tx))
+            .spawn(move || asr_worker(config, command_rx, cancel_rx, event_tx, worker_metrics))
             .map_err(|error| AudioError::EngineFailure(format!("could not start ASR worker: {error}")))?;
         Ok(Self {
             commands: command_tx,
@@ -137,6 +148,7 @@ impl SherpaAsrEngine {
             active_turn: None,
             samples: Vec::with_capacity(MAX_SAMPLE_COUNT),
             next_job_id: 1,
+            inference_duration_ns,
         })
     }
 
@@ -397,6 +409,7 @@ fn asr_worker(
     commands: Receiver<WorkerCommand>,
     cancellations: Receiver<u64>,
     events: mpsc::Sender<RuntimeEvent>,
+    inference_duration_ns: Arc<DiagnosticRing>,
 ) {
     let mut host: Option<HostProcess> = None;
     let mut pending_jobs = VecDeque::with_capacity(2);
@@ -504,7 +517,8 @@ fn asr_worker(
                     continue;
                 }
 
-                let deadline = Instant::now() + config.inference_timeout;
+                let inference_started = Instant::now();
+                let deadline = inference_started + config.inference_timeout;
                 let response_line = loop {
                     loop {
                         match cancellations.try_recv() {
@@ -570,6 +584,9 @@ fn asr_worker(
                         break None;
                     }
                 };
+                inference_duration_ns.record_ns(
+                    inference_started.elapsed().as_nanos().min(u128::from(u64::MAX)) as u64,
+                );
                 let Some(response_line) = response_line else { continue; };
                 let response_line = match response_line {
                     Ok(line) => line,
