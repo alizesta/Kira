@@ -152,6 +152,28 @@ QToolButton { border: 1px solid transparent; border-radius: 9px; padding: 6px; c
 QToolButton:hover { background: rgba(140,99,255,0.18); border: 1px solid rgba(140,99,255,0.60); }
 QToolButton:pressed { background: rgba(140,99,255,0.38); border: 1px solid #C8B8FF; }
 QToolButton:checked { background: rgba(53,217,242,0.22); border: 1px solid rgba(53,217,242,0.75); }
+QToolButton#gameModeBtn {
+    background: rgba(17,24,48,0.42);
+    border: 1px solid rgba(122,151,190,0.34);
+    border-radius: 10px;
+    padding: 6px;
+}
+QToolButton#gameModeBtn:hover {
+    background: rgba(69,88,145,0.30);
+    border: 1px solid rgba(105,224,255,0.78);
+}
+QToolButton#gameModeBtn:checked {
+    background: qlineargradient(x1:0, y1:0, x2:1, y2:1,
+        stop:0 rgba(38,207,230,0.36), stop:1 rgba(108,91,230,0.38));
+    border: 1px solid rgba(139,244,255,0.98);
+    color: #F1FEFF;
+}
+QToolButton#gameModeBtn:checked:hover {
+    background: qlineargradient(x1:0, y1:0, x2:1, y2:1,
+        stop:0 rgba(38,207,230,0.48), stop:1 rgba(108,91,230,0.50));
+    border: 1px solid #D8FCFF;
+}
+QToolButton#gameModeBtn:disabled { background: transparent; border-color: transparent; }
 QToolButton:disabled { background: transparent; color: #66738F; }
 QToolButton::menu-indicator { image: none; }
 QToolButton#menuBtn { background: rgba(140,99,255,0.20); border: 1px solid rgba(140,99,255,0.70); border-radius: 11px; }
