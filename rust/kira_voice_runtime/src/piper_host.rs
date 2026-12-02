@@ -44,19 +44,20 @@ impl PiperProcessBackend {
         startup_timeout: Duration,
         synthesis_timeout: Duration,
     ) -> AudioResult<Self> {
-        let python_path = python_path.into();
-        let project_root = project_root.into();
+        let python_path = python_path.into().canonicalize()
+            .map_err(|_| AudioError::InvalidConfiguration("Piper host Python executable is missing"))?;
+        let project_root = project_root.into().canonicalize()
+            .map_err(|_| AudioError::InvalidConfiguration("Piper host project root is missing"))?;
         let temp_dir = temp_dir.into();
-        if !python_path.is_file() || !project_root.is_dir() {
-            return Err(AudioError::InvalidConfiguration("Piper host Python executable or project root is missing"));
-        }
+        fs::create_dir_all(&temp_dir)
+            .map_err(|error| AudioError::EngineFailure(format!("runtime_missing: could not create Piper temp directory: {error}")))?;
+        let temp_dir = temp_dir.canonicalize()
+            .map_err(|error| AudioError::EngineFailure(format!("runtime_missing: could not resolve Piper temp directory: {error}")))?;
         if !(Duration::from_secs(5)..=Duration::from_secs(300)).contains(&startup_timeout)
             || !(Duration::from_secs(5)..=Duration::from_secs(120)).contains(&synthesis_timeout)
         {
             return Err(AudioError::InvalidConfiguration("Piper host timeouts are outside supported bounds"));
         }
-        fs::create_dir_all(&temp_dir)
-            .map_err(|error| AudioError::EngineFailure(format!("runtime_missing: could not create Piper temp directory: {error}")))?;
         Ok(Self {
             python_path, project_root, temp_dir, startup_timeout, synthesis_timeout,
             next_file_id: 1, host: None,
