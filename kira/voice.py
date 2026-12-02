@@ -741,6 +741,15 @@ class Speaker(QObject):
         The player is taken out of `self._fx` BEFORE it is stopped: stopping a player may emit a state signal that
         calls stop() again, and the inner call used to set `self._fx = None` under the outer one (-> NoneType.deleteLater)."""
         self._gen += 1
+        if self._native_tts is not None:
+            try:
+                self._native_tts.begin_turn(int(self._gen))
+                self._native_session_gen = int(self._gen)
+            except Exception as exc:
+                self._report(f"لغو نوبت Rust TTS ناموفق بود: {type(exc).__name__}: {exc}")
+                self._close_native_tts()
+        self._native_pending_sentences.clear()
+        self._native_request_map.clear()
         try:
             self._timer.stop()
         except Exception:
@@ -843,6 +852,24 @@ class Speaker(QObject):
         pieces = [c for c in (clean_for_speech(x) for x in pieces) if c]
         if not pieces:
             return
+        snapshots = [self._snapshot_profile(s, piece) for piece in pieces]
+        native_eligible = (
+            self._native_tts_enabled()
+            and all(snapshot.engine == "piper" and snapshot.local_enabled for snapshot in snapshots)
+        )
+        if native_eligible and self._activate_native_session(s):
+            with s.cond:
+                start_index = len(s.sentences)
+                s.sentences.extend(pieces)
+                s.cond.notify_all()
+            for offset, (piece, snapshot) in enumerate(zip(pieces, snapshots)):
+                self._native_pending_sentences.append(
+                    (s.gen, start_index + offset, piece, snapshot)
+                )
+            self._pump_native_sentences()
+            return
+        if self._native_tts is not None:
+            self._close_native_tts()
         with s.cond:
             s.sentences.extend(pieces)
             s.cond.notify_all()
@@ -872,7 +899,12 @@ class Speaker(QObject):
                 raise
 
     def is_idle(self):
-        """Return True only after every synthesis thread has actually exited."""
+        """Return True only after synthesis and playback queues have drained."""
+        if self._native_tts is not None:
+            session = self._session
+            if session is not None and not session.input_done:
+                return False
+            return not self._native_pending_sentences and self._native_tts.is_idle()
         with self._worker_lock:
             self._worker_threads = {
                 worker for worker in self._worker_threads if worker.is_alive()
@@ -1131,6 +1163,9 @@ class Speaker(QObject):
             s.cond.notify_all()                                    # lets the worker make the next sentence
 
     def _pump(self):
+        if self._native_tts is not None:
+            self._pump_native_sentences()
+            return
         """Start the next sentence when the current one is over; finish the reply when nothing is left."""
         try:
             while True:
