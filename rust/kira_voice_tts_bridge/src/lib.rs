@@ -1,0 +1,421 @@
+use kira_voice_runtime::{
+    enumerate_devices, AudioBuffer, AudioError, AudioPlaybackRuntime, AudioResult,
+    EndpointId, PiperProcessBackend, PiperWavAdapter, RuntimeEvent, SampleFormat,
+    TtsCancellationToken, TtsEngineKind, TtsEvent, TtsProfileSnapshot,
+    TtsProsodySnapshot, TtsRequest, TtsScheduler, TtsSchedulerConfig,
+};
+use pyo3::{exceptions::{PyRuntimeError, PyValueError}, prelude::*, types::PyDict};
+use std::{
+    collections::{HashMap, VecDeque},
+    path::PathBuf,
+    time::Duration,
+};
+
+struct PendingFrame {
+    request_id: u64,
+    turn_epoch: u64,
+    frame: kira_voice_runtime::AudioFrame,
+}
+
+struct SubmittedFrame {
+    request_id: u64,
+    turn_epoch: u64,
+    frame_count: usize,
+}
+
+struct RequestState {
+    turn_epoch: u64,
+    character_id: String,
+    expected_frames: usize,
+    submitted_frames: usize,
+    reclaimed_frames: usize,
+    start_frame: Option<u64>,
+    envelope: Vec<f32>,
+    cancelled: bool,
+}
+
+#[pyclass(name = "TtsRuntime")]
+struct PyTtsRuntime {
+    scheduler: Option<TtsScheduler>,
+    device: Option<AudioPlaybackRuntime>,
+    active_turn_epoch: u64,
+    pending_frames: VecDeque<PendingFrame>,
+    submitted_frames: VecDeque<SubmittedFrame>,
+    requests: HashMap<u64, RequestState>,
+    scheduled_frame_cursor: u64,
+    last_played_frame_index: u64,
+    playback_active: bool,
+}
+
+#[pymethods]
+impl PyTtsRuntime {
+    #[new]
+    #[pyo3(signature = (python_path, project_root, temp_dir, output_device="", initial_turn_epoch=1, synthesis_timeout_seconds=120))]
+    fn new(
+        py: Python<'_>,
+        python_path: String,
+        project_root: String,
+        temp_dir: String,
+        output_device: &str,
+        initial_turn_epoch: u64,
+        synthesis_timeout_seconds: u64,
+    ) -> PyResult<Self> {
+        if !(5..=120).contains(&synthesis_timeout_seconds) {
+            return Err(PyValueError::new_err("synthesis timeout must be between 5 and 120 seconds"));
+        }
+        let output_device = output_device.to_owned();
+        let create = move || -> AudioResult<(AudioPlaybackRuntime, TtsScheduler)> {
+            let endpoint = if output_device.trim().is_empty() {
+                None
+            } else {
+                let devices = enumerate_devices()?;
+                let descriptor = devices.into_iter().find(|device| {
+                    device.supports_output
+                        && (device.id.name == output_device || device.id.stable_key() == output_device)
+                }).ok_or_else(|| AudioError::DeviceUnavailable(
+                    format!("requested TTS output device was not found: {output_device}")
+                ))?;
+                Some(descriptor.id)
+            };
+            let device = AudioPlaybackRuntime::open(endpoint, initial_turn_epoch)?;
+            let backend = PiperProcessBackend::new(
+                PathBuf::from(python_path),
+                PathBuf::from(project_root),
+                PathBuf::from(temp_dir),
+                Duration::from_secs(120),
+                Duration::from_secs(synthesis_timeout_seconds),
+            )?;
+            let engine = PiperWavAdapter::new(backend, device.output_spec)?;
+            let scheduler = TtsScheduler::new(
+                engine, TtsSchedulerConfig::default(), initial_turn_epoch,
+            )?;
+            Ok((device, scheduler))
+        };
+        let (device, scheduler) = py.detach(create)
+            .map_err(|error| PyRuntimeError::new_err(error.to_string()))?;
+        let initial_played = device.poll_levels().played_frame_index;
+        Ok(Self {
+            scheduler: Some(scheduler),
+            device: Some(device),
+            active_turn_epoch: initial_turn_epoch,
+            pending_frames: VecDeque::new(),
+            submitted_frames: VecDeque::new(),
+            requests: HashMap::new(),
+            scheduled_frame_cursor: initial_played,
+            last_played_frame_index: initial_played,
+            playback_active: false,
+        })
+    }
+
+    #[pyo3(signature = (turn_epoch))]
+    fn begin_turn(&mut self, turn_epoch: u64) -> PyResult<()> {
+        self.scheduler.as_ref()
+            .ok_or_else(|| PyRuntimeError::new_err("TTS runtime is closed"))?
+            .begin_turn(turn_epoch)
+            .map_err(|error| PyRuntimeError::new_err(error.to_string()))?;
+        self.device.as_ref()
+            .ok_or_else(|| PyRuntimeError::new_err("TTS runtime is closed"))?
+            .begin_playback_turn(turn_epoch);
+        self.active_turn_epoch = turn_epoch;
+        self.pending_frames.retain(|pending| pending.turn_epoch == turn_epoch);
+        for state in self.requests.values_mut() {
+            if state.turn_epoch != turn_epoch {
+                state.cancelled = true;
+            }
+        }
+        self.requests.retain(|_, state| {
+            !state.cancelled || state.reclaimed_frames < state.submitted_frames
+        });
+        self.playback_active = false;
+        Ok(())
+    }
+
+    #[pyo3(signature = (
+        request_id, turn_epoch, sentence_index, character_id, text,
+        voice_id="", model_id="", rate_milli=1000, volume_milli=1000,
+        pitch_milli=0, length_scale_milli=1000, noise_scale_milli=667,
+        noise_w_milli=800, comma_pause_ms=180, sentence_pause_ms=320
+    ))]
+    #[allow(clippy::too_many_arguments)]
+    fn submit_sentence(
+        &mut self,
+        request_id: u64,
+        turn_epoch: u64,
+        sentence_index: u32,
+        character_id: String,
+        text: String,
+        voice_id: String,
+        model_id: String,
+        rate_milli: u16,
+        volume_milli: u16,
+        pitch_milli: i16,
+        length_scale_milli: u16,
+        noise_scale_milli: u16,
+        noise_w_milli: u16,
+        comma_pause_ms: u16,
+        sentence_pause_ms: u16,
+    ) -> PyResult<()> {
+        if turn_epoch != self.active_turn_epoch {
+            return Err(PyRuntimeError::new_err("TTS request belongs to a stale turn"));
+        }
+        let profile = TtsProfileSnapshot {
+            character_id: character_id.clone(),
+            engine: TtsEngineKind::Piper,
+            voice_id: if voice_id.is_empty() { None } else { Some(voice_id.clone()) },
+            model_id: if model_id.is_empty() { None } else { Some(model_id.clone()) },
+            rate_milli,
+            volume_milli,
+            prosody: TtsProsodySnapshot {
+                pitch_milli,
+                length_scale_milli,
+                noise_scale_milli,
+                noise_w_milli,
+                comma_pause_ms,
+                sentence_pause_ms,
+            },
+        };
+        let request = TtsRequest {
+            request_id,
+            turn_epoch,
+            character_id,
+            text,
+            voice_id: profile.voice_id.clone(),
+            model_id: profile.model_id.clone(),
+            rate_milli: i32::from(rate_milli),
+            volume_milli,
+        };
+        self.scheduler.as_ref()
+            .ok_or_else(|| PyRuntimeError::new_err("TTS runtime is closed"))?
+            .submit(request, profile, sentence_index)
+            .map_err(|error| PyRuntimeError::new_err(error.to_string()))
+    }
+
+    fn poll_events(&mut self, py: Python<'_>) -> PyResult<Vec<Py<PyDict>>> {
+        let mut output = Vec::new();
+        self.reclaim_played(&mut output, py)?;
+        let events = self.scheduler.as_ref()
+            .ok_or_else(|| PyRuntimeError::new_err("TTS runtime is closed"))?
+            .poll_events(8);
+        for event in events {
+            match event {
+                TtsEvent::SynthesisReady {
+                    request_id, turn_epoch, character_id, frames, envelope, ..
+                } => {
+                    if turn_epoch != self.active_turn_epoch {
+                        continue;
+                    }
+                    let expected_frames = frames.iter().map(|frame| frame.frame_count()).sum();
+                    self.requests.insert(request_id, RequestState {
+                        turn_epoch,
+                        character_id,
+                        expected_frames,
+                        submitted_frames: 0,
+                        reclaimed_frames: 0,
+                        start_frame: None,
+                        envelope,
+                        cancelled: false,
+                    });
+                    for frame in frames {
+                        self.pending_frames.push_back(PendingFrame { request_id, turn_epoch, frame });
+                    }
+                }
+                TtsEvent::SynthesisFailed { request_id, turn_epoch, message } => {
+                    push_event(py, &mut output, "synthesis_failed", request_id, turn_epoch, Some(&message))?;
+                }
+                TtsEvent::SynthesisCancelled { request_id, turn_epoch } => {
+                    if let Some(state) = self.requests.get_mut(&request_id) {
+                        state.cancelled = true;
+                    }
+                    push_event(py, &mut output, "synthesis_cancelled", request_id, turn_epoch, None)?;
+                }
+            }
+        }
+        self.pump_playback(&mut output, py)?;
+        self.reclaim_played(&mut output, py)?;
+        Ok(output)
+    }
+
+    fn poll_levels(&self, py: Python<'_>) -> PyResult<Py<PyDict>> {
+        let device = self.device.as_ref()
+            .ok_or_else(|| PyRuntimeError::new_err("TTS runtime is closed"))?;
+        let snapshot = device.poll_levels();
+        let channels = usize::from(device.output_spec.channels()).max(1);
+        let hop_frames = (device.output_spec.sample_rate_hz() as u64 * 40 / 1000).max(1);
+        let mut level = 0.0f32;
+        let mut request_id = 0u64;
+        let mut character_id = String::new();
+        for (id, state) in &self.requests {
+            if state.cancelled { continue; }
+            if let Some(start) = state.start_frame {
+                let end = start.saturating_add(state.submitted_frames as u64);
+                if snapshot.audible_frame_index >= start && snapshot.audible_frame_index < end {
+                    let envelope_index = ((snapshot.audible_frame_index - start) / hop_frames) as usize;
+                    level = state.envelope.get(envelope_index).copied().unwrap_or(0.0);
+                    request_id = *id;
+                    character_id = state.character_id.clone();
+                    break;
+                }
+            }
+        }
+        let dict = PyDict::new(py);
+        dict.set_item("rms", snapshot.rms)?;
+        dict.set_item("level", level)?;
+        dict.set_item("request_id", request_id)?;
+        dict.set_item("character_id", character_id)?;
+        dict.set_item("played_frame_index", snapshot.played_frame_index)?;
+        dict.set_item("audible_frame_index", snapshot.audible_frame_index)?;
+        dict.set_item("output_latency_frames", snapshot.output_latency_frames)?;
+        dict.set_item("channels", channels)?;
+        Ok(dict.unbind())
+    }
+
+    fn is_idle(&self) -> bool {
+        let scheduler_idle = self.scheduler.as_ref().map(TtsScheduler::is_idle).unwrap_or(true);
+        let playback_idle = self.device.as_ref().map(|device| device.playback.outstanding() == 0).unwrap_or(true);
+        scheduler_idle && playback_idle && self.pending_frames.is_empty()
+            && self.submitted_frames.is_empty() && self.requests.is_empty()
+    }
+
+    fn metrics(&self, py: Python<'_>) -> PyResult<Py<PyDict>> {
+        let dict = PyDict::new(py);
+        if let Some(scheduler) = &self.scheduler {
+            let metrics = scheduler.metrics();
+            dict.set_item("submitted", metrics.submitted)?;
+            dict.set_item("synthesized", metrics.synthesized)?;
+            dict.set_item("failed", metrics.failed)?;
+            dict.set_item("cancelled", metrics.cancelled)?;
+            dict.set_item("retried", metrics.retried)?;
+            dict.set_item("queue_overflows", metrics.queue_overflows)?;
+            dict.set_item("dropped_events", metrics.dropped_events)?;
+        }
+        if let Some(device) = &self.device {
+            let metrics = device.metrics();
+            dict.set_item("playback_underruns", metrics.playback_underruns)?;
+            dict.set_item("callback_errors", metrics.callback_errors)?;
+            dict.set_item("output_latency_frames", metrics.output_latency_frames)?;
+            dict.set_item("output_device", device.output_endpoint.name.clone())?;
+        }
+        Ok(dict.unbind())
+    }
+
+    fn close(&mut self, py: Python<'_>) {
+        let mut scheduler = self.scheduler.take();
+        let device = self.device.take();
+        self.pending_frames.clear();
+        self.submitted_frames.clear();
+        self.requests.clear();
+        py.detach(move || {
+            if let Some(scheduler) = scheduler.as_mut() {
+                scheduler.shutdown();
+            }
+            drop(scheduler);
+            if let Some(device) = device {
+                device.stop();
+            }
+        });
+    }
+}
+
+impl PyTtsRuntime {
+    fn pump_playback(&mut self, events: &mut Vec<Py<PyDict>>, py: Python<'_>) -> PyResult<()> {
+        let device = self.device.as_mut()
+            .ok_or_else(|| PyRuntimeError::new_err("TTS runtime is closed"))?;
+        while let Some(pending) = self.pending_frames.pop_front() {
+            if pending.turn_epoch != self.active_turn_epoch {
+                continue;
+            }
+            let frame_count = pending.frame.frame_count();
+            match device.try_submit_tts_frame(pending.frame) {
+                Ok(()) => {
+                    if let Some(state) = self.requests.get_mut(&pending.request_id) {
+                        if state.start_frame.is_none() {
+                            if device.playback.outstanding() == 1 {
+                                self.scheduled_frame_cursor = device.poll_levels().played_frame_index;
+                            }
+                            state.start_frame = Some(self.scheduled_frame_cursor);
+                        }
+                        state.submitted_frames = state.submitted_frames.saturating_add(frame_count);
+                        self.scheduled_frame_cursor = self.scheduled_frame_cursor.saturating_add(frame_count as u64);
+                        self.submitted_frames.push_back(SubmittedFrame {
+                            request_id: pending.request_id,
+                            turn_epoch: pending.turn_epoch,
+                            frame_count,
+                        });
+                    }
+                }
+                Err((AudioError::QueueFull, frame)) => {
+                    self.pending_frames.push_front(PendingFrame {
+                        request_id: pending.request_id,
+                        turn_epoch: pending.turn_epoch,
+                        frame,
+                    });
+                    break;
+                }
+                Err((error, _frame)) => {
+                    push_event(py, events, "playback_error", pending.request_id, pending.turn_epoch, Some(&error.to_string()))?;
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn reclaim_played(&mut self, events: &mut Vec<Py<PyDict>>, py: Python<'_>) -> PyResult<()> {
+        let device = self.device.as_mut()
+            .ok_or_else(|| PyRuntimeError::new_err("TTS runtime is closed"))?;
+        let mut reclaimed = Vec::<AudioBuffer>::new();
+        device.reclaim_playback(&mut reclaimed);
+        for buffer in reclaimed {
+            let Some(meta) = self.submitted_frames.pop_front() else { break; };
+            let frame_count = meta.frame_count;
+            if let Some(state) = self.requests.get_mut(&meta.request_id) {
+                if state.turn_epoch == meta.turn_epoch {
+                    state.reclaimed_frames = state.reclaimed_frames.saturating_add(frame_count);
+                    if !state.cancelled && state.reclaimed_frames >= state.expected_frames {
+                        push_event(py, events, "playback_finished", meta.request_id, meta.turn_epoch, None)?;
+                        self.requests.remove(&meta.request_id);
+                    } else if state.cancelled && state.reclaimed_frames >= state.submitted_frames {
+                        self.requests.remove(&meta.request_id);
+                    }
+                }
+            }
+            let _ = buffer.valid_samples();
+        }
+        let played = device.poll_levels().played_frame_index;
+        if played > self.last_played_frame_index && !self.playback_active {
+            if let Some((request_id, state)) = self.requests.iter().find(|(_, state)| !state.cancelled) {
+                push_event(py, events, "playback_started", *request_id, state.turn_epoch, None)?;
+                self.playback_active = true;
+            }
+        }
+        self.last_played_frame_index = played;
+        if self.requests.is_empty() && self.pending_frames.is_empty() && self.scheduler.as_ref().map(TtsScheduler::is_idle).unwrap_or(true) {
+            self.playback_active = false;
+        }
+        Ok(())
+    }
+}
+
+fn push_event(
+    py: Python<'_>,
+    output: &mut Vec<Py<PyDict>>,
+    event_type: &str,
+    request_id: u64,
+    turn_epoch: u64,
+    message: Option<&str>,
+) -> PyResult<()> {
+    let dict = PyDict::new(py);
+    dict.set_item("type", event_type)?;
+    dict.set_item("request_id", request_id)?;
+    dict.set_item("turn_epoch", turn_epoch)?;
+    if let Some(message) = message {
+        dict.set_item("message", message)?;
+    }
+    output.push(dict.unbind());
+    Ok(())
+}
+
+#[pymodule]
+fn kira_voice_tts_bridge(module: &Bound<'_, PyModule>) -> PyResult<()> {
+    module.add_class::<PyTtsRuntime>()?;
+    Ok(())
+}
