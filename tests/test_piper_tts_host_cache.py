@@ -39,6 +39,47 @@ class PiperHostCacheTests(unittest.TestCase):
         changed = dict(self.request, prosody=dict(self.request["prosody"], pitch_semitones=0.2))
         self.assertNotEqual(original, piper_tts_host._cache_identity(changed))
 
+    def test_selected_model_failure_falls_back_to_default_mana(self):
+        calls = []
+
+        class FakeVoice:
+            def ensure_tts_ready(self, model_path):
+                calls.append(model_path)
+                if model_path:
+                    raise RuntimeError("selected model unavailable")
+
+        request = dict(self.request)
+        resolved = piper_tts_host._prepare_piper_model(FakeVoice(), request)
+        self.assertEqual(resolved, "")
+        self.assertEqual(request["model_path"], "")
+        self.assertEqual(calls, ["models/mana.onnx", ""])
+
+    def test_default_model_failure_remains_actionable(self):
+        calls = []
+
+        class FakeVoice:
+            def ensure_tts_ready(self, model_path):
+                calls.append(model_path)
+                raise RuntimeError("model load failed")
+
+        request = dict(self.request)
+        with self.assertRaisesRegex(RuntimeError, "صدای پیش‌فرض Mana"):
+            piper_tts_host._prepare_piper_model(FakeVoice(), request)
+        self.assertEqual(calls, ["models/mana.onnx", ""])
+
+    def test_default_model_failure_does_not_retry_itself(self):
+        calls = []
+
+        class FakeVoice:
+            def ensure_tts_ready(self, model_path):
+                calls.append(model_path)
+                raise RuntimeError("default unavailable")
+
+        request = dict(self.request, model_path="")
+        with self.assertRaisesRegex(RuntimeError, "default unavailable"):
+            piper_tts_host._prepare_piper_model(FakeVoice(), request)
+        self.assertEqual(calls, [""])
+
     def test_cache_hit_requires_matching_sha256_and_size(self):
         payload = b"RIFF" + b"\x00" * 60
         key = piper_tts_host._cache_identity(self.request)
