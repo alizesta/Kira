@@ -17,6 +17,9 @@ class FakeSignal:
         for callback in list(self.callbacks):
             callback(*args)
 
+    def disconnect(self, callback):
+        self.callbacks.remove(callback)
+
 
 class FakeSpeaker:
     def __init__(self):
@@ -204,6 +207,15 @@ class LegacyVoiceBackendTests(unittest.TestCase):
         events = self.backend.drain_events()
         selected = next(event for event in events if event.type == "DeviceSelected")
         self.assertEqual(selected.details, {"input": True, "device_id": "kira-pa-v1:usb-mic"})
+
+    def test_dispose_stops_mic_test_and_disconnects_signal_handlers(self):
+        self.assertTrue(self.backend.start_mic_test())
+        self.assertTrue(self.backend.dispose())
+        self.assertTrue(self.listener.stopped)
+        self.backend.drain_events()
+        self.service.speaker.started.emit()
+        self.assertEqual(self.backend.drain_events(), [])
+        self.assertFalse(self.backend.start_mic_test())
 
     def test_speaker_signals_become_runtime_shaped_events(self):
         self.service.speaker.started.emit()
