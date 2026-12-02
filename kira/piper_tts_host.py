@@ -19,7 +19,7 @@ MAX_LINE_BYTES = 16 * 1024 * 1024
 MAX_WAV_BYTES = 64 * 1024 * 1024
 MAX_TEXT_CHARS = 32_000
 
-CACHE_VERSION = 1
+CACHE_VERSION = 2
 CACHE_MAX_ENTRIES = 256
 CACHE_MAX_BYTES = 512 * 1024 * 1024
 
@@ -42,6 +42,8 @@ def _atomic_write(path: Path, payload: bytes) -> None:
 def _cache_identity(request: dict) -> str:
     identity = {
         "version": CACHE_VERSION,
+        "character_id": request["character_id"],
+        "voice_id": request.get("voice_id") or "",
         "text": request["text"],
         "model_path": request.get("model_path") or "",
         "rate": request.get("rate", 0),
@@ -169,6 +171,8 @@ def _validate_request(value: object, temp_dir: Path) -> tuple[dict, Path]:
     turn_epoch = value.get("turn_epoch")
     sentence_index = value.get("sentence_index")
     text = value.get("text")
+    character_id = value.get("character_id")
+    voice_id = value.get("voice_id", "")
     output_path = Path(str(value.get("output_path") or "")).resolve()
     if not isinstance(request_id, int) or request_id <= 0:
         raise ValueError("request_id must be positive")
@@ -178,6 +182,10 @@ def _validate_request(value: object, temp_dir: Path) -> tuple[dict, Path]:
         raise ValueError("sentence_index is invalid")
     if not isinstance(text, str) or not text.strip() or len(text) > MAX_TEXT_CHARS:
         raise ValueError("TTS text is empty or exceeds the size limit")
+    if not isinstance(character_id, str) or not character_id.strip() or len(character_id) > 80 or "\\x00" in character_id:
+        raise ValueError("TTS character_id is invalid")
+    if not isinstance(voice_id, str) or len(voice_id) > 1024 or "\\x00" in voice_id:
+        raise ValueError("TTS voice_id is invalid")
     if output_path.parent != temp_dir or output_path.suffix.lower() != ".wav":
         raise ValueError("output path is outside the Rust-owned temporary directory")
     rate = value.get("rate", 0)
