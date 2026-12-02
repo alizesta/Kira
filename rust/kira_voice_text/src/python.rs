@@ -1,5 +1,5 @@
 use pyo3::prelude::*;
-use pyo3::types::PyDict;
+use pyo3::types::{PyBytes, PyDict};
 use crate::{clean_for_speech,normalize_fa,normalize_persian_tts_text,expand_persian_numbers,split_sentences};
 use crate::speech_text::{is_hallucination,grace_for,merge_text,clean_transcript};
 use crate::prosody::{resolve_prosody,split_comma_clauses};
@@ -48,9 +48,15 @@ fn py_resolve_prosody(py:Python<'_>,emotions:Vec<String>,intensity:Option<f32>)-
  dict.set_item("intensity",profile.intensity)?;Ok(dict.unbind())
 }
 #[pyfunction(name="join_wav_with_pauses")]
-fn py_join_wavs(items:Vec<(Vec<u8>,u32)>)->PyResult<Vec<u8>>{join_wav_with_pauses(&items).map_err(pyo3::exceptions::PyValueError::new_err)}
+fn py_join_wavs<'py>(py:Python<'py>,items:Vec<(Vec<u8>,u32)>)->PyResult<Bound<'py,PyBytes>>{
+ let bytes=join_wav_with_pauses(&items).map_err(pyo3::exceptions::PyValueError::new_err)?;
+ Ok(PyBytes::new(py,&bytes))
+}
 #[pyfunction(name="prepend_wav_silence")]
-fn py_prepend_silence(payload:Vec<u8>,pause_ms:u32)->PyResult<Vec<u8>>{prepend_wav_silence(&payload,pause_ms).map_err(pyo3::exceptions::PyValueError::new_err)}
+fn py_prepend_silence<'py>(py:Python<'py>,payload:Vec<u8>,pause_ms:u32)->PyResult<Bound<'py,PyBytes>>{
+ let bytes=prepend_wav_silence(&payload,pause_ms).map_err(pyo3::exceptions::PyValueError::new_err)?;
+ Ok(PyBytes::new(py,&bytes))
+}
 #[pyfunction(name="apply_pcm_effects_i16")]
 fn py_effects(samples:Vec<i16>,channels:usize,gain_db:f32,pitch_semitones:f32)->PyResult<Vec<i16>>{
  apply_pcm_effects_i16(&samples,channels,PitchShiftConfig{gain_db,pitch_semitones}).map_err(pyo3::exceptions::PyValueError::new_err)
