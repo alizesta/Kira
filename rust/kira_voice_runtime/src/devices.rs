@@ -263,7 +263,10 @@ fn build_input(device: &Device, metrics: Arc<SharedMetrics>)
                     _ => false,
                 };
                 if !copied || buffer.set_valid_samples(data.len()).is_err() {
-                    callback_metrics.capture_drops.fetch_add(1, Ordering::Relaxed); return;
+                    callback_metrics.capture_drops.fetch_add(1, Ordering::Relaxed);
+                    std::mem::forget(buffer);
+                    callback_metrics.callback_errors.fetch_add(1, Ordering::Relaxed);
+                    return;
                 }
                 if let Err(buffer) = producer.try_push(buffer) {
                     callback_metrics.capture_drops.fetch_add(1, Ordering::Relaxed);
@@ -287,7 +290,10 @@ fn build_input(device: &Device, metrics: Arc<SharedMetrics>)
                     _ => false,
                 };
                 if !copied || buffer.set_valid_samples(data.len()).is_err() {
-                    callback_metrics.capture_drops.fetch_add(1, Ordering::Relaxed); return;
+                    callback_metrics.capture_drops.fetch_add(1, Ordering::Relaxed);
+                    std::mem::forget(buffer);
+                    callback_metrics.callback_errors.fetch_add(1, Ordering::Relaxed);
+                    return;
                 }
                 if let Err(buffer) = producer.try_push(buffer) {
                     callback_metrics.capture_drops.fetch_add(1, Ordering::Relaxed);
@@ -534,10 +540,43 @@ fn default_id_eq(left: &EndpointId, right: &EndpointId) -> bool {
     left.host_api == right.host_api && left.name == right.name
 }
 
+
+#[cfg(test)]
+mod allocation_guard {
+    use std::alloc::{GlobalAlloc, Layout, System};
+    use std::cell::Cell;
+    thread_local! {
+        static TRACKING: Cell<bool> = const { Cell::new(false) };
+        static ALLOCATIONS: Cell<usize> = const { Cell::new(0) };
+    }
+    struct CountingAllocator;
+    unsafe impl GlobalAlloc for CountingAllocator {
+        unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
+            let _ = TRACKING.try_with(|tracking| {
+                if tracking.get() {
+                    let _ = ALLOCATIONS.try_with(|count| count.set(count.get().saturating_add(1)));
+                }
+            });
+            unsafe { System.alloc(layout) }
+        }
+        unsafe fn dealloc(&self, pointer: *mut u8, layout: Layout) {
+            unsafe { System.dealloc(pointer, layout) }
+        }
+    }
+    #[global_allocator]
+    static ALLOCATOR: CountingAllocator = CountingAllocator;
+    pub fn count_allocations(operation: impl FnOnce()) -> usize {
+        let _ = ALLOCATIONS.try_with(|count| count.set(0));
+        let _ = TRACKING.try_with(|tracking| tracking.set(true));
+        operation();
+        let _ = TRACKING.try_with(|tracking| tracking.set(false));
+        ALLOCATIONS.try_with(Cell::get).unwrap_or(usize::MAX)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-
     #[test]
     fn legacy_endpoint_matches_by_name_without_forcing_host_or_index() {
         let legacy = EndpointId::legacy("USB Headset");
@@ -547,7 +586,6 @@ mod tests {
         assert_eq!(legacy.index, None);
         assert!(!legacy.stable_key().is_empty());
     }
-
     #[test]
     fn endpoint_identity_includes_host_and_index_when_available() {
         let first = EndpointId { host_api: "Windows WASAPI".into(), name: "Headset".into(), index: Some(0) };
@@ -557,7 +595,6 @@ mod tests {
         assert_ne!(first, other_host);
         assert_ne!(first.stable_key(), second.stable_key());
     }
-
     #[test]
     fn default_retry_identity_ignores_index_but_not_endpoint_name_or_host() {
         let selected = EndpointId { host_api: "Windows WASAPI".into(), name: "Speakers".into(), index: Some(2) };
@@ -565,5 +602,24 @@ mod tests {
         let other = EndpointId { host_api: "Windows WASAPI".into(), name: "Headphones".into(), index: None };
         assert!(default_id_eq(&selected, &default));
         assert!(!default_id_eq(&selected, &other));
+    }
+    #[test]
+    fn playback_sample_handoff_allocates_nothing_after_stream_setup() {
+        let (mut input, mut queued) = SpscQueue::new(2).expect("queue");
+        let (mut returned, _returned_consumer) = SpscQueue::new(2).expect("return queue");
+        let mut buffer = AudioBuffer::new(SampleFormat::F32, 8);
+        buffer.f32_capacity_mut().expect("F32 buffer")[..4].copy_from_slice(&[0.1, 0.2, 0.3, 0.4]);
+        buffer.set_valid_samples(4).expect("valid sample count");
+        input.try_push(buffer).expect("queue has room");
+        let mut current = None;
+        let mut offset = 0;
+        let metrics = SharedMetrics::default();
+        let outstanding = AtomicUsize::new(1);
+        let allocations = allocation_guard::count_allocations(|| {
+            for _ in 0..5 {
+                let _ = next_sample(&mut queued, &mut returned, &mut current, &mut offset, 0, &outstanding, &metrics);
+            }
+        });
+        assert_eq!(allocations, 0);
     }
 }
