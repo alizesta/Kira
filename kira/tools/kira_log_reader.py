@@ -1,23 +1,29 @@
-"""Bounded, read-only access to Kira's approved runtime logs."""
+"""Read every approved Kira log and return diagnostic findings, not raw logs."""
 from __future__ import annotations
-
 import json
 import os
 import re
 import stat
 from pathlib import Path
-
 from .registry import DENIED, ToolError
 from .selfdiag import SENSITIVE_NAME_RX, scrub
 
-MAX_OUTPUT_CHARS = 8000
-MAX_SCAN_BYTES = 512 * 1024
-MAX_SCAN_LINES = 1200
-MAX_LINES = 100
+MAX_OUTPUT_CHARS = 14000
+MAX_SCAN_BYTES = 4 * 1024 * 1024
+MAX_SCAN_LINES = 20000
+MAX_FINDINGS = 100
 RUNTIME_NAME_RX = re.compile(r"^runtime-[A-Za-z0-9_.-]+\.log$", re.I)
-ISSUE_EXTENSIONS = {".log", ".txt", ".json", ".jsonl", ".md"}
+LOG_EXTENSIONS = {".log", ".jsonl", ".json", ".txt"}
+ISSUE_EXTENSIONS = LOG_EXTENSIONS | {".md"}
 EXACT_LOGS = ("gemini_trace.jsonl", "request_trace.jsonl", "vision_trace.jsonl", "crash_native.log")
-TRACE_LOGS = ("request_trace.jsonl", "gemini_trace.jsonl")
+ERROR_RX = re.compile(
+    r"\b(?:ERROR|CRITICAL|FATAL|EXCEPTION|TRACEBACK|PANIC|CRASHED|FAILED|FAILURE)\b|"
+    r"InvalidChunkLength|Connection broken|ReadTimeout|ConnectTimeout|"
+    r"HTTP(?: error)?\s*[45]\d\d|status[_ ]code\s*[=:]\s*[45]\d\d|"
+    r"Unhandled exception|Segmentation fault|Access violation", re.I)
+WARNING_RX = re.compile(r"\b(?:WARNING|WARN)\b", re.I)
+FAIL_PHASES = {"route_failed", "transport_error", "http_transport_error",
+               "request_failed", "provider_error", "exception", "crash", "panic"}
 
 
 def _inside(path: Path, root: Path) -> bool:
@@ -29,8 +35,7 @@ def _inside(path: Path, root: Path) -> bool:
 
 
 class KiraLogReader:
-    """Read bounded tails from a fixed allowlist under DATA_DIR/logs."""
-
+    """Read all approved logs under DATA_DIR/logs; each file has a bounded tail."""
     def __init__(self, policy):
         self.policy = policy
 
@@ -56,54 +61,63 @@ class KiraLogReader:
             if path.is_symlink() or stat.S_ISLNK(path.lstat().st_mode):
                 return False
             resolved = path.resolve(strict=True)
-            if not _inside(resolved, root):
-                return False
             parent = (root / "issues") if issue_file else root
-            if resolved.parent != parent.resolve(strict=True):
-                return False
-            return stat.S_ISREG(resolved.stat().st_mode)
+            return _inside(resolved, root) and resolved.parent == parent.resolve(strict=True) and stat.S_ISREG(resolved.stat().st_mode)
         except (OSError, RuntimeError):
             return False
 
-    def _candidates(self, root: Path, source: str) -> list[tuple[Path, bool]]:
+    def _candidates(self, root: Path, source: str):
         if source not in {"all", "runtime", "issues", *EXACT_LOGS}:
             raise ToolError("منبع لاگ مجاز نیست؛ فقط نام‌های تعریف‌شده قابل انتخاب‌اند.", DENIED)
-        found: list[tuple[Path, bool]] = []
-        if source in {"all", *EXACT_LOGS}:
-            for name in (EXACT_LOGS if source == "all" else (source,)):
-                item = root / name
-                if self._safe_file(item, root):
-                    found.append((item, False))
+        found = {}
         if source in {"all", "runtime"}:
             try:
-                items = [p for p in root.iterdir()
-                         if RUNTIME_NAME_RX.fullmatch(p.name) and self._safe_file(p, root)]
-                items.sort(key=lambda p: p.stat().st_mtime_ns, reverse=True)
-                found.extend((p, False) for p in items[:5])
+                for item in root.iterdir():
+                    if (item.is_file() and item.suffix.lower() in LOG_EXTENSIONS
+                        and not item.name.startswith(".") and not SENSITIVE_NAME_RX.search(item.name)
+                        and self._safe_file(item, root)):
+                        if source == "runtime" and (item.suffix.lower() != ".log" or not RUNTIME_NAME_RX.fullmatch(item.name)):
+                            continue
+                        found[item.name] = (item, False)
             except OSError:
                 pass
+        elif source in EXACT_LOGS:
+            item = root / source
+            if self._safe_file(item, root):
+                found[item.name] = (item, False)
         if source in {"all", "issues"}:
             folder = root / "issues"
             try:
-                if folder.is_symlink() or not folder.is_dir():
-                    items = []
-                else:
+                if not folder.is_symlink() and folder.is_dir():
                     issue_root = folder.resolve(strict=True)
                     if not _inside(issue_root, root):
                         raise ToolError("پوشهٔ issues بیرون از logs قرار دارد.", DENIED)
-                    items = [p for p in issue_root.iterdir()
-                             if p.suffix.lower() in ISSUE_EXTENSIONS
-                             and not p.name.startswith(".")
-                             and not SENSITIVE_NAME_RX.search(p.name)
-                             and self._safe_file(p, root, issue_file=True)]
-                    items.sort(key=lambda p: p.stat().st_mtime_ns, reverse=True)
-                found.extend((p, True) for p in items[:8])
+                    for item in issue_root.iterdir():
+                        if (item.suffix.lower() in ISSUE_EXTENSIONS and not item.name.startswith(".")
+                            and not SENSITIVE_NAME_RX.search(item.name)
+                            and self._safe_file(item, root, issue_file=True)):
+                            found[f"issues/{item.name}"] = (item, True)
             except OSError:
                 pass
-        return found
+        return sorted(found.values(), key=lambda pair: (pair[1], pair[0].name.casefold()))
 
     @staticmethod
-    def _read_tail(path: Path) -> tuple[list[tuple[int, str, dict | None]], int]:
+    def _parse_object(line: str):
+        candidates = [line]
+        pos = line.find("{")
+        if pos > 0:
+            candidates.append(line[pos:])
+        for candidate in candidates:
+            try:
+                value = json.loads(candidate)
+            except (TypeError, ValueError):
+                continue
+            if isinstance(value, dict):
+                return value
+        return None
+
+    @classmethod
+    def _read_tail(cls, path: Path):
         flags = os.O_RDONLY | getattr(os, "O_BINARY", 0) | getattr(os, "O_NOFOLLOW", 0)
         fd = os.open(str(path), flags)
         try:
@@ -120,102 +134,111 @@ class KiraLogReader:
             lines = decoded.splitlines()
             if len(lines) > MAX_SCAN_LINES:
                 lines = lines[-MAX_SCAN_LINES:]
-            result = []
-            first = max(0, len(decoded.splitlines()) - len(lines))
-            for index, line in enumerate(lines):
-                if not line.strip():
-                    continue
-                try:
-                    value = json.loads(line)
-                    obj = value if isinstance(value, dict) else None
-                except (TypeError, ValueError):
-                    obj = None
-                result.append((first + index + 1, line, obj))
-            return result, info.st_mtime_ns
+            first_line = max(0, len(decoded.splitlines()) - len(lines))
+            rows = [(first_line+i+1, line, cls._parse_object(line)) for i, line in enumerate(lines) if line.strip()]
+            return rows, info.st_mtime_ns
         finally:
             os.close(fd)
 
     @staticmethod
-    def _matches(line: str, obj: dict | None, request_id: str, model: str, query: str) -> bool:
+    def _matches(line, obj, request_id, model, query):
         if request_id:
-            actual = str((obj or {}).get("request_id") or "")
-            if actual != request_id and request_id not in line:
+            rid = str((obj or {}).get("request_id") or "")
+            if rid != request_id and request_id not in line:
                 return False
-        if model and model.casefold() not in str((obj or {}).get("model") or "").casefold():
+        if model and model.casefold() not in (str((obj or {}).get("model") or "") + " " + line).casefold():
             return False
         return not query or query.casefold() in line.casefold()
 
     @staticmethod
-    def _event_time(record: dict) -> str:
-        return str(record.get("ts") or record.get("timestamp") or "")
+    def _severity(line, obj):
+        item = obj or {}
+        phase = str(item.get("phase") or "").casefold()
+        event = str(item.get("event") or item.get("operation") or "").casefold()
+        level = str(item.get("level") or item.get("severity") or item.get("status") or "").casefold()
+        kind = str(item.get("error_kind") or item.get("error_type") or "").casefold()
+        code = item.get("status_code", item.get("http_status"))
+        failed = (phase in FAIL_PHASES
+                  or (isinstance(code, int) and code >= 400)
+                  or level in {"error", "critical", "fatal", "failed", "failure", "exception", "panic", "crash"}
+                  or bool(kind)
+                  or any(item.get(k) not in (None, "", False) for k in ("exception", "error", "error_message"))
+                  or any(token in event for token in ("error", "exception", "crash", "panic", "failed")))
+        if failed or ERROR_RX.search(line):
+            return "error"
+        if level in {"warning", "warn"} or WARNING_RX.search(line):
+            return "warning"
+        return ""
 
-    def _summaries(self, root, cache, request_id, model, query, matched):
+    @staticmethod
+    def _detail(line, obj, filename, line_no, severity):
+        item = obj or {}
+        parts = [f"{severity.upper()} · {filename}:{line_no}"]
+        timestamp = str(item.get("ts") or item.get("timestamp") or "")
+        if not timestamp:
+            match = re.match(r"(\d{4}-\d\d-\d\d[T ]\S+)", line)
+            timestamp = match.group(1) if match else ""
+        if timestamp:
+            parts.append(timestamp[:40])
+        for key in ("component", "operation", "provider", "model", "request_id"):
+            value = str(item.get(key) or "").strip()
+            if value:
+                parts.append(f"{key}={value[:100]}")
+        code = item.get("status_code", item.get("http_status"))
+        if isinstance(code, int):
+            parts.append(f"HTTP={code}")
+        message = next((item.get(k).strip() for k in
+                        ("error_message", "error", "exception", "reason", "message", "detail", "error_kind", "error_type")
+                        if isinstance(item.get(k), str) and item.get(k).strip()), line.strip())
+        parts.append("evidence=" + scrub(" ".join(message.split()))[:260])
+        return " | ".join(parts)
+
+    @staticmethod
+    def _request_summaries(cache, request_id, matched):
         events = []
-        for name in TRACE_LOGS:
-            path = root / name
-            if name not in cache and self._safe_file(path, root):
-                try:
-                    cache[name] = self._read_tail(path)
-                except OSError:
-                    cache[name] = ([], 0)
-            rows, modified = cache.get(name, ([], 0))
-            for line_no, _line, obj in rows:
-                if obj is not None and obj.get("request_id"):
-                    events.append((self._event_time(obj), modified, line_no, name, obj))
+        for filename, (rows, modified) in cache.items():
+            for number, _line, obj in rows:
+                if obj and obj.get("request_id"):
+                    events.append((str(obj.get("ts") or obj.get("timestamp") or ""), modified, number, filename, obj))
         if request_id:
             ids = [request_id]
         else:
-            matched_ids = {str(obj.get("request_id")) for _m, _n, _f, _s, obj in matched
-                           if obj is not None and obj.get("request_id")}
-            ids = ([str(obj.get("request_id")) for _ts, _m, _n, _f, obj in events
-                    if str(obj.get("request_id")) in matched_ids]
-                   if matched_ids else
-                   ([] if model or query else [str(obj.get("request_id")) for _ts, _m, _n, _f, obj in events]))
-        unique = []
-        for rid in ids:
-            if rid not in unique:
-                unique.append(rid)
-        summaries = []
-        for rid in unique[-3:]:
-            rows = [row for row in events if str(row[4].get("request_id")) == rid]
-            rows.sort(key=lambda row: (row[0], row[1], row[2]))
-            completed = [row[4] for row in rows
-                         if row[4].get("phase") in {"request_completed", "request_finished"}]
+            match_ids = {str(obj.get("request_id")) for _m, _n, _f, _l, obj in matched if obj and obj.get("request_id")}
+            ids = [str(obj.get("request_id")) for _t, _m, _n, _f, obj in events if str(obj.get("request_id")) in match_ids] if match_ids else []
+        output = []
+        for rid in list(dict.fromkeys(ids))[-8:]:
+            rows = sorted((row for row in events if str(row[4].get("request_id")) == rid), key=lambda r: (r[0], r[1], r[2]))
+            completed = [row[4] for row in rows if row[4].get("phase") in {"request_completed", "request_finished"}]
             final = completed[-1] if completed else None
             failures, seen = [], set()
             for _ts, _mtime, _line, filename, item in rows:
-                phase = str(item.get("phase") or "")
-                code = item.get("status_code")
+                phase = str(item.get("phase") or "").casefold()
+                code = item.get("status_code", item.get("http_status"))
                 kind = str(item.get("error_kind") or item.get("error_type") or "").lower()
-                if not (phase == "route_failed"
-                        or (phase == "response" and isinstance(code, int) and code >= 400)
-                        or (phase in {"transport_error", "http_transport_error"} and "timeout" in kind)):
+                message = str(item.get("error_message") or item.get("error") or item.get("message") or "").strip()
+                failed = (phase in FAIL_PHASES or (isinstance(code, int) and code >= 400) or bool(kind)
+                          or any(item.get(k) not in (None, "", False) for k in ("error", "exception", "error_message")))
+                if not failed:
                     continue
-                cause = f"HTTP {code}" if isinstance(code, int) and code >= 400 else (
-                    "timeout" if "timeout" in kind else (kind or "خطای ثبت‌شده"))
+                cause = f"HTTP {code}" if isinstance(code, int) and code >= 400 else (kind or scrub(message)[:140] or "خطای ثبت‌شده")
                 provider = str(item.get("provider") or item.get("route") or "")
-                failed_model = str(item.get("model") or "")
-                label = " / ".join(part for part in (provider, failed_model) if part) or filename
-                signature = (failed_model or label, cause)
-                if signature not in seen:
-                    seen.add(signature)
+                model = str(item.get("model") or "")
+                label = " / ".join(x for x in (provider, model) if x) or filename
+                if (label, cause) not in seen:
+                    seen.add((label, cause))
                     failures.append((label, cause))
-            if not final and not failures:
-                continue
-            report = [f"درخواست {rid}:"]
+            lines = [f"درخواست {rid}:"]
             if final:
-                responder = " / ".join(part for part in (
-                    str(final.get("provider") or ""), str(final.get("model") or "")) if part)
-                report.append(f"مدل پاسخ‌دهنده: {responder or 'مدل نامشخص'} ({final.get('result') or 'ثبت‌شده'})")
+                responder = " / ".join(x for x in (str(final.get("provider") or ""), str(final.get("model") or "")) if x)
+                lines.append(f"مدل پاسخ‌دهنده: {responder or 'نامشخص'} ({final.get('result') or 'ثبت‌شده'})")
             else:
-                report.append("مدل پاسخ‌دهنده: در لاگ ثبت نشده")
+                lines.append("مدل نهایی در trace ثبت نشده است.")
             if failures:
-                report.append("تلاش‌های ناموفق: " + "; ".join(
-                    f"{label} ← {cause}" for label, cause in failures[-6:]))
+                lines.append("تلاش‌های ناموفق: " + "; ".join(f"{name} ← {cause}" for name, cause in failures[-8:]))
             else:
-                report.append("تلاش ناموفق ثبت نشده است.")
-            summaries.append("\n".join(report))
-        return summaries or ["خلاصهٔ مدل/تلاش‌ها در traceهای موجود برای این فیلتر پیدا نشد."]
+                lines.append("خطای Route ثبت‌شده‌ای برای این درخواست پیدا نشد.")
+            output.append("\n".join(lines))
+        return output
 
     def run(self, args: dict) -> str:
         args = args if isinstance(args, dict) else {}
@@ -227,11 +250,11 @@ class KiraLogReader:
             count = int(args.get("lines") or 35)
         except (TypeError, ValueError):
             count = 35
-        count = max(1, min(count, MAX_LINES))
+        count = max(1, min(count, MAX_FINDINGS))
         root = self._root()
         candidates = self._candidates(root, source)
-        cache = {}
-        matches = []
+        cache, findings = {}, []
+        errors = warnings = 0
         for path, _issue in candidates:
             name = path.relative_to(root).as_posix()
             try:
@@ -239,16 +262,43 @@ class KiraLogReader:
             except OSError:
                 continue
             rows, modified = cache[name]
-            for line_no, line, obj in rows:
-                if self._matches(line, obj, request_id, model, query):
-                    matches.append((modified, line_no, name, line[:1600], obj))
-        matches.sort(key=lambda item: (item[0], item[1]))
-        selected = matches[-count:]
-        output = ["خلاصهٔ درخواست‌ها (از trace ثبت‌شده):"]
-        output.extend(self._summaries(root, cache, request_id, model, query, selected))
-        output.append(f"\nلاگ‌های منطبق: {len(selected)} خط از {source}")
-        if selected:
-            output.extend(f"{name} (tail:{line_no}): {line}" for _mtime, line_no, name, line, _obj in selected)
+            for number, line, obj in rows:
+                if not self._matches(line, obj, request_id, model, query):
+                    continue
+                severity = self._severity(line, obj)
+                if not severity:
+                    continue
+                errors += severity == "error"
+                warnings += severity == "warning"
+                findings.append((modified, number, name, line, obj, severity))
+        findings.sort(key=lambda x: (x[0], x[1]))
+        selected = findings[-count:]
+        output = [
+            "گزارش عیب‌یابی داخلی Kira — خلاصهٔ شواهد، بدون رونوشت خام لاگ‌ها",
+            f"فایل‌های مجاز بررسی‌شده: {len(cache)} از {len(candidates)}",
+            f"رویدادهای خطا: {errors} · هشدارها: {warnings} · شواهد ارائه‌شده به مدل: {len(selected)}",
+        ]
+        if candidates and len(cache) < len(candidates):
+            output.append(f"هشدار پوشش: خواندن {len(candidates)-len(cache)} فایل به علت خطای سیستم‌عامل ناموفق بود.")
+        if not candidates:
+            output.append("هیچ فایل لاگ مجاز در پوشهٔ logs پیدا نشد.")
+        elif not findings:
+            output.append("در بخش‌های اسکن‌شدهٔ همهٔ فایل‌های مجاز، خطا یا هشدار صریحی با این فیلتر پیدا نشد.")
         else:
-            output.append("خط منطبق پیدا نشد.")
+            counts = {}
+            for _m, _n, name, _line, _obj, severity in findings:
+                pair = counts.setdefault(name, [0, 0])
+                pair[0 if severity == "error" else 1] += 1
+            output.append("توزیع رخدادها بر اساس فایل:")
+            output.extend(f"- {name}: {value[0]} خطا، {value[1]} هشدار" for name, value in sorted(counts.items()))
+            output.append("شواهد منتخب:")
+            for i, (_m, number, name, line, obj, severity) in enumerate(selected, 1):
+                output.append(f"- شاهد {i}: {self._detail(line, obj, name, number, severity)}")
+        correlated = self._request_summaries(
+            cache, request_id,
+            [(m, n, name, line, obj) for m, n, name, line, obj, _severity in selected],
+        )
+        if correlated:
+            output.append("خلاصهٔ درخواست‌های هم‌بسته:")
+            output.extend(correlated)
         return scrub("\n".join(output))[:MAX_OUTPUT_CHARS]
