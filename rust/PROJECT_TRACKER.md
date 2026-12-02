@@ -88,7 +88,11 @@ Crate/module names are a starting proposal, not permission to duplicate an exist
 
 ## Voice Task 0 — Existing Audio Stack Audit & Baseline
 
-**Status:** [~] — Active audit
+**Status:** [x] DONE — SOURCE AUDIT COMPLETE; OWNER HARDWARE BASELINE PENDING
+
+**Audit:** [VOICE_STACK_AUDIT.md](VOICE_STACK_AUDIT.md)
+
+**Findings:** Local Voice and Gemini Live currently own separate device stacks; capture/playback, queues, VAD/DSP, ASR/TTS orchestration and callbacks are Python-owned. Shenava is offline CTC, Local capture uses 16 kHz float32/512-sample (32 ms) blocks, Gemini uses 16 kHz input and 24 kHz output in 40 ms packets. Rust workspace has PyO3 precedent but no audio crate/dependencies. No hardware measurements are claimed.
 
 **Scope**
 - Read the current `new-main` implementations and call paths for microphone capture, playback, local ASR, Piper, Kitten, Gemini Live, VAD, settings and UI integration.
@@ -105,7 +109,7 @@ Crate/module names are a starting proposal, not permission to duplicate an exist
 
 ## Voice Task 1 — Rust Runtime Crate, Contracts & Buffer Foundation
 
-**Status:** [ ] BLOCKED — AFTER TASK 0
+**Status:** [ ] OPEN
 
 **Depends on:** Voice Task 0.
 
