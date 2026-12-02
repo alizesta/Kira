@@ -20,15 +20,15 @@ pub fn normalize_fa(input:&str)->String {
     value.retain(|c|!matches!(c as u32,0x064b..=0x065f|0x0670));
     let chars:Vec<char>=value.chars().collect();let mut joined=String::with_capacity(value.len());let mut i=0;
     while i<chars.len() {
-        let at_word_start=i==0||(!chars[i-1].is_alphanumeric()&&chars[i-1]!='_'&&chars[i-1]!='\\u{200c}');
+        let at_word_start=i==0||(!chars[i-1].is_alphanumeric()&&chars[i-1]!='_'&&chars[i-1]!='\u{200c}');
         let prefix_len=if i+2<chars.len()&&chars[i]=='ن'&&chars[i+1]=='م'&&chars[i+2]=='ی'{3}
             else if i+1<chars.len()&&chars[i]=='م'&&chars[i+1]=='ی'{2}else{0};
         if at_word_start&&prefix_len>0&&i+prefix_len<chars.len()
-            &&(chars[i+prefix_len].is_whitespace()||chars[i+prefix_len]=='\\u{00a0}')
-            &&i+prefix_len+1<chars.len()&&('\\u{0600}'..='\\u{06ff}').contains(&chars[i+prefix_len+1]) {
-            for c in &chars[i..i+prefix_len]{joined.push(*c);}joined.push('\\u{200c}');
+            &&(chars[i+prefix_len].is_whitespace()||chars[i+prefix_len]=='\u{00a0}')
+            &&i+prefix_len+1<chars.len()&&('\u{0600}'..='\u{06ff}').contains(&chars[i+prefix_len+1]) {
+            for c in &chars[i..i+prefix_len]{joined.push(*c);}joined.push('\u{200c}');
             i+=prefix_len;
-            while i<chars.len()&&(chars[i].is_whitespace()||chars[i]=='\\u{00a0}') {i+=1;}
+            while i<chars.len()&&(chars[i].is_whitespace()||chars[i]=='\u{00a0}') {i+=1;}
             continue;
         }
         joined.push(chars[i]);i+=1;
