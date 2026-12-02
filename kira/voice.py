@@ -1,6 +1,9 @@
 """Kira local-only speech output: Piper synthesis and Qt audio playback."""
 import atexit
 from dataclasses import dataclass
+from collections import deque
+from pathlib import Path
+import sys
 import logging
 import hashlib
 import io
@@ -287,6 +290,14 @@ class Speaker(QObject):
         self._prefer_default_output = False  # do not reuse a stale endpoint after Windows invalidates it
         self._stream_dead = False       # a live reply was stopped (barge-in / stop / device change): its rest is NOT spoken
         self._stream_character_id = "kira"
+        self._native_tts = None
+        self._native_tts_timer = QTimer(self)
+        self._native_tts_timer.setInterval(20)
+        self._native_tts_timer.timeout.connect(self._poll_native_tts)
+        self._native_session_gen = None
+        self._native_request_id = 1
+        self._native_pending_sentences = deque()
+        self._native_request_map = {}
         self._tts_warmup_timer = None
         if bool(self.settings.get("local_voice_tts", True)):
             # Let the window paint and the event loop settle before optional model warm-up.
@@ -297,7 +308,7 @@ class Speaker(QObject):
 
     def _warmup_local_tts(self):
         self._tts_warmup_timer = None
-        if not bool(self.settings.get("local_voice_tts", True)):
+        if not bool(self.settings.get("local_voice_tts", True)) or self._native_tts_enabled():
             return
         try:
             from . import local_voice
