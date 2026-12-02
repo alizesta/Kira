@@ -1,3 +1,10 @@
+## Gemini-first chat routing and cancellation — handoff (2026-12-02)
+- Branch: `new-main`.
+- Default chat no longer auto-routes by generic keywords: one-shot web search requires explicit `/web`; natural-language Kode interception is disabled at the pre-Gemini boundary. Explicit Kode slash commands and Gemini ToolAgent function calls remain.
+- Empty cancelled tool/chat turns now return «باشه، لغو شد»; Kode Stop acknowledges cancellation and late job callbacks no longer emit stale output.
+- Regression tests updated for greeting phrases, explicit web search, Kode opt-in and empty cancellation output.
+- Validation: not run locally in this environment; GitHub Actions were not started. Run the focused tests on the Windows checkout before release.
+
 ## Kira overlay refresh — handoff (2026-12-02 03:51 Iran)
 - Branch: `new-main`.
 - New profile picture at full resolution (1040x1040 lossless PNG, `assets/characters/kira_overlay_portrait.png`); ring glow now uses the same neon-tube bloom/halo/core as the Mood wave; profile smaller (96-170 px, default 128); pencil button centred under it; companion bubble skinned like the main UI (glass panel, violet border, main bubble colours, character-themed via `dash_theme`).
