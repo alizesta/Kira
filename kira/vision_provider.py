@@ -48,7 +48,7 @@ class VisionProviderExecutor:
             response = self.router.chat_stream(
                 [{
                     "role": "user",
-                    "content": question or "فریم فعلی بازی را بررسی کن.",
+                    "content": question or "فریم فعلی صفحه را بررسی کن.",
                     "images": [image],
                 }],
                 prompt,
