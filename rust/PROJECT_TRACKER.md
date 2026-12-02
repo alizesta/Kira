@@ -464,14 +464,16 @@ Crate/module names are a starting proposal, not permission to duplicate an exist
 - Exported route resolution and v1 snapshot validation through the TTS PyO3 extension. Both new entry points use `catch_unwind` and convert policy/validation failures to Python exceptions.
 - Added `kira/voice_backend/routing.py` as the legacy-settings translation/rollback layer. It uses the native route policy when the extension is present and falls back to the same deterministic Python policy when it is unavailable.
 - Extended the typed `VoiceBackend` contract and `LegacyVoiceBackend` with lifecycle, speak, stream, file playback, character-profile and versioned settings snapshot commands. Local fallback after a failed Live route is now explicit and opt-in; typed `RouteFallback` / `Error` events are emitted.
-- Routed the existing UI's selected Local/Live route and Local fallback state through the typed backend facade. Existing Python/Qt and Gemini SDK paths remain intact as rollback; no real-time legacy path was deleted.
-- Added Rust and Python regression tests for route readiness/fallback, snapshot allow-list/version/size behavior, character-profile isolation, typed facade commands and route failure handling. Tests were authored but **not executed**.
+- Routed the existing UI's selected Local/Live route and Local fallback state through the typed backend facade. The UI stops the local listener and releases Local output before opening the full-duplex Live runtime; existing Python/Qt and Gemini SDK paths remain intact as rollback.
+- Added bounded performance diagnostics to the backend's diagnostic snapshot. The snapshot can expose legacy Python timing windows, Ezafe inference quantiles, Rust text-stage metrics and native TTS metrics when those runtimes are present.
+- Added Rust/Python regression tests for route readiness/fallback, snapshot allow-list/version/size behavior, character-profile isolation, typed facade commands, route failure handling and the new bounded timing collector. Tests were authored but **not executed**.
 
 **Still open — do not mark DONE**
-- Finish the unified PyO3 runtime facade for start/stop, device selection, TTS/ASR commands, character profiles, event draining, levels and telemetry; apply panic/error containment consistently to every exposed operation.
-- Move the application controllers to typed commands/events end-to-end, including Gemini Live startup/reconnect/stop and Local↔Live handoff. Ensure there is exactly one device owner during every transition.
+- The unified Local PyO3 runtime facade is not complete. The current native full-duplex device owner is wired to Gemini Live; Local ASR still uses the Python Listener/application path and Local playback still retains the Python/Qt path. A shared native Local capture → ASR → TTS → playback session and its lifecycle API are still required.
+- Move the application controllers to typed commands/events end-to-end, including Gemini Live startup/reconnect/stop and Local↔Live handoff. The current UI delegates capture lifecycle and Live start/stop commands but still handles several worker signals and Local fallback transitions directly.
+- Apply panic/error containment consistently to every facade operation and verify that an engine panic/timeout cannot terminate capture.
 - Compare native and legacy behavior under the controlled feature switch. Keep rollback available until owner verification passes.
-- Remove Python real-time capture/PCM/playback loops only after native route, UI, parity and Windows hardware acceptance. Do not remove rollback code before that gate.
+- Remove Python real-time capture/PCM/playback loops only after native Local runtime, UI, parity and Windows hardware acceptance. Do not remove rollback code before that gate.
 - Owner must build/import all PyO3 extensions on Windows x64/MSVC, regenerate `rust/Cargo.lock`, run tests and fault-injection probes, and verify device hot-plug, Live reconnect, barge-in, capture continuity and route handoff. No build, test, CI or hardware verification was run by this agent.
 
 **Acceptance criteria**
@@ -484,14 +486,22 @@ Crate/module names are a starting proposal, not permission to duplicate an exist
 
 ## Voice Task 8 — Performance, Soak & Windows Acceptance
 
-**Status:** [ ] BLOCKED — AFTER TASK 7
+**Status:** [ ] BLOCKED — TASK 7 CUTOVER AND OWNER WINDOWS ACCEPTANCE PENDING; TELEMETRY INSTRUMENTATION IMPLEMENTED, BENCHMARK RESULTS NOT MEASURED.
 
 **Depends on:** Voice Task 7.
 
+**Implementation progress (2026-12-03)**
+- Added a fixed-capacity atomic diagnostic ring in `kira_voice_runtime`, including P50/P95/P99/max snapshots. The callback writer records to atomics; no allocator/lock measurement has yet been performed on Windows.
+- Instrumented all CPAL input/output callback formats, capture/playback queue age, queue depth/high-water, drops and underruns, Live resampling/DSP processing, TTS synthesis, ASR inference, first-audio latency, barge-in cancellation latency and level-tap latency.
+- First-audio latency is measured for Local TTS from request submission to output callback dequeue, and for Gemini Live from the first decoded output packet's arrival to output callback dequeue.
+- Exposed native TTS, ASR and Live metrics and raw ring samples through JSON-compatible PyO3 dictionaries. The Rust text extension now reports bounded timings for Persian normalization, TTS normalization, number expansion, speech cleanup, transcript cleanup, sentence/clause splitting, prosody, pitch PCM/WAV processing and WAV assembly/silence.
+- Added bounded Ezafe inference samples/quantiles to `persian_ezafe.status()`.
+- Added a bounded Python baseline collector for legacy Piper/Kitten synthesis, per-sentence post-processing, WAV join/silence, ffmpeg pitch processing and ASR/ASR-file inference. `LegacyVoiceBackend.diagnostics()` includes the available Python, Ezafe, Rust text and native TTS snapshots.
+- Added tests for fixed-window retention, percentile calculation and JSON serialization. Tests were authored but **not executed**.
+
 **Scope**
-- Add runtime metrics for callback duration, queue age/depth, dropped frames, underruns, resampling/DSP time, text front-end/ezafe/pitch time, ASR/TTS timings, first-audio latency, barge-in latency and level-tap latency; export through a diagnostic ring (JSON).
-- Benchmark P50/P95/P99 on the owner's Windows machine under Local and Gemini Live workloads.
-- Measure the old Python path's per-sentence post-processing (`ffmpeg`/WAV re-encode) as an explicit baseline for comparison.
+- Runtime instrumentation and JSON-compatible diagnostic snapshots are implemented as recorded above; review and owner verification remain required.
+- Benchmark P50/P95/P99 on the owner's Windows machine under Local and Gemini Live workloads; compare native values against the newly instrumented Python baseline.
 - Run long-duration capture+playback soak tests, device hot-plug tests, route-switch tests, repeated barge-in tests and injected-fault tests.
 - Compare against Task 0 baseline and investigate regressions before cutover is declared complete.
 
@@ -502,6 +512,10 @@ Crate/module names are a starting proposal, not permission to duplicate an exist
 - Barge-in: target under 100 ms from accepted interruption signal to stale playback cancellation.
 - Continuous capture during playback: no intentional pause or device reopen.
 - Soak: at least 30 minutes for each supported route, plus device reconnect scenarios.
+
+**Still pending**
+- No Cargo build, PyO3 import, Python test, Windows hardware benchmark, soak, hot-plug, route-switch or fault-injection run was performed by this agent. Per tracker policy, tests/build/CI were left for the owner; Windows-only measurements cannot be claimed from repository edits.
+- The Python baseline collector records measurements when the legacy path is exercised; no baseline samples or native-vs-Python comparison have yet been collected.
 
 **Acceptance criteria**
 - Owner-run build/import/tests and Windows hardware verification are recorded accurately.
