@@ -735,3 +735,8 @@ Added a regression for the fresh Python-loaded epoch shape (zero timestamp, empt
 - kira/game_detection.py identifies Snipping Tool / Screen Sketch executable and title variants; GameModeMonitor.poll() excludes them before its large-window heuristic. The settings diagnostic order now reflects Gemini → Tavily → DuckDuckGo.
 - Regression tests updated/added: tests/test_gemini_trace.py, tests/test_web_search_application.py, tests/test_web_search_worker.py, tests/test_websearch.py, tests/test_game_detection.py, tests/test_game_mode.py.
 - Validation: test execution is NOT completed. This environment has no local repository checkout and cloning was intentionally not used, so Python tests could not be run here. Test files were reviewed from the branch; GitHub Actions were not started.
+
+## Chat composer Eye Vision shortcut — 2026-12-02
+- On `new-main`, the Eye Mode toggle (`game_mode_btn`) now occupies the former attachment-button slot beside the message editor. It remains wired to `set_game_mode` and the Eye Vision settings page; active state is visually highlighted with a scoped cyan/violet glass style and the tooltip reports the state.
+- The visible attachment button was removed only from the composer. `filesDropped` and `imagePasted` signals still route to the attachment controller; picker/controller code remains in the project.
+- Regression coverage: `tests/test_chat_composer_eye_mode.py`. Local execution is pending in an environment with the project checkout and PySide6.
