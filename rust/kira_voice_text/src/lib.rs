@@ -16,7 +16,7 @@ pub mod split;
 mod python;
 
 pub use clean::clean_for_speech;
-pub use effects::{apply_pcm_effects_i16, PitchShiftConfig};
+pub use effects::{apply_pcm_effects_i16, apply_wav_effects, PitchShiftConfig};
 pub use normalize::{normalize_fa, normalize_persian_tts_text};
 pub use numbers::{expand_persian_numbers, persian_number_words};
 pub use pcm::{envelope_i16, join_wav_with_pauses, prepend_wav_silence, WavPcm};
