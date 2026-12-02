@@ -3,7 +3,7 @@ name = "kira-voice-runtime"
 version = "0.1.0"
 edition = "2021"
 rust-version = "1.85"
-description = "Real-time-safe audio contracts and bounded buffer primitives for Kira"
+description = "Real-time-safe audio contracts and bounded audio runtime for Kira"
 license = "LicenseRef-Proprietary"
 
 [lib]
@@ -12,3 +12,4 @@ crate-type = ["rlib"]
 
 [dependencies]
 cpal = { version = "0.16.0", default-features = true }
+kira-voice-text = { path = "../kira_voice_text" }
