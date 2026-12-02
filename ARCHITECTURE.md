@@ -2,7 +2,7 @@
 
 **Current architecture source:** [docs/ARCHITECTURE_MASTER.md](docs/ARCHITECTURE_MASTER.md)  
 **Snapshot branch:** `new-main`  
-**Last synchronized:** 2026-12-02 — Gemini chat first-byte timeout and model cooldown
+**Last synchronized:** 2026-12-02 — Gemini chat first-byte timeout, model cooldown and bounded 429 quota retry
 
 This file is the short repository-level entry point. It intentionally contains no independent architecture claims; the linked documents below are the canonical records.
 
