@@ -7,6 +7,7 @@ host API plus device identity while keeping legacy name settings readable.
 from __future__ import annotations
 
 import json
+import threading
 from collections import Counter
 from typing import Any
 
@@ -81,21 +82,34 @@ def open_input_stream(
     channels: int = 1,
     dtype: str = "float32",
     blocksize: int = 512,
+    first_callback_timeout: float = 2.0,
 ):
-    """Open the selected input endpoint, then retry once using PortAudio's system default.
+    """Open and verify microphone input, then retry with the system default.
 
-    Windows may enumerate a saved microphone endpoint which later becomes
-    unavailable or rejects the requested format. Keeping the default-device
-    retry here gives all local capture callers the same deterministic fallback.
-    The returned tuple contains the started stream and the endpoint actually used.
+    Some Windows endpoints successfully start a PortAudio stream but never
+    deliver capture callbacks. Wait for the first callback before reporting the
+    stream as active; a silent/broken selected endpoint is closed and the
+    Windows default is tried once. The returned tuple contains the started
+    stream and the endpoint actually used.
     """
     candidates = [preferred_device]
     if preferred_device is not None:
         candidates.append(None)
 
     failures = []
+    try:
+        callback_timeout = max(0.0, float(first_callback_timeout))
+    except (TypeError, ValueError):
+        callback_timeout = 2.0
+
     for device in candidates:
         stream = None
+        callback_seen = threading.Event()
+
+        def on_audio(*args):
+            callback_seen.set()
+            callback(*args)
+
         try:
             stream = sd.InputStream(
                 device=device,
@@ -103,15 +117,23 @@ def open_input_stream(
                 channels=int(channels),
                 dtype=str(dtype),
                 blocksize=int(blocksize),
-                callback=callback,
+                callback=on_audio,
             )
             stream.start()
+            if callback_timeout and not callback_seen.wait(callback_timeout):
+                raise TimeoutError(
+                    f"microphone endpoint {device!r} opened but delivered no audio callbacks"
+                )
             return stream, device
         except Exception as exc:
             failures.append(
                 f"{device!r}: {type(exc).__name__}: {exc}"
             )
             if stream is not None:
+                try:
+                    stream.stop()
+                except Exception:
+                    pass
                 try:
                     stream.close()
                 except Exception:
