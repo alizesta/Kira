@@ -12,6 +12,7 @@ use crate::{
 };
 
 const MAX_WAV_BYTES: usize = 64 * 1024 * 1024;
+const MAX_TTS_OUTPUT_BYTES: u128 = 64 * 1024 * 1024;
 const MAX_WAV_SECONDS: u32 = 120;
 const MAX_WAV_CHANNELS: u16 = 8;
 const MIN_WAV_SAMPLE_RATE: u32 = 8_000;
@@ -217,8 +218,16 @@ fn append_frames(
         frame.metadata.sequence = *next_sequence;
         frame.metadata.captured_at_ns = ((*next_sample_index as u128) * 1_000_000_000u128
             / u128::from(frame.spec.sample_rate_hz())).min(u128::from(u64::MAX)) as u64;
-        *next_sample_index = next_sample_index.checked_add(frame.frame_count() as u64)
+        let next_index = next_sample_index.checked_add(frame.frame_count() as u64)
             .ok_or(AudioError::InvalidBuffer("TTS output sample clock overflow"))?;
+        let output_bytes = u128::from(next_index)
+            .checked_mul(u128::from(frame.spec.channels()))
+            .and_then(|samples| samples.checked_mul(4))
+            .ok_or(AudioError::InvalidBuffer("TTS output byte count overflow"))?;
+        if output_bytes > MAX_TTS_OUTPUT_BYTES {
+            return Err(AudioError::InvalidBuffer("TTS sentence exceeds the 64 MiB output limit"));
+        }
+        *next_sample_index = next_index;
         *next_sequence = next_sequence.checked_add(1)
             .ok_or(AudioError::InvalidBuffer("TTS output sequence overflow"))?;
         output.push(frame);
@@ -240,6 +249,15 @@ fn append_silence(
     let mut remaining = total_frames;
     while remaining > 0 {
         let count = packet_frames.min(remaining);
+        let next_index = next_sample_index.checked_add(count as u64)
+            .ok_or(AudioError::InvalidBuffer("TTS pause sample clock overflow"))?;
+        let output_bytes = u128::from(next_index)
+            .checked_mul(u128::from(spec.channels()))
+            .and_then(|samples| samples.checked_mul(4))
+            .ok_or(AudioError::InvalidBuffer("TTS pause byte count overflow"))?;
+        if output_bytes > MAX_TTS_OUTPUT_BYTES {
+            return Err(AudioError::InvalidBuffer("TTS sentence exceeds the 64 MiB output limit"));
+        }
         let sample_count = count.checked_mul(channels)
             .ok_or(AudioError::InvalidBuffer("TTS pause sample count overflow"))?;
         let mut buffer = AudioBuffer::new(SampleFormat::F32, sample_count);
@@ -257,8 +275,7 @@ fn append_silence(
             },
             buffer,
         )?);
-        *next_sample_index = next_sample_index.checked_add(count as u64)
-            .ok_or(AudioError::InvalidBuffer("TTS pause sample clock overflow"))?;
+        *next_sample_index = next_index;
         *next_sequence = next_sequence.checked_add(1)
             .ok_or(AudioError::InvalidBuffer("TTS pause sequence overflow"))?;
         remaining -= count;
