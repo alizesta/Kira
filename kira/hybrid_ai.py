@@ -508,14 +508,28 @@ class HybridRouter:
     def _mark_failure(self, route, exc, secrets=()):
         kind, status, retryable, retry_after = classify(exc)
         base = int(route.get("cooldown", COOLDOWN_TRANSIENT) or 0)
+        model_cooldown = None
+        model_scope = self._model_cooldown_scope(route)
+        google_route = route_model.is_google(route.get("provider"), self._provider_cfg(route))
+        if status in (429, 503) or kind == "timeout":
+            try:
+                configured_model_cooldown = int(self.settings.get("chat_model_cooldown_seconds", 240))
+            except (TypeError, ValueError):
+                configured_model_cooldown = 240
+            model_cooldown = max(180, min(300, configured_model_cooldown, int(retry_after or 300)))
+
         if kind == "rate" or status == 429:
-            cooldown = min(max(retry_after or COOLDOWN_RATE_LIMIT, 30, base), 600)
+            if google_route and model_cooldown is not None:
+                cooldown = model_cooldown
+            else:
+                cooldown = min(max(retry_after or COOLDOWN_RATE_LIMIT, 30, base), 600)
         elif kind in ("auth", "model", "request", "missing"):
             cooldown = max(COOLDOWN_CONFIG, base)
         elif kind == "offline":
             cooldown = 0
         else:
             cooldown = base
+
         if cooldown > 0:
             deadline = time.monotonic() + cooldown
             self.runtime_state.set_cooldown(route["id"], deadline)
@@ -526,29 +540,22 @@ class HybridRouter:
                         if self._google_quota_scope(sibling) == scope:
                             self.runtime_state.set_cooldown(sibling["id"], deadline)
 
-        if status in (429, 503) or kind == "timeout":
-            try:
-                configured_model_cooldown = int(self.settings.get("chat_model_cooldown_seconds", 240))
-            except (TypeError, ValueError):
-                configured_model_cooldown = 240
-            model_cooldown = max(180, min(300, configured_model_cooldown, int(retry_after or 300)))
-            model_scope = self._model_cooldown_scope(route)
-            if model_scope:
-                model_deadline = time.monotonic() + model_cooldown
-                cooldown_until = (datetime.now(timezone.utc) + timedelta(seconds=model_cooldown)).isoformat(timespec="seconds")
-                self.runtime_state.set_model_cooldown(model_scope, model_deadline)
-                cooldown_fields = {
-                    "route_id": str(route.get("id") or ""),
-                    "provider": str(route.get("provider") or ""),
-                    "model": _bare_model_id(route.get("model") or ""),
-                    "status_code": status,
-                    "error_kind": kind,
-                    "cooldown_seconds": model_cooldown,
-                    "cooldown_until": cooldown_until,
-                }
-                request_trace("model_cooldown_started", **cooldown_fields)
-                if route_model.is_google(route.get("provider"), self._provider_cfg(route)):
-                    gemini_trace("model_cooldown_started", **cooldown_fields)
+        if model_cooldown is not None and model_scope:
+            model_deadline = time.monotonic() + model_cooldown
+            cooldown_until = (datetime.now(timezone.utc) + timedelta(seconds=model_cooldown)).isoformat(timespec="seconds")
+            self.runtime_state.set_model_cooldown(model_scope, model_deadline)
+            cooldown_fields = {
+                "route_id": str(route.get("id") or ""),
+                "provider": str(route.get("provider") or ""),
+                "model": _bare_model_id(route.get("model") or ""),
+                "status_code": status,
+                "error_kind": kind,
+                "cooldown_seconds": model_cooldown,
+                "cooldown_until": cooldown_until,
+            }
+            request_trace("model_cooldown_started", **cooldown_fields)
+            if google_route:
+                gemini_trace("model_cooldown_started", **cooldown_fields)
 
         quota_kind_value = str(getattr(exc, "quota", "") or "")
         permanent_quota = quota_kind_value == "no_free"
@@ -572,9 +579,12 @@ class HybridRouter:
                 "route-model", str(route.get("provider") or "").casefold(),
                 str(route.get("model") or "").casefold(),
             )
+            # A daily 429 follows the same short model cooldown as other transient
+            # rate limits; only a model with no free quota remains permanently blocked.
+            daily_cooldown = model_cooldown if model_cooldown is not None else 240
             self.runtime_state.set_quota_block(scope, {
                 "kind": quota_kind_value,
-                "expires_at": None if quota_kind_value == "no_free" else time.monotonic() + 86400,
+                "expires_at": None if quota_kind_value == "no_free" else time.monotonic() + daily_cooldown,
                 "route_id": str(route.get("id") or ""),
             })
         return kind, status, cooldown
