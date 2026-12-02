@@ -1230,9 +1230,13 @@ def _avatar_on_the_right(page, avatar_card, lang) -> None:
 # ---------------------------------------------------------------- controller wrappers
 
 def _paint_mood_face(context) -> None:
-    """Kira's mood face is a cat; Ren's is the bull of the markets."""
+    """Apply character-specific face artwork using the same active Session as the mood read."""
     face = getattr(context.views, "mood_emotion_icon", None)
-    if face is not None and _active_cid(context) == "ren":
+    session = getattr(getattr(context, "state", None), "cur", None)
+    character_id = str(getattr(session, "cid", "") or "").strip().lower()
+    if not character_id:
+        character_id = _active_cid(context)
+    if face is not None and character_id == "ren":
         face.setPixmap(make_icon("bull", normal="#ff5964", hover="#ffffff").pixmap(30, 30))
 
 
