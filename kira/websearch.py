@@ -321,8 +321,12 @@ def _gemini_search_models(primary: str | None = None) -> tuple[str, ...]:
     # Do not revive the legacy alias as a hidden default.
     if selected.lower() == "gemini-flash-latest":
         selected = ""
+    # Gemini 3.x text inference is free, but its Search grounding is not on the
+    # Free tier. Keep the Gemini 2.5 grounding-compatible models as a final
+    # no-cost Search fallback for accounts that cannot ground with 3.x.
+    legacy_free_grounding = ("gemini-2.5-flash", "gemini-2.5-flash-lite")
     candidates = []
-    for item in ((selected,) if selected else ()) + configured:
+    for item in ((selected,) if selected else ()) + configured + legacy_free_grounding:
         if item.startswith("gemini-") and item not in candidates:
             candidates.append(item)
     return tuple(candidates)
@@ -364,6 +368,25 @@ def _gemini_error_detail(response, api_key: str = "") -> str:
     if len(secret) >= 6:
         detail = detail.replace(secret, "[REDACTED]")
     return detail.strip()[:3500]
+
+
+def _gemini_search_permission_limited(response) -> bool:
+    """Whether a 403 explicitly denies Search grounding for a model/tier, not the API key."""
+    detail = _gemini_error_detail(response).casefold()
+    feature = any(term in detail for term in ("google search", "googlesearch", "grounding"))
+    restriction = any(
+        term in detail
+        for term in (
+            "not available",
+            "not supported",
+            "unsupported",
+            "not enabled",
+            "free tier",
+            "free-tier",
+            "this model",
+        )
+    )
+    return feature and restriction
 
 
 def _gemini_grounded_request(
@@ -432,8 +455,9 @@ def _gemini_grounded_request(
         if status == 200:
             return response, model
         errors.append(f"{model}: HTTP {status}" + (f" ({detail})" if detail else ""))
-        # Authentication/permission errors are key/account-wide, not model-specific.
-        if status in (401, 403):
+        # Invalid credentials are account-wide. A tier/model-specific grounding
+        # restriction may still allow the next compatible Gemini model.
+        if status == 401 or (status == 403 and not _gemini_search_permission_limited(response)):
             break
         if status not in GEMINI_SEARCH_RETRY_STATUSES and status < 500:
             break
