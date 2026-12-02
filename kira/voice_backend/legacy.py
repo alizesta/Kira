@@ -218,14 +218,14 @@ class LegacyVoiceBackend:
                     selected=bool(selected_input and selected_input in {token, endpoint.name, endpoint.stable_key()}),
                 ))
         if normalized in {"", "output"}:
-            for item in self._output_entries():
+            for index, item in enumerate(self._output_entries()):
                 endpoint, label, is_default = self._endpoint_from_output_entry(item)
                 result.append(DeviceStatus(
                     endpoint=endpoint,
                     direction="output",
                     label=label,
                     available=bool(label),
-                    is_default=is_default or not selected_output,
+                    is_default=is_default or (not selected_output and index == 0),
                     selected=bool(selected_output and selected_output in {
                         endpoint.name, endpoint.stable_key(), label
                     }),
@@ -514,12 +514,8 @@ class LegacyVoiceBackend:
             maximum = max(0, min(4096, int(limit)))
         except (TypeError, ValueError, OverflowError):
             maximum = 128
-        result: list[VoiceEvent] = []
-        for _ in range(maximum):
-            try:
-                result.append(self._events.get_nowait())
-            except queue.Empty:
-                break
+        if maximum == 0:
+            return []
         if self.asr_manager is not None:
             poll = getattr(self.asr_manager, "poll_events", None)
             if callable(poll):
@@ -533,13 +529,19 @@ class LegacyVoiceBackend:
                             "transcript_partial": "TranscriptPartial",
                             "error": "AsrError",
                         }.get(kind, kind)
-                        result.append(VoiceEvent(mapped, dict(raw), float(self._clock())))
+                        self._events.put(VoiceEvent(mapped, dict(raw), float(self._clock())))
                 except Exception as exc:
-                    result.append(VoiceEvent("AsrError", {
+                    self._events.put(VoiceEvent("AsrError", {
                         "code": "event_drain_failed",
                         "message": f"{type(exc).__name__}: {exc}",
                     }, float(self._clock())))
-        return result[:maximum]
+        result: list[VoiceEvent] = []
+        for _ in range(maximum):
+            try:
+                result.append(self._events.get_nowait())
+            except queue.Empty:
+                break
+        return result
 
     def poll_levels(self) -> Levels:
         if callable(self.levels_provider):
