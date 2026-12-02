@@ -1,0 +1,41 @@
+use crate::{AudioBuffer, AudioFrame, AudioResult, AudioSpec, RuntimeEvent, RuntimeRoute, TtsRequest};
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum VadResult { Silence, SpeechStarted { sample_index: u64 }, SpeechOngoing, SpeechEnded { sample_index: u64 } }
+pub trait CaptureDevice: Send {
+    fn open(&mut self, requested: AudioSpec) -> AudioResult<AudioSpec>;
+    fn start(&mut self) -> AudioResult<()>;
+    fn stop(&mut self) -> AudioResult<()>;
+    fn close(&mut self) -> AudioResult<()>;
+}
+pub trait PlaybackDevice: Send {
+    fn open(&mut self, requested: AudioSpec) -> AudioResult<AudioSpec>;
+    fn start(&mut self) -> AudioResult<()>;
+    fn submit(&mut self, frame: AudioFrame) -> AudioResult<()>;
+    fn stop(&mut self) -> AudioResult<()>;
+    fn close(&mut self) -> AudioResult<()>;
+}
+pub trait Resampler: Send {
+    fn input_spec(&self) -> AudioSpec;
+    fn output_spec(&self) -> AudioSpec;
+    fn process(&mut self, input: &AudioFrame, output: &mut AudioBuffer) -> AudioResult<usize>;
+    fn reset(&mut self);
+}
+pub trait VadEngine: Send { fn process(&mut self, frame: &AudioFrame) -> AudioResult<VadResult>; fn reset(&mut self); }
+pub trait AsrEngine: Send {
+    fn start_turn(&mut self, turn_epoch: u64, input_spec: AudioSpec) -> AudioResult<()>;
+    fn submit(&mut self, frame: AudioFrame) -> AudioResult<()>;
+    fn finish_turn(&mut self, turn_epoch: u64) -> AudioResult<()>;
+    fn cancel_turn(&mut self, turn_epoch: u64) -> AudioResult<()>;
+    fn drain_events(&mut self) -> AudioResult<Vec<RuntimeEvent>>;
+}
+pub trait TtsEngine: Send {
+    fn synthesize(&mut self, request: TtsRequest) -> AudioResult<Vec<AudioFrame>>;
+    fn cancel(&mut self, request_id: u64, turn_epoch: u64) -> AudioResult<()>;
+}
+pub trait ProviderTransport: Send {
+    fn connect(&mut self, route: RuntimeRoute) -> AudioResult<()>;
+    fn send_audio(&mut self, frame: AudioFrame) -> AudioResult<()>;
+    fn poll_events(&mut self) -> AudioResult<Vec<RuntimeEvent>>;
+    fn interrupt(&mut self, turn_epoch: u64) -> AudioResult<()>;
+    fn disconnect(&mut self) -> AudioResult<()>;
+}
