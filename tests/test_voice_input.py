@@ -203,6 +203,9 @@ class TextTests(unittest.TestCase):
         self.assertEqual(clean_transcript("زیرنویس"), "")
 
     def test_pause_grace_depends_on_how_the_sentence_ends(self):
+        self.assertEqual(grace_for("ساعت چنده؟"), 0.30)
+        self.assertEqual(grace_for("ساعت چنده"), 0.60)
+        self.assertEqual(grace_for("می‌خوام بدونم که"), 0.95)
         self.assertLess(grace_for("ساعت چنده؟"), grace_for("ساعت چنده"))
         self.assertLess(grace_for("ساعت چنده"), grace_for("می‌خوام بدونم که"))
         self.assertGreater(grace_for("آره،"), grace_for("آره."))
