@@ -426,7 +426,7 @@ impl TtsScheduler {
 
     pub fn is_idle(&self) -> bool {
         let state = lock_state(&self.shared);
-        state.pending.is_empty() && state.active.is_empty()
+        state.pending.is_empty() && state.active.is_empty() && state.events.is_empty()
     }
 
     pub fn shutdown(&mut self) {
@@ -689,6 +689,25 @@ mod tests {
             }
             _ => panic!("unexpected TTS event"),
         }
+        assert_eq!(calls.load(Ordering::Acquire), 1);
+    }
+
+    #[test]
+    fn scheduler_is_not_idle_until_ready_events_are_drained() {
+        let calls = Arc::new(AtomicUsize::new(0));
+        let engine = FakeEngine { calls: Arc::clone(&calls), fail_first: false, wait_for_cancel: false };
+        let scheduler = TtsScheduler::new(engine, TtsSchedulerConfig::default(), 1).expect("scheduler");
+        let (request, profile) = request(1, 1, "kira");
+        scheduler.submit(request, profile, 0).expect("submit");
+
+        let deadline = Instant::now() + Duration::from_secs(2);
+        while scheduler.metrics().synthesized == 0 && Instant::now() < deadline {
+            thread::sleep(Duration::from_millis(2));
+        }
+        assert_eq!(scheduler.metrics().synthesized, 1);
+        assert!(!scheduler.is_idle());
+        assert_eq!(scheduler.poll_events(1).len(), 1);
+        assert!(scheduler.is_idle());
         assert_eq!(calls.load(Ordering::Acquire), 1);
     }
 
