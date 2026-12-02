@@ -456,7 +456,7 @@ async fn run_one_session(
                         || event.contains("configuration failed")
                         || event.contains("could not initialize Live input framer")
                     {
-                        control.event("device_error", json!({"message": event}));
+                        control.event("device_error", json!({"message": event.clone()}));
                         return SessionExit::Fatal(format!("Rust Gemini Live audio device/runtime failure: {event}"));
                     }
                     control.event("recoverable_error", json!({"message": event}));
