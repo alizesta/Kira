@@ -19,7 +19,7 @@ pub use clean::clean_for_speech;
 pub use effects::{apply_pcm_effects_i16, PitchShiftConfig};
 pub use normalize::{normalize_fa, normalize_persian_tts_text};
 pub use numbers::{expand_persian_numbers, persian_number_words};
-pub use pcm::{join_wav_with_pauses, prepend_wav_silence, WavPcm};
+pub use pcm::{envelope_i16, join_wav_with_pauses, prepend_wav_silence, WavPcm};
 pub use prosody::{resolve_prosody, ProsodyProfile};
 pub use speech_text::{clean_transcript, grace_for, is_hallucination, merge_text};
 pub use split::{split_sentences, StreamSplitter};
