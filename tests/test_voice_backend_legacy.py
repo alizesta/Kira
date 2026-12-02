@@ -184,6 +184,45 @@ class LegacyVoiceBackendTests(unittest.TestCase):
         self.assertIn("RouteChanged", kinds)
         self.assertIn("PlaybackInterrupted", kinds)
 
+    def test_live_route_failure_uses_only_explicit_local_fallback(self):
+        calls = []
+
+        def route_setter(route, reason):
+            calls.append((route, reason))
+            if route == "gemini_live":
+                raise RuntimeError("live connection unavailable")
+            return RouteState(route, reason)
+
+        self.backend.route_setter = route_setter
+        self.settings["voice_local_fallback"] = True
+        state = self.backend.set_route("gemini_live")
+        self.assertEqual(state.route, "local")
+        self.assertIn("gemini_live_unavailable", state.reason)
+        self.assertEqual([route for route, _ in calls], ["gemini_live", "local"])
+        events = self.backend.drain_events()
+        self.assertIn("RouteFallback", [event.type for event in events])
+
+        calls.clear()
+        self.settings["voice_local_fallback"] = False
+        with self.assertRaisesRegex(RuntimeError, "fallback is disabled"):
+            self.backend.set_route("gemini_live")
+        self.assertEqual([route for route, _ in calls], ["gemini_live"])
+
+    def test_versioned_settings_snapshot_preserves_character_profiles(self):
+        snapshot = self.backend.settings_snapshot()
+        self.assertEqual(snapshot["schema_version"], 1)
+        self.assertNotIn("character_tts_profiles", snapshot["values"])
+        self.assertNotIn("active_character_id", snapshot["values"])
+        self.backend.apply_settings_snapshot({
+            "schema_version": 1,
+            "values": {"voice_rate": 137, "mic_sensitivity": 85},
+        })
+        self.assertEqual(self.settings["voice_rate"], 137)
+        self.assertEqual(self.settings["mic_sensitivity"], 85)
+        self.assertIs(self.settings["character_tts_profiles"], self.profiles)
+        with self.assertRaisesRegex(ValueError, "version"):
+            self.backend.apply_settings_snapshot({"schema_version": 99, "values": {}})
+
     def test_asr_file_transcription_and_levels(self):
         self.assertEqual(self.backend.transcribe_file("sample.wav"), "سلام")
         self.assertEqual(self.service.asr_manager.calls[0][0], "sample.wav")
