@@ -105,7 +105,9 @@ class RustRuntimeShenavaWorker:
                 self._pending_epochs.discard(epoch)
             if isinstance(exc, NativeASRError):
                 raise
-            raise NativeASRError("inference_failed", f"Rust ASR submission failed: {type(exc).__name__}: {exc}") from exc
+            detail = f"{type(exc).__name__}: {exc}"
+            code = "queue_full" if "queue is full" in str(exc).casefold() else "inference_failed"
+            raise NativeASRError(code, f"Rust ASR submission failed: {detail}") from exc
 
     def poll_events(self) -> list[dict[str, Any]]:
         with self._state_lock:
