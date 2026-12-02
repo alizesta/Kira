@@ -1,6 +1,7 @@
 """T5-B Desktop Interaction: the policy layer is tested with a fake backend (the real Win32 / UI Automation calls need Windows)."""
 import re
 import unittest
+from unittest import mock
 
 from kira.tools.builtin import build_registry
 from kira.tools.access import PathPolicy
