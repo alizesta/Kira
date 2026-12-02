@@ -441,7 +441,24 @@ impl PyTtsRuntime {
                     break;
                 }
                 Err((error, _frame)) => {
-                    push_event(py, events, "playback_error", pending.request_id, pending.turn_epoch, Some(&error.to_string()))?;
+                    let request_id = pending.request_id;
+                    let turn_epoch = pending.turn_epoch;
+                    self.pending_frames.retain(|queued| queued.request_id != request_id);
+                    let remove_request = if let Some(state) = self.requests.get_mut(&request_id) {
+                        state.cancelled = true;
+                        state.reclaimed_frames >= state.submitted_frames
+                    } else {
+                        false
+                    };
+                    if remove_request {
+                        self.requests.remove(&request_id);
+                    }
+                    let event_type = if matches!(error, AudioError::Cancelled { .. }) {
+                        "playback_cancelled"
+                    } else {
+                        "playback_error"
+                    };
+                    push_event(py, events, event_type, request_id, turn_epoch, Some(&error.to_string()))?;
                 }
             }
         }
