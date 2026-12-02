@@ -413,13 +413,13 @@ def transcribe_shenava_file(path, model_path=""):
     return transcribe_shenava(samples, SHENAVA_SAMPLE_RATE, model_path=model_path)
 
 
-def install_and_download_shenava_asr(repo_id=SHENAVA_REPO_ID, *, cancel_event=None):
-    """Install sherpa-onnx and download only the selected Shenava model and its required assets."""
+def install_and_download_shenava_asr(repo_id=SHENAVA_REPO_ID, *, cancel_event=None, install_runtime=True):
+    """Download Shenava assets, optionally installing the legacy Python runtime."""
     selected = str(repo_id or SHENAVA_REPO_ID).strip()
     model_filename = SHENAVA_MODEL_FILENAMES.get(selected)
     if not model_filename:
         raise ValueError(f"مخزن شنوا پشتیبانی نمی‌شود: {selected}")
-    if not shenava_ready():
+    if install_runtime and not shenava_ready():
         _install_voice_package("sherpa-onnx>=2.0.2,<3", cancel_event)
     if cancel_event is not None and cancel_event.is_set():
         raise RuntimeError("دانلود شنوا به‌دلیل خروج برنامه لغو شد.")
