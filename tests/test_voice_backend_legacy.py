@@ -1,0 +1,205 @@
+"""Legacy VoiceBackend adapter contract tests using injected, hardware-free doubles."""
+import unittest
+
+from kira.voice_backend.contracts import EndpointId, Levels, RouteState
+from kira.voice_backend.legacy import LegacyVoiceBackend
+from kira.voice_backend.native_flags import NativeFlagResolver
+
+
+class FakeSignal:
+    def __init__(self):
+        self.callbacks = []
+
+    def connect(self, callback):
+        self.callbacks.append(callback)
+
+    def emit(self, *args):
+        for callback in list(self.callbacks):
+            callback(*args)
+
+
+class FakeSpeaker:
+    def __init__(self):
+        self.started = FakeSignal()
+        self.finished = FakeSignal()
+        self.cancelled = FakeSignal()
+        self.level = FakeSignal()
+        self.error = FakeSignal()
+        self.settings = {}
+        self.spoken = []
+        self.stopped = 0
+
+    def speak(self, text, **kwargs):
+        self.spoken.append((text, kwargs))
+
+    def stop(self):
+        self.stopped += 1
+
+
+class FakeASRManager:
+    def __init__(self):
+        self.calls = []
+        self.events = []
+
+    def catalog(self):
+        return [{"id": "shenava", "name": "Shenava", "capabilities": ["offline"]}]
+
+    def discover(self, settings):
+        return {
+            "engine_id": "shenava", "engine_name": "Shenava", "model_id": "int8",
+            "ready": True, "initialized": True, "state": "ready",
+            "capabilities": ["offline"], "error_code": "", "error_message": "",
+        }
+
+    def transcribe_file(self, path, settings):
+        self.calls.append((path, settings))
+        return "سلام"
+
+    def poll_events(self):
+        events, self.events = self.events, []
+        return events
+
+    def set_settings(self, settings):
+        self.settings = settings
+
+
+class FakeVoiceService:
+    def __init__(self, settings):
+        self.speaker = FakeSpeaker()
+        self.settings = settings
+        self.asr_manager = FakeASRManager()
+        self.tts_bridge = type("Bridge", (), {"backends": {}})()
+        self.is_active = False
+
+    def speak(self, text, *, character_id=None):
+        self.speaker.speak(text, character_id=character_id)
+        return True
+
+    def stop_speaking(self):
+        self.speaker.stop()
+
+    def is_speaking(self):
+        return self.is_active
+
+
+class FakeListener:
+    def __init__(self):
+        self.heard = FakeSignal()
+        self.partial_heard = FakeSignal()
+        self.interrupted = FakeSignal()
+        self.state = FakeSignal()
+        self.note = FakeSignal()
+        self.error = FakeSignal()
+        self.finished = FakeSignal()
+        self.running = False
+        self.stopped = False
+
+    def start(self):
+        self.running = True
+
+    def stop(self):
+        self.stopped = True
+        self.running = False
+        self.finished.emit()
+
+    def isRunning(self):
+        return self.running
+
+
+class LegacyVoiceBackendTests(unittest.TestCase):
+    def setUp(self):
+        self.profiles = {"mika": {"engine": "kitten"}}
+        self.settings = {
+            "voice_engine": "local",
+            "mic_device": "",
+            "output_device": "",
+            "character_tts_profiles": self.profiles,
+            "voice_native_components": {},
+        }
+        self.service = FakeVoiceService(self.settings)
+        self.input_entries = [{
+            "index": 4, "name": "USB Microphone", "hostapi": "WASAPI",
+            "label": "USB Microphone — WASAPI", "value": "kira-pa-v1:usb-mic",
+            "is_default": True,
+        }]
+        self.output_entries = [{
+            "name": "Speakers (USB)", "label": "Speakers (USB)", "is_default": True,
+        }]
+        self.listener = FakeListener()
+        self.backend = LegacyVoiceBackend(
+            self.service,
+            self.settings,
+            input_devices_provider=lambda: self.input_entries,
+            output_devices_provider=lambda: self.output_entries,
+            listener_factory=lambda _settings: self.listener,
+            route_setter=lambda route, reason: RouteState(route, reason),
+            levels_provider=lambda: {"input_rms": 0.25, "output_rms": 0.5},
+            native_flags=NativeFlagResolver(
+                environ={},
+                probes={
+                    key: (lambda: (True, ""))
+                    for key in ("asr", "tts", "voice_text", "gemini_live_audio", "gemini_live_transport")
+                },
+            ),
+            clock=lambda: 10.0,
+        )
+
+    def test_lists_devices_from_injected_providers_without_hardware(self):
+        devices = self.backend.list_devices()
+        self.assertEqual(len(devices), 2)
+        mic = next(item for item in devices if item.direction == "input")
+        speaker = next(item for item in devices if item.direction == "output")
+        self.assertEqual(mic.endpoint.name, "USB Microphone")
+        self.assertEqual(mic.setting_value, "kira-pa-v1:usb-mic")
+        self.assertTrue(mic.is_default)
+        self.assertEqual(speaker.setting_value, "Speakers (USB)")
+
+    def test_select_devices_preserves_legacy_input_token_and_output_name(self):
+        self.backend.select_devices(
+            EndpointId(host_api="WASAPI", name="USB Microphone", index=4),
+            EndpointId(host_api="Qt", name="Speakers (USB)"),
+        )
+        self.assertEqual(self.settings["mic_device"], "kira-pa-v1:usb-mic")
+        self.assertEqual(self.settings["output_device"], "Speakers (USB)")
+        self.assertIs(self.settings["character_tts_profiles"], self.profiles)
+
+    def test_settings_update_preserves_character_profiles_and_syncs_services(self):
+        self.backend.update_settings({"voice_rate": 130, "character_tts_profiles": {"bad": {}}})
+        self.assertEqual(self.settings["voice_rate"], 130)
+        self.assertIs(self.settings["character_tts_profiles"], self.profiles)
+        self.assertIs(self.service.settings, self.settings)
+        self.assertIs(self.service.asr_manager.settings, self.settings)
+
+    def test_route_speech_interrupt_and_events_use_typed_contract(self):
+        state = self.backend.set_route("gemini_live", "user selected")
+        self.assertEqual(state, RouteState("gemini_live", "user selected"))
+        self.backend.speak_test("سلام", character_id="mika")
+        self.assertEqual(self.service.speaker.spoken[0][0], "سلام")
+        self.assertTrue(self.backend.interrupt())
+        events = self.backend.drain_events()
+        kinds = [event.type for event in events]
+        self.assertIn("RouteChanged", kinds)
+        self.assertIn("PlaybackInterrupted", kinds)
+
+    def test_asr_file_transcription_and_levels(self):
+        self.assertEqual(self.backend.transcribe_file("sample.wav"), "سلام")
+        self.assertEqual(self.service.asr_manager.calls[0][0], "sample.wav")
+        self.assertEqual(self.backend.poll_levels(), Levels(input_rms=0.25, output_rms=0.5))
+
+    def test_mic_test_lifecycle_is_injected(self):
+        self.assertTrue(self.backend.start_mic_test())
+        self.listener.heard.emit("متن")
+        self.assertEqual(self.backend.drain_events()[0].type, "TranscriptFinal")
+        self.assertTrue(self.backend.stop_mic_test())
+        self.assertTrue(self.listener.stopped)
+
+    def test_speaker_signals_become_runtime_shaped_events(self):
+        self.service.speaker.started.emit()
+        self.service.speaker.level.emit(0.75)
+        events = self.backend.drain_events()
+        self.assertEqual([event.type for event in events], ["PlaybackStarted", "Levels"])
+        self.assertEqual(events[0].timestamp, 10.0)
+
+
+if __name__ == "__main__":
+    unittest.main()
