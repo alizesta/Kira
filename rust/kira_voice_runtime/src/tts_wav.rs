@@ -122,7 +122,8 @@ fn render_backend<B: WavSynthesisBackend>(
             return Err(AudioError::Cancelled { turn_epoch: request.turn_epoch });
         }
         let source_frames = decode_pcm_wav(&payload, request.turn_epoch)?;
-        let converted = convert_to_output_spec(source_frames, output_spec)?;
+        let mut converted = convert_to_output_spec(source_frames, output_spec)?;
+        apply_profile_volume(&mut converted, profile.volume_milli)?;
         append_frames(
             &mut output_frames, converted, request.turn_epoch,
             &mut next_sample_index, &mut next_sequence,
@@ -181,6 +182,24 @@ fn split_tts_clauses(text: &str) -> Vec<String> {
     let tail = current.trim();
     if !tail.is_empty() { clauses.push(tail.to_owned()); }
     clauses
+}
+
+fn apply_profile_volume(frames: &mut [AudioFrame], volume_milli: u16) -> AudioResult<()> {
+    let gain = f32::from(volume_milli) / 1000.0;
+    for frame in frames {
+        let valid_samples = frame.buffer.valid_samples();
+        let samples = frame.buffer.f32_capacity_mut()?;
+        if valid_samples > samples.len() {
+            return Err(AudioError::InvalidBuffer("TTS output valid sample count exceeds its buffer"));
+        }
+        for sample in samples.iter_mut().take(valid_samples) {
+            if !sample.is_finite() {
+                return Err(AudioError::InvalidBuffer("TTS output contains a non-finite sample"));
+            }
+            *sample = (*sample * gain).clamp(-1.0, 1.0);
+        }
+    }
+    Ok(())
 }
 
 fn append_frames(
