@@ -30,7 +30,7 @@ VOICE_SETTING_SPECS: tuple[VoiceSettingSpec, ...] = (
     VoiceSettingSpec("stt_language", "stt_lang", "currentText"),
     VoiceSettingSpec("stream_speech", "stream_chk", "isChecked"),
     VoiceSettingSpec("voice_engine", "voice_engine", "currentData"),
-    VoiceSettingSpec("tts_engine"),  # derived from default_tts_backend; keep legacy Piper/Kitten callers in sync
+    VoiceSettingSpec("tts_engine", "tts_engine", "currentData"),  # collected for completeness, then normalized to the legacy local engine
     VoiceSettingSpec("default_tts_backend", "tts_backend", "currentData"),
     VoiceSettingSpec("gemini_voice", "gemini_voice", "currentData"),
     VoiceSettingSpec("kitten_model", "kitten_model", "currentData"),
