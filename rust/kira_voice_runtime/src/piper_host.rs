@@ -75,7 +75,7 @@ impl PiperProcessBackend {
         )
     }
 
-    fn ensure_host(&mut self) -> AudioResult<()> {
+    fn ensure_host(&mut self, cancellation: &TtsCancellationToken, turn_epoch: u64) -> AudioResult<()> {
         let stale = match self.host.as_mut() {
             Some(host) => match host.child.try_wait() {
                 Ok(Some(_)) => true,
@@ -147,17 +147,31 @@ impl PiperProcessBackend {
             return Err(AudioError::EngineFailure(format!("runtime_missing: could not start Piper IPC reader: {error}")));
         }
         let mut host = PiperHost { child, stdin, responses: response_rx };
-        let ready_line = match host.responses.recv_timeout(self.startup_timeout) {
-            Ok(Ok(line)) => line,
-            Ok(Err(error)) => {
+        let startup_deadline = Instant::now() + self.startup_timeout;
+        let ready_line = loop {
+            if cancellation.is_cancelled() {
                 let _ = host.child.kill();
                 let _ = host.child.wait();
-                return Err(AudioError::EngineFailure(format!("runtime_incompatible: {error}")));
+                return Err(AudioError::Cancelled { turn_epoch });
             }
-            Err(error) => {
-                let _ = host.child.kill();
-                let _ = host.child.wait();
-                return Err(AudioError::EngineFailure(format!("initialization_failed: Piper readiness failed: {error}")));
+            match host.responses.recv_timeout(Duration::from_millis(10)) {
+                Ok(Ok(line)) => break line,
+                Ok(Err(error)) => {
+                    let _ = host.child.kill();
+                    let _ = host.child.wait();
+                    return Err(AudioError::EngineFailure(format!("runtime_incompatible: {error}")));
+                }
+                Err(RecvTimeoutError::Disconnected) => {
+                    let _ = host.child.kill();
+                    let _ = host.child.wait();
+                    return Err(AudioError::EngineFailure("runtime_incompatible: Piper readiness channel disconnected".to_owned()));
+                }
+                Err(RecvTimeoutError::Timeout) if Instant::now() >= startup_deadline => {
+                    let _ = host.child.kill();
+                    let _ = host.child.wait();
+                    return Err(AudioError::EngineFailure("initialization_failed: Piper readiness timed out".to_owned()));
+                }
+                Err(RecvTimeoutError::Timeout) => {}
             }
         };
         let ready: Value = match serde_json::from_str(&ready_line) {
@@ -210,7 +224,7 @@ impl WavSynthesisBackend for PiperProcessBackend {
         if profile.engine != crate::TtsEngineKind::Piper {
             return Err(AudioError::InvalidConfiguration("Piper process backend received a non-Piper profile"));
         }
-        self.ensure_host()?;
+        self.ensure_host(cancellation, request.turn_epoch)?;
         let file_id = self.next_file_id;
         self.next_file_id = self.next_file_id.checked_add(1)
             .ok_or(AudioError::InvalidState("Piper temporary file sequence exhausted"))?;
