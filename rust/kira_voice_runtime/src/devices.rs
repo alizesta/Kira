@@ -229,17 +229,23 @@ fn resolve_device(host: &cpal::Host, requested: Option<&EndpointId>, direction: 
     let host_api = host.id().name().to_owned();
     if let Some(wanted) = requested {
         let devices = host.devices().map_err(|e| AudioError::DeviceFailure(e.to_string()))?;
+        let mut name_match = None;
         for (index, device) in devices.enumerate() {
             let name = match device.name() { Ok(name) => name, Err(_) => continue };
             let supported = match direction {
                 EndpointDirection::Input => device.supported_input_configs().map(|mut c| c.next().is_some()).unwrap_or(false),
                 EndpointDirection::Output => device.supported_output_configs().map(|mut c| c.next().is_some()).unwrap_or(false),
             };
-            if supported && wanted.name == name && (wanted.host_api.is_empty() || wanted.host_api == host_api)
-                && wanted.index.map_or(true, |wanted_index| wanted_index == index) {
-                return Ok((device, EndpointId { host_api, name, index: Some(index) }));
+            let host_matches = wanted.host_api.is_empty() || wanted.host_api == host_api;
+            if !supported || wanted.name != name || !host_matches { continue; }
+            let resolved = EndpointId { host_api: host_api.clone(), name, index: Some(index) };
+            if wanted.index.map_or(true, |wanted_index| wanted_index == index) {
+                return Ok((device, resolved));
             }
+            if name_match.is_none() { name_match = Some((device, resolved)); }
         }
+        // PortAudio and CPAL enumeration indices can differ; preserve a unique host/name match.
+        if let Some((device, endpoint)) = name_match { return Ok((device, endpoint)); }
     }
     let device = match direction {
         EndpointDirection::Input => host.default_input_device(),
