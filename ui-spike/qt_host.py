@@ -48,8 +48,8 @@ class SpikeWindow(QMainWindow):
     def apply_window_effect(self, effect: str) -> None:
         accepted = apply_effect(int(self.winId()), effect)
         self.support_label.setText(
-            f"DWM request accepted: {effect}" if accepted
-            else f"DWM request not accepted: {effect}"
+            f"DWM call completed: {effect}" if accepted
+            else f"DWM call failed: {effect}"
         )
 
 
