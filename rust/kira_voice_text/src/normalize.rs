@@ -2,7 +2,11 @@ use regex::Regex;
 use std::sync::OnceLock;
 use unicode_normalization::UnicodeNormalization;
 
-fn re(pattern:&str)->Regex { Regex::new(pattern).expect("static regex") }
+fn replace_all(cell:&OnceLock<Option<Regex>>,pattern:&str,input:&str,replacement:&str)->String {
+ cell.get_or_init(||Regex::new(pattern).ok()).as_ref()
+  .map(|rx|rx.replace_all(input,replacement).into_owned())
+  .unwrap_or_else(||input.to_owned())
+}
 const TECH_TERMS:&[(&str,&str)]=&[
  ("chatgpt","چت‌جی‌پی‌تی"),("kira","کیرا"),("gemini","جِمِنای"),("ollama","اُلاما"),
  ("elevenlabs","اِلِوِن‌لَبز"),("openai","اوپن‌ای‌آی"),("deepseek","دیپ‌سیک"),
@@ -17,8 +21,8 @@ const TECH_TERMS:&[(&str,&str)]=&[
 ];
 fn technical_term_patterns()->&'static Vec<(Regex,&'static str)> {
  static PATTERNS:OnceLock<Vec<(Regex,&'static str)>>=OnceLock::new();
- PATTERNS.get_or_init(||TECH_TERMS.iter().map(|(term,spoken)|{
-  (re(&format!(r"(?i){}",Regex::escape(term))),*spoken)
+ PATTERNS.get_or_init(||TECH_TERMS.iter().filter_map(|(term,spoken)|{
+  Regex::new(&format!(r"(?i){}",Regex::escape(term))).ok().map(|rx|(rx,*spoken))
  }).collect())
 }
 fn replace_chars(input:&str,tts:bool)->String {
@@ -34,7 +38,7 @@ fn replace_chars(input:&str,tts:bool)->String {
  }out
 }
 pub fn normalize_fa(input:&str)->String {
- static WS:OnceLock<Regex>=OnceLock::new();
+ static WS:OnceLock<Option<Regex>>=OnceLock::new();
  let mut value=replace_chars(input,false);
  value.retain(|c|!matches!(c as u32,0x064b..=0x065f|0x0670));
  let chars:Vec<char>=value.chars().collect();let mut joined=String::with_capacity(value.len());let mut i=0;
@@ -52,22 +56,22 @@ pub fn normalize_fa(input:&str)->String {
  }
  let mut out=String::new();let mut it=joined.chars().peekable();
  while let Some(c)=it.next(){out.push(c);if ".!؟?،,".contains(c){let mut repeats=0;while it.peek()==Some(&c){it.next();repeats+=1;}if repeats<2{for _ in 0..repeats{out.push(c);}}}}
- WS.get_or_init(||re(r"\s+")).replace_all(&out," ").trim().to_owned()
+ replace_all(&WS,r"\s+",&out," ").trim().to_owned()
 }
 pub fn normalize_persian_tts_text(input:&str)->String {
- static SPACE:OnceLock<Regex>=OnceLock::new();
- static ZWNJ:OnceLock<Regex>=OnceLock::new();
- static MI_PREFIX:OnceLock<Regex>=OnceLock::new();
- static SUFFIX:OnceLock<Regex>=OnceLock::new();
- static PUNCT_SPACE:OnceLock<Regex>=OnceLock::new();
- static PUNCT_JOIN:OnceLock<Regex>=OnceLock::new();
- static DOUBLE_SPACE:OnceLock<Regex>=OnceLock::new();
+ static SPACE:OnceLock<Option<Regex>>=OnceLock::new();
+ static ZWNJ:OnceLock<Option<Regex>>=OnceLock::new();
+ static MI_PREFIX:OnceLock<Option<Regex>>=OnceLock::new();
+ static SUFFIX:OnceLock<Option<Regex>>=OnceLock::new();
+ static PUNCT_SPACE:OnceLock<Option<Regex>>=OnceLock::new();
+ static PUNCT_JOIN:OnceLock<Option<Regex>>=OnceLock::new();
+ static DOUBLE_SPACE:OnceLock<Option<Regex>>=OnceLock::new();
  let mut value:String=replace_chars(input,true).nfc().collect();
  value=value.replace("\r\n","\n").replace('\r',"\n");
- value=SPACE.get_or_init(||re(r"[ \t\u{00a0}\u{2009}]+")).replace_all(&value," ").into_owned();
- value=ZWNJ.get_or_init(||re(r"\s*\u{200c}\s*")).replace_all(&value,"\u{200c}").into_owned();
- value=MI_PREFIX.get_or_init(||re(r"(^|\s)(ن?می)\s+([آ-ی])")).replace_all(&value,"$1$2\u{200c}$3").into_owned();
- value=SUFFIX.get_or_init(||re(r"([آ-ی])\s+(ها|های|هایی|تر|ترین)([،؛؟.!,:; ]|$)")).replace_all(&value,"$1\u{200c}$2$3").into_owned();
+ value=replace_all(&SPACE,r"[ \t\u{00a0}\u{2009}]+",&value," ");
+ value=replace_all(&ZWNJ,r"\s*\u{200c}\s*",&value,"\u{200c}");
+ value=replace_all(&MI_PREFIX,r"(^|\s)(ن?می)\s+([آ-ی])",&value,"$1$2\u{200c}$3");
+ value=replace_all(&SUFFIX,r"([آ-ی])\s+(ها|های|هایی|تر|ترین)([،؛؟.!,:; ]|$)",&value,"$1\u{200c}$2$3");
  if value.chars().any(|c|('\u{0600}'..='\u{06ff}').contains(&c)) {
   for (pattern,spoken) in technical_term_patterns() {
    let mut rebuilt=String::with_capacity(value.len());let mut last=0;
@@ -82,7 +86,7 @@ pub fn normalize_persian_tts_text(input:&str)->String {
   for (i,c) in chars.iter().enumerate(){if *c==','&&!(i>0&&i+1<chars.len()&&chars[i-1].is_ascii_digit()&&chars[i+1].is_ascii_digit()){converted.push('،');}else{converted.push(*c);}}
   value=converted.replace(';',"؛").replace('?',"؟");
  }
- value=PUNCT_SPACE.get_or_init(||re(r"\s+([،؛؟!,:;])")).replace_all(&value,"$1").into_owned();
- value=PUNCT_JOIN.get_or_init(||re(r"([،؛؟!])([^\s])")).replace_all(&value,"$1 $2").into_owned();
- DOUBLE_SPACE.get_or_init(||re(r" {2,}")).replace_all(&value," ").trim().to_owned()
+ value=replace_all(&PUNCT_SPACE,r"\s+([،؛؟!,:;])",&value,"$1");
+ value=replace_all(&PUNCT_JOIN,r"([،؛؟!])([^\s])",&value,"$1 $2");
+ replace_all(&DOUBLE_SPACE,r" {2,}",&value," ").trim().to_owned()
 }
