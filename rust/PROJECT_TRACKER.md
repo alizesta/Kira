@@ -170,7 +170,7 @@ Crate/module names are a starting proposal, not permission to duplicate an exist
 
 ## Voice Task 1B — Persian Text Front-End, Prosody & In-Process Audio Effects
 
-**Status:** [x] DONE — IMPLEMENTATION COMPLETE; OWNER BUILD/PARITY/A-B VERIFICATION PENDING.
+**Status:** [x] OWNER APPROVED — IMPLEMENTATION COMPLETE; OWNER BUILD/PARITY/A-B VERIFICATION PENDING.
 
 **Dependency register**
 - `regex = 1` (MIT OR Apache-2.0) for deterministic parsing.
@@ -207,7 +207,7 @@ Crate/module names are a starting proposal, not permission to duplicate an exist
 
 ## Voice Task 1C — Native Persian Ezafe
 
-**Status:** [ ] BLOCKED — AFTER TASKS 1B AND 0B
+**Status:** [~] - @Agent — CLAIMED; IMPLEMENTATION UNDERWAY (TASKS 1B AND 0B DEPENDENCIES MET; MODEL LICENSE / PINNED ONNX RUNTIME HOST DETAILS STILL UNDER REVIEW).
 
 **Depends on:** Voice Task 1B and Voice Task 0B.
 
