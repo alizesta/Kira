@@ -16,11 +16,14 @@ Rules enforced here (in code, not in the prompt)
 """
 from __future__ import annotations
 
+import csv
 import json
 import os
 import re
+import subprocess
 import sys
 import time
+import uuid
 
 from .registry import Param, ToolError, READ, ACTION, SENSITIVE, DENIED, redact_secrets
 from .wincontrol import Capability, WinModule
@@ -212,6 +215,168 @@ class Win32Backend:
     def close(self, hwnd: int) -> None:
         self._need().PostMessageW(int(hwnd), 0x0010, 0, 0)                     # WM_CLOSE: the app may ask to save, like clicking X
 
+    def process_snapshot(self) -> list[dict]:
+        """Read live process identity; invisible tray processes are included."""
+        from . import sysinfo
+
+        ps = sysinfo.psutil
+        if ps is not None:
+            found = []
+            try:
+                for proc in ps.process_iter(["pid", "ppid", "name", "exe", "create_time"]):
+                    try:
+                        info = proc.info
+                        name = str(info.get("name") or "").strip()
+                        if name:
+                            found.append({
+                                "pid": int(info["pid"]), "ppid": int(info.get("ppid") or 0),
+                                "name": name, "exe": str(info.get("exe") or ""),
+                                "create_time": info.get("create_time"),
+                            })
+                    except (ps.NoSuchProcess, ps.AccessDenied, ps.ZombieProcess, KeyError, TypeError, ValueError):
+                        continue
+            except Exception:  # noqa: BLE001
+                found = []
+            if found:
+                return found
+
+        if not IS_WIN:
+            raise ToolError("خواندن پردازه‌های زنده فقط روی ویندوز ممکن است.")
+        output = sysinfo._run(["tasklist", "/FO", "CSV", "/NH"], timeout=8)
+        if not output.strip():
+            raise ToolError("فهرست پردازه‌ها خوانده نشد؛ بسته‌شدن واقعی قابل تأیید نیست.")
+        found = []
+        for row in csv.reader(output.splitlines()):
+            if len(row) < 2:
+                continue
+            try:
+                pid = int(str(row[1]).replace(",", "").strip())
+            except (TypeError, ValueError):
+                continue
+            found.append({"pid": pid, "ppid": 0, "name": str(row[0]).strip(), "exe": "", "create_time": None})
+        if not found:
+            raise ToolError("فهرست پردازه‌های ویندوز قابل‌خواندن نبود؛ بسته‌شدن واقعی قابل تأیید نیست.")
+        return found
+
+    def request_steam_exit(self, processes: list[dict]) -> str:
+        """Request a real Steam shutdown, not merely hiding its main window."""
+        self._need()
+        steam = next(
+            (item for item in processes
+             if str(item.get("name") or "").casefold() == "steam.exe" and item.get("exe")),
+            None,
+        )
+        attempted = []
+        if steam:
+            try:
+                subprocess.Popen(
+                    [str(steam["exe"]), "-shutdown"],
+                    stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                    shell=False, creationflags=0x08000000,
+                )
+                attempted.append("steam.exe -shutdown")
+            except (OSError, ValueError):
+                pass
+        try:
+            os.startfile("steam://exit")
+            attempted.append("steam://exit")
+        except (AttributeError, OSError, ValueError):
+            pass
+        return " + ".join(attempted)
+
+    def terminate_processes(self, processes: list[dict]) -> list[str]:
+        """Stop only the verified PIDs supplied by a recently confirmed close request."""
+        if not IS_WIN:
+            raise ToolError("توقف اجباری پردازه فقط روی ویندوز ممکن است.")
+        from . import sysinfo
+
+        ps = sysinfo.psutil
+        failures = []
+        if ps is not None:
+            targets = []
+            for item in processes:
+                pid = int(item.get("pid") or 0)
+                if pid <= 0:
+                    continue
+                try:
+                    proc = ps.Process(pid)
+                    if proc.name().casefold() != str(item.get("name") or "").casefold():
+                        failures.append(f"PID {pid}: هویت پردازه تغییر کرده است")
+                        continue
+                    expected_exe = str(item.get("exe") or "")
+                    if expected_exe:
+                        try:
+                            current_exe = proc.exe()
+                        except (ps.AccessDenied, ps.NoSuchProcess):
+                            current_exe = ""
+                        if current_exe and os.path.normcase(current_exe) != os.path.normcase(expected_exe):
+                            failures.append(f"PID {pid}: مسیر اجرایی تغییر کرده است")
+                            continue
+                    expected_created = item.get("create_time")
+                    if expected_created is not None:
+                        try:
+                            if abs(float(proc.create_time()) - float(expected_created)) > 0.01:
+                                failures.append(f"PID {pid}: شناسهٔ پردازه دوباره استفاده شده است")
+                                continue
+                        except (ps.AccessDenied, ps.NoSuchProcess):
+                            pass
+                    targets.append(proc)
+                except ps.NoSuchProcess:
+                    continue
+                except ps.AccessDenied:
+                    failures.append(f"PID {pid}: دسترسی برای توقف وجود ندارد")
+
+            for proc in targets:
+                try:
+                    proc.terminate()
+                except ps.NoSuchProcess:
+                    pass
+                except ps.AccessDenied:
+                    failures.append(f"PID {proc.pid}: دسترسی برای توقف وجود ندارد")
+                except Exception as exc:  # noqa: BLE001
+                    failures.append(f"PID {proc.pid}: {type(exc).__name__}")
+            try:
+                _gone, alive = ps.wait_procs(targets, timeout=2)
+            except Exception:  # noqa: BLE001
+                alive = targets
+            for proc in alive:
+                try:
+                    proc.kill()
+                except ps.NoSuchProcess:
+                    pass
+                except ps.AccessDenied:
+                    failures.append(f"PID {proc.pid}: دسترسی Administrator لازم است")
+                except Exception as exc:  # noqa: BLE001
+                    failures.append(f"PID {proc.pid}: {type(exc).__name__}")
+            try:
+                ps.wait_procs(alive, timeout=2)
+            except Exception:  # noqa: BLE001
+                pass
+            return failures
+
+        from .sysinfo import _process_name
+        for item in processes:
+            pid = int(item.get("pid") or 0)
+            expected = str(item.get("name") or "").casefold()
+            current = _process_name(pid)
+            if not current:
+                continue
+            if current.casefold() != expected:
+                failures.append(f"PID {pid}: هویت پردازه تغییر کرده است")
+                continue
+            try:
+                result = subprocess.run(
+                    ["taskkill", "/PID", str(pid), "/T", "/F"],
+                    capture_output=True, text=True, timeout=8, shell=False,
+                    creationflags=0x08000000,
+                )
+                if result.returncode != 0:
+                    detail = str(result.stderr or result.stdout or "taskkill failed").strip()[:120]
+                    failures.append(f"PID {pid}: {detail}")
+            except (OSError, subprocess.SubprocessError) as exc:
+                failures.append(f"PID {pid}: {type(exc).__name__}")
+        return failures
+
     def show(self, hwnd: int, state: str) -> None:
         code = {"minimize": 6, "maximize": 3, "restore": 9}[state]
         self._need().ShowWindow(int(hwnd), code)
@@ -335,17 +500,110 @@ class Win32Backend:
 
 # =============================================================================================== policy
 class DesktopTools:
+    FORCE_CLOSE_TTL = 180.0
+    STEAM_PROCESSES = {"steam.exe", "steamwebhelper.exe", "steamservice.exe"}
+
     def __init__(self, backend=None, own_pid: int | None = None, sleep=time.sleep):
         self.b = backend or Win32Backend()
         self.own_pid = own_pid if own_pid is not None else os.getpid()
         self._sleep = sleep
+        self._pending_closes: dict[str, dict] = {}
 
-    # ---- window resolution ----
     @staticmethod
-    def _stem(w: dict) -> str:
-        return os.path.splitext(str(w.get("process") or "").lower())[0].replace(" ", "")
+    def _same_process(expected: dict, current: dict) -> bool:
+        if str(expected.get("name") or "").casefold() != str(current.get("name") or "").casefold():
+            return False
+        expected_exe, current_exe = str(expected.get("exe") or ""), str(current.get("exe") or "")
+        if expected_exe and current_exe and os.path.normcase(expected_exe) != os.path.normcase(current_exe):
+            return False
+        expected_created, current_created = expected.get("create_time"), current.get("create_time")
+        if expected_created is not None and current_created is not None:
+            try:
+                if abs(float(expected_created) - float(current_created)) > 0.01:
+                    return False
+            except (TypeError, ValueError):
+                return False
+        return True
 
-    def resolve(self, ref: str, wins: list | None = None) -> dict:
+    def _process_family(self, window: dict) -> list[dict]:
+        """Resolve the app process tree; Steam owns three named process families."""
+        snapshot = self.b.process_snapshot()
+        by_pid = {int(item.get("pid") or 0): item for item in snapshot if int(item.get("pid") or 0) > 0}
+        pid = int(window.get("pid") or 0)
+        if pid == self.own_pid:
+            raise ToolError("پردازهٔ خود Kira هرگز متوقف نمی‌شود.", DENIED)
+        target = by_pid.get(pid)
+        if target is None:
+            raise ToolError("پردازهٔ پنجره در فهرست زنده پیدا نشد؛ بسته‌شدن واقعی قابل تأیید نیست.")
+
+        name = str(target.get("name") or window.get("process") or "").casefold()
+        if name in self.STEAM_PROCESSES:
+            family = [dict(item) for item in snapshot if str(item.get("name") or "").casefold() in self.STEAM_PROCESSES]
+            if not any(int(item.get("pid") or 0) == pid for item in family):
+                raise ToolError("پردازهٔ Steam در فهرست زنده پیدا نشد؛ خروج آن قابل تأیید نیست.")
+            return family
+
+        root = target
+        while int(root.get("ppid") or 0) in by_pid:
+            parent = by_pid[int(root["ppid"])]
+            if str(parent.get("name") or "").casefold() != name:
+                break
+            root = parent
+        family_pids = {int(root["pid"])}
+        changed = True
+        while changed:
+            changed = False
+            for item in snapshot:
+                item_pid = int(item.get("pid") or 0)
+                if item_pid not in family_pids and int(item.get("ppid") or 0) in family_pids:
+                    family_pids.add(item_pid)
+                    changed = True
+        family = [dict(item) for item in snapshot if int(item.get("pid") or 0) in family_pids]
+        if not family:
+            raise ToolError("پردازهٔ برنامه پیدا نشد؛ بسته‌شدن واقعی قابل تأیید نیست.")
+        return family
+
+    def _remaining_processes(self, expected: list[dict]) -> list[dict]:
+        snapshot = self.b.process_snapshot()
+        by_pid = {int(item.get("pid") or 0): item for item in snapshot}
+        return [
+            dict(by_pid[int(item["pid"])])
+            for item in expected
+            if int(item.get("pid") or 0) in by_pid
+            and self._same_process(item, by_pid[int(item["pid"])])
+        ]
+
+    def _remember_force_close(self, window: dict, processes: list[dict]) -> str:
+        now = time.monotonic()
+        self._pending_closes = {
+            key: value for key, value in self._pending_closes.items()
+            if now - value["created"] <= self.FORCE_CLOSE_TTL
+        }
+        close_id = uuid.uuid4().hex[:12]
+        self._pending_closes[close_id] = {
+            "created": now, "window": dict(window),
+            "processes": [dict(item) for item in processes],
+        }
+        while len(self._pending_closes) > 16:
+            oldest = min(self._pending_closes, key=lambda key: self._pending_closes[key]["created"])
+            self._pending_closes.pop(oldest, None)
+        return close_id
+
+    def _force_close_ticket(self, close_id: str) -> tuple[dict, list[dict]]:
+        key = str(close_id or "").strip()
+        entry = self._pending_closes.get(key)
+        if entry is None:
+            raise ToolError("درخواست بستن اجباری پیدا نشد یا قبلاً مصرف شده است؛ ابتدا دوباره بستن برنامه را درخواست کن.")
+        if time.monotonic() - entry["created"] > self.FORCE_CLOSE_TTL:
+            self._pending_closes.pop(key, None)
+            raise ToolError("درخواست بستن اجباری منقضی شده است؛ برای امنیت دوباره برنامه را انتخاب کن.")
+        alive = self._remaining_processes(entry["processes"])
+        if not alive:
+            self._pending_closes.pop(key, None)
+            raise ToolError("پردازه‌های برنامه پیش از توقف اجباری خارج شدند؛ دیگر نیازی به Terminate نیست.")
+        return entry, alive
+
+    def resolve(self, ref: str, wins: list | None = None) -> dict:    def resolve(self, ref: str, wins: list | None = None) -> dict:
         wins = wins if wins is not None else self.b.windows()
         text = _fa(ref)
         if not text:
@@ -418,15 +676,79 @@ class DesktopTools:
         w = self.resolve(a["window"])
         if w["pid"] == self.own_pid or "user account control" in w["title"].lower():
             raise ToolError("این پنجره بسته نمی‌شود.", DENIED)
-        self.b.close(w["hwnd"])
-        for _ in range(10):
-            self._sleep(0.25)
-            if not self.b.is_window(w["hwnd"]) or not any(x["hwnd"] == w["hwnd"] for x in self.b.windows()):
-                return f"پنجره‌ی «{w['title'][:60]}» بسته شد."
-        return (f"درخواست بستن «{w['title'][:60]}» فرستاده شد ولی پنجره هنوز باز است (احتمالاً می‌پرسد ذخیره شود یا نه). "
-                "به کاربر بگو خودش پاسخ بدهد؛ بسته‌شدن را اعلام نکن.")
 
-    def window_set_state(self, a: dict) -> str:
+        family = self._process_family(w)
+        is_steam = any(str(item.get("name") or "").casefold() in self.STEAM_PROCESSES for item in family)
+        graceful_method = self.b.request_steam_exit(family) if is_steam else ""
+        self.b.close(w["hwnd"])
+        if not graceful_method:
+            graceful_method = "WM_CLOSE" if not is_steam else "WM_CLOSE (Steam exit command unavailable)"
+
+        for _ in range(12):
+            self._sleep(0.25)
+            if not self._remaining_processes(family):
+                self._pending_closes.clear()
+                return (
+                    f"برنامهٔ «{w['process'] or w['title'][:40]}» بسته شد؛ خروج پردازه‌های مرتبط تأیید شد "
+                    f"(روش خروج: {graceful_method})."
+                )
+
+        alive = self._remaining_processes(family)
+        if not alive:
+            return f"برنامهٔ «{w['process'] or w['title'][:40]}» بسته شد؛ پردازه‌های مرتبط دیگر وجود ندارند."
+        visible = any(item["hwnd"] == w["hwnd"] for item in self.b.windows())
+        names = ", ".join(f"{item.get('name') or 'unknown'} (PID {item['pid']})" for item in alive[:8])
+        close_id = self._remember_force_close(w, family)
+        state = (
+            "پنجره هنوز باز است؛ شاید برنامه منتظر پاسخ به پیام ذخیره‌سازی باشد"
+            if visible else
+            "پنجره ناپدید شده ولی پردازه هنوز زنده است؛ ممکن است برنامه به System Tray رفته باشد"
+        )
+        raise ToolError(
+            f"خروج واقعی «{w['process'] or w['title'][:40]}» تأیید نشد: {state}. "
+            f"پردازه‌های زنده: {names}. هیچ موفقیتی اعلام نمی‌شود. "
+            f"پس از تأیید صریح کاربر، window_terminate را با close_id={close_id} اجرا کن؛ "
+            "توقف اجباری ممکن است داده‌های ذخیره‌نشده را از بین ببرد."
+        )
+
+    def confirm_window_terminate(self, a: dict) -> str:
+        entry = self._pending_closes.get(str(a.get("close_id") or "").strip())
+        if entry is None:
+            return "توقف اجباری پردازه‌های ثبت‌شده برای برنامهٔ انتخاب‌شده؛ ممکن است دادهٔ ذخیره‌نشده از بین برود."
+        window = entry["window"]
+        names = ", ".join(sorted({str(item.get("name") or "unknown") for item in entry["processes"]}))
+        return (
+            f"توقف اجباری پردازه‌های {names} مربوط به «{window.get('title', 'برنامه')}» "
+            "و فرزندان ثبت‌شدهٔ آن. این کار برنامه را بدون فرصت ذخیره‌سازی می‌بندد و ممکن است دادهٔ ذخیره‌نشده را از بین ببرد."
+        )
+
+    def precheck_window_terminate(self, a: dict) -> dict:
+        close_id = str(a.get("close_id") or "").strip()
+        self._force_close_ticket(close_id)
+        return {"close_id": close_id}
+
+    def window_terminate(self, a: dict) -> str:
+        close_id = str(a.get("close_id") or "").strip()
+        entry, alive = self._force_close_ticket(close_id)
+        failures = self.b.terminate_processes(alive)
+        for _ in range(12):
+            self._sleep(0.25)
+            if not self._remaining_processes(entry["processes"]):
+                self._pending_closes.pop(close_id, None)
+                return (
+                    f"برنامهٔ «{entry['window'].get('process') or entry['window'].get('title', 'برنامه')}» "
+                    "با تأیید کاربر Terminate شد؛ خروج تمام پردازه‌های ثبت‌شده تأیید شد."
+                )
+        remaining = self._remaining_processes(entry["processes"])
+        live = ", ".join(f"{item.get('name')} (PID {item['pid']})" for item in remaining[:8])
+        details = "; ".join(failures[:4])
+        raise ToolError(
+            "توقف اجباری کامل نشد؛ هنوز این پردازه‌ها زنده‌اند: " + live
+            + (f". جزئیات: {details}" if details else "")
+            + ". ممکن است برای بعضی پردازه‌ها دسترسی Administrator لازم باشد."
+        )
+
+    def window_set_state(self, a: dict) -> str:    def window_set_state(self, a: dict) -> str:
         w = self.resolve(a["window"])
         self.b.show(w["hwnd"], a["state"])
         self._sleep(0.3)
@@ -562,7 +884,7 @@ class DesktopTools:
 # =============================================================================================== declarations
 _V = lambda *w: re.compile("|".join(w), re.I)       # noqa: E731
 FOCUS_RX = _V(r"فعال", r"جلو", r"بیار", r"برو", r"سوییچ", r"سویچ", r"focus", r"switch", r"activate", r"bring", r"show")
-CLOSE_RX = _V(r"ببند", r"بسته", r"ببندش", r"کلوز", r"close", r"quit", r"exit")
+CLOSE_RX = _V(r"ببند", r"ببندش", r"بسته", r"بستن", r"خارج\s*شو", r"خروج\s*از\s*برنامه", r"کلوز", r"close", r"quit", r"exit", r"terminate", r"force[-\s]?quit")
 STATE_RX = _V(r"کوچک", r"مینی", r"بزرگ", r"ماکسی", r"تمام\s*صفحه", r"برگردون", r"minimi", r"maximi", r"restore", r"full\s*screen")
 TYPE_RX = _V(r"تایپ", r"بنویس", r"بنویسش", r"بزن", r"وارد\s*کن", r"پر\s*کن", r"paste", r"type", r"write", r"enter", r"fill")
 KEYS_RX = _V(r"کلید", r"بزن", r"فشار", r"ذخیره", r"کپی", r"پیست", r"انتخاب", r"ctrl", r"کنترل", r"alt", r"win", r"windows", r"ویندوز", r"press", r"hit", r"save", r"copy", r"paste", r"select", r"undo", r"enter", r"tab")
@@ -588,8 +910,13 @@ class DesktopModule(WinModule):
                        external=True),
             Capability("window_focus", "desktop", "bring ONE window to the front; ONLY when the user asks to go to / show / switch to it", t.window_focus, ACTION, (win,), cat,
                        intent_rx=FOCUS_RX, verifies_result=True, changes_system=True, external=True),
-            Capability("window_close", "desktop", "close ONE window politely (like the X button; the app may ask to save). ONLY when the user explicitly asks to close it",
-                       t.window_close, ACTION, (win,), cat, intent_rx=CLOSE_RX, memo=lambda a, x: f"window_close → {a.get('window')}", verifies_result=True, changes_system=True, external=True),
+            Capability("window_close", "desktop", "gracefully close ONE application and verify its process tree really exited; a disappearing window is NOT success. Steam uses steam.exe -shutdown / steam://exit. If processes remain, returns a short-lived close_id for confirmed window_terminate.",
+                        t.window_close, ACTION, (win,), cat, intent_rx=CLOSE_RX, memo=lambda a, x: f"window_close → {a.get('window')}", verifies_result=True, changes_system=True, external=True),
+            Capability("window_terminate", "desktop", "force-terminate only the exact process snapshot from a recent failed window_close. ALWAYS asks the user to confirm; may lose unsaved data.",
+                        t.window_terminate, SENSITIVE,
+                        (Param("close_id", "string", "short-lived close_id returned by a failed window_close", True),), cat,
+                        confirm_summary=t.confirm_window_terminate, precheck=t.precheck_window_terminate,
+                        verifies_result=True, changes_system=True, external=True),
             Capability("window_set_state", "desktop", "minimize, maximize or restore ONE window, then re-check. ONLY on explicit request",
                        t.window_set_state, ACTION, (win, Param("state", "string", "minimize | maximize | restore", True, None, ("minimize", "maximize", "restore"))), cat,
                        intent_rx=STATE_RX, verifies_result=True, changes_system=True, external=True),
