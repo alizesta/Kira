@@ -6,9 +6,7 @@ devices; existing Speaker, Listener and Gemini workers remain their owners.
 """
 from __future__ import annotations
 
-from collections import deque
 from collections.abc import Callable, Mapping
-import importlib
 import logging
 import queue
 import time
@@ -41,10 +39,6 @@ def _connect_signal(owner: Any, name: str, callback: Callable[..., Any]) -> bool
         return True
     except (RuntimeError, TypeError):
         return False
-
-
-def _mapping_or_empty(value: Any) -> Mapping[str, Any]:
-    return value if isinstance(value, Mapping) else {}
 
 
 class LegacyVoiceBackend:
@@ -102,6 +96,10 @@ class LegacyVoiceBackend:
         self.diagnostics_provider = diagnostics_provider
         self.persist = persist
         self.native_flags = native_flags or resolve_native_flags()
+        if self.asr_manager is not None:
+            configure = getattr(self.asr_manager, "set_settings", None)
+            if callable(configure):
+                configure(settings)
         self._clock = clock
         self._events: queue.SimpleQueue[VoiceEvent] = queue.SimpleQueue()
         self._mic_test_listener = None
@@ -195,12 +193,30 @@ class LegacyVoiceBackend:
             return []
 
     def _output_entries(self) -> list[Any]:
-        if not callable(self.output_devices_provider):
-            return []
+        if callable(self.output_devices_provider):
+            try:
+                return list(self.output_devices_provider() or ())
+            except Exception as exc:
+                self._emit("Error", code="output_devices_unavailable", message=str(exc), recoverable=True)
+                return []
         try:
-            return list(self.output_devices_provider() or ())
-        except Exception as exc:
-            self._emit("Error", code="output_devices_unavailable", message=str(exc), recoverable=True)
+            from PySide6.QtMultimedia import QMediaDevices
+
+            devices = list(QMediaDevices.audioOutputs())
+            default_device = QMediaDevices.defaultAudioOutput()
+            default_id = default_device.id()
+            result = []
+            for device in devices:
+                raw_id = device.id()
+                endpoint_name = raw_id.decode(errors="replace") if isinstance(raw_id, bytes) else str(raw_id)
+                result.append({
+                    "endpoint": {"host_api": "Qt", "name": endpoint_name},
+                    "name": device.description(),
+                    "label": device.description(),
+                    "is_default": raw_id == default_id,
+                })
+            return result
+        except (ImportError, OSError, RuntimeError, AttributeError):
             return []
 
     def list_devices(self, direction: str | None = None) -> list[DeviceStatus]:
@@ -212,31 +228,43 @@ class LegacyVoiceBackend:
             raise ValueError("direction must be 'input', 'output', or None")
         result: list[DeviceStatus] = []
         if normalized in {"", "input"}:
-            for entry in self._input_entries():
+            input_entries = self._input_entries()
+            has_default_input = any(bool(entry.get("is_default")) for entry in input_entries)
+            for index, entry in enumerate(input_entries):
                 endpoint = self._endpoint_from_input_entry(entry)
                 token = str(entry.get("value") or endpoint.stable_key())
-                is_default = not selected_input and bool(entry.get("is_default"))
+                is_default = bool(entry.get("is_default")) or (not has_default_input and index == 0)
                 result.append(DeviceStatus(
                     endpoint=endpoint,
                     direction="input",
                     label=str(entry.get("label") or endpoint.name),
                     available=True,
                     is_default=is_default,
-                    selected=bool(selected_input and selected_input in {token, endpoint.name, endpoint.stable_key()}),
+                    selected=bool(
+                        (selected_input and selected_input in {token, endpoint.name, endpoint.stable_key()})
+                        or (not selected_input and is_default)
+                    ),
                     setting_value=token,
                 ))
         if normalized in {"", "output"}:
-            for index, item in enumerate(self._output_entries()):
+            output_entries = self._output_entries()
+            has_default_output = any(
+                bool(item.get("is_default") or item.get("isDefault"))
+                for item in output_entries if isinstance(item, Mapping)
+            )
+            for index, item in enumerate(output_entries):
                 endpoint, label, is_default = self._endpoint_from_output_entry(item)
+                is_default = is_default or (not has_default_output and index == 0)
                 result.append(DeviceStatus(
                     endpoint=endpoint,
                     direction="output",
                     label=label,
                     available=bool(label),
-                    is_default=is_default or (not selected_output and index == 0),
-                    selected=bool(selected_output and selected_output in {
-                        endpoint.name, endpoint.stable_key(), label
-                    }),
+                    is_default=is_default,
+                    selected=bool(
+                        (selected_output and selected_output in {endpoint.name, endpoint.stable_key(), label})
+                        or (not selected_output and is_default)
+                    ),
                     setting_value=label or endpoint.name,
                 ))
         return result
@@ -273,14 +301,19 @@ class LegacyVoiceBackend:
         manager = self.asr_manager
         if manager is not None:
             try:
-                for item in manager.catalog():
-                    result.append(EngineStatus(
-                        engine_id=str(item.get("id") or ""),
-                        name=str(item.get("label") or item.get("name") or item.get("id") or ""),
-                        ready=False,
-                        state="available",
-                        capabilities=tuple(sorted(str(value) for value in item.get("capabilities") or ())),
-                    ))
+                selected_asr = str(self.settings.get("local_voice_asr_backend") or "shenava").strip().lower()
+                for item in manager.catalog(self.settings):
+                    engine_id = str(item.get("id") or "")
+                    if engine_id == selected_asr:
+                        result.append(self.engine_status(engine_id))
+                    else:
+                        result.append(EngineStatus(
+                            engine_id=engine_id,
+                            name=str(item.get("label") or item.get("name") or engine_id),
+                            ready=False,
+                            state="available",
+                            capabilities=tuple(sorted(str(value) for value in item.get("capabilities") or ())),
+                        ))
             except Exception as exc:
                 result.append(EngineStatus(
                     "asr", "ASR", False, "failed", error_code="catalog_failed",
@@ -316,7 +349,8 @@ class LegacyVoiceBackend:
 
     def engine_status(self, engine_id: str) -> EngineStatus:
         key = str(engine_id or "").strip().casefold()
-        if key in {"asr", "shenava"} and self.asr_manager is not None:
+        selected_asr = str(self.settings.get("local_voice_asr_backend") or "shenava").strip().lower()
+        if key in {"asr", "shenava", selected_asr} and self.asr_manager is not None:
             try:
                 state = self.asr_manager.discover(self.settings)
                 return EngineStatus(
@@ -457,14 +491,38 @@ class LegacyVoiceBackend:
         if callable(self.mic_test_start_callback):
             result = self.mic_test_start_callback()
             return result is not False
-        if not callable(self.listener_factory):
-            self._emit("Error", code="mic_test_unavailable",
-                       message="No microphone-test factory is configured", recoverable=True)
+        if self._disposed:
             return False
+        if not callable(self.listener_factory):
+            try:
+                from ..listener import Listener
+                from ..settings_schema import DEFAULTS
+
+                model_name = str(
+                    self.settings.get("local_voice_asr_model")
+                    or DEFAULTS.get("local_voice_asr_model")
+                    or ""
+                )
+                language = str(self.settings.get("stt_language") or DEFAULTS.get("stt_language") or "fa")
+                listener_factory = lambda values: Listener(
+                    model_name,
+                    language,
+                    None,
+                    sensitivity=int(values.get("mic_sensitivity", 100)),
+                    barge_in=False,
+                    settings=values,
+                    asr_manager=self.asr_manager,
+                )
+            except (ImportError, OSError, RuntimeError) as exc:
+                self._emit("Error", code="mic_test_unavailable",
+                           message=f"{type(exc).__name__}: {exc}", recoverable=True)
+                return False
+        else:
+            listener_factory = self.listener_factory
         current = self._mic_test_listener
         if current is not None and bool(getattr(current, "isRunning", lambda: False)()):
             return True
-        listener = self.listener_factory(self.settings)
+        listener = listener_factory(self.settings)
         for signal_name, event_name in (
             ("heard", "TranscriptFinal"),
             ("partial_heard", "TranscriptPartial"),
