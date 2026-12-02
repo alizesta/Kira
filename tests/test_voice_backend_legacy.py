@@ -99,6 +99,10 @@ class FakeVoiceService:
     def stop_speaking(self):
         self.speaker.stop()
 
+    def release_output_for_live_route(self):
+        self.speaker.stop()
+        self.output_releases = getattr(self, "output_releases", 0) + 1
+
     def is_speaking(self):
         return self.is_active
 
@@ -264,11 +268,43 @@ class LegacyVoiceBackendTests(unittest.TestCase):
         self.assertTrue(self.service.stream_finished)
         self.assertEqual(self.service.profile_value, ("mika", {"engine": "kitten"}))
 
-    def test_typed_facade_start_stop_lifecycle_delegates_to_application_service(self):
+    def test_typed_facade_capture_commands_do_not_interrupt_playback(self):
+        self.assertTrue(self.backend.start_capture())
+        self.assertTrue(self.service.recording)
+        self.assertTrue(self.backend.stop_capture())
+        self.assertFalse(self.service.recording)
+        self.assertEqual(self.service.speaker.stopped, 0)
+        kinds = [event.type for event in self.backend.drain_events()]
+        self.assertIn("CommandStarted", kinds)
+        self.assertIn("CommandCompleted", kinds)
+
+    def test_typed_facade_stop_stops_capture_and_interrupts_playback(self):
         self.assertTrue(self.backend.start())
         self.assertTrue(self.service.recording)
         self.assertTrue(self.backend.stop())
         self.assertFalse(self.service.recording)
+        self.assertGreaterEqual(self.service.speaker.stopped, 1)
+
+    def test_controller_command_failure_emits_typed_error_and_reraises(self):
+        def fail():
+            raise RuntimeError("live startup failed")
+
+        with self.assertRaisesRegex(RuntimeError, "live startup failed"):
+            self.backend.run_controller_command(
+                "gemini_live_start", fail, route="gemini_live"
+            )
+        error = next(
+            event for event in self.backend.drain_events() if event.type == "Error"
+        )
+        self.assertEqual(error.details["operation"], "gemini_live_start")
+        self.assertEqual(error.details["code"], "controller_command_failed")
+
+    def test_live_handoff_releases_local_output_through_backend(self):
+        self.assertTrue(self.backend.release_output_for_live_route())
+        self.assertEqual(self.service.output_releases, 1)
+        events = self.backend.drain_events()
+        self.assertIn("CommandStarted", [event.type for event in events])
+        self.assertIn("CommandCompleted", [event.type for event in events])
 
     def test_asr_file_transcription_and_levels(self):
         self.assertEqual(self.backend.transcribe_file("sample.wav"), "سلام")
