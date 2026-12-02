@@ -22,7 +22,7 @@ pub use error::{AudioError, AudioResult};
 pub use events::{RuntimeCommand, RuntimeEvent, RuntimeRoute, TtsRequest};
 pub use lifecycle::RuntimeState;
 
-pub use devices::{enumerate_devices, AudioDeviceRuntime, CaptureReceiver, DeviceDescriptor, DeviceMetrics, DeviceMonitor, EndpointDirection, EndpointId, PlaybackLevelSnapshot, PlaybackSender};
+pub use devices::{enumerate_devices, AudioDeviceRuntime, AudioPlaybackRuntime, CaptureReceiver, DeviceDescriptor, DeviceMetrics, DeviceMonitor, EndpointDirection, EndpointId, PlaybackLevelSnapshot, PlaybackSender};
 
 pub use dsp::{duplicate_mono, f32_to_i16, i16_to_f32, mix_to_mono, normalize_f32, resample_linear, resampled_frame_count, LinearResampler, PcmFramer};
 pub use turn::{TurnHoldBuffer, TurnHoldConfig, TurnHoldStatus, DEFAULT_MAX_HOLD};
