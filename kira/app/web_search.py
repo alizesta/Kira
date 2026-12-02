@@ -34,9 +34,12 @@ class WebSearchApplicationService:
 
     IMAGE_QUERY_ASK = "این تصویر چیست؟ فقط عبارت جست‌وجو را بنویس."
     SEARCH_QUERY_PROMPT = (
-        "You write ONE web search query for a search engine. Use the conversation to resolve references such as "
-        "'this song', 'him', 'search better'. Keep titles and names exactly as the user wrote them (Persian stays "
-        "Persian). No quotes, no explanation, at most 12 words. Output only the query."
+        "You are a search-query writer. Read the recent conversation only to resolve references, then extract the "
+        "current user's actual information need into ONE short, precise search-engine query (prefer 3-10 words; never "
+        "more than 12). Keep exact names, product/model identifiers, dates and numbers when relevant. Remove greetings, "
+        "small talk, politeness, filler, slash-command prefixes and requests addressed to the assistant. Do not copy "
+        "the full user sentence. Do not add facts or broaden the topic. Output only the query, with no quotes or explanation. "
+        "If there is no concrete lookup target, output EMPTY."
     )
     WEB_TEST_QUERY = "آهنگ تو که معنای عشقی"
     MISSING_KEY_MESSAGE = (
@@ -60,7 +63,7 @@ class WebSearchApplicationService:
 
     @staticmethod
     def gemini_credentials(settings: Mapping[str, Any]) -> tuple[str, str] | None:
-        """Resolve an already-configured Gemini provider for grounded search."""
+        """Resolve the first configured Google Route model; websearch owns model failover."""
         for provider_id, config in (settings.get("providers") or {}).items():
             if (
                 "generativelanguage" in str(config.get("base_url") or "")
@@ -76,7 +79,7 @@ class WebSearchApplicationService:
                 )
                 return (
                     str(config["api_key"]).strip(),
-                    str(model).removeprefix("models/") or "gemini-flash-latest",
+                    str(model).removeprefix("models/") or "gemini-3.8-flash",
                 )
         return None
 
@@ -92,12 +95,22 @@ class WebSearchApplicationService:
 
     @classmethod
     def make_search_query(cls, history: Sequence[Mapping[str, Any]], fallback: str, client: Any) -> str:
-        """Resolve a short follow-up against recent context; retain literal user text on weak output."""
-        output = client.chat(list(history or [])[-6:], cls.SEARCH_QUERY_PROMPT, 0.1)
-        line = next((item.strip() for item in str(output or "").splitlines() if item.strip()), "")
-        line = line.removeprefix("Query:").removeprefix("query:").strip()
-        line = line.strip(chr(34) + chr(39) + "«»`").strip()
-        return line if 2 <= len(line) <= 160 else fallback
+        """Ask the active model for a concise query; never send the raw user sentence on failure."""
+        import re
+
+        messages = [dict(item) for item in list(history or [])[-6:] if isinstance(item, Mapping)]
+        current = re.sub(r"^\\s*/(?:web|search|سرچ)\\s+", "", str(fallback or ""), flags=re.I).strip()
+        last_user = next(
+            (str(item.get("content") or "").strip() for item in reversed(messages) if item.get("role") == "user"),
+            "",
+        )
+        if current and current not in last_user:
+            messages.append({"role": "user", "content": current[:600]})
+        output = client.chat(messages, cls.SEARCH_QUERY_PROMPT, 0.1)
+        line = websearch.clean_query(output)
+        if line.casefold() in {"empty", "none", "no query", "n/a"}:
+            return ""
+        return line if 2 <= len(line) <= 140 else ""
 
     def plan_request(
         self,
@@ -145,10 +158,8 @@ class WebSearchApplicationService:
         key = str(settings.get("tavily_api_key", "")).strip()
         fallback = bool(settings.get("web_fallback", True))
         gemini = self.gemini_credentials(settings)
-        rewrite = None
-        if websearch.is_followup(query):
-            recent = list(history or [])[-6:]
-            rewrite = lambda c=client, h=recent, q=query: self.make_search_query(h, q, c)
+        recent = list(history or [])[-6:]
+        rewrite = lambda c=client, h=recent, q=query: self.make_search_query(h, q, c)
         return WebSearchOptions(
             query=query,
             api_key=key,
