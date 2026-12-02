@@ -175,7 +175,7 @@ class LazyToolAgent:
                 instance.begin_turn(owner)
 
     def plan(self, text: str, *, session_id: str | None = None) -> Any:
-        """Realize ToolAgent only for actionable requests or a live tool task."""
+        """Build a model-led tool plan for every enabled chat turn."""
         settings = self._pending_settings or getattr(self._instance, "settings", {}) or {}
         mode = str(settings.get("tools_mode", "auto") or "auto").lower()
         if mode == "off":
