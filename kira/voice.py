@@ -700,14 +700,27 @@ class Speaker(QObject):
             self.stream_text(self._session.consumed, final=True)
 
     def play_file(self, path):
-        """Play a user-supplied audio file (wav / mp3 / ogg) with approximate lip-sync."""
+        """Play a user-supplied WAV through Rust when enabled; retain the Qt fallback."""
         try:
             self.stop()
-            self._close_native_tts()
             sess = self._new_session(None, None, False, keep=True)
             sess.sentences = [""]
             sess.paths[0] = str(path)
             sess.input_done = True
+            if str(path).lower().endswith(".wav") and self._activate_native_session(sess):
+                try:
+                    volume = float(self.settings.get("voice_volume", 0.9))
+                except (TypeError, ValueError):
+                    volume = 0.9
+                volume_milli = max(0, min(2000, int(round(volume * 1000))))
+                request_id = self._native_request_id
+                self._native_tts.play_wav(
+                    request_id, int(sess.gen), sess.character_id, str(path), volume_milli
+                )
+                self._native_request_map[request_id] = (sess.gen, 0)
+                self._native_request_id = 1 if request_id >= (1 << 64) - 1 else request_id + 1
+                return
+            self._close_native_tts()
             self._start_worker(sess)
         except Exception as e:
             self._report(f"پخش فایل صدا ناموفق بود: {type(e).__name__}: {e}")
