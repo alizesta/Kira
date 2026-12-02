@@ -256,6 +256,7 @@ class Listener(QThread):
             return
 
         q = queue.Queue(maxsize=64)  # bounded: partial ASR cannot create an ever-growing audio backlog
+        self._start_asr_worker()
         try:
             gain = max(0.5, min(3.0, float(self.settings.get("mic_gain", 100)) / 100.0))
         except (TypeError, ValueError):
@@ -316,16 +317,22 @@ class Listener(QThread):
                 self.state.emit("listening")
                 while self._run:
                     try:
-                        blk = q.get(timeout=0.2)
+                        blk = q.get(timeout=0.05)
                     except queue.Empty:
+                        self._drain_asr_results()
                         self._flush_pending()
                         continue
+                    self._drain_asr_results()
                     self._flush_pending()
                     if self.muted:
+                        if not self._asr_muted:
+                            self._cancel_pending_asr()
+                            self._asr_muted = True
                         seg.reset()
                         self.barge_capturing = False
                         self._flush_pending(force=True)
                         continue
+                    self._asr_muted = False
                     for event in seg.feed(blk, self.kira_speaking, self.kira_level):
                         self._on_event(event, None)
                     if seg.speaking:
@@ -335,6 +342,7 @@ class Listener(QThread):
         finally:
             if stream is not None:
                 self._close_stream(stream)
+            self._stop_asr_worker()
             if self._asr_initialized:
                 self._asr_initialized = False
                 try:
@@ -373,18 +381,9 @@ class Listener(QThread):
                 self.state.emit("listening")
         elif kind == "segment":
             self.barge_capturing = False
-            self.state.emit("transcribing")
-            text = self._transcribe(model, ev[1])
-            if not text or self._is_hallucination(text):
-                text = self._segment_partial_text
-            if text and not self._is_hallucination(text):
-                native_merged = self._native_text_call("merge_text", self._pending, text)
-                self._pending = native_merged if native_merged is not None else merge_text(self._pending, text)
-                self._emit_partial(self._clean_speech_transcript(self._pending))
-                now = time.monotonic()
-                self._pending_since = self._pending_since or now
-                native_grace = self._native_text_call("grace_for", self._pending)
-                self._pending_until = now + (float(native_grace) if native_grace is not None else grace_for(self._pending))
+            # Copy and enqueue the completed segment. ASR runs on its own worker,
+            # while this Listener thread keeps draining microphone blocks.
+            self._submit_asr(model, ev[1])
             if self._run:
                 self.state.emit("listening")
 
@@ -411,9 +410,9 @@ class Listener(QThread):
         self.partial_heard.emit(value)
 
     def _maybe_emit_partial(self, segmenter, model):
-        """Optionally emit one live preview; the offline decoder reprocesses the whole utterance."""
-        # Offline Shenava decoding blocks this capture loop. Keep the default path to
-        # one final decode so microphone blocks are not starved by a redundant preview.
+        """Emit previews only for ASR adapters with genuine incremental support."""
+        if not bool(getattr(self.asr_manager, "supports_partial", False)):
+            return
         if not bool(self.settings.get("local_asr_partial_preview", False)):
             return
         if self._partial_decode_count >= 1:
