@@ -419,7 +419,7 @@ Crate/module names are a starting proposal, not permission to duplicate an exist
 
 ## Voice Task 6B — Native Gemini Live Transport (OPTIONAL, GATED)
 
-**Status:** [~] IN PROGRESS — PROTOCOL SPIKE AND FIRST RUST/TOKIO TRANSPORT SLICE IMPLEMENTED; STATIC REVIEW / OWNER BUILD / PARITY / WINDOWS ACCEPTANCE PENDING.
+**Status:** [~] - @Tina — STATIC REVIEW & ACCEPTANCE HARDENING IN PROGRESS; RUST/TOKIO TRANSPORT SLICE IMPLEMENTED; OWNER BUILD / PARITY / WINDOWS ACCEPTANCE PENDING.
 
 **Gate:** Start only if 6A measurements show a transport-level problem or the owner requests it. First deliverable is a protocol spike document: setup, realtime audio/video, interruption, input/output transcription, `go_away`, session resumption, proactive audio, reconnect and API-key handling (no official Rust SDK is assumed).
 **Implementation record (2026-12-02)**
