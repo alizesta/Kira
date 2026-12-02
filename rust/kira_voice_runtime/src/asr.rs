@@ -120,13 +120,7 @@ impl SherpaAsrEngine {
         })
     }
 
-    fn send(&self, command: WorkerCommand) -> AudioResult<()> {
-        match self.commands.try_send(command) {
-            Ok(()) => Ok(()),
-            Err(TrySendError::Full(_)) => Err(AudioError::QueueFull),
-            Err(TrySendError::Disconnected(_)) => Err(AudioError::EngineFailure("ASR worker has stopped".to_owned())),
-        }
-    }
+
 }
 
 impl crate::AsrEngine for SherpaAsrEngine {
@@ -181,8 +175,22 @@ impl crate::AsrEngine for SherpaAsrEngine {
         self.next_job_id = self.next_job_id.checked_add(1)
             .ok_or(AudioError::InvalidState("ASR job identifier exhausted"))?;
         let samples = std::mem::replace(&mut self.samples, Vec::with_capacity(MAX_SAMPLE_COUNT));
-        self.active_turn = None;
-        self.send(WorkerCommand::Transcribe { job_id, turn_epoch, samples })
+        match self.commands.try_send(WorkerCommand::Transcribe { job_id, turn_epoch, samples }) {
+            Ok(()) => {
+                self.active_turn = None;
+                Ok(())
+            }
+            Err(TrySendError::Full(WorkerCommand::Transcribe { samples, .. })) => {
+                self.samples = samples;
+                Err(AudioError::QueueFull)
+            }
+            Err(TrySendError::Disconnected(_)) => {
+                Err(AudioError::EngineFailure("ASR worker has stopped".to_owned()))
+            }
+            Err(TrySendError::Full(WorkerCommand::Shutdown)) => {
+                Err(AudioError::QueueFull)
+            }
+        }
     }
 
     fn cancel_turn(&mut self, turn_epoch: u64) -> AudioResult<()> {
@@ -326,8 +334,14 @@ fn spawn_host(config: &SherpaAsrConfig) -> Result<HostProcess, String> {
             return Err(format!("initialization_failed: Sherpa host readiness failed: {error}"));
         }
     };
-    let ready: Value = serde_json::from_str(&ready_line)
-        .map_err(|error| format!("protocol_error: invalid Sherpa ready response: {error}"))?;
+    let ready: Value = match serde_json::from_str(&ready_line) {
+        Ok(value) => value,
+        Err(error) => {
+            let _ = host.child.kill();
+            let _ = host.child.wait();
+            return Err(format!("protocol_error: invalid Sherpa ready response: {error}"));
+        }
+    };
     if ready.get("kind").and_then(Value::as_str) != Some("ready")
         || ready.get("ok").and_then(Value::as_bool) != Some(true)
     {
@@ -396,7 +410,7 @@ fn asr_worker(
                         }
                     }
                 }
-                let Some(process) = host.as_mut() else { continue; };
+                if host.is_none() { continue; }
                 let request = json!({
                     "op": "transcribe",
                     "job_id": job_id,
@@ -420,7 +434,11 @@ fn asr_worker(
                         continue;
                     }
                 };
-                if let Err(error) = writeln!(process.stdin, "{serialized}").and_then(|_| process.stdin.flush()) {
+                let write_result = match host.as_mut() {
+                    Some(process) => writeln!(process.stdin, "{serialized}").and_then(|_| process.stdin.flush()),
+                    None => continue,
+                };
+                if let Err(error) = write_result {
                     send_event(&events, RuntimeEvent::AsrError {
                         turn_epoch, code: "runtime_incompatible".to_owned(),
                         message: format!("could not send audio to Sherpa host: {error}"),
@@ -448,7 +466,11 @@ fn asr_worker(
                     if host.is_none() {
                         break None;
                     }
-                    match process.responses.try_recv() {
+                    let response_state = match host.as_ref() {
+                        Some(process) => process.responses.try_recv(),
+                        None => break None,
+                    };
+                    match response_state {
                         Ok(Ok(line)) => break Some(Ok(line)),
                         Ok(Err(error)) => break Some(Err(error)),
                         Err(TryRecvError::Disconnected) => break Some(Err("Sherpa response channel disconnected".to_owned())),
