@@ -1,3 +1,9 @@
+## 2026-12-02 — Gemini chat failover responsiveness
+- Gemini chat now has a configurable 12-second first-response-byte deadline (5–30 seconds); after the first byte, the normal per-Route read timeout applies to the rest of the response, for both SSE and JSON.
+- HTTP 429/503 and read timeouts place the affected endpoint/model in a 3–5 minute model-scoped cooldown (default 4 minutes). The model is skipped across matching Routes during that window and automatically becomes eligible again; existing Hydrogen/manual/Route priority order is preserved.
+- Added expiry-aware `model_cooldown_started` / `model_cooldown_skipped` diagnostics and `first_response_byte` timing. A web-grounding key-cooldown event now reports `key-cooldown` plus its valid fallback model rather than echoing a retired primary model.
+- Added regression tests for first-byte timeout switching, 503 model cooldown and retired Gemini 2.5 cooldown trace labels.
+
 ## 2026-12-02 — Gemini grounding fallback, trace visibility and Snipping Tool exclusion
 - Grounding first uses the manually selected Google Route, then the default Route, then the remaining configured priority order (skipping disabled routes/providers). It tries the configured Gemini Flash chain, then Gemini 2.5 Flash/Flash-Lite when a 3.x model is denied Google Search grounding by its Free-tier policy, before Tavily fallback.
 - Added gemini_trace.jsonl events for Gemini query-rewrite, text-grounding and image-grounding attempts, including model, attempt, status code and the full Google error object (bounded to 3,500 characters, with API-key redaction) without logging prompts or search text.
