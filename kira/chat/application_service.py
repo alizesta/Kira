@@ -832,6 +832,15 @@ class ChatApplicationService:
         character_owner = str(character_id or owner).strip()
         if not character_owner:
             return PersistenceOutcome(False, "character_id must not be empty")
+        turn_id = str(
+            dict(metadata or {}).get("turn_id")
+            or (
+                request_state.request.metadata.get("turn_id")
+                if request_state is not None else None
+            )
+            or request_id
+            or ""
+        ).strip()
         try:
             ok = self._persistence.add_message(
                 role, content, character_owner,
@@ -842,12 +851,7 @@ class ChatApplicationService:
                     "session_id": owner,
                     "character_id": character_owner,
                     **({"request_id": request_id} if request_id else {}),
-                    **({
-                        "turn_id": str(
-                            request_state.request.metadata.get("turn_id")
-                            or request_id
-                        )
-                    } if request_id else {}),
+                    **({"turn_id": turn_id} if turn_id else {}),
                 },
             )
             if ok:
