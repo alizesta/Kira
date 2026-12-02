@@ -205,7 +205,13 @@ class ShenavaNativeWorker:
 
     def initialize(self, model_id: str) -> dict[str, Any]:
         with self._lock:
-            self._start_locked(model_id)
+            cancel_generation = self._cancel_generation
+            try:
+                self._start_locked(model_id)
+            except NativeASRError as exc:
+                if self._cancel_generation != cancel_generation:
+                    raise NativeASRError("cancelled", "Native Shenava initialization was cancelled") from exc
+                raise
             return {"ready": True, "capabilities": ["offline", "persian", "microphone", "final_transcripts"]}
 
     def transcribe(self, audio: Any, sample_rate: int, model_id: str) -> str:
@@ -224,7 +230,12 @@ class ShenavaNativeWorker:
 
         with self._lock:
             cancel_generation = self._cancel_generation
-            process = self._start_locked(model_id)
+            try:
+                process = self._start_locked(model_id)
+            except NativeASRError as exc:
+                if self._cancel_generation != cancel_generation:
+                    raise NativeASRError("cancelled", "Native Shenava startup was cancelled") from exc
+                raise
             if process.stdin is None:
                 self._discard_process()
                 raise NativeASRError("runtime_incompatible", "Native Shenava stdin pipe is unavailable")
