@@ -118,6 +118,29 @@ class WebSearchApplicationServiceTests(unittest.TestCase):
         )
         self.assertEqual(client.calls[0][2], 0.1)
 
+    def test_configured_gemini_route_generates_query_without_using_chat_client(self):
+        client = _ChatClient("this must not be used")
+        settings = {
+            "providers": {
+                "google": {
+                    "base_url": "https://generativelanguage.googleapis.com/v1beta",
+                    "api_key": "google-key",
+                }
+            },
+            "routes": [{"provider": "google", "model": "gemini-3.8-flash"}],
+            "tavily_api_key": "tavily-key",
+            "web_fallback": True,
+        }
+        query = "آخرین وضعیت نرخ دلار امروز"
+        history = [{"role": "user", "content": query}]
+        options = self.service.web_search_options(settings, query, history, client)
+        with patch("kira.app.web_search.websearch.gemini_query_rewrite", return_value="نرخ دلار") as rewrite:
+            self.assertEqual(options.rewrite(), "نرخ دلار")
+        rewrite.assert_called_once_with(
+            history, self.service.SEARCH_QUERY_PROMPT, "google-key", "gemini-3.8-flash"
+        )
+        self.assertEqual(client.calls, [])
+
     def test_invalid_search_query_rewrite_returns_empty_instead_of_raw_text(self):
         client = _ChatClient("x")
 
