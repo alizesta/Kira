@@ -262,7 +262,10 @@ async fn run_transport(
                 );
                 let suggested = control.reconnect_delay_ms.swap(0, Ordering::AcqRel);
                 let delay = if suggested > 0 { Duration::from_millis(suggested.min(1_000)) } else { backoff };
-                tokio::time::sleep(delay).await;
+                tokio::select! {
+                    _ = tokio::time::sleep(delay) => {},
+                    _ = wait_for_stop(&control) => break,
+                }
             }
         }
     }
@@ -281,7 +284,10 @@ async fn run_one_session(
         Err(error) => return SessionExit::Fatal(error),
     };
 
-    let connected = timeout(CONNECT_TIMEOUT, connect_async(endpoint.as_str())).await;
+    let connected = tokio::select! {
+        result = timeout(CONNECT_TIMEOUT, connect_async(endpoint.as_str())) => result,
+        _ = wait_for_stop(control) => return SessionExit::Stopped,
+    };
     let (socket, _response) = match connected {
         Err(_) => return SessionExit::Reconnect("WebSocket connect timed out".to_owned()),
         Ok(Err(tokio_tungstenite::tungstenite::Error::Http(response))) => {
@@ -301,7 +307,8 @@ async fn run_one_session(
         return SessionExit::Reconnect("Could not send Live setup message".to_owned());
     }
 
-    let setup_deadline = timeout(SETUP_TIMEOUT, async {
+    let setup_deadline = tokio::select! {
+        result = timeout(SETUP_TIMEOUT, async {
         loop {
             let message = match reader.next().await {
                 Some(Ok(message)) => message,
@@ -339,7 +346,9 @@ async fn run_one_session(
                 _ => {}
             }
         }
-    }).await;
+        }) => result,
+        _ = wait_for_stop(control) => return SessionExit::Stopped,
+    };
     match setup_deadline {
         Err(_) => return SessionExit::Reconnect("Gemini Live setup timed out".to_owned()),
         Ok(Err(error)) if error.starts_with("retryable:") => {
@@ -557,6 +566,12 @@ async fn run_one_session(
             control.stable_session.store(true, Ordering::Release);
             control.event("session_stable", json!({}));
         }
+    }
+}
+
+async fn wait_for_stop(control: &TransportControl) {
+    while !control.stopped.load(Ordering::Acquire) {
+        tokio::time::sleep(Duration::from_millis(20)).await;
     }
 }
 
