@@ -41,7 +41,7 @@ When `KIRA_TTS_EZAFE_RUST=1`, the voice path does not import `transformers`; ini
 No weights are bundled. The inspected Hugging Face model card and repository metadata do not declare a model license, so the owner must verify the model's terms before distribution or production enablement. Keep the native backend opt-in until the owner has checked:
 
 1. Cargo build and worker startup on the target Windows machine.
-2. Exact insertion-position parity against `tests/fixtures/persian_ezafe_gold.json`.
+2. Exact output parity with the Python reference on `tests/fixtures/persian_ezafe_gold.json` (`KIRA_TEST_PERSIAN_EZAFE_RUST_PARITY=1` runs the dedicated corpus comparison).
 3. Cold-load and per-call timings reported by `kira.voice` / `kira.persian_ezafe.status()`.
 4. Failure fallback behavior with the model cache unavailable and the worker executable missing.
 
