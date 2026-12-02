@@ -10,9 +10,12 @@ pub fn clean_for_speech(input:&str)->String {
  text.retain(|c|!"*_\x60#>~|".contains(c));
  SPACE.get_or_init(||Regex::new(r"\s+").expect("static regex")).replace_all(&text," ").trim().to_owned()
 }
+
 pub fn strip_blocks(input:&str)->String {
  let mut text=input.to_owned();
- const TAGS:&[&str]=&["think","thinking","thought","thoughts","reasoning","reflection","analysis","scratchpad","inner_monologue","internal","internal_notes","router","notes_to_self","reason"];
+ // Longer tag names precede their prefixes (think/thinking, thought/thoughts,
+ // internal/internal_notes) so an unclosed-prefix match cannot eat valid text.
+ const TAGS:&[&str]=&["thinking","think","thoughts","thought","reasoning","reflection","analysis","scratchpad","inner_monologue","internal_notes","internal","router","notes_to_self","reason"];
  for tag in TAGS {
   let open=format!("<{tag}");let close=format!("</{tag}>");
   loop {
@@ -22,21 +25,46 @@ pub fn strip_blocks(input:&str)->String {
    else{text.truncate(start);break;}
   }
  }
- for close in ["<|end|>","<|start|>","<|return|>","<|call|>"] {
+ // Harmony analysis/commentary is hidden; final/tool channels must remain intact.
+ loop {
   let lower=text.to_lowercase();
-  if let Some(start)=lower.find("<|channel|>") {
-   if let Some(end)=lower[start..].find(close){text.replace_range(start..start+end+close.len(),"");}
-   else{text.truncate(start);}
-  }
+  let Some(start)=lower.find("<|channel|>") else{break;};
+  let channel_start=start+"<|channel|>".len();
+  let rest=lower[channel_start..].trim_start();
+  let channel=if rest.starts_with("analysis") {Some("analysis")} else if rest.starts_with("commentary"){Some("commentary")}else{None};
+  let Some(channel)=channel else{break;};
+  let Some(message_rel)=lower[channel_start..].find("<|message|>") else{break;};
+  let message_start=channel_start+message_rel+"<|message|>".len();
+  let closes=["<|end|>","<|start|>","<|return|>","<|call|>"];
+  let end=closes.iter().filter_map(|marker|lower[message_start..].find(marker).map(|idx|message_start+idx+marker.len())).min();
+  if let Some(end)=end{text.replace_range(start..end,"");}else{text.truncate(start);}
+  let _=channel;
  }
  static SPECIAL:OnceLock<Regex>=OnceLock::new();
  SPECIAL.get_or_init(||Regex::new(r"(?i)<\|[a-z_]{2,20}\|>(?:\s*(?:assistant|final)\s*<\|message\|>)?").expect("static regex"))
   .replace_all(&text,"").into_owned()
 }
+
 pub fn scrub_lines(input:&str)->String {
  input.lines().filter(|line|{
   let lower=line.trim().to_lowercase();
   !["[system note","[router","[route","[internal","[kira internal","[debug","[tool note","[note to self","(internal","(router"]
    .iter().any(|prefix|lower.starts_with(prefix))
  }).collect::<Vec<_>>().join("\n")
+}
+
+#[cfg(test)]
+mod tests {
+ use super::*;
+ #[test]
+ fn strips_thinking_without_matching_think_prefix() {
+  assert_eq!(strip_blocks("سلام <thinking>private</thinking> دنیا"),"سلام  دنیا");
+ }
+ #[test]
+ fn preserves_final_harmony_channel_and_removes_analysis_channel() {
+  let final_text="<|channel|>final<|message|>پاسخ نهایی";
+  assert_eq!(strip_blocks(final_text),"پاسخ نهایی");
+  let analysis="<|channel|>analysis<|message|>private<|end|>جواب";
+  assert_eq!(strip_blocks(analysis),"جواب");
+ }
 }
