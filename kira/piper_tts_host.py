@@ -12,12 +12,121 @@ import hashlib
 import json
 import math
 import os
+import shutil
 from pathlib import Path
 import sys
 
 MAX_LINE_BYTES = 16 * 1024 * 1024
 MAX_WAV_BYTES = 64 * 1024 * 1024
 MAX_TEXT_CHARS = 32_000
+
+CACHE_VERSION = 1
+CACHE_MAX_ENTRIES = 256
+CACHE_MAX_BYTES = 512 * 1024 * 1024
+
+
+def _atomic_write(path: Path, payload: bytes) -> None:
+    temporary = path.with_name(path.name + ".tmp")
+    try:
+        with open(temporary, "wb") as stream:
+            stream.write(payload)
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.replace(temporary, path)
+    finally:
+        try:
+            temporary.unlink(missing_ok=True)
+        except OSError:
+            pass
+
+
+def _cache_identity(request: dict) -> str:
+    identity = {
+        "version": CACHE_VERSION,
+        "text": request["text"],
+        "model_path": request.get("model_path") or "",
+        "rate": request.get("rate", 0),
+        "prosody": request["prosody"],
+    }
+    encoded = json.dumps(
+        identity, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False
+    ).encode("utf-8")
+    return hashlib.sha256(encoded).hexdigest()
+
+
+def _load_cache(cache_dir: Path, key: str) -> bytes | None:
+    wav_path = cache_dir / (key + ".wav")
+    meta_path = cache_dir / (key + ".json")
+    try:
+        metadata = json.loads(meta_path.read_text(encoding="utf-8"))
+        if not isinstance(metadata, dict) or metadata.get("version") != CACHE_VERSION or metadata.get("key") != key:
+            raise ValueError("cache metadata mismatch")
+        if not wav_path.is_file():
+            raise ValueError("cache WAV is missing")
+        size = wav_path.stat().st_size
+        if not 44 <= size <= MAX_WAV_BYTES or metadata.get("size") != size:
+            raise ValueError("cache WAV size is invalid")
+        payload = wav_path.read_bytes()
+        digest = hashlib.sha256(payload).hexdigest()
+        if not payload.startswith(b"RIFF") or metadata.get("sha256") != digest:
+            raise ValueError("cache WAV integrity check failed")
+        os.utime(wav_path, None)
+        os.utime(meta_path, None)
+        return payload
+    except (OSError, ValueError, TypeError, json.JSONDecodeError):
+        for path in (wav_path, meta_path):
+            try:
+                path.unlink(missing_ok=True)
+            except OSError:
+                pass
+        return None
+
+
+def _store_cache(cache_dir: Path, key: str, payload: bytes) -> None:
+    if not 44 <= len(payload) <= MAX_WAV_BYTES or not payload.startswith(b"RIFF"):
+        return
+    try:
+        cache_dir.mkdir(parents=True, exist_ok=True)
+        digest = hashlib.sha256(payload).hexdigest()
+        _atomic_write(cache_dir / (key + ".wav"), payload)
+        metadata = json.dumps(
+            {"version": CACHE_VERSION, "key": key, "size": len(payload), "sha256": digest},
+            separators=(",", ":"), sort_keys=True,
+        ).encode("utf-8")
+        _atomic_write(cache_dir / (key + ".json"), metadata)
+        entries = []
+        total_bytes = 0
+        for meta_path in cache_dir.glob("*.json"):
+            wav_path = meta_path.with_suffix(".wav")
+            try:
+                size = wav_path.stat().st_size
+                stamp = min(meta_path.stat().st_mtime, wav_path.stat().st_mtime)
+            except OSError:
+                try:
+                    meta_path.unlink(missing_ok=True)
+                except OSError:
+                    pass
+                continue
+            entries.append((stamp, meta_path, wav_path, size))
+            total_bytes += size
+        entries.sort(key=lambda item: item[0])
+        while len(entries) > CACHE_MAX_ENTRIES or total_bytes > CACHE_MAX_BYTES:
+            _stamp, old_meta, old_wav, size = entries.pop(0)
+            for old_path in (old_meta, old_wav):
+                try:
+                    old_path.unlink(missing_ok=True)
+                except OSError:
+                    pass
+            total_bytes -= size
+    except OSError:
+        # Cache failures must never turn a valid synthesis into a failed utterance.
+        return
+
+
+def _publish_output(output_path: Path, payload: bytes) -> None:
+    _atomic_write(output_path, payload)
+
+
 
 
 def _send(payload: dict) -> None:
@@ -93,26 +202,28 @@ def main() -> int:
         try:
             request = json.loads(line)
             request, output_path = _validate_request(request, temp_dir)
-            from . import local_voice
-            local_voice.ensure_tts_ready(request.get("model_path") or "")
-            prosody = dict(request["prosody"])
-            payload = local_voice.synthesize_persian(
-                request["text"],
-                request.get("model_path") or "",
-                rate=request["rate"],
-                prosody=prosody,
-                postprocess=True,
-            )
-            if not isinstance(payload, (bytes, bytearray)) or not payload.startswith(b"RIFF"):
-                raise RuntimeError("Piper returned an invalid WAV payload")
-            if not 44 <= len(payload) <= MAX_WAV_BYTES:
-                raise RuntimeError("Piper WAV payload is empty or exceeds the 64 MiB limit")
-            temporary = output_path.with_name(output_path.name + ".tmp")
-            with open(temporary, "wb") as stream:
-                stream.write(payload)
-                stream.flush()
-                os.fsync(stream.fileno())
-            os.replace(temporary, output_path)
+            cache_dir = temp_dir / "cache"
+            cache_key = _cache_identity(request)
+            payload = _load_cache(cache_dir, cache_key)
+            cache_hit = payload is not None
+            if payload is None:
+                from . import local_voice
+                local_voice.ensure_tts_ready(request.get("model_path") or "")
+                prosody = dict(request["prosody"])
+                payload = local_voice.synthesize_persian(
+                    request["text"],
+                    request.get("model_path") or "",
+                    rate=request["rate"],
+                    prosody=prosody,
+                    postprocess=True,
+                )
+                if not isinstance(payload, (bytes, bytearray)) or not payload.startswith(b"RIFF"):
+                    raise RuntimeError("Piper returned an invalid WAV payload")
+                if not 44 <= len(payload) <= MAX_WAV_BYTES:
+                    raise RuntimeError("Piper WAV payload is empty or exceeds the 64 MiB limit")
+                payload = bytes(payload)
+                _store_cache(cache_dir, cache_key, payload)
+            _publish_output(output_path, payload)
             _send({
                 "kind": "result", "ok": True,
                 "request_id": request["request_id"],
@@ -120,6 +231,7 @@ def main() -> int:
                 "sentence_index": request["sentence_index"],
                 "size": len(payload),
                 "sha256": hashlib.sha256(payload).hexdigest(),
+                "cache_hit": cache_hit,
             })
         except Exception as exc:
             if output_path is not None:
