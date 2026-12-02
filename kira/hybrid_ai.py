@@ -10,13 +10,14 @@ import threading
 import time
 import uuid
 from collections import deque
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 import requests
 
 from . import routes as route_model
 from .app.detected_capabilities import DetectedCapabilities
-from .request_trace import trace as request_trace, set_request_id as set_trace_request_id, reset_request_id as reset_trace_request_id
+from .request_trace import (trace as request_trace, gemini_trace, set_request_id as set_trace_request_id,
+                            reset_request_id as reset_trace_request_id)
 from .leak_guard import LeakGuard, clean_final
 from .route_policy import RoutePolicyEngine, normalize_network_policy, prioritize_heavy_vision
 from .ollama_client import OllamaClient, OllamaError
@@ -168,6 +169,8 @@ class HybridRouter:
             return False, "no_model"
         if include_cooldown and self.runtime_state.cooldown_remaining(route["id"]) > 0:
             return False, "cooldown"
+        if include_cooldown and self._model_cooldown_remaining(route) > 0:
+            return False, "model_cooldown"
         return True, "ok"
 
     @property
@@ -364,13 +367,17 @@ class HybridRouter:
         out = []
         for route in self.routes():
             ok, reason = self.eligibility(route)
-            if ok or reason == "cooldown":
+            if ok or reason in ("cooldown", "model_cooldown"):
                 out.append(self.route_info(route))
         return out
 
     def reset_cooldowns(self, route_id=None):
         """Reset transient cooldown observations owned by this router."""
         self.runtime_state.reset_cooldowns(route_id)
+        if route_id:
+            route = next((item for item in self.routes() if str(item.get("id") or "") == str(route_id)), None)
+            if route is not None:
+                self.runtime_state.clear_model_cooldown(self._model_cooldown_scope(route))
 
     # ---------- provider construction ----------
     def _make_provider(self, route):
@@ -394,12 +401,56 @@ class HybridRouter:
         if cls is None:
             raise ProviderError(route["provider"], "نوع Provider پشتیبانی نمی‌شود.", False, kind="request")
         timeout = route_model.effective_timeout(route, cfg)
-        merged = {**cfg, "model": route["model"], "timeout": timeout}
+        merged = {
+            **cfg,
+            "model": route["model"],
+            "timeout": timeout,
+            "first_byte_timeout": self.settings.get("chat_first_byte_timeout", 12),
+        }
         return cls(merged, name=route["provider"])
 
     # ---------- health / cooldown bookkeeping ----------
     def _state(self, rid):
         return self.runtime_state.state_for(rid)
+
+    def _model_cooldown_scope(self, route):
+        model = _bare_model_id(route.get("model") or "").strip().casefold()
+        if not model:
+            return None
+        cfg = self._provider_cfg(route)
+        if route_model.is_google(route.get("provider"), cfg):
+            endpoint = "google"
+        else:
+            endpoint = str(cfg.get("base_url") or route.get("provider") or "").strip().rstrip("/").casefold()
+        return endpoint, model
+
+    def _model_cooldown_remaining(self, route, *, now=None):
+        scope = self._model_cooldown_scope(route)
+        return self.runtime_state.model_cooldown_remaining(scope, now=now) if scope else 0.0
+
+    def _route_cooldown_remaining(self, route, *, now=None):
+        return max(
+            self.runtime_state.cooldown_remaining(str(route.get("id") or ""), now=now),
+            self._model_cooldown_remaining(route, now=now),
+        )
+
+    def _record_model_cooldown_skip(self, route):
+        remaining = self._model_cooldown_remaining(route)
+        if remaining <= 0:
+            return
+        model = _bare_model_id(route.get("model") or "")
+        until = (datetime.now(timezone.utc) + timedelta(seconds=remaining)).isoformat(timespec="seconds")
+        fields = {
+            "route_id": str(route.get("id") or ""),
+            "provider": str(route.get("provider") or ""),
+            "model": model,
+            "cooldown_remaining_seconds": int(remaining),
+            "cooldown_until": until,
+        }
+        self.last_attempts.append({**fields, "result": "model_cooldown"})
+        request_trace("model_cooldown_skipped", **fields)
+        if route_model.is_google(route.get("provider"), self._provider_cfg(route)):
+            gemini_trace("model_cooldown_skipped", **fields)
 
     def _mark_success(self, route, ms, latency_ms=None):
         measured = latency_ms if isinstance(latency_ms, (int, float)) and latency_ms >= 0 else ms
@@ -409,6 +460,9 @@ class HybridRouter:
             "last_kind": None, "retryable": None, "failure_class": None, "model_failures": 0,
         })
         self.runtime_state.clear_cooldown(route["id"])
+        scope = self._model_cooldown_scope(route)
+        if scope:
+            self.runtime_state.clear_model_cooldown(scope)
 
     def _google_quota_scope(self, route):
         """Google's rate limits are shared per project and model, not per API key."""
@@ -471,6 +525,30 @@ class HybridRouter:
                     for sibling in self.routes():
                         if self._google_quota_scope(sibling) == scope:
                             self.runtime_state.set_cooldown(sibling["id"], deadline)
+
+        if status in (429, 503) or kind == "timeout":
+            try:
+                configured_model_cooldown = int(self.settings.get("chat_model_cooldown_seconds", 240))
+            except (TypeError, ValueError):
+                configured_model_cooldown = 240
+            model_cooldown = max(180, min(300, configured_model_cooldown, int(retry_after or 300)))
+            model_scope = self._model_cooldown_scope(route)
+            if model_scope:
+                model_deadline = time.monotonic() + model_cooldown
+                cooldown_until = (datetime.now(timezone.utc) + timedelta(seconds=model_cooldown)).isoformat(timespec="seconds")
+                self.runtime_state.set_model_cooldown(model_scope, model_deadline)
+                cooldown_fields = {
+                    "route_id": str(route.get("id") or ""),
+                    "provider": str(route.get("provider") or ""),
+                    "model": _bare_model_id(route.get("model") or ""),
+                    "status_code": status,
+                    "error_kind": kind,
+                    "cooldown_seconds": model_cooldown,
+                    "cooldown_until": cooldown_until,
+                }
+                request_trace("model_cooldown_started", **cooldown_fields)
+                if route_model.is_google(route.get("provider"), self._provider_cfg(route)):
+                    gemini_trace("model_cooldown_started", **cooldown_fields)
 
         quota_kind_value = str(getattr(exc, "quota", "") or "")
         permanent_quota = quota_kind_value == "no_free"
@@ -571,13 +649,18 @@ class HybridRouter:
                                                "result": "quota_blocked", "quota_kind": quota_state["kind"]})
                     continue
                 _, candidate_reason = self.eligibility(candidate)
-                if candidate_reason == "cooldown":
+                if candidate_reason in ("cooldown", "model_cooldown"):
                     candidate_id = candidate["id"]
                     cooldown_routes.add(candidate_id)
-                    remaining = max(0, int(self.cooldowns.get(candidate_id, 0) - time.monotonic()))
-                    failures.append(f"{candidate_id}: در حالت استراحت ({remaining} ثانیه دیگر)")
-                    self.last_attempts.append({"provider": candidate["provider"], "route_id": candidate_id,
-                                               "result": "cooldown", "cooldown_remaining_seconds": remaining})
+                    if candidate_reason == "model_cooldown":
+                        self._record_model_cooldown_skip(candidate)
+                        remaining = max(0, int(self._model_cooldown_remaining(candidate)))
+                        failures.append(f"{candidate.get('model')}: مدل موقتاً کنار گذاشته شده ({remaining} ثانیه دیگر)")
+                    else:
+                        remaining = max(0, int(self.runtime_state.cooldown_remaining(candidate_id)))
+                        failures.append(f"{candidate_id}: در حالت استراحت ({remaining} ثانیه دیگر)")
+                        self.last_attempts.append({"provider": candidate["provider"], "route_id": candidate_id,
+                                                   "result": "cooldown", "cooldown_remaining_seconds": remaining})
             for route in candidates:
                 if cancel_token.is_set():
                     break
@@ -586,11 +669,16 @@ class HybridRouter:
                         or str(route.get("provider") or "") in usage_blocked_providers):
                     continue
                 ok, reason = self.eligibility(route)
-                if reason == "cooldown":
-                    remaining = max(0, int(self.cooldowns.get(rid, 0) - time.monotonic()))
-                    failures.append(f"{rid}: در حالت استراحت ({remaining} ثانیه دیگر)")
-                    self.last_attempts.append({"provider": route["provider"], "route_id": rid, "result": "cooldown",
-                                               "cooldown_remaining_seconds": remaining})
+                if reason in ("cooldown", "model_cooldown"):
+                    if reason == "model_cooldown":
+                        self._record_model_cooldown_skip(route)
+                        remaining = max(0, int(self._model_cooldown_remaining(route)))
+                        failures.append(f"{route.get('model')}: مدل موقتاً کنار گذاشته شده ({remaining} ثانیه دیگر)")
+                    else:
+                        remaining = max(0, int(self.runtime_state.cooldown_remaining(rid)))
+                        failures.append(f"{rid}: در حالت استراحت ({remaining} ثانیه دیگر)")
+                        self.last_attempts.append({"provider": route["provider"], "route_id": rid, "result": "cooldown",
+                                                   "cooldown_remaining_seconds": remaining})
                     continue
                 if not ok:
                     continue
@@ -944,6 +1032,8 @@ class HybridRouter:
                     continue
                 ok, reason = self.eligibility(route)
                 if not ok:
+                    if reason == "model_cooldown":
+                        self._record_model_cooldown_skip(route)
                     continue
                 info = self.route_info(route)
                 try:
@@ -1237,8 +1327,8 @@ class HybridRouter:
             st = self.runtime_state.state_snapshot(route["id"])
             out.append({"name": route["id"], "provider": route["provider"], "model": route["model"],
                         "kind": route_model.provider_kind(route["provider"], self._provider_cfg(route)),
-                        "enabled": ok or reason == "cooldown", "reason": reason,
-                        "cooldown": int(self.runtime_state.cooldown_remaining(route["id"], now=now)),
+                        "enabled": ok or reason in ("cooldown", "model_cooldown"), "reason": reason,
+                        "cooldown": int(self._route_cooldown_remaining(route, now=now)),
                         "health": st["health"], "last_error": st["last_error"], "last_ms": st["last_ms"],
                         "policy_decision": next((d["reason"] for d in self.last_route_decisions
                                                  if d["route_id"] == str(route.get("id") or "")), None),
