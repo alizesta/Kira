@@ -788,8 +788,7 @@ class ToolAgent(AutonomyMixin):
                 # On this one fallback only, expose every built-in local category; MCP/agents stay opt-in.
                 plan.schema_categories = set(protocol.ALL_CATEGORIES) - {"mcp", "agents"}
                 plan.web = "web" in plan.schema_categories
-                if self.planning_enabled():
-                    plan.complex = True
+                if self.planning_enabled() and plan.complex:
                     plan.reasons = ("بررسی دوباره با فهرست کامل قابلیت‌های محلی",)
                 # Discard the buffered denial text; it must not flash before the retry.
                 return self._run_once(router, messages, system_prompt, temperature, plan, retry_index, on_chunk, on_event, on_tool)
