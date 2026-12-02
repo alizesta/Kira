@@ -187,7 +187,7 @@ def iter_sse(response, on_first_byte=None):
         if on_first_byte:
             on_first_byte()
         buffer = bytearray(first)
-        for chunk in iter_content(chunk_size=64 * 1024, decode_unicode=False):
+        for chunk in iter_content(chunk_size=512, decode_unicode=False):
             if not chunk:
                 continue
             buffer.extend(chunk)
