@@ -3,6 +3,7 @@ use kira_voice_runtime::{
     AudioFrame, AudioResult, AudioSpec, EndpointDirection, EndpointId, FrameMetadata,
     LinearResampler, PcmFramer, Resampler, RuntimeEvent, SampleFormat,
 };
+#[cfg(feature = "python-extension")]
 use pyo3::{
     exceptions::{PyRuntimeError, PyValueError},
     prelude::*,
@@ -161,6 +162,9 @@ impl LiveAudioRuntime {
     }
 
     pub fn interrupt(&self) -> AudioResult<u64> {
+        // Clear queued packets first. Any packet already taken by the worker
+        // still carries the old epoch and is flushed by the device callback.
+        self.shared.clear_output();
         let mut current = self.shared.turn_epoch.load(Ordering::Acquire);
         let next = loop {
             let next = current.checked_add(1)
@@ -172,7 +176,6 @@ impl LiveAudioRuntime {
                 Err(actual) => current = actual,
             }
         };
-        self.shared.clear_output();
         Ok(next)
     }
 
@@ -559,7 +562,8 @@ impl PyLiveAudioRuntime {
     ) -> PyResult<Option<Py<PyBytes>>> {
         let runtime = self.runtime.as_ref()
             .ok_or_else(|| PyRuntimeError::new_err("Gemini Live audio runtime is closed"))?;
-        let packet = py.detach(|| runtime.read_input_packet(timeout_ms));
+        let shared = Arc::clone(&runtime.shared);
+        let packet = py.detach(move || shared.read_input(timeout_ms));
         match packet {
             Some(samples) => {
                 let mut bytes = Vec::with_capacity(INPUT_PACKET_SAMPLES * 2);
@@ -572,7 +576,7 @@ impl PyLiveAudioRuntime {
         }
     }
 
-    fn submit_output_packet(&self, payload: &[u8]) -> PyResult<()> {
+    fn submit_output_packet(&self, payload: Vec<u8>) -> PyResult<()> {
         self.runtime.as_ref()
             .ok_or_else(|| PyRuntimeError::new_err("Gemini Live audio runtime is closed"))?
             .submit_output_packet(payload)
