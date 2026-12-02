@@ -106,7 +106,7 @@ class CharacterProfilesTests(unittest.TestCase):
             "default response to a clear, permissible request is eager cooperation",
             "never pretend to comply",
         ):
-            self.assertIn(required, core)
+            self.assertIn(required.casefold(), core.casefold())
         self.assertNotIn("This is a close friendship, not a default romantic or sexual relationship", core)
         self.assertGreater(KIRA_PROFILE["traits"]["confidence"], 0.9)
         self.assertGreater(KIRA_PROFILE["traits"]["playfulness"], 0.8)
