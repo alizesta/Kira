@@ -99,6 +99,10 @@ class VoiceApplicationService(VoiceService):
         self.stopping_listener: VoiceListenerPort | None = None
         self.restart_after_stop = False
         self._disposed = False
+        # The typed facade is available to future Bridge/UI hosts immediately;
+        # it stays on the legacy adapters until a caller injects shell ports.
+        from ..voice_backend.legacy import LegacyVoiceBackend
+        self.backend = LegacyVoiceBackend(self, self._settings)
 
     def start(self) -> None:
         if self._disposed:
@@ -235,6 +239,10 @@ class VoiceApplicationService(VoiceService):
         self._settings = value
         set_native_settings_provider(lambda: self._settings)
         self.speaker.settings = value
+        self.asr_manager.set_settings(value)
+        backend = getattr(self, "backend", None)
+        if backend is not None:
+            backend.settings = value
         self.tts_bridge.set_profiles(value.get("character_tts_profiles") or {})
         configured_default = str(
             value.get("default_tts_backend") or value.get("tts_engine") or ""
