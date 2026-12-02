@@ -99,7 +99,7 @@ class WebSearchApplicationService:
         import re
 
         messages = [dict(item) for item in list(history or [])[-6:] if isinstance(item, Mapping)]
-        current = re.sub(r"^\\s*/(?:web|search|سرچ)\\s+", "", str(fallback or ""), flags=re.I).strip()
+        current = re.sub(r"^\s*/(?:web|search|سرچ)\s+", "", str(fallback or ""), flags=re.I).strip()
         last_user = next(
             (str(item.get("content") or "").strip() for item in reversed(messages) if item.get("role") == "user"),
             "",
@@ -109,6 +109,9 @@ class WebSearchApplicationService:
         output = client.chat(messages, cls.SEARCH_QUERY_PROMPT, 0.1)
         line = websearch.clean_query(output)
         if line.casefold() in {"empty", "none", "no query", "n/a"}:
+            return ""
+        raw_words = current.split()
+        if line.casefold() == current.casefold() and len(raw_words) > 5:
             return ""
         return line if 2 <= len(line) <= 140 else ""
 
