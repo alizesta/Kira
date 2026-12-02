@@ -1,6 +1,5 @@
 use pyo3::prelude::*;
 use pyo3::types::PyDict;
-use pyo3::prelude::*;
 use crate::{clean_for_speech,normalize_fa,normalize_persian_tts_text,expand_persian_numbers,split_sentences};
 use crate::speech_text::{is_hallucination,grace_for,merge_text,clean_transcript};
 use crate::prosody::{resolve_prosody,split_comma_clauses};
