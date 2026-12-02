@@ -3,7 +3,7 @@ import unittest
 
 from kira.gemini_live import (
     LiveVideoFrameGate, resolve_google_api_key, _device_index,
-    build_live_system_instruction, build_live_connect_config, live_language_code,
+    build_live_system_instruction, build_live_connect_config, live_language_code,\n    INPUT_CHUNK_FRAMES, OUTPUT_CHUNK_FRAMES,
 )
 
 
@@ -38,6 +38,10 @@ class _Clock:
 
 
 class GeminiLiveTests(unittest.TestCase):
+    def test_live_audio_packets_use_40ms_chunks(self):
+        self.assertEqual(INPUT_CHUNK_FRAMES / 16000, 0.04)
+        self.assertEqual(OUTPUT_CHUNK_FRAMES / 24000, 0.04)
+
     def test_live_language_selection_defaults_to_persian(self):
         self.assertEqual(live_language_code({}), "fa")
         self.assertEqual(live_language_code({"stt_language": "fa"}), "fa")
