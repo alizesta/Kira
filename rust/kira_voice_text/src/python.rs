@@ -5,7 +5,7 @@ use crate::speech_text::{is_hallucination,grace_for,merge_text,clean_transcript}
 use crate::prosody::{resolve_prosody,split_comma_clauses};
 use crate::pcm::{join_wav_with_pauses,prepend_wav_silence,envelope_i16};
 use crate::effects::{apply_pcm_effects_i16,PitchShiftConfig};
-use crate::split::StreamSplitter;
+use crate::split::{StreamSplitter,strip_think};
 
 #[pyclass(name="StreamSplitter")]
 struct PyStreamSplitter { inner: StreamSplitter }
@@ -27,6 +27,8 @@ fn py_expand_numbers(text:&str)->String{expand_persian_numbers(text)}
 fn py_clean_speech(text:&str)->String{clean_for_speech(text)}
 #[pyfunction(name="split_sentences")]
 fn py_split_sentences(text:&str)->Vec<String>{split_sentences(text)}
+#[pyfunction(name="strip_think")]
+fn py_strip_think(text:&str)->String{strip_think(text)}
 #[pyfunction(name="is_hallucination")]
 fn py_is_hallucination(text:&str)->bool{is_hallucination(text)}
 #[pyfunction(name="grace_for")]
@@ -71,6 +73,7 @@ fn kira_voice_text(module:&Bound<'_,PyModule>)->PyResult<()>{
  module.add_function(wrap_pyfunction!(py_expand_numbers,module)?)?;
  module.add_function(wrap_pyfunction!(py_clean_speech,module)?)?;
  module.add_function(wrap_pyfunction!(py_split_sentences,module)?)?;
+ module.add_function(wrap_pyfunction!(py_strip_think,module)?)?;
  module.add_function(wrap_pyfunction!(py_is_hallucination,module)?)?;
  module.add_function(wrap_pyfunction!(py_grace_for,module)?)?;
  module.add_function(wrap_pyfunction!(py_merge_text,module)?)?;
