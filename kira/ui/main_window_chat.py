@@ -119,7 +119,7 @@ class ChatController(WindowFeatureController):
                 if session is self.context.state.front:
                     self.context.views.kode_activity.cancel("درخواست متوقف شد")
                 self.feature_controller("runtime").on_stream_done({
-                    "text": event.content,
+                    "text": event.content or "باشه، لغو شد.",
                     "stopped": True,
                     "request_id": event.request_id,
                     "session_id": event.session_id,
