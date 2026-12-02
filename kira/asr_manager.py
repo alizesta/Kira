@@ -1,5 +1,6 @@
 """Single authority for local ASR selection and engine lifecycle."""
 from __future__ import annotations
+import os
 from threading import RLock
 from typing import Any, Protocol
 
