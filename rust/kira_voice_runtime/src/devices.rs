@@ -310,7 +310,12 @@ fn build_input(device: &Device, metrics: Arc<SharedMetrics>)
                     }
                     _ => false,
                 };
-                if !copied || buffer.set_valid_samples(data.len()).is_err() { callback_metrics.capture_drops.fetch_add(1, Ordering::Relaxed); return; }
+                if !copied || buffer.set_valid_samples(data.len()).is_err() {
+                    callback_metrics.capture_drops.fetch_add(1, Ordering::Relaxed);
+                    std::mem::forget(buffer);
+                    callback_metrics.callback_errors.fetch_add(1, Ordering::Relaxed);
+                    return;
+                }
                 if let Err(buffer) = producer.try_push(buffer) {
                     callback_metrics.capture_drops.fetch_add(1, Ordering::Relaxed);
                     std::mem::forget(buffer);
@@ -527,4 +532,38 @@ fn wait_for_callback(callbacks: &AtomicU64) -> bool {
 
 fn default_id_eq(left: &EndpointId, right: &EndpointId) -> bool {
     left.host_api == right.host_api && left.name == right.name
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn legacy_endpoint_matches_by_name_without_forcing_host_or_index() {
+        let legacy = EndpointId::legacy("USB Headset");
+        let concrete = EndpointId { host_api: "Windows WASAPI".into(), name: "USB Headset".into(), index: Some(3) };
+        assert!(legacy.host_api.is_empty());
+        assert_eq!(legacy.name, concrete.name);
+        assert_eq!(legacy.index, None);
+        assert!(!legacy.stable_key().is_empty());
+    }
+
+    #[test]
+    fn endpoint_identity_includes_host_and_index_when_available() {
+        let first = EndpointId { host_api: "Windows WASAPI".into(), name: "Headset".into(), index: Some(0) };
+        let second = EndpointId { host_api: "Windows WASAPI".into(), name: "Headset".into(), index: Some(1) };
+        let other_host = EndpointId { host_api: "Windows ASIO".into(), name: "Headset".into(), index: Some(0) };
+        assert_ne!(first, second);
+        assert_ne!(first, other_host);
+        assert_ne!(first.stable_key(), second.stable_key());
+    }
+
+    #[test]
+    fn default_retry_identity_ignores_index_but_not_endpoint_name_or_host() {
+        let selected = EndpointId { host_api: "Windows WASAPI".into(), name: "Speakers".into(), index: Some(2) };
+        let default = EndpointId { host_api: "Windows WASAPI".into(), name: "Speakers".into(), index: None };
+        let other = EndpointId { host_api: "Windows WASAPI".into(), name: "Headphones".into(), index: None };
+        assert!(default_id_eq(&selected, &default));
+        assert!(!default_id_eq(&selected, &other));
+    }
 }
