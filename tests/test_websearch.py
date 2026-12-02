@@ -333,6 +333,60 @@ class FallbackTests(unittest.TestCase):
         self.assertEqual(tavily_inputs, ["clean fallback query"])
         self.assertEqual(found["engine"], "tavily")
 
+    def test_free_grounding_models_are_appended_after_the_selected_google_route(self):
+        with mock.patch("kira.settings_schema.GOOGLE_FREE_VISION_CHAIN", ("gemini-3.8-flash",)):
+            models = ws._gemini_search_models("gemini-3.8-flash")
+        self.assertEqual(
+            models,
+            ("gemini-3.8-flash", "gemini-2.5-flash", "gemini-2.5-flash-lite"),
+        )
+
+    def test_free_tier_google_search_restriction_falls_back_to_supported_25_models(self):
+        good = {
+            "candidates": [{
+                "groundingMetadata": {
+                    "groundingChunks": [{
+                        "web": {"uri": "https://example.com/result", "title": "Grounded result"}
+                    }],
+                    "webSearchQueries": ["clean query"],
+                }
+            }]
+        }
+        responses = [
+            Resp(status=403, js={"error": {
+                "code": 403,
+                "status": "PERMISSION_DENIED",
+                "message": "Google Search grounding is not available in the Free tier for this model",
+            }}),
+            Resp(status=200, js=good),
+        ]
+        ws._CACHE.clear()
+        with mock.patch("kira.settings_schema.GOOGLE_FREE_VISION_CHAIN", ("gemini-3.8-flash",)), mock.patch(
+            "kira.websearch.requests.post", side_effect=responses
+        ) as post:
+            found = ws.gemini_search("search request", "google-key", "gemini-3.8-flash")
+        ws._CACHE.clear()
+        attempted = [
+            call.args[0].split("/models/", 1)[1].split(":", 1)[0]
+            for call in post.call_args_list
+        ]
+        self.assertEqual(attempted, ["gemini-3.8-flash", "gemini-2.5-flash"])
+        self.assertEqual(found["model"], "gemini-2.5-flash")
+        self.assertEqual(found["query"], "clean query")
+
+    def test_unrelated_google_403_is_still_treated_as_account_wide(self):
+        response = Resp(status=403, js={"error": {
+            "status": "PERMISSION_DENIED",
+            "message": "The API key does not have permission for this project",
+        }})
+        with mock.patch("kira.websearch.requests.post", return_value=response) as post:
+            with self.assertRaises(ws.SearchError):
+                ws._gemini_grounded_request(
+                    [{"text": "q"}], "google-key", "gemini-3.8-flash", 2,
+                    "text_grounding", 64,
+                )
+        post.assert_called_once()
+
     def test_no_fallback_uses_tavily_only(self):
         calls = []
         with mock.patch.object(ws, "gemini_search", lambda *a, **k: calls.append("google")), \
