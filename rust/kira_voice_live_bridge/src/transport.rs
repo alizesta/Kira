@@ -219,7 +219,12 @@ async fn run_transport(
             break;
         }
         audio.clear_input_queue();
-        let _ = audio.interrupt();
+        if let Err(error) = audio.interrupt() {
+            control.event("fatal_error", json!({
+                "message": format!("Could not flush playback before reconnect: {error}")
+            }));
+            break;
+        }
         let setup = match setup_with_resumption(&base_setup, resume_handle.as_deref()) {
             Ok(value) => value,
             Err(error) => {
@@ -402,7 +407,7 @@ async fn run_one_session(
                     output_epoch = current_epoch;
                 }
                 if pending_response_since.is_some_and(|started| started.elapsed() >= TURN_RESPONSE_TIMEOUT) {
-                    return SessionExit::Reconnect("Gemini Live produced no response after finalized input transcription".to_owned());
+                    return SessionExit::Reconnect("Gemini Live produced no response after input transcription".to_owned());
                 }
                 if let Some(packet) = audio.read_input_packet(0) {
                     let mut pcm = Vec::with_capacity(INPUT_PACKET_BYTES);
