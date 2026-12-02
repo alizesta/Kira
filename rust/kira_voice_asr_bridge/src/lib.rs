@@ -1,3 +1,5 @@
+#![cfg(feature = "python-extension")]
+
 use kira_voice_runtime::{
     AsrEngine, AudioBuffer, AudioFrame, AudioSpec, FrameMetadata, RuntimeEvent,
     SampleFormat, SherpaAsrConfig, SherpaAsrEngine, SpeechEvent, TurnHoldBuffer, TurnHoldConfig,
