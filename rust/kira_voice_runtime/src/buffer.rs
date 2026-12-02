@@ -2,12 +2,12 @@ use crate::{AudioBuffer, AudioError, AudioResult, SampleFormat};
 use std::cell::UnsafeCell;
 use std::marker::PhantomData;
 use std::mem::MaybeUninit;
-use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::Arc;
 pub struct SpscQueue;
 struct QueueInner<T> {
     slots: Box<[UnsafeCell<MaybeUninit<T>>]>, capacity: usize,
-    head: AtomicUsize, tail: AtomicUsize, pushes: AtomicU64, pops: AtomicU64, full: AtomicU64,
+    head: AtomicUsize, tail: AtomicUsize, producer_closed: AtomicBool, consumer_closed: AtomicBool, pushes: AtomicU64, pops: AtomicU64, full: AtomicU64,
 }
 // SAFETY: endpoints have unique producer/consumer access; Release/Acquire
 // publication prevents concurrent access to an initialized slot.
@@ -31,12 +31,13 @@ impl SpscQueue {
     pub fn new<T>(capacity: usize) -> AudioResult<(SpscProducer<T>, SpscConsumer<T>)> {
         if capacity < 2 || capacity > isize::MAX as usize { return Err(AudioError::InvalidConfiguration("SPSC capacity must be at least two")); }
         let slots = (0..capacity).map(|_| UnsafeCell::new(MaybeUninit::uninit())).collect::<Vec<_>>().into_boxed_slice();
-        let inner = Arc::new(QueueInner { slots, capacity, head: AtomicUsize::new(0), tail: AtomicUsize::new(0), pushes: AtomicU64::new(0), pops: AtomicU64::new(0), full: AtomicU64::new(0) });
+        let inner = Arc::new(QueueInner { slots, capacity, head: AtomicUsize::new(0), tail: AtomicUsize::new(0), producer_closed: AtomicBool::new(false), consumer_closed: AtomicBool::new(false), pushes: AtomicU64::new(0), pops: AtomicU64::new(0), full: AtomicU64::new(0) });
         Ok((SpscProducer { inner: Arc::clone(&inner), _not_sync: PhantomData }, SpscConsumer { inner, _not_sync: PhantomData }))
     }
 }
 impl<T> SpscProducer<T> {
     pub fn try_push(&mut self, item: T) -> Result<(), T> {
+        if self.inner.consumer_closed.load(Ordering::Acquire) { return Err(item); }
         let head = self.inner.head.load(Ordering::Relaxed);
         let tail = self.inner.tail.load(Ordering::Acquire);
         if head.wrapping_sub(tail) >= self.inner.capacity { self.inner.full.fetch_add(1, Ordering::Relaxed); return Err(item); }
@@ -48,6 +49,7 @@ impl<T> SpscProducer<T> {
         Ok(())
     }
     pub fn metrics(&self) -> QueueMetrics { QueueMetrics::from_inner(&self.inner) }
+    pub fn consumer_is_closed(&self) -> bool { self.inner.consumer_closed.load(Ordering::Acquire) }
 }
 impl<T> SpscConsumer<T> {
     pub fn try_pop(&mut self) -> Option<T> {
@@ -62,7 +64,10 @@ impl<T> SpscConsumer<T> {
         Some(item)
     }
     pub fn metrics(&self) -> QueueMetrics { QueueMetrics::from_inner(&self.inner) }
+    pub fn is_closed(&self) -> bool { self.inner.producer_closed.load(Ordering::Acquire) && self.inner.tail.load(Ordering::Acquire) == self.inner.head.load(Ordering::Acquire) }
 }
+impl<T> Drop for SpscProducer<T> { fn drop(&mut self) { self.inner.producer_closed.store(true, Ordering::Release); } }
+impl<T> Drop for SpscConsumer<T> { fn drop(&mut self) { self.inner.consumer_closed.store(true, Ordering::Release); } }
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct QueueMetrics { pub pushed: u64, pub popped: u64, pub full_attempts: u64, pub queued: usize, pub capacity: usize }
 impl QueueMetrics {
