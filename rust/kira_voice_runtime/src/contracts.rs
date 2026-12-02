@@ -1,4 +1,4 @@
-use crate::{AudioBuffer, AudioFrame, AudioResult, AudioSpec, RuntimeEvent, RuntimeRoute, TtsRequest};
+use crate::{AudioBuffer, AudioFrame, AudioResult, AudioSpec, RuntimeEvent, RuntimeRoute, TtsCancellationToken, TtsProfileSnapshot, TtsRequest};
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum VadResult { Silence, SpeechStarted { sample_index: u64 }, SpeechBargeIn { sample_index: u64 }, SpeechOngoing, SpeechEnded { sample_index: u64 } }
 /// Device callbacks write to preallocated queues; this method drains frames on a worker.
@@ -30,9 +30,16 @@ pub trait AsrEngine: Send {
     fn cancel_turn(&mut self, turn_epoch: u64) -> AudioResult<()>;
     fn drain_events(&mut self) -> AudioResult<Vec<RuntimeEvent>>;
 }
-pub trait TtsEngine: Send {
-    fn synthesize(&mut self, request: TtsRequest) -> AudioResult<Vec<AudioFrame>>;
-    fn cancel(&mut self, request_id: u64, turn_epoch: u64) -> AudioResult<()>;
+pub trait TtsEngine: Send + 'static {
+    /// Runs on the bounded TTS worker, never on a real-time device callback.
+    /// Engine implementations must check the cancellation token between chunks
+    /// and return AudioError::Cancelled when the request epoch becomes stale.
+    fn synthesize(
+        &mut self,
+        request: &TtsRequest,
+        profile: &TtsProfileSnapshot,
+        cancellation: &TtsCancellationToken,
+    ) -> AudioResult<Vec<AudioFrame>>;
 }
 pub trait ProviderTransport: Send {
     fn connect(&mut self, route: RuntimeRoute) -> AudioResult<()>;
