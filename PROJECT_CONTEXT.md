@@ -252,3 +252,9 @@ Local-only speech stack: Qwen3-ASR primary STT, faster-whisper local fallback, P
 
 ## Release metadata — DeepSeek Reverse API hardening (2026-11-24)
 - Version `1.2.1` recorded the DeepSeek Reverse API hardening. See `CHANGELOG.md` and `TASK_HANDOFF.md` for its detailed implementation and validation boundary.
+
+
+## Chat intent and cancellation — 2026-12-02
+- Ordinary natural-language messages stay in the normal Gemini chat by default. Kode is entered through explicit Kode commands; words such as «خبر», «درست» or «eye vision» are not local mode switches.
+- Automatic one-shot web search is disabled. Explicit `/web` remains available; Gemini may also request the registered web tools through ToolAgent function calling.
+- Empty cancellation results are converted to a short user-visible cancellation reply. Kode suppresses late completion/error output after a user stop.
