@@ -617,13 +617,36 @@ class DesktopTools:
 
     def _remaining_processes(self, expected: list[dict]) -> list[dict]:
         snapshot = self.b.process_snapshot()
+        if any(str(item.get("name") or "").casefold() in self.STEAM_PROCESSES for item in expected):
+            # Steam helpers and the service can be independent processes rather
+            # than descendants of the main client; inspect the live names every time.
+            return [
+                dict(item) for item in snapshot
+                if str(item.get("name") or "").casefold() in self.STEAM_PROCESSES
+            ]
+
         by_pid = {int(item.get("pid") or 0): item for item in snapshot}
-        return [
-            dict(by_pid[int(item["pid"])])
-            for item in expected
-            if int(item.get("pid") or 0) in by_pid
-            and self._same_process(item, by_pid[int(item["pid"])])
-        ]
+        remaining = {}
+        for item in expected:
+            pid = int(item.get("pid") or 0)
+            current = by_pid.get(pid)
+            if current is not None and self._same_process(item, current):
+                remaining[pid] = dict(current)
+
+        # Include descendants spawned after the initial snapshot, but only below
+        # process identities that still match the original PID/name/exe/start time.
+        family_pids = set(remaining)
+        changed = True
+        while changed:
+            changed = False
+            for item in snapshot:
+                pid = int(item.get("pid") or 0)
+                parent_pid = int(item.get("ppid") or 0)
+                if pid not in family_pids and parent_pid in family_pids:
+                    family_pids.add(pid)
+                    remaining[pid] = dict(item)
+                    changed = True
+        return list(remaining.values())
 
     def _remember_force_close(self, window: dict, processes: list[dict]) -> str:
         now = time.monotonic()
