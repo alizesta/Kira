@@ -18,12 +18,71 @@ from .settings_schema import GEMINI_LIVE_MODELS_WITHOUT_PROACTIVE_AUDIO
 INPUT_RATE = 16_000
 OUTPUT_RATE = 24_000
 CHANNELS = 1
-CHUNK_FRAMES = 1_600
-MAX_INPUT_CHUNKS = 12
-MAX_OUTPUT_CHUNKS = 32
+INPUT_CHUNK_FRAMES = 640       # 40 ms: smaller microphone packets reach Live sooner.
+OUTPUT_CHUNK_FRAMES = 960      # 40 ms at 24 kHz, keeping playback responsive.
+MAX_INPUT_CHUNKS = 12          # bounded to 480 ms; the queue drops stale audio when congested.
+MAX_OUTPUT_CHUNKS = 24         # bounded playback queue to avoid speaking several seconds behind.
 MAX_VIDEO_CHUNKS = 1
 MAX_VIDEO_FRAME_BYTES = 128 * 1024
 VIDEO_FRAME_INTERVAL_SECONDS = 1.0
+
+
+def live_language_code(settings: dict) -> str:
+    """Map Kira's STT language preference to a Gemini Live language code."""
+    language = str((settings or {}).get("stt_language") or "fa").strip().lower()
+    return {"fa": "fa", "en": "en-US"}.get(language, "")
+
+
+def build_live_system_instruction(settings: dict, *, vision_guidance: str = "") -> str:
+    """Use the same active character profile as normal Kira chat in the Live session."""
+    from .personality import build_system_prompt
+    from .services.character_service import CharacterProfileService
+
+    settings = settings if isinstance(settings, dict) else {}
+    characters = CharacterProfileService()
+    prompt = build_system_prompt(
+        settings,
+        voice_input=True,
+        character_profile=characters.active(settings),
+        character_block=characters.prompt_for(settings),
+    )
+    language_code = live_language_code(settings)
+    if language_code == "fa":
+        language_rule = (
+            "[LIVE LANGUAGE REQUIREMENT]\\n"
+            "RESPOND IN PERSIAN (FARSI, language code fa). YOU MUST RESPOND UNMISTAKABLY IN PERSIAN. "
+            "Recognize the user's microphone speech as Persian. Use natural, colloquial spoken Persian, "
+            "not English and not formal translated Persian. Keep product names and technical terms in their "
+            "usual form when appropriate. Switch to another language only when the user clearly speaks it "
+            "or explicitly asks you to."
+        )
+    elif language_code == "en-US":
+        language_rule = (
+            "[LIVE LANGUAGE REQUIREMENT]\\n"
+            "Respond in natural conversational English unless the user clearly switches language."
+        )
+    else:
+        language_rule = (
+            "[LIVE LANGUAGE REQUIREMENT]\\n"
+            "Automatically recognize the language the user is speaking and answer in that same language. "
+            "Do not default to English when the user is speaking Persian."
+        )
+
+    live_boundary = (
+        "[GEMINI LIVE SESSION BOUNDARY]\\n"
+        "This is Kira's direct real-time voice conversation, not a separate generic assistant persona. "
+        "Keep the active character identity, relationship, temperament, respect and speaking style above. "
+        "The session can hear microphone audio and speak back. It has no chat tools, computer-control tools, "
+        "file access or web-search tools unless such a tool is explicitly supplied to this Live session. "
+        "Never claim to have searched, opened, changed or executed anything. If the user asks for an action "
+        "that requires Kira's application tools, explain naturally that it can be carried out through the "
+        "normal Kira chat, without pretending it has already happened. Keep spoken replies concise and natural."
+    )
+    parts = [prompt, language_rule, live_boundary]
+    visual = str(vision_guidance or "").strip()
+    if visual:
+        parts.append(visual)
+    return "\\n\\n".join(part for part in parts if part)
 
 
 class LiveVideoFrameGate:
@@ -112,7 +171,7 @@ def _open_output_stream(sd, preferred_device, callback):
                 samplerate=OUTPUT_RATE,
                 channels=CHANNELS,
                 dtype="int16",
-                blocksize=CHUNK_FRAMES,
+                blocksize=OUTPUT_CHUNK_FRAMES,
                 callback=callback,
             )
             stream.start()
@@ -397,15 +456,32 @@ class GeminiLiveWorker(QThread):
         self._input_chunks = asyncio.Queue(MAX_INPUT_CHUNKS)
         self._video_chunks = asyncio.Queue(MAX_VIDEO_CHUNKS)
         self._send_lock = asyncio.Lock()
+        language_code = live_language_code(self.settings)
+        speech_values = {
+            "voice_config": types.VoiceConfig(
+                prebuilt_voice_config=types.PrebuiltVoiceConfig(
+                    voice_name=str(self.settings.get("gemini_voice") or "Zephyr")
+                )
+            )
+        }
+        if language_code:
+            speech_values["language_code"] = language_code
+        transcription_values = {"language_codes": [language_code]} if language_code else {}
         config_values = {
             "response_modalities": ["AUDIO"],
-            "speech_config": types.SpeechConfig(
-                voice_config=types.VoiceConfig(
-                    prebuilt_voice_config=types.PrebuiltVoiceConfig(voice_name=str(self.settings.get("gemini_voice") or "Zephyr"))
-                )
-            ),
-            "input_audio_transcription": types.AudioTranscriptionConfig(),
+            "speech_config": types.SpeechConfig(**speech_values),
+            "input_audio_transcription": types.AudioTranscriptionConfig(**transcription_values),
             "output_audio_transcription": types.AudioTranscriptionConfig(),
+            "realtime_input_config": types.RealtimeInputConfig(
+                automatic_activity_detection=types.AutomaticActivityDetection(
+                    start_of_speech_sensitivity=types.StartSensitivity.START_SENSITIVITY_HIGH,
+                    end_of_speech_sensitivity=types.EndSensitivity.END_SENSITIVITY_HIGH,
+                    prefix_padding_ms=120,
+                    silence_duration_ms=480,
+                ),
+                activity_handling=types.ActivityHandling.START_OF_ACTIVITY_INTERRUPTS,
+                turn_coverage=types.TurnCoverage.TURN_INCLUDES_ONLY_ACTIVITY,
+            ),
         }
         if self.system_instruction:
             config_values["system_instruction"] = self.system_instruction
@@ -422,7 +498,7 @@ class GeminiLiveWorker(QThread):
                 return
             self._input_stream = sd.InputStream(
                 device=mic_device, samplerate=INPUT_RATE, channels=CHANNELS,
-                dtype="int16", blocksize=CHUNK_FRAMES, callback=self._on_input,
+                dtype="int16", blocksize=INPUT_CHUNK_FRAMES, callback=self._on_input,
             )
             self._output_stream = _open_output_stream(
                 sd, output_device, self._on_output
