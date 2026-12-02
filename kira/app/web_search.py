@@ -104,7 +104,7 @@ class WebSearchApplicationService:
             seen_keys.add(api_key)
 
         # Preserve the legacy provider fallback only when no active Google Route resolved.
-        if not credentials and not routes:
+        if not credentials:
             for provider_id, config in providers.items():
                 config = config or {}
                 base_url = str(config.get("base_url") or "").casefold()
