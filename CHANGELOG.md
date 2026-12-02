@@ -1,3 +1,9 @@
+## 2026-12-02 — Chat routing defaults to conversation; cancellation always replies
+- Disabled keyword-triggered one-shot web search; explicit `/web` and Gemini ToolAgent calls remain available.
+- Removed natural-language Kode interception from the pre-Gemini chat path; explicit Kode commands remain supported.
+- Added a user-facing fallback for empty cancelled tool/chat turns and made Kode Stop return immediately with a cancellation acknowledgement while suppressing late output.
+- Added regression coverage for «سلام چه خبر», explicit web commands, Kode opt-in routing and empty cancellation replies.
+
 ## 2026-12-02 03:51 Iran — Kira overlay: new full-quality picture, neon-wave glow, smaller, pencil below, themed bubble
 - `kira/companion.py`: ring glow = the Mood wave's bloom/halo/core; profile 96-170 px (default 128); pencil centred under it; `CompanionBubble` uses the main UI glass/violet look via `dash_theme`. `chat_render.message_html` got an optional `colours` override. Picture is now lossless `kira_overlay_portrait.png` (1040x1040); allowlist, manifest and tests updated.
 
