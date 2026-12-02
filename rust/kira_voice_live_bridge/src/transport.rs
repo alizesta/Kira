@@ -8,7 +8,7 @@ use std::sync::{
     Arc, Mutex, MutexGuard,
 };
 use std::thread::{self, JoinHandle};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use tokio::time::{interval, timeout, MissedTickBehavior};
 use tokio_tungstenite::{connect_async, tungstenite::Message};
 use url::Url;
@@ -265,9 +265,12 @@ async fn run_transport(
                     }));
                     break;
                 }
-                let backoff = Duration::from_millis(
-                    (250u64.saturating_mul(1u64 << reconnect_attempt.saturating_sub(1).min(5))).min(8_000)
-                );
+                let base_backoff = (
+                    250u64.saturating_mul(1u64 << reconnect_attempt.saturating_sub(1).min(5))
+                ).min(8_000);
+                let jitter = SystemTime::now().duration_since(UNIX_EPOCH)
+                    .unwrap_or_default().subsec_millis() as u64 % 251;
+                let backoff = Duration::from_millis(base_backoff.saturating_add(jitter).min(8_250));
                 let suggested = control.reconnect_delay_ms.swap(0, Ordering::AcqRel);
                 let delay = if suggested > 0 { Duration::from_millis(suggested.min(1_000)) } else { backoff };
                 tokio::select! {
