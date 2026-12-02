@@ -348,6 +348,15 @@ class GeminiLiveTests(unittest.TestCase):
         with self.assertRaises(ConnectionError):
             asyncio.run(worker._receive(ClosedSession()))
 
+    def test_native_transport_mode_is_separately_opt_in(self):
+        with mock.patch.dict(os.environ, {"KIRA_GEMINI_LIVE_TRANSPORT_RUST": "1"}):
+            worker = GeminiLiveWorker(api_key="test-key", model="test-model", settings={})
+        self.assertTrue(worker._use_rust_transport)
+
+        with mock.patch.dict(os.environ, {"KIRA_GEMINI_LIVE_TRANSPORT_RUST": "0"}):
+            worker = GeminiLiveWorker(api_key="test-key", model="test-model", settings={})
+        self.assertFalse(worker._use_rust_transport)
+
     def test_native_rust_mode_is_explicitly_opt_in(self):
         with mock.patch.dict(os.environ, {"KIRA_GEMINI_LIVE_RUST": "1"}):
             worker = GeminiLiveWorker(api_key="test-key", model="test-model", settings={})
