@@ -13,7 +13,7 @@ import threading
 import wave
 
 from .config import DATA_DIR
-from .voice_text_bridge import call_rust
+from .voice_text_bridge import call_rust, new_stream_splitter
 from .speech_split import StreamSplitter, split_sentences, strip_think
 from .retry_utils import run_with_retry
 from .leak_guard import strip_blocks, scrub_lines
@@ -201,7 +201,7 @@ class _Session:
         self.voice_id = str(voice_id or "").strip()
         self.emotion = emotion
         self.prosody = dict(prosody or resolve_prosody())
-        self.splitter = StreamSplitter()
+        self.splitter = new_stream_splitter() or StreamSplitter()
         self.consumed = ""              # cleaned reply text already handed to the splitter (streaming mode)
         self.sentences = []             # texts, in speaking order
         self.paths = {}                 # index -> already existing audio file (play_file)
