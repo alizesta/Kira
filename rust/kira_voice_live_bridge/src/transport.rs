@@ -319,13 +319,13 @@ async fn run_one_session(
         loop {
             let message = match reader.next().await {
                 Some(Ok(message)) => message,
-                Some(Err(_)) => return Err("WebSocket failed before setup completed".to_owned()),
-                None => return Err("WebSocket closed before setup completed".to_owned()),
+                Some(Err(_)) => return Err("retryable: WebSocket failed before setup completed".to_owned()),
+                None => return Err("retryable: WebSocket closed before setup completed".to_owned()),
             };
             match message {
                 Message::Text(text) => {
                     let value: Value = serde_json::from_str(text.as_ref())
-                        .map_err(|_| "Gemini sent invalid JSON during setup".to_owned())?;
+                        .map_err(|_| "retryable: Gemini sent invalid JSON during setup".to_owned())?;
                     if let Some(error) = value.get("error") {
                         let message = safe_api_error(error, api_key);
                         if resume_handle.is_some()
@@ -342,14 +342,14 @@ async fn run_one_session(
                         return Ok(());
                     }
                     if value.get("goAway").is_some() {
-                        return Err("Gemini sent goAway before setup completed".to_owned());
+                        return Err("retryable: Gemini sent goAway before setup completed".to_owned());
                     }
                 }
                 Message::Ping(payload) => {
                     send_message(&mut writer, Message::Pong(payload)).await
-                        .map_err(|_| "Could not answer WebSocket ping during setup".to_owned())?;
+                        .map_err(|_| "retryable: Could not answer WebSocket ping during setup".to_owned())?;
                 }
-                Message::Close(_) => return Err("Gemini closed the WebSocket during setup".to_owned()),
+                Message::Close(_) => return Err("retryable: Gemini closed the WebSocket during setup".to_owned()),
                 _ => {}
             }
         }
