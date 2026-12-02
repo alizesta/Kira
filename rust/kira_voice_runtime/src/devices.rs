@@ -416,7 +416,7 @@ fn build_output(device: &Device, epoch: Arc<AtomicU64>, metrics: Arc<SharedMetri
     let error_metrics = Arc::clone(&metrics);
     let mut current: Option<AudioBuffer> = None;
     let mut offset = 0usize;
-    let mut seen_epoch = initial_epoch;
+    let mut seen_epoch = epoch.load(Ordering::Acquire);
 
     let stream = match format {
         CpalFormat::F32 => device.build_output_stream::<f32, _, _>(&config,
