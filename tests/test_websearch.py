@@ -265,13 +265,16 @@ class FallbackTests(unittest.TestCase):
         self.assertEqual(found["engine"], "ddg")
         self.assertIn("Google (Gemini) کار نکرد", found["note"])
 
-    def test_phrase_search_still_starts_with_tavily(self):
+    def test_phrase_search_tries_gemini_before_tavily_page_text(self):
         calls = []
         good = {"query": "q", "date": "d", "engine": "tavily", "results": [{"title": "t", "url": "http://x/1", "snippet": "s", "text": ""}]}
+        def google(*a, **k):
+            calls.append("google")
+            raise ws.SearchError("grounding did not confirm the phrase")
         with mock.patch.object(ws, "tavily_search", lambda *a, **k: calls.append("tavily") or dict(good)), \
-                mock.patch.object(ws, "gemini_search", lambda *a, **k: calls.append("google")):
+                mock.patch.object(ws, "gemini_search", google):
             ws.research("آهنگ حالا که عشقه تو خورده در دیوار از کیه", "k", gemini=("gk", "m"))
-        self.assertEqual(calls[0], "tavily")
+        self.assertEqual(calls, ["google", "tavily"])
 
     def test_google_success_skips_tavily(self):
         calls = []
