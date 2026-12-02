@@ -20,7 +20,7 @@ Layering (highest priority first)
 1. CORE_IDENTITY / CORE_RELATIONSHIP / CORE_LANGUAGE (register contract + style anchors) / CORE_NATURAL / CORE_HONESTY /
    CORE_LOYALTY / CORE_EMOTIONS / CORE_BOUNDARIES - fixed character, always present, not editable from the settings UI.
    The register contract and the anchor examples are what keep her the same on every provider: a model's own default
-   manners (some are blunt, some are prim) must not leak through, so both "too rude" and "too polite" are named as wrong.
+   manners (some are blunt, some are prim) must not leak through, so both cold service-script phrasing and rude or dismissive tone are named as wrong.
 2. User notes         - the "Personality & tone" box in Settings. Treated as *extra* notes
                         that refine the character; they sit below the core and cannot
                         replace it. Leaving it empty is the normal case.
