@@ -635,22 +635,55 @@ def _tavily_research(query, api_key, depth, text, mode):
     return found
 
 
-def research(query: str, api_key: str, depth: str = "basic", user_text: str | None = None,
-             gemini: tuple[str, str] | None = None, fallback: bool = True):
-    """Try the full Gemini model chain, then Tavily, then DuckDuckGo. Exact-phrase requests
-    continue to Tavily when Google grounding cannot confirm the phrase from its source snippets.
-    With fallback=False, only Tavily runs. The result identifies the engine that answered."""
+def research(
+    query: str,
+    api_key: str,
+    depth: str = "basic",
+    user_text: str | None = None,
+    gemini: tuple[str, str] | None = None,
+    fallback: bool = True,
+    query_rewrite=None,
+):
+    """Use native Gemini Search first; rewrite only when an external fallback needs it.
+
+    On Google success, Gemini's webSearchQueries metadata supplies the concise query
+    made inside the grounding request. If Google fails or phrase evidence is insufficient,
+    the rewrite callback is invoked before Tavily/DuckDuckGo.
+    """
     text = user_text or query
     mode = mode_for(text)
-    tavily = ("Tavily", lambda: _tavily_research(query, api_key, depth, text, mode))
+    resolved_fallback = {"query": query, "ready": query_rewrite is None}
+
+    def fallback_query():
+        if not resolved_fallback["ready"]:
+            try:
+                cleaned = clean_query(query_rewrite())
+            except Exception as exc:  # noqa: BLE001 - never forward literal chat text
+                raise SearchError(
+                    f"ساخت عبارت جست‌وجوی fallback ناموفق بود ({type(exc).__name__})؛ متن خام پیام جست‌وجو نشد."
+                ) from exc
+            if not cleaned:
+                raise SearchError("مدل عبارت جست‌وجوی کوتاه نساخت؛ متن خام پیام جست‌وجو نشد.")
+            resolved_fallback["query"] = cleaned
+            resolved_fallback["ready"] = True
+        return resolved_fallback["query"]
+
+    def tavily_run():
+        return _tavily_research(fallback_query(), api_key, depth, text, mode)
+
+    def ddg_run():
+        return ddg_search(fallback_query())
+
+    tavily = ("Tavily", tavily_run)
     google = ("Google (Gemini)", lambda: gemini_search(query, gemini[0], gemini[1])) if gemini and gemini[0] else None
-    ddg = ("DuckDuckGo", lambda: ddg_search(query))
+    ddg = ("DuckDuckGo", ddg_run)
     if not fallback:
         engines = [tavily]
     elif google:
         engines = [google, tavily, ddg]
     else:
         engines = [tavily, ddg]
+
     errors, found = [], None
     for i, (label, run) in enumerate(engines):
         try:
@@ -660,6 +693,13 @@ def research(query: str, api_key: str, depth: str = "basic", user_text: str | No
             continue
         if candidate.get("engine") != "tavily":
             candidate["assessment"] = assess(candidate, text)
+        if candidate.get("engine") == "google":
+            search_queries = candidate.get("search_queries") or []
+            if search_queries:
+                concise = clean_query(search_queries[0])
+                if concise:
+                    resolved_fallback["query"] = concise
+                    resolved_fallback["ready"] = True
         if mode == "phrase" and candidate.get("engine") == "google" and not (candidate.get("assessment") or {}).get("matched"):
             errors.append("Google (Gemini): grounding snippets did not confirm the exact phrase")
             continue
@@ -667,14 +707,21 @@ def research(query: str, api_key: str, depth: str = "basic", user_text: str | No
         if i:
             found["note"] = f"{engines[0][0]} کار نکرد ({errors[0]}) پس با {label} جست‌وجو شد."
         break
+
     if found is None:
         raise SearchError(" | ".join(errors))
-    a = found.get("assessment") or {}
-    if (found.get("engine") == "tavily" and fallback and mode == "phrase" and a.get("phrase") and not a.get("matched")):
+    assessment = found.get("assessment") or {}
+    if (
+        found.get("engine") == "tavily"
+        and fallback
+        and mode == "phrase"
+        and assessment.get("phrase")
+        and not assessment.get("matched")
+    ):
         try:
-            extra = ddg_search(f'"{a["phrase"]}"')
-            seen = {r["url"] for r in found["results"]}
-            found["results"] += [r for r in extra["results"] if r["url"] not in seen][:3]
+            extra = ddg_search(f'"{assessment["phrase"]}"')
+            seen = {item["url"] for item in found["results"]}
+            found["results"] += [item for item in extra["results"] if item["url"] not in seen][:3]
             found["assessment"] = assess(found, text)
             found["note"] = "Tavily عبارت را تأیید نکرد؛ برای نظر دوم DuckDuckGo هم بررسی شد."
         except SearchError:
