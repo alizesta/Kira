@@ -119,6 +119,15 @@ class KiraLogReaderTests(unittest.TestCase):
         self.assertNotIn(secret, out)
         self.assertLessEqual(len(out), MAX_OUTPUT_CHARS)
 
+    def test_large_file_is_reported_as_partially_scanned(self):
+        from kira.tools.kira_log_reader import MAX_SCAN_BYTES
+        path = self.write_lines("runtime-large.log", ["ERROR large-log-marker"])
+        with path.open("ab") as handle:
+            handle.truncate(MAX_SCAN_BYTES + 1)
+        out = self.tool.run({"source": "runtime"})
+        self.assertIn("پوشش ناقص: 1 فایل", out)
+        self.assertIn("فقط انتهای مجاز", out)
+
     def test_findings_are_bounded_and_raw_lines_are_not_returned(self):
         self.write_lines("request_trace.jsonl", [
             {"request_id": f"req-{i}", "phase": "route_failed", "model": "m", "error_kind": "timeout",

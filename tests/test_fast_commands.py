@@ -22,7 +22,7 @@ class FastCommandParserTests(unittest.TestCase):
             result = parse_log_request(text)
             self.assertEqual(result, {
                 "tool": "kira_read_logs",
-                "args": {"source": "all", "lines": 35},
+                "args": {"source": "all", "lines": 100},
                 "category": "selfdiag",
             })
         for text in ("لاگ یعنی چی؟", "سلام، لاگ‌ها جالبن"):

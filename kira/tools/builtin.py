@@ -95,7 +95,7 @@ def build_registry(policy: PathPolicy) -> ToolRegistry:
                        Param("request_id", "string", "exact request ID to correlate across trace files"),
                        Param("model", "string", "model name to filter, e.g. gemini-4-hydrogen"),
                        Param("query", "string", "case-insensitive text contained in a log line"),
-                       Param("lines", "integer", "maximum diagnostic findings to include (1-100); raw log lines are never returned", False, 35)),
+                       Param("lines", "integer", "maximum diagnostic findings to include (1-100); raw log lines are never returned", False, 100)),
                       READ, ("selfdiag",), max_chars=14000))
 
     reg.register(Tool("kira_fix", "prepare a FIX for Kira's own code in a separate folder (kira_fixes/); the running program is never changed, the user copies the files over",

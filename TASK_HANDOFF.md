@@ -816,3 +816,6 @@ Added a regression for the fresh Python-loaded epoch shape (zero timestamp, empt
 - Added regressions for scanning beyond five runtime files and eight issue files, parsing prefixed JSON events, bounded non-raw findings, larger tool-result size and distinct edit/copy action URLs.
 - The user-provided excerpt confirms a timeout for request \`dde99d06\` on \`gemini-3.8-flash\`; repeated \`production_snapshot\` events shown there are successful ~0.25 ms operations, not evidence of a crash. The full on-device log set was not available to this remote code-edit session, so no broader live-machine diagnosis is claimed.
 - Tests were added but not run in this environment. Run \`pytest tests/test_kira_log_reader.py tests/test_dashboard_chat.py\` on the Windows checkout. No GitHub Actions workflow was run.
+
+
+- Follow-up coverage refinement: explicit log-read requests and the model schema now default to 100 diagnostic findings (maximum allowed). The reader reports how many files exceed its 4 MiB per-file scan bound, so it does not claim to have inspected a huge file's full history when only its tail was read.

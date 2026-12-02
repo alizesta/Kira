@@ -255,9 +255,12 @@ class KiraLogReader:
         candidates = self._candidates(root, source)
         cache, findings = {}, []
         errors = warnings = 0
+        truncated_files = 0
         for path, _issue in candidates:
             name = path.relative_to(root).as_posix()
             try:
+                if path.stat().st_size > MAX_SCAN_BYTES:
+                    truncated_files += 1
                 cache[name] = self._read_tail(path)
             except OSError:
                 continue
@@ -278,6 +281,11 @@ class KiraLogReader:
             f"فایل‌های مجاز بررسی‌شده: {len(cache)} از {len(candidates)}",
             f"رویدادهای خطا: {errors} · هشدارها: {warnings} · شواهد ارائه‌شده به مدل: {len(selected)}",
         ]
+        if truncated_files:
+            output.append(
+                f"پوشش ناقص: {truncated_files} فایل بزرگ‌تر از سقف {MAX_SCAN_BYTES // (1024 * 1024)} مگابایت بوده؛ "
+                "فقط انتهای مجاز هرکدام بررسی شده است."
+            )
         if candidates and len(cache) < len(candidates):
             output.append(f"هشدار پوشش: خواندن {len(candidates)-len(cache)} فایل به علت خطای سیستم‌عامل ناموفق بود.")
         if not candidates:

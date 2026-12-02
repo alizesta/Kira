@@ -56,7 +56,7 @@ def parse_log_request(text: str) -> dict | None:
         return None
     if not _LOG_TARGET_RX.search(value) or not _LOG_ACTION_RX.search(value):
         return None
-    return _call("kira_read_logs", "selfdiag", source="all", lines=35)
+    return _call("kira_read_logs", "selfdiag", source="all", lines=100)
 
 
 def _datetime(text: str) -> bool:
