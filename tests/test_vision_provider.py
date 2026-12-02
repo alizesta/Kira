@@ -51,6 +51,9 @@ class VisionProviderExecutorTests(unittest.TestCase):
         self.assertEqual(router.messages[0]["images"], [image])
         self.assertIn("کدام مسیر؟", router.prompt)
         self.assertIn("دروازه باز است", router.prompt)
+        self.assertIn("ممکن است دسکتاپ، یک برنامه یا بازی باشد", router.prompt)
+        self.assertIn("[HIGHLIGHT:نوع]", router.prompt)
+        self.assertNotIn("این تصویر، فریم بازی کاربر است", router.prompt)
 
     def test_detail_question_selects_heavy_vision_route(self):
         router = FakeRouter()
