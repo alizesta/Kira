@@ -51,6 +51,14 @@ class PiperHostCacheTests(unittest.TestCase):
         self.assertFalse(wav_path.exists())
         self.assertFalse((self.cache / (key + ".json")).exists())
 
+    def test_pruning_removes_orphaned_wav_files(self):
+        self.cache.mkdir(parents=True)
+        orphan = self.cache / ("f" * 64 + ".wav")
+        orphan.write_bytes(b"RIFF" + b"\x00" * 64)
+        key = piper_tts_host._cache_identity(self.request)
+        piper_tts_host._store_cache(self.cache, key, b"RIFF" + b"\x01" * 64)
+        self.assertFalse(orphan.exists())
+
     def test_cache_metadata_is_written_atomically_with_digest(self):
         payload = b"RIFF" + b"\x00" * 64
         key = piper_tts_host._cache_identity(self.request)
