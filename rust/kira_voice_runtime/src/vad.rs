@@ -53,7 +53,7 @@ impl VadConfig {
         if self.calibration_blocks > 256 || self.pre_roll_blocks > 64
             || self.onset_blocks > 64 || self.tail_blocks > 64
             || self.barge_calibration_blocks > 256 || self.barge_blocks > 256
-            || self.max_segment_ms > 30_000 || self.min_voiced_ms > self.max_segment_ms
+            || self.max_segment_ms > 25_000 || self.min_voiced_ms > self.max_segment_ms
         {
             return Err(AudioError::InvalidConfiguration("VAD configuration exceeds safe memory or duration limits"));
         }
@@ -280,16 +280,24 @@ impl SpectralNoiseReducer {
         if self.calibration_attempts < self.calibration_blocks { return Ok(false); }
         self.calibrated = true;
         if self.calibration.len() >= self.calibration_blocks.min(4) {
-            let mut values = [0.0f32; 12];
+            // Calibration runs on the VAD worker, never the device callback.
+            // Reuse one bounded workspace so the configured calibration window
+            // (up to 256 blocks) is represented fully in the per-bin median.
+            let mut values = Vec::with_capacity(self.calibration.len());
             for bin in 0..self.noise_profile.len() {
-                let count = self.calibration.len().min(values.len());
-                for (index, spectrum) in self.calibration.iter().take(count).enumerate() {
-                    values[index] = spectrum[bin];
+                values.clear();
+                for spectrum in &self.calibration {
+                    if let Some(value) = spectrum.get(bin) {
+                        values.push(*value);
+                    }
                 }
-                values[..count].sort_by(f32::total_cmp);
-                self.noise_profile[bin] = if count % 2 == 0 {
-                    (values[count / 2 - 1] + values[count / 2]) * 0.5
-                } else { values[count / 2] };
+                values.sort_by(f32::total_cmp);
+                let count = values.len();
+                if count > 0 {
+                    self.noise_profile[bin] = if count % 2 == 0 {
+                        (values[count / 2 - 1] + values[count / 2]) * 0.5
+                    } else { values[count / 2] };
+                }
             }
         }
         self.calibration.clear();
@@ -742,6 +750,8 @@ mod tests {
         let config = VadConfig { pre_roll_blocks: usize::MAX, ..VadConfig::default() };
         assert!(config.validate().is_err());
         let config = VadConfig { min_voiced_ms: 0, ..VadConfig::default() };
+        assert!(config.validate().is_err());
+        let config = VadConfig { max_segment_ms: 25_001, ..VadConfig::default() };
         assert!(config.validate().is_err());
     }
 
