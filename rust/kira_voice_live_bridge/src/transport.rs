@@ -4,7 +4,7 @@ use futures_util::{SinkExt, StreamExt};
 use serde_json::{json, Value};
 use std::collections::VecDeque;
 use std::sync::{
-    atomic::{AtomicBool, Ordering},
+    atomic::{AtomicBool, AtomicU64, Ordering},
     Arc, Mutex, MutexGuard,
 };
 use std::thread::{self, JoinHandle};
@@ -31,14 +31,20 @@ struct TransportControl {
     stopped: AtomicBool,
     video: Mutex<Option<Vec<u8>>>,
     events: Mutex<VecDeque<String>>,
+    audio_shared: Arc<super::Shared>,
+    stable_session: AtomicBool,
+    reconnect_delay_ms: AtomicU64,
 }
 
 impl TransportControl {
-    fn new() -> Self {
+    fn new(audio_shared: Arc<super::Shared>) -> Self {
         Self {
             stopped: AtomicBool::new(false),
             video: Mutex::new(None),
             events: Mutex::new(VecDeque::with_capacity(EVENT_CAPACITY)),
+            audio_shared,
+            stable_session: AtomicBool::new(false),
+            reconnect_delay_ms: AtomicU64::new(0),
         }
     }
 
@@ -69,6 +75,24 @@ impl TransportControl {
     fn take_video(&self) -> Option<Vec<u8>> {
         lock(&self.video).take()
     }
+
+    fn interrupt(&self) -> Result<u64, String> {
+        self.audio_shared.clear_output();
+        let epoch = &self.audio_shared.turn_epoch;
+        let mut current = epoch.load(Ordering::Acquire);
+        loop {
+            let next = current.checked_add(1)
+                .ok_or_else(|| "Gemini Live playback epoch is exhausted".to_owned())?;
+            match epoch.compare_exchange_weak(current, next, Ordering::AcqRel, Ordering::Acquire) {
+                Ok(_) => return Ok(next),
+                Err(actual) => current = actual,
+            }
+        }
+    }
+
+    fn output_level(&self) -> f32 {
+        f32::from_bits(self.audio_shared.output_level_bits.load(Ordering::Acquire))
+    }
 }
 
 pub struct GeminiLiveTransport {
@@ -96,7 +120,7 @@ impl GeminiLiveTransport {
         let runtime = LiveAudioRuntime::open(
             &input_device, &output_device, mic_gain, output_gain, 1,
         ).map_err(|error| error.to_string())?;
-        let control = Arc::new(TransportControl::new());
+        let control = Arc::new(TransportControl::new(Arc::clone(&runtime.shared)));
         let worker_control = Arc::clone(&control);
         let worker = thread::Builder::new()
             .name("kira-gemini-live-transport".to_owned())
@@ -130,6 +154,14 @@ impl GeminiLiveTransport {
 
     pub fn drain_events(&self) -> Vec<String> {
         self.control.drain_events()
+    }
+
+    pub fn interrupt(&self) -> Result<u64, String> {
+        self.control.interrupt()
+    }
+
+    pub fn output_level(&self) -> f32 {
+        self.control.output_level()
     }
 
     pub fn stop(&mut self) {
@@ -170,6 +202,7 @@ async fn run_transport(
             break;
         }
         audio.clear_input_queue();
+        let _ = audio.interrupt();
         let mut setup = base_setup.clone();
         if let Some(setup_object) = setup.get_mut("setup").and_then(Value::as_object_mut) {
             let mut resumption = setup_object.get("sessionResumption")
@@ -208,6 +241,9 @@ async fn run_transport(
                         "context_preserved": false
                     }));
                 }
+                if control.stable_session.swap(false, Ordering::AcqRel) {
+                    reconnect_attempt = 0;
+                }
                 reconnect_attempt = reconnect_attempt.saturating_add(1);
                 if reconnect_attempt > MAX_RECONNECTS {
                     control.event("fatal_error", json!({
@@ -218,7 +254,9 @@ async fn run_transport(
                 let backoff = Duration::from_millis(
                     (250u64.saturating_mul(1u64 << reconnect_attempt.saturating_sub(1).min(5))).min(8_000)
                 );
-                tokio::time::sleep(backoff).await;
+                let suggested = control.reconnect_delay_ms.swap(0, Ordering::AcqRel);
+                let delay = if suggested > 0 { Duration::from_millis(suggested.min(1_000)) } else { backoff };
+                tokio::time::sleep(delay).await;
             }
         }
     }
@@ -300,6 +338,7 @@ async fn run_one_session(
     let mut send_tick = interval(Duration::from_millis(40));
     send_tick.set_missed_tick_behavior(MissedTickBehavior::Skip);
     let connected_at = Instant::now();
+    let mut stable_reported = false;
 
     loop {
         if control.stopped.load(Ordering::Acquire) {
@@ -373,12 +412,13 @@ async fn run_one_session(
                         if let Some(go_away) = value.get("goAway") {
                             let time_left = go_away.get("timeLeft").and_then(Value::as_str).unwrap_or("");
                             control.event("go_away", json!({"time_left": time_left}));
+                            control.reconnect_delay_ms.store(parse_duration_ms(time_left).saturating_sub(250).clamp(50, 1_000), Ordering::Release);
                             return SessionExit::Reconnect("Gemini Live requested graceful reconnect".to_owned());
                         }
                         if let Some(content) = value.get("serverContent") {
                             if content.get("interrupted").and_then(Value::as_bool).unwrap_or(false) {
                                 output_tail.clear();
-                                if let Err(error) = audio.interrupt() {
+                                if let Err(error) = control.interrupt() {
                                     return SessionExit::Fatal(format!("Could not flush interrupted playback: {error}"));
                                 }
                                 control.event("playback_interrupted", json!({}));
@@ -465,11 +505,21 @@ async fn run_one_session(
                 }
             }
         }
-        if connected_at.elapsed() >= Duration::from_secs(30) {
-            // A stable session resets the reconnect budget in the outer supervisor.
+        if !stable_reported && connected_at.elapsed() >= Duration::from_secs(30) {
+            stable_reported = true;
+            control.stable_session.store(true, Ordering::Release);
             control.event("session_stable", json!({}));
         }
     }
+}
+
+fn parse_duration_ms(value: &str) -> u64 {
+    let trimmed = value.trim();
+    let number = trimmed.strip_suffix('s').unwrap_or(trimmed);
+    number.parse::<f64>().ok()
+        .filter(|seconds| seconds.is_finite() && *seconds >= 0.0)
+        .map(|seconds| (seconds * 1000.0).round() as u64)
+        .unwrap_or(250)
 }
 
 fn safe_api_error(error: &Value) -> String {
