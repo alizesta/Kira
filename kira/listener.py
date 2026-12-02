@@ -99,9 +99,10 @@ class Listener(QThread):
         # Never block the GUI thread for the old 4-second wait. The owner keeps the
         # QThread reference until finished and the window's close handler defers shutdown.
         self._run = False
-        # The native ASR process is isolated; killing it cancels an active offline
-        # CTC decode without waiting for it to return to the Listener thread.
-        self.asr_manager.cancel_current()
+        # Cancel native CTC decoding without acquiring the ASR manager's inference lock.
+        cancel = getattr(self.asr_manager, "cancel_current", None)
+        if callable(cancel):
+            cancel()
 
     def _close_stream(self, stream):
         """Stop and release the microphone independently so one cleanup error cannot leak the device."""
@@ -135,7 +136,18 @@ class Listener(QThread):
             if generation != self._asr_generation or not self._run:
                 continue
             self.state.emit("transcribing")
-            text = self._transcribe(model, audio)
+            try:
+                text = self.asr_manager.transcribe(audio, RATE, self.settings)
+            except ASRError as exc:
+                if generation == self._asr_generation and self._run:
+                    self.error.emit(f"تشخیص گفتار ناموفق بود [{exc.code}]: {exc}")
+                text = ""
+            except Exception as exc:
+                if generation == self._asr_generation and self._run:
+                    self.error.emit(f"تشخیص گفتار ناموفق بود [inference_failed]: {type(exc).__name__}: {exc}")
+                text = ""
+            if generation != self._asr_generation or not self._run:
+                continue
             try:
                 self._asr_results.put_nowait((generation, text))
             except queue.Full:
@@ -199,7 +211,9 @@ class Listener(QThread):
                 self._asr_results.get_nowait()
             except queue.Empty:
                 break
-        self.asr_manager.cancel_current()
+        cancel = getattr(self.asr_manager, "cancel_current", None)
+        if callable(cancel):
+            cancel()
 
     def _stop_asr_worker(self):
         self._cancel_pending_asr()
@@ -220,7 +234,8 @@ class Listener(QThread):
                 pass
         worker.join(timeout=3.0)
         if worker.is_alive():
-            self.asr_manager.cancel_current()
+            if callable(cancel):
+                cancel()
             worker.join(timeout=2.0)
 
     # ---- thread ----
