@@ -6,7 +6,7 @@ from unittest import mock
 
 from kira.gemini_live import (
     GeminiLiveWorker, LiveVideoFrameGate, resolve_google_api_key, _device_index,
-    build_live_system_instruction, build_live_connect_config, live_language_code,
+    build_live_system_instruction, build_live_connect_config, build_native_live_setup_payload, live_language_code,
     INPUT_CHUNK_FRAMES, OUTPUT_CHUNK_FRAMES, _split_pcm_frames,
 )
 
@@ -347,6 +347,19 @@ class GeminiLiveTests(unittest.TestCase):
         worker = GeminiLiveWorker(api_key="test-key", model="test-model", settings={})
         with self.assertRaises(ConnectionError):
             asyncio.run(worker._receive(ClosedSession()))
+
+    def test_native_setup_payload_uses_camel_case_sdk_wire_serialization(self):
+        class Config:
+            def model_dump(self, *, mode, by_alias, exclude_none):
+                self.options = (mode, by_alias, exclude_none)
+                return {"responseModalities": ["AUDIO"], "speechConfig": {"languageCode": "fa"}}
+
+        config = Config()
+        payload = build_native_live_setup_payload(config, "gemini-3.8-live")
+        self.assertEqual(config.options, ("json", True, True))
+        self.assertEqual(payload["setup"]["model"], "models/gemini-3.8-live")
+        self.assertEqual(payload["setup"]["responseModalities"], ["AUDIO"])
+        self.assertEqual(payload["setup"]["speechConfig"]["languageCode"], "fa")
 
     def test_native_transport_mode_is_separately_opt_in(self):
         with mock.patch.dict(os.environ, {"KIRA_GEMINI_LIVE_TRANSPORT_RUST": "1"}):
