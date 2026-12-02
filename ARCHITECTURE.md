@@ -69,3 +69,6 @@ The existing Gemini Live audio worker accepts privacy-checked full-monitor JPEG 
 - Successful Google grounding uses one native Gemini generateContent request: Gemini creates the short query internally and Google Search executes it. A separate rewrite request is deferred until Tavily/DuckDuckGo fallback is needed; invalid rewrites fail closed.
 - Gemini request/response events use request_trace.gemini_trace and the shared asynchronous runtime log writer. The full Google error object is retained up to 3,500 characters with API-key redaction; prompts and search text are excluded.
 - game_detection.is_capture_utility_window() excludes Snipping Tool / Screen Sketch identities before the full-screen game heuristic in GameModeMonitor.poll().
+
+## Chat composer Eye Vision control
+The composer exposes the existing `game_mode_btn` as the Eye Vision toggle in the former attachment-button slot, wired to `AttachmentsVisionController.set_game_mode` and kept synchronized with the Eye Vision settings page. Checked-state styling is scoped to `QToolButton#gameModeBtn` and uses the existing glass/neon theme. File loading is not coupled to this control: `ChatInput.filesDropped` and `ChatInput.imagePasted` continue to feed `ChatAttachmentController`; only the visible attachment button was removed from the composer.
