@@ -41,7 +41,7 @@ class FakeASRManager:
         self.calls = []
         self.events = []
 
-    def catalog(self):
+    def catalog(self, settings=None):
         return [{"id": "shenava", "name": "Shenava", "capabilities": ["offline"]}]
 
     def discover(self, settings):
@@ -193,12 +193,25 @@ class LegacyVoiceBackendTests(unittest.TestCase):
         self.assertTrue(self.backend.stop_mic_test())
         self.assertTrue(self.listener.stopped)
 
+    def test_engine_catalog_reports_selected_asr_runtime(self):
+        engines = self.backend.engine_catalog()
+        shenava = next(item for item in engines if item.engine_id == "shenava")
+        self.assertTrue(shenava.ready)
+        self.assertEqual(shenava.state, "ready")
+
+    def test_device_selection_events_match_runtime_payload(self):
+        self.backend.select_devices(input_device="kira-pa-v1:usb-mic")
+        events = self.backend.drain_events()
+        selected = next(event for event in events if event.type == "DeviceSelected")
+        self.assertEqual(selected.details, {"input": True, "device_id": "kira-pa-v1:usb-mic"})
+
     def test_speaker_signals_become_runtime_shaped_events(self):
         self.service.speaker.started.emit()
         self.service.speaker.level.emit(0.75)
         events = self.backend.drain_events()
-        self.assertEqual([event.type for event in events], ["PlaybackStarted", "Levels"])
+        self.assertEqual([event.type for event in events], ["PlaybackStarted", "MetricsSnapshot"])
         self.assertEqual(events[0].timestamp, 10.0)
+        self.assertIn("turn_epoch", events[0].details)
 
 
 if __name__ == "__main__":
