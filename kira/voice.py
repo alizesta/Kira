@@ -441,6 +441,35 @@ class Speaker(QObject):
             self._native_request_map[request_id] = (generation, index)
             self._native_request_id = 1 if request_id >= (1 << 64) - 1 else request_id + 1
 
+    def _pump_native_ready(self):
+        runtime = self._native_tts
+        session = self._session
+        if runtime is None or session is None or session.gen != self._gen:
+            return
+        while session.next_play in session.ready:
+            index = session.next_play
+            path, envelope = session.ready.pop(index)
+            session.next_play += 1
+            if not path:
+                continue
+            try:
+                volume = float(self.settings.get("voice_volume", 0.9))
+            except (TypeError, ValueError):
+                volume = 0.9
+            volume_milli = max(0, min(2000, int(round(volume * 1000))))
+            request_id = self._native_request_id
+            try:
+                runtime.play_wav(
+                    request_id, int(session.gen), session.character_id, str(path), volume_milli
+                )
+            except Exception as exc:
+                self._report(f"ارسال WAV به صف پخش Rust ناموفق بود: {type(exc).__name__}: {exc}")
+                self._remove_temp(path)
+                continue
+            self._native_request_map[request_id] = (session.gen, index)
+            self._native_request_id = 1 if request_id >= (1 << 64) - 1 else request_id + 1
+            self._remove_temp(path)
+
     def _poll_native_tts(self):
         runtime = self._native_tts
         if runtime is None:
@@ -627,7 +656,6 @@ class Speaker(QObject):
             emotion_ids = [emotion] if isinstance(emotion, str) else emotion
             prosody = dict(resolve_prosody(emotion_ids)) if emotion_ids is not None else dict(self._prosody)
             self.stop()
-            self._close_native_tts()
             self._prosody = prosody
             session = self._new_session(
                 rate, pitch, cache, character_id=character_id,
@@ -637,7 +665,12 @@ class Speaker(QObject):
             session.sentences = pieces
             session.input_done = True
             session.synthesizer = synthesizer
-            self._start_worker(session)
+            if self._native_tts_enabled() and self._activate_native_session(session):
+                self._native_python_audio = True
+                self._start_worker(session)
+            else:
+                self._close_native_tts()
+                self._start_worker(session)
         except Exception as exc:
             self._report(f"شروع صدای ابری ناموفق بود: {type(exc).__name__}: {exc}")
 
