@@ -95,6 +95,14 @@ def _store_cache(cache_dir: Path, key: str, payload: bytes) -> None:
         _atomic_write(cache_dir / (key + ".json"), metadata)
         entries = []
         total_bytes = 0
+        # A crash between publishing the WAV and its metadata can leave an
+        # orphan; remove it so the byte cap also covers interrupted writes.
+        for wav_path in cache_dir.glob("*.wav"):
+            if not wav_path.with_suffix(".json").is_file():
+                try:
+                    wav_path.unlink(missing_ok=True)
+                except OSError:
+                    pass
         for meta_path in cache_dir.glob("*.json"):
             wav_path = meta_path.with_suffix(".wav")
             try:
