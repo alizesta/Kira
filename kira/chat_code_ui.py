@@ -57,6 +57,7 @@ class Kode(QObject):
         self.job = None
         self.proc = None
         self.proc_timer = None
+        self._proc_stop_reason = None
         self.session = None                # the chat session the running job / command belongs to
         self._streamed = 0
         self.auto_stop = False
@@ -767,12 +768,13 @@ class Kode(QObject):
         sess = w.cur
         proc.finished.connect(lambda code, status: self._command_done(sess, proc, command, out, code))
         proc.errorOccurred.connect(lambda error: self._command_error(sess, proc, error))
+        self._proc_stop_reason = None
         self.proc = proc
         self._begin_busy()
         self._activity_start("در حال اجرای دستور در پوشهٔ پروژه…")
         self.proc_timer = QTimer(self)
         self.proc_timer.setSingleShot(True)
-        self.proc_timer.timeout.connect(proc.kill)
+        self.proc_timer.timeout.connect(lambda: self._timeout_command(proc))
         self.proc_timer.start(COMMAND_TIMEOUT_MS)
         proc.start()
 
@@ -781,17 +783,35 @@ class Kode(QObject):
             self.proc_timer.stop()
             self.proc_timer = None
 
+    def _timeout_command(self, proc):
+        if self.proc is not proc or proc.state() == QProcess.NotRunning:
+            return
+        self._proc_stop_reason = "timeout"
+        proc.kill()
+
     def _command_done(self, sess, proc, command, out, code):
         self._stop_timer()
         out.append(bytes(proc.readAllStandardOutput()).decode("utf-8", "replace"))
         self.proc = None
+        stop_reason, self._proc_stop_reason = self._proc_stop_reason, None
         proc.deleteLater()
         w = self.win
         if w._closing or sess.cid not in w.sessions:
             return
         with w._as(sess):
-            self._bubble("system", cc.output_html(command, "".join(out).rstrip(), code), name="")
-            self._activity_complete("اجرای دستور تمام شد" if code == 0 else f"دستور با کد خروج {code} تمام شد")
+            output = "".join(out).rstrip()
+            if output:
+                self._bubble("system", cc.output_html(command, output, code), name="")
+            if stop_reason == "cancelled":
+                self._say("system", "باشه، لغو شد. اجرای دستور متوقف شد.")
+                self._activity_reset()
+            elif stop_reason == "timeout":
+                self._say("error", "مهلت اجرای دستور تمام شد؛ دستور متوقف شد.")
+                self._activity_fail("مهلت اجرای دستور تمام شد")
+            else:
+                if not output:
+                    self._say("system", f"دستور تمام شد (کد خروج {code}).")
+                self._activity_complete("اجرای دستور تمام شد" if code == 0 else f"دستور با کد خروج {code} تمام شد")
             self._end_busy()
 
     def _command_error(self, sess, proc, error):
@@ -817,6 +837,7 @@ class Kode(QObject):
             return True
         if self.proc is not None and self.session is sess and self.proc.state() != QProcess.NotRunning:
             self._activity_update("در حال متوقف‌کردن دستور…")
+            self._proc_stop_reason = "cancelled"
             self.proc.kill()
             return True
         return False
