@@ -19,8 +19,16 @@ pub fn strip_blocks(input:&str)->String {
  for tag in TAGS {
   let open=format!("<{tag}");let close=format!("</{tag}>");
   loop {
-   let lower=text.to_lowercase();
-   let Some(start)=lower.find(&open) else{break;};
+   let lower=text.to_ascii_lowercase();
+   let mut search=0usize;
+   let start=loop {
+    let Some(relative)=lower[search..].find(&open) else{break None;};
+    let candidate=search+relative;
+    let boundary=candidate+open.len();
+    if lower.as_bytes().get(boundary).map(|b|*b==b'>'||b.is_ascii_whitespace()).unwrap_or(false){break Some(candidate);}
+    search=boundary;
+   };
+   let Some(start)=start else{break;};
    if let Some(end)=lower[start..].find(&close){text.replace_range(start..start+end+close.len(),"");}
    else{text.truncate(start);break;}
   }
@@ -28,7 +36,7 @@ pub fn strip_blocks(input:&str)->String {
  // Harmony analysis/commentary is hidden; final/tool channels must remain intact.
  let mut search_from=0usize;
  loop {
-  let lower=text.to_lowercase();
+  let lower=text.to_ascii_lowercase();
   if search_from>=lower.len(){break;}
   let Some(relative)=lower[search_from..].find("<|channel|>") else{break;};
   let start=search_from+relative;
@@ -63,6 +71,7 @@ mod tests {
  #[test]
  fn strips_thinking_without_matching_think_prefix() {
   assert_eq!(strip_blocks("سلام <thinking>private</thinking> دنیا"),"سلام  دنیا");
+  assert_eq!(strip_blocks("این واژهٔ thinker باید بماند"),"این واژهٔ thinker باید بماند");
  }
  #[test]
  fn preserves_final_harmony_channel_and_removes_analysis_channel() {
