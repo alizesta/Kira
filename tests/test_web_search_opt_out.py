@@ -26,15 +26,21 @@ class ExplicitWebOptOutTests(unittest.TestCase):
         for message in (
             "خوب چه خبرا؟",
             "چه خبر؟",
+            "سلام چه خبر",
+            "سلام، چه خبر؟",
             "کسکش حال خودتو پرسیدم چرا کردی",
             "حال خودتو پرسیدم چرا سرچ کردی",
         ):
             with self.subTest(message=message):
                 self.assertEqual(websearch.plan(message), (None, False))
 
-    def test_topical_current_information_still_triggers_search(self):
-        self.assertIsNotNone(websearch.plan("قیمت دلار الان چنده؟")[0])
-        self.assertIsNotNone(websearch.plan("آخرین اخبار فناوری چیست؟")[0])
+    def test_topical_words_alone_never_trigger_automatic_search(self):
+        for message in ("قیمت دلار الان چنده؟", "آخرین اخبار فناوری چیست؟", "امروز چه خبر؟"):
+            with self.subTest(message=message):
+                self.assertEqual(websearch.plan(message), (None, False))
+
+    def test_explicit_web_command_still_triggers_search(self):
+        self.assertEqual(websearch.plan("/web آخرین اخبار فناوری"), ("آخرین اخبار فناوری", True))
 
     def test_application_opt_out_overrides_auto_force_and_tool_plan(self):
         service = WebSearchApplicationService()
