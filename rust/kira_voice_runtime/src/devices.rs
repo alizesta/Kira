@@ -229,11 +229,12 @@ fn open_input(host: &cpal::Host, requested: Option<&EndpointId>, metrics: Arc<Sh
         if wait_for_callback(&callbacks) { return Ok((stream, receiver, endpoint, spec)); }
     }
     let (default, fallback_id) = resolve_device(host, None, EndpointDirection::Input)?;
-    if default_id_eq(&endpoint, &fallback_id) {
-        return Err(AudioError::DeviceFailure("input endpoint produced no callback within 2 seconds; default retry resolves to the same endpoint".into()));
-    }
+    let same_endpoint = default_id_eq(&endpoint, &fallback_id);
     let (stream, receiver, spec, callbacks) = build_input(&default, metrics)?;
-    if !wait_for_callback(&callbacks) { return Err(AudioError::DeviceFailure("Windows default input endpoint produced no callback within 2 seconds".into())); }
+    if !wait_for_callback(&callbacks) {
+        let detail = if same_endpoint { "Windows default input endpoint failed its retry callback watchdog" } else { "Windows default input endpoint produced no callback within 2 seconds" };
+        return Err(AudioError::DeviceFailure(detail.into()));
+    }
     Ok((stream, receiver, fallback_id, spec))
 }
 
@@ -345,11 +346,12 @@ fn open_output(host: &cpal::Host, requested: Option<&EndpointId>, epoch: u64, me
         if wait_for_callback(&callbacks) { return Ok((stream, sender, endpoint, spec)); }
     }
     let (default, fallback_id) = resolve_device(host, None, EndpointDirection::Output)?;
-    if default_id_eq(&endpoint, &fallback_id) {
-        return Err(AudioError::DeviceFailure("output endpoint produced no callback within 2 seconds; default retry resolves to the same endpoint".into()));
-    }
+    let same_endpoint = default_id_eq(&endpoint, &fallback_id);
     let (stream, sender, spec, callbacks) = build_output(&default, epoch, metrics)?;
-    if !wait_for_callback(&callbacks) { return Err(AudioError::DeviceFailure("Windows default output endpoint produced no callback within 2 seconds".into())); }
+    if !wait_for_callback(&callbacks) {
+        let detail = if same_endpoint { "Windows default output endpoint failed its retry callback watchdog" } else { "Windows default output endpoint produced no callback within 2 seconds" };
+        return Err(AudioError::DeviceFailure(detail.into()));
+    }
     Ok((stream, sender, fallback_id, spec))
 }
 
