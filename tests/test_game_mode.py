@@ -124,18 +124,24 @@ class GameModeSafetyTests(unittest.TestCase):
         self.assertEqual(monitor.last_game["pid"], 999999)
         detected.assert_called_once()
 
-    def test_poll_ignores_snipping_tool_even_when_large(self):
-        monitor = GameModeMonitor()
-        monitor._foreground_info = mock.Mock(return_value={
-            "hwnd": 324, "pid": 999995,
-            "exe": "snippingtool.exe", "title": "Snipping Tool",
-            "rect": (0, 0, 1920, 1080),
-        })
-        detected = mock.Mock()
-        monitor.game_detected.connect(detected)
-        monitor.poll()
-        self.assertIsNone(monitor.last_game)
-        detected.assert_not_called()
+    def test_poll_ignores_snipping_tool_and_screen_snipping_even_when_large(self):
+        cases = (
+            {"exe": "snippingtool.exe", "title": "Snipping Tool"},
+            {"exe": "screenclippinghost.exe", "title": "Screen Snipping"},
+            {"exe": "unknown.exe", "title": "Screen Snipping"},
+        )
+        for index, identity in enumerate(cases):
+            with self.subTest(identity=identity):
+                monitor = GameModeMonitor()
+                monitor._foreground_info = mock.Mock(return_value={
+                    "hwnd": 324 + index, "pid": 999995 + index,
+                    **identity, "rect": (0, 0, 1920, 1080),
+                })
+                detected = mock.Mock()
+                monitor.game_detected.connect(detected)
+                monitor.poll()
+                self.assertIsNone(monitor.last_game)
+                detected.assert_not_called()
 
     def test_poll_rejects_browser_windows_even_when_large(self):
         monitor = GameModeMonitor()
