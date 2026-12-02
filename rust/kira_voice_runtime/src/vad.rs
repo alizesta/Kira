@@ -649,6 +649,16 @@ mod tests {
     }
 
     #[test]
+    fn rejects_unsafe_vad_configuration_before_allocating() {
+        let config = VadConfig { sample_rate_hz: u32::MAX, ..VadConfig::default() };
+        assert!(config.validate().is_err());
+        let config = VadConfig { pre_roll_blocks: usize::MAX, ..VadConfig::default() };
+        assert!(config.validate().is_err());
+        let config = VadConfig { min_voiced_ms: 0, ..VadConfig::default() };
+        assert!(config.validate().is_err());
+    }
+
+    #[test]
     fn calibration_and_onset_and_endpoint_follow_default_contract() {
         let mut vad = VadSegmenter::new(VadConfig::default()).expect("VAD");
         for _ in 0..12 {
@@ -696,7 +706,7 @@ mod tests {
     #[test]
     fn noise_reduction_is_independently_switchable_and_keeps_length() {
         let mut reducer = SpectralNoiseReducer::new(4096, 12).expect("reducer");
-        let quiet = vec![0.002f32; 512];
+        let quiet = tone_block(0.002, 0);
         for _ in 0..12 { reducer.calibrate_block(&quiet, true).expect("calibrate"); }
         let input = tone_block(0.2, 0).into_iter().chain(vec![0.0; 1024]).collect::<Vec<_>>();
         let mut output = vec![0.0; input.len()];
