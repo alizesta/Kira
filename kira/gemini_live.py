@@ -10,11 +10,10 @@ from __future__ import annotations
 
 import asyncio
 import json
-import os
-
-from .voice_backend.native_flags import resolve_native_flags
 import queue
 import threading
+
+from .voice_backend.native_flags import resolve_native_flags
 
 from PySide6.QtCore import QThread, Signal
 
