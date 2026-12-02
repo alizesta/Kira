@@ -413,7 +413,7 @@ mod tests {
     #[test]
     fn truncation_does_not_modify_a_partially_covered_word() {
         let text = "کتابخانه";
-        let offsets = [(0, 3)];
+        let offsets = [(0, 6)];
         let predictions = [1];
         assert_eq!(insert_predicted_marks(text, &offsets, &predictions), text);
     }
