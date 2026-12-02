@@ -1,7 +1,9 @@
-"""Gemini Live bidirectional audio worker with a native local-device bridge.
+"""Gemini Live transport with an opt-in Rust-owned full-duplex audio path.
 
-The worker owns one Live API websocket session and the sounddevice input/output
-streams. It never routes microphone audio through the local STT or Piper path.
+The Google GenAI session, video frames and transcripts stay in Python. With
+KIRA_GEMINI_LIVE_RUST=1, Rust owns both audio devices and Python exchanges only
+bounded 40 ms PCM packets; otherwise the legacy sounddevice path remains active.
+Live audio never routes through local STT or Piper.
 """
 from __future__ import annotations
 
