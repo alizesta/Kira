@@ -1,0 +1,13 @@
+[package]
+name = "kira-voice-runtime"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.85"
+description = "Real-time-safe audio contracts and bounded buffer primitives for Kira"
+license = "LicenseRef-Proprietary"
+
+[lib]
+name = "kira_voice_runtime"
+crate-type = ["rlib"]
+
+[dependencies]
