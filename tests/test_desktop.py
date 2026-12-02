@@ -1,4 +1,5 @@
 """T5-B Desktop Interaction: the policy layer is tested with a fake backend (the real Win32 / UI Automation calls need Windows)."""
+import re
 import unittest
 
 from kira.tools.builtin import build_registry
@@ -25,6 +26,46 @@ class FakeBackend:
         self.clip = ""
         self.uia_result = {"ok": True}
         self.refuse_focus = False
+        self.close_to_tray = False
+        self.steam_exit_works = True
+        self.terminate_works = True
+        self.processes = [
+            {"pid": 10, "ppid": 0, "name": "notepad.exe", "exe": r"C:\\Windows\\notepad.exe", "create_time": 10.0},
+            {"pid": 11, "ppid": 0, "name": "chrome.exe", "exe": r"C:\\Chrome\\chrome.exe", "create_time": 11.0},
+            {"pid": 99, "ppid": 0, "name": "python.exe", "exe": r"C:\\Kira\\python.exe", "create_time": 99.0},
+            {"pid": 12, "ppid": 0, "name": "powershell.exe", "exe": r"C:\\Windows\\powershell.exe", "create_time": 12.0},
+            {"pid": 13, "ppid": 0, "name": "msedge.exe", "exe": r"C:\\Edge\\msedge.exe", "create_time": 13.0},
+            {"pid": 14, "ppid": 0, "name": "chrome.exe", "exe": r"C:\\Chrome\\chrome.exe", "create_time": 14.0},
+        ]
+
+    def process_snapshot(self):
+        return [dict(item) for item in self.processes]
+
+    def _remove_processes(self, pids):
+        gone = set(pids)
+        changed = True
+        while changed:
+            changed = False
+            for item in self.processes:
+                if item["ppid"] in gone and item["pid"] not in gone:
+                    gone.add(item["pid"])
+                    changed = True
+        self.processes = [item for item in self.processes if item["pid"] not in gone]
+
+    def request_steam_exit(self, processes):
+        self.log.append(("steam_exit", sorted(item["name"].casefold() for item in processes)))
+        if self.steam_exit_works:
+            self.processes = [
+                item for item in self.processes
+                if item["name"].casefold() not in {"steam.exe", "steamwebhelper.exe", "steamservice.exe"}
+            ]
+        return "steam.exe -shutdown + steam://exit"
+
+    def terminate_processes(self, processes):
+        self.log.append(("terminate", sorted(item["pid"] for item in processes)))
+        if self.terminate_works:
+            self._remove_processes(item["pid"] for item in processes)
+        return [] if self.terminate_works else ["fake termination failed"]
 
     def windows(self):
         return [dict(w) for w in self.wins]
@@ -43,8 +84,11 @@ class FakeBackend:
 
     def close(self, h):
         self.log.append(("close", h))
-        if self.close_works:
+        target = next((w for w in self.wins if w["hwnd"] == h), None)
+        if self.close_works or self.close_to_tray:
             self.wins = [w for w in self.wins if w["hwnd"] != h]
+        if target and self.close_works:
+            self._remove_processes([target["pid"]])
 
     def show(self, h, state):
         for w in self.wins:
@@ -135,12 +179,77 @@ class DesktopTests(unittest.TestCase):
         self.assertEqual(self.run_tool("type_text", {"window": "notepad", "text": "hi"}, "what is the weather").status, DENIED)
         self.assertEqual(self.be.log, [])
 
-    def test_close_verifies_and_does_not_lie_when_window_stays(self):
-        self.assertIn("بسته شد", self.run_tool("window_close", {"window": "notepad"}, "ببند").text)
+    def test_close_verifies_process_exit_and_does_not_lie_when_window_stays(self):
+        closed = self.run_tool("window_close", {"window": "notepad"}, "ببند")
+        self.assertEqual(closed.status, OK, closed.text)
+        self.assertIn("خروج پردازه", closed.text)
+        self.assertFalse(any(item["pid"] == 10 for item in self.be.processes))
+
         self.be.close_works = False
         res = self.run_tool("window_close", {"window": "hwnd:6"}, "close it")
-        self.assertIn("هنوز باز است", res.text)
-        self.assertEqual(self.run_tool("window_close", {"window": "hwnd:3"}, "close it").status, DENIED)   # Kira itself is never closed
+        self.assertEqual(res.status, ERROR)
+        self.assertIn("پنجره هنوز باز است", res.text)
+        self.assertIn("PID 14", res.text)
+        self.assertEqual(self.run_tool("window_close", {"window": "hwnd:3"}, "close it").status, DENIED)
+
+    def test_disappearing_window_with_live_process_is_not_success_for_any_app(self):
+        self.be.close_works = False
+        self.be.close_to_tray = True
+        result = self.run_tool("window_close", {"window": "notepad"}, "ببند")
+        self.assertEqual(result.status, ERROR)
+        self.assertIn("System Tray", result.text)
+        self.assertNotIn("بسته شد", result.text)
+        self.assertTrue(any(item["pid"] == 10 for item in self.be.processes))
+
+    def test_steam_graceful_exit_checks_all_three_process_families(self):
+        self.be.wins.append({
+            "hwnd": 7, "title": "Steam", "pid": 70, "process": "steam.exe",
+            "minimized": False, "maximized": False,
+        })
+        self.be.processes.extend([
+            {"pid": 70, "ppid": 0, "name": "steam.exe", "exe": r"C:\\Steam\\steam.exe", "create_time": 70.0},
+            {"pid": 71, "ppid": 70, "name": "steamwebhelper.exe", "exe": r"C:\\Steam\\steamwebhelper.exe", "create_time": 71.0},
+            {"pid": 72, "ppid": 0, "name": "steamservice.exe", "exe": r"C:\\Steam\\steamservice.exe", "create_time": 72.0},
+        ])
+
+        result = self.run_tool("window_close", {"window": "steam"}, "Steam رو ببند")
+
+        self.assertEqual(result.status, OK, result.text)
+        self.assertIn("خروج پردازه", result.text)
+        self.assertTrue(any(item[0] == "steam_exit" for item in self.be.log))
+        self.assertFalse(any(item["name"].casefold() in {"steam.exe", "steamwebhelper.exe", "steamservice.exe"}
+                             for item in self.be.processes))
+
+    def test_steam_tray_fallback_requires_explicit_confirmation_before_terminate(self):
+        self.be.wins.append({
+            "hwnd": 7, "title": "Steam", "pid": 70, "process": "steam.exe",
+            "minimized": False, "maximized": False,
+        })
+        self.be.processes.extend([
+            {"pid": 70, "ppid": 0, "name": "steam.exe", "exe": r"C:\\Steam\\steam.exe", "create_time": 70.0},
+            {"pid": 71, "ppid": 70, "name": "steamwebhelper.exe", "exe": r"C:\\Steam\\steamwebhelper.exe", "create_time": 71.0},
+            {"pid": 72, "ppid": 0, "name": "steamservice.exe", "exe": r"C:\\Steam\\steamservice.exe", "create_time": 72.0},
+        ])
+        self.be.steam_exit_works = False
+        self.be.close_works = False
+        self.be.close_to_tray = True
+
+        failed = self.run_tool("window_close", {"window": "steam"}, "Steam رو ببند")
+        self.assertEqual(failed.status, ERROR)
+        self.assertIn("System Tray", failed.text)
+        match = re.search(r"close_id=([a-f0-9]{12})", failed.text)
+        self.assertIsNotNone(match)
+        args = {"close_id": match.group(1)}
+
+        pending = self.run_tool("window_terminate", args, "تأیید")
+        self.assertEqual(pending.status, NEEDS_CONFIRM)
+        self.assertFalse(any(item[0] == "terminate" for item in self.be.log))
+
+        terminated = self.run_tool("window_terminate", args, "تأیید", confirmed=True)
+        self.assertEqual(terminated.status, OK, terminated.text)
+        self.assertIn("با تأیید کاربر", terminated.text)
+        self.assertFalse(any(item["name"].casefold() in {"steam.exe", "steamwebhelper.exe", "steamservice.exe"}
+                             for item in self.be.processes))
 
     def test_virtual_keyboard_supports_app_switching_windows_and_extended_keys(self):
         self.assertEqual(parse_combo("alt+tab")[1], "alt+tab")
@@ -255,7 +364,7 @@ class DesktopTests(unittest.TestCase):
         self.assertIn("desktop", protocol.detect_categories("صفحه نمایش رو نگاه کن"))
         self.assertIn("type_text", {c.name for c in self.layer.capabilities()})
         real = build_registry(PathPolicy({}, None, None))                                      # the real module is registered with the Win32 backend
-        for name in ("window_list", "type_text", "ui_click", "clipboard_get", "mouse_click"):
+        for name in ("window_list", "type_text", "ui_click", "clipboard_get", "mouse_click", "window_close", "window_terminate"):
             self.assertIsNotNone(real.get(name), name)
 
 
