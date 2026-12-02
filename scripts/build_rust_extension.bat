@@ -192,6 +192,26 @@ if not exist "rust\target\release\kira_voice_ezafe_host.exe" (
     exit /b 1
 )
 
+rem Build the process-isolated native Shenava CTC ASR worker.
+pushd rust\kira_voice_asr_host
+cargo clean -p kira-voice-asr-host
+if errorlevel 1 (
+    popd
+    echo ERROR: Could not clean the kira-voice-asr-host build artifacts.
+    exit /b 1
+)
+cargo build --release -p kira-voice-asr-host
+if errorlevel 1 (
+    popd
+    echo ERROR: Native Shenava ASR worker build failed.
+    exit /b 1
+)
+popd
+if not exist "rust\target\release\kira_voice_asr_host.exe" (
+    echo ERROR: Cargo did not produce rust\target\release\kira_voice_asr_host.exe.
+    exit /b 1
+)
+
 "%KIRA_PYTHON%" -c "import kira_voice_text as v; required=('normalize_fa','normalize_persian_tts_text','expand_persian_numbers','clean_for_speech','split_sentences','strip_think','resolve_prosody','join_wav_with_pauses','prepend_wav_silence','apply_pcm_effects_i16','apply_audio_effects_wav','envelope_i16','StreamSplitter'); missing=[name for name in required if not hasattr(v,name)]; assert not missing, 'Missing voice-text exports: '+', '.join(missing); print('Voice-text PyO3 extension imports OK')"
 if errorlevel 1 (
     echo ERROR: Built voice-text extension could not be imported or is missing required exports.
