@@ -454,13 +454,13 @@ class ChatController(WindowFeatureController):
             QMessageBox.warning(self.window, "آزمایش جست‌وجوی وب", f"آزمایش انجام نشد:\n{rep}")
             return
         lines = []
-        for name, label in (("tavily", "Tavily (اول)"), ("google", "Google / Gemini (دوم)"), ("ddg", "DuckDuckGo (سوم)")):
+        for name, label in (("google", "Google / Gemini (اول؛ با مدل‌های جایگزین)"), ("tavily", "Tavily (دوم)"), ("ddg", "DuckDuckGo (سوم)")):
             e = rep["engines"][name]
             lines.append(f"{label}: " + (f"✓ کار می‌کند — {e['sources']} منبع · «{e['first'][:50]}»" if e["ok"] else f"✕ {e['error']}"))
         extra = self.context.services.web_search_service.assessment_text(rep.get("assessment"))
         QMessageBox.information(self.window, "آزمایش جست‌وجوی وب",
                                 "\n".join(lines) + f"\n\nعبارت آزمایش: «{rep['probe']}»" + (f"\n{extra}" if extra else "")
-                                + "\nکیرا به همین ترتیب امتحان می‌کند و از اولین موتور سالم استفاده می‌شود.")
+                                + "\nکیرا ابتدا مدل‌های رایگان Gemini را امتحان می‌کند؛ اگر همگی ناموفق باشند سراغ Tavily و سپس DuckDuckGo می‌رود.")
 
     def add_sources(self, found):
         html = sources_html(found.get("results"), f"منابع ({self.context.services.web_search_service.engine_label(found.get('engine'))}) · جست‌وجو برای «{found.get('query', '')}»")
