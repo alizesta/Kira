@@ -54,6 +54,7 @@ class DeviceStatus:
     available: bool = True
     is_default: bool = False
     selected: bool = False
+    setting_value: str = ""
     error_code: str = ""
     error_message: str = ""
 
