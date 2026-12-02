@@ -93,6 +93,10 @@ impl Shared {
         lock(&self.output).pop_front()
     }
 
+    fn clear_input(&self) {
+        lock(&self.input).clear();
+    }
+
     fn clear_output(&self) {
         lock(&self.output).clear();
     }
@@ -152,6 +156,10 @@ impl LiveAudioRuntime {
         let packet = decode_output_packet(payload)?;
         self.shared.push_output(packet);
         Ok(())
+    }
+
+    pub fn clear_input_queue(&self) {
+        self.shared.clear_input();
     }
 
     pub fn interrupt(&self) -> AudioResult<u64> {
@@ -587,6 +595,13 @@ impl PyLiveAudioRuntime {
             .ok_or_else(|| PyRuntimeError::new_err("Gemini Live audio runtime is closed"))?
             .submit_output_packet(payload)
             .map_err(|error| PyValueError::new_err(error.to_string()))
+    }
+
+    fn clear_input_queue(&self) -> PyResult<()> {
+        self.runtime.as_ref()
+            .ok_or_else(|| PyRuntimeError::new_err("Gemini Live audio runtime is closed"))?
+            .clear_input_queue();
+        Ok(())
     }
 
     fn interrupt(&self) -> PyResult<u64> {
