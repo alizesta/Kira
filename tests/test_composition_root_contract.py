@@ -317,5 +317,30 @@ class BrainReflectionCompositionTests(unittest.TestCase):
         self.assertIn("len(new_pages) != 1", body)
         self.assertIn("tabs.blockSignals(previous_signals_blocked)", body)
 
+class MoodPollWiringTests(unittest.TestCase):
+    def test_mood_timer_resolves_the_wrapped_controller_method_each_tick(self):
+        module = parse("kira/ui/main_window_composition.py")
+        connections = [
+            node for node in ast.walk(module)
+            if isinstance(node, ast.Call)
+            and isinstance(node.func, ast.Attribute)
+            and node.func.attr == "connect"
+            and isinstance(node.func.value, ast.Attribute)
+            and node.func.value.attr == "timeout"
+        ]
+        mood_connections = [
+            node for node in connections
+            if node.args
+            and isinstance(node.args[0], ast.Lambda)
+            and isinstance(node.args[0].body, ast.Call)
+            and isinstance(node.args[0].body.func, ast.Attribute)
+            and node.args[0].body.func.attr == "update_mood_indicator"
+        ]
+        self.assertEqual(
+            len(mood_connections), 1,
+            "the mood timer must late-bind update_mood_indicator so the chat-shell wrapper is polled",
+        )
+
+
 if __name__ == "__main__":
     unittest.main()
