@@ -506,6 +506,7 @@ mod tests {
         let mut aggregate = AggregateSnapshot::capture(&mut state, &id, 100.0).unwrap();
         aggregate.captured_at = 500.0;
         aggregate.emotional_state["updated_at"] = Value::from(500.0);
+        aggregate.emotional_state["last_interaction"] = Value::from(500.0);
 
         let decoded = AggregateSnapshot::decode(
             &serde_json::to_string(&aggregate).unwrap(),
@@ -516,6 +517,7 @@ mod tests {
         assert_eq!(decoded.snapshot.captured_at, 200.0);
         let engine: Value = serde_json::from_str(&decoded.snapshot.emotional_engine_json).unwrap();
         assert_eq!(engine["updated_at"].as_f64(), Some(200.0));
+        assert_eq!(engine["last_interaction"].as_f64(), Some(200.0));
     }
 
 }
