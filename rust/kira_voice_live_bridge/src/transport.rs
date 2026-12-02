@@ -727,8 +727,8 @@ mod tests {
     #[test]
     fn pcm_assembler_reframes_arbitrary_chunks_into_exact_40ms_packets() {
         let mut assembler = PcmPacketAssembler::new();
-        assert!(assembler.push(&vec![1; 700]).expect("aligned chunk").is_empty());
-        let packets = assembler.push(&vec![2; 1_220]).expect("aligned chunk");
+        assert!(assembler.push(&vec![1u8; 700]).expect("aligned chunk").is_empty());
+        let packets = assembler.push(&vec![2u8; 1_220]).expect("aligned chunk");
         assert_eq!(packets.len(), 1);
         assert_eq!(packets[0].len(), OUTPUT_PACKET_BYTES);
         assert_eq!(&packets[0][..700], &vec![1; 700]);
