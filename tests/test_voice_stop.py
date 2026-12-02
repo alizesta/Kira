@@ -149,6 +149,42 @@ class SpeakerStopTests(unittest.TestCase):
         self.assertIsNone(self.sp._fx)
         self.sp.stop()
 
+    def test_selected_output_failure_retries_with_fallback_device(self):
+        selected = type("Device", (), {"description": lambda self: "USB Headset"})()
+        fallback = type("Device", (), {"description": lambda self: "Speakers"})()
+        attempts = []
+
+        class Player:
+            duration_ms = 50
+            def __init__(self):
+                self.playingChanged = FakeSignal()
+                self.failed = FakeSignal()
+            def start(self):
+                pass
+
+        player = Player()
+
+        def create_player(_wav, device, _volume, _parent):
+            attempts.append(device)
+            if device is selected:
+                raise RuntimeError("unsupported audio format")
+            return player
+
+        session = self.sp._new_session(None, None, False)
+        session.sentences = ["سلام"]
+        session.playing = True
+        self.sp._session = session
+        with mock.patch.object(Speaker, "_watch_devices"), \
+             mock.patch.object(Speaker, "_default_output", return_value=selected), \
+             mock.patch.object(Speaker, "_fallback_output", return_value=fallback), \
+             mock.patch("kira.voice._PcmPlayer", side_effect=create_player), \
+             mock.patch("kira.voice.QTimer.singleShot"):
+            self.sp._start_playback(session, "reply.wav", [])
+
+        self.assertEqual(attempts, [selected, fallback])
+        self.assertIs(self.sp._fx, player)
+        self.sp.stop()
+
     def test_stale_generation_result_is_dropped_without_touching_a_player(self):
         tmp = os.path.join(self.sp._tmp, "old.wav")
         open(tmp, "wb").write(b"x")

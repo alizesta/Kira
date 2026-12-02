@@ -292,25 +292,58 @@ class Speaker(QObject):
             except Exception:
                 self._devices = None
 
+    @staticmethod
+    def _same_output_device(left, right):
+        if left is None or right is None:
+            return left is right
+        try:
+            left_id, right_id = bytes(left.id()), bytes(right.id())
+            if left_id and right_id:
+                return left_id == right_id
+        except Exception:
+            pass
+        try:
+            return left.description() == right.description()
+        except Exception:
+            return left is right
+
+    def _system_default_output(self):
+        """Resolve the Windows default with an enumerated endpoint as a last resort."""
+        try:
+            device = QMediaDevices.defaultAudioOutput()
+            if device is not None and not device.isNull():
+                return device
+            outputs = QMediaDevices.audioOutputs()
+            return outputs[0] if outputs else None
+        except Exception:
+            return None
+
+    def _fallback_output(self, excluded):
+        """Find a different endpoint after the configured output rejects a WAV format."""
+        try:
+            candidates = []
+            default = QMediaDevices.defaultAudioOutput()
+            if default is not None and not default.isNull():
+                candidates.append(default)
+            candidates.extend(QMediaDevices.audioOutputs())
+            for candidate in candidates:
+                if candidate is not None and not candidate.isNull() and not self._same_output_device(candidate, excluded):
+                    return candidate
+        except Exception:
+            return None
+        return None
+
     def _default_output(self):
-        """The speaker Kira uses: the one chosen in the settings (if it is still connected), otherwise the Windows default."""
+        """Use the saved endpoint when available, otherwise use the current Windows default."""
         try:
             wanted = "" if self._prefer_default_output else str(self.settings.get("output_device") or "").strip()
             if wanted:
                 for dev in QMediaDevices.audioOutputs():
                     if dev.description() == wanted:
                         return dev
-            device = QMediaDevices.defaultAudioOutput()
-            if not device.isNull():
-                return device
-            # Some Windows audio backends report a null default briefly while
-            # enumerated endpoints are already available (e.g. after a headset
-            # reconnect). Use a real enumerated endpoint instead of silently
-            # constructing an output with no device.
-            outputs = QMediaDevices.audioOutputs()
-            return outputs[0] if outputs else None
+            return self._system_default_output()
         except Exception:
-            return None
+            return self._system_default_output()
 
     def _on_devices_changed(self):
         # Windows may invalidate an endpoint without removing its friendly name.
@@ -863,9 +896,26 @@ class Speaker(QObject):
             volume = 0.9
         try:
             player = _PcmPlayer(wav, device, volume, self)
-        except Exception as exc:
-            self._on_player_failed(None, f"{type(exc).__name__}: {exc}")
-            return
+        except Exception as selected_error:
+            fallback = self._fallback_output(device)
+            if fallback is None:
+                self._on_player_failed(
+                    None,
+                    f"خروجی انتخاب‌شده صدا را پشتیبانی نکرد ({selected_error}) و خروجی جایگزین در دسترس نیست.",
+                )
+                return
+            try:
+                player = _PcmPlayer(wav, fallback, volume, self)
+                logging.getLogger(__name__).warning(
+                    "Selected audio output rejected playback; using fallback device %s",
+                    fallback.description(),
+                )
+            except Exception as fallback_error:
+                self._on_player_failed(
+                    None,
+                    f"خروجی انتخاب‌شده ناموفق بود ({selected_error})؛ خروجی جایگزین هم باز نشد ({fallback_error}).",
+                )
+                return
         self._out = None
         self._fx = player
         player.playingChanged.connect(self._on_playing)

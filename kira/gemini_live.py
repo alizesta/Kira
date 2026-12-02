@@ -98,6 +98,38 @@ def _device_index(sd, wanted: str, *, input_device: bool):
     return None  # Device was disconnected; use the current system default.
 
 
+def _open_output_stream(sd, preferred_device, callback):
+    """Open a selected PortAudio output, retrying once with the OS default."""
+    candidates = [preferred_device]
+    if preferred_device is not None:
+        candidates.append(None)
+    failures = []
+    for device in candidates:
+        stream = None
+        try:
+            stream = sd.OutputStream(
+                device=device,
+                samplerate=OUTPUT_RATE,
+                channels=CHANNELS,
+                dtype="int16",
+                blocksize=CHUNK_FRAMES,
+                callback=callback,
+            )
+            stream.start()
+            return stream
+        except Exception as exc:
+            failures.append(f"{device!r}: {type(exc).__name__}: {exc}")
+            if stream is not None:
+                try:
+                    stream.close()
+                except Exception:
+                    pass
+    raise RuntimeError(
+        "Gemini Live output could not open on the selected or Windows default device: "
+        + " | ".join(failures)
+    )
+
+
 class GeminiLiveWorker(QThread):
     """Low-latency PCM audio streaming to/from Gemini Live on a dedicated thread."""
 
@@ -251,6 +283,10 @@ class GeminiLiveWorker(QThread):
         level = 0.0
         if chunk and self._output_gain > 0:
             import numpy as np
+            # PCM samples are 16-bit; ignore an incomplete trailing byte rather
+            # than letting malformed Live data raise in PortAudio's callback.
+            if len(chunk) % 2:
+                chunk = chunk[:-1]
             samples = np.frombuffer(chunk, dtype="<i2").astype(np.float32)
             if self._output_gain != 1.0:
                 samples *= self._output_gain
@@ -388,12 +424,10 @@ class GeminiLiveWorker(QThread):
                 device=mic_device, samplerate=INPUT_RATE, channels=CHANNELS,
                 dtype="int16", blocksize=CHUNK_FRAMES, callback=self._on_input,
             )
-            self._output_stream = sd.OutputStream(
-                device=output_device, samplerate=OUTPUT_RATE, channels=CHANNELS,
-                dtype="int16", blocksize=CHUNK_FRAMES, callback=self._on_output,
+            self._output_stream = _open_output_stream(
+                sd, output_device, self._on_output
             )
             self._input_stream.start()
-            self._output_stream.start()
             self._video_ready.set()
             self.connected.emit()
             self.state_changed.emit("gemini_live")

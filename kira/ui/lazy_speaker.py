@@ -58,22 +58,46 @@ class LazySpeaker(QObject):
                     signal.connect(getattr(self, name).emit)
         return self._speaker
 
-    def speak(self, text, rate=None, pitch=None, cache=False, *, character_id=None, emotion=None):
+    def speak(
+        self, text, rate=None, pitch=None, cache=False, *,
+        character_id=None, emotion=None, voice_id=None, **options,
+    ):
         return self._ensure().speak(
             text, rate, pitch, cache=cache,
             character_id=character_id or "kira", emotion=emotion,
+            voice_id=voice_id, **options,
         )
+
+    def speak_with_synthesizer(
+        self, text, synthesizer, *, character_id="kira", voice_id=None,
+        emotion=None, rate=None, pitch=None, cache=False,
+    ):
+        return self._ensure().speak_with_synthesizer(
+            text, synthesizer, character_id=character_id, voice_id=voice_id,
+            emotion=emotion, rate=rate, pitch=pitch, cache=cache,
+        )
+
+    def prepare_generated_audio(self, audio: bytes, tag: str):
+        return self._ensure().prepare_generated_audio(audio, tag)
+
+    def set_emotion(self, emotions=(), intensity=None):
+        setter = getattr(self._ensure(), "set_emotion", None)
+        if callable(setter):
+            return setter(emotions, intensity)
+        return None
 
     def stop(self):
         if self._speaker is not None:
             return self._speaker.stop()
         return None
 
-    def stream_reset(self):
-        return self._ensure().stream_reset()
+    def stream_reset(self, character_id=None):
+        return self._ensure().stream_reset(character_id=character_id)
 
-    def stream_text(self, text, final=False):
-        return self._ensure().stream_text(text, final=final)
+    def stream_text(self, text, final=False, *, character_id=None):
+        return self._ensure().stream_text(
+            text, final=final, character_id=character_id
+        )
 
     def stream_end(self):
         return self._ensure().stream_end()

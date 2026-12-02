@@ -103,6 +103,33 @@ class GeminiLiveTests(unittest.TestCase):
     def test_missing_google_key_returns_empty(self):
         self.assertEqual(resolve_google_api_key({"providers": {}}), "")
 
+    def test_live_output_falls_back_to_system_default_when_selected_device_fails(self):
+        from kira.gemini_live import _open_output_stream
+
+        attempted = []
+
+        class FakeStream:
+            def __init__(self, device):
+                self.device = device
+                self.started = False
+            def start(self):
+                self.started = True
+            def close(self):
+                pass
+
+        class FakeSoundDevice:
+            @staticmethod
+            def OutputStream(*, device, **_kwargs):
+                attempted.append(device)
+                if device == 7:
+                    raise OSError("cannot open selected device")
+                return FakeStream(device)
+
+        stream = _open_output_stream(FakeSoundDevice, 7, lambda *_args: None)
+        self.assertEqual(attempted, [7, None])
+        self.assertIsNone(stream.device)
+        self.assertTrue(stream.started)
+
     def test_selected_audio_device_is_resolved_by_direction(self):
         self.assertEqual(
             _device_index(_AudioDevices, "USB Headset", input_device=True), 0
