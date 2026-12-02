@@ -353,6 +353,10 @@ async fn run_one_session(
     }
 
     let mut output_tail = Vec::<u8>::with_capacity(OUTPUT_PACKET_BYTES * 2);
+    let mut input_transcript = String::new();
+    let mut output_transcript = String::new();
+    let mut input_language = String::new();
+    let mut output_language = String::new();
     let mut send_tick = interval(Duration::from_millis(40));
     send_tick.set_missed_tick_behavior(MissedTickBehavior::Skip);
     let connected_at = Instant::now();
@@ -444,6 +448,10 @@ async fn run_one_session(
                             if let Some(parts) = content.get("modelTurn").and_then(|turn| turn.get("parts")).and_then(Value::as_array) {
                                 for part in parts {
                                     let Some(inline) = part.get("inlineData") else { continue; };
+                                    let mime = inline.get("mimeType").and_then(Value::as_str).unwrap_or("");
+                                    if !mime.is_empty() && !mime.starts_with("audio/pcm") {
+                                        continue;
+                                    }
                                     let Some(encoded) = inline.get("data").and_then(Value::as_str) else { continue; };
                                     let decoded = match BASE64.decode(encoded) {
                                         Ok(bytes) => bytes,
@@ -465,19 +473,37 @@ async fn run_one_session(
                                     }
                                 }
                             }
-                            for (field, role) in [("inputTranscription", "user"), ("outputTranscription", "assistant")] {
-                                if let Some(transcript) = content.get(field) {
-                                    let text = transcript.get("text").and_then(Value::as_str).unwrap_or("");
-                                    if !text.is_empty() {
-                                        control.event("transcript", json!({
-                                            "role": role,
-                                            "text": text,
-                                            "language_code": transcript.get("languageCode").and_then(Value::as_str).unwrap_or("")
-                                        }));
-                                    }
+                            if let Some(transcript) = content.get("inputTranscription") {
+                                input_transcript.push_str(transcript.get("text").and_then(Value::as_str).unwrap_or(""));
+                                if let Some(language) = transcript.get("languageCode").and_then(Value::as_str) {
+                                    input_language = language.to_owned();
+                                }
+                            }
+                            if let Some(transcript) = content.get("outputTranscription") {
+                                output_transcript.push_str(transcript.get("text").and_then(Value::as_str).unwrap_or(""));
+                                if let Some(language) = transcript.get("languageCode").and_then(Value::as_str) {
+                                    output_language = language.to_owned();
                                 }
                             }
                             if content.get("turnComplete").and_then(Value::as_bool).unwrap_or(false) {
+                                if !input_transcript.is_empty() {
+                                    control.event("transcript", json!({
+                                        "role": "user",
+                                        "text": input_transcript,
+                                        "language_code": input_language
+                                    }));
+                                    input_transcript.clear();
+                                    input_language.clear();
+                                }
+                                if !output_transcript.is_empty() {
+                                    control.event("transcript", json!({
+                                        "role": "assistant",
+                                        "text": output_transcript,
+                                        "language_code": output_language
+                                    }));
+                                    output_transcript.clear();
+                                    output_language.clear();
+                                }
                                 if !output_tail.is_empty() {
                                     if output_tail.len() % 2 != 0 {
                                         output_tail.pop();
