@@ -8,7 +8,7 @@ use std::{
     io::{self, BufRead, Write},
     path::PathBuf,
     process::{Child, ChildStdin, Command, Stdio},
-    sync::mpsc::{self, Receiver, RecvTimeoutError, SyncSender, TryRecvError},
+    sync::mpsc::{self, Receiver, RecvTimeoutError, SyncSender, TryRecvError, TrySendError, Sender},
     thread::{self, JoinHandle},
     time::{Duration, Instant},
 };
@@ -86,12 +86,12 @@ impl SherpaAsrConfig {
 
 enum WorkerCommand {
     Transcribe { job_id: u64, turn_epoch: u64, samples: Vec<f32> },
-    Cancel { turn_epoch: u64 },
     Shutdown,
 }
 
 pub struct SherpaAsrEngine {
     commands: SyncSender<WorkerCommand>,
+    cancellations: Sender<u64>,
     events: Receiver<RuntimeEvent>,
     worker: Option<JoinHandle<()>>,
     active_turn: Option<u64>,
@@ -102,13 +102,15 @@ pub struct SherpaAsrEngine {
 impl SherpaAsrEngine {
     pub fn new(config: SherpaAsrConfig) -> AudioResult<Self> {
         let (command_tx, command_rx) = mpsc::sync_channel(2);
+        let (cancel_tx, cancel_rx) = mpsc::channel();
         let (event_tx, event_rx) = mpsc::channel();
         let worker = thread::Builder::new()
             .name("Kira-Sherpa-ASR".to_owned())
-            .spawn(move || asr_worker(config, command_rx, event_tx))
+            .spawn(move || asr_worker(config, command_rx, cancel_rx, event_tx))
             .map_err(|error| AudioError::EngineFailure(format!("could not start ASR worker: {error}")))?;
         Ok(Self {
             commands: command_tx,
+            cancellations: cancel_tx,
             events: event_rx,
             worker: Some(worker),
             active_turn: None,
@@ -118,8 +120,11 @@ impl SherpaAsrEngine {
     }
 
     fn send(&self, command: WorkerCommand) -> AudioResult<()> {
-        self.commands.send(command)
-            .map_err(|_| AudioError::EngineFailure("ASR worker has stopped".to_owned()))
+        match self.commands.try_send(command) {
+            Ok(()) => Ok(()),
+            Err(TrySendError::Full(_)) => Err(AudioError::QueueFull),
+            Err(TrySendError::Disconnected(_)) => Err(AudioError::EngineFailure("ASR worker has stopped".to_owned())),
+        }
     }
 }
 
@@ -184,7 +189,8 @@ impl crate::AsrEngine for SherpaAsrEngine {
             self.active_turn = None;
             self.samples.clear();
         }
-        self.send(WorkerCommand::Cancel { turn_epoch })
+        self.cancellations.send(turn_epoch)
+            .map_err(|_| AudioError::EngineFailure("ASR cancellation channel has stopped".to_owned()))
     }
 
     fn drain_events(&mut self) -> AudioResult<Vec<RuntimeEvent>> {
@@ -347,22 +353,13 @@ fn send_event(events: &mpsc::Sender<RuntimeEvent>, event: RuntimeEvent) {
 fn asr_worker(
     config: SherpaAsrConfig,
     commands: Receiver<WorkerCommand>,
+    cancellations: Receiver<u64>,
     events: mpsc::Sender<RuntimeEvent>,
 ) {
     let mut host: Option<HostProcess> = None;
     while let Ok(command) = commands.recv() {
         match command {
             WorkerCommand::Shutdown => break,
-            WorkerCommand::Cancel { turn_epoch } => {
-                // A running Sherpa decode is synchronous; terminating its isolated
-                // process is the cancellation primitive and cannot block capture.
-                terminate_host(&mut host);
-                send_event(&events, RuntimeEvent::AsrError {
-                    turn_epoch,
-                    code: "cancelled".to_owned(),
-                    message: "ASR inference was cancelled".to_owned(),
-                });
-            }
             WorkerCommand::Transcribe { job_id, turn_epoch, samples } => {
                 if host.is_none() {
                     match spawn_host(&config) {
@@ -409,6 +406,23 @@ fn asr_worker(
 
                 let deadline = Instant::now() + config.inference_timeout;
                 let response_line = loop {
+                    loop {
+                        match cancellations.try_recv() {
+                            Ok(cancelled_epoch) if cancelled_epoch == turn_epoch => {
+                                terminate_host(&mut host);
+                                send_event(&events, RuntimeEvent::AsrError {
+                                    turn_epoch, code: "cancelled".to_owned(),
+                                    message: "ASR inference was cancelled".to_owned(),
+                                });
+                                break;
+                            }
+                            Ok(_) => {}
+                            Err(TryRecvError::Empty | TryRecvError::Disconnected) => break,
+                        }
+                    }
+                    if host.is_none() {
+                        break None;
+                    }
                     match process.responses.try_recv() {
                         Ok(Ok(line)) => break Some(Ok(line)),
                         Ok(Err(error)) => break Some(Err(error)),
@@ -416,20 +430,6 @@ fn asr_worker(
                         Err(TryRecvError::Empty) => {}
                     }
                     match commands.recv_timeout(Duration::from_millis(10)) {
-                        Ok(WorkerCommand::Cancel { turn_epoch: cancelled }) if cancelled == turn_epoch => {
-                            terminate_host(&mut host);
-                            send_event(&events, RuntimeEvent::AsrError {
-                                turn_epoch, code: "cancelled".to_owned(),
-                                message: "ASR inference was cancelled".to_owned(),
-                            });
-                            break None;
-                        }
-                        Ok(WorkerCommand::Cancel { turn_epoch: cancelled }) => {
-                            send_event(&events, RuntimeEvent::AsrError {
-                                turn_epoch: cancelled, code: "cancelled".to_owned(),
-                                message: "ASR turn was cancelled".to_owned(),
-                            });
-                        }
                         Ok(WorkerCommand::Shutdown) => {
                             terminate_host(&mut host);
                             return;
