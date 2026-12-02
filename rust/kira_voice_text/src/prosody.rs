@@ -54,15 +54,19 @@ pub fn resolve_prosody(emotions:&[&str],intensity:Option<f32>)->ProsodyProfile {
     let neutral=style("neutral");
     let primary=ids.first().map(|s|style(emotion_style(s))).unwrap_or(neutral);
     let secondary=ids.get(1).map(|s|style(emotion_style(s)));
-    let blend=|a:f32,b:f32| { let target=if let Some(s)=secondary {a*0.78+b*0.22}else{a}; a+(target-a)*level };
-    let comma=blend(neutral.comma as f32,primary.comma as f32).round() as u32;
-    let sentence=blend(neutral.sentence as f32,primary.sentence as f32).round() as u32;
+    let blend=|neutral_value:f32,primary_value:f32,secondary_value:Option<f32>| {
+        let target=secondary_value.map(|secondary|primary_value*0.78+secondary*0.22).unwrap_or(primary_value);
+        neutral_value+(target-neutral_value)*level
+    };
+    let secondary_value=secondary;
+    let comma=blend(neutral.comma as f32,primary.comma as f32,secondary_value.map(|s|s.comma as f32)).round() as u32;
+    let sentence=blend(neutral.sentence as f32,primary.sentence as f32,secondary_value.map(|s|s.sentence as f32)).round() as u32;
     ProsodyProfile {
-        length_scale:clamp(blend(neutral.length,primary.length),0.82,1.22),
-        noise_scale:clamp(blend(neutral.noise,primary.noise),0.5,0.9),
-        noise_w:clamp(blend(neutral.noise_w,primary.noise_w),0.6,0.95),
-        gain_db:clamp(blend(neutral.gain,primary.gain),-2.5,1.5),
-        pitch_semitones:clamp(blend(neutral.pitch,primary.pitch),-0.55,0.55),
+        length_scale:clamp(blend(neutral.length,primary.length,secondary_value.map(|s|s.length)),0.82,1.22),
+        noise_scale:clamp(blend(neutral.noise,primary.noise,secondary_value.map(|s|s.noise)),0.5,0.9),
+        noise_w:clamp(blend(neutral.noise_w,primary.noise_w,secondary_value.map(|s|s.noise_w)),0.6,0.95),
+        gain_db:clamp(blend(neutral.gain,primary.gain,secondary_value.map(|s|s.gain)),-2.5,1.5),
+        pitch_semitones:clamp(blend(neutral.pitch,primary.pitch,secondary_value.map(|s|s.pitch)),-0.55,0.55),
         pause_comma_ms:comma.clamp(70,240),pause_sentence_ms:sentence.clamp(140,480),
         emotion_ids:ids,intensity:(level*100.0).round() as u8
     }
