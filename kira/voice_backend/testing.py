@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 from collections import deque
-from collections.abc import Mapping
 import time
 from typing import Any, Callable
 
@@ -68,7 +67,6 @@ class FakeVoiceBackend:
         input_device: EndpointId | str | None = None,
         output_device: EndpointId | str | None = None,
     ) -> list[DeviceStatus]:
-        updates: list[DeviceStatus] = []
         for direction, value in (("input", input_device), ("output", output_device)):
             if value is None:
                 continue
@@ -85,12 +83,6 @@ class FakeVoiceBackend:
             )
             if match is None:
                 raise ValueError(f"Unknown fake {direction} device: {value}")
-            selected = DeviceStatus(
-                endpoint=match.endpoint, direction=match.direction, label=match.label,
-                available=match.available, is_default=match.is_default, selected=True,
-                setting_value=match.setting_value, error_code=match.error_code,
-                error_message=match.error_message,
-            )
             self.devices = [
                 DeviceStatus(
                     endpoint=item.endpoint, direction=item.direction, label=item.label,
@@ -102,7 +94,6 @@ class FakeVoiceBackend:
             ]
             setting_key = "mic_device" if direction == "input" else "output_device"
             self.settings[setting_key] = match.setting_value
-            updates.append(selected)
             self._emit("DeviceSelected", input=direction == "input", device_id=match.setting_value)
         return self.list_devices()
 
