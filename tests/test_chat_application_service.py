@@ -256,6 +256,59 @@ class ChatApplicationServiceTests(unittest.TestCase):
         self.assertEqual(options["metadata"]["session_id"], "runtime-session-123")
         self.assertEqual(options["metadata"]["character_id"], "kira")
 
+    def test_persistence_stamps_user_and_assistant_with_the_same_stable_turn_id(self):
+        submission = self.service.submit_message(
+            "runtime-kira",
+            "hello",
+            character_id="kira",
+            conversation_id="kira-conversation",
+            metadata={"turn_id": "turn-42"},
+        )
+        self.assertTrue(self.service.persist_message(
+            "runtime-kira",
+            "user",
+            "hello",
+            request_id=submission.request.request_id,
+        ).ok)
+        self.assertTrue(self.service.complete_request(
+            submission.request.request_id, "answer"
+        ).ok)
+        self.assertEqual(
+            [message[3]["metadata"]["turn_id"] for message in self.persistence.messages],
+            ["turn-42", "turn-42"],
+        )
+
+    def test_turn_deletion_is_blocked_while_active_then_delegated_with_scope(self):
+        submission = self.service.submit_message(
+            "runtime-kira",
+            "hello",
+            character_id="kira",
+            conversation_id="kira-conversation",
+            metadata={"turn_id": "turn-43"},
+        )
+        with self.assertRaisesRegex(RuntimeError, "current response"):
+            self.service.delete_turn_messages(
+                "runtime-kira",
+                character_id="kira",
+                conversation_id="kira-conversation",
+                turn_id="turn-43",
+                roles=("assistant",),
+            )
+
+        self.assertTrue(self.service.complete_local_request(submission.request.request_id))
+        deleted = self.service.delete_turn_messages(
+            "runtime-kira",
+            character_id="kira",
+            conversation_id="kira-conversation",
+            turn_id="turn-43",
+            roles=("assistant",),
+        )
+        self.assertEqual(deleted, 1)
+        self.assertEqual(
+            self.persistence.deleted_turns,
+            [("turn-43", "kira", "kira-conversation", ("assistant",))],
+        )
+
     def test_context_provider_response_and_persistence_are_composed(self):
         submission = self.service.submit_message("kira", "hello")
         worker = self._start_provider(submission)
