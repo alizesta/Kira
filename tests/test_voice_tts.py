@@ -334,6 +334,75 @@ class LocalTtsPlaybackTests(unittest.TestCase):
         speaker._report.assert_not_called()
         self.assertTrue(any("bundled Mana voice" in entry for entry in captured.output))
 
+    def test_native_kitten_cloud_playback_keeps_prefetch_window_until_sentence_finishes(self):
+        session = SimpleNamespace(
+            gen=7,
+            character_id="ren",
+            next_play=0,
+            playing=False,
+            ready={0: ("first.wav", [0.2]), 1: ("second.wav", [0.4])},
+            cond=threading.Condition(),
+        )
+        submitted = []
+        speaker = SimpleNamespace(
+            _native_tts=SimpleNamespace(
+                play_wav=lambda *args: submitted.append(args),
+            ),
+            _session=session,
+            _gen=7,
+            _native_request_id=11,
+            _native_request_map={},
+            settings={"voice_volume": 0.9},
+            _remove_temp=lambda _path: None,
+        )
+
+        Speaker._pump_native_ready(speaker)
+
+        self.assertTrue(session.playing)
+        self.assertEqual(session.next_play, 0)
+        self.assertEqual(list(session.ready), [1])
+        self.assertEqual(len(submitted), 1)
+        self.assertEqual(speaker._native_request_map, {11: (7, 0)})
+
+    def test_native_python_audio_advances_only_after_matching_playback_event(self):
+        session = SimpleNamespace(
+            gen=7,
+            next_play=0,
+            playing=True,
+            cond=threading.Condition(),
+        )
+        speaker = SimpleNamespace(
+            _native_python_audio=True,
+            _native_request_map={11: (7, 0)},
+            _session=session,
+            _gen=7,
+        )
+
+        Speaker._complete_native_python_request(speaker, 11, 7)
+
+        self.assertFalse(session.playing)
+        self.assertEqual(session.next_play, 1)
+        self.assertEqual(speaker._native_request_map, {})
+
+    def test_native_python_audio_does_not_advance_for_stale_completion(self):
+        session = SimpleNamespace(
+            gen=8,
+            next_play=0,
+            playing=True,
+            cond=threading.Condition(),
+        )
+        speaker = SimpleNamespace(
+            _native_python_audio=True,
+            _native_request_map={11: (7, 0)},
+            _session=session,
+            _gen=8,
+        )
+
+        Speaker._complete_native_python_request(speaker, 11, 7)
+
+        self.assertTrue(session.playing)
+        self.assertEqual(session.next_play, 0)
+
     def test_speaker_idle_state_waits_for_real_thread_exit(self):
         class FakeThread:
             def __init__(self):
