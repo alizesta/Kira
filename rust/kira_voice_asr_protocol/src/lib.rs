@@ -5,6 +5,7 @@ pub const SHENAVA_SAMPLE_RATE: u32 = 16_000;
 pub const SHENAVA_FEATURE_DIM: i32 = 80;
 pub const MAX_UTTERANCE_SECONDS: usize = 25;
 pub const MAX_UTTERANCE_SAMPLES: usize = SHENAVA_SAMPLE_RATE as usize * MAX_UTTERANCE_SECONDS;
+pub const MAX_PROTOCOL_LINE_BYTES: usize = 16 * 1024 * 1024;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
