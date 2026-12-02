@@ -409,7 +409,7 @@ Crate/module names are a starting proposal, not permission to duplicate an exist
 
 **Implementation record (2026-12-02)**
 - Added kira_voice_live_bridge. A Rust worker owns full-duplex capture/playback, downmix/gain/resampling, 16 kHz/640-sample input packets and 24 kHz/960-sample output packets.
-- Added bounded 12/60-packet queues (drop-oldest), epoch-based output flush, device/error events, level/drop metrics and stale-input clearing. Device callbacks stay in Rust; Python exchanges complete PCM packets only.
+- Added bounded 12/60-packet queues (drop-oldest), device/error events, level/drop metrics and stale-input clearing. Output packets carry their submission epoch and share the Device Owner playback epoch, so interruption flush reaches the device callback immediately and stale racing frames are rejected. Device callbacks stay in Rust; Python exchanges complete PCM packets only.
 - Added optional LiveAudioRuntime PyO3 API and scripts/build_rust_live_bridge.bat. KIRA_GEMINI_LIVE_RUST=1 enables it; sounddevice remains the default rollback.
 - Google GenAI transport, video, transcripts, proactive-audio configuration and Local fallback remain in Python. Native mode keeps the Rust device runtime open across bounded exponential-backoff reconnects; device failures remain fatal.
 - Added Local-to-Live handoff: stop current speech and close native TTS output before opening Live. Cross-extension device ownership is guarded by the named semaphore.
