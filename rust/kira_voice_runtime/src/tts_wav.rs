@@ -32,6 +32,7 @@ pub trait WavSynthesisBackend: Send + 'static {
     fn synthesize_wav(
         &mut self,
         request: &TtsRequest,
+        sentence_index: u32,
         profile: &TtsProfileSnapshot,
         cancellation: &TtsCancellationToken,
     ) -> AudioResult<Vec<u8>>;
@@ -81,6 +82,7 @@ fn render_backend<B: WavSynthesisBackend>(
     expected_engine: TtsEngineKind,
     output_spec: AudioSpec,
     request: &TtsRequest,
+    sentence_index: u32,
     profile: &TtsProfileSnapshot,
     cancellation: &TtsCancellationToken,
 ) -> AudioResult<Vec<AudioFrame>> {
@@ -91,12 +93,47 @@ fn render_backend<B: WavSynthesisBackend>(
     if cancellation.is_cancelled() {
         return Err(AudioError::Cancelled { turn_epoch: request.turn_epoch });
     }
-    let payload = backend.synthesize_wav(request, profile, cancellation)?;
-    if cancellation.is_cancelled() {
-        return Err(AudioError::Cancelled { turn_epoch: request.turn_epoch });
+    let clauses = if expected_engine == TtsEngineKind::CloudWav {
+        vec![request.text.trim().to_owned()]
+    } else {
+        split_tts_clauses(&request.text)
+    };
+    if clauses.is_empty() {
+        return Err(AudioError::InvalidBuffer("TTS sentence contains no speakable clauses"));
     }
-    let source_frames = decode_pcm_wav(&payload, request.turn_epoch)?;
-    let output_frames = convert_to_output_spec(source_frames, output_spec)?;
+    let mut output_frames = Vec::new();
+    let mut next_sample_index = 0u64;
+    let mut next_sequence = 0u64;
+
+    if sentence_index > 0 {
+        append_silence(
+            &mut output_frames, output_spec, request.turn_epoch,
+            &mut next_sample_index, &mut next_sequence, profile.prosody.sentence_pause_ms,
+        )?;
+    }
+    for (clause_index, clause) in clauses.iter().enumerate() {
+        if cancellation.is_cancelled() {
+            return Err(AudioError::Cancelled { turn_epoch: request.turn_epoch });
+        }
+        let mut clause_request = request.clone();
+        clause_request.text = clause.clone();
+        let payload = backend.synthesize_wav(&clause_request, sentence_index, profile, cancellation)?;
+        if cancellation.is_cancelled() {
+            return Err(AudioError::Cancelled { turn_epoch: request.turn_epoch });
+        }
+        let source_frames = decode_pcm_wav(&payload, request.turn_epoch)?;
+        let converted = convert_to_output_spec(source_frames, output_spec)?;
+        append_frames(
+            &mut output_frames, converted, request.turn_epoch,
+            &mut next_sample_index, &mut next_sequence,
+        )?;
+        if clause_index + 1 < clauses.len() {
+            append_silence(
+                &mut output_frames, output_spec, request.turn_epoch,
+                &mut next_sample_index, &mut next_sequence, profile.prosody.comma_pause_ms,
+            )?;
+        }
+    }
     if cancellation.is_cancelled() {
         return Err(AudioError::Cancelled { turn_epoch: request.turn_epoch });
     }
@@ -109,6 +146,7 @@ macro_rules! impl_wav_tts_engine {
             fn synthesize(
                 &mut self,
                 request: &TtsRequest,
+                sentence_index: u32,
                 profile: &TtsProfileSnapshot,
                 cancellation: &TtsCancellationToken,
             ) -> AudioResult<Vec<AudioFrame>> {
@@ -117,6 +155,7 @@ macro_rules! impl_wav_tts_engine {
                     $kind,
                     self.output_spec,
                     request,
+                    sentence_index,
                     profile,
                     cancellation,
                 )
@@ -127,6 +166,86 @@ macro_rules! impl_wav_tts_engine {
 impl_wav_tts_engine!(PiperWavAdapter, TtsEngineKind::Piper);
 impl_wav_tts_engine!(KittenWavAdapter, TtsEngineKind::Kitten);
 impl_wav_tts_engine!(CloudWavAdapter, TtsEngineKind::CloudWav);
+
+fn split_tts_clauses(text: &str) -> Vec<String> {
+    let mut clauses = Vec::new();
+    let mut current = String::new();
+    for character in text.chars() {
+        current.push(character);
+        if matches!(character, ',' | '،' | ';' | '؛') {
+            let clause = current.trim().to_owned();
+            if !clause.is_empty() { clauses.push(clause); }
+            current.clear();
+        }
+    }
+    let tail = current.trim();
+    if !tail.is_empty() { clauses.push(tail.to_owned()); }
+    clauses
+}
+
+fn append_frames(
+    output: &mut Vec<AudioFrame>,
+    frames: Vec<AudioFrame>,
+    turn_epoch: u64,
+    next_sample_index: &mut u64,
+    next_sequence: &mut u64,
+) -> AudioResult<()> {
+    for mut frame in frames {
+        if frame.metadata.turn_epoch != turn_epoch || frame.spec.format() != SampleFormat::F32 {
+            return Err(AudioError::InvalidBuffer("TTS adapter frame has the wrong epoch or sample format"));
+        }
+        frame.metadata.first_sample_index = *next_sample_index;
+        frame.metadata.sequence = *next_sequence;
+        frame.metadata.captured_at_ns = ((*next_sample_index as u128) * 1_000_000_000u128
+            / u128::from(frame.spec.sample_rate_hz())).min(u128::from(u64::MAX)) as u64;
+        *next_sample_index = next_sample_index.checked_add(frame.frame_count() as u64)
+            .ok_or(AudioError::InvalidBuffer("TTS output sample clock overflow"))?;
+        *next_sequence = next_sequence.checked_add(1)
+            .ok_or(AudioError::InvalidBuffer("TTS output sequence overflow"))?;
+        output.push(frame);
+    }
+    Ok(())
+}
+
+fn append_silence(
+    output: &mut Vec<AudioFrame>,
+    spec: AudioSpec,
+    turn_epoch: u64,
+    next_sample_index: &mut u64,
+    next_sequence: &mut u64,
+    duration_ms: u16,
+) -> AudioResult<()> {
+    let total_frames = (u64::from(spec.sample_rate_hz()) * u64::from(duration_ms) / 1000) as usize;
+    let packet_frames = (spec.sample_rate_hz() as usize / 50).max(1);
+    let channels = usize::from(spec.channels());
+    let mut remaining = total_frames;
+    while remaining > 0 {
+        let count = packet_frames.min(remaining);
+        let sample_count = count.checked_mul(channels)
+            .ok_or(AudioError::InvalidBuffer("TTS pause sample count overflow"))?;
+        let mut buffer = AudioBuffer::new(SampleFormat::F32, sample_count);
+        buffer.f32_capacity_mut()?.fill(0.0);
+        buffer.set_valid_samples(sample_count)?;
+        let timestamp = ((*next_sample_index as u128) * 1_000_000_000u128
+            / u128::from(spec.sample_rate_hz())).min(u128::from(u64::MAX)) as u64;
+        output.push(AudioFrame::new(
+            spec,
+            FrameMetadata {
+                sequence: *next_sequence,
+                first_sample_index: *next_sample_index,
+                captured_at_ns: timestamp,
+                turn_epoch,
+            },
+            buffer,
+        )?);
+        *next_sample_index = next_sample_index.checked_add(count as u64)
+            .ok_or(AudioError::InvalidBuffer("TTS pause sample clock overflow"))?;
+        *next_sequence = next_sequence.checked_add(1)
+            .ok_or(AudioError::InvalidBuffer("TTS pause sequence overflow"))?;
+        remaining -= count;
+    }
+    Ok(())
+}
 
 pub fn decode_pcm_wav(payload: &[u8], turn_epoch: u64) -> AudioResult<Vec<AudioFrame>> {
     if payload.len() < 12 || payload.len() > MAX_WAV_BYTES
@@ -358,6 +477,7 @@ mod tests {
         fn synthesize_wav(
             &mut self,
             _request: &TtsRequest,
+            _sentence_index: u32,
             _profile: &TtsProfileSnapshot,
             cancellation: &TtsCancellationToken,
         ) -> AudioResult<Vec<u8>> {
@@ -395,6 +515,30 @@ mod tests {
     }
 
     #[test]
+    fn piper_adapter_applies_sentence_and_comma_pauses_on_the_rust_worker_path() {
+        let wav = pcm16_wav(1, 24_000, &[0; 480]);
+        let output_spec = AudioSpec::new(48_000, 2, SampleFormat::F32).expect("output spec");
+        let calls = Arc::new(AtomicUsize::new(0));
+        let backend = FixtureBackend { calls: Arc::clone(&calls), payload: wav };
+        let mut piper = PiperWavAdapter::new(backend, output_spec).expect("Piper adapter");
+        let mut request = request();
+        request.text = "سلام، خوبی".to_owned();
+        let mut profile = profile(TtsEngineKind::Piper);
+        profile.prosody.comma_pause_ms = 100;
+        profile.prosody.sentence_pause_ms = 200;
+        let token = TtsCancellationToken::new();
+        let frames = piper.synthesize(&request, 1, &profile, &token).expect("synthesize clauses");
+        let total_frames = frames.iter().map(|frame| frame.frame_count()).sum::<usize>();
+        assert_eq!(calls.load(Ordering::Acquire), 2);
+        assert_eq!(total_frames, 16_320);
+        let mut expected = 0u64;
+        for frame in &frames {
+            assert_eq!(frame.metadata.first_sample_index, expected);
+            expected += frame.frame_count() as u64;
+        }
+    }
+
+    #[test]
     fn piper_kitten_and_cloud_wav_adapters_share_the_checked_output_conversion() {
         let wav = pcm16_wav(1, 24_000, &[0; 480]);
         let output_spec = AudioSpec::new(48_000, 2, SampleFormat::F32).expect("output spec");
@@ -402,19 +546,19 @@ mod tests {
         let backend = FixtureBackend { calls: Arc::clone(&calls), payload: wav.clone() };
         let mut piper = PiperWavAdapter::new(backend, output_spec).expect("Piper adapter");
         let token = TtsCancellationToken::new();
-        let piper_frames = piper.synthesize(&request(), &profile(TtsEngineKind::Piper), &token)
+        let piper_frames = piper.synthesize(&request(), 0, &profile(TtsEngineKind::Piper), &token)
             .expect("Piper adapter synthesis");
         assert_eq!(piper_frames[0].spec, output_spec);
 
         let backend = FixtureBackend { calls: Arc::clone(&calls), payload: wav.clone() };
         let mut kitten = KittenWavAdapter::new(backend, output_spec).expect("Kitten adapter");
-        let kitten_frames = kitten.synthesize(&request(), &profile(TtsEngineKind::Kitten), &token)
+        let kitten_frames = kitten.synthesize(&request(), 0, &profile(TtsEngineKind::Kitten), &token)
             .expect("Kitten adapter synthesis");
         assert_eq!(kitten_frames[0].spec, output_spec);
 
         let backend = FixtureBackend { calls: Arc::clone(&calls), payload: wav };
         let mut cloud = CloudWavAdapter::new(backend, output_spec).expect("cloud adapter");
-        let cloud_frames = cloud.synthesize(&request(), &profile(TtsEngineKind::CloudWav), &token)
+        let cloud_frames = cloud.synthesize(&request(), 0, &profile(TtsEngineKind::CloudWav), &token)
             .expect("cloud adapter synthesis");
         assert_eq!(cloud_frames[0].spec, output_spec);
         assert_eq!(calls.load(Ordering::Acquire), 3);
