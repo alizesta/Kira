@@ -2,7 +2,7 @@
 //! callbacks consume only already-prepared PCM buffers from the playback queue.
 use crate::{
     AudioBuffer, AudioError, AudioFrame, AudioResult, AudioSpec, SampleFormat,
-    TtsRequest,
+    TtsEngine, TtsRequest,
 };
 use std::collections::{HashMap, VecDeque};
 use std::panic::{catch_unwind, AssertUnwindSafe};
@@ -218,19 +218,6 @@ impl TtsSynthesis {
     pub fn frames(&self) -> &[AudioFrame] { &self.frames }
     pub fn envelope(&self) -> &[f32] { &self.envelope }
     pub fn into_parts(self) -> (Vec<AudioFrame>, Vec<f32>) { (self.frames, self.envelope) }
-}
-
-pub trait TtsEngine: Send + 'static {
-    /// Synthesis runs on the TTS worker, never on a CPAL device callback.
-    /// Implementations must poll cancellation between clauses/chunks and return
-    /// AudioError::Cancelled promptly when the turn is invalidated.
-    fn synthesize(
-        &mut self,
-        request: &TtsRequest,
-        sentence_index: u32,
-        profile: &TtsProfileSnapshot,
-        cancellation: &TtsCancellationToken,
-    ) -> AudioResult<Vec<AudioFrame>>;
 }
 
 #[derive(Debug)]
