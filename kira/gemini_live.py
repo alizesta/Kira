@@ -109,6 +109,14 @@ def build_live_system_instruction(settings: dict, *, vision_guidance: str = "") 
     return "\n\n".join(part for part in parts if part)
 
 
+def build_native_live_setup_payload(config, model: str) -> dict:
+    """Serialize the existing SDK config to the raw Gemini Live camelCase wire shape."""
+    values = config.model_dump(mode="json", by_alias=True, exclude_none=True)
+    if not isinstance(values, dict):
+        raise TypeError("Gemini Live config serialization did not produce an object")
+    return {"setup": {"model": f"models/{str(model or '').strip()}", **values}}
+
+
 def build_live_connect_config(types, settings: dict, *, model: str, system_instruction: str = ""):
     """Build the Live API config with explicit language and low-latency turn detection."""
     language_code = live_language_code(settings)
@@ -644,13 +652,7 @@ class GeminiLiveWorker(QThread):
         )
 
         if self._use_rust_transport:
-            config_values = config.model_dump(by_alias=True, exclude_none=True)
-            setup_payload = {
-                "setup": {
-                    "model": f"models/{self.model}",
-                    **config_values,
-                }
-            }
+            setup_payload = build_native_live_setup_payload(config, self.model)
             self._rust_transport = await asyncio.to_thread(
                 GeminiLiveTransport,
                 self.api_key,
