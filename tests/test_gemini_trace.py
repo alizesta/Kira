@@ -87,8 +87,8 @@ class GeminiTraceTests(unittest.TestCase):
             response(503, {"error": {"message": "backend unavailable"}}),
             response(200, good),
         ]
-        with tempfile.TemporaryDirectory() as folder, mock.patch.object(config, "DATA_DIR", Path(folder)), \\
-                mock.patch("kira.websearch.requests.post", side_effect=responses) as post, \\
+        with tempfile.TemporaryDirectory() as folder, mock.patch.object(config, "DATA_DIR", Path(folder)), \
+                mock.patch("kira.websearch.requests.post", side_effect=responses) as post, \
                 mock.patch("kira.websearch.tavily_search", side_effect=AssertionError("Tavily ran before Gemini fallback")):
             found = websearch.research(
                 "clean search phrase", "tavily-key",
@@ -121,7 +121,7 @@ class GeminiTraceTests(unittest.TestCase):
 
     def test_query_rewrite_is_gemini_traced_without_google_search_tool(self):
         body = {"candidates": [{"content": {"parts": [{"text": 'Query: "clean query"'}]}}]}
-        with tempfile.TemporaryDirectory() as folder, mock.patch.object(config, "DATA_DIR", Path(folder)), \\
+        with tempfile.TemporaryDirectory() as folder, mock.patch.object(config, "DATA_DIR", Path(folder)), \
                 mock.patch("kira.websearch.requests.post", return_value=Resp(200, body)) as post:
             query = websearch.gemini_query_rewrite(
                 [{"role": "user", "content": "A long original sentence"}],
@@ -152,7 +152,7 @@ class GeminiTraceTests(unittest.TestCase):
                 },
             }]
         }
-        with tempfile.TemporaryDirectory() as folder, mock.patch.object(config, "DATA_DIR", Path(folder)), \\
+        with tempfile.TemporaryDirectory() as folder, mock.patch.object(config, "DATA_DIR", Path(folder)), \
                 mock.patch("kira.websearch.requests.post", return_value=Resp(200, body)) as post:
             found = websearch.gemini_image_search(
                 [{"b64": "QUJD", "mime": "image/png"}],
