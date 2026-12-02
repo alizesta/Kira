@@ -68,6 +68,18 @@ class VoicePageModelSelectionTests(unittest.TestCase):
         self.assertEqual(page.gemini_provider.currentData(), "google-primary")
         self.assertIn("کلید API خالی است", page.gemini_provider.currentText())
 
+    def test_lifecycle_settings_no_longer_reads_removed_whisper_widget(self):
+        from pathlib import Path
+        import kira
+
+        source = (
+            Path(kira.__file__).resolve().parent
+            / "ui"
+            / "main_window_lifecycle.py"
+        ).read_text(encoding="utf-8")
+        self.assertNotIn("voice_page.whisper", source)
+        self.assertIn("voice_page.stt_lang", source)
+
     def test_local_voice_controls_are_embedded_in_stt_and_tts_sections(self):
         page = VoicePage({}, lambda key: key)
         self.assertTrue(hasattr(page, "local_asr_chk"))

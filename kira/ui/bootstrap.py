@@ -136,6 +136,15 @@ def _process_memory_snapshot() -> dict[str, float] | None:
 
 
 def run_application(*, transfer_file_port: ChatTransferFilePort | None = None) -> None:
+    # Install Python/thread/native crash hooks before Qt or provider threads start.
+    try:
+        from ..config import DATA_DIR
+        from ..crash_diagnostics import install_crash_diagnostics
+
+        install_crash_diagnostics(DATA_DIR)
+    except Exception:  # noqa: BLE001 - diagnostics must never prevent Kira from opening
+        pass
+
     from PySide6.QtCore import QTimer, Qt
     from PySide6.QtGui import QColor
     from PySide6.QtWidgets import QApplication

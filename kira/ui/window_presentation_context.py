@@ -393,7 +393,7 @@ CONTROLLER_ACCESS = {
   "state": frozenset({"_closing","_effect","_ollama_worker","_quitting","sessions"}),
   "services": frozenset({"ollama_client","provider_application_service","runtime_settings_application_service","session_manager","settings","tool_agent","vision_router"}),
   "adapters": frozenset({"animator","companion","bubble", "appearance_runtime"}),
-  "views": frozenset({"appearance_page","avatar","character_page","conn_btn","conn_lbl","keep_alive","load_btn","mic_btn","model","modes_chk","name","num_ctx","num_predict","persona","route_ollama_enabled","speed_btn","tavily_key","temp","tray","ui_lang","unload_btn","url","voice_page","web_btn","web_depth","web_fallback_chk"}),
+  "views": frozenset({"appearance_page","avatar","character_page","conn_btn","conn_lbl","game_mode_btn","keep_alive","load_btn","mic_btn","model","modes_chk","name","num_ctx","num_predict","persona","route_ollama_enabled","speed_btn","tavily_key","temp","tray","ui_lang","unload_btn","url","voice_page","web_btn","web_depth","web_fallback_chk"}),
   "peers": frozenset({"session","provider_settings","runtime","character_settings","attachments_vision"}),
   "resources": frozenset(),
   "extras": frozenset({"session"}),

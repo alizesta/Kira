@@ -22,6 +22,7 @@ fn production_snapshot_and_save(
 ) -> Result<String, String> {
     // Projection advances transient state (for example, reflection expiry). Capture and
     // persist it while the caller still owns this character's Rust runtime mutex.
+    let now = runtime.effective_timestamp(id, now).map_err(|error| error.to_string())?;
     let projection = runtime
         .production_snapshot_json(id, now, query)
         .map_err(|error| error.to_string())?;

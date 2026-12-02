@@ -8,6 +8,7 @@ impl SelfAwarenessRuntime {
         id: &CharacterId,
         now: f64,
     ) -> Result<SelfAwarenessView, SelfAwarenessError> {
+        let now = self.effective_timestamp(id, now)?;
         check_time(now)?;
         let state = self.state_mut(id)?;
         state.advance(id, now)?;
@@ -49,6 +50,7 @@ impl SelfAwarenessRuntime {
         now: f64,
         query: Option<&str>,
     ) -> Result<String, SelfAwarenessError> {
+        let now = self.effective_timestamp(id, now)?;
         check_time(now)?;
         let view = self.view(id, now)?;
         let state: serde_json::Value = serde_json::from_str(&view.emotional_state_json)

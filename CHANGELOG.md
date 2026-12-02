@@ -769,3 +769,11 @@ Mate Engine (shinyflvre) is a Unity/C# project under AGPL-3.0 + its own licence,
 - Removed Gemini 2.5 Flash and Flash-Lite from the Google grounding model chain. HTTP 429 now immediately stops the current API key's model chain and places that key on a 30-minute cooldown; distinct Google Route keys are tried in Route Manager priority order before Tavily.
 - When every configured Google key is rate-limited, Gemini grounding is paused for 24 hours (persisted across Kira restarts) and subsequent searches go directly to external fallback. A quota failure also skips the deferred Gemini query-rewrite request, avoiding another round trip before Tavily.
 - Added regression coverage for excluded models, per-key cooldown, secondary-Route failover and daily grounding pause.
+
+## 2026-12-02 — Rust emotion clock, voice adapters and crash diagnostics
+- Added a per-character non-decreasing logical timestamp at the Rust self-awareness boundary. Events, message processing, memory/reply updates and production projections clamp incoming wall-clock time to the latest engine/learning timestamp; checkpoint metadata uses that same effective time.
+- Aggregate and legacy snapshots repair future timestamp fields before validation/restore, keeping emotional engine, learning, memory and self-model timestamps coherent.
+- Forwarded character/emotion metadata through QtSpeakerAdapter and LazySpeaker; declared lifecycle access to `game_mode_btn`; removed the stale `VoicePage.whisper` settings read.
+- News-post JSON parsing now handles fenced/prefixed JSON and makes one format-only retry on malformed output. Source-ID binding and the no-raw-source publication rule remain unchanged.
+- Installed faulthandler plus sys/thread exception hooks at startup and a process-wide Rust/PyO3 panic hook writing to `logs/crash_native.log`.
+- Added focused Rust/Python regression tests. Local execution and Windows extension rebuild remain pending; no GitHub Actions workflow was run.

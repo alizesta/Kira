@@ -15,6 +15,9 @@ fn persist_staged_runtime(
         ));
     }
     let mut staged = staged;
+    let now = staged
+        .effective_timestamp(id, now)
+        .map_err(|error| PyValueError::new_err(error.to_string()))?;
     let projection = staged
         .production_snapshot_json(id, now, None)
         .map_err(|error| PyValueError::new_err(error.to_string()))?;

@@ -37,6 +37,18 @@ impl SelfAwarenessRuntime {
     }
 
     /// Read immutable baseline traits without advancing or snapshotting emotional state.
+    /// Resolve a non-decreasing Unix timestamp from this character's aggregate.
+    /// This is an in-memory read under the already-held per-character runtime lock.
+    pub fn effective_timestamp(
+        &self,
+        id: &CharacterId,
+        requested: f64,
+    ) -> Result<f64, SelfAwarenessError> {
+        check_time(requested)?;
+        let reference = crate::aggregate_snapshot::progression_reference(self.state(id)?, id)?;
+        Ok(requested.max(reference))
+    }
+
     pub fn baseline_traits(
         &self,
         id: &CharacterId,

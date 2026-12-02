@@ -94,7 +94,7 @@ class LifecycleController(WindowFeatureController):
             "voice_volume": self.context.views.voice_page.volume.value() / 100.0,
             "output_device": self.context.views.voice_page.out_device.currentData() or "", "mic_device": self.context.views.voice_page.mic_device.currentData() or "",
             "mic_gain": self.context.views.voice_page.mic_gain.value(),
-            "stt_language": self.context.views.voice_page.stt_lang.currentText(), "whisper_model": self.context.views.voice_page.whisper.currentText().strip() or DEFAULTS["whisper_model"],
+            "stt_language": self.context.views.voice_page.stt_lang.currentText(),
             "wake_timeout": self.context.views.voice_page.wake_timeout.value(),
             "mic_sensitivity": self.context.views.voice_page.mic_sens.value(), "barge_in": self.context.views.voice_page.barge_chk.isChecked(),
             "companion_height": self.context.views.character_page.size_sl.value(),

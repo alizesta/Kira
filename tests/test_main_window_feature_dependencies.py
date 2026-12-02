@@ -265,6 +265,12 @@ class MainWindowFeatureDependencyTests(unittest.TestCase):
                 f"composition references undeclared {namespace} fields: {sorted(referenced - fields)}",
             )
 
+    def test_lifecycle_declares_game_mode_button_used_by_update_bubble(self):
+        from kira.ui.window_presentation_context import CONTROLLER_ACCESS, VIEW_FIELDS
+
+        self.assertIn("game_mode_btn", VIEW_FIELDS)
+        self.assertIn("game_mode_btn", CONTROLLER_ACCESS["lifecycle"]["views"])
+
     def test_new_chat_button_is_declared_and_available_to_session_controller(self):
         from kira.ui.window_presentation_context import CONTROLLER_ACCESS, VIEW_FIELDS
 

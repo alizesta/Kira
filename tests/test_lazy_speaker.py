@@ -3,6 +3,7 @@ from unittest.mock import Mock
 
 from PySide6.QtCore import QObject, Signal
 
+from kira.ui.application_adapters import QtSpeakerAdapter
 from kira.ui.lazy_speaker import LazySpeaker
 
 
@@ -18,8 +19,8 @@ class FakeSpeaker(QObject):
         self.settings = {}
         self.calls = []
 
-    def speak(self, text, rate=None, pitch=None, cache=False):
-        self.calls.append(("speak", text, rate, pitch, cache))
+    def speak(self, text, rate=None, pitch=None, cache=False, *, character_id=None, emotion=None):
+        self.calls.append(("speak", text, rate, pitch, cache, character_id, emotion))
 
     def stop(self):
         self.calls.append(("stop",))
@@ -57,6 +58,16 @@ class LazySpeakerTests(TestCase):
         speaker.speak("hello", cache=True)
         actual.started.emit()
         self.assertEqual(factory.call_count, 1)
-        self.assertEqual(actual.calls, [("speak", "hello", None, None, True)])
+        self.assertEqual(actual.calls, [("speak", "hello", None, None, True, "kira", None)])
         self.assertEqual(observed, ["started"])
         self.assertTrue(speaker.initialized)
+
+    def test_character_and_emotion_metadata_reach_the_real_speaker(self):
+        actual = FakeSpeaker()
+        adapter = QtSpeakerAdapter(LazySpeaker(lambda: actual, settings={}))
+        adapter.speak("میکا", character_id="mika", emotion="happy")
+        self.assertEqual(
+            actual.calls,
+            [("speak", "میکا", None, None, False, "mika", "happy")],
+        )
+

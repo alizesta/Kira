@@ -58,8 +58,11 @@ class LazySpeaker(QObject):
                     signal.connect(getattr(self, name).emit)
         return self._speaker
 
-    def speak(self, text, rate=None, pitch=None, cache=False):
-        return self._ensure().speak(text, rate, pitch, cache=cache)
+    def speak(self, text, rate=None, pitch=None, cache=False, *, character_id=None, emotion=None):
+        return self._ensure().speak(
+            text, rate, pitch, cache=cache,
+            character_id=character_id or "kira", emotion=emotion,
+        )
 
     def stop(self):
         if self._speaker is not None:

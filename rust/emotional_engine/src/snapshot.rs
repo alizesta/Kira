@@ -4,6 +4,7 @@ use crate::introspection::SelfModel;
 use crate::memory::{EmotionalMemory, EmotionalMemoryStore, MAX_MEMORIES};
 use crate::EmotionalEngine;
 use serde::{Deserialize, Serialize};
+use serde_json::{Number, Value};
 use std::fmt;
 
 pub const CHARACTER_SNAPSHOT_SCHEMA: u32 = 3;
@@ -21,7 +22,82 @@ pub struct CharacterSnapshot {
     pub emotional_memories: Vec<EmotionalMemory>,
 }
 
+/// Repair timestamp-shaped fields only; duration and counter values remain untouched.
+pub(crate) fn clamp_future_timestamp_fields(value: &mut Value, ceiling: f64) {
+    match value {
+        Value::Object(object) => {
+            for (key, child) in object.iter_mut() {
+                let is_timestamp = key == "at" || key == "timestamp" || key.ends_with("_at");
+                let future = child.as_number()
+                    .and_then(|number| number.as_f64())
+                    .map_or(false, |timestamp| timestamp > ceiling);
+                if is_timestamp && future {
+                    let replacement = if child.as_i64().is_some() {
+                        Some(Number::from(ceiling.floor() as i64))
+                    } else {
+                        Number::from_f64(ceiling)
+                    };
+                    if let Some(number) = replacement {
+                        *child = Value::Number(number);
+                    }
+                } else {
+                    clamp_future_timestamp_fields(child, ceiling);
+                }
+            }
+        }
+        Value::Array(items) => {
+            for child in items {
+                clamp_future_timestamp_fields(child, ceiling);
+            }
+        }
+        _ => {}
+    }
+}
+
 impl CharacterSnapshot {
+    /// Repair a future wall-clock checkpoint before normal validation/restore.
+    pub(crate) fn repair_future_timestamps(&mut self, now: f64) -> Result<(), SnapshotError> {
+        if !now.is_finite() || now < 0.0 || now >= i64::MAX as f64
+            || !self.captured_at.is_finite() || self.captured_at < 0.0
+        {
+            return Err(SnapshotError::InvalidTimestamp);
+        }
+        let mut engine: Value = serde_json::from_str(&self.emotional_engine_json)
+            .map_err(|error| SnapshotError::Serialization(error.to_string()))?;
+        let engine_at = engine.get("updated_at")
+            .and_then(Value::as_f64)
+            .filter(|value| value.is_finite() && *value >= 0.0)
+            .unwrap_or(self.captured_at);
+        let repaired_at = self.captured_at.max(engine_at).min(now);
+        self.captured_at = repaired_at;
+        clamp_future_timestamp_fields(&mut engine, repaired_at);
+        if let Some(object) = engine.as_object_mut() {
+            let number = Number::from_f64(repaired_at).ok_or(SnapshotError::InvalidTimestamp)?;
+            object.insert("updated_at".to_owned(), Value::Number(number));
+        }
+        self.emotional_engine_json = serde_json::to_string(&engine)
+            .map_err(|error| SnapshotError::Serialization(error.to_string()))?;
+
+        let mut runtime_config: Value = serde_json::from_str(&self.runtime_config_json)
+            .map_err(|error| SnapshotError::Serialization(error.to_string()))?;
+        clamp_future_timestamp_fields(&mut runtime_config, repaired_at);
+        self.runtime_config_json = serde_json::to_string(&runtime_config)
+            .map_err(|error| SnapshotError::Serialization(error.to_string()))?;
+
+        let mut self_model = serde_json::to_value(&self.self_model)
+            .map_err(|error| SnapshotError::Serialization(error.to_string()))?;
+        clamp_future_timestamp_fields(&mut self_model, repaired_at);
+        self.self_model = serde_json::from_value(self_model)
+            .map_err(|error| SnapshotError::Serialization(error.to_string()))?;
+
+        let mut memories = serde_json::to_value(&self.emotional_memories)
+            .map_err(|error| SnapshotError::Serialization(error.to_string()))?;
+        clamp_future_timestamp_fields(&mut memories, repaired_at);
+        self.emotional_memories = serde_json::from_value(memories)
+            .map_err(|error| SnapshotError::Serialization(error.to_string()))?;
+        Ok(())
+    }
+
     pub fn to_json(&self) -> Result<String, SnapshotError> {
         self.validate_for(&self.character_id, self.captured_at)?;
         if !self.self_model.validate_at_time(self.captured_at) {
@@ -37,6 +113,7 @@ impl CharacterSnapshot {
     ) -> Result<Self, SnapshotError> {
         let mut snapshot: Self = serde_json::from_str(payload)
             .map_err(|error| SnapshotError::Serialization(error.to_string()))?;
+        snapshot.repair_future_timestamps(now)?;
         snapshot.validate_for(expected_id, now)?;
         if !snapshot.self_model.bind_to(expected_id)
             || !snapshot.self_model.validate_at_time(snapshot.captured_at)

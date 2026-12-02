@@ -70,6 +70,12 @@ class RustEmotionRuntime:
                 + ", ".join(missing_methods)
                 + ". Rebuild the Rust extension and restart Kira."
             )
+        panic_log = getattr(runtime_type, "install_native_panic_log", None)
+        if callable(panic_log):
+            try:
+                panic_log(str(Path(directory) / "logs" / "crash_native.log"))
+            except Exception:  # noqa: BLE001 - native crash diagnostics are best effort
+                _log.exception("Could not install the Rust/PyO3 panic log hook")
         runtime = runtime_type()
         try:
             from ..runtime_logging import forward_rust_event

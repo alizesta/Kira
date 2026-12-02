@@ -10,8 +10,11 @@ use pyo3::exceptions::{PyRuntimeError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::types::PyDict;
 use std::collections::HashMap;
-use std::path::Path;
-use std::sync::{Arc, Mutex, RwLock};
+use std::fs::OpenOptions;
+use std::io::Write;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, OnceLock, RwLock};
+use std::time::{SystemTime, UNIX_EPOCH};
 
 mod character_state;
 pub use character_state::PyCharacterState;
@@ -123,6 +126,35 @@ mod concurrency_tests {
 
 #[pymethods]
 impl PySelfAwarenessRuntime {
+    /// Install a process-wide panic hook that appends native Rust/PyO3 panics to Kira's crash log.
+    /// The hook is installed once and chains the previous Rust hook after writing its own record.
+    #[staticmethod]
+    pub fn install_native_panic_log(path: &str) -> bool {
+        static INSTALLED: OnceLock<bool> = OnceLock::new();
+        *INSTALLED.get_or_init(|| {
+            let target = PathBuf::from(path);
+            if let Some(parent) = target.parent() {
+                if std::fs::create_dir_all(parent).is_err() {
+                    return false;
+                }
+            }
+            let previous = std::panic::take_hook();
+            std::panic::set_hook(Box::new(move |info| {
+                if let Ok(mut file) = OpenOptions::new().create(true).append(true).open(&target) {
+                    let millis = SystemTime::now()
+                        .duration_since(UNIX_EPOCH)
+                        .map(|duration| duration.as_millis())
+                        .unwrap_or_default();
+                    let _ = writeln!(file, "\\n[{millis}] Rust/PyO3 panic: {info}");
+                    let _ = writeln!(file, "{}", std::backtrace::Backtrace::force_capture());
+                    let _ = file.flush();
+                }
+                previous(info);
+            }));
+            true
+        })
+    }
+
     /// Drain pending native diagnostics during graceful shutdown.
     #[pyo3(signature = (timeout_ms=1500))]
     pub fn flush_runtime_log_sink(&self, py: Python<'_>, timeout_ms: u64) -> bool {

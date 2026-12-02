@@ -17,10 +17,29 @@ class FakeRouter:
 
     def chat(self, messages, system_prompt, temperature=0.7):
         self.calls.append(("chat", messages, system_prompt, temperature))
+        if isinstance(self.response, list):
+            return self.response.pop(0)
         return self.response
 
 
 class NewsPostGeneratorTests(unittest.TestCase):
+    def test_malformed_first_response_gets_one_format_repair_retry(self):
+        repaired = (
+            '{"posts":[{"source_ids":[0],"title":"خبر میکا",'
+            '"body":"این گزارش هنوز تأیید نشده است.","confidence":"unverified"}]}'
+        )
+        router = FakeRouter(["این خروجی JSON نیست", repaired])
+        generator = NewsPostGenerator(lambda owner: router)
+        posts = generator(
+            "mika",
+            [{"title": "Health source", "summary": "A reported health update.", "url": "https://example.com"}],
+        )
+        self.assertEqual(len(posts), 1)
+        self.assertEqual(posts[0]["title"], "خبر میکا")
+        chat_calls = [call for call in router.calls if call[0] == "chat"]
+        self.assertEqual(len(chat_calls), 2)
+        self.assertIn("Repair its format only", chat_calls[1][1][0]["content"])
+
     def test_uses_character_voice_and_returns_model_posts(self):
         router = FakeRouter(
             '{"posts":[{"source_ids":[0],"title":"کیرا: چه خبر؟",'

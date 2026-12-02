@@ -20,9 +20,11 @@ impl SelfAwarenessRuntime {
         event.validate().map_err(SelfAwarenessError::Emotion)?;
         let id = CharacterId::new(event.character_id.clone())
             .map_err(|error| SelfAwarenessError::Emotion(error.to_string()))?;
+        let mut normalized = event.clone();
+        normalized.occurred_at = self.effective_timestamp(&id, normalized.occurred_at)?;
         let outcome = self
             .state_mut(&id)?
-            .apply_event(&id, event.clone())
+            .apply_event(&id, normalized)
             .map_err(SelfAwarenessError::Emotion)?;
         Ok(matches!(outcome, EventApplyOutcome::Applied))
     }
@@ -37,7 +39,8 @@ impl SelfAwarenessRuntime {
         now: f64,
         signal: Option<&str>,
     ) -> Result<Option<EmotionEventPayload>, SelfAwarenessError> {
-        if !now.is_finite() || now < 0.0 || now >= (i64::MAX as f64) {
+        let now = self.effective_timestamp(id, now)?;
+        if now >= (i64::MAX as f64) {
             return Err(SelfAwarenessError::Memory(MemoryError::InvalidTimestamp));
         }
         if !impact.is_finite() {
@@ -112,9 +115,13 @@ impl SelfAwarenessRuntime {
         let mut staged = self.state(id)?.clone();
         let mut outcomes = Vec::with_capacity(events.len());
         for event in events {
+            event.validate().map_err(SelfAwarenessError::Emotion)?;
+            let reference = crate::aggregate_snapshot::progression_reference(&staged, id)?;
+            let mut normalized = event.clone();
+            normalized.occurred_at = normalized.occurred_at.max(reference);
             outcomes.push(
                 staged
-                    .apply_event(id, event.clone())
+                    .apply_event(id, normalized)
                     .map_err(SelfAwarenessError::Emotion)?,
             );
         }
@@ -131,7 +138,7 @@ impl SelfAwarenessRuntime {
         now: f64,
         event_id: &str,
     ) -> Result<Vec<UserSignal>, SelfAwarenessError> {
-        check_time(now)?;
+        let now = self.effective_timestamp(id, now)?;
         let signals = crate::classifier::classify_user_message(text);
         let feedback = crate::classifier::classify_feedback(text);
         let extra_event = if feedback.is_some() { 1 } else { 0 };
@@ -191,7 +198,7 @@ impl SelfAwarenessRuntime {
         now: f64,
         event_id: &str,
     ) -> Result<Vec<UserSignal>, SelfAwarenessError> {
-        check_time(now)?;
+        let now = self.effective_timestamp(id, now)?;
         let proposed: Vec<UserSignal> = names
             .iter()
             .filter_map(|name| UserSignal::parse(name))
@@ -226,6 +233,7 @@ impl SelfAwarenessRuntime {
         signal: Option<&str>,
         event_id: &str,
     ) -> Result<bool, SelfAwarenessError> {
+        let now = self.effective_timestamp(id, now)?;
         let Some(payload) = self.prepare_memory_event(id, kind, text, impact, now, signal)? else {
             return Ok(false);
         };
@@ -254,7 +262,7 @@ impl SelfAwarenessRuntime {
         now: f64,
         event_id: &str,
     ) -> Result<(Vec<String>, f64), SelfAwarenessError> {
-        check_time(now)?;
+        let now = self.effective_timestamp(id, now)?;
         let (normalized, level) =
             crate::events::normalize_reply_emotions(emotions.to_vec(), intensity)
                 .map_err(SelfAwarenessError::Emotion)?;
@@ -297,6 +305,7 @@ impl SelfAwarenessRuntime {
         turn: &UserTurn,
         now: f64,
     ) -> Result<(), SelfAwarenessError> {
+        let now = self.effective_timestamp(id, now)?;
         self.state_mut(id)?
             .observe_typed_turn(
                 id,
@@ -314,6 +323,7 @@ impl SelfAwarenessRuntime {
         reply: &ReplyObservation,
         now: f64,
     ) -> Result<(), SelfAwarenessError> {
+        let now = self.effective_timestamp(id, now)?;
         self.state_mut(id)?
             .observe_typed_reply(id, &reply.emotions, reply.intensity, now)
             .map_err(SelfAwarenessError::Emotion)
@@ -325,6 +335,7 @@ impl SelfAwarenessRuntime {
         category: FeedbackCategory,
         now: f64,
     ) -> Result<(), SelfAwarenessError> {
+        let now = self.effective_timestamp(id, now)?;
         self.state_mut(id)?
             .observe_feedback_and_learn(id, category, now)
             .map(|_| ())
@@ -339,6 +350,7 @@ impl SelfAwarenessRuntime {
         effects: &RuntimeEventEffects,
         now: f64,
     ) -> Result<(), SelfAwarenessError> {
+        let now = self.effective_timestamp(id, now)?;
         self.state_mut(id)?
             .trigger_typed_event(id, event, detail, effects, now)
             .map_err(SelfAwarenessError::Emotion)
@@ -346,6 +358,7 @@ impl SelfAwarenessRuntime {
 
     /// Advance one character's complete state (emotion, memory expiry, reflection expiry).
     pub fn advance(&mut self, id: &CharacterId, now: f64) -> Result<(), SelfAwarenessError> {
+        let now = self.effective_timestamp(id, now)?;
         self.state_mut(id)?.advance(id, now)?;
         Ok(())
     }
@@ -427,5 +440,23 @@ mod transaction_tests {
                 .unwrap(),
             1
         );
+    }    #[test]
+    fn backward_wall_clock_inputs_are_clamped_to_the_character_logical_time() {
+        let (mut runtime, id) = character_runtime();
+        runtime
+            .process_user_message(&id, "I feel stressed", 150.0, "turn-future")
+            .unwrap();
+        runtime
+            .process_user_message(&id, "I feel better", 120.0, "turn-backwards")
+            .unwrap();
+
+        let projection = runtime.production_snapshot_json(&id, 90.0, None).unwrap();
+        let snapshot: serde_json::Value = serde_json::from_str(&projection).unwrap();
+        assert!(snapshot["updated"].as_f64().unwrap_or(0.0) >= 150.0);
+
+        let aggregate = runtime.aggregate_snapshot_json(&id, 90.0).unwrap();
+        let aggregate: serde_json::Value = serde_json::from_str(&aggregate).unwrap();
+        assert!(aggregate["captured_at"].as_f64().unwrap_or(0.0) >= 150.0);
     }
+
 }
