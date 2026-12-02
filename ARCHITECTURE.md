@@ -62,3 +62,10 @@ The existing Gemini Live audio worker accepts privacy-checked full-monitor JPEG 
 - Cancellation is terminal and user-visible: empty stopped results receive a cancellation message; Kode late callbacks are suppressed after Stop.
 - ToolAgent auto mode starts with a compact, category-neutral capability index. No keyword-selected tool schemas or deterministic fast calls; Gemini must explicitly escalate to the required schema set.
 - Kode shell-process cancellation and timeout are explicit terminal states with user-facing messages; late completion output cannot silently replace the cancellation result.
+
+
+## Google grounding and foreground-window classification — 2026-12-02
+- WebSearchApplicationService.gemini_credentials() selects the first configured Google Route in route-priority order. websearch._gemini_search_models() appends the supported Gemini Flash fallback chain; _gemini_grounded_request() exhausts model candidates before research() advances to Tavily. Exact-phrase mode retains its Tavily-first exception because Google grounding does not provide page text.
+- Both query rewriting and grounded/image search use the direct Gemini generateContent transport. Query rewriting omits the Google Search tool; grounding requests include it. SearchWorker only hands a cleaned, model-produced query to downstream engines and fails closed when no valid query is produced.
+- Gemini request/response events use request_trace.gemini_trace and the shared asynchronous runtime log writer. Only scalar model/attempt/status/error metadata is recorded; prompts, search text and credentials are excluded.
+- game_detection.is_capture_utility_window() excludes Snipping Tool / Screen Sketch identities before the full-screen game heuristic in GameModeMonitor.poll().
