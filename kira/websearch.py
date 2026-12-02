@@ -368,6 +368,8 @@ def _gemini_grounded_request(
     timeout: float,
     operation: str,
     max_output_tokens: int,
+    *,
+    google_search: bool = True,
 ):
     """Try the chosen Route, then free Gemini models; exhaust model fallbacks before Tavily."""
     models = _gemini_search_models(primary_model)
@@ -383,15 +385,17 @@ def _gemini_grounded_request(
             api="generateContent",
         )
         try:
+            payload = {
+                "contents": [{"parts": parts}],
+                "generationConfig": {"maxOutputTokens": max_output_tokens, "temperature": 0},
+            }
+            if google_search:
+                payload["tools"] = [{"google_search": {}}]
             response = requests.post(
                 GEMINI_SEARCH_URL.format(model=model),
                 timeout=timeout,
                 headers={"x-goog-api-key": api_key, "Content-Type": "application/json"},
-                json={
-                    "contents": [{"parts": parts}],
-                    "tools": [{"google_search": {}}],
-                    "generationConfig": {"maxOutputTokens": max_output_tokens, "temperature": 0},
-                },
+                json=payload,
             )
         except requests.Timeout as exc:
             detail = type(exc).__name__
@@ -488,6 +492,64 @@ def gemini_search(query: str, api_key: str, model: str | None = None, timeout: f
     found["model"] = used_model
     _cache_put(cache_key, found)
     return found
+
+
+def gemini_query_rewrite(
+    history: list[dict],
+    prompt: str,
+    api_key: str,
+    model: str | None = None,
+    timeout: float = 20,
+) -> str:
+    """Ask Gemini itself for one concise search query, without invoking Google Search."""
+    context = []
+    for item in (history or [])[-6:]:
+        if not isinstance(item, dict):
+            continue
+        role = str(item.get("role") or "")
+        if role not in ("user", "assistant"):
+            continue
+        content = _tidy(str(item.get("content") or ""), 500)
+        if content:
+            context.append(f"{role}: {content}")
+    text = (
+        str(prompt or "").strip()
+        + "\\n\\nRecent conversation (context only):\\n"
+        + ("\\n".join(context) if context else "(none)")
+        + "\\n\\nWrite a concise search query for the latest user request. Output EMPTY if there is no lookup target."
+    )
+    response, used_model = _gemini_grounded_request(
+        [{"text": text}],
+        api_key,
+        model,
+        timeout,
+        "query_rewrite",
+        96,
+        google_search=False,
+    )
+    try:
+        candidate = (response.json().get("candidates") or [{}])[0]
+        answer = " ".join(
+            str(part.get("text") or "")
+            for part in ((candidate.get("content") or {}).get("parts") or [])
+            if isinstance(part, dict)
+        )
+    except (AttributeError, TypeError, ValueError) as exc:
+        _trace_gemini_search(
+            "web_search_parse_failed", "query_rewrite", used_model, 1,
+            status_code=200, error=type(exc).__name__,
+        )
+        raise SearchError("پاسخ Gemini برای ساخت عبارت جست‌وجو قابل خواندن نبود.") from exc
+    query = clean_query(answer)
+    if query.casefold() in {"empty", "none", "no query", "n/a"}:
+        return ""
+    if not query:
+        _trace_gemini_search(
+            "web_search_no_query", "query_rewrite", used_model, 1,
+            status_code=200, error="Empty query response",
+        )
+        return ""
+    return query[:140]
 
 
 def alternate_queries(user_text: str) -> list[str]:
