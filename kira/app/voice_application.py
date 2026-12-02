@@ -13,6 +13,7 @@ from ..core.interfaces.voice_service import VoiceService
 from ..asr_manager import ASRManager
 from ..core.interfaces.voice_ports import SpeakerPort, VoiceListenerPort
 from ..tts_bridge import LocalSpeakerBackend, TTSBridge
+from ..voice_backend.native_flags import set_native_settings_provider
 
 
 WAKE_RE = re.compile(
@@ -57,6 +58,7 @@ class VoiceApplicationService(VoiceService):
         settings = getattr(speaker, "settings", None)
         self._settings = settings if isinstance(settings, dict) else {}
         settings = self._settings
+        set_native_settings_provider(lambda: self._settings)
         backends = {
             "piper": LocalSpeakerBackend(speaker, "piper"),
             "kitten": LocalSpeakerBackend(speaker, "kitten"),
@@ -230,6 +232,7 @@ class VoiceApplicationService(VoiceService):
         if not isinstance(value, dict):
             raise TypeError("Voice settings must be a dictionary")
         self._settings = value
+        set_native_settings_provider(lambda: self._settings)
         self.speaker.settings = value
         self.tts_bridge.set_profiles(value.get("character_tts_profiles") or {})
         configured_default = str(
