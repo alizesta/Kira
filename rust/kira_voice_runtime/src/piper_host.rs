@@ -350,14 +350,7 @@ impl WavSynthesisBackend for PiperProcessBackend {
         Self::remove_output(&output_path);
         let expected_digest = response.get("sha256").and_then(Value::as_str)
             .ok_or(AudioError::InvalidBuffer("Piper response is missing its WAV SHA-256 digest"))?;
-        let actual_digest = format!("{:x}", Sha256::digest(&payload));
-        if payload.len() != expected_size
-            || !payload.starts_with(b"RIFF")
-            || expected_digest.len() != 64
-            || expected_digest != actual_digest
-        {
-            return Err(AudioError::InvalidBuffer("Piper WAV output size, RIFF header or SHA-256 digest is invalid"));
-        }
+        validate_wav_payload(&payload, expected_size, expected_digest)?;
         Ok(payload)
     }
 }
@@ -366,6 +359,21 @@ impl Drop for PiperProcessBackend {
     fn drop(&mut self) {
         self.terminate_host();
     }
+}
+
+fn validate_wav_payload(payload: &[u8], expected_size: usize, expected_digest: &str) -> AudioResult<()> {
+    let actual_digest = format!("{:x}", Sha256::digest(payload));
+    if !(44..=MAX_WAV_BYTES).contains(&expected_size)
+        || payload.len() != expected_size
+        || !payload.starts_with(b"RIFF")
+        || expected_digest.len() != 64
+        || expected_digest != actual_digest
+    {
+        return Err(AudioError::InvalidBuffer(
+            "Piper WAV output size, RIFF header or SHA-256 digest is invalid",
+        ));
+    }
+    Ok(())
 }
 
 fn read_bounded_line(reader: &mut impl BufRead) -> io::Result<Option<String>> {
@@ -393,3 +401,20 @@ fn read_bounded_line(reader: &mut impl BufRead) -> io::Result<Option<String>> {
         .map(Some)
         .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn wav_response_requires_size_riff_and_matching_sha256() {
+        let payload = [b"RIFF".as_slice(), &[0u8; 64]].concat();
+        let digest = format!("{:x}", Sha256::digest(&payload));
+        assert!(validate_wav_payload(&payload, payload.len(), &digest).is_ok());
+        assert!(validate_wav_payload(&payload, payload.len() + 1, &digest).is_err());
+        assert!(validate_wav_payload(&payload, payload.len(), &"0".repeat(64)).is_err());
+        assert!(validate_wav_payload(b"NOT_RIFF", 44, &digest).is_err());
+        assert!(validate_wav_payload(&payload, payload.len(), "short").is_err());
+    }
+}
+
