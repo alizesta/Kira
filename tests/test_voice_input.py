@@ -87,6 +87,73 @@ class ASRManagerListenerTests(unittest.TestCase):
         self.assertTrue(any("unsupported_engine" in message for message in emitted))
 
 
+class NativeAsrEventBridgeTests(unittest.TestCase):
+    def test_listener_submits_to_rust_queue_and_consumes_typed_final_event(self):
+        from kira.asr_manager import ASRManager
+        from kira.listener import Listener
+
+        class AsyncAdapter:
+            engine_id = "async-fixture"
+            display_name = "Async fixture"
+            default_model = "fixture-model"
+            capabilities = frozenset({"offline", "final_transcripts"})
+
+            def catalog_entry(self):
+                return {"id": self.engine_id, "name": self.display_name,
+                        "default_model": self.default_model, "models": [],
+                        "capabilities": sorted(self.capabilities)}
+
+            def inspect(self, model_id):
+                return {"engine_id": self.engine_id, "engine_name": self.display_name,
+                        "model_id": model_id, "runtime_installed": True,
+                        "model_ready": True, "ready": True,
+                        "capabilities": sorted(self.capabilities)}
+
+            def validate(self, model_id):
+                pass
+
+            def initialize(self, model_id):
+                pass
+
+            def transcribe(self, audio, sample_rate, model_id):
+                raise AssertionError("native async route must not use synchronous transcription")
+
+            def transcribe_file(self, path, model_id):
+                return ""
+
+            def install(self, model_id, cancel_event=None):
+                return ""
+
+            def submit_async(self, audio, sample_rate, model_id):
+                self.submitted = (audio, sample_rate, model_id)
+                return 77
+
+            def poll_events(self):
+                return [{"type": "transcript_final", "turn_epoch": 77, "text": "سلام"}]
+
+            def cancel_current(self):
+                return True
+
+            def shutdown(self):
+                pass
+
+        adapter = AsyncAdapter()
+        manager = ASRManager(adapters=[adapter])
+        settings = {"local_voice_asr_backend": "async-fixture"}
+        manager.initialize(settings)
+        listener = Listener(settings=settings, asr_manager=manager)
+
+        listener._submit_asr(None, np.ones(512, dtype=np.float32))
+        self.assertEqual(adapter.submitted[1:], (RATE, "fixture-model"))
+        self.assertEqual(listener._native_asr_epochs, {77: listener._asr_generation})
+        self.assertTrue(listener._asr_jobs.empty())
+
+        listener._drain_asr_results()
+        self.assertEqual(listener._native_asr_epochs, {})
+        self.assertIn("سلام", listener._pending)
+        manager.shutdown()
+
+
 class LivePartialRecognitionTests(unittest.TestCase):
     def test_partial_asr_runs_once_per_utterance_and_resets_for_the_next(self):
         from kira.listener import Listener
