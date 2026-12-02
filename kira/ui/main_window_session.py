@@ -1525,7 +1525,7 @@ class SessionController(WindowFeatureController):
             self._suppress_conversation_refresh = True
             try:
                 with self._as(session):
-                    self._render_history_items(remaining)
+                    self._render_history_items(remaining, show_restore_marker=False)
                     bubble = getattr(self.context.adapters, "bubble", None)
                     if bubble is not None:
                         self.sync_bubble_history(bubble)
