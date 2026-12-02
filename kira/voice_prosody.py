@@ -12,6 +12,7 @@ import shutil
 import subprocess
 import wave
 
+from .voice_performance import measure as measure_voice_stage
 from .voice_text_bridge import call_rust, apply_audio_effects_wav
 
 
@@ -386,11 +387,12 @@ def apply_audio_effects(payload, profile):
     tempo = 1.0 / ratio
     audio_filter = f"asetrate={rate * ratio:.3f},aresample={rate},atempo={tempo:.8f}"
     try:
-        result = subprocess.run(
-            [ffmpeg, "-hide_banner", "-loglevel", "error", "-f", "wav", "-i", "pipe:0",
-             "-af", audio_filter, "-f", "wav", "pipe:1"],
-            input=bytes(payload), capture_output=True, timeout=8, check=False,
-        )
+        with measure_voice_stage("legacy_ffmpeg_pitch"):
+            result = subprocess.run(
+                [ffmpeg, "-hide_banner", "-loglevel", "error", "-f", "wav", "-i", "pipe:0",
+                 "-af", audio_filter, "-f", "wav", "pipe:1"],
+                input=bytes(payload), capture_output=True, timeout=8, check=False,
+            )
         if result.returncode == 0 and result.stdout.startswith(b"RIFF"):
             return result.stdout
     except (OSError, subprocess.SubprocessError):

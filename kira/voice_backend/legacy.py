@@ -859,6 +859,53 @@ class LegacyVoiceBackend:
                 self._emit("Error", operation="poll_levels", code="levels_unavailable", message=str(exc))
         return self._last_levels
 
+    def _performance_diagnostics(self) -> dict[str, Any]:
+        """Collect bounded, JSON-safe voice metrics without warming up optional engines."""
+        result: dict[str, Any] = {}
+        try:
+            from ..voice_performance import snapshot as python_voice_metrics
+            result["legacy_python"] = python_voice_metrics()
+        except Exception as exc:
+            result["legacy_python_error"] = f"{type(exc).__name__}: {exc}"
+
+        try:
+            from .. import persian_ezafe
+            result["ezafe"] = persian_ezafe.status()
+        except Exception as exc:
+            result["ezafe_error"] = f"{type(exc).__name__}: {exc}"
+
+        try:
+            import kira_voice_text
+            diagnostics = getattr(kira_voice_text, "diagnostics", None)
+            if callable(diagnostics):
+                result["rust_text"] = diagnostics()
+        except ImportError:
+            pass
+        except Exception as exc:
+            result["rust_text_error"] = f"{type(exc).__name__}: {exc}"
+
+        # Speaker composition differs between direct and lazy Qt adapters.
+        candidates = [self.voice_service]
+        for owner in tuple(candidates):
+            for attribute in ("speaker", "_speaker"):
+                try:
+                    candidate = getattr(owner, attribute, None)
+                except Exception:
+                    candidate = None
+                if candidate is not None and candidate not in candidates:
+                    candidates.append(candidate)
+        for owner in candidates:
+            try:
+                runtime = getattr(owner, "_native_tts", None)
+                metrics = getattr(runtime, "metrics", None)
+                if runtime is not None and callable(metrics):
+                    result["rust_tts"] = metrics()
+                    break
+            except Exception as exc:
+                result["rust_tts_error"] = f"{type(exc).__name__}: {exc}"
+                break
+        return result
+
     def diagnostics(self) -> dict[str, Any]:
         route = self.route_state()
         state = self.asr_manager.discover(self.settings) if self.asr_manager is not None else {}
@@ -893,6 +940,7 @@ class LegacyVoiceBackend:
             },
             "native_components": native,
             "speaker_active": bool(getattr(self.voice_service, "is_speaking", lambda: False)()),
+            "performance": self._performance_diagnostics(),
             "extra": supplied,
         }
 

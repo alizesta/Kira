@@ -17,6 +17,7 @@ import threading
 import wave
 
 from .config import DATA_DIR
+from .voice_performance import measure as measure_voice_stage
 from .voice_text_bridge import call_rust, new_stream_splitter
 from .speech_split import StreamSplitter, split_sentences, strip_think
 from .retry_utils import run_with_retry
@@ -1121,25 +1122,29 @@ class Speaker(QObject):
                     except OSError:
                         pass
 
-            clauses = split_comma_clauses(spoken_text)
-            audio_parts = []
-            for clause_index, clause in enumerate(clauses):
-                audio = local_voice.synthesize_persian(
-                    clause, model_path, rate, prosody=prosody, postprocess=False
-                )
-                pause = prosody["pause_comma_ms"] if clause_index < len(clauses) - 1 else 0
-                audio_parts.append((audio, pause))
-            audio = join_wavs_with_pauses(audio_parts)
-            # Put inter-sentence silence at the START of each subsequent sentence.
-            # This avoids an unremovable trailing pause when a live stream ends
-            # before another sentence arrives.
-            if idx > 0:
-                audio = prepend_wav_silence(audio, prosody["pause_sentence_ms"])
-            try:
-                audio = apply_audio_effects(audio, prosody)
-            except Exception:
-                self._report("پس‌پردازش اختیاری صدای احساسی انجام نشد؛ خروجی اصلی Piper حفظ شد.")
-            return self._save_local_wav(tag, audio, s.cache, wav_path, meta_path)
+            with measure_voice_stage("legacy_sentence_postprocess"):
+                clauses = split_comma_clauses(spoken_text)
+                audio_parts = []
+                for clause_index, clause in enumerate(clauses):
+                    audio = local_voice.synthesize_persian(
+                        clause, model_path, rate, prosody=prosody, postprocess=False
+                    )
+                    pause = prosody["pause_comma_ms"] if clause_index < len(clauses) - 1 else 0
+                    audio_parts.append((audio, pause))
+                with measure_voice_stage("legacy_wav_join"):
+                    audio = join_wavs_with_pauses(audio_parts)
+                # Put inter-sentence silence at the START of each subsequent sentence.
+                # This avoids an unremovable trailing pause when a live stream ends
+                # before another sentence arrives.
+                if idx > 0:
+                    with measure_voice_stage("legacy_wav_silence"):
+                        audio = prepend_wav_silence(audio, prosody["pause_sentence_ms"])
+                try:
+                    with measure_voice_stage("legacy_audio_effects"):
+                        audio = apply_audio_effects(audio, prosody)
+                except Exception:
+                    self._report("پس‌پردازش اختیاری صدای احساسی انجام نشد؛ خروجی اصلی Piper حفظ شد.")
+                return self._save_local_wav(tag, audio, s.cache, wav_path, meta_path)
 
     _ARABIC_SCRIPT = re.compile(r"[\u0600-\u06FF\u0750-\u077F\uFB50-\uFDFF\uFE70-\uFEFF]")
 
