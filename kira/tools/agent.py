@@ -290,8 +290,6 @@ class ToolAgent(AutonomyMixin):
         if self.mode() == "off":
             return ("ابزارها خاموش است (tools_mode = off)؛ هیچ ابزاری اجرا نمی‌شود. "
                     "برای اجرای ابزار، حالت ابزارها را در تنظیمات از Off خارج کن.")
-        if self._competitive_safe_mode and "web" not in set(getattr(tool, "categories", ()) or ()):
-            return "در Game Mode فقط ابزارهای وب و آب‌وهوا مجازند؛ ابزار محلی اجرا نشد."
         scope_context = getattr(self, "_active_schema_scope", None)
         visible = scope_context.get() if scope_context is not None else None
         if visible is not None and not set(getattr(tool, "categories", ()) or ()).intersection(visible):
@@ -350,8 +348,8 @@ class ToolAgent(AutonomyMixin):
                 # dispatch without asking the model to rediscover an existing tool.
                 # Other diagnostic questions expose self-diagnostic schemas on the
                 # first model round so the model can query real evidence.
-                log_call = fast_commands.parse_log_request(text) if not plan.resume and not self._competitive_safe_mode else None
-                if not self._competitive_safe_mode and not plan.resume and "selfdiag" in protocol.detect_categories(text):
+                log_call = fast_commands.parse_log_request(text) if not plan.resume else None
+                if not plan.resume and "selfdiag" in protocol.detect_categories(text):
                     plan.index_only = False
                     plan.schema_categories = {"selfdiag"}
                     plan.complex = False
@@ -375,13 +373,6 @@ class ToolAgent(AutonomyMixin):
         mode = self.mode()
         if mode == "off":
             return None
-        if self._competitive_safe_mode:
-            return ToolPlan(
-                {"web"},
-                protocol.is_strong(text),
-                index_only=True,
-                schema_categories=set(),
-            )
         if mode == "always":
             all_categories = set(protocol.ALL_CATEGORIES)
             return ToolPlan(
@@ -757,10 +748,7 @@ class ToolAgent(AutonomyMixin):
             raise
         if isinstance(result, dict):
             model_escalated = bool(result.pop("_escalate", False))
-            full_local_catalog = (
-                {"web"} if self._competitive_safe_mode
-                else set(protocol.ALL_CATEGORIES) - {"mcp", "agents"}
-            )
+            full_local_catalog = set(protocol.ALL_CATEGORIES) - {"mcp", "agents"}
             tool_results = result.get("tools") or []
             no_capability_result = (
                 not tool_results
@@ -786,7 +774,7 @@ class ToolAgent(AutonomyMixin):
                 plan.index_only = False
                 # A narrow category guess must never make Kira claim that a registered capability is absent.
                 # On this one fallback only, expose every built-in local category; MCP/agents stay opt-in.
-                plan.schema_categories = set(full_local_catalog)
+                plan.schema_categories = set(protocol.ALL_CATEGORIES) - {"mcp", "agents"}
                 plan.web = "web" in plan.schema_categories
                 if self.planning_enabled() and plan.complex:
                     plan.reasons = ("بررسی دوباره با فهرست کامل قابلیت‌های محلی",)
@@ -1017,10 +1005,7 @@ class ToolAgent(AutonomyMixin):
                     out["_escalate"] = True
                     return out
                 calls, errors = protocol.parse_calls(gate.raw)
-                full_local_catalog = (
-                    {"web"} if self._competitive_safe_mode
-                    else set(protocol.ALL_CATEGORIES) - {"mcp", "agents"}
-                )
+                full_local_catalog = set(protocol.ALL_CATEGORIES) - {"mcp", "agents"}
                 has_full_local_catalog = full_local_catalog.issubset(self._schema_categories(plan))
                 if any(call.get("tool") == protocol.USE_TOOLS for call in calls) and not has_full_local_catalog:
                     out = self._final(res, "", executed)
