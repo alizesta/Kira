@@ -113,6 +113,23 @@ class ProviderTests(unittest.TestCase):
         self.assertEqual(trace.call_args.kwargs["model"], "gemini-4-hydrogen")
         self.assertIn("cooldown_until", trace.call_args.kwargs)
 
+    def test_daily_google_quota_429_expires_with_model_cooldown(self):
+        r = router("groq", "cloudflare")
+        route = next(item for item in r.routes() if item["provider"] == "groq")
+        route["model"] = "gemini-4-hydrogen"
+        r.settings["providers"]["groq"]["base_url"] = "https://generativelanguage.googleapis.com/v1beta/openai"
+        error = ProviderError("groq", "daily quota exceeded", True, 429, "rate")
+        error.quota = "daily"
+        with mock.patch("kira.hybrid_ai.gemini_trace"):
+            r._mark_failure(route, error)
+        scope = r._google_quota_scope(route)
+        block = r.runtime_state.quota_status(scope)
+        now = time.monotonic()
+        self.assertEqual(block["kind"], "daily")
+        self.assertGreater(block["expires_at"] - now, 230)
+        self.assertLess(block["expires_at"] - now, 250)
+        self.assertIsNone(r.runtime_state.quota_status(scope, now=block["expires_at"] + 1))
+
     def test_model_read_timeout_also_starts_model_scoped_cooldown(self):
         r = router("groq", "cloudflare")
         route = next(item for item in r.routes() if item["provider"] == "groq")
