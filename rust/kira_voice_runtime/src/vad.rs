@@ -976,6 +976,29 @@ mod tests {
     }
 
     #[test]
+    fn playback_echo_does_not_trigger_barge_in_but_louder_speech_does() {
+        let mut vad = VadSegmenter::new(VadConfig::default()).expect("VAD");
+        for _ in 0..12 { vad.calibrate(&vec![0.0; 512]).expect("calibrate"); }
+        let echo = tone_block(0.1, 0);
+        for _ in 0..14 {
+            assert!(vad.feed(&echo, true, 0.1).expect("echo calibration").is_none());
+        }
+        for _ in 0..12 {
+            assert!(vad.feed(&echo, true, 0.1).expect("speaker echo").is_none());
+        }
+
+        let human = tone_block(0.3, 0);
+        let mut interrupted = false;
+        for _ in 0..12 {
+            interrupted |= matches!(
+                vad.feed(&human, true, 0.1).expect("human interruption"),
+                Some(SpeechEvent::Started { barge_in: true }),
+            );
+        }
+        assert!(interrupted);
+    }
+
+    #[test]
     fn noise_reduction_is_independently_switchable_and_keeps_length() {
         let mut reducer = SpectralNoiseReducer::new(4096, 12).expect("reducer");
         let quiet = tone_block(0.002, 0);
