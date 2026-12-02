@@ -83,6 +83,6 @@ pub fn normalize_persian_tts_text(input:&str)->String {
   value=converted.replace(';',"؛").replace('?',"؟");
  }
  value=PUNCT_SPACE.get_or_init(||re(r"\s+([،؛؟!,:;])")).replace_all(&value,"$1").into_owned();
- value=PUNCT_SPACE.get_or_init(||re(r"([،؛؟!])([^\s])")).replace_all(&value,"$1 $2").into_owned();
+ value=PUNCT_JOIN.get_or_init(||re(r"([،؛؟!])([^\s])")).replace_all(&value,"$1 $2").into_owned();
  DOUBLE_SPACE.get_or_init(||re(r" {2,}")).replace_all(&value," ").trim().to_owned()
 }
