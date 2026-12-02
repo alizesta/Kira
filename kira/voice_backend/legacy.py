@@ -428,6 +428,13 @@ class LegacyVoiceBackend:
         self.voice_service.speak(value, character_id=character_id)
         return True
 
+    def play_file(self, path: str) -> Any:
+        value = str(path or "").strip()
+        if not value:
+            raise ValueError("audio file path must not be empty")
+        self.voice_service.play_file(value)
+        return True
+
     def transcribe_file(self, path: str) -> str:
         if self.asr_manager is None:
             raise RuntimeError("ASR manager is unavailable")
