@@ -260,16 +260,32 @@ class Listener(QThread):
             self.barge_capturing = False
             self.state.emit("transcribing")
             text = self._transcribe(model, ev[1])
-            if not text or is_hallucination(text):
+            if not text or self._is_hallucination(text):
                 text = self._segment_partial_text
-            if text and not is_hallucination(text):
-                self._pending = merge_text(self._pending, text)
-                self._emit_partial(clean_transcript(self._pending, self.language, self.fixes))
+            if text and not self._is_hallucination(text):
+                native_merged = self._native_text_call("merge_text", self._pending, text)
+                self._pending = native_merged if native_merged is not None else merge_text(self._pending, text)
+                self._emit_partial(self._clean_speech_transcript(self._pending))
                 now = time.monotonic()
                 self._pending_since = self._pending_since or now
-                self._pending_until = now + grace_for(self._pending)     # wait a little: the person may only be pausing
+                native_grace = self._native_text_call("grace_for", self._pending)
+                self._pending_until = now + (float(native_grace) if native_grace is not None else grace_for(self._pending))
             if self._run:
                 self.state.emit("listening")
+
+    def _native_text_call(self, name, *args):
+        return call_rust(name, *args, settings=self.settings)
+
+    def _is_hallucination(self, text):
+        native = self._native_text_call("is_hallucination", str(text or ""))
+        return bool(native) if native is not None else is_hallucination(text)
+
+    def _clean_speech_transcript(self, text):
+        native = self._native_text_call("clean_transcript", str(text or ""), self.language)
+        if native is None:
+            return clean_transcript(text, self.language, self.fixes)
+        cleaned = self.fixes.apply(native) if native else ""
+        return "" if cleaned and self._is_hallucination(cleaned) else cleaned
 
     def _emit_partial(self, text):
         """Publish a replaceable transcript snapshot; never append hypotheses together."""
@@ -302,21 +318,14 @@ class Listener(QThread):
             return
         self._partial_decode_count += 1
         hypothesis = self._transcribe(model, audio)
-        native_hallucination = call_rust("is_hallucination", hypothesis, settings=self.settings)
-        if not hypothesis or (bool(native_hallucination) if native_hallucination is not None else is_hallucination(hypothesis)):
+        if not hypothesis or self._is_hallucination(hypothesis):
             return
         self.fixes.refresh()
-        native_text = call_rust("clean_transcript", hypothesis, self.language, settings=self.settings)
-        if native_text is None:
-            cleaned = clean_transcript(hypothesis, self.language, self.fixes)
-        else:
-            self.fixes.refresh()
-            cleaned = self.fixes.apply(native_text) if native_text else ""
-            if cleaned and call_rust("is_hallucination", cleaned, settings=self.settings):
-                cleaned = ""
+        cleaned = self._clean_speech_transcript(hypothesis)
         if cleaned:
             self._segment_partial_text = cleaned
-            self._emit_partial(merge_text(self._pending, cleaned))
+            native_merged = self._native_text_call("merge_text", self._pending, cleaned)
+            self._emit_partial(native_merged if native_merged is not None else merge_text(self._pending, cleaned))
 
     def _flush_pending(self, force=False):
         """Hand the collected text over once the pause after it was long enough (or when forced)."""
@@ -329,13 +338,7 @@ class Listener(QThread):
             if now < self._pending_until and now - self._pending_since < MAX_HOLD_S:
                 return
         self.fixes.refresh()
-        native_text = call_rust("clean_transcript", self._pending, self.language, settings=self.settings)
-        if native_text is None:
-            text = clean_transcript(self._pending, self.language, self.fixes)
-        else:
-            text = self.fixes.apply(native_text) if native_text else ""
-            if text and call_rust("is_hallucination", text, settings=self.settings):
-                text = ""
+        text = self._clean_speech_transcript(self._pending)
         self._pending, self._pending_since = "", 0.0
         if len(text) > 1:
             self.partial_heard.emit("")
