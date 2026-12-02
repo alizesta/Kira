@@ -172,7 +172,8 @@ class Listener(QThread):
                 continue
             self._accept_asr_text(text)
         if received and self._run:
-            self.state.emit("listening")
+            speaking = self._seg is not None and self._seg.speaking
+            self.state.emit("hearing" if speaking else "listening")
 
     def _accept_asr_text(self, text):
         if not text or self._is_hallucination(text):
