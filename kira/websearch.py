@@ -587,8 +587,8 @@ def diagnose(api_key: str, depth: str, probe: str, gemini: tuple[str, str] | Non
     """Settings-dialog test: every engine is tried on its own, so the person sees which ones really work.
     -> {'engines': {name: {'ok','error'?,'sources'?,'first'?}}, 'probe', 'assessment' (of the first working engine)}"""
     report, first_ok = {}, None
-    runners = [("tavily", lambda: tavily_search(probe, api_key, "basic", mode=mode_for(probe))),
-               ("google", (lambda: gemini_search(probe, gemini[0], gemini[1])) if gemini and gemini[0] else None),
+    runners = [("google", (lambda: gemini_search(probe, gemini[0], gemini[1])) if gemini and gemini[0] else None),
+               ("tavily", lambda: tavily_search(probe, api_key, "basic", mode=mode_for(probe))),
                ("ddg", lambda: ddg_search(probe))]
     for name, run in runners:
         if run is None:
