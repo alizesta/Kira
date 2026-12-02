@@ -73,7 +73,8 @@ class GeminiTraceTests(unittest.TestCase):
                 "groundingMetadata": {
                     "groundingChunks": [{
                         "web": {"uri": "https://example.com/result", "title": "Grounded result"}
-                    }]
+                    }],
+                    "webSearchQueries": ["clean model query"],
                 }
             }]
         }
@@ -104,6 +105,11 @@ class GeminiTraceTests(unittest.TestCase):
             for call in post.call_args_list
         ]
         self.assertEqual(models, ["gemini-2.5-flash", "gemini-3.8-flash", "gemini-3.6-flash"])
+        self.assertEqual(found["query"], "clean model query")
+        self.assertIn(
+            "create ONE short, precise search query",
+            post.call_args_list[-1].kwargs["json"]["contents"][0]["parts"][0]["text"],
+        )
         requests_logged = [item for item in ev if item["phase"] == "web_search_request"]
         responses_logged = [item for item in ev if item["phase"] == "web_search_response"]
         self.assertEqual([item["model"] for item in requests_logged], models)

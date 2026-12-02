@@ -241,10 +241,13 @@ class FallbackTests(unittest.TestCase):
     def test_grounding_uses_sources_not_gemini_answer(self):
         data = {"candidates": [{"content": {"parts": [{"text": "MODEL ANSWER"}]}, "groundingMetadata": {
             "groundingChunks": [{"web": {"uri": "https://a.org", "title": "a.org"}}],
-            "groundingSupports": [{"segment": {"text": "the supported sentence"}, "groundingChunkIndices": [0]}]}}]}
+            "groundingSupports": [{"segment": {"text": "the supported sentence"}, "groundingChunkIndices": [0]}],
+            "webSearchQueries": ["concise search phrase"]}}]}
         found = ws.parse_grounding(data, "q")
         self.assertEqual(found["engine"], "google")
         self.assertEqual(found["results"][0]["snippet"], "the supported sentence")
+        self.assertEqual(found["query"], "concise search phrase")
+        self.assertEqual(found["search_queries"], ["concise search phrase"])
         self.assertNotIn("MODEL ANSWER", str(found))
 
     def test_order_google_then_tavily_then_ddg(self):
@@ -276,14 +279,59 @@ class FallbackTests(unittest.TestCase):
             ws.research("آهنگ حالا که عشقه تو خورده در دیوار از کیه", "k", gemini=("gk", "m"))
         self.assertEqual(calls, ["google", "tavily"])
 
-    def test_google_success_skips_tavily(self):
-        calls = []
-        good = {"query": "q", "date": "d", "engine": "google", "results": [{"title": "t", "url": "http://x/1", "snippet": "s", "text": ""}]}
-        with mock.patch.object(ws, "gemini_search", lambda *a, **k: dict(good)), \
-                mock.patch.object(ws, "tavily_search", lambda *a, **k: calls.append("tavily")):
-            found = ws.research("قیمت دلار", "k", gemini=("gk", "m"))
+    def test_google_success_skips_tavily_and_deferred_rewrite(self):
+        rewrite_calls = []
+        good = {
+            "query": "clean model query",
+            "search_queries": ["clean model query"],
+            "date": "d",
+            "engine": "google",
+            "results": [{"title": "t", "url": "http://x/1", "snippet": "s", "text": ""}],
+        }
+        with mock.patch.object(ws, "gemini_search", lambda *a, **k: dict(good)), mock.patch.object(
+            ws, "tavily_search", side_effect=AssertionError("Tavily must not run")
+        ):
+            found = ws.research(
+                "RAW FULL USER SENTENCE",
+                "k",
+                user_text="RAW FULL USER SENTENCE",
+                gemini=("gk", "m"),
+                query_rewrite=lambda: rewrite_calls.append("called") or "fallback query",
+            )
         self.assertEqual(found["engine"], "google")
-        self.assertEqual(calls, [])
+        self.assertEqual(found["query"], "clean model query")
+        self.assertEqual(rewrite_calls, [])
+
+    def test_gemini_failure_rewrites_before_tavily_fallback(self):
+        google_inputs, tavily_inputs, rewrites = [], [], []
+
+        def google(query, *args, **kwargs):
+            google_inputs.append(query)
+            raise ws.SearchError("grounding unavailable")
+
+        good = {
+            "query": "clean fallback query",
+            "date": "d",
+            "engine": "tavily",
+            "results": [{"title": "t", "url": "http://x/2", "snippet": "s", "text": ""}],
+        }
+
+        def tavily(query, *args, **kwargs):
+            tavily_inputs.append(query)
+            return dict(good)
+
+        with mock.patch.object(ws, "gemini_search", google), mock.patch.object(ws, "tavily_search", tavily):
+            found = ws.research(
+                "RAW FULL USER SENTENCE",
+                "k",
+                user_text="RAW FULL USER SENTENCE",
+                gemini=("gk", "m"),
+                query_rewrite=lambda: rewrites.append("called") or "clean fallback query",
+            )
+        self.assertEqual(google_inputs, ["RAW FULL USER SENTENCE"])
+        self.assertEqual(rewrites, ["called"])
+        self.assertEqual(tavily_inputs, ["clean fallback query"])
+        self.assertEqual(found["engine"], "tavily")
 
     def test_no_fallback_uses_tavily_only(self):
         calls = []
