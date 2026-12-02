@@ -1,7 +1,10 @@
 use crate::{AudioBuffer, AudioFrame, AudioResult, AudioSpec, RuntimeEvent, RuntimeRoute, TtsRequest};
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum VadResult { Silence, SpeechStarted { sample_index: u64 }, SpeechOngoing, SpeechEnded { sample_index: u64 } }
-/// Device callbacks write to preallocated queues; this method drains frames on a worker.\npub trait CaptureDevice: Send {\n    fn open(&mut self, requested: AudioSpec) -> AudioResult<AudioSpec>;\n    fn read_frame(&mut self) -> AudioResult<Option<AudioFrame>>;
+/// Device callbacks write to preallocated queues; this method drains frames on a worker.
+pub trait CaptureDevice: Send {
+    fn open(&mut self, requested: AudioSpec) -> AudioResult<AudioSpec>;
+    fn read_frame(&mut self) -> AudioResult<Option<AudioFrame>>;
     fn start(&mut self) -> AudioResult<()>;
     fn stop(&mut self) -> AudioResult<()>;
     fn close(&mut self) -> AudioResult<()>;
