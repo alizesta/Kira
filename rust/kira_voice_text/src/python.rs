@@ -4,7 +4,7 @@ use crate::{clean_for_speech,normalize_fa,normalize_persian_tts_text,expand_pers
 use crate::speech_text::{is_hallucination,grace_for,merge_text,clean_transcript};
 use crate::prosody::{resolve_prosody,split_comma_clauses};
 use crate::pcm::{join_wav_with_pauses,prepend_wav_silence,envelope_i16};
-use crate::effects::{apply_pcm_effects_i16,PitchShiftConfig};
+use crate::effects::{apply_pcm_effects_i16,apply_wav_effects,PitchShiftConfig};
 use crate::split::{StreamSplitter,strip_think};
 
 #[pyclass(name="StreamSplitter")]
@@ -63,6 +63,12 @@ fn py_prepend_silence<'py>(py:Python<'py>,payload:Vec<u8>,pause_ms:u32)->PyResul
 fn py_effects(samples:Vec<i16>,channels:usize,gain_db:f32,pitch_semitones:f32)->PyResult<Vec<i16>>{
  apply_pcm_effects_i16(&samples,channels,PitchShiftConfig{gain_db,pitch_semitones}).map_err(|error| pyo3::exceptions::PyValueError::new_err(error))
 }
+#[pyfunction(name="apply_audio_effects_wav")]
+fn py_apply_wav_effects<'py>(py:Python<'py>,payload:Vec<u8>,gain_db:f32,pitch_semitones:f32)->PyResult<Bound<'py,PyBytes>>{
+ let bytes=apply_wav_effects(&payload,PitchShiftConfig{gain_db,pitch_semitones})
+  .map_err(|error|pyo3::exceptions::PyValueError::new_err(error))?;
+ Ok(PyBytes::new(py,&bytes))
+}
 #[pyfunction(name="envelope_i16")]
 fn py_envelope(samples:Vec<i16>,sample_rate:u32)->Vec<f32>{envelope_i16(&samples,sample_rate)}
 #[pymodule]
@@ -83,6 +89,7 @@ fn kira_voice_text(module:&Bound<'_,PyModule>)->PyResult<()>{
  module.add_function(wrap_pyfunction!(py_join_wavs,module)?)?;
  module.add_function(wrap_pyfunction!(py_prepend_silence,module)?)?;
  module.add_function(wrap_pyfunction!(py_effects,module)?)?;
+ module.add_function(wrap_pyfunction!(py_apply_wav_effects,module)?)?;
  module.add_function(wrap_pyfunction!(py_envelope,module)?)?;
  Ok(())
 }
