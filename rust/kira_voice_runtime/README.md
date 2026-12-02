@@ -52,3 +52,15 @@ No third-party Cargo dependency was added in this task. The SPSC primitive uses 
 small audited unsafe core; its ownership and memory-ordering invariants are documented
 next to the unsafe implementations. Tests are included as source but are not run by
 the agent under the repository owner's testing rule.
+
+## Native device backend (Task 2)
+
+The optional CPAL 0.16 backend uses the Windows default WASAPI host. It enumerates endpoints with a host-API/name/index identity, resolves legacy name-only settings, and falls back to the Windows default when an explicit endpoint is unavailable. Capture and playback streams are opened together by one `AudioDeviceRuntime`; route/provider code must reuse this owner rather than opening another stream.
+
+Capture callbacks copy F32/I16/U16 device samples into a preallocated F32 buffer pool and bounded SPSC queue. Playback callbacks consume preallocated interleaved F32 buffers, convert to the device's F32/I16/U16 format, emit silence on underrun, flush stale buffers on turn-epoch changes, and publish an RMS output-level tap plus CPAL's predicted output-latency frames. No Python, file/network I/O, logging, mutex or callback-time buffer allocation is used.
+
+The first-callback watchdog waits up to two seconds and retries the Windows default once. CPAL stream failures set atomic status flags; `drain_device_events()` converts them to typed events on a worker. `DeviceMonitor::poll_changed()` performs debounced (500 ms) endpoint/default-device polling on a worker. On device loss, the owner must stop/drop this runtime and call `AudioDeviceRuntime::open` again on that worker; recovery is never attempted in the callback.
+
+The capture worker must recycle each consumed buffer with `CaptureReceiver::recycle`. The playback worker must periodically call `PlaybackSender::reclaim_into`; the bounded outstanding-buffer limit prevents callback-return storage from overflowing. `output_latency_frames()` is the alignment offset for the level tap, not a measured end-to-end latency.
+
+**Owner verification pending:** Windows MSVC build, allocation-guard test, simultaneous full-duplex test, endpoint selection/fallback, callback watchdog, disconnect/reconnect, default-device switch, invalidation recovery, and long-running capture/playback. The agent did not run builds, tests, CI or hardware probes.
