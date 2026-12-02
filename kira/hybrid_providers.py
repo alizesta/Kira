@@ -170,38 +170,40 @@ _QUOTA_TEXT = {
 
 
 def iter_sse(response, on_first_byte=None):
-    """Yield SSE data lines and switch to the normal read timeout after the first body byte."""
+    """Yield SSE data lines using one decoded response reader.
+
+    Do not mix urllib3's raw.read() with requests.iter_content(): on chunked
+    responses raw.read() consumes body bytes without advancing urllib3's
+    chunked-reader state, so the next iterator treats the SSE payload as a
+    chunk-size line and raises InvalidChunkLength.
+    """
     def payload(raw):
         line = raw.decode("utf-8", "replace") if isinstance(raw, bytes) else str(raw)
         if line.startswith(":") or not line.startswith("data:"):
             return None
         return line[5:].strip()
 
-    raw_response = getattr(response, "raw", None)
-    raw_read = getattr(raw_response, "read", None)
     iter_content = getattr(response, "iter_content", None)
-    if callable(raw_read) and callable(iter_content):
-        first = raw_read(1, decode_content=True)
-        if not first:
-            return
-        if on_first_byte:
-            on_first_byte()
-        buffer = bytearray(first)
+    if callable(iter_content):
+        buffer = bytearray()
         for chunk in iter_content(chunk_size=512, decode_unicode=False):
             if not chunk:
                 continue
+            if on_first_byte:
+                on_first_byte()
+                on_first_byte = None
             buffer.extend(chunk)
             while True:
-                boundary = buffer.find(b"\n")
+                boundary = buffer.find(b"\\n")
                 if boundary < 0:
                     break
-                line = bytes(buffer[:boundary]).rstrip(b"\r")
+                line = bytes(buffer[:boundary]).rstrip(b"\\r")
                 del buffer[:boundary + 1]
                 value = payload(line)
                 if value is not None:
                     yield value
         if buffer:
-            value = payload(bytes(buffer).rstrip(b"\r"))
+            value = payload(bytes(buffer).rstrip(b"\\r"))
             if value is not None:
                 yield value
         return
@@ -507,28 +509,27 @@ class BaseProvider(ChatProvider):
             return False
 
     def _read_json_response(self, response, started):
-        """Read one byte under the short deadline, then use the Route timeout for the rest."""
-        raw = getattr(response, "raw", None)
-        raw_read = getattr(raw, "read", None)
+        """Read one decoded response stream, extending the timeout after its first chunk."""
         iter_content = getattr(response, "iter_content", None)
-        if not self._is_google_endpoint() or not callable(raw_read) or not callable(iter_content):
+        if not self._is_google_endpoint() or not callable(iter_content):
             return response.json()
 
-        first = raw_read(1, decode_content=True)
-        if not first:
-            return json.loads(b"")
-        extended = self._set_response_read_timeout(response, self.timeout)
-        elapsed_ms = int((time.monotonic() - started) * 1000)
-        request_trace("first_response_byte", provider=self.name, model=self.model, elapsed_ms=elapsed_ms,
-                      first_byte_timeout_s=self.first_byte_timeout, read_timeout_s=self.timeout,
-                      socket_timeout_extended=extended)
-        gemini_trace("first_response_byte", model=self.model, elapsed_ms=elapsed_ms,
-                     first_byte_timeout_s=self.first_byte_timeout, read_timeout_s=self.timeout,
-                     socket_timeout_extended=extended)
-        body = bytearray(first)
+        body = bytearray()
+        first_chunk = True
         for chunk in iter_content(chunk_size=64 * 1024, decode_unicode=False):
-            if chunk:
-                body.extend(chunk)
+            if not chunk:
+                continue
+            if first_chunk:
+                first_chunk = False
+                extended = self._set_response_read_timeout(response, self.timeout)
+                elapsed_ms = int((time.monotonic() - started) * 1000)
+                request_trace("first_response_byte", provider=self.name, model=self.model, elapsed_ms=elapsed_ms,
+                              first_byte_timeout_s=self.first_byte_timeout, read_timeout_s=self.timeout,
+                              socket_timeout_extended=extended)
+                gemini_trace("first_response_byte", model=self.model, elapsed_ms=elapsed_ms,
+                             first_byte_timeout_s=self.first_byte_timeout, read_timeout_s=self.timeout,
+                             socket_timeout_extended=extended)
+            body.extend(chunk)
         return json.loads(bytes(body))
 
     def abort(self):

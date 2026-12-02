@@ -784,3 +784,11 @@ Added a regression for the fresh Python-loaded epoch shape (zero timestamp, empt
 - The result includes a short per-request summary of final responder model/provider and failed attempts with recorded HTTP status or timeout. Existing secret redaction is reused. `kira_files` has been narrowed to code inspection only.
 - Tests added in `tests/test_kira_log_reader.py` and updated in `tests/test_selfdiag_readonly.py`; intended checks cover filtering, model/failover summary, timeouts, path escape, symlinks, output bounds, redaction and no filesystem mutation.
 - Validation: local tests could not run because this environment cannot resolve `github.com` for the local checkout. No tests are reported as passed; no Actions were started. Run `pytest tests/test_kira_log_reader.py tests/test_selfdiag_readonly.py` on the Windows checkout.
+
+
+## Gemini HTTP chunked-stream transport fix — 2026-12-02
+- Branch: `new-main`; no new branch and no GitHub Actions workflow.
+- Root cause reproduced with a real local HTTP/1.1 chunked response: the provider reader consumed one byte through `response.raw.read(1, decode_content=True)`, then resumed through `response.iter_content()`. This desynchronizes urllib3's chunked decoder; the next body fragment (for example, `ata:` from `data:`) is parsed as a chunk-size line and raises `InvalidChunkLength`.
+- Fixed both Gemini SSE streaming and Gemini non-stream JSON reading in `kira/hybrid_providers.py`: each response body now has exactly one reader (`iter_content`), with first-byte timeout extension performed on the first decoded chunk. The legacy `iter_lines` fallback remains for minimal test doubles.
+- Added `tests/test_http_chunked_transport.py` using a local HTTP server to cover chunked + gzip SSE and JSON responses, including first-byte callback behavior.
+- Local transport reproduction: the old mixed-reader sequence fails with the same `InvalidChunkLength(got length b'ata: ...', 1 bytes read)` signature; the single-reader implementation successfully decoded both SSE events and compressed JSON. Full repository pytest execution remains pending because no local checkout is mounted in this environment. No GitHub Actions workflow was run.
