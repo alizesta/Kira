@@ -468,6 +468,10 @@ impl VadSegmenter {
         })
     }
 
+    pub fn block_samples(&self) -> usize { self.config.block_samples }
+    pub fn captured_samples(&self) -> usize { self.segment.len() }
+    pub fn snapshot(&self) -> Vec<f32> { self.segment.clone() }
+
     pub fn is_calibrating(&self) -> bool { self.calibration_seen < self.config.calibration_blocks }
     pub fn is_speaking(&self) -> bool { self.speaking }
     pub fn noise_floor(&self) -> f32 { self.noise }
