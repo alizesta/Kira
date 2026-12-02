@@ -314,6 +314,16 @@ Crate/module names are a starting proposal, not permission to duplicate an exist
 - Preserve lifecycle (validate → initialize → ready → shutdown with retry) and map failures to the existing `ASRError` codes (`runtime_missing`, `runtime_incompatible`, `model_missing`, `validation_failed`, `initialization_failed`, `inference_failed`, …).
 - Add an inference deadline/watchdog; a timeout or failure never stops capture.
 
+**Implementation progress (2026-12-02)**
+- Added the `kira-voice-asr-protocol` workspace crate: bounded JSONL contract, typed job/turn IDs, final-transcript result, readiness handshake, stable error-code vocabulary, 16 kHz/25-second validation and protocol-line size limit.
+- Added the isolated `kira-voice-asr-host` executable using `sherpa-onnx = 2.0.3`, NeMo CTC, CPU, 16 kHz/80 features, greedy decoding and the existing model/token files from Kira's shared Hugging Face cache. No model is downloaded or bundled by the host.
+- Added the Windows build step for the host. Native selection is opt-in via `KIRA_ASR_RUST=1`; unset/false continues using the existing Python Sherpa adapter until owner build and model parity checks pass.
+- Added the Python process supervisor: startup handshake, bounded IPC, job/turn correlation, 5–120-second watchdog (default 30 seconds), child-process termination for cancellation/timeout, restart on the next request, shared cached model paths and `KIRA_ASR_THREADS` clamped to 1–8.
+- Updated the Shenava adapter to report offline CTC final-transcript capability only. Partial transcripts are not advertised or fabricated. WAV-file transcription and model downloading retain the existing cache path; native mode does not install the optional Python Sherpa package.
+- Updated Listener to hand completed utterances to a bounded background inference queue while its microphone loop continues draining captured blocks; stale results are discarded after mute/stop. Native worker returns typed JSON results rather than raw microphone frames. Tests were added for protocol bounds and cancellation, but were not executed here.
+- **Remaining implementation gap:** the current utterance queue and capture-to-host scheduling are still supervised by the Python Listener/adapter. The task's full Rust-owned scheduling/event bridge into the native runtime is not complete; Task 4 must remain in progress until that handoff is moved/connected to Rust.
+- **Owner verification pending:** generate/commit `rust/Cargo.lock` with CPAL, `sherpa-onnx`, protocol and transitive dependencies; build the complete Rust workspace on Windows x64/MSVC; validate the real Shenava INT8 and FP32 models against the selected Sherpa version; run Python-vs-Rust Persian golden-corpus parity, cancellation/timeout/restart stress tests, microphone capture continuity, and cold-start/P50/P95/P99 inference benchmarks. No build, test, CI, model load or hardware probe was run by this agent.
+
 **Acceptance criteria**
 - Microphone capture never waits for ASR inference.
 - Partial transcripts are emitted only when genuinely supported.
