@@ -135,8 +135,14 @@ class NativeFlagResolver:
         # Keep os.environ live by default so runtime overrides remain observable.
         self._environ = environ
         self._probes = dict(_DEFAULT_PROBES)
+        self._settings_provider: Callable[[], Any] | None = None
         if probes:
             self._probes.update(probes)
+
+    def set_settings_provider(self, provider: Callable[[], Any] | None) -> None:
+        if provider is not None and not callable(provider):
+            raise TypeError("settings provider must be callable")
+        self._settings_provider = provider
 
     @staticmethod
     def normalize_component(component: str) -> str:
@@ -175,6 +181,11 @@ class NativeFlagResolver:
         return False, False
 
     def resolve(self, component: str, settings: Any = None) -> NativeFlagState:
+        if settings is None and self._settings_provider is not None:
+            try:
+                settings = self._settings_provider()
+            except Exception:
+                settings = None
         key = self.normalize_component(component)
         env_key = _COMPONENT_ENV[key]
         environ = self._environment()
@@ -230,8 +241,13 @@ _default_resolver = NativeFlagResolver()
 
 
 def resolve_native_flags(settings: Any = None) -> NativeFlagResolver:
-    """Return a resolver; callers pass the current settings when resolving a flag."""
+    """Return the shared resolver; optional settings are supplied at each lookup."""
     return _default_resolver
+
+
+def set_native_settings_provider(provider: Callable[[], Any] | None) -> None:
+    """Provide shared app settings for legacy call sites that cannot pass them explicitly."""
+    _default_resolver.set_settings_provider(provider)
 
 
 def resolve_native_flag(component: str, settings: Any = None) -> NativeFlagState:
