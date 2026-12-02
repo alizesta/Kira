@@ -462,10 +462,16 @@ fn render_f32(
     if active != *seen_epoch {
         return_stale(current, queue, returned, offset, metrics);
         *seen_epoch = active;
+        data.fill(0.0);
+        metrics.output_level_bits.store(0.0f32.to_bits(), Ordering::Release);
+        metrics.played_samples.fetch_add(data.len() as u64, Ordering::Relaxed);
+        record_latency(metrics, sample_rate, info);
+        return;
     }
     if data.is_empty() { return; }
+    let mut underrun_recorded = false;
     for sample in data.iter_mut() {
-        *sample = next_sample(queue, returned, current, offset, metrics);
+        *sample = next_sample(queue, returned, current, offset, active, outstanding, &mut underrun_recorded, metrics);
     }
     let square_sum = data.iter().map(|sample| sample * sample).sum::<f32>();
     metrics.output_level_bits.store((square_sum / data.len() as f32).sqrt().to_bits(), Ordering::Release);
@@ -482,11 +488,17 @@ fn render_i16(
     if active != *seen_epoch {
         return_stale(current, queue, returned, offset, metrics);
         *seen_epoch = active;
+        data.fill(0);
+        metrics.output_level_bits.store(0.0f32.to_bits(), Ordering::Release);
+        metrics.played_samples.fetch_add(data.len() as u64, Ordering::Relaxed);
+        record_latency(metrics, sample_rate, info);
+        return;
     }
     if data.is_empty() { return; }
     let mut square_sum = 0.0f32;
+    let mut underrun_recorded = false;
     for sample in data.iter_mut() {
-        let value = next_sample(queue, returned, current, offset, active, outstanding, metrics).clamp(-1.0, 1.0);
+        let value = next_sample(queue, returned, current, offset, active, outstanding, &mut underrun_recorded, metrics).clamp(-1.0, 1.0);
         *sample = (value * f32::from(i16::MAX)) as i16;
         let normalized = f32::from(*sample) / 32768.0;
         square_sum += normalized * normalized;
@@ -505,11 +517,17 @@ fn render_u16(
     if active != *seen_epoch {
         return_stale(current, queue, returned, offset, metrics);
         *seen_epoch = active;
+        data.fill(32768);
+        metrics.output_level_bits.store(0.0f32.to_bits(), Ordering::Release);
+        metrics.played_samples.fetch_add(data.len() as u64, Ordering::Relaxed);
+        record_latency(metrics, sample_rate, info);
+        return;
     }
     if data.is_empty() { return; }
     let mut square_sum = 0.0f32;
+    let mut underrun_recorded = false;
     for sample in data.iter_mut() {
-        let value = next_sample(queue, returned, current, offset, active, outstanding, metrics).clamp(-1.0, 1.0);
+        let value = next_sample(queue, returned, current, offset, active, outstanding, &mut underrun_recorded, metrics).clamp(-1.0, 1.0);
         *sample = ((value * 32767.0) + 32768.0).clamp(0.0, 65535.0) as u16;
         let normalized = (f32::from(*sample) - 32768.0) / 32768.0;
         square_sum += normalized * normalized;
@@ -521,12 +539,13 @@ fn render_u16(
 
 fn next_sample(
     queue: &mut SpscConsumer<AudioBuffer>, returned: &mut SpscProducer<AudioBuffer>,
-    current: &mut Option<AudioBuffer>, offset: &mut usize, metrics: &SharedMetrics,
+    current: &mut Option<AudioBuffer>, offset: &mut usize, _epoch: u64,
+    _outstanding: &AtomicUsize, underrun_recorded: &mut bool, metrics: &SharedMetrics,
 ) -> f32 {
     loop {
         if let Some(buffer) = current.as_ref() {
             if *offset < buffer.valid_samples() {
-                let value = buffer.f32().ok().and_then(|s| s.get(*offset)).copied().unwrap_or(0.0);
+                let value = buffer.f32().ok().and_then(|samples| samples.get(*offset)).copied().unwrap_or(0.0);
                 *offset += 1;
                 return value;
             }
@@ -536,7 +555,10 @@ fn next_sample(
         match queue.try_pop() {
             Some(buffer) => *current = Some(buffer),
             None => {
-                metrics.playback_underruns.fetch_add(1, Ordering::Relaxed);
+                if !*underrun_recorded {
+                    metrics.playback_underruns.fetch_add(1, Ordering::Relaxed);
+                    *underrun_recorded = true;
+                }
                 return 0.0;
             }
         }
@@ -690,8 +712,9 @@ mod tests {
         let metrics = SharedMetrics::default();
         let outstanding = AtomicUsize::new(1);
         let allocations = allocation_guard::count_allocations(|| {
+            let mut underrun_recorded = false;
             for _ in 0..5 {
-                let _ = next_sample(&mut queued, &mut returned, &mut current, &mut offset, 0, &outstanding, &metrics);
+                let _ = next_sample(&mut queued, &mut returned, &mut current, &mut offset, 0, &outstanding, &mut underrun_recorded, &metrics);
             }
         });
         assert_eq!(allocations, 0);
