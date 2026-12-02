@@ -57,8 +57,11 @@ impl VadConfig {
         {
             return Err(AudioError::InvalidConfiguration("VAD configuration exceeds safe memory or duration limits"));
         }
-        if self.sample_rate_hz < 8_000 {
-            return Err(AudioError::InvalidConfiguration("VAD requires a sample rate of at least 8 kHz for the speech band"));
+        if !(8_000..=192_000).contains(&self.sample_rate_hz) {
+            return Err(AudioError::InvalidConfiguration("VAD sample rate must be between 8 kHz and 192 kHz"));
+        }
+        if self.min_voiced_ms == 0 {
+            return Err(AudioError::InvalidConfiguration("minimum voiced duration must be positive"));
         }
         let max_samples = (u128::from(self.sample_rate_hz) * u128::from(self.max_segment_ms)) / 1_000;
         if max_samples > usize::MAX as u128 {
