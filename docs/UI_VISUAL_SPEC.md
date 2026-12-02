@@ -18,7 +18,7 @@ Files of record:
 - kira/ui/dashboard_chat.py — bubble painter, composer pill, Today chip, typing box, header icons and portrait.
 - kira/ui/dash_theme.py — runtime hue remapping for inline CSS/SVG icons.
 - kira/ui/appearance_runtime.py — ordering and native window effect application.
-- kira/ui/ui_icons.py — SVG icon rendering and character face conversion.
+- kira/ui_icons.py — SVG icon rendering and character face conversion.
 - docs/DASHBOARD_UI_HANDOFF.md — reference comparison history and known not-yet-rendered differences.
 
 ## 2. Base application design tokens
