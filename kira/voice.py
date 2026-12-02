@@ -124,6 +124,16 @@ def clean_for_speech(text):
     return re.sub(r"\s+", " ", text).strip()
 
 
+def __split_sentences(text):
+    native = call_rust("split_sentences", str(text or ""))
+    return native if native is not None else split_sentences(text)
+
+
+def _strip_think(text):
+    native = call_rust("strip_think", str(text or ""))
+    return native if native is not None else strip_think(text)
+
+
 
 PREFETCH = 2                    # sentences made ahead of the one that is playing
 STREAM_MARGIN = 40              # (reserved) characters kept back; the splitter itself waits for a safe boundary
@@ -448,7 +458,7 @@ class Speaker(QObject):
                 self._prosody = prosody
                 s = self._new_session(None, None, False, character_id=cid)
                 s.streaming = True
-            full_text = strip_think(full_text or "")
+            full_text = _strip_think(full_text or "")
             delta = full_text[len(s.consumed):] if len(full_text) > len(s.consumed) else ""
             s.consumed = full_text if len(full_text) >= len(s.consumed) else s.consumed
             pieces = s.splitter.push(delta)
