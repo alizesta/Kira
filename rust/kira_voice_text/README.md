@@ -13,7 +13,7 @@ Independent, deterministic Persian speech-text and PCM utility crate.
 | Dependency | Purpose | License |
 |---|---|---|
 | `regex = 1` | deterministic text parsing | MIT OR Apache-2.0 |
-| `unicode-normalization = 0.1` | NFC normalization | MIT OR Apache-2.0 |
+| `unicode-normalization = 0.1.25` | NFC normalization | MIT OR Apache-2.0 |
 | `serde = 1`, `serde_json = 1` | golden-vector corpus | MIT OR Apache-2.0 |
 | `pyo3 = 0.30.1` (optional) | Python extension bridge | MIT OR Apache-2.0 |
 
