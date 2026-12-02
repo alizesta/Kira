@@ -118,16 +118,83 @@ impl PlaybackSender {
 }
 
 static DEVICE_OWNER_ACTIVE: AtomicBool = AtomicBool::new(false);
-struct DeviceOwnerGuard;
+
+#[cfg(windows)]
+#[link(name = "kernel32")]
+extern "system" {
+    fn CreateSemaphoreW(
+        attributes: *mut std::ffi::c_void,
+        initial_count: i32,
+        maximum_count: i32,
+        name: *const u16,
+    ) -> *mut std::ffi::c_void;
+    fn WaitForSingleObject(handle: *mut std::ffi::c_void, milliseconds: u32) -> u32;
+    fn ReleaseSemaphore(
+        handle: *mut std::ffi::c_void,
+        release_count: i32,
+        previous_count: *mut i32,
+    ) -> i32;
+    fn CloseHandle(handle: *mut std::ffi::c_void) -> i32;
+}
+
+struct DeviceOwnerGuard {
+    // Separate PyO3 extension DLLs each contain their own copy of this crate's
+    // static variables. A named Windows semaphore is therefore also required
+    // to prevent TTS and Gemini Live from opening concurrent CPAL streams.
+    #[cfg(windows)]
+    semaphore_handle: usize,
+}
+
 impl DeviceOwnerGuard {
     fn acquire() -> AudioResult<Self> {
         DEVICE_OWNER_ACTIVE.compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
-            .map(|_| Self)
-            .map_err(|_| AudioError::InvalidState("a voice runtime already owns the audio devices"))
+            .map_err(|_| AudioError::InvalidState("a voice runtime already owns the audio devices"))?;
+
+        #[cfg(windows)]
+        {
+            const WAIT_OBJECT_0: u32 = 0;
+            const OWNER_SEMAPHORE: &str = "Local\\KiraVoiceDeviceOwnerV1";
+            let mut name = OWNER_SEMAPHORE.encode_utf16().collect::<Vec<_>>();
+            name.push(0);
+            let handle = unsafe {
+                CreateSemaphoreW(std::ptr::null_mut(), 1, 1, name.as_ptr())
+            };
+            if handle.is_null() {
+                DEVICE_OWNER_ACTIVE.store(false, Ordering::Release);
+                return Err(AudioError::DeviceFailure(
+                    "could not create the shared voice-device ownership semaphore".into(),
+                ));
+            }
+            let wait_result = unsafe { WaitForSingleObject(handle, 0) };
+            if wait_result != WAIT_OBJECT_0 {
+                unsafe { CloseHandle(handle); }
+                DEVICE_OWNER_ACTIVE.store(false, Ordering::Release);
+                return Err(AudioError::InvalidState(
+                    "another Kira voice bridge already owns the audio devices",
+                ));
+            }
+            Ok(Self { semaphore_handle: handle as usize })
+        }
+
+        #[cfg(not(windows))]
+        {
+            Ok(Self {})
+        }
     }
 }
+
 impl Drop for DeviceOwnerGuard {
-    fn drop(&mut self) { DEVICE_OWNER_ACTIVE.store(false, Ordering::Release); }
+    fn drop(&mut self) {
+        #[cfg(windows)]
+        {
+            let handle = self.semaphore_handle as *mut std::ffi::c_void;
+            unsafe {
+                ReleaseSemaphore(handle, 1, std::ptr::null_mut());
+                CloseHandle(handle);
+            }
+        }
+        DEVICE_OWNER_ACTIVE.store(false, Ordering::Release);
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
