@@ -182,7 +182,14 @@ class LegacyVoiceBackend:
         try:
             import sounddevice as sd
             from ..audio_devices import input_device_entries
-            return input_device_entries(sd)
+            entries = input_device_entries(sd)
+            try:
+                default_input = int(sd.default.device[0])
+            except (AttributeError, IndexError, TypeError, ValueError):
+                default_input = -1
+            for entry in entries:
+                entry["is_default"] = int(entry.get("index", -2)) == default_input
+            return entries
         except (ImportError, OSError, RuntimeError) as exc:
             self._emit("Error", code="input_devices_unavailable", message=str(exc), recoverable=True)
             return []
@@ -216,6 +223,7 @@ class LegacyVoiceBackend:
                     available=True,
                     is_default=is_default,
                     selected=bool(selected_input and selected_input in {token, endpoint.name, endpoint.stable_key()}),
+                    setting_value=token,
                 ))
         if normalized in {"", "output"}:
             for index, item in enumerate(self._output_entries()):
@@ -229,15 +237,20 @@ class LegacyVoiceBackend:
                     selected=bool(selected_output and selected_output in {
                         endpoint.name, endpoint.stable_key(), label
                     }),
+                    setting_value=label or endpoint.name,
                 ))
         return result
 
-    @staticmethod
-    def _device_setting_value(value: EndpointId | str | None) -> str:
+    def _device_setting_value(
+        self, value: EndpointId | str | None, direction: str
+    ) -> str:
         if value is None:
             return ""
         if isinstance(value, EndpointId):
-            return value.stable_key()
+            for device in self.list_devices(direction):
+                if device.endpoint == value and device.setting_value:
+                    return device.setting_value
+            return value.name if direction == "output" else value.stable_key()
         return str(value).strip()
 
     def select_devices(
@@ -247,9 +260,9 @@ class LegacyVoiceBackend:
     ) -> list[DeviceStatus]:
         updates: dict[str, Any] = {}
         if input_device is not None:
-            updates["mic_device"] = self._device_setting_value(input_device)
+            updates["mic_device"] = self._device_setting_value(input_device, "input")
         if output_device is not None:
-            updates["output_device"] = self._device_setting_value(output_device)
+            updates["output_device"] = self._device_setting_value(output_device, "output")
         self.update_settings(updates)
         self._emit("DeviceSelected", input_device=self.settings.get("mic_device", ""),
                    output_device=self.settings.get("output_device", ""))
