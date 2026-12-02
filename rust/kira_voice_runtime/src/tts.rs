@@ -407,18 +407,20 @@ impl TtsScheduler {
             }
             !matches
         });
-        let active = state.active.get(&(request_id, turn_epoch));
-        if let Some(token) = active {
+        let active = if let Some(token) = state.active.get(&(request_id, turn_epoch)) {
             token.cancel();
-        }
+            true
+        } else {
+            false
+        };
         if removed_pending {
             push_terminal_event(&self.shared, &mut state, TtsEvent::SynthesisCancelled { request_id, turn_epoch });
             state.metrics.cancelled = state.metrics.cancelled.saturating_add(1);
         }
-        if removed_pending || active.is_some() {
+        if removed_pending || active {
             self.shared.changed.notify_all();
         }
-        removed_pending || active.is_some()
+        removed_pending || active
     }
 
     pub fn poll_events(&self, max_events: usize) -> Vec<TtsEvent> {
