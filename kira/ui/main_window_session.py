@@ -255,6 +255,7 @@ class SessionController(WindowFeatureController):
             if previous_id:
                 session._conversation_drafts[previous_id] = self.context.views.input.text()
             session.conversation_id = str(conversation_id)
+            session.application_turn_id = None
             session.draft = ""
             session.loaded = True
             self.context.views.input.clear()
