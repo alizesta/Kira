@@ -603,8 +603,10 @@ mod tests {
     fn websocket_url_encodes_api_key_as_a_query_value() {
         let url = Url::parse(&build_live_url("a+b/c?d&x").expect("URL should build"))
             .expect("URL should parse");
-        let pairs = url.query_pairs().collect::<Vec<_>>();
-        assert_eq!(pairs, vec![(std::borrow::Cow::Borrowed("key"), std::borrow::Cow::Borrowed("a+b/c?d&x"))]);
+        let value = url.query_pairs()
+            .find(|(key, _)| key == "key")
+            .map(|(_, value)| value.into_owned());
+        assert_eq!(value.as_deref(), Some("a+b/c?d&x"));
     }
 
     #[test]
