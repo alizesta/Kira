@@ -1,4 +1,7 @@
-use serde::{Deserialize, Serialize};
+use kira_voice_asr_protocol::{
+    validate_audio, AsrHostCommand, AsrHostErrorCode, AsrHostResponse, MAX_UTTERANCE_SAMPLES,
+    SHENAVA_FEATURE_DIM, SHENAVA_SAMPLE_RATE,
+};
 use sherpa_onnx::{
     OfflineNemoEncDecCtcModelConfig, OfflineRecognizer, OfflineRecognizerConfig,
 };
@@ -10,82 +13,7 @@ use std::{
     time::Instant,
 };
 
-const SAMPLE_RATE: u32 = 16_000;
-const MAX_AUDIO_SECONDS: usize = 30;
-const MAX_SAMPLES: usize = SAMPLE_RATE as usize * MAX_AUDIO_SECONDS;
-
 type AppResult<T> = Result<T, Box<dyn Error + Send + Sync>>;
-
-#[derive(Debug, Deserialize)]
-#[serde(tag = "op", rename_all = "snake_case")]
-enum Request {
-    Transcribe {
-        job_id: u64,
-        turn_epoch: u64,
-        sample_rate: u32,
-        samples: Vec<f32>,
-    },
-    Shutdown,
-}
-
-#[derive(Debug, Serialize)]
-struct Response {
-    kind: &'static str,
-    ok: bool,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    job_id: Option<u64>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    turn_epoch: Option<u64>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    text: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    error_code: Option<&'static str>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    error: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    inference_ms: Option<f64>,
-}
-
-impl Response {
-    fn ready(load_ms: f64) -> Self {
-        Self {
-            kind: "ready",
-            ok: true,
-            job_id: None,
-            turn_epoch: None,
-            text: None,
-            error_code: None,
-            error: None,
-            inference_ms: Some(load_ms),
-        }
-    }
-
-    fn failure(job_id: Option<u64>, turn_epoch: Option<u64>, code: &'static str, message: impl Into<String>) -> Self {
-        Self {
-            kind: "result",
-            ok: false,
-            job_id,
-            turn_epoch,
-            text: None,
-            error_code: Some(code),
-            error: Some(message.into()),
-            inference_ms: None,
-        }
-    }
-
-    fn success(job_id: u64, turn_epoch: u64, text: String, elapsed_ms: f64) -> Self {
-        Self {
-            kind: "result",
-            ok: true,
-            job_id: Some(job_id),
-            turn_epoch: Some(turn_epoch),
-            text: Some(text),
-            error_code: None,
-            error: None,
-            inference_ms: Some(elapsed_ms),
-        }
-    }
-}
 
 struct Paths {
     model: PathBuf,
@@ -101,8 +29,16 @@ fn parse_arguments() -> AppResult<Paths> {
 
     while let Some(arg) = args.next() {
         match arg.to_string_lossy().as_ref() {
-            "--model" => model = args.next().map(PathBuf::from),
-            "--tokens" => tokens = args.next().map(PathBuf::from),
+            "--model" => {
+                model = Some(args.next().map(PathBuf::from).ok_or_else(|| {
+                    io::Error::new(io::ErrorKind::InvalidInput, "Missing value for --model")
+                })?);
+            }
+            "--tokens" => {
+                tokens = Some(args.next().map(PathBuf::from).ok_or_else(|| {
+                    io::Error::new(io::ErrorKind::InvalidInput, "Missing value for --tokens")
+                })?);
+            }
             "--threads" => {
                 let value = args.next().ok_or_else(|| {
                     io::Error::new(io::ErrorKind::InvalidInput, "Missing value for --threads")
@@ -111,7 +47,10 @@ fn parse_arguments() -> AppResult<Paths> {
                     io::Error::new(io::ErrorKind::InvalidInput, "--threads must be an integer")
                 })?;
                 if !(1..=8).contains(&parsed) {
-                    return Err(io::Error::new(io::ErrorKind::InvalidInput, "--threads must be between 1 and 8").into());
+                    return Err(io::Error::new(
+                        io::ErrorKind::InvalidInput,
+                        "--threads must be between 1 and 8",
+                    ).into());
                 }
                 threads = parsed;
             }
@@ -152,18 +91,23 @@ fn validate_paths(paths: &Paths) -> AppResult<()> {
 fn create_recognizer(paths: &Paths) -> AppResult<OfflineRecognizer> {
     validate_paths(paths)?;
     let mut config = OfflineRecognizerConfig::default();
-    config.feat_config.sample_rate = SAMPLE_RATE as i32;
-    config.feat_config.feature_dim = 80;
+    config.feat_config.sample_rate = SHENAVA_SAMPLE_RATE as i32;
+    config.feat_config.feature_dim = SHENAVA_FEATURE_DIM;
     config.model_config.nemo_ctc = OfflineNemoEncDecCtcModelConfig {
         model: Some(paths.model.to_string_lossy().into_owned()),
     };
     config.model_config.tokens = Some(paths.tokens.to_string_lossy().into_owned());
+    config.model_config.model_type = Some("nemo_ctc".to_owned());
     config.model_config.provider = Some("cpu".to_owned());
     config.model_config.num_threads = paths.threads;
     config.model_config.debug = false;
+    config.decoding_method = Some("greedy_search".to_owned());
 
     OfflineRecognizer::create(&config).ok_or_else(|| {
-        io::Error::new(io::ErrorKind::InvalidData, "Sherpa-ONNX could not create the Shenava Nemo CTC recognizer").into()
+        io::Error::new(
+            io::ErrorKind::InvalidData,
+            "Sherpa-ONNX could not create the Shenava NeMo CTC recognizer",
+        ).into()
     })
 }
 
@@ -173,64 +117,99 @@ fn decode(
     turn_epoch: u64,
     sample_rate: u32,
     mut samples: Vec<f32>,
-) -> Response {
-    if sample_rate != SAMPLE_RATE {
-        return Response::failure(Some(job_id), Some(turn_epoch), "invalid_sample_rate",
-            format!("Shenava expects {SAMPLE_RATE} Hz, received {sample_rate} Hz"));
-    }
-    if samples.is_empty() || samples.len() > MAX_SAMPLES {
-        return Response::failure(Some(job_id), Some(turn_epoch), "invalid_audio_length",
-            format!("Audio length must be between 1 and {MAX_SAMPLES} samples"));
+) -> AsrHostResponse {
+    if let Err(code) = validate_audio(sample_rate, &samples) {
+        let message = match code {
+            AsrHostErrorCode::ValidationFailed if sample_rate != SHENAVA_SAMPLE_RATE =>
+                format!("Shenava expects {SHENAVA_SAMPLE_RATE} Hz, received {sample_rate} Hz"),
+            AsrHostErrorCode::ValidationFailed if samples.len() > MAX_UTTERANCE_SAMPLES =>
+                format!("Audio exceeds the {MAX_UTTERANCE_SAMPLES}-sample (25-second) limit"),
+            _ => "Audio must be non-empty, finite F32 data inside the 16 kHz/25-second contract".to_owned(),
+        };
+        return AsrHostResponse::failure(Some(job_id), Some(turn_epoch), code, message);
     }
     for sample in &mut samples {
-        if !sample.is_finite() {
-            return Response::failure(Some(job_id), Some(turn_epoch), "invalid_audio",
-                "Audio contains a non-finite sample");
-        }
         *sample = sample.clamp(-1.0, 1.0);
     }
 
     let start = Instant::now();
     let stream = recognizer.create_stream();
-    stream.accept_waveform(SAMPLE_RATE as i32, &samples);
+    stream.accept_waveform(SHENAVA_SAMPLE_RATE as i32, &samples);
     recognizer.decode(&stream);
     match stream.get_result() {
-        Some(result) => Response::success(job_id, turn_epoch, result.text.trim().to_owned(),
-            start.elapsed().as_secs_f64() * 1_000.0),
-        None => Response::failure(Some(job_id), Some(turn_epoch), "inference_failed",
-            "Sherpa-ONNX returned no recognition result"),
+        Some(result) => AsrHostResponse::success(
+            job_id,
+            turn_epoch,
+            result.text.trim().to_owned(),
+            start.elapsed().as_secs_f64() * 1_000.0,
+        ),
+        None => AsrHostResponse::failure(
+            Some(job_id),
+            Some(turn_epoch),
+            AsrHostErrorCode::InferenceFailed,
+            "Sherpa-ONNX returned no recognition result",
+        ),
     }
 }
 
-fn write_json_line(output: &mut impl Write, response: &Response) -> AppResult<()> {
+fn write_json_line(output: &mut impl Write, response: &AsrHostResponse) -> AppResult<()> {
     serde_json::to_writer(&mut *output, response)?;
     output.write_all(b"\n")?;
     output.flush()?;
     Ok(())
 }
 
-fn run() -> AppResult<()> {
-    let paths = parse_arguments()?;
+fn write_startup_error(code: AsrHostErrorCode, message: impl Into<String>) {
+    let stdout = io::stdout();
+    let mut output = stdout.lock();
+    let response = AsrHostResponse::startup_failure(code, message);
+    let _ = write_json_line(&mut output, &response);
+}
+
+fn run() -> Result<(), (AsrHostErrorCode, String)> {
+    let paths = parse_arguments().map_err(|error| {
+        (AsrHostErrorCode::ValidationFailed, error.to_string())
+    })?;
+    validate_paths(&paths).map_err(|error| {
+        (AsrHostErrorCode::ModelMissing, error.to_string())
+    })?;
     let load_start = Instant::now();
-    let recognizer = create_recognizer(&paths)?;
+    let recognizer = create_recognizer(&paths).map_err(|error| {
+        (AsrHostErrorCode::InitializationFailed, error.to_string())
+    })?;
     let load_ms = load_start.elapsed().as_secs_f64() * 1_000.0;
 
     let stdout = io::stdout();
     let mut output = stdout.lock();
-    write_json_line(&mut output, &Response::ready(load_ms))?;
+    write_json_line(&mut output, &AsrHostResponse::ready(load_ms))
+        .map_err(|error| (AsrHostErrorCode::RuntimeIncompatible, error.to_string()))?;
 
     let stdin = io::stdin();
-    for line in stdin.lock().lines() {
-        let line = line?;
-        match serde_json::from_str::<Request>(&line) {
-            Ok(Request::Shutdown) => break,
-            Ok(Request::Transcribe { job_id, turn_epoch, sample_rate, samples }) => {
+    let mut input = stdin.lock();
+    let mut line = String::new();
+    loop {
+        line.clear();
+        let bytes = input.read_line(&mut line)
+            .map_err(|error| (AsrHostErrorCode::ProtocolError, error.to_string()))?;
+        if bytes == 0 {
+            break;
+        }
+        match serde_json::from_str::<AsrHostCommand>(&line) {
+            Ok(AsrHostCommand::Shutdown) => break,
+            Ok(AsrHostCommand::Transcribe { job_id, turn_epoch, sample_rate, samples }) => {
                 let response = decode(&recognizer, job_id, turn_epoch, sample_rate, samples);
-                write_json_line(&mut output, &response)?;
+                write_json_line(&mut output, &response)
+                    .map_err(|error| (AsrHostErrorCode::RuntimeIncompatible, error.to_string()))?;
             }
             Err(error) => {
-                let response = Response::failure(None, None, "invalid_request", error.to_string());
-                write_json_line(&mut output, &response)?;
+                let response = AsrHostResponse::failure(
+                    None,
+                    None,
+                    AsrHostErrorCode::ProtocolError,
+                    format!("Invalid ASR host request: {error}"),
+                );
+                write_json_line(&mut output, &response)
+                    .map_err(|write_error| (AsrHostErrorCode::RuntimeIncompatible, write_error.to_string()))?;
             }
         }
     }
@@ -238,10 +217,8 @@ fn run() -> AppResult<()> {
 }
 
 fn main() {
-    if let Err(error) = run() {
-        let stdout = io::stdout();
-        let mut output = stdout.lock();
-        let _ = write_json_line(&mut output, &Response::failure(None, None, "worker_start_failed", error.to_string()));
+    if let Err((code, message)) = run() {
+        write_startup_error(code, message);
         std::process::exit(2);
     }
 }
@@ -249,12 +226,21 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::ffi::OsString;
 
     #[test]
     fn request_protocol_accepts_transcribe_and_shutdown() {
         let request = r#"{"op":"transcribe","job_id":7,"turn_epoch":2,"sample_rate":16000,"samples":[0.0,0.2]}"#;
-        assert!(matches!(serde_json::from_str::<Request>(request), Ok(Request::Transcribe { job_id: 7, turn_epoch: 2, sample_rate: 16_000, .. })));
-        assert!(matches!(serde_json::from_str::<Request>(r#"{"op":"shutdown"}"#), Ok(Request::Shutdown)));
+        assert!(matches!(
+            serde_json::from_str::<AsrHostCommand>(request),
+            Ok(AsrHostCommand::Transcribe {
+                job_id: 7, turn_epoch: 2, sample_rate: SHENAVA_SAMPLE_RATE, ..
+            })
+        ));
+        assert!(matches!(
+            serde_json::from_str::<AsrHostCommand>(r#"{"op":"shutdown"}"#),
+            Ok(AsrHostCommand::Shutdown)
+        ));
     }
 
     #[test]
@@ -266,7 +252,7 @@ mod tests {
         }
     }
 
-    fn parse_test_arguments(args: Vec<std::ffi::OsString>) -> AppResult<Paths> {
+    fn parse_test_arguments(args: Vec<OsString>) -> AppResult<Paths> {
         let mut model = None;
         let mut tokens = None;
         let mut threads = 4;
@@ -276,9 +262,12 @@ mod tests {
                 "--model" => model = iter.next().map(PathBuf::from),
                 "--tokens" => tokens = iter.next().map(PathBuf::from),
                 "--threads" => {
-                    let parsed = iter.next().ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "missing threads"))?
+                    let parsed = iter.next()
+                        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "missing threads"))?
                         .to_string_lossy().parse::<i32>()?;
-                    if !(1..=8).contains(&parsed) { return Err(io::Error::new(io::ErrorKind::InvalidInput, "thread limit").into()); }
+                    if !(1..=8).contains(&parsed) {
+                        return Err(io::Error::new(io::ErrorKind::InvalidInput, "thread limit").into());
+                    }
                     threads = parsed;
                 }
                 _ => return Err(io::Error::new(io::ErrorKind::InvalidInput, "unknown argument").into()),
@@ -291,5 +280,10 @@ mod tests {
         })
     }
 
-    use std::ffi::OsString;
+    #[test]
+    fn shenava_configuration_uses_the_python_nemo_ctc_model_type() {
+        assert_eq!(SHENAVA_SAMPLE_RATE, 16_000);
+        assert_eq!(SHENAVA_FEATURE_DIM, 80);
+        assert_eq!(MAX_UTTERANCE_SAMPLES, 400_000);
+    }
 }
