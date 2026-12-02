@@ -58,7 +58,18 @@ pub fn resampled_frame_count(input_frames: usize, source_rate: u32, target_rate:
     let numerator = (input_frames as u128)
         .checked_mul(u128::from(target_rate))
         .ok_or(AudioError::InvalidBuffer("resampled frame count overflow"))?;
-    let rounded = (numerator + u128::from(source_rate) / 2) / u128::from(source_rate);
+    let divisor = u128::from(source_rate);
+    let quotient = numerator / divisor;
+    let remainder = numerator % divisor;
+    let twice_remainder = remainder * 2;
+    // Python round() uses ties-to-even; retain that frame-count contract.
+    let rounded = if twice_remainder < divisor {
+        quotient
+    } else if twice_remainder > divisor || quotient % 2 == 1 {
+        quotient + 1
+    } else {
+        quotient
+    };
     usize::try_from(rounded.max(1)).map_err(|_| AudioError::InvalidBuffer("resampled frame count exceeds address space"))
 }
 
@@ -262,6 +273,8 @@ mod tests {
         let mut output = [0.0f32; 4];
         let count = resample_linear(&[0.0, 0.5, 1.0], 24_000, 16_000, &mut output).expect("resample");
         assert_eq!(count, 2);
+        assert_eq!(resampled_frame_count(1, 2, 5).expect("ties-to-even"), 2);
+        assert_eq!(resampled_frame_count(3, 2, 5).expect("ties-to-even"), 8);
         assert!((output[0] - 0.0).abs() < 1e-6);
         assert!((output[1] - 0.75).abs() < 1e-6);
     }
