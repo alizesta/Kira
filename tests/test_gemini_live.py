@@ -114,7 +114,7 @@ class GeminiLiveTests(unittest.TestCase):
         self.assertEqual(config.speech_config.voice_config.prebuilt_voice_config.voice_name, "Kore")
         self.assertEqual(config.input_audio_transcription.language_codes, ["fa"])
         self.assertEqual(config.realtime_input_config.automatic_activity_detection.silence_duration_ms, 480)
-        self.assertEqual(config.realtime_input_config.automatic_activity_detection.prefix_padding_ms, 120)
+        self.assertEqual(config.realtime_input_config.automatic_activity_detection.prefix_padding_ms, 40)
         self.assertEqual(config.realtime_input_config.turn_coverage, "activity_only")
         self.assertEqual(config.system_instruction, "Kira's real profile")
         self.assertFalse(hasattr(config, "proactivity"))
