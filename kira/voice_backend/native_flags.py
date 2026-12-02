@@ -220,8 +220,12 @@ class NativeFlagResolver:
                 availability_reason = f"Availability probe failed: {type(exc).__name__}: {exc}"
 
         effective = enabled and available
-        reason = config_reason or (availability_reason if enabled and not available else "")
-        if not enabled and not reason:
+        reason = config_reason
+        if not reason and not available:
+            reason = availability_reason or "Native component is unavailable"
+        if not enabled and reason:
+            reason = f"Disabled by configuration; {reason}"
+        elif not enabled and not reason:
             reason = "Disabled by configuration"
         return NativeFlagState(
             component=key,
