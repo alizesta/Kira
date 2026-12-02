@@ -219,6 +219,8 @@ class Kode(QObject):
         if self._classifying:                                   # a decision is still pending: keep the order of messages
             self._class_queue.append((text, voice))
             return True
+        if cc.wants_project_change(text):
+            return self._explicit(cc.CodeRequest("project"), text)
         req = cc.parse_request(text)
         # Kode is opt-in at this boundary. Natural-language wording is not a
         # permission signal; ordinary chat reaches Gemini, which may request
