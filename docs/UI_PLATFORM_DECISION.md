@@ -85,9 +85,9 @@ The Qt host requires PySide6.QtWebEngineWidgets in the active environment. Tauri
 | GPU engine utilization and sampling interval | OWNER PENDING | OWNER PENDING |
 | Mica/Acrylic and window-frame behavior | OWNER PENDING | Native default only; OWNER PENDING |
 | Black/white artifacts, flicker, hit testing | OWNER PENDING | OWNER PENDING |
-| QWebChannel median/P95 over >=500 fixed-payload round trips | NOT IMPLEMENTED | N/A |
+| QWebChannel median/P95 over >=500 fixed-payload round trips | PROBE IMPLEMENTED; OWNER RUN PENDING | N/A |
 
-Record Windows build, Qt version, WebView2 runtime version, Node version, GPU driver, measurement tool and sampling interval with the results. QWebChannel latency requires a follow-up minimal echo bridge; do not estimate it from unrelated timings.
+Record Windows build, Qt version, WebView2 runtime version, Node version, GPU driver, measurement tool and sampling interval with the results. The Qt harness exposes a fixed-payload echo bridge and a 500-sample UI benchmark button; run it in the Qt host and record the displayed median/P95 values. Do not estimate latency from unrelated timings.
 
 ## 7. Decision thresholds
 
