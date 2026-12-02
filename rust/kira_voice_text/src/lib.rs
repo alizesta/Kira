@@ -37,6 +37,8 @@ mod golden_vectors {
         split: Option<Vec<String>>,
         clean: Option<String>,
         numbers: Option<String>,
+        stream_chunks: Option<Vec<String>>,
+        stream_split: Option<Vec<String>>,
     }
 
     #[test]
@@ -61,6 +63,31 @@ mod golden_vectors {
             if let Some(expected) = vector.numbers {
                 assert_eq!(expand_persian_numbers(&vector.input), expected, "numbers: {}", vector.input);
             }
+            if let (Some(chunks), Some(expected)) = (vector.stream_chunks, vector.stream_split) {
+                let mut splitter = StreamSplitter::new();
+                let mut actual = Vec::new();
+                for chunk in chunks { actual.extend(splitter.push(&chunk)); }
+                actual.extend(splitter.flush());
+                assert_eq!(actual, expected, "streamed split: {}", vector.input);
+            }
         }
+    }
+}
+
+#[cfg(test)]
+mod prosody_tests {
+    use crate::resolve_prosody;
+    #[test]
+    fn emotion_profiles_match_python_delivery_values() {
+        let happy=resolve_prosody(&["happy"],Some(100.0));
+        assert!((happy.length_scale-0.94).abs()<0.0001);
+        assert!((happy.noise_scale-0.72).abs()<0.0001);
+        assert!((happy.gain_db-0.55).abs()<0.0001);
+        assert_eq!(happy.pause_comma_ms,105);
+        assert_eq!(happy.pause_sentence_ms,225);
+        let blended=resolve_prosody(&["happy","sad"],Some(100.0));
+        assert!((blended.length_scale-0.9763).abs()<0.0002);
+        assert_eq!(blended.pause_comma_ms,124);
+        assert_eq!(blended.pause_sentence_ms,261);
     }
 }
