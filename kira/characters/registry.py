@@ -21,16 +21,14 @@ _LEGACY_KIRA_DESCRIPTION = "A lively, expressive anime desktop companion with a 
 # profile, migrate only values that still match these defaults; preserve deliberate
 # per-user trait tuning and all user notes.
 _LEGACY_KIRA_TRAITS = {
-    "playfulness": 0.78,
-    "warmth": 0.76,
-    "curiosity": 0.72,
-    "confidence": 0.78,
-    "assertiveness": 0.62,
-    "teasing": 0.68,
-    "empathy": 0.84,
-    "independence": 0.58,
-    "patience": 0.70,
-    "carefulness": 0.76,
+    "playfulness": 0.78, "warmth": 0.76, "curiosity": 0.72, "confidence": 0.78,
+    "assertiveness": 0.62, "teasing": 0.68, "empathy": 0.84, "independence": 0.58,
+    "patience": 0.70, "carefulness": 0.76,
+}
+_FRIENDSHIP_KIRA_TRAITS = {
+    "playfulness": 0.65, "warmth": 0.98, "curiosity": 0.78, "confidence": 0.82,
+    "assertiveness": 0.48, "teasing": 0.10, "empathy": 0.98, "independence": 0.55,
+    "patience": 0.96, "carefulness": 0.82,
 }
 
 
@@ -49,7 +47,10 @@ def _refresh_builtin_kira(profile):
         legacy_default = _LEGACY_KIRA_TRAITS.get(key)
         try:
             still_stock = current is None or (
-                legacy_default is not None and abs(float(current) - legacy_default) < 1e-9
+                legacy_default is not None and (
+                    abs(float(current) - legacy_default) < 1e-9
+                    or abs(float(current) - _FRIENDSHIP_KIRA_TRAITS.get(key, float("inf"))) < 1e-9
+                )
             )
         except (TypeError, ValueError):
             still_stock = True
