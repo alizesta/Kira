@@ -12,6 +12,8 @@ class PiperHostCacheTests(unittest.TestCase):
         self.temp = tempfile.TemporaryDirectory()
         self.cache = Path(self.temp.name) / "cache"
         self.request = {
+            "character_id": "kira",
+            "voice_id": "mana",
             "text": "سلام کیرا",
             "model_path": "models/mana.onnx",
             "rate": 2,
@@ -31,6 +33,10 @@ class PiperHostCacheTests(unittest.TestCase):
     def test_cache_identity_includes_text_model_rate_and_prosody(self):
         original = piper_tts_host._cache_identity(self.request)
         changed = dict(self.request, text="سلام رن")
+        self.assertNotEqual(original, piper_tts_host._cache_identity(changed))
+        changed = dict(self.request, character_id="ren")
+        self.assertNotEqual(original, piper_tts_host._cache_identity(changed))
+        changed = dict(self.request, voice_id="other-voice")
         self.assertNotEqual(original, piper_tts_host._cache_identity(changed))
         changed = dict(self.request, model_path="models/other.onnx")
         self.assertNotEqual(original, piper_tts_host._cache_identity(changed))
