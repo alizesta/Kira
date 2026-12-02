@@ -187,6 +187,7 @@ def _resolve_model_files() -> tuple[Path, Path]:
     cache_dir = str(_cache_directory())
     kwargs = {
         "repo_id": _MODEL_ID,
+        "revision": _MODEL_REVISION,
         "cache_dir": cache_dir,
         "allow_patterns": ["quantized/*"],
     }
