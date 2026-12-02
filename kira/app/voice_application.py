@@ -352,6 +352,13 @@ class VoiceApplicationService(VoiceService):
         self._stream_cloud_mode = False
         self.speaker.stop()
 
+    def release_output_for_live_route(self) -> None:
+        """Cancel local speech and release any native output stream before Live opens devices."""
+        self.stop_speaking()
+        close_native = getattr(self.speaker, "_close_native_tts", None)
+        if callable(close_native):
+            close_native()
+
     def stream_reset(self, character_id: str | None = None) -> None:
         self._sync_tts_settings()
         settings = self.settings or {}
