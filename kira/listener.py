@@ -62,6 +62,14 @@ class Listener(QThread):
         self._seg = None
         self.fixes = SpeechFixes()      # the user's dictionary (hotwords + word fixes), re-read when the file changes
         self._pending, self._pending_until, self._pending_since = "", 0.0, 0.0
+        self._turn_hold = None
+        try:
+            from kira_voice_asr_bridge import TurnHoldBuffer as RustTurnHoldBuffer
+            self._turn_hold = RustTurnHoldBuffer(40)
+        except (ImportError, OSError, TypeError):
+            # Keep the existing Python policy as a rollback when the optional
+            # Rust extension has not been built for this environment.
+            self._turn_hold = None
         self._partial_last_at = 0.0
         self._partial_last_samples = 0
         self._partial_last_text = ""
@@ -226,17 +234,23 @@ class Listener(QThread):
         if not text or self._is_hallucination(text):
             text = self._segment_partial_text
         if text and not self._is_hallucination(text):
-            native_merged = self._native_text_call("merge_text", self._pending, text)
-            self._pending = native_merged if native_merged is not None else merge_text(self._pending, text)
+            if self._turn_hold is not None:
+                self._pending = self._turn_hold.push_segment(str(text))
+            else:
+                native_merged = self._native_text_call("merge_text", self._pending, text)
+                self._pending = native_merged if native_merged is not None else merge_text(self._pending, text)
+                now = time.monotonic()
+                native_grace = self._native_text_call("grace_for", self._pending)
+                self._pending_until = now + (float(native_grace) if native_grace is not None else grace_for(self._pending))
             self._emit_partial(self._clean_speech_transcript(self._pending))
-            now = time.monotonic()
-            self._pending_since = self._pending_since or now
-            native_grace = self._native_text_call("grace_for", self._pending)
-            self._pending_until = now + (float(native_grace) if native_grace is not None else grace_for(self._pending))
+            self._pending_since = self._pending_since or time.monotonic()
 
     def _cancel_pending_asr(self):
         self._asr_generation += 1
         self._native_asr_epochs.clear()
+        if self._turn_hold is not None:
+            self._turn_hold.reset()
+            self._pending, self._pending_until, self._pending_since = "", 0.0, 0.0
         while True:
             try:
                 self._asr_jobs.get_nowait()
@@ -498,18 +512,36 @@ class Listener(QThread):
             self._emit_partial(native_merged if native_merged is not None else merge_text(self._pending, cleaned))
 
     def _flush_pending(self, force=False):
-        """Hand the collected text over once the pause after it was long enough (or when forced)."""
-        if not self._pending:
-            return
-        now = time.monotonic()
-        if not force:
-            if self._seg is not None and self._seg.speaking:
-                return                                          # still talking: wait for the end of that sentence
-            if now < self._pending_until and now - self._pending_since < MAX_HOLD_S:
+        """Hand the collected text over once the Rust/Python turn-hold deadline elapsed."""
+        if self._turn_hold is not None:
+            pending = self._turn_hold.pending()
+            self._pending = pending
+            if not pending:
                 return
+            if not force:
+                if self._seg is not None and self._seg.speaking:
+                    return
+                completed = self._turn_hold.take_due()
+                if completed is None:
+                    return
+            else:
+                completed = self._turn_hold.flush()
+            if not completed:
+                return
+            pending = completed
+        else:
+            pending = self._pending
+            if not pending:
+                return
+            now = time.monotonic()
+            if not force:
+                if self._seg is not None and self._seg.speaking:
+                    return
+                if now < self._pending_until and now - self._pending_since < MAX_HOLD_S:
+                    return
         self.fixes.refresh()
-        text = self._clean_speech_transcript(self._pending)
-        self._pending, self._pending_since = "", 0.0
+        text = self._clean_speech_transcript(pending)
+        self._pending, self._pending_since, self._pending_until = "", 0.0, 0.0
         if len(text) > 1:
             self.partial_heard.emit("")
             self._partial_last_text = ""
