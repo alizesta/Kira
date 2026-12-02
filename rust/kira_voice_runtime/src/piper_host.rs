@@ -5,6 +5,7 @@ use crate::{
 };
 use crate::tts_wav::WavSynthesisBackend;
 use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
 use std::{
     fs,
     io::{self, BufRead, Write},
@@ -345,8 +346,15 @@ impl WavSynthesisBackend for PiperProcessBackend {
             }
         };
         Self::remove_output(&output_path);
-        if payload.len() != expected_size || !payload.starts_with(b"RIFF") {
-            return Err(AudioError::InvalidBuffer("Piper WAV output size or RIFF header is invalid"));
+        let expected_digest = response.get("sha256").and_then(Value::as_str)
+            .ok_or(AudioError::InvalidBuffer("Piper response is missing its WAV SHA-256 digest"))?;
+        let actual_digest = format!("{:x}", Sha256::digest(&payload));
+        if payload.len() != expected_size
+            || !payload.starts_with(b"RIFF")
+            || expected_digest.len() != 64
+            || expected_digest != actual_digest
+        {
+            return Err(AudioError::InvalidBuffer("Piper WAV output size, RIFF header or SHA-256 digest is invalid"));
         }
         Ok(payload)
     }
