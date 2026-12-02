@@ -28,7 +28,7 @@ class RustRuntimeShenavaWorker:
     def __init__(self) -> None:
         self._engine = None
         self._state_lock = threading.RLock()
-        self._active_epoch: int | None = None
+        self._pending_epochs: set[int] = set()
         self._next_epoch = time.monotonic_ns() & ((1 << 63) - 1)
 
     @staticmethod
@@ -59,7 +59,7 @@ class RustRuntimeShenavaWorker:
         )
         with self._state_lock:
             previous, self._engine = self._engine, engine
-            self._active_epoch = None
+            self._pending_epochs.clear()
         if previous is not None:
             previous.close()
         return {
@@ -69,14 +69,14 @@ class RustRuntimeShenavaWorker:
             "supports_partial": False,
         }
 
-    def transcribe(self, audio: Any, sample_rate: int, model_id: str) -> str:
+    def submit_async(self, audio: Any, sample_rate: int, model_id: str) -> int:
         import numpy as np
         from . import local_voice
 
         samples = local_voice._resample_mono_float32(audio, sample_rate, 16_000)
         samples = np.asarray(samples, dtype=np.float32).reshape(-1)
         if samples.size == 0:
-            return ""
+            return 0
         if samples.size > ShenavaNativeWorker.MAX_SAMPLES:
             raise NativeASRError("validation_failed", "Shenava segments are limited to 25 seconds")
         samples = np.clip(np.nan_to_num(samples, nan=0.0, posinf=0.0, neginf=0.0), -1.0, 1.0)
@@ -87,57 +87,98 @@ class RustRuntimeShenavaWorker:
                 raise NativeASRError("runtime_missing", "Rust ASR runtime bridge is not initialized")
             epoch = self._next_epoch
             self._next_epoch = 1 if epoch >= (1 << 63) - 1 else epoch + 1
-            self._active_epoch = epoch
+            self._pending_epochs.add(epoch)
 
         try:
             engine.start_turn(epoch)
-            # Submit bounded blocks on the Listener's ASR worker, not the
-            # sounddevice callback. Rust owns the inference queue and host IPC.
+            # Transfer bounded PCM chunks on the Listener worker. Rust queues
+            # completed utterances and performs all process I/O/inference itself.
             for offset in range(0, int(samples.size), 512):
                 engine.submit(epoch, samples[offset:offset + 512].tolist())
             engine.finish_turn(epoch)
-
-            deadline = time.monotonic() + ShenavaNativeWorker._read_timeout() + 5.0
-            while time.monotonic() < deadline:
-                for event in engine.poll_events():
-                    if int(event.get("turn_epoch", -1)) != epoch:
-                        continue
-                    if event.get("type") == "transcript_final":
-                        return str(event.get("text") or "").strip()
-                    if event.get("type") == "error":
-                        raise NativeASRError(
-                            str(event.get("code") or "inference_failed"),
-                            str(event.get("message") or "Native Shenava inference failed"),
-                        )
-                time.sleep(0.01)
-            engine.cancel_turn(epoch)
-            raise NativeASRError("inference_timeout", "Rust ASR runtime did not return a final transcript before its deadline")
-        except NativeASRError:
-            raise
+            return epoch
         except Exception as exc:
-            raise NativeASRError("inference_failed", f"Rust ASR bridge failed: {type(exc).__name__}: {exc}") from exc
-        finally:
+            try:
+                engine.cancel_turn(epoch)
+            except Exception:
+                pass
             with self._state_lock:
-                if self._active_epoch == epoch:
-                    self._active_epoch = None
+                self._pending_epochs.discard(epoch)
+            if isinstance(exc, NativeASRError):
+                raise
+            raise NativeASRError("inference_failed", f"Rust ASR submission failed: {type(exc).__name__}: {exc}") from exc
 
-    def cancel_current(self) -> bool:
+    def poll_events(self) -> list[dict[str, Any]]:
         with self._state_lock:
             engine = self._engine
-            epoch = self._active_epoch
-        if engine is None or epoch is None:
-            return False
+        if engine is None:
+            return []
         try:
-            engine.cancel_turn(epoch)
-            return True
-        except Exception:
+            events = engine.poll_events()
+        except Exception as exc:
+            raise NativeASRError("runtime_incompatible", f"Rust ASR event bridge failed: {exc}") from exc
+        accepted = []
+        with self._state_lock:
+            for event in events:
+                try:
+                    epoch = int(event.get("turn_epoch", -1))
+                except (TypeError, ValueError):
+                    continue
+                if epoch not in self._pending_epochs:
+                    continue
+                if event.get("type") in {"transcript_final", "error"}:
+                    self._pending_epochs.discard(epoch)
+                    accepted.append(dict(event))
+        return accepted
+
+    def transcribe(self, audio: Any, sample_rate: int, model_id: str) -> str:
+        epoch = self.submit_async(audio, sample_rate, model_id)
+        if epoch == 0:
+            return ""
+        deadline = time.monotonic() + ShenavaNativeWorker._read_timeout() + 5.0
+        while time.monotonic() < deadline:
+            for event in self.poll_events():
+                if int(event.get("turn_epoch", -1)) != epoch:
+                    continue
+                if event.get("type") == "transcript_final":
+                    return str(event.get("text") or "").strip()
+                if event.get("type") == "error":
+                    raise NativeASRError(
+                        str(event.get("code") or "inference_failed"),
+                        str(event.get("message") or "Native Shenava inference failed"),
+                    )
+            time.sleep(0.01)
+        self.cancel_current(epoch)
+        raise NativeASRError("inference_timeout", "Rust ASR runtime did not return a final transcript before its deadline")
+
+    def cancel_current(self, turn_epoch: int | None = None) -> bool:
+        with self._state_lock:
+            engine = self._engine
+            epochs = ([turn_epoch] if turn_epoch is not None else list(self._pending_epochs))
+        if engine is None or not epochs:
             return False
+        cancelled = False
+        for epoch in epochs:
+            try:
+                engine.cancel_turn(int(epoch))
+                cancelled = True
+            except Exception:
+                continue
+            with self._state_lock:
+                self._pending_epochs.discard(int(epoch))
+        return cancelled
 
     def shutdown(self) -> None:
         with self._state_lock:
             engine, self._engine = self._engine, None
-            self._active_epoch = None
+            epochs = list(self._pending_epochs)
+            self._pending_epochs.clear()
         if engine is not None:
+            for epoch in epochs:
+                try:
+                    engine.cancel_turn(epoch)
+                except Exception:
+                    pass
             engine.close()
 
 
