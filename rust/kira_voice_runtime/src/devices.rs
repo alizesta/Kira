@@ -244,6 +244,8 @@ fn open_input(host: &cpal::Host, requested: Option<&EndpointId>, epoch: Arc<Atom
     if let Ok((stream, receiver, spec, callbacks)) = build_input(&device, Arc::clone(&epoch), Arc::clone(&metrics)) {
         if wait_for_callback(&callbacks) { return Ok((stream, receiver, endpoint, spec)); }
     }
+    metrics.input_failed.store(false, Ordering::Release);
+    metrics.input_error_pending.store(false, Ordering::Release);
     let (default, fallback_id) = resolve_device(host, None, EndpointDirection::Input)?;
     let same_endpoint = default_id_eq(&endpoint, &fallback_id);
     let (stream, receiver, spec, callbacks) = build_input(&default, epoch, metrics)?;
@@ -388,6 +390,8 @@ fn open_output(host: &cpal::Host, requested: Option<&EndpointId>, epoch: Arc<Ato
     if let Ok((stream, sender, spec, callbacks)) = build_output(&device, Arc::clone(&epoch), Arc::clone(&metrics)) {
         if wait_for_callback(&callbacks) { return Ok((stream, sender, endpoint, spec)); }
     }
+    metrics.output_failed.store(false, Ordering::Release);
+    metrics.output_error_pending.store(false, Ordering::Release);
     let (default, fallback_id) = resolve_device(host, None, EndpointDirection::Output)?;
     let same_endpoint = default_id_eq(&endpoint, &fallback_id);
     let (stream, sender, spec, callbacks) = build_output(&default, epoch, metrics)?;
