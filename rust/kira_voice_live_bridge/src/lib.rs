@@ -35,7 +35,7 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 struct Shared {
     input: Mutex<VecDeque<[i16; INPUT_PACKET_SAMPLES]>>,
     input_ready: Condvar,
-    output: Mutex<VecDeque<(u64, [i16; OUTPUT_PACKET_SAMPLES])>>,
+    output: Mutex<VecDeque<(u64, [i16; OUTPUT_PACKET_SAMPLES], Instant)>>,
     events: Mutex<VecDeque<String>>,
     closed: AtomicBool,
     turn_epoch: Arc<AtomicU64>,
@@ -92,7 +92,7 @@ impl Shared {
             queue.pop_front();
             self.output_drops.fetch_add(1, Ordering::Relaxed);
         }
-        queue.push_back((expected_epoch, packet));
+        queue.push_back((expected_epoch, packet, Instant::now()));
         true
     }
 
@@ -104,7 +104,7 @@ impl Shared {
         events.push_back(event);
     }
 
-    fn pop_output(&self) -> Option<(u64, [i16; OUTPUT_PACKET_SAMPLES])> {
+    fn pop_output(&self) -> Option<(u64, [i16; OUTPUT_PACKET_SAMPLES], Instant)> {
         lock(&self.output).pop_front()
     }
 
@@ -385,6 +385,8 @@ fn live_audio_worker(
     let mut mono_samples = Vec::<f32>::with_capacity(4096);
     let mut free_buffers = Vec::<AudioBuffer>::with_capacity(32);
     let mut pending_frame: Option<AudioFrame> = None;
+    let mut pending_first_audio_at: Option<Instant> = None;
+    let mut first_audio_epoch: Option<u64> = None;
     let mut active_epoch = shared.turn_epoch.load(Ordering::Acquire);
     let mut output_input_index = 0u64;
     let mut output_frame_index = 0u64;
@@ -403,6 +405,8 @@ fn live_audio_worker(
             if let Some(stale) = pending_frame.take() {
                 free_buffers.push(stale.buffer);
             }
+            pending_first_audio_at = None;
+            first_audio_epoch = None;
             active_epoch = epoch;
             did_work = true;
         }
@@ -429,7 +433,7 @@ fn live_audio_worker(
         }
 
         if pending_frame.is_none() {
-            if let Some((packet_epoch, packet)) = shared.pop_output() {
+            if let Some((packet_epoch, packet, packet_arrived_at)) = shared.pop_output() {
                 did_work = true;
                 let current_epoch = shared.turn_epoch.load(Ordering::Acquire);
                 if packet_epoch == current_epoch {
@@ -450,7 +454,13 @@ fn live_audio_worker(
                         processing_started.elapsed().as_nanos().min(u128::from(u64::MAX)) as u64,
                     );
                     match output_result {
-                        Ok(frame) => pending_frame = frame,
+                        Ok(frame) => {
+                            if frame.is_some() && first_audio_epoch != Some(packet_epoch) {
+                                pending_first_audio_at = Some(packet_arrived_at);
+                                first_audio_epoch = Some(packet_epoch);
+                            }
+                            pending_frame = frame;
+                        }
                         Err(error) => shared.push_event(format!("output packet processing failed: {error}")),
                     }
                 }
@@ -458,10 +468,14 @@ fn live_audio_worker(
         }
 
         if let Some(frame) = pending_frame.take() {
-            match runtime.try_submit_tts_frame(frame) {
-                Ok(()) => { did_work = true; }
+            match runtime.try_submit_tts_frame_at(frame, pending_first_audio_at) {
+                Ok(()) => {
+                    pending_first_audio_at = None;
+                    did_work = true;
+                }
                 Err((AudioError::QueueFull, frame)) => pending_frame = Some(frame),
                 Err((error, frame)) => {
+                    pending_first_audio_at = None;
                     free_buffers.push(frame.buffer);
                     if !matches!(error, AudioError::Cancelled { .. }) {
                         shared.push_event(format!("output frame rejected: {error}"));
