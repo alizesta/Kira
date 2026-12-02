@@ -3,8 +3,8 @@
 > **Active Branch:** `new-main`
 > **Last Updated:** 2026-12-02
 > **Scope:** Move Kira's complete real-time audio infrastructure out of Python and into one independent Rust Voice Runtime. Python remains responsible for Qt/UI, conversation orchestration, personality, memory, tools and application-level decisions. Rust owns audio devices, capture/playback, buffering, DSP, VAD, audio routing, streaming transports and voice-engine integration.
-> **Architecture:** `VOICE_RUST_ARCHITECTURE_FA.md` (standalone design reference; repository integration is tracked by the tasks below).
-> **Naming:** Tasks are ordered by dependency. Do not start a later task until its dependencies are implemented and reviewed.
+> **Architecture:** [`VOICE_RUST_ARCHITECTURE_FA.md`](VOICE_RUST_ARCHITECTURE_FA.md) (design reference: decisions A1–A11, risk register, task graph). The tasks below are the execution contract; on conflict, this tracker wins.
+> **Naming:** Tasks are ordered by dependency. Do not start a later task until its dependencies are implemented and reviewed. Tasks 0B, 1B, 1C, 6A and 6B were inserted without renumbering existing tasks; 0B, 1B and 1C can run in parallel with Tasks 1–3 where their dependencies allow.
 
 ---
 
@@ -23,8 +23,11 @@
 11. **Real-Time Safety:** Audio callbacks must never call Python, perform network or disk I/O, allocate, log synchronously, or wait on a blocking mutex. Keep callback work bounded and move processing to preallocated buffers/worker stages.
 12. **Single Device Owner:** Exactly one Rust runtime owns each active capture/playback device. Local Voice and Gemini Live share that device owner; provider switching must not create competing microphone or speaker streams.
 13. **Preserve Existing Behavior:** Do not remove the current Python audio path, Piper, Kitten, Sherpa/ASR, Gemini Live, device settings or user-facing controls until the equivalent Rust path is implemented and accepted. Keep a compatibility/fallback route during migration.
-14. **Microphone and Barge-in Contract:** Microphone capture stays active while Kira speaks. Do not add automatic mic muting or echo suppression. User speech must be able to interrupt current playback/TTS without stopping capture. Any optional AEC/noise processing requires separate explicit approval.
+14. **Microphone and Barge-in Contract:** Microphone capture stays active while Kira speaks. Do not add automatic mic muting or echo suppression. User speech must be able to interrupt current playback/TTS without stopping capture. Any optional AEC/noise processing requires separate explicit approval. The existing user-chosen `barge_in=false` option (mic muted while Kira speaks) is a preserved user setting, not an automatic mute.
 15. **No False Performance Claims:** Latency and throughput targets are design goals until measured on the owner's Windows hardware. Record P50/P95/P99 and dropped-frame/queue metrics; do not claim improvements without measurements.
+16. **Parity First:** Pure logic moved from Python (text normalization, numbers/dates, prosody, sentence splitting, segmentation, turn hold/merge) must be verified against golden vectors generated from the existing Python implementation. Behavior changes require explicit owner approval.
+17. **Fault Containment:** No panic, inference error, timeout or device failure may crash the process, cross the PyO3 boundary as an unwind, or stop microphone capture. Report typed errors/events instead.
+18. **Gate Before Commit:** Engine hosting model, ONNX Runtime strategy and licensing must be decided in Voice Task 0B before Tasks 1C, 4 and 5 add engine dependencies.
 
 ---
 
@@ -35,25 +38,27 @@
 **Rust owns**
 - Audio device discovery, opening, capture, playback, hot-plug and recovery.
 - PCM format conversion, channel mixing, resampling, framing and buffer lifecycle.
-- Real-time-safe queues, buffer pools, VAD, endpointing and segmentation.
+- Real-time-safe queues, buffer pools, VAD, endpointing, segmentation and turn hold/merge.
 - Optional noise reduction/filtering (disabled or conservative by default).
+- Persian speech-text front-end, prosody and in-process audio effects (`kira_voice_text`).
 - Local ASR/TTS native-engine adapters and streaming orchestration.
-- Gemini Live audio transport, framing, cancellation and provider session lifecycle.
-- Local/Live routing, playback scheduling, mixing, interruption and telemetry.
+- Gemini Live audio transport, framing, cancellation and provider session lifecycle (device side first, network transport optional).
+- Local/Live routing, playback scheduling, mixing, interruption, level tap and telemetry.
 - PyO3 command/event boundary.
 
 **Python retains**
 - Qt/UI and user settings presentation.
 - Conversation/LLM orchestration, personality, memory and tools.
 - Application policy and high-level provider choice where not inherently audio-real-time.
-- A thin facade that issues commands and drains typed events; no per-frame PCM processing.
+- A thin facade that issues commands and drains typed events; no per-frame PCM processing (sole exception: Task 6A packet exchange until Task 6B is accepted).
 
 ### Non-negotiable runtime contracts
 
 - One application-wide device owner; Local and Gemini Live never open competing streams.
-- Capture remains live during playback; barge-in cancels the old turn and flushes stale output without stopping microphone capture.
+- Capture remains live during playback; barge-in cancels the old turn (turn epoch) and flushes stale output without stopping microphone capture.
 - No Python callback or GIL dependency from audio/device callback threads.
 - No blocking, allocation, disk/network I/O or synchronous logging in the device callback.
+- PCM is never re-encoded to WAV between internal stages; WAV exists only at cache/file boundaries.
 - Native inference libraries may remain C/C++/ONNX behind Rust FFI; rewriting model inference in Rust is not a requirement.
 - Gemini Live retains its native duplex semantics; it must not be forced through local ASR/TTS.
 - Preserve existing settings and provider behavior through migration.
@@ -61,26 +66,30 @@
 ### Candidate crate layout
 
 ```text
+rust/kira_voice_text/          (Task 1B — no audio/device dependency)
+  src/ normalize/ numbers/ split/ clean/ turn_text/ prosody/ pcm/ effects/ ezafe/ (1C)
 rust/kira_voice_runtime/
   Cargo.toml
   src/
     lib.rs
     config/       runtime settings and typed audio profiles
-    runtime/      engine, session, lifecycle, recovery
-    devices/      capture, playback, discovery, hotplug
+    runtime/      engine, session, turn epoch, lifecycle, recovery
+    devices/      capture, playback, discovery, endpoint identity, hotplug
     buffers/      SPSC ring buffers, pools, bounded queues
     dsp/          format, resampler, channel mixer, filters, noise reduction
     vad/          detector, endpointing, segmentation
+    turn/         hold/merge, barge-in decision
     asr/          engine traits and native adapters
-    tts/          engine traits, Piper/Kitten adapters, streaming
-    providers/    Gemini Live transport and session
+    tts/          engine traits, Piper/Kitten/cloud-WAV adapters, streaming
+    cache/        content-addressed TTS cache
+    providers/    Gemini Live bridge/transport and session
     routing/      Local, Live and fallback routing
-    playback/     mixer, scheduler, interruption
+    playback/     mixer, scheduler, interruption, level tap
     telemetry/    latency, counters, diagnostics
     python/       PyO3 bridge
 ```
 
-Crate/module names are a starting proposal, not permission to duplicate an existing workspace crate. Task 1 must inspect the current Cargo workspace and reuse existing infrastructure where appropriate.
+Crate/module names are a starting proposal, not permission to duplicate an existing workspace crate. Each task must inspect the current Cargo workspace and reuse existing infrastructure where appropriate.
 
 ---
 
@@ -106,6 +115,27 @@ Crate/module names are a starting proposal, not permission to duplicate an exist
 - Existing settings and public behavior that must remain compatible are documented.
 - Baseline measurement procedure and metric definitions are documented; do not invent measurements if hardware execution is unavailable.
 - No production behavior is changed in this audit task.
+
+## Voice Task 0B — Native Engine & Dependency Feasibility Spike
+
+**Status:** [ ] READY
+
+**Depends on:** Voice Task 0.
+
+**Scope**
+- Produce `rust/VOICE_ENGINE_SPIKE.md` with a go/no-go decision per engine, from documentation/source inspection plus minimal probe programs; probes are executed by the owner only (rule 6). Unverified items stay marked `OWNER PROBE PENDING`.
+- Sherpa-ONNX from Rust: official C API vs an existing crate; Shenava `from_nemo_ctc` parity (16 kHz, 80 features, CPU, 1–8 threads).
+- Piper: native/C API availability, Persian phonemization (espeak-ng data), `.onnx.json` sidecar handling, Mana model; Kitten native feasibility.
+- ALBERT ezafe: quantized ONNX + `tokenizers` crate offset parity.
+- ONNX Runtime: one shared runtime vs several copies (sherpa, Piper, ezafe) in one Windows process; DLL loading/versioning.
+- Licensing review of every candidate engine/library (Piper, espeak-ng, bindings).
+- Windows audio: CPAL/WASAPI hot-plug and `AUDCLNT_E_DEVICE_INVALIDATED` handling vs OS notifications/polling.
+- Engine hosting decision per engine: in-process, separate engine-host process, or Python host as interim.
+
+**Acceptance criteria**
+- Written decision + rationale per engine; chosen ONNX Runtime and hosting strategy; dependency list with versions and licenses.
+- Risks R1–R3 in the architecture document are closed or carry a recorded decision.
+- No production behavior changed; no unverified claim presented as fact.
 
 ## Voice Task 1 — Rust Runtime Crate, Contracts & Buffer Foundation
 
@@ -134,16 +164,54 @@ Crate/module names are a starting proposal, not permission to duplicate an exist
 - Added no third-party Cargo dependencies. No CPAL/WASAPI, DSP, ASR/TTS, Tokio, device I/O or PyO3 bridge was introduced; those remain in their assigned later tasks.
 - **Verification:** source and workspace files were fetched back from `new-main` for static inspection. Cargo build, tests, clippy and hardware checks were not run, per owner-managed testing rules.
 
+## Voice Task 1B — Persian Text Front-End, Prosody & In-Process Audio Effects
+
+**Status:** [ ] READY
+
+**Depends on:** Voice Task 0 only (independent of Tasks 1–3).
+
+**Scope**
+- New independent workspace crate `kira_voice_text`: no device/audio-backend dependency and no dependency on `emotional_engine` or `kira_voice_runtime`; optional PyO3 module following the existing PyO3/maturin precedent.
+- Port pure logic from `local_voice.normalize_persian_tts_text` (incl. technical-term map), `speech_text` (`normalize_fa`, `is_hallucination`, `grace_for`, `merge_text`, `clean_transcript`), `voice_prosody` (number/date expansion, emotion→style tables, `resolve_prosody`, clause split, WAV join/leading-silence), `voice.clean_for_speech` and `_envelope`, `speech_split` and the `leak_guard` functions used for speech cleaning.
+- Replace the per-sentence `ffmpeg` pitch subprocess and repeated WAV re-encoding with in-process gain + pitch (±0.55 semitone, duration-preserving) on un-encoded PCM; keep the `ffmpeg` path as a switchable fallback until owner A/B approval.
+- Commit a golden-vector corpus (JSON) generated from the existing Python implementation: real Persian sentences, ZWNJ cases, Jalali/Gregorian dates, times, technical identifiers, emoji/links/markdown, streaming splitter inputs.
+- Python call-sites in `voice.py`, `local_voice.py` and `listener.py` get a switch; default remains Python until owner acceptance.
+- Record Cargo dependencies before adding (candidates: `pyo3` optional, `regex`, `unicode-normalization`, `serde`/`serde_json` for corpus tests).
+
+**Acceptance criteria**
+- Exact text parity on the corpus; prosody values equal within documented tolerance; sentence boundaries identical for streamed inputs.
+- Pitch effect preserves duration within tolerance, never clips silently, and has an owner A/B listening result recorded.
+- Leading-silence convention preserved (no trailing pause after a final sentence).
+- Default behavior unchanged until the switch is flipped by the owner.
+
+## Voice Task 1C — Native Persian Ezafe
+
+**Status:** [ ] BLOCKED — AFTER TASKS 1B AND 0B
+
+**Depends on:** Voice Task 1B and Voice Task 0B.
+
+**Scope**
+- Port `persian_ezafe` using the ONNX Runtime/hosting strategy chosen in 0B: quantized `abreza/persian-ezafe-albert` plus the `tokenizers` crate with offset mapping, 512-token truncation, mark-insertion/trailing-punctuation rules, shared Hugging Face cache location and the `KIRA_TTS_EZAFE` switch.
+- Preserve non-fatal behavior: any failure returns the source text; keep bounded retry/cooldown (5 s base, 300 s max).
+- Remove the `transformers` import from the default voice path once accepted.
+
+**Acceptance criteria**
+- Identical insertion positions to Python on the corpus.
+- No Python/`transformers` dependency in the voice path when enabled; failure never blocks synthesis.
+- Cold-load and per-call timings recorded by the owner.
+
 ## Voice Task 2 — Native Device I/O & Single Hardware Ownership
 
-**Status:** [ ] BLOCKED — AFTER TASK 1
+**Status:** [ ] READY — TASK 1 COMPLETE
 
 **Depends on:** Voice Task 1.
 
 **Scope**
-- Implement microphone capture and speaker playback through the selected Windows audio backend (evaluate CPAL/WASAPI against current device requirements).
-- Centralize device discovery, default-device selection, explicit device selection, hot-plug and recovery.
-- Keep device callbacks bounded and allocation-free; callbacks only move samples to/from preallocated ring buffers.
+- Implement microphone capture and speaker playback through the selected Windows audio backend (evaluate CPAL/WASAPI against current device requirements and the 0B findings).
+- Centralize device discovery, default-device selection, explicit device selection, hot-plug and recovery; do not assume the backend reports hot-plug — use OS notifications or debounced polling.
+- Define a common `EndpointId` (host API + name + index) readable from existing `mic_device` (host-API-aware) and `output_device` (name-based) settings; unmatched endpoints fall back to the Windows default.
+- Preserve the first-callback watchdog: an endpoint that opens but delivers no callback within ~2 s is closed and the Windows default is retried once.
+- Keep device callbacks bounded and allocation-free; callbacks only move samples to/from preallocated ring buffers, read an atomic turn epoch (epoch change ⇒ silence + drain) and update an atomic output-level tap (RMS of samples actually delivered, output-latency compensated).
 - Support simultaneous capture and playback from one runtime.
 - Expose device status and actionable errors to Python through the event queue.
 
@@ -152,56 +220,63 @@ Crate/module names are a starting proposal, not permission to duplicate an exist
 - Capture continues while playback is active.
 - Device disconnect/reconnect and invalid-device errors recover or fail explicitly without hanging the UI.
 - Existing device settings remain compatible or have a documented migration.
-- No Python code executes on audio callback threads.
+- No Python code executes on audio callback threads; an allocation guard in test builds shows no allocation in callbacks.
 
-## Voice Task 3 — DSP, Resampling, VAD & Endpointing
+## Voice Task 3 — DSP, Resampling, VAD, Endpointing & Turn-Taking
 
-**Status:** [ ] BLOCKED — AFTER TASK 2
+**Status:** [ ] BLOCKED — AFTER TASK 2 AND TASK 1B
 
-**Depends on:** Voice Task 2.
+**Depends on:** Voice Task 2 and Voice Task 1B.
 
 **Scope**
 - Move PCM format conversion, sample normalization, channel mixing, resampling and framing into Rust.
 - Select and benchmark resampling algorithms for the actual device rates and target ASR/Live formats; Rubato is a candidate, not a predetermined dependency.
-- Implement VAD and endpointing with configurable pre-roll, hangover and short-utterance handling.
-- Add conservative optional noise filtering/reduction; do not silently gate quiet speech or introduce echo suppression.
+- Port `Segmenter` (calibration, onset, pre-roll, tail, minimum voiced time, maximum segment, 100–4000 Hz band, adaptive floor, hysteresis) with parity first; improvements only with measured evidence.
+- Barge-in decision uses the Task 2 output-level tap as Kira's level reference; no AEC, no automatic mute (rule 14).
+- Turn hold/merge (`grace_for`, `merge_text`, maximum hold) uses `kira_voice_text`; Python receives only the merged final transcript.
+- Add conservative optional noise reduction (segment-wise parity first; continuous mode optional, benchmarked, off by default); do not silently gate quiet speech.
 - Keep all buffers reusable and all processing outside device callbacks.
 
 **Acceptance criteria**
 - Input/output sample counts and timestamps remain correct across supported sample-rate/channel combinations.
 - No unbounded queue or per-frame heap allocation in the real-time path.
-- Speech onset/end and short-utterance behavior preserve current Kira behavior or improve it with measured evidence.
+- Segment boundaries match Python within one block on an owner-recorded fixture set (short, normal, long, noisy, barge-in).
+- Kira's own playback at normal volume does not self-trigger barge-in in the owner test.
 - Noise processing can be disabled independently.
 
 ## Voice Task 4 — Local ASR Native Integration
 
-**Status:** [ ] BLOCKED — AFTER TASK 3
+**Status:** [ ] BLOCKED — AFTER TASK 3 AND TASK 0B
 
-**Depends on:** Voice Task 3.
+**Depends on:** Voice Task 3 and Voice Task 0B.
 
 **Scope**
-- Integrate the current Sherpa-ONNX/Shenava model path through a supported native API/FFI.
-- Verify whether the configured model supports genuine streaming recognition; do not simulate partials by repeatedly decoding the full utterance on the capture thread.
-- Move recognition scheduling, audio handoff, partial/final transcript events and cancellation into Rust.
-- Preserve language/model settings and provide explicit model-load/runtime errors.
+- Integrate the current Sherpa-ONNX/Shenava model path through the native API/hosting strategy chosen in 0B.
+- Report capabilities truthfully: Shenava is an offline CTC recognizer. Either run bounded preview decodes on the ASR worker with real cancellation (current default `local_asr_partial_preview=false`, at most one preview per utterance) or mark partials unsupported; never decode the full utterance on the capture/DSP thread.
+- Move recognition scheduling, audio handoff, partial/final transcript events and cancellation into Rust; preserve `KIRA_ASR_THREADS` (1–8, default 4).
+- Preserve lifecycle (validate → initialize → ready → shutdown with retry) and map failures to the existing `ASRError` codes (`runtime_missing`, `runtime_incompatible`, `model_missing`, `validation_failed`, `initialization_failed`, `inference_failed`, …).
+- Add an inference deadline/watchdog; a timeout or failure never stops capture.
 
 **Acceptance criteria**
 - Microphone capture never waits for ASR inference.
-- Partial transcripts are emitted only when supported by a real streaming recognizer.
+- Partial transcripts are emitted only when genuinely supported.
 - Final transcript, endpoint and cancellation behavior are deterministic.
-- Python receives typed transcript events, not audio frames.
+- Python receives typed transcript events, not audio frames; error codes match existing UI handling.
 
 ## Voice Task 5 — TTS, Streaming Playback & Barge-in
 
-**Status:** [ ] BLOCKED — AFTER TASK 2; INTEGRATES WITH TASK 1
+**Status:** [ ] BLOCKED — AFTER TASKS 2, 1B AND 0B; INTEGRATES WITH TASK 1
 
-**Depends on:** Voice Task 1 and Voice Task 2. DSP integration from Task 3 must be used where required.
+**Depends on:** Voice Tasks 1, 2, 1B and 0B. DSP integration from Task 3 must be used where required.
 
 **Scope**
-- Integrate Piper through its native runtime and preserve Kitten support through a compatible native adapter where feasible.
-- Move synthesis scheduling, sentence/chunk buffering, format conversion, playback queueing and completion events into Rust.
-- Support per-character voice profiles for Kira, Ren and Mika without cross-character configuration leakage.
+- Integrate Piper through the native/hosting strategy chosen in 0B and preserve Kitten support through a compatible adapter where feasible.
+- Define a `SentenceSynth` abstraction with Piper, Kitten and cloud-WAV implementations (the latter replaces `speak_with_synthesizer` for Gemini Cloud TTS); preserve its contracts.
+- Move synthesis scheduling, sentence/chunk buffering (prefetch window 2, bounded retry), clause pauses, format conversion, playback queueing and completion events into Rust; no `ffmpeg` in the default path.
+- Use an immutable per-sentence `ProfileSnapshot` (`character_id`, engine, voice, rate, prosody) to avoid in-flight setting races and cross-character leakage (Kira, Ren, Mika).
 - Implement turn-epoch cancellation: a new user utterance invalidates old synthesis and queued playback.
+- Compute the lip-sync envelope in the synthesis pass; expose it through the playback clock and `poll_levels()`; preserve `stream_text`/`stream_reset`/`set_emotion`/`play_file` semantics.
+- Keep a content-addressed cache with integrity check (WAV + metadata + SHA-256); bump the cache version if the format changes.
 - Keep microphone capture active throughout TTS playback; do not add echo suppression or mic muting.
 
 **Acceptance criteria**
@@ -209,43 +284,63 @@ Crate/module names are a starting proposal, not permission to duplicate an exist
 - No stale audio plays after a successful barge-in.
 - Piper failures surface as actionable errors; no silent-success/no-audio state.
 - Playback queue remains bounded and reports underruns/overflows.
+- Cold/warm first-audio latency recorded by the owner; no trailing-silence artifacts; cache-hit path verified.
 
-## Voice Task 6 — Gemini Live Native Audio Transport
+## Voice Task 6A — Gemini Live on the Shared Device Owner
 
 **Status:** [ ] BLOCKED — AFTER TASK 2
 
 **Depends on:** Voice Task 1 and Voice Task 2; integrate Task 3 framing where appropriate.
 
 **Scope**
+- Gemini Live uses the Rust device owner and playback mixer; the existing Python Google GenAI session remains the transport.
+- Python exchanges only 40 ms PCM packets (input 640 frames @ 16 kHz int16; output 960 frames @ 24 kHz int16) with bounded Rust rings (input ≈ 12 packets, output ≈ 60, drop-oldest). No Python DSP, gain/clip or device callbacks. This is the documented exception to "Python does not touch PCM".
+- Preserve video frames (JPEG ≤ 128 KB, ≤ 1 fps), input/output transcripts, proactive audio, interruption (`interrupted` ⇒ epoch flush), model/voice settings and Local fallback (`voice_local_fallback`).
+- Route switching Local↔Live never opens competing streams.
+
+**Acceptance criteria**
+- Gemini Live and Local Voice cannot open competing device streams.
+- Input/output packet boundaries are sample-aligned and bounded.
+- Network failure/reconnect does not deadlock or stop microphone capture.
+- Barge-in cancels stale playback while capture remains active.
+
+## Voice Task 6B — Native Gemini Live Transport (OPTIONAL, GATED)
+
+**Status:** [ ] BLOCKED — AFTER TASK 6A; REQUIRES OWNER APPROVAL
+
+**Gate:** Start only if 6A measurements show a transport-level problem or the owner requests it. First deliverable is a protocol spike document: setup, realtime audio/video, interruption, input/output transcription, `go_away`, session resumption, proactive audio, reconnect and API-key handling (no official Rust SDK is assumed).
+
+**Scope**
 - Move Gemini Live WebSocket/session audio transport, PCM framing, input pacing, output buffering and cancellation into Rust/Tokio.
-- Reuse the shared device owner and common capture/playback infrastructure.
 - Preserve Gemini Live's native duplex interaction; do not route its audio through local ASR or Piper.
 - Preserve model/configuration settings, reconnect behavior, errors and user interruption semantics.
 - Keep network work on async worker tasks, never on device callbacks.
 
 **Acceptance criteria**
-- Gemini Live and Local Voice cannot open competing device streams.
-- Input/output frame boundaries are sample-aligned and bounded.
-- Network failure/reconnect does not deadlock or stop microphone capture.
-- Barge-in cancels stale playback while capture remains active.
+- Behavior parity with the Python SDK transport on the cases in the spike document.
+- Input/output frame boundaries are sample-aligned and bounded; reconnect does not stop capture.
+- Task 6A exception for Python PCM exchange is removed only after this task is accepted.
 
 ## Voice Task 7 — Routing, PyO3 Cutover & Legacy Retirement
 
-**Status:** [ ] BLOCKED — AFTER TASKS 4, 5 AND 6
+**Status:** [ ] BLOCKED — AFTER TASKS 4, 5 AND 6A
 
-**Depends on:** Voice Tasks 4, 5 and 6.
+**Depends on:** Voice Tasks 4, 5 and 6A (6B optional).
 
 **Scope**
 - Implement application-wide Local/Live route selection and explicit fallback policy in Rust.
-- Expose a thin PyO3 facade for start/stop, route selection, device selection, interruption, settings updates, event draining and telemetry.
+- Expose a thin PyO3 facade: start/stop, route selection, device selection, `speak`/`stream_text`/`play_file`, `interrupt`, character profiles, versioned settings snapshot, `drain_events`, `poll_levels`, telemetry.
+- Enforce fault containment at the boundary: `catch_unwind` on every entry, typed `Error{code, recoverable}` events, engine deadlines; no panic or engine failure crosses the boundary or stops capture (rule 17).
+- Add a versioned settings snapshot with a translation layer from current `settings_schema` keys.
 - Adapt Python application/UI controllers to commands and typed events only.
 - Keep a controlled compatibility switch during rollout; compare old and new paths before changing the default.
 - Remove Python real-time audio loops and duplicate device ownership only after the replacement path is verified. Retain Python UI and conversation logic.
 
 **Acceptance criteria**
-- Python no longer captures, transforms, buffers, schedules or plays PCM in production mode.
+- Python no longer captures, transforms, buffers, schedules or plays PCM in production mode, except Gemini Live packet exchange under Task 6A while Task 6B is not accepted.
 - Local and Gemini Live both use the Rust device/runtime owner.
 - Existing UI controls, settings, per-character voices and conversation behavior remain functional.
+- Injected engine timeout/panic leaves capture running and surfaces a typed error.
 - Rollback to the previous path is possible until owner acceptance.
 - Legacy real-time code is removed only after call-site and runtime verification.
 
@@ -256,9 +351,10 @@ Crate/module names are a starting proposal, not permission to duplicate an exist
 **Depends on:** Voice Task 7.
 
 **Scope**
-- Add runtime metrics for callback duration, queue age/depth, dropped frames, underruns, resampling/DSP time, ASR/TTS timings, first-audio latency and barge-in latency.
+- Add runtime metrics for callback duration, queue age/depth, dropped frames, underruns, resampling/DSP time, text front-end/ezafe/pitch time, ASR/TTS timings, first-audio latency, barge-in latency and level-tap latency; export through a diagnostic ring (JSON).
 - Benchmark P50/P95/P99 on the owner's Windows machine under Local and Gemini Live workloads.
-- Run long-duration capture+playback soak tests, device hot-plug tests, route-switch tests and repeated barge-in tests.
+- Measure the old Python path's per-sentence post-processing (`ffmpeg`/WAV re-encode) as an explicit baseline for comparison.
+- Run long-duration capture+playback soak tests, device hot-plug tests, route-switch tests, repeated barge-in tests and injected-fault tests.
 - Compare against Task 0 baseline and investigate regressions before cutover is declared complete.
 
 **Initial engineering targets (not measured results)**
@@ -279,10 +375,12 @@ Crate/module names are a starting proposal, not permission to duplicate an exist
 
 ## Global Definition of Done
 
-- All Voice Tasks 0–8 are implementation-complete and reviewed in dependency order.
+- All Voice Tasks 0–8 (including 0B, 1B, 1C, 6A; 6B only if approved) are implementation-complete and reviewed in dependency order.
 - Rust owns all production real-time audio I/O and processing; Python is a control/application layer only.
 - Local ASR/TTS and Gemini Live both operate through the shared runtime without competing device ownership.
 - Microphone stays active while Kira speaks; user can interrupt Kira without stopping capture.
 - Existing settings, character voice profiles and UI behavior are preserved.
+- Parity corpora pass; the default voice path no longer requires `ffmpeg` or `transformers`.
+- Voice Task 0B decisions are recorded; fault-containment behavior is verified.
 - Owner build/import, tests, real Windows audio verification, soak and performance measurements are explicitly recorded.
 - No GitHub Actions workflow is run unless the owner explicitly changes the rule.
