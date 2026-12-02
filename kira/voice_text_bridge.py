@@ -17,13 +17,7 @@ _LOGGER = logging.getLogger(__name__)
 
 
 def rust_enabled(settings=None) -> bool:
-    if settings is not None:
-        try:
-            if "voice_text_rust_enabled" in settings:
-                return bool(settings.get("voice_text_rust_enabled", False))
-        except (AttributeError, TypeError):
-            pass
-    return os.environ.get("KIRA_VOICE_TEXT_RUST", "").strip().lower() in {"1", "true", "yes", "on"}
+    return resolve_native_flag("voice_text", settings).enabled
 
 
 @functools.lru_cache(maxsize=1)
