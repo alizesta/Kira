@@ -304,6 +304,139 @@ def ddg_search(query: str, timeout: float = 15):
 GEMINI_SEARCH_URL = "https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
 
 
+GEMINI_SEARCH_RETRY_STATUSES = frozenset({400, 404, 408, 409, 429, 500, 502, 503, 504})
+
+
+def _gemini_search_models(primary: str | None = None) -> tuple[str, ...]:
+    """Selected Google Route first, then the supported Gemini Flash free chain."""
+    try:
+        from .settings_schema import GOOGLE_FREE_VISION_CHAIN
+        configured = tuple(
+            str(item).removeprefix("models/").strip()
+            for item in GOOGLE_FREE_VISION_CHAIN
+            if str(item).startswith("gemini-")
+        )
+    except Exception:  # noqa: BLE001 - keep the web-search module usable in isolation
+        configured = ("gemini-3.8-flash", "gemini-3.6-flash", "gemini-3.5-flash-lite", "gemini-3.1-flash-lite")
+
+    selected = str(primary or "").strip().removeprefix("models/")
+    # Do not revive the legacy alias as a hidden default.
+    if selected.lower() == "gemini-flash-latest":
+        selected = ""
+    candidates = []
+    for item in ((selected,) if selected else ()) + configured:
+        if item.startswith("gemini-") and item not in candidates:
+            candidates.append(item)
+    return tuple(candidates)
+
+
+def _trace_gemini_search(phase: str, operation: str, model: str, attempt: int, **fields) -> None:
+    """Write scalar, secret-safe diagnostics; logging must never affect the request."""
+    try:
+        from .request_trace import gemini_trace
+        gemini_trace(
+            phase,
+            operation=operation,
+            model=model,
+            attempt=attempt,
+            **fields,
+        )
+    except Exception:  # noqa: BLE001 - diagnostic failures must not interrupt search
+        return
+
+
+def _gemini_error_detail(response) -> str:
+    """Extract a short server error without retaining the request or response payload."""
+    detail = ""
+    try:
+        data = response.json()
+        error = data.get("error") if isinstance(data, dict) else None
+        if isinstance(error, dict):
+            detail = str(error.get("message") or "")
+        elif error:
+            detail = str(error)
+    except (AttributeError, TypeError, ValueError):
+        pass
+    if not detail:
+        try:
+            detail = str(getattr(response, "text", "") or "")
+        except Exception:  # noqa: BLE001
+            detail = ""
+    return _tidy(detail.replace("\\n", " "), 180)
+
+
+def _gemini_grounded_request(
+    parts: list[dict],
+    api_key: str,
+    primary_model: str | None,
+    timeout: float,
+    operation: str,
+    max_output_tokens: int,
+):
+    """Try the chosen Route, then free Gemini models; exhaust model fallbacks before Tavily."""
+    models = _gemini_search_models(primary_model)
+    if not models:
+        raise SearchError("مدل Gemini سازگار با Google Search در دسترس نیست.")
+    errors = []
+    for attempt, model in enumerate(models, 1):
+        _trace_gemini_search(
+            "web_search_request",
+            operation,
+            model,
+            attempt,
+            api="generateContent",
+        )
+        try:
+            response = requests.post(
+                GEMINI_SEARCH_URL.format(model=model),
+                timeout=timeout,
+                headers={"x-goog-api-key": api_key, "Content-Type": "application/json"},
+                json={
+                    "contents": [{"parts": parts}],
+                    "tools": [{"google_search": {}}],
+                    "generationConfig": {"maxOutputTokens": max_output_tokens, "temperature": 0},
+                },
+            )
+        except requests.Timeout as exc:
+            detail = type(exc).__name__
+            _trace_gemini_search(
+                "web_search_response", operation, model, attempt,
+                status_code=0, error=detail,
+            )
+            errors.append(f"{model}: timeout")
+            continue
+        except requests.RequestException as exc:
+            detail = type(exc).__name__
+            _trace_gemini_search(
+                "web_search_response", operation, model, attempt,
+                status_code=0, error=detail,
+            )
+            errors.append(f"{model}: {detail}")
+            continue
+
+        status = int(getattr(response, "status_code", 0) or 0)
+        detail = "" if status == 200 else _gemini_error_detail(response)
+        _trace_gemini_search(
+            "web_search_response",
+            operation,
+            model,
+            attempt,
+            status_code=status,
+            error=detail or None,
+        )
+        if status == 200:
+            return response, model
+        errors.append(f"{model}: HTTP {status}" + (f" ({detail})" if detail else ""))
+        # Authentication/permission errors are key/account-wide, not model-specific.
+        if status in (401, 403):
+            break
+        if status not in GEMINI_SEARCH_RETRY_STATUSES and status < 500:
+            break
+
+    summary = "؛ ".join(errors[:4]) or "پاسخی از مدل‌های Gemini دریافت نشد."
+    raise SearchError(f"Google grounding با مدل‌های رایگان Gemini ناموفق بود: {summary}")
+
+
 def parse_grounding(data: dict, query: str) -> dict:
     """Gemini's own written answer is NOT used. Only the sources Google attached, with the exact sentences they support."""
     cand = (data.get("candidates") or [{}])[0]
@@ -324,32 +457,39 @@ def parse_grounding(data: dict, query: str) -> dict:
     return {"query": query, "results": results, "date": date.today().isoformat(), "engine": "google", "mode": "fact"}
 
 
-def gemini_search(query: str, api_key: str, model: str = "gemini-flash-latest", timeout: float = 30):
+def gemini_search(query: str, api_key: str, model: str | None = None, timeout: float = 30):
+    """Google grounding using the selected Route, with free Gemini model failover and trace logging."""
     api_key = (api_key or "").strip()
     if not api_key:
         raise SearchError("کلید Gemini برای جست‌وجوی Google تنظیم نشده است.")
-    model = (model or "gemini-flash-latest").removeprefix("models/")
-    cache_key = ("google", query)
+    models = _gemini_search_models(model)
+    cache_key = ("google", models, query)
     cached = _cache_get(cache_key)
     if cached:
         return cached
+    response, used_model = _gemini_grounded_request(
+        [{"text": query[:400]}],
+        api_key,
+        model,
+        timeout,
+        "text_grounding",
+        64,
+    )
     try:
-        r = requests.post(GEMINI_SEARCH_URL.format(model=model), timeout=timeout,
-                          headers={"x-goog-api-key": api_key, "Content-Type": "application/json"},
-                          json={"contents": [{"parts": [{"text": query[:400]}]}], "tools": [{"google_search": {}}],
-                                "generationConfig": {"maxOutputTokens": 64, "temperature": 0}})
-    except requests.RequestException as exc:
-        raise SearchError(f"اتصال به Gemini برقرار نشد ({type(exc).__name__}).") from exc
-    if r.status_code == 429:
-        raise SearchError("سهمیه‌ی جست‌وجوی Google در Gemini تمام شده است.")
-    if r.status_code != 200:
-        raise SearchError(f"Gemini جست‌وجوی Google را انجام نداد ({r.status_code}).")
-    try:
-        found = parse_grounding(r.json(), query)
-    except ValueError as exc:
+        found = parse_grounding(response.json(), query)
+    except (AttributeError, TypeError, ValueError) as exc:
+        _trace_gemini_search(
+            "web_search_parse_failed", "text_grounding", used_model, 1,
+            status_code=200, error=type(exc).__name__,
+        )
         raise SearchError("پاسخ Gemini قابل خواندن نبود.") from exc
     if not found["results"]:
+        _trace_gemini_search(
+            "web_search_no_grounding", "text_grounding", used_model, 1,
+            status_code=200, error="No grounding sources returned",
+        )
         raise SearchError("Google (Gemini) منبعی برنگرداند.")
+    found["model"] = used_model
     _cache_put(cache_key, found)
     return found
 
@@ -478,8 +618,9 @@ IMAGE_QUERY_PROMPT = ("Look at the attached image(s) and write ONE web search qu
                       "error message, etc. Use the words that are written in the image when there are any. Never name a real person from "
                       "their face; describe the scene or use only a name that is written in the image. No quotes, no explanation, at most "
                       "12 words. Output only the query.")
-IMAGE_SEARCH_PROMPT = ("Use Google Search to find out what the attached image(s) show (text in the image, product, place, artwork, "
-                       "character, species, ...). Answer in at most two short sentences. Never name a real person from their face.")
+IMAGE_SEARCH_PROMPT = ("Inspect the attached image(s), infer the most useful visual identifiers, and use Google Search with one concise, "
+                       "specific query rather than copying the user's full wording. Use visible text, model names and distinctive objects. "
+                       "Return at most two short sentences. Never name a real person from their face.")
 
 
 def image_command(text: str):
@@ -497,38 +638,43 @@ def clean_query(text: str) -> str:
     return line[:200] if 2 <= len(line) <= 200 else ""
 
 
-def gemini_image_search(images: list, hint: str, api_key: str, model: str = "gemini-flash-latest", timeout: float = 45):
-    """Gemini sees the picture AND may use Google Search. Only the sources Google attached are used as evidence; the short
-    description Gemini writes is kept as an unverified note."""
+def gemini_image_search(images: list, hint: str, api_key: str, model: str | None = None, timeout: float = 45):
+    """Gemini sees the image, generates its own concise Google queries, and records every model attempt."""
     api_key = (api_key or "").strip()
     if not api_key:
         raise SearchError("کلید Gemini برای جست‌وجوی تصویری تنظیم نشده است.")
-    model = (model or "gemini-flash-latest").removeprefix("models/")
-    parts = [{"inline_data": {"mime_type": i.get("mime") or "image/png", "data": i["b64"]}} for i in images[:3] if i.get("b64")]
+    parts = [
+        {"inline_data": {"mime_type": item.get("mime") or "image/png", "data": item["b64"]}}
+        for item in images[:3] if item.get("b64")
+    ]
     if not parts:
         raise SearchError("تصویری برای جست‌وجو نبود.")
-    parts.append({"text": IMAGE_SEARCH_PROMPT + (f"\nUser's words: {hint[:300]}" if hint else "")})
+    parts.append({
+        "text": IMAGE_SEARCH_PROMPT
+        + (f"\\nContext from the user's message (use for meaning, not as a verbatim search query): {hint[:300]}" if hint else "")
+    })
+    response, used_model = _gemini_grounded_request(
+        parts, api_key, model, timeout, "image_grounding", 400
+    )
     try:
-        r = requests.post(GEMINI_SEARCH_URL.format(model=model), timeout=timeout,
-                          headers={"x-goog-api-key": api_key, "Content-Type": "application/json"},
-                          json={"contents": [{"parts": parts}], "tools": [{"google_search": {}}],
-                                "generationConfig": {"maxOutputTokens": 400, "temperature": 0}})
-    except requests.RequestException as exc:
-        raise SearchError(f"اتصال به Gemini برقرار نشد ({type(exc).__name__}).") from exc
-    if r.status_code == 429:
-        raise SearchError("سهمیه‌ی جست‌وجوی Google در Gemini تمام شده است.")
-    if r.status_code != 200:
-        raise SearchError(f"Gemini جست‌وجوی تصویری را انجام نداد ({r.status_code}).")
-    try:
-        data = r.json()
+        data = response.json()
         cand = (data.get("candidates") or [{}])[0]
         queries = (cand.get("groundingMetadata") or {}).get("webSearchQueries") or []
-        note = " ".join(str(p.get("text") or "") for p in ((cand.get("content") or {}).get("parts") or []))
-        found = parse_grounding(data, str(queries[0] if queries else (hint or "تصویر"))[:200])
-    except (ValueError, AttributeError, TypeError) as exc:
-        raise SearchError("پاسخ Gemini قابل خواندن نبود.") from exc
+        note = " ".join(str(part.get("text") or "") for part in ((cand.get("content") or {}).get("parts") or []))
+        found = parse_grounding(data, str(queries[0] if queries else "تصویر")[:200])
+    except (AttributeError, TypeError, ValueError) as exc:
+        _trace_gemini_search(
+            "web_search_parse_failed", "image_grounding", used_model, 1,
+            status_code=200, error=type(exc).__name__,
+        )
+        raise SearchError("پاسخ Gemini برای جست‌وجوی تصویری قابل خواندن نبود.") from exc
     if not found["results"]:
+        _trace_gemini_search(
+            "web_search_no_grounding", "image_grounding", used_model, 1,
+            status_code=200, error="No grounding sources returned",
+        )
         raise SearchError("Google (Gemini) برای این تصویر منبعی برنگرداند.")
+    found["model"] = used_model
     found["image_note"] = _tidy(note, 400)
     return found
 
@@ -553,9 +699,9 @@ def image_research(images: list, hint: str = "", api_key: str = "", depth: str =
             except Exception as exc:                                            # noqa: BLE001 - the vision model may be offline
                 errors.append(f"مدل بینایی عبارت جست‌وجو را نساخت ({type(exc).__name__}).")
         if not query:
-            query = clean_query(_IMAGE_SEARCH_VERBS.sub(" ", hint or ""))
         if not query:
-            raise SearchError(" | ".join(errors) or "از روی تصویر عبارتی برای جست‌وجو ساخته نشد؛ یک مدل بینایی (مثل Gemini) لازم است.")
+            reason = " | ".join(errors)
+            raise SearchError((reason + " | " if reason else "") + "مدل نتوانست از تصویر یک عبارت جست‌وجوی کوتاه بسازد؛ متن خام پیام به‌عنوان عبارت جست‌وجو استفاده نشد.")
         found = research(query, api_key, depth, query, gemini=gemini, fallback=fallback)
         if errors:
             found["note"] = (found.get("note") or "") + (" " if found.get("note") else "") + f"جست‌وجو با خودِ تصویر ممکن نشد ({errors[0]})؛ از روی توصیفِ تصویر جست‌وجو شد."
