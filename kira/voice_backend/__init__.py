@@ -1,0 +1,47 @@
+"""Qt-free Voice backend boundary.
+
+The package keeps imports lightweight; Qt-specific enumeration and listeners are
+passed to LegacyVoiceBackend by the application shell.
+"""
+from .contracts import (
+    DeviceStatus,
+    EndpointId,
+    EngineStatus,
+    Levels,
+    RouteState,
+    VoiceBackend,
+    VoiceError,
+    VoiceEvent,
+)
+from .legacy import LegacyVoiceBackend
+from .native_flags import NativeFlagResolver, NativeFlagState, resolve_native_flag, resolve_native_flags
+from .settings_map import (
+    VOICE_SETTING_KEYS,
+    VOICE_SETTING_SPECS,
+    apply_page_values,
+    apply_voice_settings,
+    collect_page_values,
+    voice_settings_snapshot,
+)
+
+__all__ = [
+    "DeviceStatus",
+    "EndpointId",
+    "EngineStatus",
+    "LegacyVoiceBackend",
+    "Levels",
+    "NativeFlagResolver",
+    "NativeFlagState",
+    "RouteState",
+    "VOICE_SETTING_KEYS",
+    "VOICE_SETTING_SPECS",
+    "VoiceBackend",
+    "VoiceError",
+    "VoiceEvent",
+    "apply_page_values",
+    "apply_voice_settings",
+    "collect_page_values",
+    "resolve_native_flag",
+    "resolve_native_flags",
+    "voice_settings_snapshot",
+]
