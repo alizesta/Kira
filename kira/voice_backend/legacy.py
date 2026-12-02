@@ -538,7 +538,7 @@ class LegacyVoiceBackend:
                     language,
                     None,
                     sensitivity=int(values.get("mic_sensitivity", 100)),
-                    barge_in=False,
+                    barge_in=bool(values.get("barge_in", DEFAULTS.get("barge_in", True))),
                     settings=values,
                     asr_manager=self.asr_manager,
                 )
