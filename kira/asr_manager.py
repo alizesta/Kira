@@ -29,15 +29,20 @@ class ASRAdapter(Protocol):
 
 
 class ShenavaASRAdapter:
-    """Process-isolated native adapter for Shenava's offline CTC recognizer."""
+    """Shenava offline CTC adapter with an opt-in isolated native worker."""
     engine_id = "shenava"
     display_name = "Shenava Koochik"
-    # Shenava is offline CTC; it does not expose genuine streaming partials.
+    # Offline CTC does not expose genuine incremental transcript hypotheses.
     capabilities = frozenset({"offline", "persian", "microphone", "final_transcripts"})
 
     def __init__(self):
         from .native_shenava import ShenavaNativeWorker
         self._worker = ShenavaNativeWorker()
+
+    @staticmethod
+    def _native_enabled():
+        value = str(os.environ.get("KIRA_ASR_RUST", "0")).strip().casefold()
+        return value not in {"", "0", "false", "no", "off", "disabled"}
 
     @property
     def default_model(self) -> str:
@@ -50,9 +55,10 @@ class ShenavaASRAdapter:
             local_voice.SHENAVA_INT8_REPO_ID: "Shenava INT8 · سبک‌تر",
             local_voice.SHENAVA_FP32_REPO_ID: "Shenava FP32 · نسخه کامل",
         }
+        backend = "native Sherpa-ONNX worker" if self._native_enabled() else "Python sherpa-onnx"
         return {
             "id": self.engine_id, "name": self.display_name,
-            "label": f"{self.display_name} · native Sherpa-ONNX worker",
+            "label": f"{self.display_name} · {backend}",
             "default_model": self.default_model,
             "models": [
                 {"id": mid, "label": labels.get(mid, mid), "size_mb": size}
@@ -62,13 +68,28 @@ class ShenavaASRAdapter:
         }
 
     def _runtime_status(self):
-        """Check the isolated worker executable; Python sherpa-onnx is not required."""
-        from .native_shenava import ShenavaNativeWorker
-        try:
-            host = ShenavaNativeWorker.resolve_host_path()
-        except FileNotFoundError:
+        if self._native_enabled():
+            from .native_shenava import ShenavaNativeWorker
+            try:
+                host = ShenavaNativeWorker.resolve_host_path()
+            except FileNotFoundError:
+                return False, "", "runtime_missing"
+            return True, str(host), ""
+
+        from importlib.metadata import PackageNotFoundError, version
+        from . import local_voice
+        if not local_voice.shenava_ready():
             return False, "", "runtime_missing"
-        return True, str(host), ""
+        try:
+            installed_version = version("sherpa-onnx")
+        except PackageNotFoundError:
+            return True, "", "runtime_version_unknown"
+        try:
+            from packaging.version import Version
+            compatible = Version("2.0.2") <= Version(installed_version) < Version("3")
+        except Exception:
+            compatible = False
+        return True, installed_version, "" if compatible else "runtime_incompatible"
 
     def inspect(self, model_id: str):
         from . import local_voice
@@ -84,10 +105,16 @@ class ShenavaASRAdapter:
         except (OSError, RuntimeError, ValueError) as exc:
             error = str(exc)
         code = runtime_error or ("" if ready else "model_missing")
-        message = "" if not code else (
-            "باینری موتور native شنوا ساخته نشده است." if code == "runtime_missing"
-            else (error or "فایل‌های مدل انتخاب‌شده در دسترس نیستند.")
-        )
+        if not code:
+            message = ""
+        elif code == "runtime_missing":
+            message = "باینری موتور native ساخته نشده است." if self._native_enabled() else "بستهٔ sherpa-onnx نصب نیست."
+        elif code == "runtime_incompatible":
+            message = "نسخهٔ sherpa-onnx با این نسخهٔ Kira سازگار نیست."
+        elif code == "runtime_version_unknown":
+            message = "نسخهٔ نصب‌شدهٔ sherpa-onnx قابل تشخیص نیست."
+        else:
+            message = error or "فایل‌های مدل انتخاب‌شده در دسترس نیستند."
         return {
             "engine_id": self.engine_id, "engine_name": self.display_name,
             "model_id": model_id, "runtime_installed": installed,
@@ -101,10 +128,13 @@ class ShenavaASRAdapter:
         from . import local_voice
         installed, runtime_path, runtime_error = self._runtime_status()
         if not installed:
-            raise ASRError("runtime_missing", "باینری موتور native شنوا نصب/ساخته نشده است.",
-                           engine_id=self.engine_id, model_id=model_id)
+            message = "باینری موتور native شنوا ساخته نشده است." if self._native_enabled() else "موتور ASR شنوا نصب نیست."
+            raise ASRError("runtime_missing", message, engine_id=self.engine_id, model_id=model_id)
         if runtime_error:
-            raise ASRError(runtime_error, f"موتور native شنوا قابل اجرا نیست: {runtime_path}",
+            message = ("نسخهٔ sherpa-onnx با Kira سازگار نیست."
+                       if runtime_error == "runtime_incompatible" else
+                       "نسخهٔ sherpa-onnx قابل تشخیص نیست.")
+            raise ASRError(runtime_error, f"{message} (نسخه/مسیر: {runtime_path or 'نامشخص'})",
                            engine_id=self.engine_id, model_id=model_id)
         try:
             local_voice._resolve_shenava_model_files(model_id)
@@ -113,6 +143,9 @@ class ShenavaASRAdapter:
                            engine_id=self.engine_id, model_id=model_id) from exc
 
     def initialize(self, model_id: str):
+        if not self._native_enabled():
+            from . import local_voice
+            return local_voice.load_shenava(model_id)
         try:
             return self._worker.initialize(model_id)
         except FileNotFoundError as exc:
@@ -124,6 +157,9 @@ class ShenavaASRAdapter:
                            engine_id=self.engine_id, model_id=model_id) from exc
 
     def transcribe(self, audio, sample_rate, model_id):
+        if not self._native_enabled():
+            from . import local_voice
+            return local_voice.transcribe_shenava(audio, sample_rate, model_id)
         try:
             return self._worker.transcribe(audio, sample_rate, model_id)
         except NativeASRError as exc:
@@ -133,6 +169,9 @@ class ShenavaASRAdapter:
                            engine_id=self.engine_id, model_id=model_id) from exc
 
     def transcribe_file(self, path, model_id):
+        if not self._native_enabled():
+            from . import local_voice
+            return local_voice.transcribe_shenava_file(path, model_id)
         from . import local_voice
         samples = local_voice.read_pcm_wav(path)
         return self.transcribe(samples, local_voice.SHENAVA_SAMPLE_RATE, model_id)
@@ -140,14 +179,18 @@ class ShenavaASRAdapter:
     def install(self, model_id, cancel_event=None):
         from . import local_voice
         return local_voice.install_and_download_shenava_asr(
-            model_id, cancel_event=cancel_event, install_runtime=False
+            model_id, cancel_event=cancel_event, install_runtime=not self._native_enabled()
         )
 
     def cancel_current(self):
-        return self._worker.cancel_current()
+        return self._worker.cancel_current() if self._native_enabled() else False
 
     def shutdown(self):
-        self._worker.shutdown()
+        if self._native_enabled():
+            self._worker.shutdown()
+        else:
+            from . import local_voice
+            local_voice.unload_shenava()
 
 
 class ASRManager:
