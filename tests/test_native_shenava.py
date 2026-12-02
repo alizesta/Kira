@@ -76,6 +76,38 @@ class NativeShenavaTests(unittest.TestCase):
             worker._read_line(0.001)
         self.assertEqual(caught.exception.code, "inference_timeout")
 
+    def test_cancelled_native_decode_has_a_distinct_error_code(self):
+        worker = ShenavaNativeWorker()
+        process = SimpleNamespace(stdin=io.StringIO(), poll=lambda: None, kill=mock.Mock())
+        worker._process = process
+        with mock.patch.object(worker, "_start_locked", return_value=process), \
+             mock.patch.object(worker, "_discard_process"), \
+             mock.patch("kira.local_voice._resample_mono_float32",
+                        return_value=np.asarray([0.1], dtype=np.float32)):
+            def cancel_while_waiting(_timeout):
+                worker.cancel_current()
+                raise NativeASRError("runtime_incompatible", "child terminated")
+            with mock.patch.object(worker, "_read_line", side_effect=cancel_while_waiting):
+                with self.assertRaises(NativeASRError) as caught:
+                    worker.transcribe([0.1], 16_000, "fixture-model")
+        self.assertEqual(caught.exception.code, "cancelled")
+        process.kill.assert_called_once_with()
+
+    def test_response_reader_rejects_an_oversized_json_line(self):
+        class FakeStream:
+            def readline(self, limit):
+                return "x" * limit
+
+        worker = ShenavaNativeWorker()
+        output = queue.Queue(maxsize=2)
+        process = SimpleNamespace(stdout=FakeStream())
+        with mock.patch.object(ShenavaNativeWorker, "MAX_PROTOCOL_LINE_BYTES", 8):
+            worker._reader_loop(process, output)
+        ok, message = output.get_nowait()
+        self.assertFalse(ok)
+        self.assertIn("bounded", message)
+
+
     def test_mismatched_response_turn_destroys_the_worker(self):
         worker = ShenavaNativeWorker()
         stdin = io.StringIO()
