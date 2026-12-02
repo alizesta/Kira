@@ -452,10 +452,15 @@ def _gemini_grounded_request(
 
 
 def parse_grounding(data: dict, query: str) -> dict:
-    """Gemini's own written answer is NOT used. Only the sources Google attached, with the exact sentences they support."""
+    """Return Google's source evidence and the concise queries used for grounding."""
     cand = (data.get("candidates") or [{}])[0]
     meta = cand.get("groundingMetadata") or {}
     chunks = meta.get("groundingChunks") or []
+    search_queries = [
+        str(item).strip()[:160]
+        for item in (meta.get("webSearchQueries") or [])
+        if str(item).strip()
+    ]
     quotes: dict[int, list[str]] = {}
     for sup in meta.get("groundingSupports") or []:
         seg = (sup.get("segment") or {}).get("text") or ""
@@ -468,11 +473,26 @@ def parse_grounding(data: dict, query: str) -> dict:
         if url.startswith("http"):
             results.append({"title": _tidy(web.get("title") or urlparse(url).netloc, 140), "url": url,
                             "snippet": _tidy(" ".join(quotes.get(i, [])), 500), "text": ""})
-    return {"query": query, "results": results, "date": date.today().isoformat(), "engine": "google", "mode": "fact"}
+    return {
+        "query": search_queries[0] if search_queries else query,
+        "search_queries": search_queries,
+        "results": results,
+        "date": date.today().isoformat(),
+        "engine": "google",
+        "mode": "fact",
+    }
+
+
+GEMINI_GOOGLE_SEARCH_PROMPT = (
+    "Understand the user's request and create ONE short, precise search query (usually 3-10 words). "
+    "Do not search the whole conversational sentence verbatim. Ignore greetings, politeness and filler. "
+    "Preserve exact names, model numbers and dates when relevant. Use Google Search for that query "
+    "and ground the answer in returned sources. Do not add facts.\n\nUser request: "
+)
 
 
 def gemini_search(query: str, api_key: str, model: str | None = None, timeout: float = 30):
-    """Google grounding using the selected Route, with free Gemini model failover and trace logging."""
+    """Generate a concise query and run native Google Search in one Gemini request."""
     api_key = (api_key or "").strip()
     if not api_key:
         raise SearchError("کلید Gemini برای جست‌وجوی Google تنظیم نشده است.")
@@ -482,7 +502,7 @@ def gemini_search(query: str, api_key: str, model: str | None = None, timeout: f
     if cached:
         return cached
     response, used_model = _gemini_grounded_request(
-        [{"text": query[:400]}],
+        [{"text": GEMINI_GOOGLE_SEARCH_PROMPT + query[:600]}],
         api_key,
         model,
         timeout,
