@@ -169,33 +169,76 @@ impl PcmFramer {
     }
 }
 
-/// Linear resampler for F32/I16 interleaved frames. Channel-count changes are
-/// deterministic: equal layouts pass through, mono is duplicated, and other
-/// layouts are averaged to mono before expansion.
+/// Linear resampler for F32/I16 interleaved frames. It preserves a cumulative
+/// output sample clock across arbitrary worker chunks; rounding each 512-sample
+/// block independently would drift at rates such as 44.1 kHz -> 16 kHz.
 pub struct LinearResampler {
     input: AudioSpec,
     output: AudioSpec,
+    input_frames_seen: u64,
+    output_frames_emitted: u64,
+    active_turn_epoch: Option<u64>,
+    initialized: bool,
+    history: Box<[f32]>,
+    history_capacity_frames: usize,
+    history_valid_frames: usize,
+    history_start_frame: u64,
 }
 impl LinearResampler {
-    pub fn new(input: AudioSpec, output: AudioSpec) -> Self { Self { input, output } }
+    pub fn new(input: AudioSpec, output: AudioSpec) -> Self {
+        let output_rate = u64::from(output.sample_rate_hz());
+        let half_lag = (u64::from(input.sample_rate_hz()) + output_rate * 2 - 1) / (output_rate * 2);
+        // Supported audio endpoints are far below this bound. A fixed cap keeps
+        // history storage predictable even for a malformed rate configuration.
+        let history_capacity_frames = (half_lag.saturating_add(2).min(64) as usize).max(2);
+        let history_samples = history_capacity_frames.saturating_mul(usize::from(input.channels()));
+        Self {
+            input,
+            output,
+            input_frames_seen: 0,
+            output_frames_emitted: 0,
+            active_turn_epoch: None,
+            initialized: false,
+            history: vec![0.0; history_samples].into_boxed_slice(),
+            history_capacity_frames,
+            history_valid_frames: 0,
+            history_start_frame: 0,
+        }
+    }
+
+    fn rounded_scaled_index(index: u64, source_rate: u32, target_rate: u32) -> AudioResult<u64> {
+        let numerator = u128::from(index) * u128::from(target_rate);
+        let denominator = u128::from(source_rate);
+        let whole = numerator / denominator;
+        let remainder = numerator % denominator;
+        let doubled = remainder * 2;
+        let rounded = if doubled > denominator || (doubled == denominator && whole % 2 == 1) {
+            whole + 1
+        } else {
+            whole
+        };
+        u64::try_from(rounded).map_err(|_| AudioError::InvalidBuffer("resampled sample index overflow"))
+    }
 
     /// Build a complete output frame without allocating; timestamps, sequence
-    /// and turn epoch are preserved while the sample index is rescaled.
+    /// and turn epoch are preserved while the sample index is mapped to output time.
     pub fn process_frame(&mut self, input: &AudioFrame, mut output: AudioBuffer) -> AudioResult<AudioFrame> {
-        let written = self.process(input, &mut output)?;
-        let channels = usize::from(self.output.channels());
-        if written % channels != 0 {
-            return Err(AudioError::InvalidBuffer("resampler produced an unaligned frame"));
-        }
-        let scaled_index = (u128::from(input.metadata.first_sample_index)
-            * u128::from(self.output.sample_rate_hz())
-            + u128::from(self.input.sample_rate_hz()) / 2)
-            / u128::from(self.input.sample_rate_hz());
-        let first_sample_index = u64::try_from(scaled_index)
-            .map_err(|_| AudioError::InvalidBuffer("resampled sample index overflow"))?;
+        let expected_first = if !self.initialized
+            || self.active_turn_epoch != Some(input.metadata.turn_epoch)
+            || self.input_frames_seen != input.metadata.first_sample_index
+        {
+            Self::rounded_scaled_index(
+                input.metadata.first_sample_index,
+                self.input.sample_rate_hz(),
+                self.output.sample_rate_hz(),
+            )?
+        } else {
+            self.output_frames_emitted
+        };
+        self.process(input, &mut output)?;
         let metadata = crate::FrameMetadata {
             sequence: input.metadata.sequence,
-            first_sample_index,
+            first_sample_index: expected_first,
             captured_at_ns: input.metadata.captured_at_ns,
             turn_epoch: input.metadata.turn_epoch,
         };
@@ -210,6 +253,81 @@ impl LinearResampler {
             }
             AudioBuffer::I16 { samples, .. } => f32::from(samples[index]) / 32768.0,
         }
+    }
+
+    fn sample_at_global(
+        &self,
+        input: &AudioFrame,
+        input_start: u64,
+        input_frames: usize,
+        global_frame: u64,
+        channel: usize,
+    ) -> f32 {
+        let source_channels = usize::from(self.input.channels());
+        let input_end = input_start.saturating_add(input_frames as u64);
+        if global_frame < input_start {
+            if global_frame >= self.history_start_frame {
+                let history_frame = (global_frame - self.history_start_frame) as usize;
+                if history_frame < self.history_valid_frames {
+                    let index = history_frame * source_channels + channel;
+                    if let Some(value) = self.history.get(index) {
+                        return if value.is_finite() { value.clamp(-1.0, 1.0) } else { 0.0 };
+                    }
+                }
+            }
+            // At stream start there is no earlier sample; hold the first sample.
+            return if input_frames == 0 { 0.0 } else { Self::sample_at(input, channel) };
+        }
+        if global_frame >= input_end {
+            if input_frames == 0 { return 0.0; }
+            return Self::sample_at(input, (input_frames - 1) * source_channels + channel);
+        }
+        let local_frame = (global_frame - input_start) as usize;
+        Self::sample_at(input, local_frame * source_channels + channel)
+    }
+
+    fn source_value(
+        &self,
+        input: &AudioFrame,
+        input_start: u64,
+        input_frames: usize,
+        global_frame: u64,
+        target_channel: usize,
+    ) -> f32 {
+        let source_channels = usize::from(self.input.channels());
+        let target_channels = usize::from(self.output.channels());
+        if source_channels == target_channels {
+            return self.sample_at_global(input, input_start, input_frames, global_frame, target_channel);
+        }
+        if source_channels == 1 {
+            return self.sample_at_global(input, input_start, input_frames, global_frame, 0);
+        }
+        // Downmix any non-mono layout to mono before expanding it. This avoids
+        // arbitrary channel routing when a device layout changes.
+        let mut sum = 0.0f64;
+        for channel in 0..source_channels {
+            sum += f64::from(self.sample_at_global(input, input_start, input_frames, global_frame, channel));
+        }
+        (sum / source_channels as f64).clamp(-1.0, 1.0) as f32
+    }
+
+    fn remember_history(&mut self, input: &AudioFrame, input_start: u64, input_frames: usize) {
+        if input_frames == 0 { return; }
+        let source_channels = usize::from(self.input.channels());
+        let input_end = input_start.saturating_add(input_frames as u64);
+        let valid = self.history_capacity_frames.min(
+            input_frames.saturating_add(self.history_valid_frames),
+        );
+        let history_start = input_end.saturating_sub(valid as u64);
+        for frame_offset in 0..valid {
+            let global_frame = history_start + frame_offset as u64;
+            for channel in 0..source_channels {
+                let value = self.sample_at_global(input, input_start, input_frames, global_frame, channel);
+                self.history[frame_offset * source_channels + channel] = value;
+            }
+        }
+        self.history_start_frame = history_start;
+        self.history_valid_frames = valid;
     }
 }
 impl Resampler for LinearResampler {
@@ -230,60 +348,99 @@ impl Resampler for LinearResampler {
             return Err(AudioError::InvalidBuffer("resampler input is not channel aligned"));
         }
         let input_frames = input_samples / source_channels;
-        let target_frames = resampled_frame_count(input_frames, self.input.sample_rate_hz(), self.output.sample_rate_hz())?;
+        if input_frames == 0 {
+            match output {
+                AudioBuffer::F32 { valid_samples, .. } | AudioBuffer::I16 { valid_samples, .. } => *valid_samples = 0,
+            }
+            return Ok(0);
+        }
+
+        let input_start = input.metadata.first_sample_index;
+        let continuous = self.initialized
+            && self.active_turn_epoch == Some(input.metadata.turn_epoch)
+            && self.input_frames_seen == input_start;
+        if !continuous {
+            self.history_valid_frames = 0;
+            self.history_start_frame = input_start;
+            self.input_frames_seen = input_start;
+            self.output_frames_emitted = Self::rounded_scaled_index(
+                input_start, self.input.sample_rate_hz(), self.output.sample_rate_hz(),
+            )?;
+            self.active_turn_epoch = Some(input.metadata.turn_epoch);
+            self.initialized = true;
+        }
+
+        let input_count = u64::try_from(input_frames)
+            .map_err(|_| AudioError::InvalidBuffer("input frame count exceeds clock range"))?;
+        let input_end = input_start.checked_add(input_count)
+            .ok_or(AudioError::InvalidBuffer("input sample clock overflow"))?;
+        let target_end = Self::rounded_scaled_index(
+            input_end, self.input.sample_rate_hz(), self.output.sample_rate_hz(),
+        )?;
+        let output_start = self.output_frames_emitted;
+        let target_frames = usize::try_from(target_end.saturating_sub(output_start))
+            .map_err(|_| AudioError::InvalidBuffer("resampled frame count exceeds address space"))?;
         let target_samples = target_frames.checked_mul(target_channels)
             .ok_or(AudioError::InvalidBuffer("resampler output size overflow"))?;
         if target_samples > output.capacity_samples() {
             return Err(AudioError::InvalidBuffer("resampler output capacity is too small"));
         }
-        let source_value = |frame_index: usize, channel: usize| -> f32 {
-            if source_channels == target_channels {
-                Self::sample_at(input, frame_index * source_channels + channel)
-            } else if source_channels == 1 {
-                Self::sample_at(input, frame_index)
-            } else {
-                let mut sum = 0.0f64;
-                for ch in 0..source_channels {
-                    sum += f64::from(Self::sample_at(input, frame_index * source_channels + ch));
-                }
-                (sum / source_channels as f64) as f32
-            }
-        };
+
         match output {
             AudioBuffer::F32 { samples, valid_samples } => {
                 for out_frame in 0..target_frames {
-                    let position = out_frame as f64 * f64::from(self.input.sample_rate_hz()) / f64::from(self.output.sample_rate_hz());
-                    let left = (position.floor() as usize).min(input_frames.saturating_sub(1));
-                    let right = (left + 1).min(input_frames.saturating_sub(1));
+                    let global_output_frame = output_start + out_frame as u64;
+                    let position = global_output_frame as f64
+                        * f64::from(self.input.sample_rate_hz())
+                        / f64::from(self.output.sample_rate_hz());
+                    let left = position.floor().max(0.0) as u64;
+                    let right = left.saturating_add(1);
                     let fraction = (position - left as f64).clamp(0.0, 1.0) as f32;
-                    for ch in 0..target_channels {
-                        let a = source_value(left, ch);
-                        let b = source_value(right, ch);
-                        samples[out_frame * target_channels + ch] = (a + (b - a) * fraction).clamp(-1.0, 1.0);
+                    for channel in 0..target_channels {
+                        let a = self.source_value(input, input_start, input_frames, left, channel);
+                        let b = self.source_value(input, input_start, input_frames, right, channel);
+                        samples[out_frame * target_channels + channel] = (a + (b - a) * fraction).clamp(-1.0, 1.0);
                     }
                 }
                 *valid_samples = target_samples;
             }
             AudioBuffer::I16 { samples, valid_samples } => {
                 for out_frame in 0..target_frames {
-                    let position = out_frame as f64 * f64::from(self.input.sample_rate_hz()) / f64::from(self.output.sample_rate_hz());
-                    let left = (position.floor() as usize).min(input_frames.saturating_sub(1));
-                    let right = (left + 1).min(input_frames.saturating_sub(1));
+                    let global_output_frame = output_start + out_frame as u64;
+                    let position = global_output_frame as f64
+                        * f64::from(self.input.sample_rate_hz())
+                        / f64::from(self.output.sample_rate_hz());
+                    let left = position.floor().max(0.0) as u64;
+                    let right = left.saturating_add(1);
                     let fraction = (position - left as f64).clamp(0.0, 1.0) as f32;
-                    for ch in 0..target_channels {
-                        let a = source_value(left, ch);
-                        let b = source_value(right, ch);
+                    for channel in 0..target_channels {
+                        let a = self.source_value(input, input_start, input_frames, left, channel);
+                        let b = self.source_value(input, input_start, input_frames, right, channel);
                         let value = (a + (b - a) * fraction).clamp(-1.0, 1.0);
-                        samples[out_frame * target_channels + ch] = (value * 32768.0).round().clamp(-32768.0, 32767.0) as i16;
+                        samples[out_frame * target_channels + channel] =
+                            (value * 32768.0).round().clamp(-32768.0, 32767.0) as i16;
                     }
                 }
                 *valid_samples = target_samples;
             }
         }
+
+        // Update cumulative clocks only after the output was fully written.
+        self.remember_history(input, input_start, input_frames);
+        self.input_frames_seen = input_end;
+        self.output_frames_emitted = target_end;
         Ok(target_samples)
     }
 
-    fn reset(&mut self) {}
+    fn reset(&mut self) {
+        self.input_frames_seen = 0;
+        self.output_frames_emitted = 0;
+        self.active_turn_epoch = None;
+        self.initialized = false;
+        self.history_valid_frames = 0;
+        self.history_start_frame = 0;
+        self.history.fill(0.0);
+    }
 }
 
 #[cfg(test)]
@@ -314,6 +471,37 @@ mod tests {
         let mut integers = [0i16; 4];
         f32_to_i16(&[f32::NEG_INFINITY, -1.0, 0.5, 1.0], &mut integers).expect("to i16");
         assert_eq!(integers, [0, i16::MIN, 16_384, i16::MAX]);
+    }
+
+    #[test]
+    fn resampler_cumulative_clock_does_not_drift_for_44100_to_16000() {
+        let input_spec = AudioSpec::new(44_100, 1, SampleFormat::F32).expect("input spec");
+        let output_spec = AudioSpec::new(16_000, 1, SampleFormat::F32).expect("output spec");
+        let mut resampler = LinearResampler::new(input_spec, output_spec);
+        let mut total_output = 0u64;
+        for chunk in 0..100u64 {
+            let mut input_buffer = AudioBuffer::new(SampleFormat::F32, 512);
+            input_buffer.f32_capacity_mut().expect("input storage").fill(0.25);
+            input_buffer.set_valid_samples(512).expect("input valid length");
+            let input = AudioFrame::new(
+                input_spec,
+                FrameMetadata {
+                    sequence: chunk,
+                    first_sample_index: chunk * 512,
+                    captured_at_ns: chunk * 1_000_000,
+                    turn_epoch: 7,
+                },
+                input_buffer,
+            ).expect("input frame");
+            let output_buffer = AudioBuffer::new(SampleFormat::F32, 200);
+            let output = resampler.process_frame(&input, output_buffer).expect("resample frame");
+            assert_eq!(output.metadata.first_sample_index, total_output);
+            total_output += output.frame_count() as u64;
+        }
+        assert_eq!(
+            total_output as usize,
+            resampled_frame_count(51_200, 44_100, 16_000).expect("total count"),
+        );
     }
 
     #[test]
