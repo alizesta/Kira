@@ -214,11 +214,20 @@ class ChatController(WindowFeatureController):
                 return
         attachments = self._maybe_attach_eye_frame(text, attachments, detail=_eye_detail)
         self.feature_controller("session")._ensure_session_conversation(self.context.state.cur)
+        request_metadata = {}
+        if _replace_user:
+            turn_id = str(
+                _turn_id or getattr(self.context.session, "application_turn_id", "") or ""
+            ).strip()
+            if not turn_id:
+                raise ValueError("A stable turn ID is required to regenerate a reply")
+            request_metadata = {"replace_user": True, "turn_id": turn_id}
         result = self.context.services.chat_application_service.submit_message(
             self.context.state.cur.session_id, text, attachments, voice,
             busy=self.context.session.busy,
             conversation_id=self.context.state.cur.conversation_id,
             character_id=self.context.state.cur.cid,
+            metadata=request_metadata or None,
         )
         if not result.accepted:
             return
