@@ -280,6 +280,12 @@ class LifecycleController(WindowFeatureController):
         if bubble is None:
             return
         companion = self.context.adapters.companion
+        game_mode_btn = self.context.views.game_mode_btn
+        if not getattr(bubble, "_eye_vision_connected", False):
+            bubble.eyeVisionToggled.connect(game_mode_btn.setChecked)
+            game_mode_btn.toggled.connect(bubble.set_eye_vision)
+            bubble.set_eye_vision(game_mode_btn.isChecked())
+            bubble._eye_vision_connected = True
         if not getattr(companion, "_bubble_chat_button_connected", False):
             companion.chat_requested.connect(lambda b=bubble, c=companion: b.open_composer(c))
             companion._bubble_chat_button_connected = True
