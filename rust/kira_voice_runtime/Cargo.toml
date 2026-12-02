@@ -11,6 +11,4 @@ name = "kira_voice_runtime"
 crate-type = ["rlib"]
 
 [dependencies]
-
-[dependencies]
 cpal = { version = "0.16.0", default-features = true }
