@@ -59,8 +59,8 @@ pub fn resolve_prosody(emotions:&[&str],intensity:Option<f32>)->ProsodyProfile {
         neutral_value+(target-neutral_value)*level
     };
     let secondary_value=secondary;
-    let comma=blend(neutral.comma as f32,primary.comma as f32,secondary_value.map(|s|s.comma as f32)).round() as u32;
-    let sentence=blend(neutral.sentence as f32,primary.sentence as f32,secondary_value.map(|s|s.sentence as f32)).round() as u32;
+    let comma=blend(neutral.comma as f32,primary.comma as f32,secondary_value.map(|s|s.comma as f32)).round_ties_even() as u32;
+    let sentence=blend(neutral.sentence as f32,primary.sentence as f32,secondary_value.map(|s|s.sentence as f32)).round_ties_even() as u32;
     ProsodyProfile {
         length_scale:clamp(blend(neutral.length,primary.length,secondary_value.map(|s|s.length)),0.82,1.22),
         noise_scale:clamp(blend(neutral.noise,primary.noise,secondary_value.map(|s|s.noise)),0.5,0.9),
@@ -68,7 +68,7 @@ pub fn resolve_prosody(emotions:&[&str],intensity:Option<f32>)->ProsodyProfile {
         gain_db:clamp(blend(neutral.gain,primary.gain,secondary_value.map(|s|s.gain)),-2.5,1.5),
         pitch_semitones:clamp(blend(neutral.pitch,primary.pitch,secondary_value.map(|s|s.pitch)),-0.55,0.55),
         pause_comma_ms:comma.clamp(70,240),pause_sentence_ms:sentence.clamp(140,480),
-        emotion_ids:ids,intensity:(level*100.0).round() as u8
+        emotion_ids:ids,intensity:(level*100.0).round_ties_even() as u8
     }
 }
 pub fn split_comma_clauses(input:&str)->Vec<String> {
