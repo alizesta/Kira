@@ -1440,7 +1440,7 @@ class SessionController(WindowFeatureController):
                 if lang == "fa" else "This message has no replaceable turn identity."
             )
             return False
-        if session.busy or service.pending_count(session.session_id):
+        if session.busy or service.has_pending_work(session.session_id):
             self.context.views.status.setText(
                 "برای ویرایش یا تولید دوباره، ابتدا پاسخ فعلی را متوقف یا کامل کن."
                 if lang == "fa" else "Finish or stop the current response before replacing this turn."
