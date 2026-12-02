@@ -455,7 +455,7 @@ Crate/module names are a starting proposal, not permission to duplicate an exist
 
 ## Voice Task 7 — Routing, PyO3 Cutover & Legacy Retirement
 
-**Status:** [ ] BLOCKED — AFTER TASKS 4, 5 AND 6A
+**Status:** [ ] IN_PROGRESS — @Hana; DEPENDENCY IMPLEMENTATIONS 4, 5 AND 6A COMPLETE; OWNER ACCEPTANCE STILL PENDING.
 
 **Depends on:** Voice Tasks 4, 5 and 6A (6B optional).
 
