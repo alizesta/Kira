@@ -665,7 +665,6 @@ class GeminiLiveWorker(QThread):
             )
             self._video_ready.set()
             self.state_changed.emit("gemini_connecting")
-            speaking = False
             while not self._stop.is_set():
                 for raw_event in self._rust_transport.drain_events():
                     try:
@@ -701,13 +700,13 @@ class GeminiLiveWorker(QThread):
                 with self._playback_lock:
                     if level >= 0.0015:
                         self._output_silence_buffers = 0
-                        if not speaking:
-                            speaking = True
+                        if not self._output_speaking:
+                            self._output_speaking = True
                             transition = True
                     else:
                         self._output_silence_buffers += 1
-                        if speaking and self._output_silence_buffers >= 8:
-                            speaking = False
+                        if self._output_speaking and self._output_silence_buffers >= 8:
+                            self._output_speaking = False
                             transition = False
                 self.audio_level.emit(min(1.0, level * 4.0))
                 if transition is not None:
