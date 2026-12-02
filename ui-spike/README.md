@@ -20,8 +20,9 @@ The sample reply is local fixture text. There is no Kira Core, KiraBridge, provi
 | vite | 8.4.1 | MIT | Dev server and bundler |
 | @vitejs/plugin-react | 6.3.1 | MIT | React transform |
 | glisse | 1.0.1 | MIT | Liquid-glass primitives |
+| @tauri-apps/cli | 2.13.0 | Apache-2.0 OR MIT | Tauri dev/build CLI |
 
-Tauri and tauri-build use Cargo major version 2 (MIT OR Apache-2.0). No production dependency was added. Exact JS pins are in package.json. package-lock.json and Cargo.lock must be generated during the owner-run install so the resolved transitive graph is captured.
+Tauri 2.13.0 and tauri-build 2.8.0 use Apache-2.0 OR MIT. No production dependency was added. All direct JavaScript and Rust crate versions are pinned. package-lock.json and Cargo.lock must be generated during the owner-run install so the resolved transitive graph is captured.
 
 ## Prerequisites
 - Node.js 22.12+ for Vite 8.
@@ -36,7 +37,9 @@ In this directory:
     npm run build
     python qt_host.py
 
-For Tauri, install the Tauri v2 CLI as a local development tool after confirming the Rust toolchain, then run its dev command from this directory. The Tauri scaffold is intentionally not wired into the production app.
+For Tauri/WebView2, after the frontend install, run:
+    npm run tauri dev
+The Tauri scaffold is intentionally not wired into the production app.
 
 ## Measurements to record in docs/UI_PLATFORM_DECISION.md
 1. Confirm live refraction over the marked backdrop in each host; frost-only is not a pass.
