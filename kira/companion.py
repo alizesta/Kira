@@ -109,7 +109,6 @@ class CompanionWindow(QWidget):
     visibility = Signal(bool)
     geometry_changed = Signal()
     chat_requested = Signal()
-    PENCIL_ROW = 30                                          # strip under the round profile that holds the pencil button
 
     def __init__(self, animator):
         super().__init__(None, Qt.Tool | Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint
@@ -125,7 +124,7 @@ class CompanionWindow(QWidget):
         self._layout = QVBoxLayout(self)
         self._layout.setContentsMargins(0, 0, 0, 0)
         self._layout.addWidget(self.view)
-        self.chat_button = QToolButton(self)
+        self.chat_button = QToolButton(self.view)
         self.chat_button.setText("✎")
         self.chat_button.setToolTip("باز کردن گفت‌وگو")
         self.chat_button.setAccessibleName("باز کردن گفت‌وگو")
@@ -172,8 +171,8 @@ class CompanionWindow(QWidget):
         if self.view.portrait_mode:
             self._portrait_height = int(max(96, min(170, h)))
             side = self._portrait_height
-            self._layout.setContentsMargins(0, 0, 0, self.PENCIL_ROW)
-            self.resize(side, side + self.PENCIL_ROW)
+            self._layout.setContentsMargins(0, 0, 0, 0)
+            self.resize(side, side)
             return
         self._layout.setContentsMargins(0, 0, 0, 0)
         self._normal_height = int(max(300, min(1100, h)))
@@ -193,9 +192,9 @@ class CompanionWindow(QWidget):
     def resizeEvent(self, e):
         super().resizeEvent(e)
         margin = 6
-        if self.view.portrait_mode:                          # pencil centred under the profile picture
-            x = max(0, (self.width() - self.chat_button.width()) // 2)
-            y = max(0, self.height() - self.PENCIL_ROW + (self.PENCIL_ROW - self.chat_button.height()) // 2)
+        if self.view.portrait_mode:                          # pencil sits inside the lower edge of the circular portrait
+            x = max(0, (self.view.width() - self.chat_button.width()) // 2)
+            y = max(0, self.view.height() - self.chat_button.height() - 10)
         else:
             x = max(margin, self.width() - self.chat_button.width() - margin)
             y = max(margin, self.height() - self.chat_button.height() - margin)
