@@ -24,6 +24,11 @@ from .contracts import (
 from .native_flags import NativeFlagResolver, resolve_native_flags
 from .settings_map import VOICE_SETTING_KEYS, apply_voice_settings
 from .settings_map import CHARACTER_TTS_PROFILES_KEY
+from .routing import (
+    apply_versioned_voice_settings,
+    resolve_voice_route,
+    versioned_voice_settings_snapshot,
+)
 
 
 _LOGGER = logging.getLogger(__name__)
@@ -451,19 +456,65 @@ class LegacyVoiceBackend:
         if selected not in {"local", "gemini_live"}:
             raise ValueError("route must be 'local' or 'gemini_live'")
         if callable(self.route_setter):
-            result = self.route_setter(selected, str(reason or ""))
-            if isinstance(result, RouteState):
-                state = result
-            elif isinstance(result, Mapping):
-                state = RouteState(str(result.get("route") or selected),
-                                   str(result.get("reason") or reason))
+            try:
+                result = self.route_setter(selected, str(reason or ""))
+            except Exception as exc:
+                if selected != "gemini_live":
+                    self._emit("Error", operation="set_route", code="route_switch_failed",
+                               message=f"{type(exc).__name__}: {exc}")
+                    raise
+                local_ready = self.voice_service is not None and getattr(self.voice_service, "speaker", None) is not None
+                try:
+                    decision = resolve_voice_route(
+                        selected,
+                        local_ready=local_ready,
+                        gemini_live_ready=False,
+                        allow_local_fallback=bool(self.settings.get("voice_local_fallback", False)),
+                    )
+                except (RuntimeError, ValueError) as policy_error:
+                    self._emit("Error", operation="set_route", code="route_unavailable",
+                               message=str(policy_error))
+                    raise policy_error from exc
+                fallback_reason = f"{decision.fallback_reason}: {type(exc).__name__}: {exc}"
+                try:
+                    fallback_result = self.route_setter(decision.active, fallback_reason)
+                except Exception as fallback_error:
+                    self._emit("Error", operation="set_route", code="local_fallback_failed",
+                               message=f"{type(fallback_error).__name__}: {fallback_error}")
+                    raise RuntimeError("Gemini Live failed and Local fallback could not start") from fallback_error
+                if isinstance(fallback_result, RouteState):
+                    state = fallback_result
+                elif isinstance(fallback_result, Mapping):
+                    state = RouteState(str(fallback_result.get("route") or decision.active),
+                                       str(fallback_result.get("reason") or fallback_reason))
+                else:
+                    state = RouteState(decision.active, fallback_reason)
+                self._emit("RouteFallback", requested=selected, active=state.route,
+                           reason=state.reason)
             else:
-                state = RouteState(selected, str(reason or ""))
+                if isinstance(result, RouteState):
+                    state = result
+                elif isinstance(result, Mapping):
+                    state = RouteState(str(result.get("route") or selected),
+                                       str(result.get("reason") or reason))
+                else:
+                    state = RouteState(selected, str(reason or ""))
         else:
             state = RouteState(selected, str(reason or ""))
         self.update_settings({"voice_engine": state.route})
         self._emit("RouteChanged", route=state.route, reason=state.reason)
         return state
+
+    def settings_snapshot(self) -> dict[str, Any]:
+        """Return the versioned bridge snapshot without mutating legacy settings."""
+        return versioned_voice_settings_snapshot(self.settings)
+
+    def apply_settings_snapshot(
+        self, payload: Mapping[str, Any], *, persist: bool = False
+    ) -> dict[str, Any]:
+        """Apply a validated v1 snapshot while preserving non-Voice settings and profiles."""
+        values = apply_versioned_voice_settings({}, payload)
+        return self.update_settings(values, persist=persist)
 
     def update_settings(self, values: dict[str, Any], *, persist: bool = False) -> dict[str, Any]:
         before_profiles = self.settings.get(CHARACTER_TTS_PROFILES_KEY)
