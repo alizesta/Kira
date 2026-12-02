@@ -1,6 +1,7 @@
-"""Web search for Kira. Order: Google (through Gemini grounding) -> Tavily (https://tavily.com) -> DuckDuckGo. Exception: an
-exact-phrase search (lyrics, quotes) needs page text, which Google grounding does not give, so Tavily goes first there.
-With "fallback" off only Tavily is used. DuckDuckGo uses the `ddgs` package when installed, else a plain HTML request.
+"""Web search for Kira. Order: Gemini grounding model chain -> Tavily -> DuckDuckGo.
+Exact-phrase requests also try Gemini first; if its source snippets cannot confirm the phrase,
+Tavily is then used because it can return page text. With fallback off only Tavily is used.
+DuckDuckGo uses the `ddgs` package when installed, else a plain HTML request.
 
 Pipeline: decide whether a message needs the web (plan) -> pick a search *mode* (exact phrase / news / plain fact) so only the
 text that is really needed is fetched -> search -> evidence check (does the user's own phrase appear in a source?) -> keep only
@@ -603,10 +604,9 @@ def _tavily_research(query, api_key, depth, text, mode):
 
 def research(query: str, api_key: str, depth: str = "basic", user_text: str | None = None,
              gemini: tuple[str, str] | None = None, fallback: bool = True):
-    """Google (Gemini grounding) -> Tavily -> DuckDuckGo; the next engine runs only when the one before failed (no key, no quota,
-    network, nothing found). Exact-phrase searches start with Tavily (they need page text). With fallback=False only Tavily runs.
-    For a phrase that Tavily could not confirm, DuckDuckGo is asked once more as a second opinion. The result says which engine
-    answered (found['engine']) and why (found['note'])."""
+    """Try the full Gemini model chain, then Tavily, then DuckDuckGo. Exact-phrase requests
+    continue to Tavily when Google grounding cannot confirm the phrase from its source snippets.
+    With fallback=False, only Tavily runs. The result identifies the engine that answered."""
     text = user_text or query
     mode = mode_for(text)
     tavily = ("Tavily", lambda: _tavily_research(query, api_key, depth, text, mode))
@@ -614,19 +614,23 @@ def research(query: str, api_key: str, depth: str = "basic", user_text: str | No
     ddg = ("DuckDuckGo", lambda: ddg_search(query))
     if not fallback:
         engines = [tavily]
-    elif google and mode != "phrase":
+    elif google:
         engines = [google, tavily, ddg]
     else:
-        engines = [tavily] + ([google] if google else []) + [ddg]
+        engines = [tavily, ddg]
     errors, found = [], None
     for i, (label, run) in enumerate(engines):
         try:
-            found = run()
+            candidate = run()
         except SearchError as exc:
             errors.append(f"{label}: {exc}")
             continue
-        if found.get("engine") != "tavily":
-            found["assessment"] = assess(found, text)
+        if candidate.get("engine") != "tavily":
+            candidate["assessment"] = assess(candidate, text)
+        if mode == "phrase" and candidate.get("engine") == "google" and not (candidate.get("assessment") or {}).get("matched"):
+            errors.append("Google (Gemini): grounding snippets did not confirm the exact phrase")
+            continue
+        found = candidate
         if i:
             found["note"] = f"{engines[0][0]} کار نکرد ({errors[0]}) پس با {label} جست‌وجو شد."
         break
