@@ -256,7 +256,7 @@ Crate/module names are a starting proposal, not permission to duplicate an exist
 
 ## Voice Task 3 — DSP, Resampling, VAD, Endpointing & Turn-Taking
 
-**Status:** [ ] BLOCKED — AFTER TASK 2 AND TASK 1B
+**Status:** [~] - @Hana — CLAIMED; IMPLEMENTATION UNDERWAY (TASKS 2 AND 1B IMPLEMENTED; OWNER VERIFICATION REMAINS SEPARATE).
 
 **Depends on:** Voice Task 2 and Voice Task 1B.
 
