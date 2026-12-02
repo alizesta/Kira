@@ -66,6 +66,32 @@ class NeonEmotionGlyphTests(unittest.TestCase):
         wave_kinds = ast.literal_eval(wave_kinds_node)
         mapped_wave_emotions = set().union(*wave_kinds.values())
         self.assertTrue(mapped_wave_emotions.issubset(emotion_ids))
+
+        wave_shape_groups = {}
+        for group_name in ("_INTENSE", "_ANXIOUS", "_SLOW"):
+            group_node = next(
+                node.value for node in shell_tree.body
+                if isinstance(node, ast.Assign)
+                and any(isinstance(target, ast.Name) and target.id == group_name for target in node.targets)
+            )
+            wave_shape_groups[group_name] = ast.literal_eval(group_node)
+        self.assertTrue(
+            set().union(*wave_shape_groups.values()).issubset(emotion_ids)
+        )
+
+        wave_value = next(
+            node for node in shell_tree.body
+            if isinstance(node, ast.FunctionDef) and node.name == "_wave_value"
+        )
+        wave_value_source = ast.get_source_segment(
+            (ROOT / "kira" / "ui" / "chat_shell.py").read_text(encoding="utf-8"),
+            wave_value,
+        )
+        supported_kinds = {
+            kind for kind in ("droop", "sharp", "pulse", "flutter", "heartbeat", "square", "bored")
+            if f'kind == "{kind}"' in wave_value_source
+        }
+        self.assertEqual(supported_kinds, set(wave_kinds))
         self.assertIn('return "sine", lines', (ROOT / "kira" / "ui" / "chat_shell.py").read_text(encoding="utf-8"))
 
     def test_header_object_names_match_the_neon_stylesheet_selectors(self):
