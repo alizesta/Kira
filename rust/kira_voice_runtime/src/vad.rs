@@ -80,7 +80,7 @@ pub enum SpeechEvent<'a> {
     Segment { samples: &'a [f32], voiced_samples: usize, denoised: bool },
     RejectedNoise,
 }
-impl SpeechEvent<'_> {
+impl<'a> SpeechEvent<'a> {
     pub fn kind(&self) -> SpeechEventKind {
         match self {
             Self::Started { barge_in: true } => SpeechEventKind::BargeIn,
@@ -407,7 +407,6 @@ pub struct VadSegmenter {
     segment: Vec<f32>,
     processed: Vec<f32>,
     segment_blocks: usize,
-    last_segment_samples: usize,
     speaking: bool,
     onset: usize,
     silence: usize,
@@ -444,7 +443,7 @@ impl VadSegmenter {
             calibration_seen: 0,
             pre_roll: vec![0.0; pre_capacity].into_boxed_slice(),
             pre_roll_blocks: 0, pre_roll_cursor: 0,
-            segment, processed, segment_blocks: 0, last_segment_samples: 0,
+            segment, processed, segment_blocks: 0,
             speaking: false, onset: 0, silence: 0, voiced: 0,
             last_voiced_blocks: 0, voiced_average: 0.0,
             barge_cal_count: 0, barge_mic_sum: 0.0, barge_output_sum: 0.0,
@@ -502,7 +501,7 @@ impl VadSegmenter {
         self.barge_loud = 0;
     }
 
-    fn begin(&mut self, barge: bool) -> AudioResult<()> {
+    fn begin(&mut self) {
         self.speaking = true;
         self.segment.clear();
         self.segment_blocks = 0;
@@ -527,7 +526,6 @@ impl VadSegmenter {
         self.voiced_average = self.start_threshold() * 1.5;
         self.onset = 0;
         self.reset_barge_watch();
-        Ok(())
     }
 
     fn check_barge(&mut self, level: f32, output_level: f32) -> bool {
@@ -584,7 +582,7 @@ impl VadSegmenter {
             self.push_pre_roll(block);
             if kira_speaking {
                 if self.check_barge(level, kira_output_level) {
-                    self.begin(true)?;
+                    self.begin();
                     return Ok(Some(SpeechEvent::Started { barge_in: true }));
                 }
                 return Ok(None);
@@ -599,7 +597,7 @@ impl VadSegmenter {
             }
             self.onset += 1;
             if self.onset >= self.config.onset_blocks {
-                self.begin(false)?;
+                self.begin();
                 return Ok(Some(SpeechEvent::Started { barge_in: false }));
             }
             return Ok(None);
@@ -638,7 +636,6 @@ impl VadSegmenter {
         self.voiced = 0;
         self.last_voiced_blocks = 0;
         self.voiced_average = 0.0;
-        self.last_segment_samples = 0;
         self.reset_barge_watch();
     }
 }
