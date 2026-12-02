@@ -10,7 +10,7 @@ use std::{
     io::{self, BufRead, Write},
     path::PathBuf,
     process::{Child, ChildStdin, Command, Stdio},
-    sync::mpsc::{self, Receiver, RecvTimeoutError, TryRecvError},
+    sync::mpsc::{self, Receiver, RecvTimeoutError},
     thread,
     time::{Duration, Instant},
 };
@@ -238,7 +238,7 @@ impl WavSynthesisBackend for PiperProcessBackend {
             }
         });
         let serialized = serde_json::to_string(&command)
-            .map_err(|error| AudioError::InvalidBuffer(format!("Piper request serialization failed: {error}")))?;
+            .map_err(|error| AudioError::EngineFailure(format!("Piper request serialization failed: {error}")))?;
         if serialized.len() > MAX_PROTOCOL_LINE_BYTES {
             return Err(AudioError::InvalidBuffer("Piper request exceeds the protocol size limit"));
         }
@@ -313,14 +313,22 @@ impl WavSynthesisBackend for PiperProcessBackend {
             Self::remove_output(&output_path);
             return Err(AudioError::EngineFailure(format!("{code}: {message}")));
         }
-        let expected_size = response.get("size").and_then(Value::as_u64)
-            .ok_or(AudioError::InvalidBuffer("Piper response is missing its output size"))? as usize;
+        let Some(expected_size) = response.get("size").and_then(Value::as_u64)
+            .and_then(|size| usize::try_from(size).ok()) else {
+            Self::remove_output(&output_path);
+            return Err(AudioError::InvalidBuffer("Piper response is missing a valid output size"));
+        };
         if !(44..=MAX_WAV_BYTES).contains(&expected_size) {
             Self::remove_output(&output_path);
             return Err(AudioError::InvalidBuffer("Piper output size is outside the supported bounds"));
         }
-        let payload = fs::read(&output_path)
-            .map_err(|error| AudioError::EngineFailure(format!("inference_failed: could not read Piper WAV output: {error}")))?;
+        let payload = match fs::read(&output_path) {
+            Ok(payload) => payload,
+            Err(error) => {
+                Self::remove_output(&output_path);
+                return Err(AudioError::EngineFailure(format!("inference_failed: could not read Piper WAV output: {error}")));
+            }
+        };
         Self::remove_output(&output_path);
         if payload.len() != expected_size || !payload.starts_with(b"RIFF") {
             return Err(AudioError::InvalidBuffer("Piper WAV output size or RIFF header is invalid"));
