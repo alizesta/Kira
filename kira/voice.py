@@ -295,6 +295,7 @@ class Speaker(QObject):
         self._native_tts_timer.setInterval(20)
         self._native_tts_timer.timeout.connect(self._poll_native_tts)
         self._native_session_gen = None
+        self._native_python_audio = False
         self._native_request_id = 1
         self._native_pending_sentences = deque()
         self._native_request_map = {}
@@ -472,17 +473,21 @@ class Speaker(QObject):
                     return
             levels = runtime.poll_levels()
             self.level.emit(float(levels.get("level", 0.0)))
-            self._pump_native_sentences()
+            if self._native_python_audio:
+                self._pump_native_ready()
+            else:
+                self._pump_native_sentences()
             session = self._session
-            if (
-                session is not None
-                and session.gen == self._gen
-                and session.input_done
-                and not self._native_pending_sentences
-                and runtime.is_idle()
-            ):
-                self._session = None
-                self._end()
+            if session is not None and session.gen == self._gen and session.input_done and runtime.is_idle():
+                if self._native_python_audio:
+                    worker_done = session.worker is None or not session.worker.is_alive()
+                    synthesis_done = session.next_play >= len(session.sentences) and not session.ready
+                    should_finish = worker_done and synthesis_done
+                else:
+                    should_finish = not self._native_pending_sentences
+                if should_finish:
+                    self._session = None
+                    self._end()
         except Exception as exc:
             self._report(f"خطای پل Rust TTS: {type(exc).__name__}: {exc}")
             self._session = None
@@ -496,6 +501,7 @@ class Speaker(QObject):
             pass
         runtime, self._native_tts = self._native_tts, None
         self._native_session_gen = None
+        self._native_python_audio = False
         self._native_pending_sentences.clear()
         self._native_request_map.clear()
         if runtime is not None:
@@ -873,18 +879,25 @@ class Speaker(QObject):
         snapshots = [self._snapshot_profile(s, piece) for piece in pieces]
         native_eligible = (
             self._native_tts_enabled()
-            and all(snapshot.engine == "piper" and snapshot.local_enabled for snapshot in snapshots)
+            and all(snapshot.local_enabled for snapshot in snapshots)
         )
         if native_eligible and self._activate_native_session(s):
             with s.cond:
                 start_index = len(s.sentences)
                 s.sentences.extend(pieces)
                 s.cond.notify_all()
-            for offset, (piece, snapshot) in enumerate(zip(pieces, snapshots)):
-                self._native_pending_sentences.append(
-                    (s.gen, start_index + offset, piece, snapshot)
-                )
-            self._pump_native_sentences()
+            if all(snapshot.engine == "piper" for snapshot in snapshots):
+                self._native_python_audio = False
+                for offset, (piece, snapshot) in enumerate(zip(pieces, snapshots)):
+                    self._native_pending_sentences.append(
+                        (s.gen, start_index + offset, piece, snapshot)
+                    )
+                self._pump_native_sentences()
+            else:
+                # Kitten remains hosted by the existing Python adapter; its WAV
+                # is handed to the Rust playback queue without a second output owner.
+                self._native_python_audio = True
+                self._start_worker(s)
             return
         if self._native_tts is not None:
             self._close_native_tts()
@@ -922,6 +935,10 @@ class Speaker(QObject):
             session = self._session
             if session is not None and not session.input_done:
                 return False
+            if self._native_python_audio and session is not None:
+                worker_done = session.worker is None or not session.worker.is_alive()
+                if not worker_done or session.next_play < len(session.sentences) or session.ready:
+                    return False
             return not self._native_pending_sentences and self._native_tts.is_idle()
         with self._worker_lock:
             self._worker_threads = {
@@ -1182,7 +1199,10 @@ class Speaker(QObject):
 
     def _pump(self):
         if self._native_tts is not None:
-            self._pump_native_sentences()
+            if self._native_python_audio:
+                self._pump_native_ready()
+            else:
+                self._pump_native_sentences()
             return
         """Start the next sentence when the current one is over; finish the reply when nothing is left."""
         try:
