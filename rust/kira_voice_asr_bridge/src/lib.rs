@@ -31,7 +31,9 @@ impl PySherpaAsrEngine {
             threads,
             Duration::from_secs(timeout_seconds),
         ).map_err(|error| PyValueError::new_err(error.to_string()))?;
-        let engine = SherpaAsrEngine::new(config)
+        let mut engine = SherpaAsrEngine::new(config)
+            .map_err(|error| PyRuntimeError::new_err(error.to_string()))?;
+        engine.warmup()
             .map_err(|error| PyRuntimeError::new_err(error.to_string()))?;
         Ok(Self {
             engine: Some(engine),
