@@ -39,6 +39,7 @@ class ShenavaASRAdapter:
     def __init__(self):
         from .native_shenava import ShenavaNativeWorker
         self._worker = ShenavaNativeWorker()
+        self._runtime_worker = None
 
     @staticmethod
     def _native_enabled():
@@ -148,6 +149,10 @@ class ShenavaASRAdapter:
             from . import local_voice
             return local_voice.load_shenava(model_id)
         try:
+            from .native_shenava import RustRuntimeShenavaWorker
+            if RustRuntimeShenavaWorker.available():
+                self._runtime_worker = RustRuntimeShenavaWorker()
+                return self._runtime_worker.initialize(model_id)
             return self._worker.initialize(model_id)
         except FileNotFoundError as exc:
             raise ASRError("runtime_missing", str(exc), engine_id=self.engine_id, model_id=model_id) from exc
@@ -162,7 +167,8 @@ class ShenavaASRAdapter:
             from . import local_voice
             return local_voice.transcribe_shenava(audio, sample_rate, model_id)
         try:
-            return self._worker.transcribe(audio, sample_rate, model_id)
+            worker = self._runtime_worker or self._worker
+            return worker.transcribe(audio, sample_rate, model_id)
         except NativeASRError as exc:
             raise ASRError(exc.code, str(exc), engine_id=self.engine_id, model_id=model_id) from exc
         except Exception as exc:
@@ -184,11 +190,18 @@ class ShenavaASRAdapter:
         )
 
     def cancel_current(self):
-        return self._worker.cancel_current() if self._native_enabled() else False
+        if not self._native_enabled():
+            return False
+        worker = self._runtime_worker or self._worker
+        return worker.cancel_current()
 
     def shutdown(self):
         if self._native_enabled():
-            self._worker.shutdown()
+            worker, self._runtime_worker = self._runtime_worker, None
+            if worker is not None:
+                worker.shutdown()
+            else:
+                self._worker.shutdown()
         else:
             from . import local_voice
             local_voice.unload_shenava()
