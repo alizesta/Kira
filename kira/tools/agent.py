@@ -757,7 +757,10 @@ class ToolAgent(AutonomyMixin):
             raise
         if isinstance(result, dict):
             model_escalated = bool(result.pop("_escalate", False))
-            full_local_catalog = set(protocol.ALL_CATEGORIES) - {"mcp", "agents"}
+            full_local_catalog = (
+                {"web"} if self._competitive_safe_mode
+                else set(protocol.ALL_CATEGORIES) - {"mcp", "agents"}
+            )
             tool_results = result.get("tools") or []
             no_capability_result = (
                 not tool_results
