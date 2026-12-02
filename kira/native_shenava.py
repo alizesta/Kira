@@ -91,10 +91,9 @@ class RustRuntimeShenavaWorker:
 
         try:
             engine.start_turn(epoch)
-            # Transfer bounded PCM chunks on the Listener worker. Rust queues
-            # completed utterances and performs all process I/O/inference itself.
-            for offset in range(0, int(samples.size), 512):
-                engine.submit(epoch, samples[offset:offset + 512].tolist())
+            # Transfer the completed utterance once. Rust owns the bounded job
+            # queue, process I/O, cancellation and inference deadline.
+            engine.submit(epoch, samples.tolist())
             engine.finish_turn(epoch)
             return epoch
         except Exception as exc:
