@@ -599,6 +599,9 @@ def _gemini_grounded_request(
 ):
     """Use one Route's model chain; HTTP 429 cools the key and stops that chain immediately."""
     fingerprint = _gemini_key_fingerprint(api_key)
+    models = _gemini_search_models(primary_model)
+    if not models:
+        raise SearchError("مدل Gemini سازگار با Google Search در دسترس نیست.")
     global_remaining = _gemini_global_cooldown_remaining()
     if global_remaining > 0:
         _trace_gemini_search(
@@ -610,14 +613,12 @@ def _gemini_grounded_request(
     key_remaining = _gemini_key_cooldown_remaining(api_key)
     if key_remaining > 0:
         _trace_gemini_search(
-            "web_search_quota_skip", operation, str(primary_model or "route"), 0,
+            "web_search_quota_skip", operation, "key-cooldown", 0,
             status_code=429, key_fingerprint=fingerprint,
             route_id=route_id or None, cooldown_seconds=int(key_remaining),
+            fallback_model=models[0],
         )
         raise GeminiSearchRateLimited("Google grounding Route is cooling down after HTTP 429.")
-    models = _gemini_search_models(primary_model)
-    if not models:
-        raise SearchError("مدل Gemini سازگار با Google Search در دسترس نیست.")
     errors = []
     for attempt, model in enumerate(models, 1):
         _trace_gemini_search(
