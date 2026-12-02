@@ -443,13 +443,13 @@ class Speaker(QObject):
     def _pump_native_ready(self):
         runtime = self._native_tts
         session = self._session
-        if runtime is None or session is None or session.gen != self._gen:
+        if runtime is None or session is None or session.gen != self._gen or session.playing:
             return
         while session.next_play in session.ready:
             index = session.next_play
             path, envelope = session.ready.pop(index)
-            session.next_play += 1
             if not path:
+                self._advance(session)
                 continue
             try:
                 volume = float(self.settings.get("voice_volume", 0.9))
@@ -464,10 +464,29 @@ class Speaker(QObject):
             except Exception as exc:
                 self._report(f"ارسال WAV به صف پخش Rust ناموفق بود: {type(exc).__name__}: {exc}")
                 self._remove_temp(path)
+                self._advance(session)
                 continue
+            session.playing = True
             self._native_request_map[request_id] = (session.gen, index)
             self._native_request_id = 1 if request_id >= (1 << 64) - 1 else request_id + 1
             self._remove_temp(path)
+            return
+
+    def _complete_native_python_request(self, request_id, generation):
+        mapping = self._native_request_map.pop(request_id, None)
+        if not self._native_python_audio or mapping is None:
+            return
+        request_generation, sentence_index = mapping
+        session = self._session
+        if (
+            session is not None
+            and request_generation == generation == self._gen
+            and session.gen == generation
+            and session.playing
+            and sentence_index == session.next_play
+        ):
+            session.playing = False
+            self._advance(session)
 
     def _poll_native_tts(self):
         runtime = self._native_tts
@@ -486,13 +505,13 @@ class Speaker(QObject):
                         self._item_began = True
                         self.started.emit()
                 elif event_type == "playback_finished":
-                    self._native_request_map.pop(request_id, None)
+                    self._complete_native_python_request(request_id, generation)
                     self._item_began = False
                 elif event_type in {"synthesis_failed", "playback_error"}:
-                    self._native_request_map.pop(request_id, None)
+                    self._complete_native_python_request(request_id, generation)
                     self._report(str(event.get("message") or "خطای Rust TTS"))
                 elif event_type in {"synthesis_cancelled", "playback_cancelled"}:
-                    self._native_request_map.pop(request_id, None)
+                    self._complete_native_python_request(request_id, generation)
                 elif event_type in {"device_error", "device_lost"}:
                     self._report(str(event.get("message") or "دستگاه خروجی Rust TTS قطع شد."))
                     self._session = None
