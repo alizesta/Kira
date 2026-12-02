@@ -170,7 +170,23 @@ Crate/module names are a starting proposal, not permission to duplicate an exist
 
 ## Voice Task 1B — Persian Text Front-End, Prosody & In-Process Audio Effects
 
-**Status:** [~] - @ChatGPT — implementation in progress
+**Status:** [x] DONE — IMPLEMENTATION COMPLETE; OWNER BUILD/PARITY/A-B VERIFICATION PENDING.
+
+**Dependency register**
+- `regex = 1` (MIT OR Apache-2.0) for deterministic parsing.
+- `unicode-normalization = 0.1.25` (MIT OR Apache-2.0) for NFC.
+- `serde = 1` and `serde_json = 1` (MIT OR Apache-2.0), dev-dependencies for the JSON parity corpus.
+- `pyo3 = 0.30.1` (optional; MIT OR Apache-2.0) for the opt-in extension. No DSP/audio backend dependency was added.
+
+**Implementation record — 2026-12-02**
+- Added independent workspace crate `rust/kira_voice_text`; it has no dependency on device I/O, `kira_voice_runtime`, or `emotional_engine`.
+- Ported Persian normalization/technical-name pronunciation, ASR normalization and transcript filters, Persian number/date/time expansion, prosody tables and clause splitting, sentence streaming/think-tag filtering, LeakGuard block/note cleaning, WAV join/leading silence, and RMS envelope extraction.
+- Added in-process interleaved-i16 gain and WSOLA pitch shift (±0.55 semitones) with exact output frame count. Rust returns an explicit error rather than silently saturating on clipping; Python/ffmpeg remains the fallback.
+- Added optional PyO3 exports and `KIRA_VOICE_TEXT_RUST=1` switch. Python remains the default in `voice.py`, `local_voice.py`, and `listener.py`; no default cutover was made.
+- Updated `scripts/build_rust_extension.bat` to build/install the optional wheel and run a dedicated import/WAV/streaming smoke script.
+- Added JSON golden-vector generator sourced from the existing Python functions. The checked-in corpus is seeded; the generator has not been run by the agent.
+- `rust/Cargo.lock` was not regenerated: the workspace lockfile is already awaiting the Task 2 owner build/lockfile pass. The owner build will resolve the new crate dependencies as well.
+- No Cargo build/test/clippy, PyO3 import, Python parity run, or audio A/B test was run by the agent, per the owner-managed testing rule. Those remain the owner's verification gate.
 
 **Depends on:** Voice Task 0 only (independent of Tasks 1–3).
 
