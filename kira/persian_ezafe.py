@@ -335,16 +335,23 @@ def _predict_with_rust_worker(text: str) -> str:
         process = _load_rust_worker_locked()
         if process.stdin is None or process.stdout is None:
             raise RuntimeError("Rust ALBERT worker pipes are unavailable")
-        process.stdin.write(json.dumps({"text": text}, ensure_ascii=False) + "\n")
-        process.stdin.flush()
         try:
+            process.stdin.write(json.dumps({"text": text}, ensure_ascii=False) + "\n")
+            process.stdin.flush()
             response_line = process.stdout.readline()
             if not response_line:
-                _rust_worker = None
                 raise RuntimeError("Rust ALBERT worker closed its output before returning a result")
             response = json.loads(response_line)
-        except (OSError, ValueError, json.JSONDecodeError) as exc:
+        except (OSError, ValueError, json.JSONDecodeError, BrokenPipeError) as exc:
             _rust_worker = None
+            try:
+                process.terminate()
+                process.wait(timeout=2.0)
+            except (OSError, subprocess.TimeoutExpired):
+                try:
+                    process.kill()
+                except OSError:
+                    pass
             raise RuntimeError(f"Rust ALBERT worker IPC failed: {exc}") from exc
         if not isinstance(response, dict) or not response.get("ok"):
             detail = response.get("error", "invalid worker response") if isinstance(response, dict) else response
@@ -363,7 +370,7 @@ atexit.register(_close_rust_worker)
 
 def add_persian_ezafe(text: str) -> str:
     """Insert predicted kasra-ezafe marks; on any inference failure return source text."""
-    global _last_error
+    global _last_error, _rust_last_error
     source = str(text or "")
     if not source.strip() or not is_enabled():
         return source
@@ -372,7 +379,6 @@ def add_persian_ezafe(text: str) -> str:
         try:
             return _predict_with_rust_worker(source)
         except Exception as exc:
-            global _rust_last_error
             _rust_last_error = f"{type(exc).__name__}: {exc}"[:500]
             _log.warning("Rust Persian ezafe inference failed; original text will be synthesized: %s", _rust_last_error)
             return source
