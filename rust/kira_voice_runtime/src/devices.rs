@@ -230,6 +230,7 @@ fn resolve_device(host: &cpal::Host, requested: Option<&EndpointId>, direction: 
     if let Some(wanted) = requested {
         let devices = host.devices().map_err(|e| AudioError::DeviceFailure(e.to_string()))?;
         let mut name_match = None;
+        let mut ambiguous_name = false;
         for (index, device) in devices.enumerate() {
             let name = match device.name() { Ok(name) => name, Err(_) => continue };
             let supported = match direction {
@@ -242,10 +243,17 @@ fn resolve_device(host: &cpal::Host, requested: Option<&EndpointId>, direction: 
             if wanted.index.map_or(true, |wanted_index| wanted_index == index) {
                 return Ok((device, resolved));
             }
-            if name_match.is_none() { name_match = Some((device, resolved)); }
+            if name_match.is_none() && !ambiguous_name {
+                name_match = Some((device, resolved));
+            } else {
+                ambiguous_name = true;
+                name_match = None;
+            }
         }
-        // PortAudio and CPAL enumeration indices can differ; preserve a unique host/name match.
-        if let Some((device, endpoint)) = name_match { return Ok((device, endpoint)); }
+        // PortAudio and CPAL enumeration indices can differ; preserve only an unambiguous host/name match.
+        if !ambiguous_name {
+            if let Some((device, endpoint)) = name_match { return Ok((device, endpoint)); }
+        }
     }
     let device = match direction {
         EndpointDirection::Input => host.default_input_device(),
