@@ -1,6 +1,6 @@
 use kira_voice_asr_protocol::{
     validate_audio, AsrHostCommand, AsrHostErrorCode, AsrHostResponse, MAX_UTTERANCE_SAMPLES,
-    SHENAVA_FEATURE_DIM, SHENAVA_SAMPLE_RATE,
+    SHENAVA_FEATURE_DIM, SHENAVA_SAMPLE_RATE, MAX_PROTOCOL_LINE_BYTES,
 };
 use sherpa_onnx::{
     OfflineNemoEncDecCtcModelConfig, OfflineRecognizer, OfflineRecognizerConfig,
@@ -166,6 +166,30 @@ fn write_startup_error(code: AsrHostErrorCode, message: impl Into<String>) {
     let _ = write_json_line(&mut output, &response);
 }
 
+fn read_bounded_line(input: &mut impl BufRead, line: &mut Vec<u8>) -> io::Result<usize> {
+    line.clear();
+    let mut total = 0usize;
+    loop {
+        let available = input.fill_buf()?;
+        if available.is_empty() {
+            return Ok(total);
+        }
+        let count = available.iter().position(|byte| *byte == b'\\n')
+            .map(|index| index + 1)
+            .unwrap_or(available.len());
+        if total.saturating_add(count) > MAX_PROTOCOL_LINE_BYTES {
+            return Err(io::Error::new(io::ErrorKind::InvalidData, "ASR IPC request exceeds the maximum line size"));
+        }
+        let line_finished = available.get(count.saturating_sub(1)) == Some(&b'\\n');
+        line.extend_from_slice(&available[..count]);
+        input.consume(count);
+        total += count;
+        if line_finished {
+            return Ok(total);
+        }
+    }
+}
+
 fn run() -> Result<(), (AsrHostErrorCode, String)> {
     let paths = parse_arguments().map_err(|error| {
         (AsrHostErrorCode::ValidationFailed, error.to_string())
@@ -186,15 +210,16 @@ fn run() -> Result<(), (AsrHostErrorCode, String)> {
 
     let stdin = io::stdin();
     let mut input = stdin.lock();
-    let mut line = String::new();
+    let mut line = Vec::with_capacity(64 * 1024);
     loop {
-        line.clear();
-        let bytes = input.read_line(&mut line)
+        let bytes = read_bounded_line(&mut input, &mut line)
             .map_err(|error| (AsrHostErrorCode::ProtocolError, error.to_string()))?;
         if bytes == 0 {
             break;
         }
-        match serde_json::from_str::<AsrHostCommand>(&line) {
+        let request = std::str::from_utf8(&line)
+            .map_err(|error| (AsrHostErrorCode::ProtocolError, error.to_string()))?;
+        match serde_json::from_str::<AsrHostCommand>(request) {
             Ok(AsrHostCommand::Shutdown) => break,
             Ok(AsrHostCommand::Transcribe { job_id, turn_epoch, sample_rate, samples }) => {
                 let response = decode(&recognizer, job_id, turn_epoch, sample_rate, samples);
