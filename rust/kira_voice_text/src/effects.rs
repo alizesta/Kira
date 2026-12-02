@@ -1,6 +1,6 @@
-#[derive(Debug,Clone,Copy)]
 use crate::pcm::WavPcm;
 
+#[derive(Debug,Clone,Copy)]
 pub struct PitchShiftConfig { pub gain_db:f32, pub pitch_semitones:f32 }
 impl Default for PitchShiftConfig { fn default()->Self {Self{gain_db:0.0,pitch_semitones:0.0}} }
 
@@ -113,8 +113,6 @@ mod tests {
         }
     }
     #[test]
-
-    #[test]
     fn wav_effects_keep_frame_count_and_reject_clipping() {
         use crate::pcm::WavPcm;
         let samples:Vec<i16>=(0..960).map(|i|((i as f32*0.04).sin()*8000.0) as i16).collect();
@@ -123,7 +121,7 @@ mod tests {
         let output=apply_wav_effects(&wav,PitchShiftConfig{gain_db:0.0,pitch_semitones:0.3}).expect("non-clipping effects");
         let decoded=WavPcm::from_wav(&output).expect("output wav");
         assert_eq!(decoded.samples.len(),wav.len().saturating_sub(44));
-        let loud=WavPcm{channels:1,sample_rate:24000,bits_per_sample:16,samples:vec![0xff,0x7f;64]}.to_wav().expect("loud wav");
+        let loud=WavPcm{channels:1,sample_rate:24000,bits_per_sample:16,samples:vec![0xff,0x7f].repeat(64)}.to_wav().expect("loud wav");
         assert!(apply_wav_effects(&loud,PitchShiftConfig{gain_db:2.0,pitch_semitones:0.0}).is_err());
     }
 
