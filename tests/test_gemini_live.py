@@ -1,7 +1,7 @@
 """Unit tests for Gemini Live credential selection and device resolution."""
 import unittest
 
-from kira.gemini_live import LiveVideoFrameGate, resolve_google_api_key, _device_index
+from kira.gemini_live import (\n    LiveVideoFrameGate, resolve_google_api_key, _device_index,\n    build_live_system_instruction, live_language_code,\n)
 
 
 class _AudioDevices:
@@ -35,6 +35,43 @@ class _Clock:
 
 
 class GeminiLiveTests(unittest.TestCase):
+    def test_live_language_selection_defaults_to_persian(self):
+        self.assertEqual(live_language_code({}), "fa")
+        self.assertEqual(live_language_code({"stt_language": "fa"}), "fa")
+
+    def test_live_language_selection_respects_english_and_auto_modes(self):
+        self.assertEqual(live_language_code({"stt_language": "en"}), "en-US")
+        self.assertEqual(live_language_code({"stt_language": "auto"}), "")
+
+    def test_live_system_instruction_uses_kiras_real_character_profile(self):
+        prompt = build_live_system_instruction({
+            "active_character_id": "kira",
+            "stt_language": "fa",
+        })
+        self.assertIn("You are Kira.", prompt)
+        self.assertIn("[KIRA — RELATIONSHIP & EVERYDAY VOICE]", prompt)
+        self.assertIn("[OTHER CHARACTERS]", prompt)
+        self.assertIn("RESPOND IN PERSIAN (FARSI, language code fa)", prompt)
+        self.assertIn("not a separate generic assistant persona", prompt)
+        self.assertIn("It has no chat tools", prompt)
+        self.assertNotIn("You are a warm, attentive, natural voice companion.", prompt)
+
+    def test_live_system_instruction_tracks_the_selected_character(self):
+        prompt = build_live_system_instruction({
+            "active_character_id": "mika",
+            "stt_language": "fa",
+        })
+        self.assertIn("You are Mika", prompt)
+        self.assertIn("[MIKA — EVERYDAY VOICE]", prompt)
+        self.assertNotIn("[KIRA — RELATIONSHIP & EVERYDAY VOICE]", prompt)
+
+    def test_live_system_instruction_includes_explicit_vision_limits(self):
+        prompt = build_live_system_instruction(
+            {"active_character_id": "kira", "stt_language": "fa"},
+            vision_guidance="Only describe frames actually received.",
+        )
+        self.assertIn("Only describe frames actually received.", prompt)
+
     def test_live_video_gate_limits_valid_jpeg_to_one_fps(self):
         clock = _Clock()
         gate = LiveVideoFrameGate(clock=clock)
