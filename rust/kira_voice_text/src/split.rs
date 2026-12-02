@@ -40,7 +40,7 @@ impl StreamSplitter {
                 let next = chars[j].1;
                 if next.is_whitespace() {
                     if ch == '.' && j == i + 1 && Self::is_abbrev(text, byte) { i = j; continue; }
-                    return Some(chars[j].0 + next.len_utf8());
+                    return Some(chars[j].0);
                 }
                 i = j; continue;
             }
