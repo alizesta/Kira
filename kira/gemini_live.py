@@ -27,6 +27,15 @@ MAX_VIDEO_FRAME_BYTES = 128 * 1024
 VIDEO_FRAME_INTERVAL_SECONDS = 1.0
 
 
+def _split_pcm_frames(data: bytes, *, frame_bytes: int = OUTPUT_CHUNK_FRAMES * CHANNELS * 2) -> tuple[bytes, ...]:
+    """Split arbitrary Live audio payloads into sample-aligned 40 ms playback frames."""
+    payload = bytes(data or b"")
+    payload = payload[:len(payload) - (len(payload) % 2)]
+    size = max(2, int(frame_bytes))
+    size -= size % 2
+    return tuple(payload[offset:offset + size] for offset in range(0, len(payload), size))
+
+
 def live_language_code(settings: dict) -> str:
     """Map Kira's STT language preference to a Gemini Live language code."""
     language = str((settings or {}).get("stt_language") or "fa").strip().lower()
@@ -83,7 +92,10 @@ def build_live_system_instruction(settings: dict, *, vision_guidance: str = "") 
         "file access or web-search tools unless such a tool is explicitly supplied to this Live session. "
         "Never claim to have searched, opened, changed or executed anything. If the user asks for an action "
         "that requires Kira's application tools, explain naturally that it can be carried out through the "
-        "normal Kira chat, without pretending it has already happened. Keep spoken replies concise and natural."
+        "normal Kira chat, without pretending it has already happened. "
+        "Keep the conversation warm, lively and natural rather than clipped to one-word replies. Usually use "
+        "one or a few short spoken sentences, show genuine curiosity, and ask a relevant follow-up when it "
+        "fits naturally; do not force a question into every turn or repeat canned check-ins."
     )
     parts = [prompt, language_rule, live_boundary]
     visual = str(vision_guidance or "").strip()
@@ -126,7 +138,7 @@ def build_live_connect_config(types, settings: dict, *, model: str, system_instr
     proactivity_type = getattr(types, "ProactivityConfig", None)
     model_supports_proactive_audio = str(model or "").casefold() not in GEMINI_LIVE_MODELS_WITHOUT_PROACTIVE_AUDIO
     if (callable(proactivity_type) and model_supports_proactive_audio
-            and bool((settings or {}).get("gemini_live_proactive_audio", False))):
+            and bool((settings or {}).get("gemini_live_proactive_audio", True))):
         config_values["proactivity"] = proactivity_type(proactive_audio=True)
     return types.LiveConnectConfig(**config_values)
 
@@ -414,6 +426,22 @@ class GeminiLiveWorker(QThread):
         if transition is not None:
             self.audio_playback_changed.emit(transition)
 
+    def _queue_output_pcm(self, payload: bytes) -> None:
+        """Bound queued playback by audio duration, not by provider message count."""
+        for chunk in _split_pcm_frames(payload):
+            try:
+                self._output_chunks.put_nowait(chunk)
+            except queue.Full:
+                # Prefer the freshest live audio; each discarded item is only 40 ms.
+                try:
+                    self._output_chunks.get_nowait()
+                except queue.Empty:
+                    pass
+                try:
+                    self._output_chunks.put_nowait(chunk)
+                except queue.Full:
+                    pass
+
     def _clear_output(self):
         with self._playback_lock:
             while True:
@@ -465,15 +493,7 @@ class GeminiLiveWorker(QThread):
                     inline = getattr(part, "inline_data", None)
                     data = getattr(inline, "data", None) if inline else None
                     if data:
-                        try:
-                            self._output_chunks.put_nowait(bytes(data))
-                        except queue.Full:
-                            # Old audio is less useful than the current live response.
-                            try:
-                                self._output_chunks.get_nowait()
-                                self._output_chunks.put_nowait(bytes(data))
-                            except queue.Empty:
-                                pass
+                        self._queue_output_pcm(data)
                 input_transcription = getattr(content, "input_transcription", None)
                 output_transcription = getattr(content, "output_transcription", None)
                 input_text = str(getattr(input_transcription, "text", "") or "")
