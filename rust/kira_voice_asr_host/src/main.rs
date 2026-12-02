@@ -174,13 +174,13 @@ fn read_bounded_line(input: &mut impl BufRead, line: &mut Vec<u8>) -> io::Result
         if available.is_empty() {
             return Ok(total);
         }
-        let count = available.iter().position(|byte| *byte == b'\\n')
+        let count = available.iter().position(|byte| *byte == b'\n')
             .map(|index| index + 1)
             .unwrap_or(available.len());
         if total.saturating_add(count) > MAX_PROTOCOL_LINE_BYTES {
             return Err(io::Error::new(io::ErrorKind::InvalidData, "ASR IPC request exceeds the maximum line size"));
         }
-        let line_finished = available.get(count.saturating_sub(1)) == Some(&b'\\n');
+        let line_finished = available.get(count.saturating_sub(1)) == Some(&b'\n');
         line.extend_from_slice(&available[..count]);
         input.consume(count);
         total += count;
