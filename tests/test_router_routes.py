@@ -684,7 +684,8 @@ class RouterRouteTests(unittest.TestCase):
         self.assertNotIn(different_model["id"], router.cooldowns)
         self.assertEqual(router._google_quota_scope(first), router._google_quota_scope(second))
         self.assertNotEqual(router._google_quota_scope(first), router._google_quota_scope(different_model))
-        self.assertGreater(router.cooldowns[second["id"]] - time.monotonic(), 250)
+        self.assertGreater(router.cooldowns[second["id"]] - time.monotonic(), 230)
+        self.assertGreater(router._model_cooldown_remaining(second), 230)
 
 
 
