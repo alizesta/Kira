@@ -33,10 +33,10 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 struct Shared {
     input: Mutex<VecDeque<[i16; INPUT_PACKET_SAMPLES]>>,
     input_ready: Condvar,
-    output: Mutex<VecDeque<[i16; OUTPUT_PACKET_SAMPLES]>>,
+    output: Mutex<VecDeque<(u64, [i16; OUTPUT_PACKET_SAMPLES])>>,
     events: Mutex<VecDeque<String>>,
     closed: AtomicBool,
-    turn_epoch: AtomicU64,
+    turn_epoch: Arc<AtomicU64>,
     input_drops: AtomicU64,
     output_drops: AtomicU64,
     capture_drops: AtomicU64,
@@ -45,14 +45,14 @@ struct Shared {
     output_level_bits: AtomicU32,
 }
 impl Shared {
-    fn new(initial_epoch: u64) -> Self {
+    fn new(turn_epoch: Arc<AtomicU64>) -> Self {
         Self {
             input: Mutex::new(VecDeque::with_capacity(INPUT_QUEUE_CAPACITY)),
             input_ready: Condvar::new(),
             output: Mutex::new(VecDeque::with_capacity(OUTPUT_QUEUE_CAPACITY)),
             events: Mutex::new(VecDeque::with_capacity(EVENT_QUEUE_CAPACITY)),
             closed: AtomicBool::new(false),
-            turn_epoch: AtomicU64::new(initial_epoch),
+            turn_epoch,
             input_drops: AtomicU64::new(0),
             output_drops: AtomicU64::new(0),
             capture_drops: AtomicU64::new(0),
@@ -78,7 +78,8 @@ impl Shared {
             queue.pop_front();
             self.output_drops.fetch_add(1, Ordering::Relaxed);
         }
-        queue.push_back(packet);
+        let epoch = self.turn_epoch.load(Ordering::Acquire);
+        queue.push_back((epoch, packet));
     }
 
     fn push_event(&self, event: String) {
@@ -89,7 +90,7 @@ impl Shared {
         events.push_back(event);
     }
 
-    fn pop_output(&self) -> Option<[i16; OUTPUT_PACKET_SAMPLES]> {
+    fn pop_output(&self) -> Option<(u64, [i16; OUTPUT_PACKET_SAMPLES])> {
         lock(&self.output).pop_front()
     }
 
@@ -134,7 +135,8 @@ impl LiveAudioRuntime {
         let runtime = AudioDeviceRuntime::open(input, output, initial_epoch)?;
         let input_device = runtime.input_endpoint.name.clone();
         let output_device = runtime.output_endpoint.name.clone();
-        let shared = Arc::new(Shared::new(initial_epoch));
+        let shared_epoch = runtime.playback.shared_turn_epoch();
+        let shared = Arc::new(Shared::new(shared_epoch));
         let worker_shared = Arc::clone(&shared);
         let mic_gain = if mic_gain.is_finite() { mic_gain.clamp(0.5, 3.0) } else { 1.0 };
         let output_gain = if output_gain.is_finite() { output_gain.clamp(0.0, 1.0) } else { 0.9 };
@@ -355,7 +357,6 @@ fn live_audio_worker(
         let mut did_work = false;
         let epoch = shared.turn_epoch.load(Ordering::Acquire);
         if epoch != active_epoch {
-            runtime.begin_playback_turn(epoch);
             output_resampler.reset();
             output_input_index = 0;
             output_frame_index = 0;
@@ -384,15 +385,25 @@ fn live_audio_worker(
         }
 
         if pending_frame.is_none() {
-            if let Some(packet) = shared.pop_output() {
+            if let Some((packet_epoch, packet)) = shared.pop_output() {
                 did_work = true;
-                match make_output_frame(
-                    &packet, output_gain, live_output_source_spec, runtime.output_spec,
-                    &mut output_resampler, &mut output_input_index, &mut output_frame_index,
-                    &mut output_sequence, active_epoch, &mut free_buffers,
-                ) {
-                    Ok(frame) => pending_frame = frame,
-                    Err(error) => shared.push_event(format!("output packet processing failed: {error}")),
+                let current_epoch = shared.turn_epoch.load(Ordering::Acquire);
+                if packet_epoch == current_epoch {
+                    if packet_epoch != active_epoch {
+                        output_resampler.reset();
+                        output_input_index = 0;
+                        output_frame_index = 0;
+                        output_sequence = 0;
+                        active_epoch = packet_epoch;
+                    }
+                    match make_output_frame(
+                        &packet, output_gain, live_output_source_spec, runtime.output_spec,
+                        &mut output_resampler, &mut output_input_index, &mut output_frame_index,
+                        &mut output_sequence, packet_epoch, &mut free_buffers,
+                    ) {
+                        Ok(frame) => pending_frame = frame,
+                        Err(error) => shared.push_event(format!("output packet processing failed: {error}")),
+                    }
                 }
             }
         }
@@ -660,7 +671,7 @@ mod tests {
 
     #[test]
     fn bounded_packet_queues_drop_oldest() {
-        let shared = Shared::new(1);
+        let shared = Shared::new(Arc::new(AtomicU64::new(1)));
         for index in 0..(INPUT_QUEUE_CAPACITY + 1) {
             let mut packet = [0i16; INPUT_PACKET_SAMPLES];
             packet[0] = index as i16;
@@ -675,7 +686,7 @@ mod tests {
             shared.push_output(packet);
         }
         assert_eq!(shared.output_drops.load(Ordering::Relaxed), 1);
-        assert_eq!(shared.pop_output().map(|packet| packet[0]), Some(1));
+        assert_eq!(shared.pop_output().map(|(_, packet)| packet[0]), Some(1));
     }
 
     #[test]
