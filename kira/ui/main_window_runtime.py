@@ -443,6 +443,7 @@ class RuntimeController(RuntimeVoiceMixin, WindowFeatureController):
         if front_session:
             self.feature_controller("attachments_vision").clear_upload_tiles()
         self.context.session.busy = False
+        self.context.session.application_turn_id = None
         if not front_session:
             self.context.state.cur.unread = True                                 # an answer arrived for a tab you are not looking at
         self.feature_controller("session").refresh_tab_buttons()
