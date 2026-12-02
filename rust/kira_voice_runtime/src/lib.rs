@@ -7,6 +7,7 @@ mod error;
 mod events;
 mod lifecycle;
 mod tts;
+mod tts_wav;
 mod devices;
 pub mod dsp;
 pub mod vad;
@@ -26,3 +27,5 @@ pub use turn::{TurnHoldBuffer, TurnHoldConfig, TurnHoldStatus, DEFAULT_MAX_HOLD}
 pub use vad::{SpeechEvent, SpeechEventKind, SpectralNoiseReducer, VadConfig, VadSegmenter};
 
 pub use tts::{TtsCancellationToken, TtsEngineKind, TtsEvent, TtsMetrics, TtsProfileSnapshot, TtsProsodySnapshot, TtsScheduler, TtsSchedulerConfig, TtsSynthesis, DEFAULT_TTS_EVENT_CAPACITY, DEFAULT_TTS_PREFETCH_WINDOW};
+
+pub use tts_wav::{decode_pcm_wav, CloudWavAdapter, KittenWavAdapter, PiperWavAdapter, WavSynthesisBackend};
