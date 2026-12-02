@@ -13,6 +13,7 @@ from .selffix import SelfFixTools
 from .fileops import FileTools
 from .registry import ToolRegistry, Tool, Param, ToolError, READ, ACTION, SENSITIVE
 from .webtools import register_web_tools
+from .weather import register_weather_tool
 from .wincontrol import WindowsControlLayer
 from .desktop import DesktopModule
 from .winmodules import AppsModule, AudioModule, BluetoothModule
@@ -134,6 +135,7 @@ def build_registry(policy: PathPolicy) -> ToolRegistry:
 
     # ---------------- Web Intelligence & Research (kira/webintel): search, read pages, deep research - read-only, never downloads or runs anything ----------------
     register_web_tools(reg, lambda: policy.settings, policy.data_dir)
+    register_weather_tool(reg)
 
     # ---------------- File System Agent (T5-A): create / copy / rename / write / organise / batch / undo, all path-controlled ----------------
     register_file_agent(reg, policy)
