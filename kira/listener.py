@@ -217,6 +217,7 @@ class Listener(QThread):
 
     def _stop_asr_worker(self):
         self._cancel_pending_asr()
+        cancel = getattr(self.asr_manager, "cancel_current", None)
         worker = self._asr_worker
         self._asr_worker = None
         if worker is None:
