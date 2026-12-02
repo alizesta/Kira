@@ -86,6 +86,35 @@ class WebSearchApplicationServiceTests(unittest.TestCase):
         }
         self.assertEqual(self.service.gemini_credentials(settings), ("key-b", "gemini-3.6-flash"))
 
+    def test_gemini_credentials_honor_the_manual_google_route(self):
+        settings = {
+            "providers": {
+                "google-a": {"base_url": "https://generativelanguage.googleapis.com/v1beta", "api_key": "key-a"},
+                "google-b": {"base_url": "https://generativelanguage.googleapis.com/v1beta", "api_key": "key-b"},
+            },
+            "routes": [
+                {"id": "route-a", "provider": "google-a", "model": "gemini-3.8-flash"},
+                {"id": "route-b", "provider": "google-b", "model": "gemini-3.6-flash"},
+            ],
+            "manual_route_id": "route-b",
+            "default_route_id": "route-a",
+        }
+        self.assertEqual(self.service.gemini_credentials(settings), ("key-b", "gemini-3.6-flash"))
+
+    def test_gemini_credentials_honor_default_route_when_no_manual_route(self):
+        settings = {
+            "providers": {
+                "google-a": {"base_url": "https://generativelanguage.googleapis.com/v1beta", "api_key": "key-a"},
+                "google-b": {"base_url": "https://generativelanguage.googleapis.com/v1beta", "api_key": "key-b"},
+            },
+            "routes": [
+                {"id": "route-a", "provider": "google-a", "model": "gemini-3.8-flash"},
+                {"id": "route-b", "provider": "google-b", "model": "gemini-3.6-flash"},
+            ],
+            "default_route_id": "route-b",
+        }
+        self.assertEqual(self.service.gemini_credentials(settings), ("key-b", "gemini-3.6-flash"))
+
     def test_gemini_credentials_without_a_route_use_a_current_free_model(self):
         settings = {
             "providers": {
