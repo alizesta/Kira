@@ -97,6 +97,14 @@ class SqliteChatHistoryService:
     def update_stream_message(self, message_id, content, **options):
         return self._persistence.update_stream_message(message_id, content, **options)
 
+    def delete_turn_messages(self, turn_id, *, character_id, conversation_id, roles):
+        return self._persistence.delete_turn_messages(
+            turn_id,
+            character_id=character_id,
+            conversation_id=conversation_id,
+            roles=roles,
+        )
+
     def mutate_conversations(self, mutations):
         """Expose atomic per-conversation metadata mutations to application use cases."""
         return self._persistence.mutate_conversations(mutations)
