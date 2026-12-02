@@ -303,6 +303,20 @@ class FallbackTests(unittest.TestCase):
         self.assertIn("x-fail", str(cm.exception))
 
 
+class ImageSearchQuerySafetyTests(unittest.TestCase):
+    def test_failed_image_description_never_falls_back_to_raw_user_text(self):
+        images = [{"b64": "encoded", "mime": "image/png"}]
+        with mock.patch.object(ws, "gemini_image_search", side_effect=ws.SearchError("model unavailable")), \\
+                mock.patch.object(ws, "research") as research:
+            with self.assertRaises(ws.SearchError) as ctx:
+                ws.image_research(
+                    images, "Please search this whole sentence exactly as written",
+                    gemini=("key", "gemini-3.8-flash"), describe=None,
+                )
+        research.assert_not_called()
+        self.assertIn("متن خام پیام", str(ctx.exception))
+
+
 class SavingsTests(unittest.TestCase):
     def test_modes(self):
         self.assertEqual(ws.mode_for("آهنگ حالا که عشقه تو خورده در دیوار از کیه"), "phrase")
