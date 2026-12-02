@@ -330,6 +330,179 @@ class Speaker(QObject):
         except Exception:
             pass
 
+    def _native_tts_enabled(self):
+        flag = str(os.environ.get("KIRA_TTS_RUST", "")).strip().lower()
+        return flag in {"1", "true", "yes", "on"} or str(
+            self.settings.get("local_voice_tts_runtime", "")
+        ).strip().lower() == "rust"
+
+    def _ensure_native_tts(self, turn_epoch):
+        if self._native_tts is not None:
+            return True
+        if not self._native_tts_enabled():
+            return False
+        try:
+            import kira_voice_tts_bridge
+            try:
+                timeout = max(5, min(120, int(float(os.environ.get("KIRA_TTS_TIMEOUT_SECONDS", "120")))))
+            except (TypeError, ValueError, OverflowError):
+                timeout = 120
+            output_device = "" if self._prefer_default_output else str(
+                self.settings.get("output_device") or ""
+            ).strip()
+            temp_dir = Path(tempfile.gettempdir()) / "kira_tts_native"
+            self._native_tts = kira_voice_tts_bridge.TtsRuntime(
+                sys.executable,
+                str(Path(__file__).resolve().parents[1]),
+                str(temp_dir),
+                output_device,
+                int(turn_epoch),
+                timeout,
+            )
+            self._native_session_gen = int(turn_epoch)
+            self._native_tts_timer.start()
+            self._watch_devices()
+            return True
+        except Exception as exc:
+            self._close_native_tts()
+            self._report(
+                f"راه‌اندازی خروجی Rust TTS ناموفق بود؛ مسیر پشتیبان فعال می‌شود: {type(exc).__name__}: {exc}"
+            )
+            return False
+
+    def _activate_native_session(self, session):
+        if not self._ensure_native_tts(session.gen):
+            return False
+        if self._native_session_gen != session.gen:
+            try:
+                self._native_tts.begin_turn(int(session.gen))
+                self._native_session_gen = int(session.gen)
+            except Exception as exc:
+                self._report(f"شروع نوبت Rust TTS ناموفق بود: {type(exc).__name__}: {exc}")
+                self._close_native_tts()
+                return False
+        return True
+
+    def _pump_native_sentences(self):
+        runtime = self._native_tts
+        if runtime is None:
+            return
+        while self._native_pending_sentences:
+            generation, index, text, snapshot = self._native_pending_sentences[0]
+            session = self._session
+            if generation != self._gen or session is None or session.gen != generation:
+                self._native_pending_sentences.popleft()
+                continue
+            if snapshot.engine != "piper" or not snapshot.local_enabled:
+                self._native_pending_sentences.popleft()
+                self._report("مسیر Rust TTS فقط برای Piper محلی فعال است؛ جمله به مسیر پشتیبان منتقل شد.")
+                continue
+            prosody = snapshot.prosody_dict()
+            try:
+                volume = float(self.settings.get("voice_volume", 0.9))
+            except (TypeError, ValueError):
+                volume = 0.9
+            volume_milli = max(0, min(2000, int(round(volume * 1000))))
+            rate_milli = max(500, min(1500, 1000 + int(snapshot.rate) * 10))
+            pitch_milli = max(-550, min(550, int(round(float(prosody.get("pitch_semitones", 0.0)) * 1000))))
+            length_scale_milli = max(500, min(1500, int(round(float(prosody.get("length_scale", 1.0)) * 1000))))
+            noise_scale_milli = max(500, min(900, int(round(float(prosody.get("noise_scale", 0.667)) * 1000))))
+            noise_w_milli = max(600, min(950, int(round(float(prosody.get("noise_w", 0.8)) * 1000))))
+            comma_pause_ms = max(0, min(1500, int(prosody.get("comma_pause_ms", 180))))
+            sentence_pause_ms = max(0, min(2500, int(prosody.get("sentence_pause_ms", 320))))
+            request_id = self._native_request_id
+            try:
+                runtime.submit_sentence(
+                    request_id=request_id,
+                    turn_epoch=int(generation),
+                    sentence_index=int(index),
+                    character_id=snapshot.character_id,
+                    text=text,
+                    voice_id=snapshot.voice_id,
+                    model_id=snapshot.model_id,
+                    rate_milli=rate_milli,
+                    volume_milli=volume_milli,
+                    pitch_milli=pitch_milli,
+                    length_scale_milli=length_scale_milli,
+                    noise_scale_milli=noise_scale_milli,
+                    noise_w_milli=noise_w_milli,
+                    comma_pause_ms=comma_pause_ms,
+                    sentence_pause_ms=sentence_pause_ms,
+                )
+            except Exception as exc:
+                if "queue is full" in str(exc).casefold():
+                    break
+                self._native_pending_sentences.popleft()
+                self._report(f"ارسال جمله به صف Rust TTS ناموفق بود: {type(exc).__name__}: {exc}")
+                continue
+            self._native_pending_sentences.popleft()
+            self._native_request_map[request_id] = (generation, index)
+            self._native_request_id = 1 if request_id >= (1 << 64) - 1 else request_id + 1
+
+    def _poll_native_tts(self):
+        runtime = self._native_tts
+        if runtime is None:
+            self._native_tts_timer.stop()
+            return
+        try:
+            events = runtime.poll_events()
+            for event in events:
+                event_type = str(event.get("type") or "")
+                request_id = int(event.get("request_id") or 0)
+                generation = int(event.get("turn_epoch") or 0)
+                if event_type == "playback_started":
+                    if generation == self._native_session_gen and not self._began:
+                        self._began = True
+                        self._item_began = True
+                        self.started.emit()
+                elif event_type == "playback_finished":
+                    self._native_request_map.pop(request_id, None)
+                    self._item_began = False
+                elif event_type in {"synthesis_failed", "playback_error"}:
+                    self._native_request_map.pop(request_id, None)
+                    self._report(str(event.get("message") or "خطای Rust TTS"))
+                elif event_type in {"synthesis_cancelled", "playback_cancelled"}:
+                    self._native_request_map.pop(request_id, None)
+                elif event_type in {"device_error", "device_lost"}:
+                    self._report(str(event.get("message") or "دستگاه خروجی Rust TTS قطع شد."))
+                    self._session = None
+                    self._close_native_tts()
+                    self._end()
+                    return
+            levels = runtime.poll_levels()
+            self.level.emit(float(levels.get("level", 0.0)))
+            self._pump_native_sentences()
+            session = self._session
+            if (
+                session is not None
+                and session.gen == self._gen
+                and session.input_done
+                and not self._native_pending_sentences
+                and runtime.is_idle()
+            ):
+                self._session = None
+                self._end()
+        except Exception as exc:
+            self._report(f"خطای پل Rust TTS: {type(exc).__name__}: {exc}")
+            self._session = None
+            self._close_native_tts()
+            self._end()
+
+    def _close_native_tts(self):
+        try:
+            self._native_tts_timer.stop()
+        except Exception:
+            pass
+        runtime, self._native_tts = self._native_tts, None
+        self._native_session_gen = None
+        self._native_pending_sentences.clear()
+        self._native_request_map.clear()
+        if runtime is not None:
+            try:
+                runtime.close()
+            except Exception:
+                pass
+
     def _watch_devices(self):
         if self._devices is None:
             try:
