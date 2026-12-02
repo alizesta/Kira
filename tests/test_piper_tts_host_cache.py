@@ -1,0 +1,66 @@
+"""Regression tests for the isolated Piper host's content-addressed WAV cache."""
+import json
+import tempfile
+import unittest
+from pathlib import Path
+
+from kira import piper_tts_host
+
+
+class PiperHostCacheTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.cache = Path(self.temp.name) / "cache"
+        self.request = {
+            "text": "سلام کیرا",
+            "model_path": "models/mana.onnx",
+            "rate": 2,
+            "prosody": {
+                "pitch_semitones": 0.1,
+                "length_scale": 1.0,
+                "noise_scale": 0.667,
+                "noise_w": 0.8,
+                "pause_comma_ms": 180,
+                "pause_sentence_ms": 320,
+            },
+        }
+
+    def tearDown(self):
+        self.temp.cleanup()
+
+    def test_cache_identity_includes_text_model_rate_and_prosody(self):
+        original = piper_tts_host._cache_identity(self.request)
+        changed = dict(self.request, text="سلام رن")
+        self.assertNotEqual(original, piper_tts_host._cache_identity(changed))
+        changed = dict(self.request, model_path="models/other.onnx")
+        self.assertNotEqual(original, piper_tts_host._cache_identity(changed))
+        changed = dict(self.request, rate=3)
+        self.assertNotEqual(original, piper_tts_host._cache_identity(changed))
+        changed = dict(self.request, prosody=dict(self.request["prosody"], pitch_semitones=0.2))
+        self.assertNotEqual(original, piper_tts_host._cache_identity(changed))
+
+    def test_cache_hit_requires_matching_sha256_and_size(self):
+        payload = b"RIFF" + b"\x00" * 60
+        key = piper_tts_host._cache_identity(self.request)
+        piper_tts_host._store_cache(self.cache, key, payload)
+        self.assertEqual(piper_tts_host._load_cache(self.cache, key), payload)
+
+        wav_path = self.cache / (key + ".wav")
+        wav_path.write_bytes(b"RIFF" + b"corrupted")
+        self.assertIsNone(piper_tts_host._load_cache(self.cache, key))
+        self.assertFalse(wav_path.exists())
+        self.assertFalse((self.cache / (key + ".json")).exists())
+
+    def test_cache_metadata_is_written_atomically_with_digest(self):
+        payload = b"RIFF" + b"\x00" * 64
+        key = piper_tts_host._cache_identity(self.request)
+        piper_tts_host._store_cache(self.cache, key, payload)
+        metadata = json.loads((self.cache / (key + ".json")).read_text(encoding="utf-8"))
+        self.assertEqual(metadata["sha256"], piper_tts_host.hashlib.sha256(payload).hexdigest())
+        self.assertEqual(metadata["size"], len(payload))
+        self.assertEqual(metadata["key"], key)
+        self.assertEqual(list(self.cache.glob("*.tmp")), [])
+
+
+if __name__ == "__main__":
+    unittest.main()
