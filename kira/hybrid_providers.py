@@ -186,7 +186,7 @@ def iter_sse(response, on_first_byte=None):
     iter_content = getattr(response, "iter_content", None)
     if callable(iter_content):
         buffer = bytearray()
-        for chunk in iter_content(chunk_size=512, decode_unicode=False):
+        for chunk in iter_content(chunk_size=1, decode_unicode=False):
             if not chunk:
                 continue
             if on_first_byte:

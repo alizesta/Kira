@@ -792,3 +792,6 @@ Added a regression for the fresh Python-loaded epoch shape (zero timestamp, empt
 - Fixed both Gemini SSE streaming and Gemini non-stream JSON reading in `kira/hybrid_providers.py`: each response body now has exactly one reader (`iter_content`), with first-byte timeout extension performed on the first decoded chunk. The legacy `iter_lines` fallback remains for minimal test doubles.
 - Added `tests/test_http_chunked_transport.py` using a local HTTP server to cover chunked + gzip SSE and JSON responses, including first-byte callback behavior.
 - Local transport reproduction: the old mixed-reader sequence fails with the same `InvalidChunkLength(got length b'ata: ...', 1 bytes read)` signature; the single-reader implementation successfully decoded both SSE events and compressed JSON. Full repository pytest execution remains pending because no local checkout is mounted in this environment. No GitHub Actions workflow was run.
+
+
+- Streaming latency correction: SSE iteration uses a single `iter_content(chunk_size=1)` reader so the first complete SSE event is not buffered waiting for 512 bytes; this preserves first-event delivery for short replies while keeping chunk framing and gzip decoding in one reader.
