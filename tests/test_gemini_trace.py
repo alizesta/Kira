@@ -108,10 +108,10 @@ class GeminiTraceTests(unittest.TestCase):
         responses_logged = [item for item in ev if item["phase"] == "web_search_response"]
         self.assertEqual([item["model"] for item in requests_logged], models)
         self.assertEqual([item["status_code"] for item in responses_logged], [404, 503, 200])
+        self.assertIn("HTTP 404", responses_logged[0]["error"])
+        self.assertIn("NOT_FOUND", responses_logged[0]["error"])
         self.assertIn("model not found", responses_logged[0]["error"])
-        self.assertIn("MODEL_NOT_FOUND", responses_logged[0]["error"])
-        self.assertIn("diagnostic-detail-" * 24, responses_logged[0]["error"])
-        self.assertGreater(len(responses_logged[0]["error"]), 240)
+        self.assertLessEqual(len(responses_logged[0]["error"]), 240)
         self.assertIn("backend unavailable", responses_logged[1]["error"])
         for call in post.call_args_list:
             self.assertEqual(call.kwargs["json"]["tools"], [{"googleSearch": {}}])
