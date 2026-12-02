@@ -478,6 +478,7 @@ class RuntimeController(RuntimeVoiceMixin, WindowFeatureController):
         self.feature_controller("session").add_chat("assistant", text)
         self.save_message("assistant", text, observe=False)
         self.context.services.chat_application_service.complete_local_request(self.context.state.cur.application_request_id)
+        self.context.session.application_turn_id = None
         self.context.adapters.animator.set_expression(expression, hold=4)
         self.say(text)
 
