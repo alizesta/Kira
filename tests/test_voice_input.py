@@ -124,6 +124,10 @@ class NativeAsrEventBridgeTests(unittest.TestCase):
             def install(self, model_id, cancel_event=None):
                 return ""
 
+            @property
+            def supports_async(self):
+                return True
+
             def submit_async(self, audio, sample_rate, model_id):
                 self.submitted = (audio, sample_rate, model_id)
                 return 77
