@@ -23,6 +23,7 @@ const CONNECT_TIMEOUT: Duration = Duration::from_secs(15);
 const SETUP_TIMEOUT: Duration = Duration::from_secs(15);
 const SEND_TIMEOUT: Duration = Duration::from_secs(2);
 const MAX_RECONNECTS: u32 = 5;
+const TURN_RESPONSE_TIMEOUT: Duration = Duration::from_secs(45);
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
@@ -380,6 +381,7 @@ async fn run_one_session(
     send_tick.set_missed_tick_behavior(MissedTickBehavior::Skip);
     let connected_at = Instant::now();
     let mut stable_reported = false;
+    let mut pending_response_since: Option<Instant> = None;
 
     loop {
         if control.stopped.load(Ordering::Acquire) {
@@ -388,6 +390,9 @@ async fn run_one_session(
         }
         tokio::select! {
             _ = send_tick.tick() => {
+                if pending_response_since.is_some_and(|started| started.elapsed() >= TURN_RESPONSE_TIMEOUT) {
+                    return SessionExit::Reconnect("Gemini Live produced no response after finalized input transcription".to_owned());
+                }
                 if let Some(packet) = audio.read_input_packet(0) {
                     let mut pcm = Vec::with_capacity(INPUT_PACKET_BYTES);
                     for sample in packet {
@@ -459,6 +464,7 @@ async fn run_one_session(
                         if let Some(content) = value.get("serverContent") {
                             if content.get("interrupted").and_then(Value::as_bool).unwrap_or(false) {
                                 output_tail.clear();
+                                pending_response_since = None;
                                 if let Err(error) = control.interrupt() {
                                     return SessionExit::Fatal(format!("Could not flush interrupted playback: {error}"));
                                 }
@@ -484,6 +490,7 @@ async fn run_one_session(
                                         continue;
                                     }
                                     output_tail.extend_from_slice(&decoded);
+                                    pending_response_since = None;
                                     while output_tail.len() >= OUTPUT_PACKET_BYTES {
                                         let packet = output_tail.drain(..OUTPUT_PACKET_BYTES).collect::<Vec<_>>();
                                         if let Err(error) = audio.submit_output_packet(&packet) {
@@ -493,18 +500,30 @@ async fn run_one_session(
                                 }
                             }
                             if let Some(transcript) = content.get("inputTranscription") {
-                                input_transcript.push_str(transcript.get("text").and_then(Value::as_str).unwrap_or(""));
+                                let text = transcript.get("text").and_then(Value::as_str).unwrap_or("");
+                                if !text.is_empty() {
+                                    pending_response_since = Some(Instant::now());
+                                }
+                                input_transcript.push_str(text);
                                 if let Some(language) = transcript.get("languageCode").and_then(Value::as_str) {
                                     input_language = language.to_owned();
                                 }
                             }
                             if let Some(transcript) = content.get("outputTranscription") {
-                                output_transcript.push_str(transcript.get("text").and_then(Value::as_str).unwrap_or(""));
+                                let text = transcript.get("text").and_then(Value::as_str).unwrap_or("");
+                                if !text.is_empty() {
+                                    pending_response_since = None;
+                                }
+                                output_transcript.push_str(text);
                                 if let Some(language) = transcript.get("languageCode").and_then(Value::as_str) {
                                     output_language = language.to_owned();
                                 }
                             }
+                            if content.get("waitingForInput").and_then(Value::as_bool).unwrap_or(false) {
+                                pending_response_since = None;
+                            }
                             if content.get("turnComplete").and_then(Value::as_bool).unwrap_or(false) {
+                                pending_response_since = None;
                                 if !input_transcript.is_empty() {
                                     control.event("transcript", json!({
                                         "role": "user",
