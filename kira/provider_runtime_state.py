@@ -6,8 +6,9 @@ from typing import Any
 
 class ProviderRuntimeState:
     """Own transient state; related routers may deliberately share this owner."""
-    def __init__(self, *, states=None, cooldowns=None, quota_blocks=None) -> None:
+    def __init__(self, *, states=None, cooldowns=None, quota_blocks=None, model_cooldowns=None) -> None:
         self.cooldowns = cooldowns if isinstance(cooldowns, dict) else {}
+        self.model_cooldowns = model_cooldowns if isinstance(model_cooldowns, dict) else {}
         self.quota_blocks = quota_blocks if isinstance(quota_blocks, dict) else {}
         self.states = states if isinstance(states, dict) else {}
         self._lock = threading.RLock()
@@ -55,6 +56,20 @@ class ProviderRuntimeState:
                 self.cooldowns.pop(str(route_id), None)
             else:
                 self.cooldowns.clear()
+                self.model_cooldowns.clear()
+
+    def model_cooldown_remaining(self, scope: tuple, *, now: float | None = None) -> float:
+        instant = time.monotonic() if now is None else float(now)
+        with self._lock:
+            return max(0.0, float(self.model_cooldowns.get(scope, 0.0)) - instant)
+
+    def set_model_cooldown(self, scope: tuple, deadline: float) -> None:
+        with self._lock:
+            self.model_cooldowns[scope] = float(deadline)
+
+    def clear_model_cooldown(self, scope: tuple) -> None:
+        with self._lock:
+            self.model_cooldowns.pop(scope, None)
 
     def quota_status(self, scope: tuple, *, now: float | None = None) -> dict[str, Any] | None:
         instant = time.monotonic() if now is None else float(now)
