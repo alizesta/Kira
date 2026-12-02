@@ -1126,9 +1126,10 @@ class Speaker(QObject):
                 clauses = split_comma_clauses(spoken_text)
                 audio_parts = []
                 for clause_index, clause in enumerate(clauses):
-                    audio = local_voice.synthesize_persian(
-                        clause, model_path, rate, prosody=prosody, postprocess=False
-                    )
+                    with measure_voice_stage("legacy_tts_synthesis"):
+                        audio = local_voice.synthesize_persian(
+                            clause, model_path, rate, prosody=prosody, postprocess=False
+                        )
                     pause = prosody["pause_comma_ms"] if clause_index < len(clauses) - 1 else 0
                     audio_parts.append((audio, pause))
                 with measure_voice_stage("legacy_wav_join"):
@@ -1184,7 +1185,8 @@ class Speaker(QObject):
                 envelope = _load_cached_audio(wav_path, meta_path)
                 if envelope is not None:
                     return wav_path, envelope
-            audio = kitten_tts.synthesize(spoken, model)
+            with measure_voice_stage("legacy_kitten_tts_synthesis"):
+                audio = kitten_tts.synthesize(spoken, model)
             if idx > 0:
                 prosody = snapshot.prosody_dict()
                 audio = prepend_wav_silence(audio, prosody["pause_sentence_ms"])

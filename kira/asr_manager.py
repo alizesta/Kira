@@ -4,6 +4,7 @@ from threading import RLock
 from typing import Any, Protocol
 
 from .native_shenava import NativeASRError
+from .voice_performance import measure as measure_voice_stage
 from .voice_backend.native_flags import resolve_native_flag
 
 
@@ -469,7 +470,8 @@ class ASRManager:
         with self._lock:
             engine_id, model_id = self._ensure_selected(values)
             try:
-                result = str(self._active_adapter.transcribe(audio, int(sample_rate), model_id) or "").strip()
+                with measure_voice_stage("legacy_asr_inference"):
+                    result = str(self._active_adapter.transcribe(audio, int(sample_rate), model_id) or "").strip()
                 self._state, self._last_error = "ready", None
                 return result
             except ASRError as error:
@@ -519,7 +521,8 @@ class ASRManager:
         with self._lock:
             engine_id, model_id = self._ensure_selected(values)
             try:
-                result = str(self._active_adapter.transcribe_file(str(path), model_id) or "").strip()
+                with measure_voice_stage("legacy_asr_file_inference"):
+                    result = str(self._active_adapter.transcribe_file(str(path), model_id) or "").strip()
                 self._state, self._last_error = "ready", None
                 return result
             except ASRError as error:
