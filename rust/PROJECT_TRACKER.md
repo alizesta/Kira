@@ -303,7 +303,7 @@ Crate/module names are a starting proposal, not permission to duplicate an exist
 - **Owner verification pending:** Cargo build/test/clippy; lockfile generation; Python golden-vector and one-block VAD-boundary parity; barge-in/self-echo fixtures; noise-reduction A/B; sample-count/clock tests over 44.1→16 kHz and other actual device rates; resampler P50/P95/P99 benchmark. No build, test, CI, benchmark or hardware probe was run by the agent. The `kira_voice_text`/Python end-to-end hand-off remains to be completed with native ASR integration in Task 4.
 ## Voice Task 4 — Local ASR Native Integration
 
-**Status:** [~] - @Hana — CLAIMED; IMPLEMENTATION UNDERWAY (TASK 3 IMPLEMENTED; OWNER VERIFICATION REMAINS SEPARATE).
+**Status:** [~] - @Hana — NATIVE HOST/SUPERVISOR AND BACKGROUND QUEUE IMPLEMENTED; RUST ASR ENGINE + PYTHON TYPED-EVENT BRIDGE REMAIN.
 
 **Depends on:** Voice Task 3 and Voice Task 0B.
 
@@ -330,6 +330,28 @@ Crate/module names are a starting proposal, not permission to duplicate an exist
 - Final transcript, endpoint and cancellation behavior are deterministic.
 - Python receives typed transcript events, not audio frames; error codes match existing UI handling.
 
+
+**Dependency register**
+- `sherpa-onnx = 2.0.3` (upstream Apache-2.0) in the isolated host crate; native DLL/static-link and model-license packaging remain owner checks.
+- `kira-voice-asr-protocol` is a local workspace crate; it uses `serde = 1.0` (MIT OR Apache-2.0) and `serde_json = 1.0` (MIT OR Apache-2.0; host runtime and protocol tests). The host also uses `serde_json = 1.0`.
+- No new Python package was added. The existing NumPy, threading, subprocess and queue APIs are reused.
+- The workspace Cargo.lock has not been regenerated; Sherpa and the new local protocol crate are not yet resolved there.
+
+**Implementation record — 2026-12-02**
+- Added the process-isolated `kira-voice-asr-host` crate, pinned to Sherpa-ONNX 2.0.3. It configures the same Shenava NeMo CTC contract as Python: `model_type=nemo_ctc`, CPU, 16 kHz, 80 feature dimensions, greedy decoding and 1–8 threads (default 4).
+- Added `kira-voice-asr-protocol` as a shared workspace crate for the existing JSON-lines supervisor contract. The protocol is bounded to 16 MiB per line, 25 seconds / 400,000 samples per utterance, and rejects invalid sample rates, empty audio and non-finite samples.
+- Added a persistent Python supervisor with startup/inference deadlines, process restart after crash/timeout and kill-based cancellation. Cancellation generation distinguishes an intentional cancel from a runtime/IPC failure. The child remains opt-in via `KIRA_ASR_RUST=1`; Python Sherpa remains the default fallback until owner build and transcript parity pass.
+- The Listener has a separate bounded ASR worker queue (2 pending jobs / 8 result events) so a decode does not block the microphone capture loop. Shenava is advertised as final-transcript-only; partial hypotheses are not falsely claimed.
+- Added regression tests for the native protocol, host path, timeout, 25-second bound, cancellation identity, stale responses, oversized IPC lines and truthful partial capability.
+- The dependency choices and versions above are recorded before adding the shared protocol dependency to the workspace and host.
+
+**Remaining implementation before Task 4 can be marked complete**
+- The current audio handoff and bounded recognition scheduler are still Python-owned. Implement the Rust `AsrEngine` worker around the host process and bridge typed `RuntimeEvent::TranscriptFinal/Error` events to Python; Python must receive typed transcript events rather than PCM segments.
+- Preserve the current Python route as rollback until the Rust event bridge is integrated and owner-approved.
+
+**Static review / owner verification**
+- Static source review confirms the host configuration sets `model_type=nemo_ctc` and the Python supervisor verifies both job ID and turn epoch. The production paths do not claim Shenava partial transcripts.
+- No Cargo build, Rust/Python tests, Clippy, Windows native link, model load, transcript corpus comparison, deadline/cancel stress run or latency benchmark was executed by the agent. These remain owner verification gates.
 ## Voice Task 5 — TTS, Streaming Playback & Barge-in
 
 **Status:** [ ] BLOCKED — AFTER TASKS 2, 1B AND 0B; INTEGRATES WITH TASK 1
