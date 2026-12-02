@@ -62,6 +62,7 @@ fn wsola(input:&[f32],channels:usize,target_frames:usize)->Vec<f32>{
 /// Pitch is bounded to ±0.55 semitones; no subprocess or encoded WAV round-trip is used.
 pub fn apply_pcm_effects_i16(input:&[i16],channels:usize,config:PitchShiftConfig)->Result<Vec<i16>,String>{
     if channels==0{return Err("channel count must be positive".into());}
+    if !config.gain_db.is_finite() || !config.pitch_semitones.is_finite(){return Err("audio effect parameters must be finite".into());}
     if input.len()%channels!=0{return Err("PCM sample count is not channel-aligned".into());}
     if input.is_empty(){return Ok(Vec::new());}
     let gain=10.0f32.powf(config.gain_db/20.0);
