@@ -40,10 +40,17 @@ def build_live_system_instruction(settings: dict, *, vision_guidance: str = "") 
 
     settings = settings if isinstance(settings, dict) else {}
     characters = CharacterProfileService()
+    active_character_id = characters.active_id(settings)
+    profile = characters.active(settings)
+    if active_character_id == "kira":
+        # Kira's canonical identity lives in characters/kira.py, not the
+        # editable card in personas.py. Use the exact same core as text chat.
+        from .characters.kira import PROFILE as KIRA_PROFILE
+        profile = KIRA_PROFILE
     prompt = build_system_prompt(
         settings,
         voice_input=True,
-        character_profile=characters.active(settings),
+        character_profile=profile,
         character_block=characters.prompt_for(settings),
     )
     language_code = live_language_code(settings)
