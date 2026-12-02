@@ -1,3 +1,6 @@
+## 2026-12-02 03:51 Iran — Kira overlay: new full-quality picture, neon-wave glow, smaller, pencil below, themed bubble
+- `kira/companion.py`: ring glow = the Mood wave's bloom/halo/core; profile 96-170 px (default 128); pencil centred under it; `CompanionBubble` uses the main UI glass/violet look via `dash_theme`. `chat_render.message_html` got an optional `colours` override. Picture is now lossless `kira_overlay_portrait.png` (1040x1040); allowlist, manifest and tests updated.
+
 ## 2026-12-01 06:30 Iran — Mood wave: faded ends, tangled lines when confused, a wave form per behaviour
 - `kira/ui/chat_shell.py` `_Sparkline`: both ends of the line fade out (gradient alpha); `confused` draws 3 interleaved lines and `thinking` 2; each behaviour family has its own wave form (`wave_kind`/`_wave_value`): calm sine, sad drooping, angry pointed, excited bouncing arcs, fearful trembling, affectionate/flirty/protective ECG beat, arrogant smooth square, bored near-flat.
 

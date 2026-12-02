@@ -137,12 +137,14 @@ def rich_body_html(text: str, colour: str, ui_dir: str = RTL, italic: bool = Fal
 
 
 def message_html(kind: str, name: str, text: str, ui_dir: str = RTL, extra_html: str = "",
-                 footer_html: str = "", accent=None) -> str:
+                 footer_html: str = "", accent=None, colours=None) -> str:
     """accent: optional {"bubble": "#rrggbb", "name": "#rrggbb"} - the active character's tint for ITS bubbles (assistant only)."""
     bubble, name_colour, text_colour, side = STYLES.get(kind, STYLES["assistant"])
     accent = accent if accent is not None else _BUBBLE_ACCENT.get()
     if accent and kind == "assistant":
         bubble, name_colour = accent.get("bubble", bubble), accent.get("name", name_colour)
+    if colours:                                    # optional {"bubble", "name", "text"} override for any kind (the companion bubble's skin)
+        bubble, name_colour, text_colour = colours.get("bubble", bubble), colours.get("name", name_colour), colours.get("text", text_colour)
     lines = _lines(text)
     body = "" if (extra_html and not str(text or "").strip()) else rich_body_html(text, text_colour, ui_dir, italic=(kind == "system"))
     head = ""

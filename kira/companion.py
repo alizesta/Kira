@@ -4,7 +4,7 @@ from pathlib import Path
 
 from PySide6.QtCore import Qt, Signal, QThread, QBuffer, QIODevice, QTimer, QEasingCurve, QPropertyAnimation, QRectF
 from PySide6.QtGui import (QGuiApplication, QPixmap, QFontMetrics, QKeySequence, QShortcut, QPainter,
-                           QColor, QPen, QBrush, QConicalGradient, QPainterPath)
+                           QColor, QPen, QBrush, QPainterPath)
 from PySide6.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QTextBrowser, QPushButton, QFrame, QToolButton, QLabel,
                                QFileDialog)
 from . import attachments as att
@@ -12,9 +12,10 @@ from .face import AvatarView
 from .chat_render import message_html
 from .ui_widgets import ChatInput
 from .pet import PetController
+from .ui import dash_theme
 
 RATIO = 1536 / 1024 * 1.02
-KIRA_OVERLAY_PORTRAIT = Path(__file__).resolve().parent.parent / "assets" / "characters" / "kira_overlay_portrait.jpg"
+KIRA_OVERLAY_PORTRAIT = Path(__file__).resolve().parent.parent / "assets" / "characters" / "kira_overlay_portrait.png"
 
 
 class CompanionPortraitView(AvatarView):
@@ -48,22 +49,12 @@ class CompanionPortraitView(AvatarView):
         side = min(self.width(), self.height())
         if side <= 0:
             return
-        outer = QRectF(
-            (self.width() - side) / 2 + 3,
-            (self.height() - side) / 2 + 3,
-            side - 6,
-            side - 6,
-        )
-        photo = outer.adjusted(8, 8, -8, -8)
+        margin = max(7.0, side * 0.075)                      # room for the bloom inside the transparent window
+        photo = QRectF((self.width() - side) / 2 + margin, (self.height() - side) / 2 + margin,
+                       side - 2 * margin, side - 2 * margin)
         p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing)
         p.setRenderHint(QPainter.SmoothPixmapTransform)
-
-        # Layered purple/cyan glow around the circular photo.
-        for width, alpha in ((18, 24), (12, 46), (7, 88)):
-            p.setPen(QPen(QColor(151, 67, 255, alpha), width))
-            p.setBrush(Qt.NoBrush)
-            p.drawEllipse(outer)
 
         image_path = QPainterPath()
         image_path.addEllipse(photo)
@@ -79,16 +70,27 @@ class CompanionPortraitView(AvatarView):
         p.drawPixmap(photo, self._portrait, src)
         p.restore()
 
-        gradient = QConicalGradient(photo.center(), -90)
-        gradient.setColorAt(0.00, QColor("#B978FF"))
-        gradient.setColorAt(0.32, QColor("#69E8FF"))
-        gradient.setColorAt(0.67, QColor("#F17BFF"))
-        gradient.setColorAt(1.00, QColor("#B978FF"))
+        # Same soft neon tube as the "Kira's Mood" wave: a wide smooth bloom (light adds up), a halo and a thin bright core.
+        base = QColor(dash_theme.second("#a78bfa"))
+        k = margin / 14.0                                    # the wave's bloom is 28 px wide; shrink it to fit the small ring
+        ring = photo.adjusted(1, 1, -1, -1)
+        steps = 22
         p.setBrush(Qt.NoBrush)
-        p.setPen(QPen(QBrush(gradient), 4))
-        p.drawEllipse(photo.adjusted(1, 1, -1, -1))
-        p.setPen(QPen(QColor(222, 197, 255, 125), 1))
-        p.drawEllipse(photo.adjusted(4, 4, -4, -4))
+        p.setCompositionMode(QPainter.CompositionMode_Plus)
+        for index in range(steps):
+            fall = index / (steps - 1)
+            bloom = QColor(base)
+            bloom.setAlpha(int(5 + 20 * fall ** 1.8))
+            p.setPen(QPen(bloom, (28.0 - 25.0 * fall) * k))
+            p.drawEllipse(ring)
+        p.setCompositionMode(QPainter.CompositionMode_SourceOver)
+        halo = QColor(base).lighter(118)
+        halo.setAlpha(170)
+        p.setPen(QPen(halo, 2.0))
+        p.drawEllipse(ring)
+        core = QColor(base).lighter(165)
+        p.setPen(QPen(core, 0.9))
+        p.drawEllipse(ring)
         p.end()
 
     def mouseReleaseEvent(self, event):
@@ -107,6 +109,7 @@ class CompanionWindow(QWidget):
     visibility = Signal(bool)
     geometry_changed = Signal()
     chat_requested = Signal()
+    PENCIL_ROW = 30                                          # strip under the round profile that holds the pencil button
 
     def __init__(self, animator):
         super().__init__(None, Qt.Tool | Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint
@@ -115,25 +118,25 @@ class CompanionWindow(QWidget):
         self.setAttribute(Qt.WA_TranslucentBackground, True)   # no background at all
         self.ratio = 1.0 if animator.kira_art_active else RATIO
         self._normal_height = 620
-        self._portrait_height = 190
+        self._portrait_height = 128                          # avatar square; the pencil sits in a row under it
         self.view = CompanionPortraitView(animator, draggable=True)
         animator.art_changed.connect(self.apply_art)
         self.clicked = self.view.clicked
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(0, 0, 0, 0)
-        layout.addWidget(self.view)
+        self._layout = QVBoxLayout(self)
+        self._layout.setContentsMargins(0, 0, 0, 0)
+        self._layout.addWidget(self.view)
         self.chat_button = QToolButton(self)
         self.chat_button.setText("✎")
         self.chat_button.setToolTip("باز کردن گفت‌وگو")
         self.chat_button.setAccessibleName("باز کردن گفت‌وگو")
         self.chat_button.setCursor(Qt.PointingHandCursor)
-        self.chat_button.setFixedSize(28, 28)
+        self.chat_button.setFixedSize(26, 26)
         self.chat_button.setStyleSheet(
-            "QToolButton{background:rgba(18,18,48,220);color:#D8B8FF;"
-            "border:1px solid rgba(181,116,255,225);border-radius:14px;"
-            "font-size:15pt;font-weight:600;padding:0;}"
-            "QToolButton:hover{background:rgba(92,48,156,235);color:white;"
-            "border:1px solid rgba(111,232,255,235);}"
+            "QToolButton{background:rgba(18,10,38,190);color:#c4b5fd;"
+            "border:1px solid #6d4bc2;border-radius:13px;"
+            "font-size:13pt;font-weight:600;padding:0;}"
+            "QToolButton:hover{background:rgba(139,92,246,56);color:white;"
+            "border:1px solid #c4b5fd;}"
         )
         self.chat_button.clicked.connect(self.chat_requested.emit)
         self.chat_button.raise_()
@@ -142,7 +145,7 @@ class CompanionWindow(QWidget):
 
     def wheelEvent(self, event):
         step = 1.08 if event.angleDelta().y() > 0 else 1 / 1.08
-        self.set_height(self.height() * step)
+        self.set_height((self._portrait_height if self.view.portrait_mode else self.height()) * step)
         event.accept()
 
     def set_on_top(self, on):
@@ -167,11 +170,14 @@ class CompanionWindow(QWidget):
 
     def set_height(self, h):
         if self.view.portrait_mode:
-            self._portrait_height = int(max(150, min(220, h)))
-            height = self._portrait_height
-        else:
-            self._normal_height = int(max(300, min(1100, h)))
-            height = self._normal_height
+            self._portrait_height = int(max(96, min(170, h)))
+            side = self._portrait_height
+            self._layout.setContentsMargins(0, 0, 0, self.PENCIL_ROW)
+            self.resize(side, side + self.PENCIL_ROW)
+            return
+        self._layout.setContentsMargins(0, 0, 0, 0)
+        self._normal_height = int(max(300, min(1100, h)))
+        height = self._normal_height
         self.resize(int(height / self.ratio), height)
 
     def showEvent(self, e):
@@ -187,10 +193,11 @@ class CompanionWindow(QWidget):
     def resizeEvent(self, e):
         super().resizeEvent(e)
         margin = 6
-        x = max(margin, self.width() - self.chat_button.width() - margin)
-        if self.view.portrait_mode:
-            y = max(margin, (self.height() - self.chat_button.height()) // 2)
+        if self.view.portrait_mode:                          # pencil centred under the profile picture
+            x = max(0, (self.width() - self.chat_button.width()) // 2)
+            y = max(0, self.height() - self.PENCIL_ROW + (self.PENCIL_ROW - self.chat_button.height()) // 2)
         else:
+            x = max(margin, self.width() - self.chat_button.width() - margin)
             y = max(margin, self.height() - self.chat_button.height() - margin)
         self.chat_button.move(x, y)
         self.chat_button.raise_()
@@ -249,6 +256,27 @@ class _Chip(QFrame):
             self.thumb.setText("📎")
 
 
+# The main window's look (glassy dark violet, neon borders, same bubble colours); dash_theme.css() recolours it per character.
+_BUBBLE_CSS = (
+    "#bubblePanel{background:rgba(18,10,38,150);border:1px solid #6d4bc2;border-radius:20px;}"
+    "QTextBrowser{background:transparent;border:none;color:#f1ecff;}"
+    "QPlainTextEdit{background:rgba(18,10,38,190);border:1px solid #6d4bc2;border-radius:14px;"
+    "padding:5px 9px;color:#f1ecff;font-size:10pt;}"
+    "QPushButton{background:rgba(139,92,246,36);color:#f1ecff;border:2px solid #9b7aff;border-radius:14px;padding:5px 12px;font-size:9pt;}"
+    "QPushButton:hover{background:rgba(139,92,246,56);border-color:#c4b5fd;}"
+    "QToolButton{background:transparent;color:#cbbcff;border:none;border-radius:12px;padding:5px 8px;}"
+    "QToolButton:hover{background:rgba(139,92,246,40);}"
+    "QToolButton:checked{background:#3b2380;color:#ffffff;}"
+    "#attChip{background:#150c2e;border:1px solid #2a1a52;border-radius:12px;}"
+    "#attChip QLabel{color:#cbbcff;}"
+    "#attClose{background:transparent;color:#cbbcff;padding:2px 4px;}"
+    "#bubbleErr{color:#ffb86b;}"
+    "QScrollBar:vertical{background:transparent;width:6px;margin:2px;}"
+    "QScrollBar::handle:vertical{background:#3b2380;border-radius:3px;min-height:24px;}"
+    "QScrollBar::add-line:vertical,QScrollBar::sub-line:vertical{height:0;}"
+)
+
+
 class CompanionBubble(QWidget):
     """Small chat panel that sits beside the floating Kira while the main window is in the system tray.
     It mirrors the conversation (last few messages, live while she types) and has its own input line.
@@ -284,17 +312,8 @@ class CompanionBubble(QWidget):
         self._escape_shortcut.activated.connect(self.close_composer)
         panel = QFrame(self)
         panel.setObjectName("bubblePanel")
-        panel.setStyleSheet("#bubblePanel{background:rgba(24,26,40,88);border:1px solid rgba(160,140,255,82);border-radius:16px;}"
-                            "QTextBrowser{background:transparent;border:none;color:#eceef6;}"
-                            "QPlainTextEdit{background:rgba(255,255,255,12);border:1px solid rgba(255,255,255,34);border-radius:10px;"
-                            "padding:5px 9px;color:#f1f2f8;font-size:10pt;}"
-                            "QPushButton{background:#6c5ce7;color:white;border:none;border-radius:10px;padding:6px 12px;font-size:9pt;}"
-                            "QToolButton{background:rgba(255,255,255,12);color:#f1f2f8;border:none;border-radius:10px;padding:5px 8px;}"
-                            "QToolButton:checked{background:#6c5ce7;}"
-                            "#attChip{background:rgba(255,255,255,22);border-radius:8px;}"
-                            "#attChip QLabel{color:#eceef6;}"
-                            "#attClose{background:transparent;color:#cfd2e6;padding:2px 4px;}"
-                            "#bubbleErr{color:#ffb86b;}")
+        self._panel = panel
+        self.apply_skin()
         outer = QVBoxLayout(self)
         outer.setContentsMargins(0, 0, 0, 0)
         outer.addWidget(panel)
@@ -346,6 +365,19 @@ class CompanionBubble(QWidget):
         self.edit.imagePasted.connect(self.add_pasted_image)
         self.send.clicked.connect(self._submit)
         self.resize(360, 250)
+
+    def apply_skin(self):
+        """Dress the panel like the main window, in the active character's colours."""
+        self._panel.setStyleSheet(dash_theme.css(_BUBBLE_CSS))
+
+    def _message(self, kind, name, text):
+        colours = {
+            "user": {"bubble": "#1f1445", "name": "#cbbcff", "text": "#f1ecff"},
+            "assistant": {"bubble": "#171034", "name": "#b9a3f5", "text": "#f1ecff"},
+        }.get(kind)
+        if colours:
+            colours = {key: dash_theme.tone(value) for key, value in colours.items()}
+        return message_html(kind, name, text, self.ui_dir, colours=colours)
 
     # ---- image-search switch (shared with the main window) ----
     def _update_img_tip(self):
@@ -562,9 +594,9 @@ class CompanionBubble(QWidget):
 
     def _render(self):
         visible_items = self.items[-1:] if not self._composer_open else self.items
-        html = "".join(message_html(k, n, t, self.ui_dir) for k, n, t in visible_items)
+        html = "".join(self._message(k, n, t) for k, n, t in visible_items)
         if self.live and self.live[1].strip():
-            html += message_html("assistant", self.live[0], self.live[1], self.ui_dir)
+            html += self._message("assistant", self.live[0], self.live[1])
         self.view.setHtml(html)
         bar = self.view.verticalScrollBar()
         bar.setValue(bar.maximum())
@@ -579,6 +611,7 @@ class CompanionBubble(QWidget):
         ][-self.KEEP:]
         self.session_id = session_id
         self.live = None
+        self.apply_skin()                                    # the character may have changed
         self._render()
 
     def push(self, kind, name, text, ui_dir="rtl"):

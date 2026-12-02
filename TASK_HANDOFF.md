@@ -1,3 +1,8 @@
+## Kira overlay refresh — handoff (2026-12-02 03:51 Iran)
+- Branch: `new-main`.
+- New profile picture at full resolution (1040x1040 lossless PNG, `assets/characters/kira_overlay_portrait.png`); ring glow now uses the same neon-tube bloom/halo/core as the Mood wave; profile smaller (96-170 px, default 128); pencil button centred under it; companion bubble skinned like the main UI (glass panel, violet border, main bubble colours, character-themed via `dash_theme`).
+- Tests/build: not run beyond `test_companion_tray_shutdown_contracts` + `test_release_package` (pass).
+
 ## Rust bridge cleanup — handoff (2026-12-01 00:24 Iran)
 - Branch `claude/rust-bridge-cleanup` (from `new-main`): legacy import keeps other characters, explicit strict/lenient signal parsing in `python_bridge.rs`, single source of config defaults (`ConfigOverrides`), rustfmt on the three touched files.
 - Open: fix `rust/emotional_engine/tests/aggregate_snapshot.rs` (`f64` passed where `i64` is expected at lines ~417 and ~453); clippy `-D warnings` failures in `behavior.rs` / `classifier.rs`; `cargo fmt --check` still differs in files not touched here.

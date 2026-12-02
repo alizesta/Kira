@@ -123,10 +123,10 @@ class CompanionTrayShutdownContractTests(unittest.TestCase):
     def test_overlay_uses_static_profile_portrait_and_compact_controls(self):
         source = _source("kira/companion.py")
         self.assertIn("class CompanionPortraitView(AvatarView)", source)
-        self.assertIn('KIRA_OVERLAY_PORTRAIT = Path(__file__).resolve().parent.parent / "assets" / "characters" / "kira_overlay_portrait.jpg"', source)
+        self.assertIn('KIRA_OVERLAY_PORTRAIT = Path(__file__).resolve().parent.parent / "assets" / "characters" / "kira_overlay_portrait.png"', source)
         self.assertIn("image_path.addEllipse(photo)", source)
-        self.assertIn("QConicalGradient(photo.center(), -90)", source)
-        self.assertIn("self.chat_button.setFixedSize(28, 28)", source)
+        self.assertIn("CompositionMode_Plus", source)
+        self.assertIn("self.chat_button.setFixedSize(26, 26)", source)
         self.assertIn("if self.view.portrait_mode:", source)
         self.assertIn("self.chat_button.move(x, y)", source)
         self.assertIn("self.resize(360, 250)", source)
@@ -134,7 +134,7 @@ class CompanionTrayShutdownContractTests(unittest.TestCase):
         self.assertIn("height = 250 if self._composer_open else 88", source)
 
     def test_overlay_portrait_asset_is_committed(self):
-        asset = ROOT / "assets" / "characters" / "kira_overlay_portrait.jpg"
+        asset = ROOT / "assets" / "characters" / "kira_overlay_portrait.png"
         self.assertTrue(asset.is_file(), "Kira overlay portrait must be present in the application assets")
 
     def test_companion_fall_and_perch_are_paused_without_disabling_drag(self):
@@ -148,8 +148,7 @@ class CompanionTrayShutdownContractTests(unittest.TestCase):
 
     def test_bubble_panel_is_more_transparent(self):
         source = _source("kira/companion.py")
-        self.assertIn("background:rgba(24,26,40,88)", source)
-        self.assertNotIn("background:rgba(24,26,40,150)", source)
+        self.assertIn("#bubblePanel{background:rgba(18,10,38,150)", source)
 
 
 if __name__ == "__main__":
