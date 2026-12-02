@@ -93,7 +93,7 @@ class LazyToolAgent:
             setter(provider)
 
     def set_competitive_safe_mode(self, enabled: bool) -> None:
-        """Preserve Game Mode restrictions before or after realization."""
+        """Keep the gameplay profile flag synchronized before or after realization."""
         with self._lock:
             self._pending_competitive_safe_mode = bool(enabled)
             instance = self._instance
@@ -183,8 +183,8 @@ class LazyToolAgent:
 
         # The model decides whether tools are needed. Category detection must not
         # gate entry here, including for colloquial weather and search requests.
-        # Competitive Game Mode restrictions are enforced inside ToolAgent's plan
-        # and execution guard, so they do not depend on a keyword match either.
+        # Explicit-request, access-level and confirmation rules remain enforced by
+        # ToolRegistry after the model selects a capability.
         return self._get().plan(text, session_id=str(session_id or ""))
 
     def request_cancel(self, *args: Any, **kwargs: Any) -> bool:
