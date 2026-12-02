@@ -288,6 +288,13 @@ async fn run_one_session(
     let connected = timeout(CONNECT_TIMEOUT, connect_async(endpoint.as_str())).await;
     let (socket, _response) = match connected {
         Err(_) => return SessionExit::Reconnect("WebSocket connect timed out".to_owned()),
+        Ok(Err(tokio_tungstenite::tungstenite::Error::Http(response))) => {
+            let status = response.status().as_u16();
+            if (400..500).contains(&status) && status != 408 && status != 429 {
+                return SessionExit::Fatal(format!("Gemini WebSocket handshake rejected with HTTP {status}"));
+            }
+            return SessionExit::Reconnect(format!("Gemini WebSocket handshake returned HTTP {status}"));
+        }
         Ok(Err(_)) => return SessionExit::Reconnect("WebSocket connection failed (credentials and URL redacted)".to_owned()),
         Ok(Ok(value)) => value,
     };
@@ -311,7 +318,8 @@ async fn run_one_session(
                     let value: Value = serde_json::from_str(text.as_ref())
                         .map_err(|_| "Gemini sent invalid JSON during setup".to_owned())?;
                     if let Some(error) = value.get("error") {
-                        return Err(format!("Gemini rejected Live setup: {}", safe_api_error(error)));
+                        let prefix = if is_fatal_api_error(error) { "fatal:" } else { "retryable:" };
+                        return Err(format!("{prefix} Gemini rejected Live setup: {}", safe_api_error(error)));
                     }
                     if value.get("setupComplete").is_some() {
                         return Ok(());
@@ -321,9 +329,8 @@ async fn run_one_session(
                     }
                 }
                 Message::Ping(payload) => {
-                    // The split sink is owned outside this setup reader; tungstenite's
-                    // automatic ping handling is sufficient for this handshake phase.
-                    let _ = payload;
+                    writer.send(Message::Pong(payload)).await
+                        .map_err(|_| "Could not answer WebSocket ping during setup".to_owned())?;
                 }
                 Message::Close(_) => return Err("Gemini closed the WebSocket during setup".to_owned()),
                 _ => {}
@@ -332,7 +339,10 @@ async fn run_one_session(
     }).await;
     match setup_deadline {
         Err(_) => return SessionExit::Reconnect("Gemini Live setup timed out".to_owned()),
-        Ok(Err(error)) => return SessionExit::Fatal(error),
+        Ok(Err(error)) if error.starts_with("retryable:") => {
+            return SessionExit::Reconnect(error.trim_start_matches("retryable:").trim().to_owned());
+        }
+        Ok(Err(error)) => return SessionExit::Fatal(error.trim_start_matches("fatal:").trim().to_owned()),
         Ok(Ok(())) => {}
     }
 
