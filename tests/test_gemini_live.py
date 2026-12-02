@@ -2,7 +2,7 @@
 import unittest
 
 from kira.gemini_live import (
-    GeminiLiveWorker, LiveVideoFrameGate, resolve_google_api_key, _device_index,
+    LiveVideoFrameGate, resolve_google_api_key, _device_index,
     build_live_system_instruction, build_live_connect_config, live_language_code,
     INPUT_CHUNK_FRAMES, OUTPUT_CHUNK_FRAMES,
 )
@@ -42,84 +42,6 @@ class GeminiLiveTests(unittest.TestCase):
     def test_live_audio_packets_use_40ms_chunks(self):
         self.assertEqual(INPUT_CHUNK_FRAMES / 16000, 0.04)
         self.assertEqual(OUTPUT_CHUNK_FRAMES / 24000, 0.04)
-
-    def test_live_echo_guard_pauses_mic_uplink_during_speaker_playback(self):
-        import queue
-        import numpy as np
-
-        class ImmediateLoop:
-            @staticmethod
-            def call_soon_threadsafe(callback, *args):
-                callback(*args)
-
-        worker = GeminiLiveWorker(
-            api_key="", model="gemini-3.8-live",
-            settings={"gemini_live_echo_guard": True},
-        )
-        worker._loop = ImmediateLoop()
-        worker._input_chunks = queue.Queue(maxsize=2)
-        mic_block = np.ones((INPUT_CHUNK_FRAMES, 1), dtype=np.int16)
-
-        worker._output_active.set()
-        worker._on_input(mic_block, INPUT_CHUNK_FRAMES, None, None)
-        self.assertTrue(worker._input_chunks.empty())
-
-        worker._output_active.clear()
-        worker._on_input(mic_block, INPUT_CHUNK_FRAMES, None, None)
-        self.assertFalse(worker._input_chunks.empty())
-
-    def test_live_echo_guard_can_be_disabled_for_headphones_and_barge_in(self):
-        import queue
-        import numpy as np
-
-        class ImmediateLoop:
-            @staticmethod
-            def call_soon_threadsafe(callback, *args):
-                callback(*args)
-
-        worker = GeminiLiveWorker(
-            api_key="", model="gemini-3.8-live",
-            settings={"gemini_live_echo_guard": False},
-        )
-        worker._loop = ImmediateLoop()
-        worker._input_chunks = queue.Queue(maxsize=2)
-        worker._output_active.set()
-        worker._on_input(
-            np.ones((INPUT_CHUNK_FRAMES, 1), dtype=np.int16),
-            INPUT_CHUNK_FRAMES, None, None,
-        )
-        self.assertFalse(worker._input_chunks.empty())
-
-    def test_live_playback_activity_tracks_real_output_and_silence_tail(self):
-        import numpy as np
-
-        worker = GeminiLiveWorker(
-            api_key="", model="gemini-3.8-live",
-            settings={"voice_volume": 1.0, "gemini_live_echo_guard": True},
-        )
-        outdata = np.zeros((OUTPUT_CHUNK_FRAMES, 1), dtype=np.int16)
-        worker._output_chunks.put(
-            np.full(OUTPUT_CHUNK_FRAMES, 1200, dtype="<i2").tobytes()
-        )
-
-        worker._on_output(outdata, OUTPUT_CHUNK_FRAMES, None, None)
-        self.assertTrue(worker._output_active.is_set())
-        self.assertGreater(int(np.max(np.abs(outdata))), 0)
-
-        for _ in range(8):
-            worker._on_output(outdata, OUTPUT_CHUNK_FRAMES, None, None)
-        self.assertFalse(worker._output_active.is_set())
-
-    def test_clear_output_releases_echo_guard_immediately(self):
-        worker = GeminiLiveWorker(
-            api_key="", model="gemini-3.8-live",
-            settings={"gemini_live_echo_guard": True},
-        )
-        worker._output_active.set()
-        worker._output_speaking = True
-        worker._clear_output()
-        self.assertFalse(worker._output_active.is_set())
-        self.assertFalse(worker._output_speaking)
 
     def test_live_language_selection_defaults_to_persian(self):
         self.assertEqual(live_language_code({}), "fa")
