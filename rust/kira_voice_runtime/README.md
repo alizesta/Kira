@@ -23,6 +23,10 @@ one thread only. The queue is bounded, lock-free after construction and returns 
 unaccepted item on overflow; it never blocks or silently overwrites unread data.
 The caller owns overflow policy. Drop-oldest behavior must be implemented by a
 non-real-time worker, never by moving the consumer cursor from the producer callback.
+The consumer reports closed only after the producer endpoint is dropped and all
+published items are drained. Dropping the consumer makes future producer pushes
+return the original item. Once both endpoints are dropped, unread queued items are
+destroyed exactly once when the final shared queue allocation is released.
 
 create_buffer_pool allocates a fixed set of same-format PCM buffers before streaming.
 The device callback owns BufferPoolAcquire; one downstream worker owns
