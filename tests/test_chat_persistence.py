@@ -15,7 +15,7 @@ from tests import helpers
 from tests.helpers import StreamResp, sse
 
 from kira import memory, storage, config
-from kira.chat.persistence import MAX_PENDING_MESSAGES
+from kira.chat.persistence import MAX_PENDING_MESSAGES, PersistenceError
 
 try:
     from PySide6.QtWidgets import QApplication, QMessageBox
@@ -127,6 +127,97 @@ class SaveAndRestoreTests(IsolatedDb):
         [t.join() for t in threads]
         self.assertEqual(errors, [])
         self.assertEqual(memory.message_count(), 200)
+
+
+class TurnReplacementTests(IsolatedDb):
+    def setUp(self):
+        super().setUp()
+        self.conversation_id = memory.create_conversation("kira")["id"]
+
+    def add_turn_message(self, role, content, turn_id, request_id):
+        self.assertTrue(memory.add_message(
+            role,
+            content,
+            "kira",
+            conversation_id=self.conversation_id,
+            metadata={"turn_id": turn_id, "request_id": request_id},
+        ))
+
+    def history(self):
+        return memory.get_messages(
+            100,
+            character_id="kira",
+            conversation_id=self.conversation_id,
+        )
+
+    def test_regenerate_removes_every_previous_assistant_generation_but_keeps_user(self):
+        self.add_turn_message("user", "question", "turn-1", "request-1")
+        self.add_turn_message("assistant", "first answer", "turn-1", "request-1")
+        self.add_turn_message("assistant", "second answer", "turn-1", "request-2")
+        self.add_turn_message("assistant", "third answer", "turn-1", "request-3")
+
+        deleted = memory.repository.delete_turn_messages(
+            "turn-1",
+            character_id="kira",
+            conversation_id=self.conversation_id,
+            roles=("assistant",),
+        )
+
+        self.assertEqual(deleted, 3)
+        remaining = self.history()
+        self.assertEqual([(row["role"], row["content"]) for row in remaining],
+                         [("user", "question")])
+
+    def test_edit_removes_user_and_assistant_only_from_latest_turn(self):
+        self.add_turn_message("user", "older question", "turn-1", "request-1")
+        self.add_turn_message("assistant", "older answer", "turn-1", "request-1")
+        self.add_turn_message("user", "latest question", "turn-2", "request-2")
+        self.add_turn_message("assistant", "latest answer", "turn-2", "request-2")
+
+        with self.assertRaises(PersistenceError):
+            memory.repository.delete_turn_messages(
+                "turn-1",
+                character_id="kira",
+                conversation_id=self.conversation_id,
+                roles=("user", "assistant"),
+            )
+
+        deleted = memory.repository.delete_turn_messages(
+            "turn-2",
+            character_id="kira",
+            conversation_id=self.conversation_id,
+            roles=("user", "assistant"),
+        )
+        self.assertEqual(deleted, 2)
+        self.assertEqual([(row["role"], row["content"]) for row in self.history()],
+                         [("user", "older question"), ("assistant", "older answer")])
+
+    def test_regenerate_flushes_pending_assistant_write_before_deleting_it(self):
+        self.add_turn_message("user", "question", "turn-1", "request-1")
+        with mock.patch.object(
+            memory.repository, "_db",
+            side_effect=sqlite3.OperationalError("database is locked"),
+        ):
+            self.assertFalse(memory.add_message(
+                "assistant",
+                "queued answer",
+                "kira",
+                conversation_id=self.conversation_id,
+                metadata={"turn_id": "turn-1", "request_id": "request-1"},
+            ))
+        self.assertEqual(memory.pending_count(), 1)
+
+        deleted = memory.repository.delete_turn_messages(
+            "turn-1",
+            character_id="kira",
+            conversation_id=self.conversation_id,
+            roles=("assistant",),
+        )
+
+        self.assertEqual(deleted, 1)
+        self.assertEqual(memory.pending_count(), 0)
+        self.assertEqual([(row["role"], row["content"]) for row in self.history()],
+                         [("user", "question")])
 
 
 class DatabaseErrorTests(IsolatedDb):
