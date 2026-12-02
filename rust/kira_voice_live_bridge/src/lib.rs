@@ -149,14 +149,7 @@ impl LiveAudioRuntime {
     }
 
     pub fn submit_output_packet(&self, payload: &[u8]) -> AudioResult<()> {
-        let expected = OUTPUT_PACKET_SAMPLES * 2;
-        if payload.len() != expected {
-            return Err(AudioError::InvalidBuffer("Gemini Live output packet must contain exactly 960 mono i16 samples"));
-        }
-        let mut packet = [0i16; OUTPUT_PACKET_SAMPLES];
-        for (destination, bytes) in packet.iter_mut().zip(payload.chunks_exact(2)) {
-            *destination = i16::from_le_bytes([bytes[0], bytes[1]]);
-        }
+        let packet = decode_output_packet(payload)?;
         self.shared.push_output(packet);
         Ok(())
     }
@@ -219,9 +212,22 @@ pub struct LiveMetrics {
     pub callback_errors: u64,
 }
 
+fn decode_output_packet(payload: &[u8]) -> AudioResult<[i16; OUTPUT_PACKET_SAMPLES]> {
+    if payload.len() != OUTPUT_PACKET_SAMPLES * 2 {
+        return Err(AudioError::InvalidBuffer(
+            "Gemini Live output packet must contain exactly 960 mono i16 samples",
+        ));
+    }
+    let mut packet = [0i16; OUTPUT_PACKET_SAMPLES];
+    for (destination, bytes) in packet.iter_mut().zip(payload.chunks_exact(2)) {
+        *destination = i16::from_le_bytes([bytes[0], bytes[1]]);
+    }
+    Ok(packet)
+}
+
 fn normalize_host_api(value: &str) -> String {
     let normalized = value.chars().filter(|ch| ch.is_ascii_alphanumeric())
-        .flat_map(char::to_lowercase).collect::<String>();
+        .map(|ch| ch.to_ascii_lowercase()).collect::<String>();
     normalized.strip_prefix("windows").unwrap_or(&normalized).to_owned()
 }
 
@@ -659,9 +665,12 @@ mod tests {
 
     #[test]
     fn output_packets_require_exact_40ms_i16_mono_payload() {
-        let shared = Shared::new(1);
-        assert_eq!(shared.output.lock().map(|queue| queue.len()).unwrap_or_default(), 0);
-        let valid_bytes = OUTPUT_PACKET_SAMPLES * 2;
-        assert_eq!(valid_bytes, 1920);
+        let mut payload = vec![0u8; OUTPUT_PACKET_SAMPLES * 2];
+        payload[0..2].copy_from_slice(&i16::MIN.to_le_bytes());
+        payload[2..4].copy_from_slice(&i16::MAX.to_le_bytes());
+        let decoded = decode_output_packet(&payload).expect("valid 40 ms packet");
+        assert_eq!(decoded[0], i16::MIN);
+        assert_eq!(decoded[1], i16::MAX);
+        assert!(decode_output_packet(&payload[..payload.len() - 2]).is_err());
     }
 }
