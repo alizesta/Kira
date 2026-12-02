@@ -131,7 +131,7 @@ class Segmenter:
         else:
             self.silence += 1
         voiced_s = self.voiced * self.block / self.rate
-        end_s = 0.42 + (0.18 if voiced_s < 1.0 else 0.0)        # a short utterance gets a longer pause allowance (hesitation)
+        end_s = 0.42 + (0.10 if voiced_s < 1.0 else 0.0)        # short utterances keep extra room for hesitation, without a long delay
         if self.silence >= int(end_s * self.rate / self.block) or len(self.buf) * self.block / self.rate > MAX_SEGMENT_S:
             self._finish(events)
         return events
