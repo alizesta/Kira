@@ -747,7 +747,7 @@ class SessionController(WindowFeatureController):
         self._conversation_list_refresh_scheduled = False
         self.refresh_conversation_list()
 
-    def _render_history_items(self, history):
+    def _render_history_items(self, history, *, show_restore_marker=True):
         """Paint a bounded message page into the selected conversation view."""
         shown = 0
         for item in history:
