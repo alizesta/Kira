@@ -354,7 +354,7 @@ Crate/module names are a starting proposal, not permission to duplicate an exist
 - No Cargo build, Rust/Python tests, Clippy, Windows native link, model load, transcript corpus comparison, deadline/cancel stress run or latency benchmark was executed by the agent. These remain owner verification gates.
 ## Voice Task 5 — TTS, Streaming Playback & Barge-in
 
-**Status:** [ ] BLOCKED — AFTER TASKS 2, 1B AND 0B; INTEGRATES WITH TASK 1
+**Status:** [~] - @Hana — CLAIMED; PROFILE SNAPSHOT/CACHE FOUNDATION IMPLEMENTED; RUST SCHEDULER/PCM BRIDGE UNDERWAY.
 
 **Depends on:** Voice Tasks 1, 2, 1B and 0B. DSP integration from Task 3 must be used where required.
 
