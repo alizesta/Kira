@@ -460,7 +460,7 @@ fn build_output(device: &Device, epoch: Arc<AtomicU64>, metrics: Arc<SharedMetri
                 render_i16(data, &mut queue_consumer, &mut returned_producer, &mut current, &mut offset,
                     &mut seen_epoch, &callback_epoch, &callback_outstanding, &callback_metrics, sample_rate, channels, info);
             },
-            move |_| { error_metrics.output_failed.store(true, Ordering::Release); error_metrics.callback_errors.fetch_add(1, Ordering::Relaxed); }, None),
+            move |_| { error_metrics.output_failed.store(true, Ordering::Release); error_metrics.output_error_pending.store(true, Ordering::Release); error_metrics.callback_errors.fetch_add(1, Ordering::Relaxed); }, None),
         CpalFormat::U16 => device.build_output_stream::<u16, _, _>(&config,
             move |data, info| {
                 callback_count.fetch_add(1, Ordering::Relaxed);
@@ -518,6 +518,7 @@ fn render_i16(
         metrics.output_level_bits.store(0.0f32.to_bits(), Ordering::Release);
         metrics.played_samples.fetch_add(data.len() as u64, Ordering::Relaxed);
         record_latency(metrics, sample_rate, info);
+        record_level_frame(metrics, data.len() / usize::from(channels));
         return;
     }
     if data.is_empty() { return; }
@@ -532,6 +533,7 @@ fn render_i16(
     metrics.output_level_bits.store((square_sum / data.len() as f32).sqrt().to_bits(), Ordering::Release);
     metrics.played_samples.fetch_add(data.len() as u64, Ordering::Relaxed);
     record_latency(metrics, sample_rate, info);
+    record_level_frame(metrics, data.len() / usize::from(channels));
 }
 
 fn render_u16(
@@ -547,6 +549,7 @@ fn render_u16(
         metrics.output_level_bits.store(0.0f32.to_bits(), Ordering::Release);
         metrics.played_samples.fetch_add(data.len() as u64, Ordering::Relaxed);
         record_latency(metrics, sample_rate, info);
+        record_level_frame(metrics, data.len() / usize::from(channels));
         return;
     }
     if data.is_empty() { return; }
@@ -561,6 +564,7 @@ fn render_u16(
     metrics.output_level_bits.store((square_sum / data.len() as f32).sqrt().to_bits(), Ordering::Release);
     metrics.played_samples.fetch_add(data.len() as u64, Ordering::Relaxed);
     record_latency(metrics, sample_rate, info);
+    record_level_frame(metrics, data.len() / usize::from(channels));
 }
 
 fn next_sample(
@@ -730,6 +734,18 @@ mod tests {
         assert!(DeviceOwnerGuard::acquire().is_err());
         drop(first);
         assert!(DeviceOwnerGuard::acquire().is_ok());
+    }
+
+    #[test]
+    fn level_tap_frame_clock_advances_for_each_output_quantum() {
+        let metrics = SharedMetrics::default();
+        metrics.output_latency_frames.store(96, Ordering::Release);
+        record_level_frame(&metrics, 64);
+        assert_eq!(metrics.played_frames.load(Ordering::Acquire), 64);
+        assert_eq!(metrics.output_level_frame_index.load(Ordering::Acquire), 160);
+        record_level_frame(&metrics, 32);
+        assert_eq!(metrics.played_frames.load(Ordering::Acquire), 96);
+        assert_eq!(metrics.output_level_frame_index.load(Ordering::Acquire), 192);
     }
 
     #[test]
