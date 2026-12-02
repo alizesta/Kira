@@ -72,6 +72,57 @@ def input_device_entries(sd) -> list[dict[str, Any]]:
     return entries
 
 
+def open_input_stream(
+    sd,
+    preferred_device: int | None,
+    callback,
+    *,
+    samplerate: int,
+    channels: int = 1,
+    dtype: str = "float32",
+    blocksize: int = 512,
+):
+    """Open the selected input endpoint, then retry once using PortAudio's system default.
+
+    Windows may enumerate a saved microphone endpoint which later becomes
+    unavailable or rejects the requested format. Keeping the default-device
+    retry here gives all local capture callers the same deterministic fallback.
+    The returned tuple contains the started stream and the endpoint actually used.
+    """
+    candidates = [preferred_device]
+    if preferred_device is not None:
+        candidates.append(None)
+
+    failures = []
+    for device in candidates:
+        stream = None
+        try:
+            stream = sd.InputStream(
+                device=device,
+                samplerate=int(samplerate),
+                channels=int(channels),
+                dtype=str(dtype),
+                blocksize=int(blocksize),
+                callback=callback,
+            )
+            stream.start()
+            return stream, device
+        except Exception as exc:
+            failures.append(
+                f"{device!r}: {type(exc).__name__}: {exc}"
+            )
+            if stream is not None:
+                try:
+                    stream.close()
+                except Exception:
+                    pass
+
+    raise RuntimeError(
+        "میکروفون انتخاب‌شده و ورودی پیش‌فرض ویندوز قابل بازشدن نیستند: "
+        + " | ".join(failures)
+    )
+
+
 def resolve_input_device(sd, selection: str | None) -> int | None:
     """Resolve a stable host-API token or a legacy device name to an input index.
 
