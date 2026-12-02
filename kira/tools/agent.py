@@ -939,7 +939,7 @@ class ToolAgent(AutonomyMixin):
             gate.finish()
             last_res = res
             if res.get("stopped") or self._cancel.is_set():
-                return self._final(res, gate.visible, executed)
+                return self._final(res, gate.visible, executed, stopped=True)
             if gate.is_call:
                 if res.get("interrupted"):                   # a half-received tool block is never executed
                     text = "ارتباط با مدل وسط درخواست ابزار قطع شد؛ هیچ عملیاتی اجرا نشد."
@@ -981,7 +981,8 @@ class ToolAgent(AutonomyMixin):
 
     def _final(self, res: dict, text: str, executed, stopped=None, task=None) -> dict:
         out = dict(res or {})
-        if stopped and not str(text or "").strip():
+        was_stopped = bool(stopped) or bool(out.get("stopped"))
+        if was_stopped and not str(text or "").strip():
             text = "باشه، لغو شد. عملیات متوقف شد و اقدام دیگری انجام نمی‌شود."
         out["text"] = text
         if task is not None:
