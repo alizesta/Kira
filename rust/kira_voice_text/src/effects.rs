@@ -65,7 +65,10 @@ pub fn apply_pcm_effects_i16(input:&[i16],channels:usize,config:PitchShiftConfig
     if input.len()%channels!=0{return Err("PCM sample count is not channel-aligned".into());}
     if input.is_empty(){return Ok(Vec::new());}
     let gain=10.0f32.powf(config.gain_db/20.0);
-    let mut samples:Vec<f32>=input.iter().map(|v|(f32::from(*v)*gain).clamp(-32768.0,32767.0)).collect();
+    let mut samples:Vec<f32>=input.iter().map(|v|f32::from(*v)*gain).collect();
+    if samples.iter().any(|v|*v < -32768.0 || *v > 32767.0) {
+        return Err("gain would clip PCM samples; reduce gain or normalize input first".into());
+    }
     let semitones=config.pitch_semitones.clamp(-0.55,0.55);
     if semitones.abs()>=0.025 {
         let frames=samples.len()/channels;
@@ -74,5 +77,27 @@ pub fn apply_pcm_effects_i16(input:&[i16],channels:usize,config:PitchShiftConfig
         let resampled=resample_interleaved(&samples,channels,shifted_frames);
         samples=wsola(&resampled,channels,frames);
     }
-    Ok(samples.into_iter().map(|v|v.round().clamp(-32768.0,32767.0) as i16).collect())
+    if samples.iter().any(|v|*v < -32768.0 || *v > 32767.0) {
+        return Err("pitch processing would clip PCM samples".into());
+    }
+    Ok(samples.into_iter().map(|v|v.round() as i16).collect())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn pitch_shift_preserves_sample_count_and_channel_alignment() {
+        let input:Vec<i16>=(0..4800).map(|i|((i as f32*0.07).sin()*12000.0) as i16).collect();
+        for pitch in [-0.55,0.0,0.55] {
+            let output=apply_pcm_effects_i16(&input,2,PitchShiftConfig{gain_db:0.0,pitch_semitones:pitch}).expect("non-clipping signal");
+            assert_eq!(output.len(),input.len());
+            assert_eq!(output.len()%2,0);
+        }
+    }
+    #[test]
+    fn gain_clipping_is_reported_instead_of_silently_saturating() {
+        let input=vec![i16::MAX;128];
+        assert!(apply_pcm_effects_i16(&input,1,PitchShiftConfig{gain_db:1.5,pitch_semitones:0.0}).is_err());
+    }
 }
