@@ -2,8 +2,6 @@ use ort::{session::Session, value::Tensor};
 use serde::{Deserialize, Serialize};
 use std::{
     error::Error,
-    ffi::OsString,
-    fs,
     io::{self, BufRead, Write},
     path::{Path, PathBuf},
     time::Instant,
@@ -82,12 +80,14 @@ impl Predictor {
             .into());
         }
 
-        let tokenizer = Tokenizer::from_file(tokenizer_path)
-            .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error.to_string()))?
+        let mut tokenizer = Tokenizer::from_file(tokenizer_path)
+            .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error.to_string()))?;
+        tokenizer
             .with_truncation(Some(TruncationParams {
                 max_length: MAX_TOKENS,
                 ..TruncationParams::default()
-            }));
+            }))
+            .map_err(|error| io::Error::new(io::ErrorKind::InvalidInput, error.to_string()))?;
 
         let session = Session::builder()?
             .with_intra_threads(2)?
@@ -245,12 +245,15 @@ fn insert_predicted_marks(
     predictions: &[u8],
 ) -> String {
     let mut insertions = Vec::new();
-    let covered_end = offsets
+    let covered_end = match offsets
         .iter()
         .filter(|(start, end)| end > start)
         .map(|(_, end)| *end)
         .max()
-        .unwrap_or(0);
+    {
+        Some(end) => end,
+        None => 0,
+    };
 
     for (word_start, word_end) in whitespace_word_spans(text) {
         // Do not infer a label for a token cut in the middle of a source word.
