@@ -48,7 +48,7 @@ with wave.open(source, "wb") as target:
     target.setnchannels(1)
     target.setsampwidth(2)
     target.setframerate(24000)
-    target.writeframes(b"\\x00\\x00" * 100)
+    target.writeframes(b"\x00\x00" * 100)
 payload = source.getvalue()
 joined = native.join_wav_with_pauses([(payload, 0)])
 prefixed = native.prepend_wav_silence(payload, 10)
