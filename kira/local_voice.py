@@ -129,6 +129,10 @@ _PERSIAN_TTS_TERM_PATTERN = re.compile(
 
 def normalize_persian_tts_text(text: str) -> str:
     """Normalize Persian text and pronounce common technical names before local synthesis."""
+    from .voice_text_bridge import call_rust
+    native = call_rust("normalize_persian_tts_text", str(text or ""))
+    if native is not None:
+        return native
     value = unicodedata.normalize("NFC", str(text or "")).translate(_PERSIAN_TTS_TRANSLATION)
     value = value.replace("\r\n", "\n").replace("\r", "\n")
     value = re.sub(r"[ \t\u00a0\u2009]+", " ", value)
