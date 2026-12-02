@@ -1400,9 +1400,10 @@ class SessionController(WindowFeatureController):
         cache[key] = {"text": str(text), "turn_id": turn_id, "kind": kind}
         actions = [("copy", "copy", "⧉", "#C4A6FF", "#241744", "#8B6DE0", "کپی")]
         if kind == "assistant":
-            actions.append(("regenerate", "regenerate", "↻", "#C4A6FF", "#241744", "#8B6DE0", "تولید دوباره"))
+            if turn_id:
+                actions.append(("regenerate", "regenerate", "↻", "#C4A6FF", "#241744", "#8B6DE0", "تولید دوباره"))
             actions.append(("speak", "speaker", "♫", "#D8C8FF", "#30214F", "#A78BFA", "خواندن"))
-        else:
+        elif turn_id:
             actions.append(("edit", "pencil", "✎", "#C4A6FF", "#241744", "#8B6DE0", "ویرایش"))
 
         view = getattr(session, "view", None)
