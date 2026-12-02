@@ -3,6 +3,8 @@
 //! The adapters keep model/runtime hosting outside the device owner. Piper,
 //! Kitten and cloud integrations provide a WAV backend; this module validates
 //! and converts its output to the active CPAL F32 device specification.
+use std::sync::{Arc, atomic::{AtomicUsize, Ordering}};
+
 use crate::{
     AudioBuffer, AudioError, AudioFrame, AudioResult, AudioSpec, FrameMetadata,
     LinearResampler, SampleFormat, TtsCancellationToken, TtsEngine, TtsEngineKind,
@@ -343,7 +345,7 @@ mod tests {
     fn rejects_truncated_or_oversized_wav_and_unsupported_sample_format() {
         assert!(decode_pcm_wav(b"RIFF", 1).is_err());
         let mut wav = pcm16_wav(1, 16_000, &[0, 1]);
-        wav[40..42].copy_from_slice(&24u16.to_le_bytes());
+        wav[34..36].copy_from_slice(&24u16.to_le_bytes());
         assert!(decode_pcm_wav(&wav, 1).is_err());
         assert!(decode_pcm_wav(&vec![0; MAX_WAV_BYTES + 1], 1).is_err());
     }
@@ -367,7 +369,6 @@ mod tests {
         }
     }
 
-    use std::sync::Arc;
 
     fn profile(engine: TtsEngineKind) -> TtsProfileSnapshot {
         TtsProfileSnapshot {
@@ -400,7 +401,7 @@ mod tests {
         let calls = Arc::new(AtomicUsize::new(0));
         let backend = FixtureBackend { calls: Arc::clone(&calls), payload: wav.clone() };
         let mut piper = PiperWavAdapter::new(backend, output_spec).expect("Piper adapter");
-        let token = TtsCancellationToken::new_for_test();
+        let token = TtsCancellationToken::new();
         let piper_frames = piper.synthesize(&request(), &profile(TtsEngineKind::Piper), &token)
             .expect("Piper adapter synthesis");
         assert_eq!(piper_frames[0].spec, output_spec);
