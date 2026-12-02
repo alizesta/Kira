@@ -838,3 +838,10 @@ Added a regression for the fresh Python-loaded epoch shape (zero timestamp, empt
 - `kira/characters/registry.py`: migrate stock trait values from both the original and immediately previous friendship baselines while preserving intentional user-customized traits, notes and descriptions.
 - `tests/test_characters.py`: updated persona contract regression coverage.
 - Validation: source and branch state reviewed through GitHub. Local tests were not executed in this remote editing session. Run `pytest tests/test_characters.py tests/test_character_profiles.py` on the Windows checkout. No GitHub Actions workflow was started.
+
+
+## Character profile test compatibility with Rust emotion cutover — 2026-12-02
+- Branch: `new-main`; no branch creation and no GitHub Actions workflow.
+- Root cause: `tests/test_character_profiles.py` still imported `EmotionalRuntime` from `kira.emotion.runtime`, a Python emotion engine module intentionally removed when emotion state ownership moved to the Rust aggregate. Reintroducing that module would create an obsolete Python fallback and contradict the current architecture.
+- Removed the stale Python-runtime import and replaced its tests with checks for per-character baseline isolation before Rust runtime startup and the current Rust-owned per-character state-file paths. Character profile CRUD, prompt, voice-memory and UI wiring tests remain unchanged.
+- The Windows run had not progressed past collection, so no tests are claimed as passed. Re-run `.venv\\Scripts\\python.exe -m pytest tests/test_characters.py tests/test_character_profiles.py -v` locally. No GitHub Actions workflow was run.
