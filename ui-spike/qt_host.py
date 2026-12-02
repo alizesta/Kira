@@ -7,11 +7,18 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO_ROOT))
 
-from PySide6.QtCore import QUrl
-from PySide6.QtWidgets import QApplication, QComboBox, QLabel, QMainWindow, QVBoxLayout, QWidget
+from PySide6.QtCore import QObject, QUrl, Slot
+from PySide6.QtWidgets import QApplication, QComboBox, QHBoxLayout, QLabel, QMainWindow, QVBoxLayout, QWidget
+from PySide6.QtWebChannel import QWebChannel
 from PySide6.QtWebEngineWidgets import QWebEngineView
 
 from kira.winfx import apply_effect, supported
+
+
+class EchoBridge(QObject):
+    @Slot(str, result=str)
+    def ping(self, payload: str) -> str:
+        return payload
 
 
 class SpikeWindow(QMainWindow):
@@ -23,7 +30,6 @@ class SpikeWindow(QMainWindow):
         root = QWidget(self)
         layout = QVBoxLayout(root)
         controls = QWidget(root)
-        from PySide6.QtWidgets import QHBoxLayout
         controls_layout = QHBoxLayout(controls)
         controls_layout.setContentsMargins(8, 4, 8, 4)
 
@@ -41,14 +47,37 @@ class SpikeWindow(QMainWindow):
         layout.addWidget(controls)
 
         self.view = QWebEngineView(root)
+        self.channel = QWebChannel(self.view.page())
+        self.bridge = EchoBridge(self)
+        self.channel.registerObject("bridge", self.bridge)
+        self.view.page().setWebChannel(self.channel)
+        self.view.loadFinished.connect(self.install_channel_script)
         self.view.load(QUrl.fromLocalFile(str(index)))
         layout.addWidget(self.view, 1)
         self.setCentralWidget(root)
 
+    def install_channel_script(self, ok: bool) -> None:
+        if not ok:
+            return
+        script = """
+        (() => {
+          const tag = document.createElement('script');
+          tag.src = 'qrc:///qtwebchannel/qwebchannel.js';
+          tag.onload = () => {
+            new QWebChannel(qt.webChannelTransport, channel => {
+              window.kiraQtBridge = channel.objects.bridge;
+              window.dispatchEvent(new Event('kira-qt-bridge-ready'));
+            });
+          };
+          document.head.appendChild(tag);
+        })();
+        """
+        self.view.page().runJavaScript(script)
+
     def apply_window_effect(self, effect: str) -> None:
-        accepted = apply_effect(int(self.winId()), effect)
+        completed = apply_effect(int(self.winId()), effect)
         self.support_label.setText(
-            f"DWM call completed: {effect}" if accepted
+            f"DWM call completed: {effect}" if completed
             else f"DWM call failed: {effect}"
         )
 
