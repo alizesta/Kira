@@ -113,6 +113,18 @@ class ProviderTests(unittest.TestCase):
         self.assertEqual(trace.call_args.kwargs["model"], "gemini-4-hydrogen")
         self.assertIn("cooldown_until", trace.call_args.kwargs)
 
+    def test_model_read_timeout_also_starts_model_scoped_cooldown(self):
+        r = router("groq", "cloudflare")
+        route = next(item for item in r.routes() if item["provider"] == "groq")
+        route["model"] = "gemini-4-hydrogen"
+        r.settings["providers"]["groq"]["base_url"] = "https://generativelanguage.googleapis.com/v1beta/openai"
+        error = ProviderError("groq", "read timed out", True, None, "timeout")
+        with mock.patch("kira.hybrid_ai.gemini_trace") as trace:
+            r._mark_failure(route, error)
+        self.assertGreater(r._model_cooldown_remaining(route), 239)
+        self.assertEqual(trace.call_args.args[0], "model_cooldown_started")
+        self.assertEqual(trace.call_args.kwargs["error_kind"], "timeout")
+
     def test_google_stream_does_not_retry_503_and_spend_daily_quota(self):
         provider = hybrid_ai.OpenAICompatibleProvider({
             "base_url": "https://generativelanguage.googleapis.com/v1beta/openai",
