@@ -1,6 +1,8 @@
 """Tests for stable PortAudio microphone identities across Windows host APIs."""
 import unittest
 
+import numpy as np
+
 from kira.audio_devices import input_device_entries, open_input_stream, resolve_input_device
 
 
@@ -75,8 +77,11 @@ class AudioDeviceSelectionTests(unittest.TestCase):
         attempted = []
 
         class FakeStream:
-            def __init__(self, device):
+            def __init__(self, device, callback, blocksize, channels):
                 self.device = device
+                self.callback = callback
+                self.blocksize = blocksize
+                self.channels = channels
                 self.closed = False
                 self.started = False
 
@@ -84,6 +89,13 @@ class AudioDeviceSelectionTests(unittest.TestCase):
                 if self.device == 7:
                     raise OSError("selected endpoint is unavailable")
                 self.started = True
+                self.callback(
+                    np.zeros((self.blocksize, self.channels), dtype=np.float32),
+                    self.blocksize, None, None,
+                )
+
+            def stop(self):
+                pass
 
             def close(self):
                 self.closed = True
@@ -92,9 +104,9 @@ class AudioDeviceSelectionTests(unittest.TestCase):
 
         class FakeSoundDevice:
             @staticmethod
-            def InputStream(*, device, **_kwargs):
+            def InputStream(*, device, callback, blocksize, channels, **_kwargs):
                 attempted.append(device)
-                stream = FakeStream(device)
+                stream = FakeStream(device, callback, blocksize, channels)
                 streams.append(stream)
                 return stream
 
@@ -117,17 +129,28 @@ class AudioDeviceSelectionTests(unittest.TestCase):
         attempted = []
 
         class FakeStream:
+            def __init__(self, callback, blocksize, channels):
+                self.callback = callback
+                self.blocksize = blocksize
+                self.channels = channels
+
             def start(self):
-                pass
+                self.callback(
+                    np.zeros((self.blocksize, self.channels), dtype=np.float32),
+                    self.blocksize, None, None,
+                )
 
             def close(self):
                 pass
 
+            def stop(self):
+                pass
+
         class FakeSoundDevice:
             @staticmethod
-            def InputStream(*, device, **_kwargs):
+            def InputStream(*, device, callback, blocksize, channels, **_kwargs):
                 attempted.append(device)
-                return FakeStream()
+                return FakeStream(callback, blocksize, channels)
 
         _stream, used_device = open_input_stream(
             FakeSoundDevice, 4, lambda *_args: None,
@@ -135,6 +158,48 @@ class AudioDeviceSelectionTests(unittest.TestCase):
         )
         self.assertEqual(attempted, [4])
         self.assertEqual(used_device, 4)
+
+    def test_open_input_stream_retries_default_when_selected_endpoint_has_no_callbacks(self):
+        attempted = []
+        streams = []
+
+        class FakeStream:
+            def __init__(self, device, callback, blocksize, channels):
+                self.device = device
+                self.callback = callback
+                self.blocksize = blocksize
+                self.channels = channels
+                self.closed = False
+
+            def start(self):
+                if self.device is None:
+                    self.callback(
+                        np.zeros((self.blocksize, self.channels), dtype=np.float32),
+                        self.blocksize, None, None,
+                    )
+
+            def stop(self):
+                pass
+
+            def close(self):
+                self.closed = True
+
+        class FakeSoundDevice:
+            @staticmethod
+            def InputStream(*, device, callback, blocksize, channels, **_kwargs):
+                attempted.append(device)
+                stream = FakeStream(device, callback, blocksize, channels)
+                streams.append(stream)
+                return stream
+
+        stream, used_device = open_input_stream(
+            FakeSoundDevice, 9, lambda *_args: None,
+            samplerate=16000, blocksize=512, first_callback_timeout=0.01,
+        )
+        self.assertEqual(attempted, [9, None])
+        self.assertTrue(streams[0].closed)
+        self.assertIs(stream, streams[1])
+        self.assertIsNone(used_device)
 
     def test_open_input_stream_reports_both_endpoint_failures(self):
         attempted = []
