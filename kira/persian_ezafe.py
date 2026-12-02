@@ -247,13 +247,19 @@ def _close_rust_worker() -> None:
                 process.wait()
 
 
+def _schedule_rust_retry_locked(error: BaseException) -> None:
+    """Apply bounded exponential backoff after a worker load, IPC, or inference failure."""
+    global _rust_load_failures, _rust_retry_after, _rust_last_error
+    _rust_load_failures += 1
+    delay = min(_RETRY_MAX_SECONDS, _RETRY_BASE_SECONDS * (2 ** min(_rust_load_failures - 1, 6)))
+    _rust_retry_after = time.monotonic() + delay
+    _rust_last_error = f"{type(error).__name__}: {error}"[:500]
+
+
 def _load_rust_worker_locked():
     """Start and handshake with the isolated ORT process while holding the worker lock."""
     global _rust_worker, _rust_load_failures, _rust_retry_after
     global _rust_last_error, _rust_load_ms, _rust_inference_ms
-
-    if _rust_worker is not None and _rust_worker.poll() is None:
-        return _rust_worker
 
     now = time.monotonic()
     if now < _rust_retry_after:
@@ -261,6 +267,9 @@ def _load_rust_worker_locked():
         raise RuntimeError(
             f"Rust ALBERT worker is cooling down after a failure; retry in {remaining:.1f}s: {_rust_last_error}"
         )
+
+    if _rust_worker is not None and _rust_worker.poll() is None:
+        return _rust_worker
 
     process = None
     try:
@@ -316,13 +325,10 @@ def _load_rust_worker_locked():
                     process.kill()
                 except OSError:
                     pass
-        _rust_load_failures += 1
-        delay = min(_RETRY_MAX_SECONDS, _RETRY_BASE_SECONDS * (2 ** min(_rust_load_failures - 1, 6)))
-        _rust_retry_after = time.monotonic() + delay
-        _rust_last_error = f"{type(exc).__name__}: {exc}"[:500]
+        _schedule_rust_retry_locked(exc)
         _log.warning(
             "Rust Persian ezafe worker initialization failed; retry in %.1fs: %s",
-            delay,
+            max(0.0, _rust_retry_after - time.monotonic()),
             _rust_last_error,
         )
         raise
@@ -330,11 +336,24 @@ def _load_rust_worker_locked():
 
 def _predict_with_rust_worker(text: str) -> str:
     """Send one text request to the persistent worker and return its native result."""
-    global _rust_worker, _rust_last_error, _rust_inference_ms
+    global _rust_worker, _rust_inference_ms, _rust_load_failures, _rust_retry_after
+    global _rust_last_error
     with _lock:
         process = _load_rust_worker_locked()
         if process.stdin is None or process.stdout is None:
-            raise RuntimeError("Rust ALBERT worker pipes are unavailable")
+            error = RuntimeError("Rust ALBERT worker pipes are unavailable")
+            _rust_worker = None
+            try:
+                process.terminate()
+                process.wait(timeout=2.0)
+            except (OSError, subprocess.TimeoutExpired):
+                try:
+                    process.kill()
+                except OSError:
+                    pass
+            _schedule_rust_retry_locked(error)
+            raise error
+
         try:
             process.stdin.write(json.dumps({"text": text}, ensure_ascii=False) + "\n")
             process.stdin.flush()
@@ -352,16 +371,24 @@ def _predict_with_rust_worker(text: str) -> str:
                     process.kill()
                 except OSError:
                     pass
-            raise RuntimeError(f"Rust ALBERT worker IPC failed: {exc}") from exc
+            error = RuntimeError(f"Rust ALBERT worker IPC failed: {exc}")
+            _schedule_rust_retry_locked(error)
+            raise error from exc
+
         if not isinstance(response, dict) or not response.get("ok"):
             detail = response.get("error", "invalid worker response") if isinstance(response, dict) else response
-            _rust_last_error = str(detail)[:500]
-            raise RuntimeError(f"Rust ALBERT inference failed: {_rust_last_error}")
+            error = RuntimeError(f"Rust ALBERT inference failed: {detail}")
+            _schedule_rust_retry_locked(error)
+            raise error
         result = response.get("text")
         if not isinstance(result, str):
-            raise RuntimeError("Rust ALBERT worker returned no text result")
+            error = RuntimeError("Rust ALBERT worker returned no text result")
+            _schedule_rust_retry_locked(error)
+            raise error
         value = response.get("inference_ms")
         _rust_inference_ms = float(value) if value is not None else None
+        _rust_load_failures = 0
+        _rust_retry_after = 0.0
         _rust_last_error = ""
         return result
 
