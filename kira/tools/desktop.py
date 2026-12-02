@@ -318,7 +318,6 @@ class Win32Backend:
              if str(item.get("name") or "").casefold() == "steam.exe" and item.get("exe")),
             None,
         )
-        attempted = []
         if steam:
             try:
                 subprocess.Popen(
@@ -326,15 +325,14 @@ class Win32Backend:
                     stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                     shell=False, creationflags=0x08000000,
                 )
-                attempted.append("steam.exe -shutdown")
+                return "steam.exe -shutdown"
             except (OSError, ValueError):
                 pass
         try:
             os.startfile("steam://exit")
-            attempted.append("steam://exit")
+            return "steam://exit"
         except (AttributeError, OSError, ValueError):
-            pass
-        return " + ".join(attempted)
+            return ""
 
     def terminate_processes(self, processes: list[dict]) -> list[str]:
         """Stop only the verified PIDs supplied by a recently confirmed close request."""
