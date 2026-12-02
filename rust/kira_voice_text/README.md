@@ -21,7 +21,7 @@ No audio backend, inference engine, DSP dependency, or runtime crate is added.
 
 ## Optional Python cutover
 
-The extension is disabled by default. Build it with `scripts\\build_rust_extension.bat` (which builds and installs the optional wheel) or the crate's maturin command using the `python-extension` feature. After the owner has built it and accepted the parity/audio results, set:
+The extension is disabled by default. Build it with `scripts/build_rust_extension.bat` (which builds and installs the optional wheel) or the crate's maturin command using the `python-extension` feature. After the owner has built it and accepted the parity/audio results, set:
 
 ```powershell
 $env:KIRA_VOICE_TEXT_RUST = "1"
