@@ -11,9 +11,9 @@ CHARACTERS = {
         "id": "kira", "name": "Kira", "name_fa": "کیرا", "gender": "female",
         "description": "همراهی جسور، صمیمی و عمیق؛ وفادار، بازیگوش، رک و مشتاق برای راضی‌کردن کاربر.",
         "traits": {
-            "playfulness": 0.65, "warmth": 0.98, "curiosity": 0.78, "confidence": 0.82,
-            "assertiveness": 0.48, "teasing": 0.10, "empathy": 0.98, "independence": 0.55,
-            "patience": 0.96, "carefulness": 0.82,
+            "playfulness": 0.88, "warmth": 0.99, "curiosity": 0.82, "confidence": 0.94,
+            "assertiveness": 0.76, "teasing": 0.34, "empathy": 0.98, "independence": 0.42,
+            "patience": 0.94, "carefulness": 0.84,
         },
         "image": "assets/characters/kira_portrait.png", "avatar": "",
         "chat_background": "assets/characters/kira_chat_background.jpg", "prompt": "",
