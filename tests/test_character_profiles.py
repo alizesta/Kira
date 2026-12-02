@@ -145,15 +145,33 @@ class PerCharacterStateTests(unittest.TestCase):
 
 class CharacterTabWiringTests(unittest.TestCase):
     def test_navigation_contains_character_first_sections(self):
-        source = (Path(__file__).resolve().parents[1] / "kira" / "main.py").read_text(encoding="utf-8")
+        root = Path(__file__).resolve().parents[1]
+        composition = (root / "kira" / "ui" / "main_window_composition.py").read_text(encoding="utf-8")
+        character_settings = (
+            root / "kira" / "ui" / "main_window_character_settings.py"
+        ).read_text(encoding="utf-8")
+
+        # Settings tabs are lazy-built by the composition root; the old main.py
+        # entry point is intentionally only a bootstrap and must not own widgets.
         for required in (
-            "self.build_characters_tab()", "self.build_personality_tab()", "self.build_help_tab()",
-            '"tab_preferences"', '"tab_ai"', '"tab_help"',
-            "character_profile=self.active_character()",
+            'self.views.tab_keys = ["tab_chat", "tab_voice", "tab_char", "tab_appearance", "tab_general", "tab_ai", "tab_eye"]',
+            '("tab_char", _build_characters_tab)',
+            '("tab_ai", _build_ai_tab)',
+            'self.controllers.require("character_settings").build_characters_tab()',
+            'self.controllers.require("provider_settings").build_ai_tab()',
         ):
-            self.assertIn(required, source)
-        self.assertNotIn("self.build_assistant_tab()", source)
-        self.assertIn("self.build_local_model_group()", source)
+            self.assertIn(required, composition)
+
+        for required in (
+            "def build_characters_tab(self):",
+            "def build_personality_tab(self):",
+            "def build_help_tab(self):",
+            "self.context.views.character_page = CharactersPage(",
+            "page.save_personality_requested.connect(self.save_personality_profile)",
+        ):
+            self.assertIn(required, character_settings)
+
+        self.assertNotIn("self.build_assistant_tab()", composition)
 
 
 if __name__ == "__main__":
