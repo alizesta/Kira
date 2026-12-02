@@ -1,6 +1,9 @@
 """Regression tests for the supported local STT selection."""
 import os
 import unittest
+from pathlib import Path
+import ast
+from types import SimpleNamespace
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
@@ -79,6 +82,122 @@ class VoicePageModelSelectionTests(unittest.TestCase):
         ).read_text(encoding="utf-8")
         self.assertNotIn("voice_page.whisper", source)
         self.assertIn("voice_page.stt_lang", source)
+
+    def test_chat_tts_backend_is_visible_in_output_card_not_legacy_local_selector(self):
+        page = VoicePage({}, lambda key: key)
+        try:
+            row, column = page.output_form.getWidgetPosition(page.tts_backend)
+            self.assertGreaterEqual(row, 0)
+            self.assertEqual(page.tts_backend.currentData(), "piper")
+            self.assertIsNotNone(page.local_tts_chk)
+            self.assertIsNotNone(page.tts_engine)
+            self.assertFalse(page.tts_engine.isVisible())
+        finally:
+            page.deleteLater()
+            self.app.processEvents()
+
+    def test_collect_voice_settings_uses_chat_backend_not_legacy_tts_engine(self):
+        source = (
+            Path(__file__).resolve().parents[1]
+            / "kira" / "ui" / "main_window_voice_settings.py"
+        ).read_text(encoding="utf-8")
+        tree = ast.parse(source)
+        controller = next(
+            node for node in tree.body
+            if isinstance(node, ast.ClassDef) and node.name == "VoiceSettingsController"
+        )
+        method = next(
+            node for node in controller.body
+            if isinstance(node, ast.FunctionDef) and node.name == "collect_voice_settings"
+        )
+        module = ast.fix_missing_locations(ast.Module(body=[method], type_ignores=[]))
+        namespace = {}
+        exec(compile(module, "main_window_voice_settings.py", "exec"), namespace)
+
+        class Field:
+            def __init__(self, value):
+                self._value = value
+            def value(self):
+                return self._value
+            def currentData(self):
+                return self._value
+            def currentText(self):
+                return self._value
+            def isChecked(self):
+                return self._value
+
+        settings = {
+            "default_tts_backend": "gemini_cloud",
+            "tts_engine": "kitten",
+            "providers": {},
+        }
+        page = SimpleNamespace(
+            rate=Field(0), volume=Field(90), out_device=Field(""),
+            mic_device=Field(""), mic_gain=Field(150), mic_sens=Field(100),
+            stt_lang=Field("fa"), stream_chk=Field(True), voice_engine=Field("local"),
+            tts_backend=Field("piper"), gemini_voice=Field("Zephyr"),
+            kitten_model=Field("mini"), gemini_provider=Field(""),
+            gemini_model=Field("gemini-3.8-live"), local_fallback_chk=Field(True),
+            asr_backend=Field("shenava"),
+            asr_model=Field("SajjadMajdi/shenava-koochik-fa-int8"),
+            real_time_asr_chk=Field(True),
+        )
+        controller = SimpleNamespace(context=SimpleNamespace(
+            services=SimpleNamespace(settings=settings),
+            views=SimpleNamespace(voice_page=page),
+        ))
+
+        namespace["collect_voice_settings"](controller)
+
+        self.assertEqual(settings["default_tts_backend"], "piper")
+        self.assertEqual(settings["tts_engine"], "piper")
+        self.assertEqual(settings["voice_engine"], "local")
+        self.assertTrue(settings["local_voice_tts"] if "local_voice_tts" in settings else True)
+
+    def test_cloud_chat_tts_keeps_local_piper_fallback_setting(self):
+        source = (
+            Path(__file__).resolve().parents[1]
+            / "kira" / "ui" / "main_window_voice_settings.py"
+        ).read_text(encoding="utf-8")
+        tree = ast.parse(source)
+        controller = next(
+            node for node in tree.body
+            if isinstance(node, ast.ClassDef) and node.name == "VoiceSettingsController"
+        )
+        method = next(
+            node for node in controller.body
+            if isinstance(node, ast.FunctionDef) and node.name == "collect_voice_settings"
+        )
+        module = ast.fix_missing_locations(ast.Module(body=[method], type_ignores=[]))
+        namespace = {}
+        exec(compile(module, "main_window_voice_settings.py", "exec"), namespace)
+
+        class Field:
+            def __init__(self, value): self._value = value
+            def value(self): return self._value
+            def currentData(self): return self._value
+            def currentText(self): return self._value
+            def isChecked(self): return self._value
+
+        settings = {"default_tts_backend": "piper", "tts_engine": "piper", "providers": {}}
+        page = SimpleNamespace(
+            rate=Field(0), volume=Field(90), out_device=Field(""), mic_device=Field(""),
+            mic_gain=Field(100), mic_sens=Field(100), stt_lang=Field("fa"),
+            stream_chk=Field(True), voice_engine=Field("local"), tts_backend=Field("gemini_cloud"),
+            gemini_voice=Field("Zephyr"), kitten_model=Field("mini"), gemini_provider=Field(""),
+            gemini_model=Field("gemini-3.8-live"), local_fallback_chk=Field(True),
+            asr_backend=Field("shenava"), asr_model=Field("shenava-model"),
+            real_time_asr_chk=Field(True),
+        )
+        controller = SimpleNamespace(context=SimpleNamespace(
+            services=SimpleNamespace(settings=settings),
+            views=SimpleNamespace(voice_page=page),
+        ))
+
+        namespace["collect_voice_settings"](controller)
+
+        self.assertEqual(settings["default_tts_backend"], "gemini_cloud")
+        self.assertEqual(settings["tts_engine"], "piper")
 
     def test_local_voice_controls_are_embedded_in_stt_and_tts_sections(self):
         page = VoicePage({}, lambda key: key)
