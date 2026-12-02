@@ -113,12 +113,20 @@ L0  Platform: host (QtWebEngine/WebView2) · capabilities · DPI · GPU tier · 
 
 ## UI Task 0 — Behavior, Visual & API Inventory
 
-**Status:** [~] — @Tina — CLAIMED; SOURCE INVENTORY AND VISUAL SPEC IN PROGRESS
+**Status:** [x] DONE — SOURCE INVENTORY & VISUAL SPEC COMPLETE; OWNER SCREENSHOTS / PIXEL-PARITY ACCEPTANCE PENDING.
 
 **Scope**
 - Read the "not yet inspected" files in A3. Produce `docs/UI_INVENTORY.md`: every user-visible feature, page, setting and flow of the Qt UI (the behavior to preserve), which `kira/app` services and controller logic each depends on, and which logic lives in `main_window_*` controllers and must move into Core.
 - Produce `docs/UI_VISUAL_SPEC.md` of the **chat page** (and dashboard shell): extracted colours, gradients, radii, spacing, typography, glow, icons and layout, plus an owner-supplied screenshot set (light/dark if any, fa/en, narrow/wide). This is the parity target.
 - Size the rewrite (modules, lines, controllers over 40 KB with split points).
+
+**Implementation completed (2026-12-02)**
+- Inspected the A3 UI files and the existing Chat/Dashboard/Motion/Module Ownership hand-offs; expanded the source review to all page files and the major feature controllers.
+- Added `docs/UI_INVENTORY.md`: composition/controller ownership, page and navigation map, visible features, user flows, observed settings, service boundaries, migration responsibilities and module-size/split inventory.
+- Added `docs/UI_VISUAL_SPEC.md`: current QSS/theme values, character palettes, dashboard colors/gradients/radii/spacing/typography/glow/icons, responsive constraints, skin activation order and known visual gaps.
+- Confirmed the live skin path: `appearance_runtime.apply_appearance()` calls `apply_chat_shell()` followed by `apply_dashboard_chat()`. The Journal navigation swaps the chat centre for NewsFeedPanel; Call/Voice/Surprise behavior is conditional/functional as described in the inventory.
+- Owner screenshot matrix is **UNKNOWN / NOT SUPPLIED**. Repository portrait/background assets are artwork, not rendered UI screenshots. Pixel parity, Windows/DPI rendering and target hardware remain owner acceptance.
+- This task changed documentation only; no production code was changed. No tests, builds, app launch or Qt render were run.
 
 **Acceptance criteria**
 - Feature/behavior map and visual spec exist; unknowns marked unknown; no production change.
