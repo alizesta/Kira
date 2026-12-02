@@ -480,7 +480,15 @@ fn corrupt_self_model_is_reset_without_discarding_healthy_aggregate_state() {
         1
     );
     let after_learning = learning_of(&restarted, &kira);
-    assert_eq!(after_learning, before_learning);
+    // Runtime learning policy is not persisted; learned values and revision history are.
+    assert_eq!(after_learning.version(), before_learning.version());
+    assert_eq!(after_learning.revision(), before_learning.revision());
+    assert_eq!(after_learning.traits(), before_learning.traits());
+    assert_eq!(after_learning.baseline(), before_learning.baseline());
+    assert_eq!(
+        after_learning.history().count(),
+        before_learning.history().count()
+    );
 
     // The repaired aggregate must itself be serializable and restorable on the next launch.
     let repaired_payload = restarted.aggregate_snapshot_json(&kira, T0 + 10.0).unwrap();
