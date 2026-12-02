@@ -25,10 +25,10 @@ pub fn strip_blocks(input:&str)->String {
  let harm=HARM.get_or_init(||Regex::new(r"(?is)<\|channel\|>\s*(?:analysis|commentary)\s*<\|message\|>.*?(?:<\|(?:end|start|return|call)\|>|$)").expect("static Harmony regex"));
  text=harm.replace_all(&text,"").into_owned();
  loop {
-  let Some(open)=tag_open_rx().find(&text) else{break;};
-  if let Some(close)=tag_close_rx().find(&text[open.end()..]) {
-   text.replace_range(open.start()..open.end()+close.end(),"");
-  } else {text.truncate(open.start());break;}
+  let (open_start,open_end)=match tag_open_rx().find(&text){Some(m)=>(m.start(),m.end()),None=>break;};
+  let close_end=tag_close_rx().find(&text[open_end..]).map(|m|m.end());
+  if let Some(close_end)=close_end{text.replace_range(open_start..open_end+close_end,"");}
+  else{text.truncate(open_start);break;}
  }
  static SPECIAL:OnceLock<Regex>=OnceLock::new();
  SPECIAL.get_or_init(||Regex::new(r"(?i)<\|[a-z_]{2,20}\|>(?:\s*(?:assistant|final)\s*<\|message\|>)?").expect("static regex"))
