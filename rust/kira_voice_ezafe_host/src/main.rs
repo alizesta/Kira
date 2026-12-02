@@ -394,7 +394,7 @@ mod tests {
     #[test]
     fn marks_the_first_subtoken_and_keeps_attached_punctuation() {
         let text = "کتاب خوب، خانه";
-        let offsets = [(0, 4), (5, 8), (10, 14)];
+        let offsets = [(0, 8), (9, 17), (18, 26)];
         let predictions = [1, 1, 0];
         assert_eq!(
             insert_predicted_marks(text, &offsets, &predictions),
@@ -405,7 +405,7 @@ mod tests {
     #[test]
     fn split_subtokens_use_the_first_subtoken_label() {
         let text = "دانشگاه";
-        let offsets = [(0, 3), (3, 7)];
+        let offsets = [(0, 6), (6, 14)];
         let predictions = [1, 0];
         assert_eq!(insert_predicted_marks(text, &offsets, &predictions), "دانشگاهِ");
     }
@@ -422,7 +422,7 @@ mod tests {
     fn punctuation_only_words_are_not_modified() {
         let text = "سلام!!!";
         assert_eq!(whitespace_word_spans(text), vec![(0, text.len())]);
-        let offsets = [(0, 4)];
+        let offsets = [(0, 8)];
         let predictions = [1];
         assert_eq!(insert_predicted_marks(text, &offsets, &predictions), text);
     }
