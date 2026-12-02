@@ -2,10 +2,12 @@
 from __future__ import annotations
 
 import json
+import os
 import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[3]
+os.environ.pop("KIRA_VOICE_TEXT_RUST", None)  # always capture the Python reference path
 sys.path.insert(0, str(ROOT))
 
 from kira.local_voice import normalize_persian_tts_text
