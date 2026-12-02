@@ -34,7 +34,7 @@ impl PySherpaAsrEngine {
         ).map_err(|error| PyValueError::new_err(error.to_string()))?;
         let mut engine = SherpaAsrEngine::new(config)
             .map_err(|error| PyRuntimeError::new_err(error.to_string()))?;
-        py.allow_threads(|| engine.warmup())
+        py.detach(|| engine.warmup())
             .map_err(|error| PyRuntimeError::new_err(error.to_string()))?;
         Ok(Self {
             engine: Some(engine),
@@ -155,7 +155,7 @@ impl PySherpaAsrEngine {
             if let Some(epoch) = self.active_epoch.take() {
                 let _ = engine.cancel_turn(epoch);
             }
-            py.allow_threads(move || drop(engine));
+            py.detach(move || drop(engine));
         }
     }
 
