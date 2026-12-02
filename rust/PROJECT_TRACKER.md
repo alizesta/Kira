@@ -207,7 +207,7 @@ Crate/module names are a starting proposal, not permission to duplicate an exist
 
 ## Voice Task 1C — Native Persian Ezafe
 
-**Status:** [~] - @Agent — CLAIMED; IMPLEMENTATION UNDERWAY.
+**Status:** [x] DONE — IMPLEMENTATION COMPLETE; OWNER MODEL-LICENSE / BUILD / PARITY / TIMING ACCEPTANCE PENDING.
 
 **Dependency register (recorded before implementation)**
 - `tokenizers = 0.21.4` (Apache-2.0; default features disabled, `fancy-regex` enabled instead of native Oniguruma) for the existing fast-tokenizer JSON and byte-offset mappings.
@@ -217,10 +217,19 @@ Crate/module names are a starting proposal, not permission to duplicate an exist
 
 **Depends on:** Voice Task 1B and Voice Task 0B.
 
+**Implementation record — 2026-12-02**
+- Added `rust/kira_voice_ezafe_host` as a persistent, isolated Rust worker using `ort = 2.0.0-rc.10` (ONNX Runtime 1.22) and `tokenizers = 0.21.4` with the pure-Rust `fancy-regex` backend. It loads the model and fast-tokenizer JSON supplied by the Python bridge, runs tokenization/inference in Rust, preserves byte offsets, and inserts kasra before trailing punctuation.
+- Pinned the model snapshot to `45e02535444a1bdc00c6bae05443bacc1acb1d6a`; no model weights are bundled. The worker communicates over JSON Lines and reports model-load and per-request inference times.
+- Integrated `kira/persian_ezafe.py` `KIRA_TTS_EZAFE_RUST=1` opt-in through the existing shared Hugging Face cache. When selected, the voice path does not import `transformers`; Python ONNX remains the default reference path until owner acceptance.
+- Added bounded worker startup/response waits (120 s / 15 s), original-text fallback on initialization/IPC/inference failure, and exponential retry from 5 s up to 300 s. Piper synthesis remains non-fatal if the worker is unavailable.
+- Updated `scripts/build_rust_extension.bat` to build the native worker and added focused Python/Rust tests for opt-in, fallback, byte offsets and punctuation.
+- The model card/repository metadata inspected for this task does not declare a model license. The backend remains opt-in pending the owner's license review before redistribution or production enablement.
+- No `rust/Cargo.lock`  regeneration, Cargo build/test/clippy, PyO3 or ONNX model run, golden-corpus parity run, or latency/audio A/B measurement was performed. These remain the owner's verification and acceptance gates.
+
 **Scope**
 - Port `persian_ezafe` using the ONNX Runtime/hosting strategy chosen in 0B: quantized `abreza/persian-ezafe-albert` plus the `tokenizers` crate with offset mapping, 512-token truncation, mark-insertion/trailing-punctuation rules, shared Hugging Face cache location and the `KIRA_TTS_EZAFE` switch.
 - Preserve non-fatal behavior: any failure returns the source text; keep bounded retry/cooldown (5 s base, 300 s max).
-- Remove the `transformers` import from the default voice path once accepted.
+- When the native backend is enabled, keep Python/`transformers` out of the voice inference path; retain the Python reference fallback as default until owner acceptance.
 
 **Acceptance criteria**
 - Identical insertion positions to Python on the corpus.
