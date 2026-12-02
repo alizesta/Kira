@@ -1,0 +1,259 @@
+"""Supervisor for the process-isolated native Shenava CTC worker.
+
+The native recognizer is never loaded into the PySide or device-runtime process.
+A timed-out/cancelled decode is stopped by killing its worker process; the next
+request recreates the process from the already-cached model files.
+"""
+from __future__ import annotations
+
+import json
+import os
+import queue
+import subprocess
+import threading
+import time
+from pathlib import Path
+from typing import Any
+
+
+class NativeASRError(RuntimeError):
+    def __init__(self, code: str, message: str):
+        super().__init__(message)
+        self.code = str(code)
+
+
+class ShenavaNativeWorker:
+    STARTUP_TIMEOUT_SECONDS = 120.0
+    MAX_AUDIO_SECONDS = 30
+    MAX_SAMPLES = 16_000 * MAX_AUDIO_SECONDS
+
+    def __init__(self) -> None:
+        self._lock = threading.RLock()
+        self._process: subprocess.Popen[str] | None = None
+        self._lines: queue.Queue[tuple[bool, str]] | None = None
+        self._reader: threading.Thread | None = None
+        self._next_job_id = 1
+        self._timeout_seconds = self._read_timeout()
+
+    @staticmethod
+    def _read_timeout() -> float:
+        try:
+            return max(5.0, min(120.0, float(os.environ.get("KIRA_ASR_TIMEOUT_SECONDS", "30"))))
+        except (TypeError, ValueError):
+            return 30.0
+
+    @staticmethod
+    def resolve_host_path() -> Path:
+        configured = str(os.environ.get("KIRA_VOICE_ASR_HOST", "")).strip()
+        if configured:
+            host = Path(configured).expanduser()
+            if host.is_file():
+                return host
+            raise FileNotFoundError(f"Native Shenava worker does not exist: {host}")
+
+        root = Path(__file__).resolve().parents[1]
+        suffix = ".exe" if os.name == "nt" else ""
+        name = f"kira_voice_asr_host{suffix}"
+        for candidate in (
+            root / "rust" / "target" / "release" / name,
+            root / "rust" / "target" / "debug" / name,
+        ):
+            if candidate.is_file():
+                return candidate
+        raise FileNotFoundError(
+            "Native Shenava worker is not built; run scripts/build_rust_extension.bat "
+            "or set KIRA_VOICE_ASR_HOST to its executable path."
+        )
+
+    @staticmethod
+    def _reader_loop(process: subprocess.Popen[str], output: queue.Queue[tuple[bool, str]]) -> None:
+        stream = process.stdout
+        if stream is None:
+            output.put((False, "Native ASR worker stdout pipe is unavailable"))
+            return
+        try:
+            for line in stream:
+                output.put((True, line))
+        except Exception as exc:
+            output.put((False, f"{type(exc).__name__}: {exc}"))
+        else:
+            output.put((False, "Native ASR worker closed stdout"))
+
+    def _read_line(self, timeout: float) -> dict[str, Any]:
+        if self._lines is None:
+            raise NativeASRError("runtime_missing", "Native Shenava worker output is unavailable")
+        try:
+            ok, payload = self._lines.get(timeout=timeout)
+        except queue.Empty as exc:
+            raise NativeASRError("inference_timeout", f"Native Shenava response exceeded {timeout:.1f}s") from exc
+        if not ok:
+            raise NativeASRError("runtime_incompatible", payload)
+        try:
+            value = json.loads(payload)
+        except (TypeError, json.JSONDecodeError) as exc:
+            raise NativeASRError("runtime_incompatible", f"Native Shenava returned invalid JSON: {exc}") from exc
+        if not isinstance(value, dict):
+            raise NativeASRError("runtime_incompatible", "Native Shenava returned a non-object response")
+        return value
+
+    @staticmethod
+    def _stop_process(process: subprocess.Popen[str], *, graceful: bool) -> None:
+        if graceful and process.poll() is None and process.stdin is not None:
+            try:
+                process.stdin.write(json.dumps({"op": "shutdown"}) + "\n")
+                process.stdin.flush()
+            except (OSError, ValueError, BrokenPipeError):
+                pass
+            try:
+                process.stdin.close()
+            except (OSError, ValueError):
+                pass
+            try:
+                process.wait(timeout=2.0)
+                return
+            except subprocess.TimeoutExpired:
+                pass
+        if process.poll() is None:
+            try:
+                process.terminate()
+                process.wait(timeout=2.0)
+            except (OSError, subprocess.TimeoutExpired):
+                try:
+                    process.kill()
+                    process.wait(timeout=2.0)
+                except (OSError, subprocess.TimeoutExpired):
+                    pass
+
+    def _discard_process(self, *, graceful: bool = False) -> None:
+        process, self._process = self._process, None
+        self._lines, self._reader = None, None
+        if process is not None:
+            self._stop_process(process, graceful=graceful)
+
+    def _start_locked(self, model_id: str) -> subprocess.Popen[str]:
+        from . import local_voice
+
+        current = self._process
+        if current is not None and current.poll() is None:
+            return current
+        self._discard_process()
+        host = self.resolve_host_path()
+        model_file, tokens_file = local_voice._resolve_shenava_model_files(model_id)
+        try:
+            threads = max(1, min(8, int(os.environ.get("KIRA_ASR_THREADS", "4"))))
+        except (TypeError, ValueError):
+            threads = 4
+        root = Path(__file__).resolve().parents[1]
+        flags = getattr(subprocess, "CREATE_NO_WINDOW", 0) if os.name == "nt" else 0
+        process = subprocess.Popen(
+            [
+                str(host), "--model", str(model_file), "--tokens", str(tokens_file),
+                "--threads", str(threads),
+            ],
+            cwd=str(root),
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            text=True,
+            encoding="utf-8",
+            bufsize=1,
+            creationflags=flags,
+        )
+        if process.stdin is None or process.stdout is None:
+            self._stop_process(process, graceful=False)
+            raise NativeASRError("runtime_incompatible", "Native Shenava worker did not expose JSON-lines pipes")
+
+        lines: queue.Queue[tuple[bool, str]] = queue.Queue(maxsize=2)
+        reader = threading.Thread(
+            target=self._reader_loop,
+            args=(process, lines),
+            name="Kira-Shenava-Native-Reader",
+            daemon=True,
+        )
+        self._process, self._lines, self._reader = process, lines, reader
+        reader.start()
+        try:
+            ready = self._read_line(self.STARTUP_TIMEOUT_SECONDS)
+            if ready.get("kind") != "ready" or not ready.get("ok"):
+                raise NativeASRError(
+                    str(ready.get("error_code") or "initialization_failed"),
+                    str(ready.get("error") or "Native Shenava worker initialization failed"),
+                )
+        except Exception:
+            self._discard_process()
+            raise
+        return process
+
+    def initialize(self, model_id: str) -> dict[str, Any]:
+        with self._lock:
+            self._start_locked(model_id)
+            return {"ready": True, "capabilities": ["offline", "persian", "microphone", "final_transcripts"]}
+
+    def transcribe(self, audio: Any, sample_rate: int, model_id: str) -> str:
+        import numpy as np
+        from . import local_voice
+
+        samples = local_voice._resample_mono_float32(audio, sample_rate, 16_000)
+        samples = np.asarray(samples, dtype=np.float32).reshape(-1)
+        if samples.size == 0:
+            return ""
+        if samples.size > self.MAX_SAMPLES:
+            raise NativeASRError("invalid_audio_length", "Shenava segments are limited to 30 seconds")
+        samples = np.nan_to_num(samples, nan=0.0, posinf=0.0, neginf=0.0)
+        samples = np.clip(samples, -1.0, 1.0)
+        values = samples.tolist()
+
+        with self._lock:
+            process = self._start_locked(model_id)
+            if process.stdin is None:
+                self._discard_process()
+                raise NativeASRError("runtime_incompatible", "Native Shenava stdin pipe is unavailable")
+            job_id = self._next_job_id
+            self._next_job_id = 1 if job_id >= (2**63 - 1) else job_id + 1
+            request = {
+                "op": "transcribe",
+                "job_id": job_id,
+                "turn_epoch": job_id,
+                "sample_rate": 16_000,
+                "samples": values,
+            }
+            try:
+                process.stdin.write(json.dumps(request, separators=(",", ":"), allow_nan=False) + "\n")
+                process.stdin.flush()
+                response = self._read_line(self._timeout_seconds)
+            except NativeASRError:
+                self._discard_process()
+                raise
+            except (OSError, ValueError, BrokenPipeError) as exc:
+                self._discard_process()
+                raise NativeASRError("runtime_incompatible", f"Native Shenava IPC failed: {exc}") from exc
+
+            if response.get("kind") != "result" or response.get("job_id") != job_id:
+                self._discard_process()
+                raise NativeASRError("runtime_incompatible", "Native Shenava returned a mismatched job response")
+            if not response.get("ok"):
+                raise NativeASRError(
+                    str(response.get("error_code") or "inference_failed"),
+                    str(response.get("error") or "Native Shenava inference failed"),
+                )
+            text = response.get("text")
+            if not isinstance(text, str):
+                raise NativeASRError("inference_failed", "Native Shenava returned no transcript")
+            return text.strip()
+
+    def cancel_current(self) -> bool:
+        # Deliberately does not acquire _lock: transcribe() holds that lock while
+        # waiting for native inference. Terminating this child is the cancellation.
+        process = self._process
+        if process is None or process.poll() is not None:
+            return False
+        try:
+            process.kill()
+            return True
+        except OSError:
+            return False
+
+    def shutdown(self) -> None:
+        with self._lock:
+            self._discard_process(graceful=True)
+
