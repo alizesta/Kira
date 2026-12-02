@@ -15,6 +15,7 @@ import uuid
 from .kira import PROFILE as KIRA_PROFILE
 
 DEFAULT_CHARACTER_ID = "kira"
+_LEGACY_KIRA_DESCRIPTION = "A lively, expressive anime desktop companion with a confident, playful and caring personality."
 
 # Defaults shipped by the previous built-in Kira profile. When loading an existing
 # profile, migrate only values that still match these defaults; preserve deliberate
@@ -35,7 +36,8 @@ _LEGACY_KIRA_TRAITS = {
 
 def _refresh_builtin_kira(profile):
     """Apply the bundled Kira identity to an existing saved profile without losing user notes."""
-    profile["description"] = KIRA_PROFILE["description"]
+    if not profile.get("description") or profile["description"] == _LEGACY_KIRA_DESCRIPTION:
+        profile["description"] = KIRA_PROFILE["description"]
     # The built-in core is code-owned. Settings notes remain user-editable and are
     # appended below the core by personality.build_system_prompt().
     profile["system_prompt"] = KIRA_PROFILE["system_prompt"]
