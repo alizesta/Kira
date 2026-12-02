@@ -61,7 +61,11 @@ class ProviderRuntimeState:
     def model_cooldown_remaining(self, scope: tuple, *, now: float | None = None) -> float:
         instant = time.monotonic() if now is None else float(now)
         with self._lock:
-            return max(0.0, float(self.model_cooldowns.get(scope, 0.0)) - instant)
+            deadline = float(self.model_cooldowns.get(scope, 0.0))
+            if deadline <= instant:
+                self.model_cooldowns.pop(scope, None)
+                return 0.0
+            return deadline - instant
 
     def set_model_cooldown(self, scope: tuple, deadline: float) -> None:
         with self._lock:
