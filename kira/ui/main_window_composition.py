@@ -627,7 +627,12 @@ def initialize_main_window(
     self.controllers.require("session")._sync_nav()
     self.state._mood_ui_timer = QTimer(self.host)                 # the neon mood chips follow the persisted emotional state
     self.state._mood_ui_timer.setInterval(1500)
-    self.state._mood_ui_timer.timeout.connect(self.controllers.require("session").update_mood_indicator)
+    # Resolve the controller method on every tick. AppearanceRuntime installs
+    # the chat-shell mood wrapper after this timer is created; connecting a
+    # bound method here would keep calling the pre-wrapper implementation.
+    self.state._mood_ui_timer.timeout.connect(
+        lambda: self.controllers.require("session").update_mood_indicator()
+    )
     self.state._mood_ui_timer.start()
     self.controllers.require("session").update_mood_indicator()
     self.adapters.animator.mood_changed.connect(self.controllers.require("runtime").on_mood_changed)
