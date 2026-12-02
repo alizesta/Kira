@@ -47,6 +47,30 @@ class FakeAdapter:
             raise RuntimeError("release failed")
 
 
+class FakeAsyncAdapter(FakeAdapter):
+    def __init__(self):
+        super().__init__("async-fixture")
+        self.submitted = []
+        self.events = [{"type": "transcript_final", "turn_epoch": 41, "text": "سلام"}]
+        self.cancelled = False
+
+    @property
+    def supports_async(self):
+        return True
+
+    def submit_async(self, audio, sample_rate, model_id):
+        self.submitted.append((audio, sample_rate, model_id))
+        return 41
+
+    def poll_events(self):
+        events, self.events = self.events, []
+        return events
+
+    def cancel_current(self):
+        self.cancelled = True
+        return True
+
+
 class ASRManagerTests(unittest.TestCase):
     def test_full_lifecycle_discovery_validation_load_inference_shutdown(self):
         adapter = FakeAdapter()
@@ -61,6 +85,21 @@ class ASRManagerTests(unittest.TestCase):
         self.assertEqual([call[0] for call in adapter.calls],
                          ["validate", "initialize", "inference", "file", "shutdown"])
         self.assertEqual(manager.state, "idle")
+
+    def test_native_async_adapter_exposes_typed_events_without_blocking_transcribe(self):
+        adapter = FakeAsyncAdapter()
+        manager = ASRManager(adapters=[adapter])
+        settings = {"local_voice_asr_backend": "async-fixture"}
+
+        manager.initialize(settings)
+        self.assertTrue(manager.supports_async)
+        self.assertEqual(manager.submit_async([0.0], 16000, settings), 41)
+        self.assertEqual(adapter.submitted, [([0.0], 16000, "fixture-model")])
+        self.assertEqual(manager.poll_events(), [
+            {"type": "transcript_final", "turn_epoch": 41, "text": "سلام"}
+        ])
+        self.assertTrue(manager.cancel_current())
+        self.assertTrue(adapter.cancelled)
 
     def test_future_adapter_registers_without_listener_changes(self):
         manager = ASRManager(adapters=[FakeAdapter("first")])
