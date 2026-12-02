@@ -549,8 +549,7 @@ async fn run_one_session(
                             return SessionExit::Reconnect("Gemini Live requested graceful reconnect".to_owned());
                         }
                         let content = value.get("serverContent");
-                        let input_transcription = content.and_then(|item| item.get("inputTranscription"))
-                            .or_else(|| value.get("inputTranscription"));
+                        let input_transcription = transcription_payload(content, &value, "inputTranscription");
                         if let Some(transcript) = input_transcription {
                             let text = transcript.get("text").and_then(Value::as_str).unwrap_or("");
                             if !text.is_empty() {
@@ -561,8 +560,7 @@ async fn run_one_session(
                                 input_language = language.to_owned();
                             }
                         }
-                        let output_transcription = content.and_then(|item| item.get("outputTranscription"))
-                            .or_else(|| value.get("outputTranscription"));
+                        let output_transcription = transcription_payload(content, &value, "outputTranscription");
                         if let Some(transcript) = output_transcription {
                             let text = transcript.get("text").and_then(Value::as_str).unwrap_or("");
                             if !text.is_empty() {
@@ -586,7 +584,7 @@ async fn run_one_session(
                                 control.event("playback_interrupted", json!({}));
                             }
                             if !interrupted {
-                            if let Some(parts) = content.get("modelTurn").and_then(|turn| turn.get("parts")).and_then(Value::as_array) {
+                                if let Some(parts) = content.get("modelTurn").and_then(|turn| turn.get("parts")).and_then(Value::as_array) {
                                 for part in parts {
                                     let Some(inline) = part.get("inlineData") else { continue; };
                                     let mime = inline.get("mimeType").and_then(Value::as_str).unwrap_or("");
@@ -621,6 +619,7 @@ async fn run_one_session(
                                         }
                                     }
                                 }
+                            }
                             }
                             if content.get("waitingForInput").and_then(Value::as_bool).unwrap_or(false) {
                                 pending_response_since = None;
@@ -657,7 +656,6 @@ async fn run_one_session(
                                 }));
                             } else if content.get("generationComplete").and_then(Value::as_bool).unwrap_or(false) {
                                 control.event("generation_complete", json!({}));
-                            }
                             }
                         }
                         if let Some(call) = value.get("toolCall") {
@@ -710,6 +708,15 @@ where
         Ok(Err(_)) => Err("WebSocket send failed".to_owned()),
         Err(_) => Err("WebSocket send timed out".to_owned()),
     }
+}
+
+fn transcription_payload<'a>(
+    server_content: Option<&'a Value>,
+    root: &'a Value,
+    field: &str,
+) -> Option<&'a Value> {
+    server_content.and_then(|content| content.get(field))
+        .or_else(|| root.get(field))
 }
 
 fn setup_with_resumption(base_setup: &Value, handle: Option<&str>) -> Result<Value, String> {
@@ -840,6 +847,32 @@ mod tests {
         let rendered = safe_api_error(&encoded_error, key);
         assert!(!rendered.contains(&encoded));
         assert!(rendered.contains("[REDACTED]"));
+    }
+
+    #[test]
+    fn transcript_payload_accepts_nested_and_top_level_api_shapes() {
+        let nested = json!({
+            "serverContent": {
+                "inputTranscription": {"text": "hello"},
+                "outputTranscription": {"text": "world"}
+            }
+        });
+        let content = nested.get("serverContent");
+        assert_eq!(
+            transcription_payload(content, &nested, "inputTranscription")
+                .and_then(|value| value.get("text")).and_then(Value::as_str),
+            Some("hello"),
+        );
+
+        let top_level = json!({
+            "inputTranscription": {"text": "in"},
+            "outputTranscription": {"text": "out"}
+        });
+        assert_eq!(
+            transcription_payload(None, &top_level, "outputTranscription")
+                .and_then(|value| value.get("text")).and_then(Value::as_str),
+            Some("out"),
+        );
     }
 
     #[test]
