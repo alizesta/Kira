@@ -11,7 +11,7 @@ use std::{
     sync::mpsc::{self, Receiver, RecvTimeoutError, SyncSender, TryRecvError, TrySendError, Sender},
     thread::{self, JoinHandle},
     time::{Duration, Instant},
-    collections::VecDeque,
+    collections::{HashSet, VecDeque},
 };
 
 const MAX_SAMPLE_COUNT: usize = MAX_UTTERANCE_SAMPLES;
@@ -394,6 +394,7 @@ fn asr_worker(
 ) {
     let mut host: Option<HostProcess> = None;
     let mut pending_jobs = VecDeque::with_capacity(2);
+    let mut pending_cancellations = HashSet::new();
     loop {
         let command = if let Some(queued) = pending_jobs.pop_front() {
             queued
@@ -432,15 +433,13 @@ fn asr_worker(
                 send_event(&events, RuntimeEvent::AsrReady);
             }
             WorkerCommand::Transcribe { job_id, turn_epoch, samples } => {
-                let mut cancelled_before_start = false;
                 loop {
                     match cancellations.try_recv() {
-                        Ok(cancelled_epoch) if cancelled_epoch == turn_epoch => cancelled_before_start = true,
-                        Ok(_) => {}
+                        Ok(cancelled_epoch) => { pending_cancellations.insert(cancelled_epoch); }
                         Err(TryRecvError::Empty | TryRecvError::Disconnected) => break,
                     }
                 }
-                if cancelled_before_start {
+                if pending_cancellations.remove(&turn_epoch) {
                     send_event(&events, RuntimeEvent::AsrError {
                         turn_epoch, code: "cancelled".to_owned(),
                         message: "ASR inference was cancelled before it started".to_owned(),
@@ -498,17 +497,16 @@ fn asr_worker(
                 let response_line = loop {
                     loop {
                         match cancellations.try_recv() {
-                            Ok(cancelled_epoch) if cancelled_epoch == turn_epoch => {
-                                terminate_host(&mut host);
-                                send_event(&events, RuntimeEvent::AsrError {
-                                    turn_epoch, code: "cancelled".to_owned(),
-                                    message: "ASR inference was cancelled".to_owned(),
-                                });
-                                break;
-                            }
-                            Ok(_) => {}
+                            Ok(cancelled_epoch) => { pending_cancellations.insert(cancelled_epoch); }
                             Err(TryRecvError::Empty | TryRecvError::Disconnected) => break,
                         }
+                    }
+                    if pending_cancellations.remove(&turn_epoch) {
+                        terminate_host(&mut host);
+                        send_event(&events, RuntimeEvent::AsrError {
+                            turn_epoch, code: "cancelled".to_owned(),
+                            message: "ASR inference was cancelled".to_owned(),
+                        });
                     }
                     if host.is_none() {
                         break None;
@@ -531,8 +529,15 @@ fn asr_worker(
                         Ok(WorkerCommand::Warmup) => {
                             send_event(&events, RuntimeEvent::AsrReady);
                         }
-                        Ok(queued @ WorkerCommand::Transcribe { .. }) => {
-                            pending_jobs.push_back(queued);
+                        Ok(queued @ WorkerCommand::Transcribe { turn_epoch: queued_epoch, .. }) => {
+                            if pending_jobs.len() < 2 {
+                                pending_jobs.push_back(queued);
+                            } else {
+                                send_event(&events, RuntimeEvent::AsrError {
+                                    turn_epoch: queued_epoch, code: "queue_full".to_owned(),
+                                    message: "native ASR pending-job capacity is full".to_owned(),
+                                });
+                            }
                         }
                         Err(RecvTimeoutError::Disconnected) => {
                             terminate_host(&mut host);
