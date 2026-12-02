@@ -404,16 +404,32 @@ class Win32Backend:
                 pass
             return failures
 
-        from .sysinfo import _process_name
+        current_by_pid = {
+            int(item.get("pid") or 0): item for item in self.process_snapshot()
+        }
         for item in processes:
             pid = int(item.get("pid") or 0)
-            expected = str(item.get("name") or "").casefold()
-            current = _process_name(pid)
-            if not current:
+            current = current_by_pid.get(pid)
+            if current is None:
                 continue
-            if current.casefold() != expected:
+            if str(current.get("name") or "").casefold() != str(item.get("name") or "").casefold():
                 failures.append(f"PID {pid}: هویت پردازه تغییر کرده است")
                 continue
+            expected_exe = str(item.get("exe") or "")
+            current_exe = str(current.get("exe") or "")
+            if expected_exe and current_exe and os.path.normcase(expected_exe) != os.path.normcase(current_exe):
+                failures.append(f"PID {pid}: مسیر اجرایی تغییر کرده است")
+                continue
+            expected_created = item.get("create_time")
+            current_created = current.get("create_time")
+            if expected_created is not None and current_created is not None:
+                try:
+                    if abs(float(expected_created) - float(current_created)) > 0.01:
+                        failures.append(f"PID {pid}: شناسهٔ پردازه دوباره استفاده شده است")
+                        continue
+                except (TypeError, ValueError):
+                    failures.append(f"PID {pid}: زمان شروع پردازه قابل‌اعتبارسنجی نبود")
+                    continue
             try:
                 result = subprocess.run(
                     ["taskkill", "/PID", str(pid), "/T", "/F"],
