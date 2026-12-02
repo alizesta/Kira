@@ -1373,22 +1373,31 @@ class SessionController(WindowFeatureController):
         return url
 
     def chat_actions_html(self, kind, text):
-        """Render compact, consistently sized message-action icon buttons."""
+        """Render actions backed by turn metadata scoped to one session and conversation."""
         if kind not in ("assistant", "user") or not str(text or "").strip():
             return ""
+        session = self.context.session
+        conversation_id = str(getattr(session, "conversation_id", None) or "")
+        caches = getattr(session, "_chat_action_texts_by_conversation", None)
+        if not isinstance(caches, dict):
+            caches = session._chat_action_texts_by_conversation = {}
+        cache = caches.setdefault(conversation_id, {})
         self.context.state._chat_action_seq += 1
         key = str(self.context.state._chat_action_seq)
-        self.context.state._chat_action_texts[key] = str(text)
-        if kind == "user":
-            self.context.state._chat_action_texts["__last_user"] = str(text)
+        turn_id = str(
+            getattr(session, "_chat_action_turn_id", "")
+            or getattr(session, "application_turn_id", "")
+            or ""
+        )
+        cache[key] = {"text": str(text), "turn_id": turn_id, "kind": kind}
         actions = [("copy", "copy", "⧉", "#C4A6FF", "#241744", "#8B6DE0", "کپی")]
-        if kind == "assistant":      # Kira's replies are regenerated, never edited
+        if kind == "assistant":
             actions.append(("regenerate", "regenerate", "↻", "#C4A6FF", "#241744", "#8B6DE0", "تولید دوباره"))
             actions.append(("speak", "speaker", "♫", "#D8C8FF", "#30214F", "#A78BFA", "خواندن"))
         else:
             actions.append(("edit", "pencil", "✎", "#C4A6FF", "#241744", "#8B6DE0", "ویرایش"))
 
-        view = getattr(self.context.session, "view", None)
+        view = getattr(session, "view", None)
         cells = []
         for action, icon_name, glyph, colour, background, border, tooltip in actions:
             try:
@@ -1409,6 +1418,109 @@ class SessionController(WindowFeatureController):
             f'<tr>{"".join(cells)}</tr></table>'
         )
 
+    def _replace_chat_turn(self, action, record):
+        """Remove the selected latest turn from durable and rendered conversation history."""
+        session = self.context.session
+        service = self.context.services.chat_application_service
+        lang = self.context.services.settings.get("ui_lang", "en")
+        turn_id = str(record.get("turn_id") or "").strip()
+        conversation_id = str(getattr(session, "conversation_id", None) or "").strip()
+        if not turn_id or not conversation_id:
+            self.context.views.status.setText(
+                "شناسهٔ این نوبت برای جایگزینی موجود نیست."
+                if lang == "fa" else "This message has no replaceable turn identity."
+            )
+            return False
+        if session.busy or service.pending_count(session.session_id):
+            self.context.views.status.setText(
+                "برای ویرایش یا تولید دوباره، ابتدا پاسخ فعلی را متوقف یا کامل کن."
+                if lang == "fa" else "Finish or stop the current response before replacing this turn."
+            )
+            return False
+
+        try:
+            count = service.message_count(session.cid, conversation_id)
+            history = service.get_messages(
+                max(1, int(count)),
+                character_id=session.cid,
+                conversation_id=conversation_id,
+            ) if count else []
+            user_message = next(
+                (
+                    item for item in reversed(history)
+                    if item.get("role") == "user"
+                    and str(
+                        (item.get("metadata") or {}).get("turn_id")
+                        or (item.get("metadata") or {}).get("request_id")
+                        or ""
+                    ) == turn_id
+                ),
+                None,
+            )
+            if user_message is None:
+                raise RuntimeError("پیام کاربرِ مربوط به این نوبت در تاریخچه پیدا نشد.")
+            turn_requests = getattr(session, "_chat_turn_requests", {})
+            request_data = turn_requests.get(turn_id, {}) if isinstance(turn_requests, dict) else {}
+            user_text = str(request_data.get("text") or user_message.get("content") or "")
+            attachments = [
+                dict(item) for item in (request_data.get("attachments") or [])
+                if isinstance(item, dict)
+            ]
+            roles = ("assistant",) if action == "regenerate" else ("user", "assistant")
+            deleted = service.delete_turn_messages(
+                session.session_id,
+                character_id=session.cid,
+                conversation_id=conversation_id,
+                turn_id=turn_id,
+                roles=roles,
+            )
+            if deleted < 1:
+                raise RuntimeError("هیچ پیام قابل جایگزینی در این نوبت حذف نشد.")
+
+            remaining_count = service.message_count(session.cid, conversation_id)
+            remaining = service.get_messages(
+                max(1, int(remaining_count)),
+                character_id=session.cid,
+                conversation_id=conversation_id,
+            ) if remaining_count else []
+            session.view.clear()
+            was_suppressed = getattr(self, "_suppress_conversation_refresh", False)
+            self._suppress_conversation_refresh = True
+            try:
+                with self._as(session):
+                    self._render_history_items(remaining)
+                    bubble = getattr(self.context.adapters, "bubble", None)
+                    if bubble is not None:
+                        self.sync_bubble_history(bubble)
+            finally:
+                self._suppress_conversation_refresh = was_suppressed
+            self.refresh_conversation_list()
+
+            if action == "edit":
+                if isinstance(turn_requests, dict):
+                    turn_requests.pop(turn_id, None)
+                self.context.views.input.setText(user_text)
+                self.context.views.input.setFocus()
+                self.context.views.input.moveCursor(QTextCursor.End)
+                return True
+
+            chat = self.feature_controller("chat")
+            chat.submit(
+                user_text,
+                attachments or None,
+                _voice=False,
+                _replace_user=True,
+                _turn_id=turn_id,
+            )
+            return True
+        except Exception as exc:
+            _log.exception("Could not replace chat turn %s (%s)", turn_id, action)
+            self.context.views.status.setText(
+                ("جایگزینی نوبت ناموفق بود: " if lang == "fa" else "Could not replace turn: ")
+                + str(exc)[:160]
+            )
+            return False
+
     def handle_chat_link(self, url):
         """Handle local message actions while preserving normal external links."""
         if url.scheme() == "kira-action":
@@ -1416,26 +1528,27 @@ class SessionController(WindowFeatureController):
             if len(parts) >= 3 and parts[0] == "message":
                 action, key = parts[1], parts[2]
             else:
-                # Backward compatibility for old authority-based links.
                 action = url.host()
                 key = parts[0] if parts else ""
-            text = self.context.state._chat_action_texts.get(key)
-            if text is None:
+            session = self.context.session
+            conversation_id = str(getattr(session, "conversation_id", None) or "")
+            caches = getattr(session, "_chat_action_texts_by_conversation", {})
+            cache = caches.get(conversation_id, {}) if isinstance(caches, dict) else {}
+            record = cache.get(key)
+            if isinstance(record, str):
+                record = {"text": record, "turn_id": "", "kind": ""}
+            if not isinstance(record, dict):
                 return
+            text = str(record.get("text") or "")
             if action == "copy":
                 QApplication.clipboard().setText(text)
                 self.set_status("st_ready")
-            elif action == "edit":
-                self.context.views.input.setText(text)
-                self.context.views.input.setFocus()
-                self.context.views.input.moveCursor(QTextCursor.End)
-            elif action == "regenerate":
-                last = self.context.state._chat_action_texts.get("__last_user")
-                if last and not self.context.session.busy:
-                    self.feature_controller("chat").submit(last)
+            elif action in ("edit", "regenerate"):
+                self._replace_chat_turn(action, record)
             elif action == "speak":
-                # Speaker.speak() owns cancellation/replacement of the previous session.
-                self.context.services.voice_application_service.speak(text, character_id=self.context.session.cid)
+                self.context.services.voice_application_service.speak(
+                    text, character_id=session.cid
+                )
             return
         if url.scheme() in ("http", "https", "mailto"):
             QDesktopServices.openUrl(url)
