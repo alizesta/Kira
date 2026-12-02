@@ -8,6 +8,7 @@ required = (
     "expand_persian_numbers",
     "clean_for_speech",
     "split_sentences",
+    "strip_think",
     "resolve_prosody",
     "join_wav_with_pauses",
     "prepend_wav_silence",
@@ -23,6 +24,7 @@ assert native.normalize_fa("ي ك  می خوام") == "ی ک می‌خوام"
 assert native.normalize_persian_tts_text("مدل ChatGPT روی GPU") == "مدل چت‌جی‌پی‌تی روی جی‌پی‌یو"
 assert native.expand_persian_numbers("امروز ۱۲۳ نفر اومدن") == "امروز صد و بیست و سه نفر اومدن"
 assert native.clean_for_speech("سلام 😊") == "سلام"
+assert native.strip_think("سلام <thinking>private</thinking> دنیا") == "سلام  دنیا"
 
 stream = native.StreamSplitter()
 chunks = ["نسخه 3.", "5 تمام شد. ", "جمله بعدی؟"]
