@@ -98,14 +98,14 @@ class WebSearchApplicationServiceTests(unittest.TestCase):
             "literal Persian query",
         )
 
-    def test_plan_request_uses_application_policy_and_respects_tool_precedence(self):
+    def test_plan_request_never_uses_keywords_or_tool_plan_for_auto_search(self):
         with patch(
             "kira.app.web_search.websearch.plan",
             return_value=("automatic query", False),
         ) as planner:
             self.assertEqual(
-                self.service.plan_request("ordinary message", {"web_search": True}),
-                ("automatic query", False),
+                self.service.plan_request("سلام چه خبر", {"web_search": True}),
+                (None, False),
             )
             self.assertEqual(
                 self.service.plan_request(
@@ -123,7 +123,7 @@ class WebSearchApplicationServiceTests(unittest.TestCase):
                 ),
                 (None, False),
             )
-            self.assertEqual(planner.call_count, 3)
+            planner.assert_not_called()
 
     def test_plan_request_obeys_disabled_and_slash_command_rules(self):
         with patch(
