@@ -425,6 +425,8 @@ pub struct VadSegmenter {
     playback_level: f32,
     last_segment_len: usize,
     last_segment_denoised: bool,
+    active_turn_epoch: Option<u64>,
+    expected_next_sample_index: Option<u64>,
     barge_cal_count: usize,
     barge_mic_sum: f32,
     barge_output_sum: f32,
@@ -460,6 +462,7 @@ impl VadSegmenter {
             last_voiced_blocks: 0, voiced_average: 0.0,
             playback_speaking: false, playback_level: 0.0,
             last_segment_len: 0, last_segment_denoised: false,
+            active_turn_epoch: None, expected_next_sample_index: None,
             barge_cal_count: 0, barge_mic_sum: 0.0, barge_output_sum: 0.0,
             barge_mic_max: 0.0, barge_loud: 0,
         })
@@ -676,6 +679,8 @@ impl VadSegmenter {
         self.voiced_average = 0.0;
         self.last_segment_len = 0;
         self.last_segment_denoised = false;
+        self.active_turn_epoch = None;
+        self.expected_next_sample_index = None;
         self.playback_speaking = false;
         self.playback_level = 0.0;
         self.reset_barge_watch();
@@ -697,6 +702,23 @@ impl VadEngine for VadSegmenter {
         let frame_end = frame.metadata.first_sample_index
             .checked_add(samples.len() as u64)
             .ok_or(AudioError::InvalidBuffer("VAD sample index overflow"))?;
+
+        let discontinuity = self.active_turn_epoch
+            .map(|epoch| epoch != frame.metadata.turn_epoch)
+            .unwrap_or(false)
+            || self.expected_next_sample_index
+                .map(|expected| expected != frame.metadata.first_sample_index)
+                .unwrap_or(false);
+        if discontinuity {
+            // Do not join audio across dropped capture frames or a cancelled turn.
+            // Keep the room calibration and the current output reference.
+            let playback_speaking = self.playback_speaking;
+            let playback_level = self.playback_level;
+            self.reset();
+            self.set_playback_reference(playback_speaking, playback_level);
+        }
+        self.active_turn_epoch = Some(frame.metadata.turn_epoch);
+        self.expected_next_sample_index = Some(frame_end);
 
         if self.is_calibrating() {
             self.calibrate(samples)?;
@@ -726,6 +748,10 @@ mod tests {
     use crate::{AudioBuffer, AudioSpec, FrameMetadata, VadEngine};
 
     fn runtime_frame(block: &[f32], sample_index: u64) -> AudioFrame {
+        runtime_frame_for_turn(block, sample_index, 1)
+    }
+
+    fn runtime_frame_for_turn(block: &[f32], sample_index: u64, turn_epoch: u64) -> AudioFrame {
         let spec = AudioSpec::new(16_000, 1, SampleFormat::F32).expect("spec");
         let mut buffer = AudioBuffer::new(SampleFormat::F32, block.len());
         buffer.f32_capacity_mut().expect("F32 storage").copy_from_slice(block);
@@ -734,7 +760,7 @@ mod tests {
             sequence: sample_index / block.len() as u64,
             first_sample_index: sample_index,
             captured_at_ns: sample_index * 1_000_000_000 / 16_000,
-            turn_epoch: 1,
+            turn_epoch,
         };
         AudioFrame::new(spec, metadata, buffer).expect("audio frame")
     }
@@ -812,6 +838,41 @@ mod tests {
             barge |= matches!(VadEngine::process(&mut vad, &frame).expect("barge"), VadResult::SpeechBargeIn { .. });
         }
         assert!(barge);
+    }
+
+    #[test]
+    fn capture_gaps_and_turn_changes_never_join_unrelated_audio() {
+        let mut vad = VadSegmenter::new(VadConfig::default()).expect("VAD");
+        let silence = vec![0.0; 512];
+        for index in 0..12 {
+            let frame = runtime_frame(&silence, index * 512);
+            VadEngine::process(&mut vad, &frame).expect("calibration");
+        }
+
+        for index in 12..14 {
+            let tone = tone_block(0.1, (index - 12) * 512);
+            let frame = runtime_frame(&tone, index * 512);
+            assert_eq!(VadEngine::process(&mut vad, &frame).expect("onset"), VadResult::Silence);
+        }
+        // A missing 512-sample block invalidates the partial onset.
+        let tone = tone_block(0.1, 2 * 512);
+        let frame = runtime_frame(&tone, 15 * 512);
+        assert_eq!(VadEngine::process(&mut vad, &frame).expect("gap reset"), VadResult::Silence);
+        assert!(!vad.is_speaking());
+
+        // The next two contiguous blocks complete the fresh three-block onset.
+        for index in 16..18 {
+            let tone = tone_block(0.1, (index - 15) * 512);
+            let frame = runtime_frame(&tone, index * 512);
+            let result = VadEngine::process(&mut vad, &frame).expect("fresh onset");
+            if index == 17 {
+                assert!(matches!(result, VadResult::SpeechStarted { .. }));
+            }
+        }
+        // A new turn epoch cancels the previous partial segment before audio is appended.
+        let frame = runtime_frame_for_turn(&tone, 18 * 512, 2);
+        assert_eq!(VadEngine::process(&mut vad, &frame).expect("new turn"), VadResult::Silence);
+        assert!(!vad.is_speaking());
     }
 
     #[test]
