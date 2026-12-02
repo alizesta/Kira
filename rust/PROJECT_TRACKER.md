@@ -304,7 +304,7 @@ Crate/module names are a starting proposal, not permission to duplicate an exist
 - **Owner verification pending:** Cargo build/test/clippy; lockfile generation; Python golden-vector and one-block VAD-boundary parity; barge-in/self-echo fixtures; noise-reduction A/B; sample-count/clock tests over 44.1→16 kHz and other actual device rates; resampler P50/P95/P99 benchmark. No build, test, CI, benchmark or hardware probe was run by the agent. The `kira_voice_text`/Python end-to-end hand-off remains to be completed with native ASR integration in Task 4.
 ## Voice Task 4 — Local ASR Native Integration
 
-**Status:** [~] - @Hana — NATIVE HOST/SUPERVISOR AND BACKGROUND QUEUE IMPLEMENTED; RUST ASR ENGINE + PYTHON TYPED-EVENT BRIDGE REMAIN.
+**Status:** [~] - @Hana — RUST ASR ENGINE, PYTHON TYPED-EVENT BRIDGE AND LISTENER INTEGRATION IMPLEMENTED; OWNER VERIFICATION PENDING.
 
 **Depends on:** Voice Task 3 and Voice Task 0B.
 
@@ -322,7 +322,13 @@ Crate/module names are a starting proposal, not permission to duplicate an exist
 - Added the Python process supervisor: startup handshake, bounded IPC, job/turn correlation, 5–120-second watchdog (default 30 seconds), child-process termination for cancellation/timeout, restart on the next request, shared cached model paths and `KIRA_ASR_THREADS` clamped to 1–8.
 - Updated the Shenava adapter to report offline CTC final-transcript capability only. Partial transcripts are not advertised or fabricated. WAV-file transcription and model downloading retain the existing cache path; native mode does not install the optional Python Sherpa package.
 - Updated Listener to hand completed utterances to a bounded background inference queue while its microphone loop continues draining captured blocks; stale results are discarded after mute/stop. Native worker returns typed JSON results rather than raw microphone frames. Tests were added for protocol bounds and cancellation, but were not executed here.
-- **Remaining implementation gap:** the current utterance queue and capture-to-host scheduling are still supervised by the Python Listener/adapter. The task's full Rust-owned scheduling/event bridge into the native runtime is not complete; Task 4 must remain in progress until that handoff is moved/connected to Rust.
+- Added `SherpaAsrEngine` to `kira-voice-runtime`, implementing `AsrEngine` with a bounded 2-job command queue, a separate cancellation channel, queued-turn identity, explicit warmup/readiness handshake, and a dedicated process/IPC worker. It accepts mono F32/16 kHz frames, caps utterances at 400,000 samples, preserves 1–8 threads (default 4), and applies a 5–120-second inference deadline (default 30 seconds).
+- Cancellation kills the isolated Sherpa process while capture continues; timeout/protocol/runtime errors produce typed `RuntimeEvent::AsrError`, success produces `TranscriptFinal`. No partial transcript is advertised for Shenava's offline CTC decoder.
+- Added the optional `kira-voice-asr-bridge` PyO3 extension. Python receives typed final/error dictionaries; model initialization and worker shutdown release the GIL. The Windows build script builds, installs and import-smoke-checks this extension.
+- Added `RustRuntimeShenavaWorker` and wired it into `ShenavaASRAdapter` behind the existing `KIRA_ASR_RUST=1` opt-in. It reuses Kira's resolved HF model/token paths and existing Python resampling path; no second model cache or Python ASR package is introduced.
+- Updated Listener's native path to hand each completed utterance directly to the Rust runtime queue and poll typed final/error events. The Python ASR job thread/queue is not started when the Rust bridge is active. The existing Python Sherpa path and the earlier isolated-host supervisor remain as rollback when the bridge is not installed or native mode is disabled. Stale generations are discarded after mute/stop.
+- Added regression coverage for manager async submission/event polling and Listener's Rust typed-event path. Tests are authored but not executed by the agent.
+- **Remaining implementation gap:** source integration is complete; owner verification and model parity are still required before enabling the opt-in path by default.
 - **Owner verification pending:** generate/commit `rust/Cargo.lock` with CPAL, `sherpa-onnx`, protocol and transitive dependencies; build the complete Rust workspace on Windows x64/MSVC; validate the real Shenava INT8 and FP32 models against the selected Sherpa version; run Python-vs-Rust Persian golden-corpus parity, cancellation/timeout/restart stress tests, microphone capture continuity, and cold-start/P50/P95/P99 inference benchmarks. No build, test, CI, model load or hardware probe was run by this agent.
 
 **Acceptance criteria**
@@ -335,6 +341,7 @@ Crate/module names are a starting proposal, not permission to duplicate an exist
 **Dependency register**
 - `sherpa-onnx = 2.0.3` (upstream Apache-2.0) in the isolated host crate; native DLL/static-link and model-license packaging remain owner checks.
 - `kira-voice-asr-protocol` is a local workspace crate; it uses `serde = 1.0` (MIT OR Apache-2.0) and `serde_json = 1.0` (MIT OR Apache-2.0; host runtime and protocol tests). The host also uses `serde_json = 1.0`.
+- `kira-voice-runtime` now depends on local `kira-voice-asr-protocol` and `serde_json = 1.0`; `kira-voice-asr-bridge` depends on local `kira-voice-runtime` and optional `pyo3 = 0.30.1` under `python-extension`.
 - No new Python package was added. The existing NumPy, threading, subprocess and queue APIs are reused.
 - The workspace Cargo.lock has not been regenerated; Sherpa and the new local protocol crate are not yet resolved there.
 
@@ -347,8 +354,10 @@ Crate/module names are a starting proposal, not permission to duplicate an exist
 - The dependency choices and versions above are recorded before adding the shared protocol dependency to the workspace and host.
 
 **Remaining implementation before Task 4 can be marked complete**
-- The current audio handoff and bounded recognition scheduler are still Python-owned. Implement the Rust `AsrEngine` worker around the host process and bridge typed `RuntimeEvent::TranscriptFinal/Error` events to Python; Python must receive typed transcript events rather than PCM segments.
-- Preserve the current Python route as rollback until the Rust event bridge is integrated and owner-approved.
+- Preserve the current Python route as rollback until owner approval after the native build and transcript parity gates pass.
+- Generate and commit `rust/Cargo.lock` with CPAL, Sherpa-ONNX, the ASR protocol/runtime bridge and all transitive dependencies.
+- Build the complete Rust workspace and PyO3 bridge on Windows x64/MSVC; verify Sherpa-ONNX 2.0.3 native DLL/runtime packaging and both Shenava INT8/FP32 models.
+- Run Python-vs-Rust Persian golden-corpus parity, queue saturation, cancellation during initialization/inference, timeout/restart stress, stale-turn rejection, microphone capture continuity, and cold-start/P50/P95/P99 inference benchmarks.
 
 **Static review / owner verification**
 - Static source review confirms the host configuration sets `model_type=nemo_ctc` and the Python supervisor verifies both job ID and turn epoch. The production paths do not claim Shenava partial transcripts.
