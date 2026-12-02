@@ -93,11 +93,16 @@ pub fn split_sentences(input: &str) -> Vec<String> {
     let mut out = splitter.push(&cleaned); out.extend(splitter.flush()); out
 }
 pub fn strip_think(input: &str) -> String {
-    let mut value=crate::clean::scrub_lines(&crate::clean::strip_blocks(input));
-    if let Some(start)=value.rfind('<') {
-        if value[start..].len()<=7 && !value[start..].contains('>') { value.truncate(start); }
+    use regex::Regex;
+    use std::sync::OnceLock;
+    static COMPLETE:OnceLock<Regex>=OnceLock::new();
+    let complete=COMPLETE.get_or_init(||Regex::new(r"(?s)<think>.*?</think>").expect("static think regex"));
+    let without_complete=complete.replace_all(input,"");
+    let mut value=without_complete.split("<think>").next().unwrap_or("").to_owned();
+    for suffix in ["<think","<thin","<thi","<th","<t","<"] {
+        if value.ends_with(suffix) {value.truncate(value.len()-suffix.len());break;}
     }
-    value
+    crate::clean::scrub_lines(&crate::clean::strip_blocks(&value))
 }onst TERMS: &str = "\u{3002}\u{ff01}\u{ff1f}.!?؟؛;…";
 const CLOSERS: &str = "\"'»”’)]}";
 const SOFT: &str = "،,;:";
@@ -207,4 +212,16 @@ pub fn strip_think(input: &str) -> String {
         if value[start..].len() <= 7 && !value[start..].contains('>') { value.truncate(start); }
     }
     value
+}
+
+#[cfg(test)]
+mod leak_split_tests {
+    use super::*;
+    #[test]
+    fn strips_partial_streamed_think_prefixes() {
+        for suffix in ["<", "<t", "<th", "<thi", "<thin", "<think"] {
+            assert_eq!(strip_think(&format!("پاسخ {suffix}")),"پاسخ ");
+        }
+        assert_eq!(strip_think("قبل <think>مخفی</think> بعد"),"قبل  بعد");
+    }
 }
