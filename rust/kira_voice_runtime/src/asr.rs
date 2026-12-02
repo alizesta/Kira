@@ -207,7 +207,7 @@ impl crate::AsrEngine for SherpaAsrEngine {
             Err(TrySendError::Disconnected(_)) => {
                 Err(AudioError::EngineFailure("ASR worker has stopped".to_owned()))
             }
-            Err(TrySendError::Full(WorkerCommand::Shutdown)) => {
+            Err(TrySendError::Full(WorkerCommand::Shutdown | WorkerCommand::Warmup)) => {
                 Err(AudioError::QueueFull)
             }
         }
