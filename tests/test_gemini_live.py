@@ -1,4 +1,5 @@
 """Unit tests for Gemini Live credential selection and device resolution."""
+import asyncio
 import os
 import unittest
 from unittest import mock
@@ -336,6 +337,16 @@ class GeminiLiveTests(unittest.TestCase):
             1,
         )
 
+
+    def test_native_receive_stream_end_is_reported_for_reconnect(self):
+        class ClosedSession:
+            async def receive(self):
+                if False:
+                    yield None
+
+        worker = GeminiLiveWorker(api_key="test-key", model="test-model", settings={})
+        with self.assertRaises(ConnectionError):
+            asyncio.run(worker._receive(ClosedSession()))
 
     def test_native_rust_mode_is_explicitly_opt_in(self):
         with mock.patch.dict(os.environ, {"KIRA_GEMINI_LIVE_RUST": "1"}):
