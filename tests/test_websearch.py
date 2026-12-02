@@ -28,9 +28,10 @@ class PlanTests(unittest.TestCase):
         self.assertEqual(ws.plan("سلام کیرا، حالت چطوره؟"), (None, False))
         self.assertEqual(ws.plan(""), (None, False))
 
-    def test_current_info_triggers(self):
+    def test_current_information_words_do_not_trigger_automatic_search(self):
         for text in ("قیمت دلار الان چنده؟", "latest news about Python", "آب و هوای تهران", "نتیجه بازی دیشب"):
-            self.assertIsNotNone(ws.plan(text)[0], text)
+            self.assertEqual(ws.plan(text), (None, False), text)
+        self.assertEqual(ws.plan("/web نرخ دلار"), ("نرخ دلار", True))
 
     def test_casual_voice_check_ins_do_not_trigger_web_search(self):
         for text in (
@@ -44,22 +45,22 @@ class PlanTests(unittest.TestCase):
     def test_explicit_command_is_forced(self):
         self.assertEqual(ws.plan("/web تاریخ ایران"), ("تاریخ ایران", True))
 
-    def test_search_verb_is_removed_from_query(self):
-        q, forced = ws.plan("سرچ کن بهترین لپ تاپ ۱۴۰۵")
-        self.assertFalse(forced)
-        self.assertNotIn("سرچ", q)
-        self.assertIn("لپ تاپ", q)
+    def test_search_keywords_need_an_explicit_web_command(self):
+        self.assertEqual(ws.plan("سرچ کن بهترین لپ تاپ ۱۴۰۵"), (None, False))
+        self.assertEqual(ws.plan("/web بهترین لپ تاپ ۱۴۰۵"), ("بهترین لپ تاپ ۱۴۰۵", True))
 
 
 class SongQueryTests(unittest.TestCase):
-    def test_lyric_questions_now_trigger_a_search(self):
+    def test_lyric_questions_need_an_explicit_web_command(self):
         for text in ("تو به حرف من گوش کن نگو منو فراموش کن آهنگ از کیه؟", "آهنگ تو که معنای عشقی از کیه", "این ترانه رو کی خونده"):
-            self.assertIsNotNone(ws.plan(text)[0], text)
+            self.assertEqual(ws.plan(text), (None, False), text)
+        self.assertEqual(ws.plan("/web آهنگ تو که معنای عشقی از کیه؟"), ("آهنگ تو که معنای عشقی از کیه؟", True))
 
-    def test_user_words_are_sent_unchanged(self):
+    def test_explicit_web_query_is_only_a_model_input_not_a_search_rewrite(self):
         text = "آهنگ تو که معنای عشقی از کیه؟"
-        query, _ = ws.plan(text)
-        self.assertEqual(query, "آهنگ تو که معنای عشقی از کیه")          # only the trailing question mark is trimmed
+        query, forced = ws.plan("/web " + text)
+        self.assertTrue(forced)
+        self.assertEqual(query, text)
 
     def test_only_followups_are_rewritten(self):
         self.assertTrue(ws.is_followup("نه بابا بهتر سرچ کن"))
