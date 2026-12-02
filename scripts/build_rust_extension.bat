@@ -172,6 +172,26 @@ if errorlevel 1 (
 )
 popd
 
+rem Build the process-isolated Persian ezafe worker (pinned ORT 1.22 + fast-tokenizer offsets).
+pushd rust\kira_voice_ezafe_host
+cargo clean -p kira-voice-ezafe-host
+if errorlevel 1 (
+    popd
+    echo ERROR: Could not clean the kira-voice-ezafe-host build artifacts.
+    exit /b 1
+)
+cargo build --release -p kira-voice-ezafe-host
+if errorlevel 1 (
+    popd
+    echo ERROR: Native Persian ezafe worker build failed.
+    exit /b 1
+)
+popd
+if not exist "rust\target\release\kira_voice_ezafe_host.exe" (
+    echo ERROR: Cargo did not produce rust\target\release\kira_voice_ezafe_host.exe.
+    exit /b 1
+)
+
 "%KIRA_PYTHON%" -c "import kira_voice_text as v; required=('normalize_fa','normalize_persian_tts_text','expand_persian_numbers','clean_for_speech','split_sentences','strip_think','resolve_prosody','join_wav_with_pauses','prepend_wav_silence','apply_pcm_effects_i16','apply_audio_effects_wav','envelope_i16','StreamSplitter'); missing=[name for name in required if not hasattr(v,name)]; assert not missing, 'Missing voice-text exports: '+', '.join(missing); print('Voice-text PyO3 extension imports OK')"
 if errorlevel 1 (
     echo ERROR: Built voice-text extension could not be imported or is missing required exports.
