@@ -54,7 +54,7 @@ if errorlevel 1 (
 )
 popd
 
-"%KIRA_PYTHON%" -c "from kira_voice_live_bridge import LiveAudioRuntime; assert callable(LiveAudioRuntime); print('Gemini Live Rust bridge import OK')"
+"%KIRA_PYTHON%" -c "from kira_voice_live_bridge import GeminiLiveTransport, LiveAudioRuntime; assert callable(LiveAudioRuntime) and callable(GeminiLiveTransport); print('Gemini Live Rust audio and transport bridges import OK')"
 if errorlevel 1 (
     echo ERROR: Gemini Live Rust bridge could not be imported.
     exit /b 1
