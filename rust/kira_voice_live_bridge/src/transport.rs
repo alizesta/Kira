@@ -419,7 +419,7 @@ async fn run_one_session(
                             Err(_) => return SessionExit::Reconnect("Gemini Live sent malformed JSON".to_owned()),
                         };
                         if let Some(error) = value.get("error") {
-                            let api_error = safe_api_error(error);
+                            let api_error = safe_api_error(error, api_key);
                             if is_fatal_api_error(error) {
                                 return SessionExit::Fatal(format!("Gemini Live API error: {api_error}"));
                             }
