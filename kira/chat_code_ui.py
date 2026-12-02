@@ -219,26 +219,13 @@ class Kode(QObject):
         if self._classifying:                                   # a decision is still pending: keep the order of messages
             self._class_queue.append((text, voice))
             return True
-        if cc.wants_project_location(text):
-            w.add_chat("user", text)
-            w.save_message("user", text)
-            if self.root is not None and self.root.is_dir():
-                self._say("system", f"مسیر پوشه‌ی پروژه‌ی فعلی: {self.root}")
-            else:
-                self._say("system", "هنوز پوشه‌ی پروژه‌ای برای Kode انتخاب نشده؛ برای انتخاب پوشه بگو «پوشه‌ی پروژه را عوض کن».")
-            return True
         req = cc.parse_request(text)
+        # Kode is opt-in at this boundary. Natural-language wording is not a
+        # permission signal; ordinary chat reaches Gemini, which may request
+        # an exposed tool through the normal function-calling path.
         if req.kind in ("files", "project", "apply", "reject", "help", "run", "auto") or req.explicit:
             return self._explicit(req, text)
-        intent, sure = cc.classify_intent(text, self.vocabulary() if self.root is not None else frozenset())
-        if intent == "chat" and sure:
-            return False
-        if not sure:
-            if self.root is None:
-                return False                                    # no project chosen yet: never guess, never nag
-            self._classify_async(text, voice)
-            return True
-        return self._route(text, intent)
+        return False
 
     def _explicit(self, req, text):
         w = self.win
@@ -815,7 +802,9 @@ class Kode(QObject):
         """Called by MainWindow.stop_generation. True = a running command was killed (nothing else to cancel)."""
         if self.job is not None and self.session is sess:
             self._activity_update("در حال متوقف‌کردن عملیات…")
-            self.auto_stop = True                              # the auto loop checks this between steps (harmless for other jobs)
+            self.auto_stop = True                              # the auto loop checks this between steps
+            self._say("system", "باشه، لغو شد. عملیات متوقف می‌شود؛ تغییر تأییدنشده‌ای روی پروژه اعمال نمی‌شود.")
+            return True
         if self.proc is not None and self.session is sess and self.proc.state() != QProcess.NotRunning:
             self._activity_update("در حال متوقف‌کردن دستور…")
             self.proc.kill()
