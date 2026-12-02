@@ -357,19 +357,26 @@ class Win32Backend:
                     if expected_exe:
                         try:
                             current_exe = proc.exe()
-                        except (ps.AccessDenied, ps.NoSuchProcess):
-                            current_exe = ""
-                        if current_exe and os.path.normcase(current_exe) != os.path.normcase(expected_exe):
-                            failures.append(f"PID {pid}: مسیر اجرایی تغییر کرده است")
+                        except ps.NoSuchProcess:
+                            continue
+                        except ps.AccessDenied:
+                            failures.append(f"PID {pid}: مسیر اجرایی قابل‌اعتبارسنجی نیست")
+                            continue
+                        if not current_exe or os.path.normcase(current_exe) != os.path.normcase(expected_exe):
+                            failures.append(f"PID {pid}: مسیر اجرایی تغییر کرده یا قابل‌خواندن نیست")
                             continue
                     expected_created = item.get("create_time")
                     if expected_created is not None:
                         try:
-                            if abs(float(proc.create_time()) - float(expected_created)) > 0.01:
-                                failures.append(f"PID {pid}: شناسهٔ پردازه دوباره استفاده شده است")
-                                continue
-                        except (ps.AccessDenied, ps.NoSuchProcess):
-                            pass
+                            current_created = proc.create_time()
+                        except ps.NoSuchProcess:
+                            continue
+                        except ps.AccessDenied:
+                            failures.append(f"PID {pid}: زمان شروع پردازه قابل‌اعتبارسنجی نیست")
+                            continue
+                        if abs(float(current_created) - float(expected_created)) > 0.01:
+                            failures.append(f"PID {pid}: شناسهٔ پردازه دوباره استفاده شده است")
+                            continue
                     targets.append(proc)
                 except ps.NoSuchProcess:
                     continue
@@ -417,12 +424,17 @@ class Win32Backend:
                 continue
             expected_exe = str(item.get("exe") or "")
             current_exe = str(current.get("exe") or "")
-            if expected_exe and current_exe and os.path.normcase(expected_exe) != os.path.normcase(current_exe):
-                failures.append(f"PID {pid}: مسیر اجرایی تغییر کرده است")
+            if expected_exe and (
+                not current_exe or os.path.normcase(expected_exe) != os.path.normcase(current_exe)
+            ):
+                failures.append(f"PID {pid}: مسیر اجرایی تغییر کرده یا قابل‌خواندن نیست")
                 continue
             expected_created = item.get("create_time")
             current_created = current.get("create_time")
-            if expected_created is not None and current_created is not None:
+            if expected_created is not None:
+                if current_created is None:
+                    failures.append(f"PID {pid}: زمان شروع پردازه قابل‌اعتبارسنجی نیست")
+                    continue
                 try:
                     if abs(float(expected_created) - float(current_created)) > 0.01:
                         failures.append(f"PID {pid}: شناسهٔ پردازه دوباره استفاده شده است")
