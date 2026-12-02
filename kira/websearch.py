@@ -10,6 +10,7 @@ Nothing here touches the UI.
 """
 from __future__ import annotations
 
+import json
 import re
 import time
 from datetime import date
@@ -342,16 +343,16 @@ def _trace_gemini_search(phase: str, operation: str, model: str, attempt: int, *
         return
 
 
-def _gemini_error_detail(response) -> str:
-    """Extract a short server error without retaining the request or response payload."""
+def _gemini_error_detail(response, api_key: str = "") -> str:
+    """Return the complete bounded Google error object, never the request or credentials."""
     detail = ""
     try:
         data = response.json()
         error = data.get("error") if isinstance(data, dict) else None
-        if isinstance(error, dict):
-            detail = str(error.get("message") or "")
-        elif error:
-            detail = str(error)
+        if error is not None:
+            detail = json.dumps(error, ensure_ascii=False, separators=(",", ":"))
+        elif isinstance(data, dict):
+            detail = json.dumps(data, ensure_ascii=False, separators=(",", ":"))
     except (AttributeError, TypeError, ValueError):
         pass
     if not detail:
@@ -359,7 +360,10 @@ def _gemini_error_detail(response) -> str:
             detail = str(getattr(response, "text", "") or "")
         except Exception:  # noqa: BLE001
             detail = ""
-    return _tidy(detail.replace("\n", " "), 180)
+    secret = str(api_key or "").strip()
+    if len(secret) >= 6:
+        detail = detail.replace(secret, "[REDACTED]")
+    return detail.strip()[:3500]
 
 
 def _gemini_grounded_request(
@@ -391,7 +395,7 @@ def _gemini_grounded_request(
                 "generationConfig": {"maxOutputTokens": max_output_tokens, "temperature": 0},
             }
             if google_search:
-                payload["tools"] = [{"google_search": {}}]
+                payload["tools"] = [{"googleSearch": {}}]
             response = requests.post(
                 GEMINI_SEARCH_URL.format(model=model),
                 timeout=timeout,
@@ -416,7 +420,7 @@ def _gemini_grounded_request(
             continue
 
         status = int(getattr(response, "status_code", 0) or 0)
-        detail = "" if status == 200 else _gemini_error_detail(response)
+        detail = "" if status == 200 else _gemini_error_detail(response, api_key)
         _trace_gemini_search(
             "web_search_response",
             operation,
@@ -706,7 +710,7 @@ def gemini_image_search(images: list, hint: str, api_key: str, model: str | None
     if not api_key:
         raise SearchError("کلید Gemini برای جست‌وجوی تصویری تنظیم نشده است.")
     parts = [
-        {"inline_data": {"mime_type": item.get("mime") or "image/png", "data": item["b64"]}}
+        {"inlineData": {"mimeType": item.get("mime") or "image/png", "data": item["b64"]}}
         for item in images[:3] if item.get("b64")
     ]
     if not parts:

@@ -71,7 +71,11 @@ def _write(phase: str, fields: dict, filename: str):
         )):
             continue
         if value is None or isinstance(value, (str, int, float, bool)):
-            record[field_name] = value[:240] if isinstance(value, str) else value
+            # Gemini HTTP errors need enough room to preserve Google's full structured detail.
+            limit = 4096 if filename == "gemini_trace.jsonl" and normalized_key in {
+                "error", "error_detail", "error_message"
+            } else 240
+            record[field_name] = value[:limit] if isinstance(value, str) else value
     try:
         from . import config
         directory = Path(config.DATA_DIR) / "logs"

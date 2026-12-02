@@ -78,8 +78,12 @@ class GeminiTraceTests(unittest.TestCase):
             }]
         }
         websearch._CACHE.clear()
+        long_error = "model not found: " + ("diagnostic-detail-" * 24)
         responses = [
-            response(404, {"error": {"message": "model not found"}}),
+            response(404, {"error": {
+                "code": 404, "message": long_error, "status": "NOT_FOUND",
+                "details": [{"reason": "MODEL_NOT_FOUND"}],
+            }}),
             response(503, {"error": {"message": "backend unavailable"}}),
             response(200, good),
         ]
@@ -105,7 +109,12 @@ class GeminiTraceTests(unittest.TestCase):
         self.assertEqual([item["model"] for item in requests_logged], models)
         self.assertEqual([item["status_code"] for item in responses_logged], [404, 503, 200])
         self.assertIn("model not found", responses_logged[0]["error"])
+        self.assertIn("MODEL_NOT_FOUND", responses_logged[0]["error"])
+        self.assertIn("diagnostic-detail-" * 24, responses_logged[0]["error"])
+        self.assertGreater(len(responses_logged[0]["error"]), 240)
         self.assertIn("backend unavailable", responses_logged[1]["error"])
+        for call in post.call_args_list:
+            self.assertEqual(call.kwargs["json"]["tools"], [{"googleSearch": {}}])
         serialized = json.dumps(ev, ensure_ascii=False)
         self.assertNotIn("KEY-12345", serialized)
         self.assertNotIn("clean search phrase", serialized)
