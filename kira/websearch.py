@@ -33,24 +33,7 @@ class SearchError(Exception):
 
 # ---------------------------------------------------------------- when to search
 _FORCE = re.compile(r"^\s*/(web|search|سرچ)\s+(.+)$", re.I | re.S)
-_VERBS = re.compile(r"(سرچ|جست\s?و\s?جو|جستجو|گوگل|google|search|look up|(?<!\w)وب(?!\w))\s*(کن|بکن|کنی|بزن|کن)?", re.I)
-_TRIGGERS = re.compile(
-    r"(اینترنت|آنلاین|خبر|اخبار|اخیراً?|آخرین|جدیدترین|جدید|قیمت|نرخ|دلار|یورو|طلا|سکه|بیت\s?کوین|"
-    r"آب\s?و\s?هوا|هوای|نتیجه|لیگ|بازی\s+دیشب|کی\s+برد|چند\s+(است|هست|شد)|کیست|کی\s+بود|"
-    r"آهنگ|اهنگ|ترانه|شعر|خواننده|آهنگساز|فیلم|سریال|نویسنده|بازیگر|کارگردان|از\s+کیه|مال\s+کیه|کی\s+(خونده|خوند|ساخته|نوشته)|"
-    r"\b(news|latest|today|price|weather|score|current|who is|released?|update[sd]?|song|lyrics|singer|movie)\b|\b20(2[4-9]|3\d)\b)", re.I)
-
 _FOLLOWUP = re.compile(r"(این|اون|آن|همین|همون|قبلی|بالا|بهتر|دوباره|باز\s?هم|نه\s+بابا|نه\b|غلطه|اشتباه)", re.I)
-
-# Conversational check-ins and corrections are not requests for current information.
-# Match before broad topical keywords such as `خبر`, which also occurs in `چه خبرا؟`.
-_CASUAL_CHAT = re.compile(
-    r"(?:^\s*(?:خوب\s*)?چه\s+خبر(?:ا|ی)?[؟?!.,\s]*$|"
-    r"حال\s+خود(?:ت|تو)(?:\s+رو|\s+را)?\s+(?:پرسیدم|می\s*پرسم)|"
-    r"چرا\s+(?:سرچ|جستجو|وب\s+رفتی)|"
-    r"خود(?:ت|تو)\s+(?:رو|را)\s+پرسیدم)",
-    re.I,
-)
 
 # Explicit user opt-out must override both keyword-based auto-search and tool calls.
 # Normalize first so Persian/Arabic letter variants and ZWNJ do not bypass it.
@@ -116,10 +99,6 @@ def plan(text: str):
     if not text:
         return None, False
     if explicit_no_web(text):
-        return None, False
-    # A casual greeting/check-in or a correction about the assistant's own behaviour
-    # must never be routed to web search, even if it contains the word «خبر» or quotes it.
-    if _CASUAL_CHAT.search(_norm(text)):
         return None, False
     # Ordinary conversation is always the default. Auto-search is deliberately
     # disabled here: only an explicit /web command (or a model-issued web tool
