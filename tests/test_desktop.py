@@ -181,6 +181,17 @@ class DesktopTests(unittest.TestCase):
         with self.assertRaises(ToolError):
             self.tools.resolve("nothing like this")
 
+    def test_process_stem_normalizes_executable_names_and_paths(self):
+        self.assertEqual(
+            self.tools._stem({"process": r"C:\\Windows\\NOTEPAD.EXE"}),
+            "notepad",
+        )
+        self.assertEqual(
+            self.tools._stem({"process": "", "exe": r"C:\\Apps\\Example.EXE"}),
+            "example",
+        )
+        self.assertEqual(self.tools._stem({"process": "PowerShell.EXE"}), "powershell")
+
     def test_type_text_focuses_verifies_and_reports_honestly(self):
         res = self.run_tool("type_text", {"window": "notepad", "text": "سلام دنیا"}, "لطفا تایپ کن")
         self.assertEqual(res.status, OK, res.text)
