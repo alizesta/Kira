@@ -603,7 +603,7 @@ class DesktopTools:
             raise ToolError("پردازه‌های برنامه پیش از توقف اجباری خارج شدند؛ دیگر نیازی به Terminate نیست.")
         return entry, alive
 
-    def resolve(self, ref: str, wins: list | None = None) -> dict:    def resolve(self, ref: str, wins: list | None = None) -> dict:
+    def resolve(self, ref: str, wins: list | None = None) -> dict:
         wins = wins if wins is not None else self.b.windows()
         text = _fa(ref)
         if not text:
