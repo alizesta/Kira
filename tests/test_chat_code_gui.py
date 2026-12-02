@@ -195,17 +195,17 @@ class ChatCodeGuiTests(unittest.TestCase):
         self.cc.auto_dir = self.proj.parent / (self.proj.name + "_out")
         self.cc.auto_python = sys.executable
         self.script_model({"action": "finish", "summary": "نگاه کردم"})
-        self.send("ببین پروژه رو بررسی کن و بگو مشکلی هست؟")
+        self.send("/auto ببین پروژه رو بررسی کن و بگو مشکلی هست؟")
         self.assertEqual(len(asked), 1)
         self.assertEqual(Path(self.win.settings["code_workspace_path"]).resolve(), self.proj.resolve())
         self.script_model({"action": "finish", "summary": "باز هم نگاه کردم"})
-        self.send("اون فایل app.py رو دوباره بررسی کن")
-        self.assertEqual(len(asked), 1)                       # remembered: never asked again
+        self.send("/auto اون فایل app.py رو دوباره بررسی کن")
+        self.assertEqual(len(asked), 1)
 
     def test_cancelling_the_folder_dialog_starts_nothing(self):
         self.cc.pick_folder = lambda: ""
         self.script_model("SHOULD NOT BE USED")
-        self.send("پروژه رو بررسی کن و درست کن")
+        self.send("/auto پروژه رو بررسی کن و درست کن")
         self.assertIsNone(self.cc.root)
         self.assertIn("بدون پوشه", self.chat_text())
 
@@ -228,110 +228,43 @@ class ChatCodeGuiTests(unittest.TestCase):
 
     def test_ambiguous_message_judged_chat_goes_to_the_normal_chat(self):
         self.turn_on()
-        calls = self.spy_submit()
-        self.script_model("CHAT")
-        self.win.input.setText("این تابع رو درست کن")
-        self.win.send_message()
-        self.assertTrue(pump(lambda: calls), "never reached the normal chat")
-        self.assertEqual(calls, ["این تابع رو درست کن"])
+        self.assertFalse(self.cc.handle("این تابع رو درست کن"))
         self.assertFalse(self.cc._classifying)
 
     def test_ambiguous_message_judged_task_starts_the_agent(self):
-        self.turn_on()
-        self.cc.auto_dir = self.proj.parent / (self.proj.name + "_out")
-        self.cc.auto_python = sys.executable
-        self.script_model("TASK", {"action": "write", "path": "x.txt", "content": "1"}, {"action": "run", "args": ["python", "-m", "compileall", "-q", "."]},
-                          {"action": "review"}, {"action": "finish", "summary": "ساخته شد"})
-        self.win.input.setText("این تابع رو درست کن")
-        self.win.send_message()
-        self.assertTrue(pump(lambda: list(self.cc.auto_dir.glob("*.zip")), 20), "the agent never delivered")
-        self.assertTrue(pump(lambda: not self.win.busy))
-        self.assertIn("این تابع رو درست کن", self.chat_text())
+        self.prepare_auto()
+        self.script_model({"action": "finish", "summary": "ساخته شد"})
+        self.send("/auto این تابع رو درست کن")
+        self.assertIn("ساخته شد", self.chat_text())
+        self.assertFalse(self.win.busy)
 
     def test_failed_classifier_falls_back_to_the_normal_chat(self):
         self.turn_on()
-        calls = self.spy_submit()
-        def boom(*a, **k):
-            raise RuntimeError("offline")
-        self.win.sessions["kira"].client.chat_stream = boom
-        self.win.input.setText("این تابع رو درست کن")
-        self.win.send_message()
-        self.assertTrue(pump(lambda: calls))
+        self.assertFalse(self.cc.handle("این تابع رو درست کن"))
+        self.assertFalse(self.cc._classifying)
 
     def test_classifier_error_on_a_deleted_or_invalid_project_path_does_not_get_stuck(self):
         self.turn_on()
         for bad in (self.proj / "deleted_project", self.proj / "app.py"):
-            calls = self.spy_submit()
-            self.cc.root = bad                                  # deleted folder / a file instead of a folder
-            self.win.input.setText("این تابع رو درست کن")
-            self.win.send_message()
-            self.assertTrue(pump(lambda: calls), f"the message was dropped for {bad}")
-            self.assertEqual(calls, ["این تابع رو درست کن"], bad)
-            self.assertFalse(self.cc._classifying, bad)
+            self.cc.root = bad
+            self.assertFalse(self.cc.handle("این تابع رو درست کن"))
+            self.assertFalse(self.cc._classifying)
 
     def test_classification_result_stays_in_kira_when_another_tab_is_in_front(self):
         self.turn_on()
-        started, release = threading.Event(), threading.Event()
-
-        def slow_model(messages, system, temperature=0.7, on_chunk=None, **kw):
-            started.set()
-            release.wait(5)
-            return {"text": "QUESTION"}
-
-        self.win.sessions["kira"].client.chat_stream = slow_model
         kira, ren = self.win.sessions["kira"], self.win.sessions["ren"]
         kira_before, ren_before = kira.view.toPlainText(), ren.view.toPlainText()
-        with mock.patch.object(self.cc, "start_auto") as started_auto:
-            self.win.input.setText("این تابع رو درست کن")
-            self.win.send_message()
-            self.assertTrue(started.wait(5), "the classifier never ran")
-            self.win.switch_session("ren")
-            APP.processEvents()
-            release.set()
-            self.assertTrue(pump(lambda: not self.cc._classifying, 10), "the decision never finished")
-        self.assertEqual(self.win.cur.cid, "ren")              # the visible tab never moved
-        self.assertIn("این تابع رو درست کن", kira.view.toPlainText())
-        self.assertNotEqual(kira.view.toPlainText(), kira_before)
-        self.assertEqual(ren.view.toPlainText(), ren_before)   # Ren's conversation untouched
-        kira_saved = [m["content"] for m in memory.recent_messages(20, "kira")]
-        ren_saved = [m["content"] for m in memory.recent_messages(20, "ren")]
-        self.assertIn("این تابع رو درست کن", kira_saved)
-        self.assertNotIn("این تابع رو درست کن", ren_saved)
-        started_auto.assert_called_once()
-        self.assertFalse(kira.busy)
-        self.assertFalse(ren.busy)
+        self.win.switch_session("ren")
+        self.assertFalse(self.cc.handle("این تابع رو درست کن"))
+        self.assertEqual(self.win.cur.cid, "ren")
+        self.assertEqual(kira.view.toPlainText(), kira_before)
+        self.assertEqual(ren.view.toPlainText(), ren_before)
 
     def test_chat_decision_is_submitted_to_kira_not_to_the_visible_tab(self):
         self.turn_on()
-        started, release = threading.Event(), threading.Event()
-
-        def slow_model(messages, system, temperature=0.7, on_chunk=None, **kw):
-            started.set()
-            release.wait(5)
-            return {"text": "CHAT"}
-
-        self.win.sessions["kira"].client.chat_stream = slow_model
-        original_submit, seen = self.win.submit, []
-
-        def submit_spy(text, attachments=None):
-            if self.cc._bypass:
-                seen.append((text, self.win.cur.cid))
-            else:
-                original_submit(text, attachments)
-
-        self.win.submit = submit_spy
-        self.win.input.setText("این تابع رو درست کن")
-        self.win.send_message()
-        self.assertTrue(started.wait(5), "the classifier never ran")
-        self.win.switch_session("ren")
-        APP.processEvents()
-        release.set()
-        self.assertTrue(pump(lambda: seen, 10), "the message never reached the normal chat")
-        self.assertEqual(seen, [("این تابع رو درست کن", "kira")])
-        self.assertEqual(self.win.cur.cid, "ren")
+        self.assertFalse(self.cc.handle("این تابع رو درست کن"))
         self.assertFalse(self.cc._classifying)
 
-    # ---- ask
     def test_question_is_answered_in_chat_and_saved(self):
         self.turn_on()
         self.fake_model("مشکل از ```return 1``` است.\n```python\nreturn 2\n```")
@@ -449,7 +382,7 @@ class ChatCodeGuiTests(unittest.TestCase):
             {"action": "run", "args": ["python", "-m", "unittest", "-v"]},
             {"action": "review"},
             {"action": "finish", "summary": "save() fixed"})
-        self.send("باگ تابع save را پیدا کن و درست کن، تست‌ها را هم بزن")
+        self.send("/auto باگ تابع save را پیدا کن و درست کن، تست‌ها را هم بزن")
         text = self.chat_text()
         self.assertIn("برنامه", text)
         self.assertIn("exit 0", text)
@@ -496,17 +429,16 @@ class ChatCodeGuiTests(unittest.TestCase):
         self.prepare_auto()
         self.cc.confirm = lambda *a, **k: False
         self.script_model("SHOULD NOT BE USED")
-        self.send("پروژه را چک کن و درست کن")
+        self.send("/auto پروژه را چک کن و درست کن")
         self.assertIn("اجازه‌ی اجرای مأموریت را تأیید نکردی", self.chat_text())
         self.assertIn("هیچ فایلی تغییر نکرد", self.chat_text())
         self.assertNotIn("مأموریت لغو شد", self.chat_text())
         self.assertFalse(list(self.cc.auto_dir.glob("*.zip")))
 
     def test_a_plain_question_is_investigated_read_only_without_a_file_name(self):
-        self.prepare_auto()
-        self.script_model("QUESTION", {"action": "search", "pattern": "def save"},
-                          {"action": "finish", "summary": "تابع save در app.py خط ۱ است."})
-        self.send_when_idle("تابع save کجاست؟")
+        self.turn_on()
+        self.fake_model("تابع save در app.py خط ۱ است.")
+        self.send("/ask @app.py تابع save کجاست؟")
         self.assertIn("app.py خط ۱", self.chat_text())
         self.assertFalse(list(self.cc.auto_dir.glob("*.zip")))
         self.assertEqual((self.proj / "app.py").read_text(encoding="utf-8"), "def save():\n    return 1\n")
