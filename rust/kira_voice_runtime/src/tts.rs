@@ -128,7 +128,7 @@ pub struct TtsCancellationToken {
     cancelled: Arc<AtomicBool>,
 }
 impl TtsCancellationToken {
-    fn new() -> Self {
+    pub fn new() -> Self {
         Self { cancelled: Arc::new(AtomicBool::new(false)) }
     }
     pub fn cancel(&self) {
