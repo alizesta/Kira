@@ -53,6 +53,8 @@ class GeminiLiveTests(unittest.TestCase):
         })
         self.assertIn("You are Kira.", prompt)
         self.assertIn("[KIRA — RELATIONSHIP & EVERYDAY VOICE]", prompt)
+        self.assertIn("Kira's bond with the user is unusually close", prompt)
+        self.assertIn("Respect toward the user is unconditional", prompt)
         self.assertIn("[OTHER CHARACTERS]", prompt)
         self.assertIn("RESPOND IN PERSIAN (FARSI, language code fa)", prompt)
         self.assertIn("not a separate generic assistant persona", prompt)
@@ -143,6 +145,38 @@ class GeminiLiveTests(unittest.TestCase):
         )
         self.assertNotIn("language_code", config.speech_config.__dict__)
         self.assertNotIn("language_codes", config.input_audio_transcription.__dict__)
+
+    def test_live_proactive_audio_is_opt_in_and_can_be_enabled_explicitly(self):
+        from types import SimpleNamespace
+
+        class Record:
+            def __init__(self, **values):
+                self.__dict__.update(values)
+
+        fake_types = SimpleNamespace(
+            VoiceConfig=Record,
+            PrebuiltVoiceConfig=Record,
+            SpeechConfig=Record,
+            AudioTranscriptionConfig=Record,
+            RealtimeInputConfig=Record,
+            AutomaticActivityDetection=Record,
+            LiveConnectConfig=Record,
+            ProactivityConfig=Record,
+            StartSensitivity=SimpleNamespace(START_SENSITIVITY_HIGH="start_high"),
+            EndSensitivity=SimpleNamespace(END_SENSITIVITY_HIGH="end_high"),
+            ActivityHandling=SimpleNamespace(START_OF_ACTIVITY_INTERRUPTS="interrupt"),
+            TurnCoverage=SimpleNamespace(TURN_INCLUDES_ONLY_ACTIVITY="activity_only"),
+        )
+        default_config = build_live_connect_config(
+            fake_types, {"stt_language": "fa"}, model="gemini-3.8-live"
+        )
+        enabled_config = build_live_connect_config(
+            fake_types,
+            {"stt_language": "fa", "gemini_live_proactive_audio": True},
+            model="gemini-3.8-live",
+        )
+        self.assertFalse(hasattr(default_config, "proactivity"))
+        self.assertTrue(enabled_config.proactivity.proactive_audio)
 
     def test_models_without_proactive_audio_do_not_receive_that_config(self):
         from types import SimpleNamespace
