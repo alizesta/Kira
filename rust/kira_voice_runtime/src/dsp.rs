@@ -12,6 +12,29 @@ pub fn normalize_f32(input: &[f32], output: &mut [f32]) -> AudioResult<usize> {
     Ok(input.len())
 }
 
+/// Convert signed 16-bit PCM to normalized F32 without allocating.
+pub fn i16_to_f32(input: &[i16], output: &mut [f32]) -> AudioResult<usize> {
+    if output.len() < input.len() {
+        return Err(AudioError::InvalidBuffer("F32 conversion output is too small"));
+    }
+    for (destination, sample) in output.iter_mut().zip(input.iter().copied()) {
+        *destination = f32::from(sample) / 32_768.0;
+    }
+    Ok(input.len())
+}
+
+/// Convert normalized F32 PCM to signed 16-bit PCM with finite-value handling.
+pub fn f32_to_i16(input: &[f32], output: &mut [i16]) -> AudioResult<usize> {
+    if output.len() < input.len() {
+        return Err(AudioError::InvalidBuffer("I16 conversion output is too small"));
+    }
+    for (destination, sample) in output.iter_mut().zip(input.iter().copied()) {
+        let normalized = if sample.is_finite() { sample.clamp(-1.0, 1.0) } else { 0.0 };
+        *destination = (normalized * 32_768.0).round().clamp(-32_768.0, 32_767.0) as i16;
+    }
+    Ok(input.len())
+}
+
 /// Average interleaved channels into a mono destination without allocating.
 pub fn mix_to_mono(input: &[f32], channels: u16, output: &mut [f32]) -> AudioResult<usize> {
     let count = usize::from(channels);
@@ -277,6 +300,20 @@ mod tests {
         assert_eq!(resampled_frame_count(3, 2, 5).expect("ties-to-even"), 8);
         assert!((output[0] - 0.0).abs() < 1e-6);
         assert!((output[1] - 0.75).abs() < 1e-6);
+    }
+
+    #[test]
+    fn signed_pcm_conversion_preserves_full_scale_and_sanitizes_non_finite() {
+        let mut floats = [0.0f32; 4];
+        i16_to_f32(&[i16::MIN, 0, i16::MAX, 16_384], &mut floats).expect("to f32");
+        assert_eq!(floats[0], -1.0);
+        assert_eq!(floats[1], 0.0);
+        assert!(floats[2] < 1.0 && floats[2] > 0.99);
+        assert_eq!(floats[3], 0.5);
+
+        let mut integers = [0i16; 4];
+        f32_to_i16(&[f32::NEG_INFINITY, -1.0, 0.5, 1.0], &mut integers).expect("to i16");
+        assert_eq!(integers, [0, i16::MIN, 16_384, i16::MAX]);
     }
 
     #[test]
