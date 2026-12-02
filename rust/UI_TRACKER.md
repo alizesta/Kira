@@ -113,7 +113,7 @@ L0  Platform: host (QtWebEngine/WebView2) · capabilities · DPI · GPU tier · 
 
 ## UI Task 0 — Behavior, Visual & API Inventory
 
-**Status:** [ ] READY
+**Status:** [~] — @Tina — CLAIMED; SOURCE INVENTORY AND VISUAL SPEC IN PROGRESS
 
 **Scope**
 - Read the "not yet inspected" files in A3. Produce `docs/UI_INVENTORY.md`: every user-visible feature, page, setting and flow of the Qt UI (the behavior to preserve), which `kira/app` services and controller logic each depends on, and which logic lives in `main_window_*` controllers and must move into Core.
@@ -259,7 +259,7 @@ Inspected both files. **Not yet inspected** (U1/U2 must read them first): `main_
 
 ## Voice UI Task U1 — Voice Facade & Settings Contract (Python only)
 
-**Status:** [~] — @Tina — CLAIMED; IMPLEMENTATION IN PROGRESS
+**Status:** [x] DONE — IMPLEMENTATION COMPLETE; OWNER TESTS / HARDWARE ACCEPTANCE / UI BRIDGE ADOPTION PENDING.
 
 **Depends on:** Voice Task 1. Independent of the UI rewrite; it becomes the **voice domain of the Bridge**.
 
@@ -271,6 +271,14 @@ Inspected both files. **Not yet inspected** (U1/U2 must read them first): `main_
 - `native_flags`: one resolver for native opt-ins (env override > persisted `voice_native_components`) with availability probing; replace scattered `os.environ` reads after inspecting call-sites.
 - `voice_settings_map`: UI ⇄ legacy keys ⇄ future snapshot, covering every key in `collect_voice_settings` plus `barge_in`, `wake_timeout`, `speak_replies`, `local_voice_asr`, `local_voice_tts`, `local_voice_asr_backend/model`, `local_voice_tts_model`, `kitten_model`, `gemini_live_*`, `voice_local_fallback`, `realtime_asr_enabled`; `character_tts_profiles` untouched.
 - Record any new dependency before adding (none expected).
+
+**Implementation completed (2026-12-02)**
+- Added Qt-import-free contracts in `kira/voice_backend/contracts.py`, a `LegacyVoiceBackend` adapter, lazy input/Qt-output enumeration, Listener mic-test lifecycle, Speaker playback/interrupt events, diagnostics and injectable route/device ports.
+- Added deterministic `NativeFlagResolver`: environment override → persisted `voice_native_components` → legacy settings → disabled default. Native availability probes now report a reason; ASR, TTS, text processing and Gemini Live call-sites use the resolver.
+- Added `voice_settings_map.py` for every field in the prior `collect_voice_settings` implementation and all requested additional Voice settings. Legacy fallbacks and TTS routing are preserved; `character_tts_profiles` is excluded from generic updates.
+- Exposed the facade from `VoiceApplicationService`, passed optional shell-owned backend ports through the composition factory, and made service disposal wait for listeners before releasing facade signal connections.
+- Added `FakeVoiceBackend` and owner-run tests: `test_native_voice_flags.py`, `test_voice_settings_map.py`, `test_voice_backend_legacy.py`, and `test_voice_backend_fake.py`.
+- Static source/delimiter review completed. No tests, builds, Qt app or hardware checks were run; those remain owner-run acceptance.
 
 **Acceptance criteria**
 - No behavior change with default settings; legacy keys round-trip unchanged.
