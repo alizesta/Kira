@@ -301,6 +301,9 @@ class RuntimeVoiceMixin:
             if not api_key:
                 self._start_local_voice_fallback("کلید معتبر Google AI در بخش اتصالات انتخاب نشده است")
                 return
+            # The Rust TTS and Gemini Live bridges share one process device owner.
+            # Release Local playback before the full-duplex Live runtime opens.
+            self.context.services.voice_application_service.release_output_for_live_route()
             interval_seconds, max_frames_per_minute = self.feature_controller(
                 "attachments_vision"
             ).live_video_budget()
