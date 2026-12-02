@@ -1205,7 +1205,6 @@ class VoiceSettingsController(WindowFeatureController):
             "kitten_model": page.kitten_model.currentData() or "mini",
             "gemini_live_provider": page.gemini_provider.currentData() or "",
             "gemini_live_model": page.gemini_model.currentText().strip() or "gemini-3.8-live",
-            "gemini_live_echo_guard": page.live_echo_guard_chk.isChecked(),
             "voice_local_fallback": page.local_fallback_chk.isChecked(),
             "local_voice_asr_backend": page.asr_backend.currentData() or "",
             "local_voice_asr_model": page.asr_model.currentData() or "",
