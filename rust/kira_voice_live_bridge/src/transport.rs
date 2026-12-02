@@ -525,7 +525,7 @@ async fn run_one_session(
                         }
                         if let Some(go_away) = value.get("goAway") {
                             let time_left = go_away.get("timeLeft").and_then(Value::as_str).unwrap_or("");
-                            control.event("go_away", json!({"time_left": time_left}));
+                            control.event("go_away", json!({"time_left": time_left.to_owned()}));
                             control.reconnect_delay_ms.store(parse_duration_ms(time_left).saturating_sub(250).clamp(50, 1_000), Ordering::Release);
                             return SessionExit::Reconnect("Gemini Live requested graceful reconnect".to_owned());
                         }
@@ -600,8 +600,8 @@ async fn run_one_session(
                                 if !input_transcript.is_empty() {
                                     control.event("transcript", json!({
                                         "role": "user",
-                                        "text": input_transcript,
-                                        "language_code": input_language
+                                        "text": input_transcript.clone(),
+                                        "language_code": input_language.clone()
                                     }));
                                     input_transcript.clear();
                                     input_language.clear();
@@ -609,8 +609,8 @@ async fn run_one_session(
                                 if !output_transcript.is_empty() {
                                     control.event("transcript", json!({
                                         "role": "assistant",
-                                        "text": output_transcript,
-                                        "language_code": output_language
+                                        "text": output_transcript.clone(),
+                                        "language_code": output_language.clone()
                                     }));
                                     output_transcript.clear();
                                     output_language.clear();
