@@ -714,12 +714,16 @@ class Speaker(QObject):
                     volume = 0.9
                 volume_milli = max(0, min(2000, int(round(volume * 1000))))
                 request_id = self._native_request_id
-                self._native_tts.play_wav(
-                    request_id, int(sess.gen), sess.character_id, str(path), volume_milli
-                )
-                self._native_request_map[request_id] = (sess.gen, 0)
-                self._native_request_id = 1 if request_id >= (1 << 64) - 1 else request_id + 1
-                return
+                try:
+                    self._native_tts.play_wav(
+                        request_id, int(sess.gen), sess.character_id, str(path), volume_milli
+                    )
+                    self._native_request_map[request_id] = (sess.gen, 0)
+                    self._native_request_id = 1 if request_id >= (1 << 64) - 1 else request_id + 1
+                    return
+                except Exception as exc:
+                    self._report(f"پخش WAV با Rust ناموفق بود؛ مسیر پشتیبان فعال می‌شود: {type(exc).__name__}: {exc}")
+                    self._close_native_tts()
             self._close_native_tts()
             self._start_worker(sess)
         except Exception as e:
