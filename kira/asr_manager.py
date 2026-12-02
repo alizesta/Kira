@@ -179,7 +179,10 @@ class ShenavaASRAdapter:
         worker = self._runtime_worker
         if worker is None:
             return None
-        return worker.submit_async(audio, sample_rate, model_id)
+        try:
+            return worker.submit_async(audio, sample_rate, model_id)
+        except NativeASRError as exc:
+            raise ASRError(exc.code, str(exc), engine_id=self.engine_id, model_id=model_id) from exc
 
     def poll_events(self):
         worker = self._runtime_worker
