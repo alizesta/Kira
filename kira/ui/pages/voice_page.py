@@ -195,6 +195,17 @@ class VoicePage(QScrollArea):
             )
         )
         live_form.addRow(self.live_toggle)
+        self.live_echo_guard_chk = SwitchCheckBox(
+            "مکث میکروفن هنگام پخش صدای کیرا (جلوگیری از اکو)"
+        )
+        self.live_echo_guard_chk.setChecked(
+            bool(settings.get("gemini_live_echo_guard", SETTINGS_DEFAULTS["gemini_live_echo_guard"]))
+        )
+        self.live_echo_guard_chk.setToolTip(
+            "وقتی کیرا پاسخ صوتی پخش می‌کند، ارسال میکروفن موقتاً متوقف می‌شود تا صدای بلندگو "
+            "به‌عنوان گفتار کاربر تشخیص داده نشود و پاسخ کیرا قطع نشود. پس از پایان پخش، میکروفن دوباره فعال می‌شود."
+        )
+        live_form.addRow(self.live_echo_guard_chk)
         self.voice_engine = QComboBox()
         self.voice_engine.addItem("ریل‌تایم · Gemini Live", "gemini_live")
         self.voice_engine.addItem("محلی · آفلاین", "local")
