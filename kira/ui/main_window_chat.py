@@ -319,15 +319,22 @@ class ChatController(WindowFeatureController):
             or ""
         )
         if turn_id:
-            turn_requests = getattr(self.context.session, "_chat_turn_requests", None)
-            if not isinstance(turn_requests, dict):
-                turn_requests = self.context.session._chat_turn_requests = {}
-            turn_requests[turn_id] = {
-                "text": original_text,
-                "attachments": [dict(item) for item in (attachments or [])],
+            conversation_id = str(
+                getattr(self.context.session, "conversation_id", None) or ""
+            )
+            requests_by_conversation = getattr(
+                self.context.session, "_chat_turn_requests_by_conversation", None
+            )
+            if not isinstance(requests_by_conversation, dict):
+                requests_by_conversation = (
+                    self.context.session._chat_turn_requests_by_conversation = {}
+                )
+            requests_by_conversation[conversation_id] = {
+                turn_id: {
+                    "text": original_text,
+                    "attachments": [dict(item) for item in (attachments or [])],
+                }
             }
-            while len(turn_requests) > 48:
-                turn_requests.pop(next(iter(turn_requests)))
         if not _replace_user:
             self.feature_controller("session").add_chat(
                 "user",
