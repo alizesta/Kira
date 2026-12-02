@@ -65,15 +65,15 @@ def grace_for(text: str) -> float:
     last = t[-1]
     tail = words[-1].strip(SENTENCE_END + SOFT_END + "'\"").lower() if words else ""
     if last in SENTENCE_END:
-        grace = 0.45
+        grace = 0.30
     elif last in SOFT_END:
-        grace = 1.3
+        grace = 0.85
     else:
-        grace = 0.85                                           # Whisper often omits the final full stop
+        grace = 0.60                                           # Offline ASR often omits the final full stop
     if tail in CONNECTORS:
-        grace = max(grace, 1.5)
+        grace = max(grace, 0.95)
     if len(words) <= 2 and last not in SENTENCE_END:
-        grace = max(grace, 1.0)
+        grace = max(grace, 0.75)
     return grace
 
 
