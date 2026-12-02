@@ -101,6 +101,10 @@ class FakePersistence:
         self.messages.append((role, content, character_id, options))
         return self.result
 
+    def delete_turn_messages(self, turn_id, *, character_id, conversation_id, roles):
+        self.deleted_turns.append((turn_id, character_id, conversation_id, tuple(roles)))
+        return len(tuple(roles))
+
     def flush_pending(self):
         if self.flush_error is not None:
             raise self.flush_error
