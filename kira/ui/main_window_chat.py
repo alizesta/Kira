@@ -326,9 +326,8 @@ class ChatController(WindowFeatureController):
                 self.context.session, "_chat_turn_requests_by_conversation", None
             )
             if not isinstance(requests_by_conversation, dict):
-                requests_by_conversation = (
-                    self.context.session._chat_turn_requests_by_conversation = {}
-                )
+                requests_by_conversation = {}
+                self.context.session._chat_turn_requests_by_conversation = requests_by_conversation
             requests_by_conversation[conversation_id] = {
                 turn_id: {
                     "text": original_text,
