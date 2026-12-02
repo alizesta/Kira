@@ -16,6 +16,46 @@ from .kira import PROFILE as KIRA_PROFILE
 
 DEFAULT_CHARACTER_ID = "kira"
 
+# Defaults shipped by the previous built-in Kira profile. When loading an existing
+# profile, migrate only values that still match these defaults; preserve deliberate
+# per-user trait tuning and all user notes.
+_LEGACY_KIRA_TRAITS = {
+    "playfulness": 0.78,
+    "warmth": 0.76,
+    "curiosity": 0.72,
+    "confidence": 0.78,
+    "assertiveness": 0.62,
+    "teasing": 0.68,
+    "empathy": 0.84,
+    "independence": 0.58,
+    "patience": 0.70,
+    "carefulness": 0.76,
+}
+
+
+def _refresh_builtin_kira(profile):
+    """Apply the bundled Kira identity to an existing saved profile without losing user notes."""
+    profile["description"] = KIRA_PROFILE["description"]
+    # The built-in core is code-owned. Settings notes remain user-editable and are
+    # appended below the core by personality.build_system_prompt().
+    profile["system_prompt"] = KIRA_PROFILE["system_prompt"]
+    profile["built_in"] = True
+
+    traits = dict(profile.get("traits") or {})
+    for key, new_default in KIRA_PROFILE.get("traits", {}).items():
+        current = traits.get(key)
+        legacy_default = _LEGACY_KIRA_TRAITS.get(key)
+        try:
+            still_stock = current is None or (
+                legacy_default is not None and abs(float(current) - legacy_default) < 1e-9
+            )
+        except (TypeError, ValueError):
+            still_stock = True
+        if still_stock:
+            traits[key] = float(new_default)
+    profile["traits"] = traits
+    return profile
+
 
 def _normalise_profile(profile):
     if not isinstance(profile, dict):
@@ -90,6 +130,10 @@ class CharacterRegistry:
             if legacy_notes and str(legacy_notes).strip():
                 initial["notes"] = str(legacy_notes).strip()
             self.profiles[DEFAULT_CHARACTER_ID] = _normalise_profile(initial)
+        else:
+            self.profiles[DEFAULT_CHARACTER_ID] = _refresh_builtin_kira(
+                self.profiles[DEFAULT_CHARACTER_ID]
+            )
         self.active_id = str(payload.get("active_id") or requested_active)
         if self.active_id not in self.profiles:
             self.active_id = DEFAULT_CHARACTER_ID
