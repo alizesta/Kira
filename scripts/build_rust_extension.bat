@@ -172,6 +172,40 @@ if errorlevel 1 (
 )
 popd
 
+rem Build and install the typed-event PyO3 bridge to the native Rust ASR runtime.
+pushd rust\kira_voice_asr_bridge
+cargo clean -p kira-voice-asr-bridge
+if errorlevel 1 (
+    popd
+    echo ERROR: Could not clean the kira-voice-asr-bridge build artifacts.
+    exit /b 1
+)
+"%KIRA_PYTHON%" -m maturin build --release --features python-extension --interpreter "%KIRA_PYTHON%" --out target/wheels
+if errorlevel 1 (
+    popd
+    echo ERROR: Native ASR PyO3 bridge wheel build failed.
+    exit /b 1
+)
+if not exist "target\wheels\kira_voice_asr_bridge-*.whl" (
+    popd
+    echo ERROR: Maturin did not produce the expected kira_voice_asr_bridge wheel.
+    exit /b 1
+)
+set "KIRA_ASR_BRIDGE_WHEEL="
+for %%F in (target\wheels\kira_voice_asr_bridge-*.whl) do set "KIRA_ASR_BRIDGE_WHEEL=%%F"
+if not defined KIRA_ASR_BRIDGE_WHEEL (
+    popd
+    echo ERROR: Maturin did not produce the expected kira_voice_asr_bridge wheel.
+    exit /b 1
+)
+"%KIRA_PYTHON%" -m pip install --force-reinstall "%KIRA_ASR_BRIDGE_WHEEL%"
+if errorlevel 1 (
+    popd
+    echo ERROR: Could not install the native ASR bridge wheel.
+    exit /b 1
+)
+popd
+
 rem Build the process-isolated Persian ezafe worker (pinned ORT 1.22 + fast-tokenizer offsets).
 pushd rust\kira_voice_ezafe_host
 cargo clean -p kira-voice-ezafe-host
@@ -209,6 +243,12 @@ if errorlevel 1 (
 popd
 if not exist "rust\target\release\kira_voice_asr_host.exe" (
     echo ERROR: Cargo did not produce rust\target\release\kira_voice_asr_host.exe.
+    exit /b 1
+)
+
+"%KIRA_PYTHON%" -c "import kira_voice_asr_bridge as a; assert hasattr(a, 'SherpaAsrEngine'); print('Native ASR bridge import OK')"
+if errorlevel 1 (
+    echo ERROR: Native ASR bridge could not be imported.
     exit /b 1
 )
 
