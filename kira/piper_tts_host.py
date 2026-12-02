@@ -12,7 +12,6 @@ import hashlib
 import json
 import math
 import os
-import shutil
 from pathlib import Path
 import sys
 
