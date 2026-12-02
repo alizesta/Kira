@@ -450,6 +450,13 @@ async fn run_one_session(
                 if pending_response_since.is_some_and(|started| started.elapsed() >= TURN_RESPONSE_TIMEOUT) {
                     return SessionExit::Reconnect("Gemini Live produced no response after input transcription".to_owned());
                 }
+                for event in audio.drain_events() {
+                    if event.contains("device lost") || event.contains("device failure") {
+                        control.event("device_error", json!({"message": event}));
+                        return SessionExit::Fatal("Rust Gemini Live audio device failure".to_owned());
+                    }
+                    control.event("recoverable_error", json!({"message": event}));
+                }
                 if let Some(packet) = audio.read_input_packet(0) {
                     let mut pcm = Vec::with_capacity(INPUT_PACKET_BYTES);
                     for sample in packet {
