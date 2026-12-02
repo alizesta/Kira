@@ -65,7 +65,7 @@ The existing Gemini Live audio worker accepts privacy-checked full-monitor JPEG 
 
 
 ## Google grounding and foreground-window classification — 2026-12-02
-- WebSearchApplicationService.gemini_credentials() selects the first configured Google Route in route-priority order. websearch._gemini_search_models() appends the supported Gemini Flash fallback chain; _gemini_grounded_request() exhausts model candidates before research() advances to Tavily. Exact-phrase mode retains its Tavily-first exception because Google grounding does not provide page text.
+- WebSearchApplicationService.gemini_credentials() selects the first configured Google Route in route-priority order. websearch._gemini_search_models() appends the supported Gemini Flash fallback chain; _gemini_grounded_request() exhausts model candidates before research() advances to Tavily. Exact-phrase requests also try Google grounding first; if its source snippets cannot confirm the phrase, the pipeline falls through to Tavily for page text.
 - Both query rewriting and grounded/image search use the direct Gemini generateContent transport. Query rewriting omits the Google Search tool; grounding requests include it. SearchWorker only hands a cleaned, model-produced query to downstream engines and fails closed when no valid query is produced.
 - Gemini request/response events use request_trace.gemini_trace and the shared asynchronous runtime log writer. Model/attempt/status plus the full bounded Google error detail are recorded; prompts, search text and credentials are excluded.
 - game_detection.is_capture_utility_window() excludes Snipping Tool / Screen Sketch identities before the full-screen game heuristic in GameModeMonitor.poll().

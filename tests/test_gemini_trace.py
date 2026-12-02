@@ -140,6 +140,34 @@ class GeminiTraceTests(unittest.TestCase):
         self.assertNotIn("KEY-12345", serialized)
         self.assertNotIn("A long original sentence", serialized)
 
+    def test_image_grounding_uses_gemini_rest_camel_case_fields(self):
+        body = {
+            "candidates": [{
+                "content": {"parts": [{"text": "A test image"}]},
+                "groundingMetadata": {
+                    "groundingChunks": [{
+                        "web": {"uri": "https://example.com/image-result", "title": "Image result"}
+                    }],
+                    "webSearchQueries": ["clean image query"],
+                },
+            }]
+        }
+        with tempfile.TemporaryDirectory() as folder, mock.patch.object(config, "DATA_DIR", Path(folder)), \\
+                mock.patch("kira.websearch.requests.post", return_value=Resp(200, body)) as post:
+            found = websearch.gemini_image_search(
+                [{"b64": "QUJD", "mime": "image/png"}],
+                "raw image hint",
+                "KEY-12345",
+                "gemini-3.8-flash",
+            )
+        payload = post.call_args.kwargs["json"]
+        self.assertEqual(
+            payload["contents"][0]["parts"][0],
+            {"inlineData": {"mimeType": "image/png", "data": "QUJD"}},
+        )
+        self.assertEqual(payload["tools"], [{"googleSearch": {}}])
+        self.assertEqual(found["model"], "gemini-3.8-flash")
+
     def test_legacy_grounding_alias_is_replaced_by_the_free_flash_chain(self):
         models = websearch._gemini_search_models("gemini-flash-latest")
         self.assertEqual(models[0], "gemini-3.8-flash")
