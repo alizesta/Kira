@@ -59,8 +59,8 @@ pub fn normalize_persian_tts_text(input:&str)->String {
  static ZWNJ:OnceLock<Regex>=OnceLock::new();
  static MI_PREFIX:OnceLock<Regex>=OnceLock::new();
  static SUFFIX:OnceLock<Regex>=OnceLock::new();
- static NON_NUMERIC_COMMA:OnceLock<Regex>=OnceLock::new();
  static PUNCT_SPACE:OnceLock<Regex>=OnceLock::new();
+ static PUNCT_JOIN:OnceLock<Regex>=OnceLock::new();
  static DOUBLE_SPACE:OnceLock<Regex>=OnceLock::new();
  let mut value:String=replace_chars(input,true).nfc().collect();
  value=value.replace("\r\n","\n").replace('\r',"\n");
@@ -78,7 +78,6 @@ pub fn normalize_persian_tts_text(input:&str)->String {
    }
    if last>0{rebuilt.push_str(&value[last..]);value=rebuilt;}
   }
-  value=NON_NUMERIC_COMMA.get_or_init(||re(r",")).replace_all(&value,|m:&regex::Captures<'_>|m[0].to_owned()).into_owned();
   let chars:Vec<char>=value.chars().collect();let mut converted=String::with_capacity(value.len());
   for (i,c) in chars.iter().enumerate(){if *c==','&&!(i>0&&i+1<chars.len()&&chars[i-1].is_ascii_digit()&&chars[i+1].is_ascii_digit()){converted.push('،');}else{converted.push(*c);}}
   value=converted.replace(';',"؛").replace('?',"؟");
