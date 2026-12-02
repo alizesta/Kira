@@ -531,11 +531,11 @@ fn worker_loop(mut engine: Box<dyn TtsEngine>, shared: Arc<Shared>) {
         };
 
         let mut state = lock_state(&shared);
-        state.active.remove(&(job.request.request_id, job.request.turn_epoch));
         let cancelled = job.token.is_cancelled()
             || state.shutting_down
             || state.active_turn_epoch != job.request.turn_epoch;
         if cancelled {
+            state.active.remove(&(job.request.request_id, job.request.turn_epoch));
             push_terminal_event(&shared, &mut state, TtsEvent::SynthesisCancelled {
                 request_id: job.request.request_id,
                 turn_epoch: job.request.turn_epoch,
@@ -586,6 +586,7 @@ fn worker_loop(mut engine: Box<dyn TtsEngine>, shared: Arc<Shared>) {
                 state.metrics.failed = state.metrics.failed.saturating_add(1);
             }
         }
+        state.active.remove(&(job.request.request_id, job.request.turn_epoch));
         shared.changed.notify_all();
     }
 }
