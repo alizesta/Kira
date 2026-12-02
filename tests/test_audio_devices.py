@@ -1,7 +1,7 @@
 """Tests for stable PortAudio microphone identities across Windows host APIs."""
 import unittest
 
-from kira.audio_devices import input_device_entries, resolve_input_device
+from kira.audio_devices import input_device_entries, open_input_stream, resolve_input_device
 
 
 class _SoundDevice:
@@ -69,6 +69,88 @@ class AudioDeviceSelectionTests(unittest.TestCase):
     def test_empty_or_disconnected_selection_uses_system_default(self):
         self.assertIsNone(resolve_input_device(_SoundDevice, ""))
         self.assertIsNone(resolve_input_device(_SoundDevice, "Headset removed"))
+
+
+    def test_open_input_stream_retries_system_default_when_selected_endpoint_fails(self):
+        attempted = []
+
+        class FakeStream:
+            def __init__(self, device):
+                self.device = device
+                self.closed = False
+                self.started = False
+
+            def start(self):
+                if self.device == 7:
+                    raise OSError("selected endpoint is unavailable")
+                self.started = True
+
+            def close(self):
+                self.closed = True
+
+        streams = []
+
+        class FakeSoundDevice:
+            @staticmethod
+            def InputStream(*, device, **_kwargs):
+                attempted.append(device)
+                stream = FakeStream(device)
+                streams.append(stream)
+                return stream
+
+        stream, used_device = open_input_stream(
+            FakeSoundDevice,
+            7,
+            lambda *_args: None,
+            samplerate=16000,
+            channels=1,
+            dtype="float32",
+            blocksize=512,
+        )
+        self.assertEqual(attempted, [7, None])
+        self.assertTrue(streams[0].closed)
+        self.assertIs(stream, streams[1])
+        self.assertTrue(stream.started)
+        self.assertIsNone(used_device)
+
+    def test_open_input_stream_uses_selected_endpoint_without_unneeded_fallback(self):
+        attempted = []
+
+        class FakeStream:
+            def start(self):
+                pass
+
+            def close(self):
+                pass
+
+        class FakeSoundDevice:
+            @staticmethod
+            def InputStream(*, device, **_kwargs):
+                attempted.append(device)
+                return FakeStream()
+
+        _stream, used_device = open_input_stream(
+            FakeSoundDevice, 4, lambda *_args: None,
+            samplerate=16000, blocksize=512,
+        )
+        self.assertEqual(attempted, [4])
+        self.assertEqual(used_device, 4)
+
+    def test_open_input_stream_reports_both_endpoint_failures(self):
+        attempted = []
+
+        class FakeSoundDevice:
+            @staticmethod
+            def InputStream(*, device, **_kwargs):
+                attempted.append(device)
+                raise OSError(f"device {device!r} rejected the stream")
+
+        with self.assertRaisesRegex(RuntimeError, "پیش‌فرض ویندوز"):
+            open_input_stream(
+                FakeSoundDevice, 7, lambda *_args: None,
+                samplerate=16000, blocksize=512,
+            )
+        self.assertEqual(attempted, [7, None])
 
 
 if __name__ == "__main__":
