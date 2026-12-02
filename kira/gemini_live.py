@@ -682,7 +682,13 @@ class GeminiLiveWorker(QThread):
                         if role in {"user", "assistant"} and text:
                             self.transcript.emit(role, text)
                     elif kind == "playback_interrupted":
-                        self._clear_output()
+                        with self._playback_lock:
+                            was_speaking = self._output_speaking
+                            self._output_speaking = False
+                            self._output_silence_buffers = 0
+                        self.audio_level.emit(0.0)
+                        if was_speaking:
+                            self.audio_playback_changed.emit(False)
                     elif kind == "fatal_error":
                         raise RuntimeError(str(details.get("message") or "Gemini Live native transport failed"))
                     elif kind == "recoverable_error":
