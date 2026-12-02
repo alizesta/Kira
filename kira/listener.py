@@ -72,6 +72,7 @@ class Listener(QThread):
         self._asr_generation = 0
         self._asr_worker = None
         self._asr_muted = False
+        self._native_asr_epochs: dict[int, int] = {}
 
     # ---- called by the window ----
     def begin_kira_speech(self):
@@ -166,6 +167,19 @@ class Listener(QThread):
         samples = np.asarray(audio, dtype=np.float32).reshape(-1).copy()
         if samples.size == 0:
             return
+        if bool(getattr(self.asr_manager, "supports_async", False)):
+            try:
+                epoch = self.asr_manager.submit_async(samples, RATE, self.settings)
+                if epoch:
+                    self._native_asr_epochs[int(epoch)] = self._asr_generation
+                    self.state.emit("transcribing")
+                    return
+            except ASRError as exc:
+                self.error.emit(f"ارسال به موتور native ASR ناموفق بود [{exc.code}]: {exc}")
+                return
+            except Exception as exc:
+                self.error.emit(f"ارسال به موتور native ASR ناموفق بود: {type(exc).__name__}: {exc}")
+                return
         job = (self._asr_generation, model, samples)
         try:
             self._asr_jobs.put_nowait(job)
@@ -174,6 +188,27 @@ class Listener(QThread):
 
     def _drain_asr_results(self):
         received = False
+        poll = getattr(self.asr_manager, "poll_events", None)
+        if callable(poll) and self._native_asr_epochs:
+            try:
+                for event in poll():
+                    try:
+                        epoch = int(event.get("turn_epoch", -1))
+                    except (AttributeError, TypeError, ValueError):
+                        continue
+                    generation = self._native_asr_epochs.pop(epoch, None)
+                    if generation is None or generation != self._asr_generation:
+                        continue
+                    received = True
+                    if event.get("type") == "transcript_final":
+                        self._accept_asr_text(str(event.get("text") or ""))
+                    elif event.get("type") == "error":
+                        code = str(event.get("code") or "inference_failed")
+                        message = str(event.get("message") or "Native ASR failed")
+                        if code != "cancelled":
+                            self.error.emit(f"تشخیص گفتار ناموفق بود [{code}]: {message}")
+            except Exception as exc:
+                self.error.emit(f"دریافت رویداد native ASR ناموفق بود: {type(exc).__name__}: {exc}")
         while True:
             try:
                 generation, text = self._asr_results.get_nowait()
@@ -201,6 +236,7 @@ class Listener(QThread):
 
     def _cancel_pending_asr(self):
         self._asr_generation += 1
+        self._native_asr_epochs.clear()
         while True:
             try:
                 self._asr_jobs.get_nowait()
@@ -275,7 +311,8 @@ class Listener(QThread):
             return
 
         q = queue.Queue(maxsize=64)  # bounded: partial ASR cannot create an ever-growing audio backlog
-        self._start_asr_worker()
+        if not bool(getattr(self.asr_manager, "supports_async", False)):
+            self._start_asr_worker()
         try:
             gain = max(0.5, min(3.0, float(self.settings.get("mic_gain", 100)) / 100.0))
         except (TypeError, ValueError):
