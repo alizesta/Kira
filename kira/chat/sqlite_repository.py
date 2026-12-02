@@ -588,7 +588,7 @@ class SqliteChatRepository:
 
                     latest_user = con.execute(
                         "SELECT metadata FROM messages WHERE character_id=? AND conversation_id=? "
-                        "AND role='user' ORDER BY id DESC LIMIT 1",
+                        "AND role='user' ORDER BY COALESCE(created_at, '') DESC, id DESC LIMIT 1",
                         (cid, conv_id),
                     ).fetchone()
                     latest_metadata = _json_object(latest_user["metadata"]) if latest_user else {}
