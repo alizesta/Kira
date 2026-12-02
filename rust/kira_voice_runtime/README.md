@@ -1,9 +1,9 @@
-# Kira Voice Runtime Foundation
+# Kira Native Voice Runtime
 
-This crate is the dependency-free foundation for the staged voice migration. It is
-an independent Rust workspace member and does not depend on the emotional or memory
-engines. Device backends, DSP implementations, ASR/TTS engines and network transports
-are intentionally introduced by later tracker tasks.
+This independent Rust workspace member owns the staged native audio runtime. It is
+not coupled to the emotional or memory engines. The device backend, worker-side DSP,
+VAD, turn timing and speech-text contracts are implemented here; native ASR/TTS and
+provider transports remain in their assigned later tracker tasks.
 
 ## Audio and timing contracts
 
@@ -64,3 +64,49 @@ The first-callback watchdog waits up to two seconds and retries the Windows defa
 The capture worker must recycle each consumed buffer with `CaptureReceiver::recycle`. The playback worker must periodically call `PlaybackSender::reclaim_into`; the bounded outstanding-buffer limit prevents callback-return storage from overflowing. `output_latency_frames()` is the alignment offset for the level tap, not a measured end-to-end latency.
 
 **Owner verification pending:** Windows MSVC build, allocation-guard test, simultaneous full-duplex test, endpoint selection/fallback, callback watchdog, disconnect/reconnect, default-device switch, invalidation recovery, and long-running capture/playback. The agent did not run builds, tests, CI or hardware probes. `rust/Cargo.lock` still needs regeneration by the owner after dependency resolution.
+
+
+## Worker-side PCM, DSP and framing (Task 3)
+
+- PCM normalization maps non-finite samples to silence and clamps finite samples to
+  [-1, 1]. Channel conversion supports interleaved channel averaging and mono
+  duplication without per-call allocation.
+- Linear resampling follows the existing Python implementation in
+  kira/local_voice.py::_resample_mono_float32: rounded output length and sample
+  positions i * source_rate / target_rate, with endpoint hold. This preserves current
+  behavior for Local 16 kHz ASR and Gemini 16/24 kHz paths. Rubato is not added until
+  owner measurements justify changing the algorithm; no throughput claim is made.
+- LinearResampler implements the runtime Resampler contract for F32/I16 input/output,
+  and process_frame preserves sequence, capture timestamp and turn epoch while
+  converting first_sample_index to the output sample-rate domain.
+- PcmFramer assembles fixed-size mono F32 blocks from arbitrary input chunks using
+  storage allocated once at construction. Its callback executes synchronously on the
+  caller's worker thread, never the device callback.
+
+## VAD, endpointing and noise processing (Task 3)
+
+VadSegmenter mirrors kira/vad.py defaults: 16 kHz, 512-sample blocks, 12-block
+startup calibration, 3-block onset, 12-block pre-roll, 6-block tail, 300 ms minimum
+voiced duration, 25-second maximum segment, 100–4000 Hz band energy, adaptive noise
+floor and separate start/stay thresholds with hysteresis. It emits start/barge,
+completed-segment and rejected-noise events without allocating per frame.
+
+Barge-in uses the current CPAL output-level tap supplied by the worker. It learns the
+mic/output ratio for 14 blocks, then requires persistent input above the adaptive
+echo estimate for 12 blocks. It only reports interruption; it does not stop capture,
+mute the microphone or perform AEC.
+
+SpectralNoiseReducer ports the segment-wise 512/256 STFT spectral subtraction path
+with quiet-frame median calibration, frequency/time mask smoothing and conservative
+gain floor. It is opt-in and disabled by default; processing is performed on complete
+segments on a worker, not in an audio callback.
+
+TurnHoldBuffer uses kira_voice_text::grace_for and merge_text to preserve the Python
+sentence-pause and connector-aware merge policy, including its 40-second hard cap.
+It exposes due/flush operations; it does not call Python or own ASR.
+
+**Owner verification pending:** Rust build, tests, Clippy, Python golden-vector parity,
+fixture-based segment-boundary comparison, resampler P50/P95/P99, and normal-volume
+Kira playback/barge-in checks on Windows. The agent did not run local tests, CI,
+GitHub Actions or hardware probes. The Task 2 CPAL lockfile resolution also remains
+owner-managed.
