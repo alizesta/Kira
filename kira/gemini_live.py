@@ -49,7 +49,7 @@ def build_live_system_instruction(settings: dict, *, vision_guidance: str = "") 
     language_code = live_language_code(settings)
     if language_code == "fa":
         language_rule = (
-            "[LIVE LANGUAGE REQUIREMENT]\\n"
+            "[LIVE LANGUAGE REQUIREMENT]\n"
             "RESPOND IN PERSIAN (FARSI, language code fa). YOU MUST RESPOND UNMISTAKABLY IN PERSIAN. "
             "Recognize the user's microphone speech as Persian. Use natural, colloquial spoken Persian, "
             "not English and not formal translated Persian. Keep product names and technical terms in their "
@@ -58,18 +58,18 @@ def build_live_system_instruction(settings: dict, *, vision_guidance: str = "") 
         )
     elif language_code == "en-US":
         language_rule = (
-            "[LIVE LANGUAGE REQUIREMENT]\\n"
+            "[LIVE LANGUAGE REQUIREMENT]\n"
             "Respond in natural conversational English unless the user clearly switches language."
         )
     else:
         language_rule = (
-            "[LIVE LANGUAGE REQUIREMENT]\\n"
+            "[LIVE LANGUAGE REQUIREMENT]\n"
             "Automatically recognize the language the user is speaking and answer in that same language. "
             "Do not default to English when the user is speaking Persian."
         )
 
     live_boundary = (
-        "[GEMINI LIVE SESSION BOUNDARY]\\n"
+        "[GEMINI LIVE SESSION BOUNDARY]\n"
         "This is Kira's direct real-time voice conversation, not a separate generic assistant persona. "
         "Keep the active character identity, relationship, temperament, respect and speaking style above. "
         "The session can hear microphone audio and speak back. It has no chat tools, computer-control tools, "
@@ -82,8 +82,7 @@ def build_live_system_instruction(settings: dict, *, vision_guidance: str = "") 
     visual = str(vision_guidance or "").strip()
     if visual:
         parts.append(visual)
-    return "\\n\\n".join(part for part in parts if part)
-
+    return "\n\n".join(part for part in parts if part)
 
 class LiveVideoFrameGate:
     """Validate JPEG frames and enforce a one-frame-per-second ceiling."""
