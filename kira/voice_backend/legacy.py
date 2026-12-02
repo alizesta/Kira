@@ -1,8 +1,8 @@
 """Legacy VoiceBackend adapter over Kira's current application services.
 
-This module is Qt-free: Qt output enumeration and microphone-test construction
-are injected by the shell. The adapter does not take ownership of the audio
-devices; existing Speaker, Listener and Gemini workers remain their owners.
+Importing this module does not load Qt or audio hardware libraries. Output
+enumeration and the default microphone-test Listener are resolved lazily; callers
+may inject providers for deterministic UI previews and owner tests.
 """
 from __future__ import annotations
 
