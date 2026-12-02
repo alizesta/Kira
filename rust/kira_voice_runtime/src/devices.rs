@@ -135,6 +135,7 @@ extern "system" {
         previous_count: *mut i32,
     ) -> i32;
     fn CloseHandle(handle: *mut std::ffi::c_void) -> i32;
+    fn GetCurrentProcessId() -> u32;
 }
 
 struct DeviceOwnerGuard {
@@ -153,8 +154,9 @@ impl DeviceOwnerGuard {
         #[cfg(windows)]
         {
             const WAIT_OBJECT_0: u32 = 0;
-            const OWNER_SEMAPHORE: &str = "Local\\KiraVoiceDeviceOwnerV1";
-            let mut name = OWNER_SEMAPHORE.encode_utf16().collect::<Vec<_>>();
+            let process_id = unsafe { GetCurrentProcessId() };
+            let owner_semaphore = format!("Local\\KiraVoiceDeviceOwnerV1-{process_id}");
+            let mut name = owner_semaphore.encode_utf16().collect::<Vec<_>>();
             name.push(0);
             let handle = unsafe {
                 CreateSemaphoreW(std::ptr::null_mut(), 1, 1, name.as_ptr())
