@@ -48,6 +48,9 @@ impl VadConfig {
         {
             return Err(AudioError::InvalidConfiguration("VAD block counts and segment duration must be positive"));
         }
+        if self.block_samples != 512 {
+            return Err(AudioError::InvalidConfiguration("VAD currently preserves the Python 512-sample block contract"));
+        }
         if self.sample_rate_hz < 8_000 {
             return Err(AudioError::InvalidConfiguration("VAD requires a sample rate of at least 8 kHz for the speech band"));
         }
@@ -69,7 +72,6 @@ pub enum SpeechEvent<'a> {
 }
 
 struct BandLevelMeter {
-    rate: u32,
     block: usize,
     window: Box<[f32]>,
     cos: Box<[f32]>,
@@ -101,7 +103,7 @@ impl BandLevelMeter {
         if low > high {
             return Err(AudioError::InvalidConfiguration("VAD speech band is empty for this rate and block size"));
         }
-        Ok(Self { rate, block, window, cos, sin, band_start: low, band_end: high })
+        Ok(Self { block, window, cos, sin, band_start: low, band_end: high })
     }
 
     fn level(&self, block: &[f32]) -> AudioResult<f32> {
@@ -110,7 +112,7 @@ impl BandLevelMeter {
         }
         let mean = block.iter().map(|v| if v.is_finite() { f64::from(*v) } else { 0.0 }).sum::<f64>() / self.block as f64;
         let rms = (block.iter().map(|v| {
-            let value = if v.is_finite() { f64::from(*v) } else { 0.0 } - mean;
+            let value = (if v.is_finite() { f64::from(*v) } else { 0.0 }) - mean;
             value * value
         }).sum::<f64>() / self.block as f64).sqrt();
         if rms < 1e-6 { return Ok(0.0); }
@@ -123,7 +125,7 @@ impl BandLevelMeter {
             let mut imaginary = 0.0f64;
             let offset = k * self.block;
             for n in 0..self.block {
-                let sample = (if block[n].is_finite() { f64::from(block[n]) } else { 0.0 } - mean)
+                let sample = ((if block[n].is_finite() { f64::from(block[n]) } else { 0.0 }) - mean)
                     * f64::from(self.window[n]);
                 real += sample * f64::from(self.cos[offset + n]);
                 imaginary -= sample * f64::from(self.sin[offset + n]);
@@ -299,7 +301,9 @@ impl SpectralNoiseReducer {
             return Err(AudioError::InvalidBuffer("segment exceeds configured denoiser capacity"));
         }
         self.padded[..half].fill(0.0);
-        self.padded[half..half + input.len()].copy_from_slice(input);
+        for (destination, source) in self.padded[half..half + input.len()].iter_mut().zip(input.iter().copied()) {
+            *destination = if source.is_finite() { source.clamp(-1.0, 1.0) } else { 0.0 };
+        }
         self.padded[half + input.len()..needed].fill(0.0);
         // Match numpy's reflect padding (the edge sample itself is not repeated).
         if input.len() > 1 {
@@ -357,7 +361,7 @@ impl SpectralNoiseReducer {
         }
         for index in 0..input.len() {
             let value = self.output[half + index] / self.weight[half + index].max(1e-7);
-            output[index] = if value.is_finite() { value.clamp(-1.0, 1.0) } else { input[index].clamp(-1.0, 1.0) };
+            output[index] = if value.is_finite() { value.clamp(-1.0, 1.0) } else if input[index].is_finite() { input[index].clamp(-1.0, 1.0) } else { 0.0 };
         }
         Ok(input.len())
     }
@@ -405,7 +409,7 @@ impl VadSegmenter {
         let mut segment = Vec::with_capacity(reserve);
         segment.resize(0, 0.0);
         let mut processed = Vec::with_capacity(reserve);
-        processed.resize(0, 0.0);
+        processed.resize(reserve, 0.0);
         let pre_capacity = config.pre_roll_blocks.checked_mul(config.block_samples)
             .ok_or(AudioError::InvalidConfiguration("VAD pre-roll capacity overflow"))?;
         let denoiser = SpectralNoiseReducer::new(reserve, config.calibration_blocks)?;
@@ -661,8 +665,9 @@ mod tests {
     fn barge_in_requires_calibration_and_persistent_loudness() {
         let mut vad = VadSegmenter::new(VadConfig::default()).expect("VAD");
         for _ in 0..12 { vad.calibrate(&vec![0.0; 512]).expect("calibrate"); }
+        let quiet = vec![0.0; 512];
+        for _ in 0..14 { assert!(vad.feed(&quiet, true, 0.0).expect("barge calibration").is_none()); }
         let human = tone_block(0.2, 0);
-        for _ in 0..14 { assert!(vad.feed(&human, true, 0.0).expect("barge calibration").is_none()); }
         let mut started = false;
         for _ in 0..12 {
             started |= matches!(vad.feed(&human, true, 0.0).expect("barge check"), Some(SpeechEvent::Started { barge_in: true }));
