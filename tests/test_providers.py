@@ -74,8 +74,8 @@ class ProviderTests(unittest.TestCase):
             "first_byte_timeout": 14,
         }, name="custom-gemini")
         rest = (
-            b'ata: {"candidates":[{"content":{"parts":[{"text":"fast"}]}}]}\\n\\n'
-            b'data: [DONE]\\n\\n'
+            b'ata: {"candidates":[{"content":{"parts":[{"text":"fast"}]}}]}\n\n'
+            b'data: [DONE]\n\n'
         )
         response = mock.Mock()
         response.status_code = 200
