@@ -279,7 +279,11 @@ class Listener(QThread):
         self.partial_heard.emit(value)
 
     def _maybe_emit_partial(self, segmenter, model):
-        """Emit one live preview per utterance; Shenava's offline decoder reprocesses all buffered audio."""
+        """Optionally emit one live preview; the offline decoder reprocesses the whole utterance."""
+        # Offline Shenava decoding blocks this capture loop. Keep the default path to
+        # one final decode so microphone blocks are not starved by a redundant preview.
+        if not bool(self.settings.get("local_asr_partial_preview", False)):
+            return
         if self._partial_decode_count >= 1:
             return
         now = time.monotonic()
