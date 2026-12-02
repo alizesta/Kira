@@ -451,9 +451,13 @@ async fn run_one_session(
                     return SessionExit::Reconnect("Gemini Live produced no response after input transcription".to_owned());
                 }
                 for event in audio.drain_events() {
-                    if event.contains("device lost") || event.contains("device failure") {
+                    if event.contains("device lost")
+                        || event.contains("device failure")
+                        || event.contains("configuration failed")
+                        || event.contains("could not initialize Live input framer")
+                    {
                         control.event("device_error", json!({"message": event}));
-                        return SessionExit::Fatal("Rust Gemini Live audio device failure".to_owned());
+                        return SessionExit::Fatal("Rust Gemini Live audio device/runtime failure".to_owned());
                     }
                     control.event("recoverable_error", json!({"message": event}));
                 }
