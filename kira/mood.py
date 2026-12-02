@@ -15,6 +15,7 @@ from .character.traits import BASE_TRAITS
 from .character import repetition
 
 _log = logging.getLogger(__name__)
+_TRAIT_MISMATCH_LOGGED: set[str] = set()
 
 _ACTIVE_CHARACTER_ID = "kira"
 _ACTIVE_CHARACTER_CONTEXT: ContextVar[str | None] = ContextVar("mood_active_character", default=None)
@@ -183,7 +184,11 @@ def set_character_traits(character_id, base_traits=None):
 
         baseline = integration().baseline_traits(owner)
         if base_traits is not None and _normalise_character_traits(base_traits) != baseline:
-            raise RuntimeError("profile baseline traits are immutable after the Rust runtime opens")
+            # The baseline is fixed once Rust owns it. A later caller passing different profile traits must not
+            # break chat startup, history restore or initiative: keep the Rust baseline and log once.
+            if owner not in _TRAIT_MISMATCH_LOGGED:
+                _TRAIT_MISMATCH_LOGGED.add(owner)
+                _log.warning("Profile traits differ from the Rust baseline of %s; keeping the Rust baseline", owner)
         return baseline
     baseline = _CHARACTER_BASELINES.get(owner, dict(BASE_TRAITS))
     if base_traits is not None:
