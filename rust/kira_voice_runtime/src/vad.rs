@@ -548,7 +548,6 @@ impl VadSegmenter {
         let tail = self.config.tail_blocks.saturating_mul(self.config.block_samples);
         let end = self.segment.len().min(self.last_voiced_blocks.saturating_mul(self.config.block_samples).saturating_add(tail));
         let voiced_samples = self.voiced.saturating_mul(self.config.block_samples);
-        self.last_segment_samples = end;
         self.speaking = false;
         self.onset = 0;
         self.silence = 0;
