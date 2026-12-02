@@ -163,15 +163,52 @@ _QUOTA_TEXT = {
 
 
 
-def iter_sse(response):
-    """Yield the payload of every 'data:' line of a Server-Sent-Events response (comments / other fields skipped)."""
+def iter_sse(response, on_first_byte=None):
+    """Yield SSE data lines and switch to the normal read timeout after the first body byte."""
+    def payload(raw):
+        line = raw.decode("utf-8", "replace") if isinstance(raw, bytes) else str(raw)
+        if line.startswith(":") or not line.startswith("data:"):
+            return None
+        return line[5:].strip()
+
+    raw_response = getattr(response, "raw", None)
+    raw_read = getattr(raw_response, "read", None)
+    iter_content = getattr(response, "iter_content", None)
+    if callable(raw_read) and callable(iter_content):
+        first = raw_read(1, decode_content=True)
+        if not first:
+            return
+        if on_first_byte:
+            on_first_byte()
+        buffer = bytearray(first)
+        for chunk in iter_content(chunk_size=64 * 1024, decode_unicode=False):
+            if not chunk:
+                continue
+            buffer.extend(chunk)
+            while True:
+                boundary = buffer.find(b"\\n")
+                if boundary < 0:
+                    break
+                line = bytes(buffer[:boundary]).rstrip(b"\\r")
+                del buffer[:boundary + 1]
+                value = payload(line)
+                if value is not None:
+                    yield value
+        if buffer:
+            value = payload(bytes(buffer).rstrip(b"\\r"))
+            if value is not None:
+                yield value
+        return
+
     for raw in response.iter_lines():
         if not raw:
             continue
-        line = raw.decode("utf-8", "replace") if isinstance(raw, bytes) else str(raw)
-        if line.startswith(":") or not line.startswith("data:"):
-            continue
-        yield line[5:].strip()
+        if on_first_byte:
+            on_first_byte()
+            on_first_byte = None
+        value = payload(raw)
+        if value is not None:
+            yield value
 
 
 class ProgressBody:
@@ -396,6 +433,11 @@ class BaseProvider(ChatProvider):
             self.model = self.model[7:]
         kind = "local" if self.config.get("local") else "cloud"
         self.timeout = route_model.clamp_timeout(self.config.get("timeout", 18), kind)
+        try:
+            first_byte_timeout = float(self.config.get("first_byte_timeout", 12))
+        except (TypeError, ValueError):
+            first_byte_timeout = 12.0
+        self.first_byte_timeout = max(5.0, min(30.0, first_byte_timeout))
         self._resp = None
         self._response_lock = threading.Lock()
         self.cancel_event = None
@@ -436,6 +478,52 @@ class BaseProvider(ChatProvider):
         with self._response_lock:
             if self._resp is response:
                 self._resp = None
+
+    @staticmethod
+    def _set_response_read_timeout(response, timeout):
+        raw = getattr(response, "raw", None)
+        connection = getattr(raw, "_connection", None)
+        sock = getattr(connection, "sock", None)
+        if sock is None:
+            fp = getattr(getattr(raw, "_fp", None), "fp", None)
+            sock = getattr(getattr(fp, "raw", None), "_sock", None)
+        if sock is None:
+            original = getattr(raw, "_original_response", None)
+            fp = getattr(original, "fp", None)
+            sock = getattr(getattr(fp, "raw", None), "_sock", None) or getattr(fp, "_sock", None)
+        setter = getattr(sock, "settimeout", None)
+        if not callable(setter):
+            return False
+        try:
+            setter(float(timeout))
+            return True
+        except (OSError, TypeError, ValueError):
+            return False
+
+    def _read_json_response(self, response, started):
+        """Read one byte under the short deadline, then use the Route timeout for the rest."""
+        raw = getattr(response, "raw", None)
+        raw_read = getattr(raw, "read", None)
+        iter_content = getattr(response, "iter_content", None)
+        if not self._is_google_endpoint() or not callable(raw_read) or not callable(iter_content):
+            return response.json()
+
+        first = raw_read(1, decode_content=True)
+        if not first:
+            return json.loads(b"")
+        extended = self._set_response_read_timeout(response, self.timeout)
+        elapsed_ms = int((time.monotonic() - started) * 1000)
+        request_trace("first_response_byte", provider=self.name, model=self.model, elapsed_ms=elapsed_ms,
+                      first_byte_timeout_s=self.first_byte_timeout, read_timeout_s=self.timeout,
+                      socket_timeout_extended=extended)
+        gemini_trace("first_response_byte", model=self.model, elapsed_ms=elapsed_ms,
+                     first_byte_timeout_s=self.first_byte_timeout, read_timeout_s=self.timeout,
+                     socket_timeout_extended=extended)
+        body = bytearray(first)
+        for chunk in iter_content(chunk_size=64 * 1024, decode_unicode=False):
+            if chunk:
+                body.extend(chunk)
+        return json.loads(bytes(body))
 
     def abort(self):
         """Close the active JSON response or SSE stream from another thread."""
@@ -520,16 +608,19 @@ class BaseProvider(ChatProvider):
         """
         if self._cancelled():
             raise RuntimeError("درخواست لغو شده است.")
+        google = self._is_google_endpoint()
         kwargs = self._send_args(headers, payload)
-        # Lazy body reads are needed only when cancellation is wired; direct
-        # adapter calls retain requests' ordinary eager-response behavior.
-        if stream or self.cancel_event is not None:
+        # Gemini responses are read explicitly so the first byte gets a short
+        # deadline and the remainder gets the full Route timeout.
+        if stream or self.cancel_event is not None or google:
             kwargs["stream"] = True
-        timeout = (min(10, self.timeout), self.timeout) if stream else self.timeout
+        if google:
+            timeout = (min(10, self.timeout), min(self.timeout, self.first_byte_timeout))
+        else:
+            timeout = (min(10, self.timeout), self.timeout) if stream else self.timeout
         started = time.monotonic()
         host = __import__("urllib.parse", fromlist=["urlsplit"]).urlsplit(url).hostname or "unknown"
         request_trace("http_send", provider=self.name, model=self.model, host=host, stream=bool(stream), connect_timeout=timeout[0] if isinstance(timeout, tuple) else timeout, read_timeout=timeout[1] if isinstance(timeout, tuple) else timeout)
-        google = self._is_google_endpoint()
         if google:
             # Dedicated Gemini log: exactly where this request goes and with which settings (never prompts or keys).
             path = __import__("urllib.parse", fromlist=["urlsplit"]).urlsplit(url).path
@@ -539,7 +630,9 @@ class BaseProvider(ChatProvider):
                          temperature=(payload.get("generationConfig") or payload).get("temperature"), reasoning_effort=effort,
                          max_tokens=max_out, messages=n_msgs, tools=n_tools,
                          has_images=bool(getattr(self, "_sent_images", False)),
-                         read_timeout_s=timeout[1] if isinstance(timeout, tuple) else timeout)
+                         read_timeout_s=timeout[1] if isinstance(timeout, tuple) else timeout,
+                         first_byte_timeout_s=self.first_byte_timeout if google else None,
+                         full_read_timeout_s=self.timeout if google else None)
         try:
             response = requests.post(url, timeout=timeout, **kwargs)
             self._track_response(response)
@@ -581,7 +674,7 @@ class BaseProvider(ChatProvider):
             if self._cancelled():
                 raise RuntimeError("درخواست لغو شده است.")
             try:
-                data = response.json()
+                data = self._read_json_response(response, body_started)
             except ValueError as exc:
                 raise self._fail("پاسخ سرویس قابل خواندن نبود.", True, kind="response") from exc
             except requests.Timeout as exc:
@@ -641,11 +734,22 @@ class BaseProvider(ChatProvider):
         stream_started = time.monotonic()
         first_event = False
         g_on = self._is_google_endpoint()
+
+        def on_first_byte():
+            extended = self._set_response_read_timeout(response, self.timeout)
+            elapsed_ms = int((time.monotonic() - stream_started) * 1000)
+            request_trace("first_response_byte", provider=self.name, model=self.model, elapsed_ms=elapsed_ms,
+                          first_byte_timeout_s=self.first_byte_timeout if g_on else None,
+                          read_timeout_s=self.timeout, socket_timeout_extended=extended)
+            if g_on:
+                gemini_trace("first_response_byte", model=self.model, elapsed_ms=elapsed_ms,
+                             first_byte_timeout_s=self.first_byte_timeout, read_timeout_s=self.timeout,
+                             socket_timeout_extended=extended)
         g_chunks = g_raw = g_out = 0
         g_finish = ""
         g_usage = {}
         try:
-            for data in iter_sse(response):
+            for data in iter_sse(response, on_first_byte=on_first_byte):
                 if not first_event:
                     first_event = True
                     request_trace("first_sse_event", provider=self.name, model=self.model, elapsed_ms=int((time.monotonic()-stream_started)*1000))
