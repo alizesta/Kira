@@ -206,7 +206,7 @@ Crate/module names are a starting proposal, not permission to duplicate an exist
 
 ## Voice Task 2 — Native Device I/O & Single Hardware Ownership
 
-**Status:** [ ] READY — TASK 1 COMPLETE
+**Status:** [~] - @Hana
 
 **Depends on:** Voice Task 1.
 
