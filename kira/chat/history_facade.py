@@ -85,6 +85,19 @@ class ChatHistoryFacade:
             raise RuntimeError("Conversation Lifecycle service is not configured")
         return self._conversation_lifecycle
 
+    def delete_turn_messages(
+        self, turn_id: str, *, character_id: str, conversation_id: str, roles,
+    ) -> int:
+        deleter = getattr(self._persistence, "delete_turn_messages", None)
+        if not callable(deleter):
+            raise RuntimeError("Chat persistence does not support replacing one turn")
+        return int(deleter(
+            turn_id,
+            character_id=character_id,
+            conversation_id=conversation_id,
+            roles=roles,
+        ))
+
     def recent_messages(
         self, limit: int = 12, character_id: str | None = None,
         conversation_id: str | None = None,
