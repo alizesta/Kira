@@ -625,9 +625,11 @@ class GeminiLiveWorker(QThread):
             reconnect_attempt = 0
             while not self._stop.is_set():
                 try:
+                    connected_at = None
                     async with client.aio.live.connect(model=self.model, config=config) as session:
                         if self._stop.is_set():
                             return
+                        connected_at = asyncio.get_running_loop().time()
                         self._video_ready.set()
                         self.connected.emit()
                         self.state_changed.emit("gemini_live")
@@ -639,6 +641,8 @@ class GeminiLiveWorker(QThread):
                 except asyncio.CancelledError:
                     raise
                 except Exception as exc:
+                    if connected_at is not None and asyncio.get_running_loop().time() - connected_at >= 30.0:
+                        reconnect_attempt = 0
                     if self._rust_audio_device_failure:
                         raise RuntimeError(
                             "Gemini Live audio device failure: " + self._rust_audio_device_failure
@@ -662,6 +666,8 @@ class GeminiLiveWorker(QThread):
                     continue
                 if self._stop.is_set():
                     return
+                if connected_at is not None and asyncio.get_running_loop().time() - connected_at >= 30.0:
+                    reconnect_attempt = 0
                 reconnect_attempt += 1
                 self._video_ready.clear()
                 self._video_gate.reset()
