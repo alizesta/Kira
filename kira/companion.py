@@ -194,7 +194,7 @@ class CompanionWindow(QWidget):
         margin = 6
         if self.view.portrait_mode:                          # pencil sits inside the lower edge of the circular portrait
             x = max(0, (self.view.width() - self.chat_button.width()) // 2)
-            y = max(0, self.view.height() - self.chat_button.height() - 10)
+            y = max(0, self.view.height() - self.chat_button.height() - 17)
         else:
             x = max(margin, self.width() - self.chat_button.width() - margin)
             y = max(margin, self.height() - self.chat_button.height() - margin)
@@ -282,6 +282,7 @@ class CompanionBubble(QWidget):
     Like the main window it takes pictures and files (📎 button, drag & drop, Ctrl+V) and has the 🔎 image-search switch."""
     submitted = Signal(str, list)              # text, [attachment dicts] (empty list when nothing is attached)
     imageSearchToggled = Signal(bool)
+    eyeVisionToggled = Signal(bool)
     KEEP = 6
 
     def __init__(self):
@@ -342,6 +343,14 @@ class CompanionBubble(QWidget):
         self.attach_btn.setCursor(Qt.PointingHandCursor)
         self.attach_btn.setFocusPolicy(Qt.NoFocus)
         self.attach_btn.clicked.connect(self.pick_files)
+        self.eye_btn = QToolButton()
+        self.eye_btn.setText("👁")
+        self.eye_btn.setToolTip("Eye Vision — روشن/خاموش کردن دید محیط")
+        self.eye_btn.setCheckable(True)
+        self.eye_btn.setCursor(Qt.PointingHandCursor)
+        self.eye_btn.setFocusPolicy(Qt.NoFocus)
+        self.eye_btn.setFixedSize(24, 24)
+        self.eye_btn.toggled.connect(self.eyeVisionToggled.emit)
         self.img_btn = QToolButton()
         self.img_btn.setText("🔎")
         self.img_btn.setCheckable(True)
@@ -354,10 +363,11 @@ class CompanionBubble(QWidget):
         self.send = QPushButton("ارسال")
         row.addWidget(self.attach_btn)
         row.addWidget(self.img_btn)
+        row.addWidget(self.eye_btn)
         row.addWidget(self.edit, 1)
         row.addWidget(self.send)
         lay.addLayout(row)
-        self._composer_widgets = (self.strip, self.err, self.attach_btn, self.img_btn, self.edit, self.send)
+        self._composer_widgets = (self.strip, self.err, self.attach_btn, self.img_btn, self.eye_btn, self.edit, self.send)
         self._set_composer_visible(False)
         self.edit.returnPressed.connect(self._submit)
         self.edit.filesDropped.connect(self.add_paths)
@@ -394,6 +404,12 @@ class CompanionBubble(QWidget):
         self.img_btn.setChecked(bool(on))
         self.img_btn.blockSignals(False)
         self._update_img_tip()
+
+    def set_eye_vision(self, on):
+        """Mirror Eye Mode state from the main window without emitting a second toggle."""
+        self.eye_btn.blockSignals(True)
+        self.eye_btn.setChecked(bool(on))
+        self.eye_btn.blockSignals(False)
 
     # ---- attachments ----
     def show_error(self, message):
