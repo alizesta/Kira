@@ -344,22 +344,13 @@ def _trace_gemini_search(phase: str, operation: str, model: str, attempt: int, *
 
 
 def _gemini_error_detail(response, api_key: str = "") -> str:
-    """Return a short Google HTTP error summary, never the request or credentials."""
+    """Return Google's full bounded error object without request content or credentials."""
     detail = ""
     try:
         data = response.json()
         error = data.get("error") if isinstance(data, dict) else None
-        if isinstance(error, dict):
-            pieces = []
-            if error.get("code") is not None:
-                pieces.append(f"HTTP {error['code']}")
-            if error.get("status"):
-                pieces.append(str(error["status"]))
-            if error.get("message"):
-                pieces.append(str(error["message"]))
-            detail = ": ".join(pieces) or json.dumps(error, ensure_ascii=False, separators=(",", ":"))
-        elif error is not None:
-            detail = str(error)
+        if error is not None:
+            detail = json.dumps(error, ensure_ascii=False, separators=(",", ":"))
         elif isinstance(data, dict):
             detail = json.dumps(data, ensure_ascii=False, separators=(",", ":"))
     except (AttributeError, TypeError, ValueError):
@@ -372,7 +363,7 @@ def _gemini_error_detail(response, api_key: str = "") -> str:
     secret = str(api_key or "").strip()
     if len(secret) >= 6:
         detail = detail.replace(secret, "[REDACTED]")
-    return detail.strip()[:240]
+    return detail.strip()[:3500]
 
 
 def _gemini_grounded_request(
