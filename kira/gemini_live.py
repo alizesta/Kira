@@ -695,7 +695,7 @@ class GeminiLiveWorker(QThread):
                     elif kind == "fatal_error":
                         raise RuntimeError(str(details.get("message") or "Gemini Live native transport failed"))
                     elif kind == "recoverable_error":
-                        self.state_changed.emit("gemini_reconnecting")
+                        self.state_changed.emit("gemini_connecting")
                 level = max(0.0, min(1.0, float(self._rust_transport.output_level())))
                 transition = None
                 with self._playback_lock:
