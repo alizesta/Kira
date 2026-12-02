@@ -77,7 +77,7 @@ class SelfDiagReadOnlyTests(unittest.TestCase):
         self.assertEqual(tool.level, READ)
         log_tool = reg.get("kira_read_logs")
         self.assertEqual(log_tool.level, READ)
-        self.assertEqual(log_tool.max_chars, 8000)
+        self.assertEqual(log_tool.max_chars, 14000)
 
     def test_auto_mode_exposes_capability_without_keyword_activation(self):
         from kira.tools.agent import ToolAgent

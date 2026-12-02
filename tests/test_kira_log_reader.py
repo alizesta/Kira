@@ -61,8 +61,8 @@ class KiraLogReaderTests(unittest.TestCase):
 
     def test_filters_by_model_and_search_text(self):
         self.write_lines("gemini_trace.jsonl", [
-            {"request_id": "a", "phase": "request", "model": "gemini-4-hydrogen"},
-            {"request_id": "b", "phase": "request", "model": "gemini-3.8-flash"},
+            {"request_id": "a", "phase": "route_failed", "model": "gemini-4-hydrogen", "error_kind": "timeout"},
+            {"request_id": "b", "phase": "route_failed", "model": "gemini-3.8-flash", "status_code": 503, "error_kind": "server"},
         ])
         by_model = self.tool.run({"source": "gemini_trace.jsonl", "model": "HYDROGEN"})
         self.assertIn("gemini-4-hydrogen", by_model)
