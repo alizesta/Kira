@@ -693,6 +693,12 @@ impl PyGeminiLiveTransport {
         self.transport.as_ref().is_some_and(|transport| transport.send_video_frame(jpeg))
     }
 
+    fn clear_video_frame(&self) {
+        if let Some(transport) = self.transport.as_ref() {
+            transport.clear_video_frame();
+        }
+    }
+
     fn drain_events(&self) -> Vec<String> {
         self.transport.as_ref().map(transport::GeminiLiveTransport::drain_events).unwrap_or_default()
     }
