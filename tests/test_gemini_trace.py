@@ -5,7 +5,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from kira import config
+from kira import config, websearch
 from kira.hybrid_providers import OpenAICompatibleProvider, ProviderError
 from kira.runtime_logging import get_runtime_log_writer
 from tests.helpers import Resp
@@ -59,6 +59,62 @@ class GeminiTraceTests(unittest.TestCase):
             ev = events(folder)
         self.assertEqual(ev[1]["status_code"], 429)
         self.assertEqual(ev[1]["retry_after"], "7")
+
+    def test_grounding_falls_back_across_free_models_and_traces_each_http_result(self):
+        def response(status, payload):
+            item = mock.Mock()
+            item.status_code = status
+            item.text = json.dumps(payload)
+            item.json.return_value = payload
+            return item
+
+        good = {
+            "candidates": [{
+                "groundingMetadata": {
+                    "groundingChunks": [{
+                        "web": {"uri": "https://example.com/result", "title": "Grounded result"}
+                    }]
+                }
+            }]
+        }
+        websearch._CACHE.clear()
+        responses = [
+            response(404, {"error": {"message": "model not found"}}),
+            response(503, {"error": {"message": "backend unavailable"}}),
+            response(200, good),
+        ]
+        with tempfile.TemporaryDirectory() as folder, mock.patch.object(config, "DATA_DIR", Path(folder)), \\
+                mock.patch("kira.websearch.requests.post", side_effect=responses) as post, \\
+                mock.patch("kira.websearch.tavily_search", side_effect=AssertionError("Tavily ran before Gemini fallback")):
+            found = websearch.research(
+                "clean search phrase", "tavily-key",
+                gemini=("KEY-12345", "gemini-2.5-flash"), fallback=True,
+            )
+            ev = events(folder)
+        websearch._CACHE.clear()
+
+        self.assertEqual(found["engine"], "google")
+        self.assertEqual(found["model"], "gemini-3.6-flash")
+        models = [
+            call.kwargs["url"].split("/models/", 1)[1].split(":", 1)[0]
+            for call in post.call_args_list
+        ]
+        self.assertEqual(models, ["gemini-2.5-flash", "gemini-3.8-flash", "gemini-3.6-flash"])
+        requests_logged = [item for item in ev if item["phase"] == "web_search_request"]
+        responses_logged = [item for item in ev if item["phase"] == "web_search_response"]
+        self.assertEqual([item["model"] for item in requests_logged], models)
+        self.assertEqual([item["status_code"] for item in responses_logged], [404, 503, 200])
+        self.assertIn("model not found", responses_logged[0]["error"])
+        self.assertIn("backend unavailable", responses_logged[1]["error"])
+        serialized = json.dumps(ev, ensure_ascii=False)
+        self.assertNotIn("KEY-12345", serialized)
+        self.assertNotIn("clean search phrase", serialized)
+
+    def test_legacy_grounding_alias_is_replaced_by_the_free_flash_chain(self):
+        models = websearch._gemini_search_models("gemini-flash-latest")
+        self.assertEqual(models[0], "gemini-3.8-flash")
+        self.assertNotIn("gemini-flash-latest", models)
+        self.assertTrue(all(model.startswith("gemini-") for model in models))
 
     def test_non_google_endpoint_writes_no_gemini_log(self):
         body = {"choices": [{"message": {"content": "hi"}}]}
