@@ -1,3 +1,11 @@
+## Gemini chat first-byte timeout and model cooldown — handoff (2026-12-02)
+- Branch: `new-main`.
+- Gemini HTTP responses are read incrementally, including non-stream JSON replies: the first response-body byte gets `chat_first_byte_timeout` (default 12s, range 5–30); after it arrives, the socket read timeout is restored to the configured Route timeout. This avoids waiting a full 60 seconds before failover.
+- After HTTP 429, HTTP 503 or a read timeout, only that endpoint/model is temporarily skipped (default 240s, configurable 180–300s). Google Gemini model cooldown spans matching Google Routes/keys; fallback order otherwise remains unchanged and Hydrogen retains its existing first-priority position.
+- `gemini_trace.jsonl` now records first-byte timing and model cooldown start/skip with `cooldown_until`. Grounding key-cooldown skip events use `key-cooldown` and log the next valid model, not a stale `gemini-2.5-flash` input alias.
+- Regression coverage added in `tests/test_providers.py` and `tests/test_websearch.py`.
+- Validation: tests not run locally because this environment has no repository checkout/PySide6; GitHub Actions were not started.
+
 ## Gemini-first chat routing and cancellation — handoff (2026-12-02)
 - Branch: `new-main`.
 - Default chat no longer auto-routes by generic keywords: one-shot web search requires explicit `/web`; natural-language Kode interception is disabled at the pre-Gemini boundary. Explicit Kode slash commands and Gemini ToolAgent function calls remain.
