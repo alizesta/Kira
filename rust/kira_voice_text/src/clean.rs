@@ -26,19 +26,23 @@ pub fn strip_blocks(input:&str)->String {
   }
  }
  // Harmony analysis/commentary is hidden; final/tool channels must remain intact.
+ let mut search_from=0usize;
  loop {
   let lower=text.to_lowercase();
-  let Some(start)=lower.find("<|channel|>") else{break;};
+  if search_from>=lower.len(){break;}
+  let Some(relative)=lower[search_from..].find("<|channel|>") else{break;};
+  let start=search_from+relative;
   let channel_start=start+"<|channel|>".len();
   let rest=lower[channel_start..].trim_start();
-  let channel=if rest.starts_with("analysis") {Some("analysis")} else if rest.starts_with("commentary"){Some("commentary")}else{None};
-  let Some(channel)=channel else{break;};
-  let Some(message_rel)=lower[channel_start..].find("<|message|>") else{break;};
+  let channel_len=if rest.starts_with("analysis")&&rest["analysis".len()..].trim_start().starts_with("<|message|>"){Some("analysis".len())}
+   else if rest.starts_with("commentary")&&rest["commentary".len()..].trim_start().starts_with("<|message|>"){Some("commentary".len())}
+   else{None};
+  let Some(channel_len)=channel_len else{search_from=channel_start;continue;};
+  let message_rel=match lower[channel_start..].find("<|message|>"){Some(value)=>value,None=>{search_from=channel_start+channel_len;continue;}};
   let message_start=channel_start+message_rel+"<|message|>".len();
   let closes=["<|end|>","<|start|>","<|return|>","<|call|>"];
   let end=closes.iter().filter_map(|marker|lower[message_start..].find(marker).map(|idx|message_start+idx+marker.len())).min();
-  if let Some(end)=end{text.replace_range(start..end,"");}else{text.truncate(start);}
-  let _=channel;
+  if let Some(end)=end{text.replace_range(start..end,"");search_from=start;}else{text.truncate(start);break;}
  }
  static SPECIAL:OnceLock<Regex>=OnceLock::new();
  SPECIAL.get_or_init(||Regex::new(r"(?i)<\|[a-z_]{2,20}\|>(?:\s*(?:assistant|final)\s*<\|message\|>)?").expect("static regex"))
