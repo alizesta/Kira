@@ -6,9 +6,12 @@ never prevents Piper from speaking the original text.
 """
 from __future__ import annotations
 
+import atexit
+import json
 import logging
 import os
 import re
+import subprocess
 import threading
 import time
 from pathlib import Path
@@ -28,6 +31,13 @@ _predictor = None
 _load_failures = 0
 _retry_after = 0.0
 _last_error = ""
+
+_rust_worker = None
+_rust_load_failures = 0
+_rust_retry_after = 0.0
+_rust_last_error = ""
+_rust_load_ms = None
+_rust_inference_ms = None
 
 
 def is_enabled() -> bool:
@@ -159,12 +169,209 @@ def _insert_marks(text: str, spans, offsets, predictions) -> str:
     return result
 
 
+
+def _is_rust_backend_enabled() -> bool:
+    """Select the isolated native worker explicitly; Python remains the default."""
+    return str(os.environ.get("KIRA_TTS_EZAFE_RUST", "")).strip().casefold() not in _FALSE_VALUES
+
+
+def _resolve_model_files() -> tuple[Path, Path]:
+    """Resolve the quantized model and matching fast-tokenizer JSON in Kira's shared HF cache."""
+    from huggingface_hub import snapshot_download
+
+    cache_dir = str(_cache_directory())
+    kwargs = {
+        "repo_id": _MODEL_ID,
+        "cache_dir": cache_dir,
+        "allow_patterns": ["quantized/*"],
+    }
+    try:
+        snapshot = snapshot_download(local_files_only=True, **kwargs)
+    except Exception:
+        snapshot = snapshot_download(local_files_only=False, **kwargs)
+
+    model_dir = Path(snapshot) / "quantized"
+    model_path = model_dir / _MODEL_FILE.name
+    tokenizer_path = model_dir / "tokenizer.json"
+    if not model_path.is_file():
+        raise FileNotFoundError(f"ALBERT ONNX weights not found: {model_path}")
+    if not tokenizer_path.is_file():
+        raise FileNotFoundError(f"Fast tokenizer JSON not found: {tokenizer_path}")
+    return model_path, tokenizer_path
+
+
+def _resolve_rust_host_path() -> Path:
+    configured = str(os.environ.get("KIRA_VOICE_EZAFE_HOST", "")).strip()
+    if configured:
+        host = Path(configured).expanduser()
+        if not host.is_file():
+            raise FileNotFoundError(f"Configured Persian ezafe Rust host does not exist: {host}")
+        return host
+
+    root = Path(__file__).resolve().parents[1]
+    suffix = ".exe" if os.name == "nt" else ""
+    host_name = f"kira_voice_ezafe_host{suffix}"
+    candidates = (
+        root / "rust" / "target" / "release" / host_name,
+        root / "rust" / "target" / "debug" / host_name,
+    )
+    for candidate in candidates:
+        if candidate.is_file():
+            return candidate
+    raise FileNotFoundError(
+        "Persian ezafe Rust worker is not built; run scripts/build_rust_extension.bat "
+        "or set KIRA_VOICE_EZAFE_HOST to its executable path."
+    )
+
+
+def _close_rust_worker() -> None:
+    """Close the persistent child cleanly; stdin EOF tells the worker to exit."""
+    global _rust_worker
+    with _lock:
+        process, _rust_worker = _rust_worker, None
+        if process is None:
+            return
+        try:
+            if process.stdin is not None:
+                process.stdin.close()
+        except (OSError, ValueError):
+            pass
+        try:
+            process.wait(timeout=2.0)
+        except subprocess.TimeoutExpired:
+            process.terminate()
+            try:
+                process.wait(timeout=2.0)
+            except subprocess.TimeoutExpired:
+                process.kill()
+                process.wait()
+
+
+def _load_rust_worker_locked():
+    """Start and handshake with the isolated ORT process while holding the worker lock."""
+    global _rust_worker, _rust_load_failures, _rust_retry_after
+    global _rust_last_error, _rust_load_ms, _rust_inference_ms
+
+    if _rust_worker is not None and _rust_worker.poll() is None:
+        return _rust_worker
+
+    now = time.monotonic()
+    if now < _rust_retry_after:
+        remaining = max(0.0, _rust_retry_after - now)
+        raise RuntimeError(
+            f"Rust ALBERT worker is cooling down after a failure; retry in {remaining:.1f}s: {_rust_last_error}"
+        )
+
+    process = None
+    try:
+        model_path, tokenizer_path = _resolve_model_files()
+        host_path = _resolve_rust_host_path()
+        root = Path(__file__).resolve().parents[1]
+        creationflags = getattr(subprocess, "CREATE_NO_WINDOW", 0) if os.name == "nt" else 0
+        process = subprocess.Popen(
+            [
+                str(host_path),
+                "--model",
+                str(model_path),
+                "--tokenizer",
+                str(tokenizer_path),
+            ],
+            cwd=str(root),
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            text=True,
+            encoding="utf-8",
+            bufsize=1,
+            creationflags=creationflags,
+        )
+        if process.stdin is None or process.stdout is None:
+            raise RuntimeError("Rust ALBERT worker did not expose its JSON-lines pipes")
+
+        ready_line = process.stdout.readline()
+        if not ready_line:
+            return_code = process.poll()
+            raise RuntimeError(
+                f"Rust ALBERT worker exited before ready handshake (exit code: {return_code})"
+            )
+        ready = json.loads(ready_line)
+        if not isinstance(ready, dict) or not ready.get("ready"):
+            detail = ready.get("error", "worker rejected initialization") if isinstance(ready, dict) else ready
+            raise RuntimeError(f"Rust ALBERT worker initialization failed: {detail}")
+
+        _rust_worker = process
+        _rust_load_ms = float(ready.get("load_ms") or 0.0)
+        _rust_inference_ms = None
+        _rust_load_failures = 0
+        _rust_retry_after = 0.0
+        _rust_last_error = ""
+        return process
+    except Exception as exc:
+        if process is not None:
+            try:
+                process.terminate()
+                process.wait(timeout=2.0)
+            except (OSError, subprocess.TimeoutExpired):
+                try:
+                    process.kill()
+                except OSError:
+                    pass
+        _rust_load_failures += 1
+        delay = min(_RETRY_MAX_SECONDS, _RETRY_BASE_SECONDS * (2 ** min(_rust_load_failures - 1, 6)))
+        _rust_retry_after = time.monotonic() + delay
+        _rust_last_error = f"{type(exc).__name__}: {exc}"[:500]
+        _log.warning(
+            "Rust Persian ezafe worker initialization failed; retry in %.1fs: %s",
+            delay,
+            _rust_last_error,
+        )
+        raise
+
+
+def _predict_with_rust_worker(text: str) -> str:
+    """Send one text request to the persistent worker and return its native result."""
+    global _rust_last_error, _rust_inference_ms
+    with _lock:
+        process = _load_rust_worker_locked()
+        if process.stdin is None or process.stdout is None:
+            raise RuntimeError("Rust ALBERT worker pipes are unavailable")
+        process.stdin.write(json.dumps({"text": text}, ensure_ascii=False) + "\n")
+        process.stdin.flush()
+        response_line = process.stdout.readline()
+        if not response_line:
+            _rust_worker = None
+            raise RuntimeError("Rust ALBERT worker closed its output before returning a result")
+        response = json.loads(response_line)
+        if not isinstance(response, dict) or not response.get("ok"):
+            detail = response.get("error", "invalid worker response") if isinstance(response, dict) else response
+            _rust_last_error = str(detail)[:500]
+            raise RuntimeError(f"Rust ALBERT inference failed: {_rust_last_error}")
+        result = response.get("text")
+        if not isinstance(result, str):
+            raise RuntimeError("Rust ALBERT worker returned no text result")
+        value = response.get("inference_ms")
+        _rust_inference_ms = float(value) if value is not None else None
+        _rust_last_error = ""
+        return result
+
+
+atexit.register(_close_rust_worker)
+
 def add_persian_ezafe(text: str) -> str:
     """Insert predicted kasra-ezafe marks; on any inference failure return source text."""
     global _last_error
     source = str(text or "")
     if not source.strip() or not is_enabled():
         return source
+
+    if _is_rust_backend_enabled():
+        try:
+            return _predict_with_rust_worker(source)
+        except Exception as exc:
+            global _rust_last_error
+            _rust_last_error = f"{type(exc).__name__}: {exc}"[:500]
+            _log.warning("Rust Persian ezafe inference failed; original text will be synthesized: %s", _rust_last_error)
+            return source
 
     try:
         tokenizer, session, input_names, np = _load_predictor()
@@ -198,9 +405,16 @@ def add_persian_ezafe(text: str) -> str:
 
 
 def warmup() -> bool:
-    """Load the optional detector without making its failure fatal to Piper."""
+    """Load the selected optional detector without making its failure fatal to Piper."""
     if not is_enabled():
         return False
+    if _is_rust_backend_enabled():
+        try:
+            with _lock:
+                _load_rust_worker_locked()
+            return True
+        except Exception:
+            return False
     try:
         _load_predictor()
         return True
@@ -211,13 +425,20 @@ def warmup() -> bool:
 def status() -> dict:
     """Return diagnostics without triggering model loading or network access."""
     with _lock:
-        retry_in = max(0.0, _retry_after - time.monotonic()) if _retry_after else 0.0
+        rust_selected = _is_rust_backend_enabled()
+        rust_loaded = _rust_worker is not None and _rust_worker.poll() is None
+        loaded = rust_loaded if rust_selected else _predictor is not None
+        retry_at = _rust_retry_after if rust_selected else _retry_after
+        retry_in = max(0.0, retry_at - time.monotonic()) if retry_at else 0.0
         return {
             "enabled": is_enabled(),
-            "loaded": _predictor is not None,
-            "model": _MODEL_ID if _predictor is not None else "",
-            "error": _last_error[:240],
-            "load_failures": _load_failures,
+            "backend": "rust-worker" if rust_selected else "python-onnx",
+            "loaded": loaded,
+            "model": _MODEL_ID if loaded else "",
+            "error": (_rust_last_error if rust_selected else _last_error)[:240],
+            "load_failures": _rust_load_failures if rust_selected else _load_failures,
             "retry_in_seconds": round(retry_in, 1),
-            "cache_dir": str(_cache_directory()) if _predictor is not None else "",
+            "load_ms": _rust_load_ms if rust_selected else None,
+            "inference_ms": _rust_inference_ms if rust_selected else None,
+            "cache_dir": str(_cache_directory()) if loaded else "",
         }
