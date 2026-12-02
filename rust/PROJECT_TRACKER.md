@@ -170,7 +170,7 @@ Crate/module names are a starting proposal, not permission to duplicate an exist
 
 ## Voice Task 1B — Persian Text Front-End, Prosody & In-Process Audio Effects
 
-**Status:** [ ] READY
+**Status:** [~] - @ChatGPT — implementation in progress
 
 **Depends on:** Voice Task 0 only (independent of Tasks 1–3).
 
