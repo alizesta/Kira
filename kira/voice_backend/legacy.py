@@ -217,7 +217,7 @@ class LegacyVoiceBackend:
                 entry["is_default"] = int(entry.get("index", -2)) == default_input
             return entries
         except (ImportError, OSError, RuntimeError) as exc:
-            self._emit("Error", code="input_devices_unavailable", message=str(exc), recoverable=True)
+            self._emit("Error", operation="enumerate_input_devices", code="input_devices_unavailable", message=str(exc))
             return []
 
     def _output_entries(self) -> list[Any]:
@@ -225,7 +225,7 @@ class LegacyVoiceBackend:
             try:
                 return list(self.output_devices_provider() or ())
             except Exception as exc:
-                self._emit("Error", code="output_devices_unavailable", message=str(exc), recoverable=True)
+                self._emit("Error", operation="enumerate_output_devices", code="output_devices_unavailable", message=str(exc))
                 return []
         try:
             from PySide6.QtMultimedia import QMediaDevices
@@ -543,8 +543,8 @@ class LegacyVoiceBackend:
                     asr_manager=self.asr_manager,
                 )
             except (ImportError, OSError, RuntimeError) as exc:
-                self._emit("Error", code="mic_test_unavailable",
-                           message=f"{type(exc).__name__}: {exc}", recoverable=True)
+                self._emit("Error", operation="start_mic_test", code="mic_test_unavailable",
+                           message=f"{type(exc).__name__}: {exc}")
                 return False
         else:
             listener_factory = self.listener_factory
@@ -566,6 +566,8 @@ class LegacyVoiceBackend:
                     callback = lambda text, kind=event_name: self._emit(kind, turn_epoch=0, role="user", text=str(text))
                 elif event_name == "StateChanged":
                     callback = lambda state: self._emit("StateChanged", state=str(state))
+                elif event_name == "PlaybackInterrupted":
+                    callback = lambda message=None: self._emit("PlaybackInterrupted", turn_epoch=0)
                 else:
                     callback = lambda message=None, kind=event_name: self._emit(kind, message=str(message or ""))
                 try:
@@ -584,8 +586,8 @@ class LegacyVoiceBackend:
         except Exception as exc:
             self._mic_test_listener = None
             _disconnect_connections(self._listener_connections)
-            self._emit("Error", code="mic_test_start_failed",
-                       message=f"{type(exc).__name__}: {exc}", recoverable=True)
+            self._emit("Error", operation="start_mic_test", code="mic_test_start_failed",
+                       message=f"{type(exc).__name__}: {exc}")
             return False
 
     def _on_mic_test_finished(self, listener: Any) -> None:
@@ -652,6 +654,7 @@ class LegacyVoiceBackend:
                         self._events.put(VoiceEvent(mapped, dict(raw), float(self._clock())))
                 except Exception as exc:
                     self._events.put(VoiceEvent("AsrError", {
+                        "turn_epoch": 0,
                         "code": "event_drain_failed",
                         "message": f"{type(exc).__name__}: {exc}",
                     }, float(self._clock())))
@@ -681,7 +684,7 @@ class LegacyVoiceBackend:
                         played_frames=max(0, int(supplied.get("played_frames", 0) or 0)),
                     )
             except (TypeError, ValueError, OverflowError) as exc:
-                self._emit("Error", code="levels_unavailable", message=str(exc), recoverable=True)
+                self._emit("Error", operation="poll_levels", code="levels_unavailable", message=str(exc))
         return self._last_levels
 
     def diagnostics(self) -> dict[str, Any]:
