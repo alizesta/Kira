@@ -747,6 +747,7 @@ class Speaker(QObject):
             sess.paths[0] = str(path)
             sess.input_done = True
             if str(path).lower().endswith(".wav") and self._activate_native_session(sess):
+                self._native_python_audio = False
                 try:
                     volume = float(self.settings.get("voice_volume", 0.9))
                 except (TypeError, ValueError):
