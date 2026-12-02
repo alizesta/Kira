@@ -185,6 +185,10 @@ class ShenavaASRAdapter:
         worker = self._runtime_worker
         return worker.poll_events() if worker is not None else []
 
+    @property
+    def supports_async(self):
+        return self._runtime_worker is not None
+
     def transcribe_file(self, path, model_id):
         if not self._native_enabled():
             from . import local_voice
@@ -403,10 +407,7 @@ class ASRManager:
     @property
     def supports_async(self):
         with self._lock:
-            adapter = self._active_adapter
-            return callable(getattr(adapter, "submit_async", None)) and callable(
-                getattr(adapter, "poll_events", None)
-            )
+            return bool(getattr(self._active_adapter, "supports_async", False))
 
     def submit_async(self, audio, sample_rate, settings=None):
         with self._lock:
