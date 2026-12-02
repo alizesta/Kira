@@ -748,7 +748,7 @@ class DesktopTools:
             + ". ممکن است برای بعضی پردازه‌ها دسترسی Administrator لازم باشد."
         )
 
-    def window_set_state(self, a: dict) -> str:    def window_set_state(self, a: dict) -> str:
+    def window_set_state(self, a: dict) -> str:
         w = self.resolve(a["window"])
         self.b.show(w["hwnd"], a["state"])
         self._sleep(0.3)
