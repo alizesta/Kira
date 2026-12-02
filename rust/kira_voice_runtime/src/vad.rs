@@ -42,11 +42,20 @@ impl VadConfig {
         if self.sample_rate_hz == 0 || self.block_samples == 0 {
             return Err(AudioError::InvalidConfiguration("VAD sample rate and block size must be positive"));
         }
-        if self.block_samples < 16 || self.calibration_blocks == 0 || self.onset_blocks == 0
-            || self.pre_roll_blocks == 0 || self.barge_calibration_blocks == 0 || self.barge_blocks == 0
-            || self.max_segment_ms == 0
+        if self.block_samples != 512 {
+            return Err(AudioError::InvalidConfiguration("VAD currently preserves the Python 512-sample block contract"));
+        }
+        if self.calibration_blocks == 0 || self.onset_blocks == 0 || self.pre_roll_blocks == 0
+            || self.barge_calibration_blocks == 0 || self.barge_blocks == 0 || self.max_segment_ms == 0
         {
             return Err(AudioError::InvalidConfiguration("VAD block counts and segment duration must be positive"));
+        }
+        if self.calibration_blocks > 4_096 || self.pre_roll_blocks > 4_096
+            || self.onset_blocks > 4_096 || self.barge_calibration_blocks > 4_096
+            || self.barge_blocks > 4_096 || self.max_segment_ms > 120_000
+            || self.min_voiced_ms > self.max_segment_ms
+        {
+            return Err(AudioError::InvalidConfiguration("VAD configuration exceeds safe memory or duration limits"));
         }
         if self.block_samples != 512 {
             return Err(AudioError::InvalidConfiguration("VAD currently preserves the Python 512-sample block contract"));
@@ -65,10 +74,21 @@ impl VadConfig {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SpeechEventKind { Started, BargeIn, Segment, RejectedNoise }
 
+#[derive(Debug)]
 pub enum SpeechEvent<'a> {
     Started { barge_in: bool },
     Segment { samples: &'a [f32], voiced_samples: usize, denoised: bool },
     RejectedNoise,
+}
+impl SpeechEvent<'_> {
+    pub fn kind(&self) -> SpeechEventKind {
+        match self {
+            Self::Started { barge_in: true } => SpeechEventKind::BargeIn,
+            Self::Started { barge_in: false } => SpeechEventKind::Started,
+            Self::Segment { .. } => SpeechEventKind::Segment,
+            Self::RejectedNoise => SpeechEventKind::RejectedNoise,
+        }
+    }
 }
 
 struct BandLevelMeter {
@@ -406,12 +426,10 @@ impl VadSegmenter {
             .checked_add(config.pre_roll_blocks * config.block_samples)
             .and_then(|v| v.checked_add(config.block_samples))
             .ok_or(AudioError::InvalidConfiguration("VAD segment buffer capacity overflow"))?;
-        let mut segment = Vec::with_capacity(reserve);
-        segment.resize(0, 0.0);
-        let mut processed = Vec::with_capacity(reserve);
-        processed.resize(reserve, 0.0);
         let pre_capacity = config.pre_roll_blocks.checked_mul(config.block_samples)
             .ok_or(AudioError::InvalidConfiguration("VAD pre-roll capacity overflow"))?;
+        let mut segment = Vec::with_capacity(reserve);
+        let processed = vec![0.0; reserve];
         let denoiser = SpectralNoiseReducer::new(reserve, config.calibration_blocks)?;
         let sensitivity = f32::from(config.sensitivity.clamp(50, 200));
         let factor = 100.0 / sensitivity;
