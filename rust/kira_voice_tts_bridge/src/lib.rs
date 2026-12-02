@@ -1,7 +1,6 @@
 use kira_voice_runtime::{
     enumerate_devices, AudioBuffer, AudioError, AudioPlaybackRuntime, AudioResult,
-    EndpointId, PiperProcessBackend, PiperWavAdapter, RuntimeEvent, SampleFormat,
-    TtsCancellationToken, TtsEngineKind, TtsEvent, TtsProfileSnapshot,
+    PiperProcessBackend, PiperWavAdapter, TtsEngineKind, TtsEvent, TtsProfileSnapshot,
     TtsProsodySnapshot, TtsRequest, TtsScheduler, TtsSchedulerConfig,
 };
 use pyo3::{exceptions::{PyRuntimeError, PyValueError}, prelude::*, types::PyDict};
@@ -56,14 +55,13 @@ impl PyTtsRuntime {
         python_path: String,
         project_root: String,
         temp_dir: String,
-        output_device: &str,
+        output_device: String,
         initial_turn_epoch: u64,
         synthesis_timeout_seconds: u64,
     ) -> PyResult<Self> {
         if !(5..=120).contains(&synthesis_timeout_seconds) {
             return Err(PyValueError::new_err("synthesis timeout must be between 5 and 120 seconds"));
         }
-        let output_device = output_device.to_owned();
         let create = move || -> AudioResult<(AudioPlaybackRuntime, TtsScheduler)> {
             let endpoint = if output_device.trim().is_empty() {
                 None
@@ -223,8 +221,14 @@ impl PyTtsRuntime {
                     push_event(py, &mut output, "synthesis_failed", request_id, turn_epoch, Some(&message))?;
                 }
                 TtsEvent::SynthesisCancelled { request_id, turn_epoch } => {
-                    if let Some(state) = self.requests.get_mut(&request_id) {
+                    let remove = if let Some(state) = self.requests.get_mut(&request_id) {
                         state.cancelled = true;
+                        state.submitted_frames == state.reclaimed_frames
+                    } else {
+                        false
+                    };
+                    if remove {
+                        self.requests.remove(&request_id);
                     }
                     push_event(py, &mut output, "synthesis_cancelled", request_id, turn_epoch, None)?;
                 }
@@ -367,16 +371,20 @@ impl PyTtsRuntime {
         for buffer in reclaimed {
             let Some(meta) = self.submitted_frames.pop_front() else { break; };
             let frame_count = meta.frame_count;
+            let mut completed = false;
+            let mut cancelled_complete = false;
             if let Some(state) = self.requests.get_mut(&meta.request_id) {
                 if state.turn_epoch == meta.turn_epoch {
                     state.reclaimed_frames = state.reclaimed_frames.saturating_add(frame_count);
-                    if !state.cancelled && state.reclaimed_frames >= state.expected_frames {
-                        push_event(py, events, "playback_finished", meta.request_id, meta.turn_epoch, None)?;
-                        self.requests.remove(&meta.request_id);
-                    } else if state.cancelled && state.reclaimed_frames >= state.submitted_frames {
-                        self.requests.remove(&meta.request_id);
-                    }
+                    completed = !state.cancelled && state.reclaimed_frames >= state.expected_frames;
+                    cancelled_complete = state.cancelled && state.reclaimed_frames >= state.submitted_frames;
                 }
+            }
+            if completed {
+                push_event(py, events, "playback_finished", meta.request_id, meta.turn_epoch, None)?;
+                self.requests.remove(&meta.request_id);
+            } else if cancelled_complete {
+                self.requests.remove(&meta.request_id);
             }
             let _ = buffer.valid_samples();
         }
