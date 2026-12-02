@@ -248,9 +248,6 @@ class Listener(QThread):
     def _cancel_pending_asr(self):
         self._asr_generation += 1
         self._native_asr_epochs.clear()
-        if self._turn_hold is not None:
-            self._turn_hold.reset()
-            self._pending, self._pending_until, self._pending_since = "", 0.0, 0.0
         while True:
             try:
                 self._asr_jobs.get_nowait()
