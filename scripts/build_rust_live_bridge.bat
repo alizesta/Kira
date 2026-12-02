@@ -40,7 +40,7 @@ if errorlevel 1 (
     exit /b 1
 )
 set "KIRA_LIVE_WHEEL="
-for %%F in (target\wheels\kira_voice_live_bridge-*.whl) do set "KIRA_LIVE_WHEEL=%%F"
+for %%F in (target\wheels\kira_voice_live_bridge-*.whl) do if exist "%%F" set "KIRA_LIVE_WHEEL=%%F"
 if not defined KIRA_LIVE_WHEEL (
     popd
     echo ERROR: Maturin did not produce kira_voice_live_bridge wheel.
