@@ -1,7 +1,5 @@
 from __future__ import annotations
 
-import logging
-import tempfile
 import traceback
 import unittest
 from pathlib import Path
