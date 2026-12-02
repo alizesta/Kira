@@ -41,6 +41,8 @@ pub enum EndpointDirection { Input, Output }
 pub struct DeviceMetrics {
     pub captured_samples: u64,
     pub played_samples: u64,
+    pub played_frames: u64,
+    pub output_level_frame_index: u64,
     pub capture_drops: u64,
     pub playback_underruns: u64,
     pub callback_errors: u64,
@@ -52,6 +54,8 @@ struct SharedMetrics {
     output_error_pending: AtomicBool,
     captured_samples: AtomicU64,
     played_samples: AtomicU64,
+    played_frames: AtomicU64,
+    output_level_frame_index: AtomicU64,
     capture_drops: AtomicU64,
     playback_underruns: AtomicU64,
     callback_errors: AtomicU64,
@@ -164,10 +168,14 @@ impl AudioDeviceRuntime {
         events
     }
     pub fn output_latency_frames(&self) -> u64 { self.metrics.output_latency_frames.load(Ordering::Acquire) }
+    /// Sample-clock frame index at which the most recent RMS level is predicted to be audible.
+    pub fn output_level_frame_index(&self) -> u64 { self.metrics.output_level_frame_index.load(Ordering::Acquire) }
     pub fn metrics(&self) -> DeviceMetrics {
         DeviceMetrics {
             captured_samples: self.metrics.captured_samples.load(Ordering::Relaxed),
             played_samples: self.metrics.played_samples.load(Ordering::Relaxed),
+            played_frames: self.metrics.played_frames.load(Ordering::Relaxed),
+            output_level_frame_index: self.output_level_frame_index(),
             capture_drops: self.metrics.capture_drops.load(Ordering::Relaxed),
             playback_underruns: self.metrics.playback_underruns.load(Ordering::Relaxed),
             callback_errors: self.metrics.callback_errors.load(Ordering::Relaxed),
@@ -426,7 +434,7 @@ fn build_output(device: &Device, epoch: Arc<AtomicU64>, metrics: Arc<SharedMetri
             move |data, info| {
                 callback_count.fetch_add(1, Ordering::Relaxed);
                 render_f32(data, &mut queue_consumer, &mut returned_producer, &mut current, &mut offset,
-                    &mut seen_epoch, &callback_epoch, &callback_outstanding, &callback_metrics, sample_rate, info);
+                    &mut seen_epoch, &callback_epoch, &callback_outstanding, &callback_metrics, sample_rate, channels, info);
             },
             move |_| { error_metrics.output_failed.store(true, Ordering::Release); error_metrics.output_error_pending.store(true, Ordering::Release); error_metrics.callback_errors.fetch_add(1, Ordering::Relaxed); }, None),
         CpalFormat::I16 => device.build_output_stream::<i16, _, _>(&config,
@@ -455,7 +463,7 @@ fn build_output(device: &Device, epoch: Arc<AtomicU64>, metrics: Arc<SharedMetri
 fn render_f32(
     data: &mut [f32], queue: &mut SpscConsumer<AudioBuffer>, returned: &mut SpscProducer<AudioBuffer>,
     current: &mut Option<AudioBuffer>, offset: &mut usize, seen_epoch: &mut u64, epoch: &AtomicU64,
-    outstanding: &AtomicUsize, metrics: &SharedMetrics, sample_rate: u32, info: &cpal::OutputCallbackInfo,
+    outstanding: &AtomicUsize, metrics: &SharedMetrics, sample_rate: u32, channels: u16, info: &cpal::OutputCallbackInfo,
 ) {
     let active = epoch.load(Ordering::Acquire);
     if active != *seen_epoch {
@@ -465,6 +473,7 @@ fn render_f32(
         metrics.output_level_bits.store(0.0f32.to_bits(), Ordering::Release);
         metrics.played_samples.fetch_add(data.len() as u64, Ordering::Relaxed);
         record_latency(metrics, sample_rate, info);
+        record_level_frame(metrics, data.len() / usize::from(channels));
         return;
     }
     if data.is_empty() { return; }
@@ -476,6 +485,7 @@ fn render_f32(
     metrics.output_level_bits.store((square_sum / data.len() as f32).sqrt().to_bits(), Ordering::Release);
     metrics.played_samples.fetch_add(data.len() as u64, Ordering::Relaxed);
     record_latency(metrics, sample_rate, info);
+    record_level_frame(metrics, data.len() / usize::from(channels));
 }
 
 fn render_i16(
@@ -586,6 +596,13 @@ fn return_buffer(current: &mut Option<AudioBuffer>, returned: &mut SpscProducer<
             metrics.callback_errors.fetch_add(1, Ordering::Relaxed);
         }
     }
+}
+
+
+fn record_level_frame(metrics: &SharedMetrics, frames: usize) {
+    let end = metrics.played_frames.fetch_add(frames as u64, Ordering::AcqRel).saturating_add(frames as u64);
+    let audible_frame = end.saturating_add(metrics.output_latency_frames.load(Ordering::Acquire));
+    metrics.output_level_frame_index.store(audible_frame, Ordering::Release);
 }
 
 fn record_latency(metrics: &SharedMetrics, sample_rate: u32, info: &cpal::OutputCallbackInfo) {
