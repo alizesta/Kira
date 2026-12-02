@@ -30,6 +30,31 @@ class CharacterRegistryTests(unittest.TestCase):
             self.assertTrue(profile["built_in"])
             self.assertTrue((Path(folder) / "characters" / "profiles.json").is_file())
 
+    def test_existing_kira_profile_migrates_core_without_losing_notes_or_custom_traits(self):
+        with tempfile.TemporaryDirectory() as folder:
+            registry = CharacterRegistry(folder)
+            legacy_traits = {
+                "playfulness": 0.78, "warmth": 0.76, "curiosity": 0.72, "confidence": 0.78,
+                "assertiveness": 0.62, "teasing": 0.68, "empathy": 0.84, "independence": 0.58,
+                "patience": 0.33, "carefulness": 0.76,
+            }
+            registry.update(
+                "kira",
+                system_prompt="Obsolete built-in Kira prompt",
+                notes="Keep informal Persian and remember our project context.",
+                traits=legacy_traits,
+            )
+
+            reloaded = CharacterRegistry(folder)
+            profile = reloaded.get("kira")
+            self.assertEqual(profile["system_prompt"], KIRA_PROFILE["system_prompt"])
+            self.assertEqual(profile["description"], KIRA_PROFILE["description"])
+            self.assertEqual(profile["notes"], "Keep informal Persian and remember our project context.")
+            self.assertEqual(profile["traits"]["warmth"], KIRA_PROFILE["traits"]["warmth"])
+            self.assertEqual(profile["traits"]["teasing"], KIRA_PROFILE["traits"]["teasing"])
+            # An intentional non-stock setting survives the bundled personality update.
+            self.assertEqual(profile["traits"]["patience"], 0.33)
+
     def test_create_update_reload_activate_and_delete_custom_profile(self):
         with tempfile.TemporaryDirectory() as folder:
             registry = CharacterRegistry(folder)
