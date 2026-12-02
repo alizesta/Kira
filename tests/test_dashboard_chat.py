@@ -21,6 +21,8 @@ _APP = QApplication.instance() or QApplication([])
 
 class BubbleTests(unittest.TestCase):
     def test_edit_and_copy_actions_have_distinct_links(self):
+        from PySide6.QtCore import QUrl
+
         context = SimpleNamespace(
             state=SimpleNamespace(_chat_action_seq=0, _chat_action_texts={}),
             session=SimpleNamespace(view=QTextBrowser()),
@@ -30,6 +32,41 @@ class BubbleTests(unittest.TestCase):
         html = controller.chat_actions_html("user", "متن آزمایشی")
         self.assertIn("kira-action:/message/copy/1", html)
         self.assertIn("kira-action:/message/edit/1", html)
+
+    def test_edit_action_fills_composer_without_touching_clipboard(self):
+        from PySide6.QtCore import QUrl
+
+        state = SimpleNamespace(_chat_action_texts={"1": "متن برای ویرایش"})
+        editor_state = {"text": "", "focused": False, "cursor": None}
+        editor = SimpleNamespace(
+            setText=lambda value: editor_state.__setitem__("text", value),
+            setFocus=lambda: editor_state.__setitem__("focused", True),
+            moveCursor=lambda value: editor_state.__setitem__("cursor", value),
+        )
+        controller = object.__new__(SessionController)
+        controller.context = SimpleNamespace(
+            state=state,
+            views=SimpleNamespace(input=editor),
+            session=SimpleNamespace(busy=False),
+        )
+        with mock.patch("kira.ui.main_window_session.QApplication.clipboard") as clipboard:
+            controller.handle_chat_link(QUrl("kira-action:/message/edit/1"))
+        self.assertEqual(editor_state["text"], "متن برای ویرایش")
+        self.assertTrue(editor_state["focused"])
+        clipboard.assert_not_called()
+
+    def test_copy_action_still_uses_clipboard(self):
+        from PySide6.QtCore import QUrl
+
+        controller = object.__new__(SessionController)
+        controller.context = SimpleNamespace(
+            state=SimpleNamespace(_chat_action_texts={"1": "متن برای کپی"}),
+            views=SimpleNamespace(input=None),
+        )
+        controller.set_status = lambda _status: None
+        with mock.patch("kira.ui.main_window_session.QApplication.clipboard") as clipboard:
+            controller.handle_chat_link(QUrl("kira-action:/message/copy/1"))
+        clipboard.return_value.setText.assert_called_once_with("متن برای کپی")
 
     def test_assistant_bubble_has_avatar_text_and_time(self):
         html = dashboard_chat.bubble_html("assistant", "Hey there", "ltr", stamp="8:18 PM", avatar_url=dashboard_chat.AVATAR_URL)
