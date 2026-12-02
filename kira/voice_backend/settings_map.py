@@ -30,7 +30,7 @@ VOICE_SETTING_SPECS: tuple[VoiceSettingSpec, ...] = (
     VoiceSettingSpec("stt_language", "stt_lang", "currentText"),
     VoiceSettingSpec("stream_speech", "stream_chk", "isChecked"),
     VoiceSettingSpec("voice_engine", "voice_engine", "currentData"),
-    VoiceSettingSpec("tts_engine", "tts_engine", "currentData"),
+    VoiceSettingSpec("tts_engine"),  # derived from default_tts_backend; keep legacy Piper/Kitten callers in sync
     VoiceSettingSpec("default_tts_backend", "tts_backend", "currentData"),
     VoiceSettingSpec("gemini_voice", "gemini_voice", "currentData"),
     VoiceSettingSpec("kitten_model", "kitten_model", "currentData"),
@@ -102,4 +102,13 @@ def collect_page_values(page: Any) -> dict[str, Any]:
 
 def apply_page_values(settings: dict[str, Any], page: Any) -> dict[str, Any]:
     """Collect and persist VoicePage values with the legacy key names unchanged."""
-    return apply_voice_settings(settings, collect_page_values(page))
+    values = collect_page_values(page)
+    selected_backend = str(values.get("default_tts_backend") or "").strip().lower()
+    if selected_backend not in {"piper", "kitten", "gemini_cloud"}:
+        selected_backend = str(settings.get("default_tts_backend") or "piper").strip().lower()
+        values["default_tts_backend"] = selected_backend
+    values["tts_engine"] = (
+        selected_backend if selected_backend in {"piper", "kitten"}
+        else str(settings.get("tts_engine") or "piper").strip().lower()
+    )
+    return apply_voice_settings(settings, values)
