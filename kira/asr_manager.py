@@ -278,12 +278,13 @@ class ASRManager:
 
     def set_settings(self, settings=None):
         """Share the live Voice settings with adapters that expose optional configuration."""
-        if settings is not None:
-            self._settings = settings if isinstance(settings, dict) else {}
-        for adapter in self._adapters.values():
-            setter = getattr(adapter, "set_settings", None)
-            if callable(setter):
-                setter(self._settings)
+        with self._lock:
+            if settings is not None:
+                self._settings = settings if isinstance(settings, dict) else {}
+            for adapter in self._adapters.values():
+                setter = getattr(adapter, "set_settings", None)
+                if callable(setter):
+                    setter(self._settings)
 
     @staticmethod
     def _configuration_key(adapter, settings):
