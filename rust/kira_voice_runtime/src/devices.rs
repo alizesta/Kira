@@ -19,6 +19,9 @@ impl EndpointId {
     pub fn legacy(name: impl Into<String>) -> Self {
         Self { host_api: String::new(), name: name.into(), index: None }
     }
+    pub fn host_aware(host_api: impl Into<String>, name: impl Into<String>, index: Option<usize>) -> Self {
+        Self { host_api: host_api.into(), name: name.into(), index }
+    }
     pub fn stable_key(&self) -> String {
         match self.index {
             Some(index) => format!("{}|{}|{}", self.host_api, self.name, index),
