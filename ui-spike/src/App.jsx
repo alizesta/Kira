@@ -11,11 +11,12 @@ function Glyph({ children }) { return <span className="glyph" aria-hidden="true"
 
 export default function App() {
  const [lang,setLang]=useState("fa"), [tier,setTier]=useState("refract"), [glow,setGlow]=useState(true);
- const [input,setInput]=useState(""), [reply,setReply]=useState(""), [streaming,setStreaming]=useState(false), [elapsed,setElapsed]=useState(0);
+ const [input,setInput]=useState(""), [reply,setReply]=useState(""), [streaming,setStreaming]=useState(false), [elapsed,setElapsed]=useState(0), [bridgeStats,setBridgeStats]=useState("");
  const timer=useRef(null), t=words[lang], rtl=lang==="fa";
  useEffect(()=>()=>clearInterval(timer.current),[]);
  const stream=()=>{ clearInterval(timer.current); setReply(""); setElapsed(0); setStreaming(true); let n=0; const start=performance.now(); timer.current=setInterval(()=>{ n=Math.min(answer.length,n+3); setReply(answer.slice(0,n)); setElapsed(performance.now()-start); if(n===answer.length){clearInterval(timer.current);setStreaming(false);} },60); };
  const send=()=>{if(input.trim()){clearInterval(timer.current);setStreaming(false);setReply(input.trim());setInput("");}};
+ const benchmarkBridge=async()=>{const bridge=window.kiraQtBridge;if(!bridge?.ping)return;const samples=[];for(let i=0;i<500;i++){const start=performance.now();await new Promise(resolve=>bridge.ping("kira-ui-g0-ping",()=>{samples.push(performance.now()-start);resolve();}));}samples.sort((x,y)=>x-y);const median=(samples[249]+samples[250])/2;const p95=samples[Math.ceil(samples.length*.95)-1];setBridgeStats(`median ${median.toFixed(2)} ms · P95 ${p95.toFixed(2)} ms · n=500`);};
  return <main className={"app "+(glow?"glow":"")} dir={rtl?"rtl":"ltr"} data-tier={tier}>
   <div className="backdrop" {...(tier === "refract" ? { "data-glisse-backdrop": "" } : {})}><i className="orb a"/><i className="orb b"/><i className="grid"/></div>
   <header className="top"><div className="brand"><b className="logo">✧</b><div><strong>{t.title}</strong><small>{t.subtitle}</small></div></div><div className="top-actions"><span className="live"/>{t.ready}<Button size="sm" onClick={()=>setLang(rtl?"en":"fa")}>{t.language}: {rtl?"FA":"EN"}</Button></div></header>
@@ -33,7 +34,7 @@ export default function App() {
    <aside className="side">
     <GlassSurface className="profile"><div className="portrait">K</div><h2>Kira</h2><small>AI Companion</small><p className="status">● {t.ready}</p></GlassSurface>
     <GlassSurface className="controls"><h3>Spike controls</h3><label htmlFor="tier">{t.quality}</label><select id="tier" value={tier} onChange={e=>setTier(e.target.value)}><option value="flat">{t.flat}</option><option value="frost">{t.frost}</option><option value="refract">{t.refract}</option></select><div className="switch"><span>{t.glow}</span><Switch checked={glow} onCheckedChange={setGlow}/></div></GlassSurface>
-    <GlassSurface className="telemetry"><h3>Spike telemetry</h3><p><span>Reply elapsed</span><b>{elapsed?Math.round(elapsed)+" ms":"—"}</b></p><p><span>Stream</span><b>{streaming?"active":"idle"}</b></p><p><span>Tier</span><b>{tier}</b></p></GlassSurface>
+    <GlassSurface className="telemetry"><h3>Spike telemetry</h3><p><span>Reply elapsed</span><b>{elapsed?Math.round(elapsed)+" ms":"—"}</b></p><p><span>Stream</span><b>{streaming?"active":"idle"}</b></p><p><span>Tier</span><b>{tier}</b></p><Button size="sm" onClick={benchmarkBridge} disabled={!window.kiraQtBridge}>QWebChannel ×500</Button><small className="bridge-stats">{bridgeStats || "Qt bridge probe available in Qt host"}</small></GlassSurface>
    </aside>
   </div>
   <footer><span>Kira UI platform spike</span><span>React · Vite · Glisse · Offline bundle</span></footer>
