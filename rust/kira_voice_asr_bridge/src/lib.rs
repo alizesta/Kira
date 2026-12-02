@@ -18,6 +18,7 @@ impl PySherpaAsrEngine {
     #[new]
     #[pyo3(signature = (host_path, model_path, tokens_path, threads=4, timeout_seconds=30))]
     fn new(
+        py: Python<'_>,
         host_path: String,
         model_path: String,
         tokens_path: String,
@@ -33,7 +34,7 @@ impl PySherpaAsrEngine {
         ).map_err(|error| PyValueError::new_err(error.to_string()))?;
         let mut engine = SherpaAsrEngine::new(config)
             .map_err(|error| PyRuntimeError::new_err(error.to_string()))?;
-        engine.warmup()
+        py.allow_threads(|| engine.warmup())
             .map_err(|error| PyRuntimeError::new_err(error.to_string()))?;
         Ok(Self {
             engine: Some(engine),
@@ -65,6 +66,9 @@ impl PySherpaAsrEngine {
         }
         if samples.is_empty() {
             return Ok(());
+        }
+        if samples.len() > 400_000 {
+            return Err(PyValueError::new_err("ASR utterance exceeds the 25-second sample limit"));
         }
         let count = u64::try_from(samples.len())
             .map_err(|_| PyValueError::new_err("audio chunk exceeds the sample clock range"))?;
@@ -146,12 +150,12 @@ impl PySherpaAsrEngine {
         Ok(output)
     }
 
-    fn close(&mut self) {
+    fn close(&mut self, py: Python<'_>) {
         if let Some(mut engine) = self.engine.take() {
             if let Some(epoch) = self.active_epoch.take() {
                 let _ = engine.cancel_turn(epoch);
             }
-            drop(engine);
+            py.allow_threads(move || drop(engine));
         }
     }
 
