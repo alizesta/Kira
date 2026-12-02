@@ -172,6 +172,10 @@ def get_weather(args: dict) -> str:
     if len(query) < 2 or len(query) > 120:
         raise ToolError("نام شهر را مشخص کن؛ مثلاً «تهران، ایران».")
     try:
+        query = netguard.safe_query(query, limit=120)
+    except netguard.GuardError as exc:
+        raise ToolError(f"مکان برای ارسال به سرویس هواشناسی امن نیست: {exc}") from exc
+    try:
         days = max(1, min(int((args or {}).get("days", 3)), 5))
     except (TypeError, ValueError, OverflowError):
         days = 3
