@@ -51,7 +51,7 @@ All are isolated under ui-spike; no dependency was added to requirements.txt or 
 - PySide6 currently declares a broad supported range (>=6.7,<7) in requirements.txt. The actual installed Qt/Chromium build and availability of QtWebEngineWidgets on the owner's machine are not yet verified.
 - QWebEngineView is the Qt WebEngine widget; QWebChannel is the Qt transport exposed to the page. No Core bridge or round-trip benchmark is wired into this prototype yet.
 - Tauri 2 on Windows uses the system WebView2 runtime. Its scaffold is separate from the PySide6 host; the same built frontend is intended to be loaded in both.
-- DWM Mica/Acrylic support is already guarded by kira/winfx.py and Windows build 22621+. The owner must verify the actual OS build and visual result.
+- DWM Mica/Acrylic support is already guarded by kira/winfx.py and Windows build 22621+. The Qt host exposes an off/Mica/Acrylic selector. The Tauri scaffold does not yet implement a custom DWM backdrop integration; record its native default window behavior separately. The owner must verify the actual OS build and visual result.
 
 ## 5. Owner-run commands
 
@@ -83,7 +83,7 @@ The Qt host requires PySide6.QtWebEngineWidgets in the active environment. Tauri
 | Streaming demo at 50 updates/sec; dropped frames/input lag | OWNER PENDING | OWNER PENDING |
 | Idle / scroll / streaming working set | OWNER PENDING | OWNER PENDING |
 | GPU engine utilization and sampling interval | OWNER PENDING | OWNER PENDING |
-| Mica/Acrylic and window-frame behavior | OWNER PENDING | OWNER PENDING |
+| Mica/Acrylic and window-frame behavior | OWNER PENDING | Native default only; OWNER PENDING |
 | Black/white artifacts, flicker, hit testing | OWNER PENDING | OWNER PENDING |
 | QWebChannel median/P95 over >=500 fixed-payload round trips | NOT IMPLEMENTED | N/A |
 
