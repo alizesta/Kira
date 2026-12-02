@@ -1,4 +1,6 @@
+import tempfile
 import unittest
+from pathlib import Path
 from unittest import mock
 
 from kira import websearch as ws
@@ -430,7 +432,13 @@ class GeminiQuotaBackoffTests(unittest.TestCase):
         with ws._GEMINI_SEARCH_STATE_LOCK:
             ws._GEMINI_SEARCH_KEY_COOLDOWNS.clear()
             ws._GEMINI_SEARCH_GLOBAL_COOLDOWN_UNTIL = 0.0
+            ws._GEMINI_SEARCH_QUOTA_STATE_LOADED = False
+        self._quota_path_patch = mock.patch.object(ws, "_gemini_search_quota_state_path", return_value=None)
+        self._quota_path_patch.start()
         ws._CACHE.clear()
+
+    def tearDown(self):
+        self._quota_path_patch.stop()
 
     def test_http_429_stops_same_key_model_chain_and_skips_key_during_cooldown(self):
         response = Resp(status=429, js={"error": {"status": "RESOURCE_EXHAUSTED", "message": "quota exceeded"}})
@@ -442,6 +450,26 @@ class GeminiQuotaBackoffTests(unittest.TestCase):
                 ws.gemini_search("query 2", "limited-key", "gemini-3.8-flash")
         post.assert_called_once()
         self.assertGreater(ws._gemini_key_cooldown_remaining("limited-key"), 0)
+
+    def test_key_and_daily_cooldowns_survive_process_state_reload(self):
+        with tempfile.TemporaryDirectory() as directory:
+            state_path = Path(directory) / "gemini_search_quota.json"
+            with mock.patch.object(ws, "_gemini_search_quota_state_path", return_value=state_path):
+                ws._cooldown_gemini_search_key("persisted-key", "text_grounding", "gemini-3.8-flash")
+                self.assertTrue(ws._pause_gemini_search_for_day_if_all_routes_limited(
+                    (("persisted-key", "gemini-3.8-flash", "route-a"),)
+                ))
+                self.assertTrue(state_path.exists())
+                self.assertNotIn("persisted-key", state_path.read_text(encoding="utf-8"))
+
+                with ws._GEMINI_SEARCH_STATE_LOCK:
+                    ws._GEMINI_SEARCH_KEY_COOLDOWNS.clear()
+                    ws._GEMINI_SEARCH_GLOBAL_COOLDOWN_UNTIL = 0.0
+                    ws._GEMINI_SEARCH_QUOTA_STATE_LOADED = False
+
+                self.assertGreater(ws._gemini_key_cooldown_remaining("persisted-key"), 0)
+                self.assertGreater(ws._gemini_global_cooldown_remaining(), 0)
+
 
     def test_secondary_google_route_is_attempted_before_tavily_after_primary_429(self):
         events = []

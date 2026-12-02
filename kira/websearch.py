@@ -12,10 +12,12 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import re
 import threading
 import time
 from datetime import date
+from pathlib import Path
 from html import unescape
 from urllib.parse import parse_qs, unquote, urlparse
 
@@ -41,6 +43,7 @@ _DEFAULT_GEMINI_SEARCH_MODELS = (
 _GEMINI_SEARCH_STATE_LOCK = threading.RLock()
 _GEMINI_SEARCH_KEY_COOLDOWNS: dict[str, float] = {}
 _GEMINI_SEARCH_GLOBAL_COOLDOWN_UNTIL = 0.0
+_GEMINI_SEARCH_QUOTA_STATE_LOADED = False
 
 
 class SearchError(Exception):
@@ -352,12 +355,87 @@ def _gemini_search_models(primary: str | None = None) -> tuple[str, ...]:
     return tuple(candidates)
 
 
+def _gemini_search_quota_state_path() -> Path | None:
+    """Return Kira's local quota-state file path without creating directories."""
+    try:
+        from . import config
+        data_dir = getattr(config, "DATA_DIR", None)
+        return Path(data_dir) / "logs" / "gemini_search_quota.json" if data_dir else None
+    except Exception:  # noqa: BLE001 - quota persistence must not break search
+        return None
+
+
+def _load_gemini_search_quota_state() -> None:
+    """Load cooldown expiry timestamps once per process; the file contains key hashes only."""
+    global _GEMINI_SEARCH_QUOTA_STATE_LOADED, _GEMINI_SEARCH_GLOBAL_COOLDOWN_UNTIL
+    with _GEMINI_SEARCH_STATE_LOCK:
+        if _GEMINI_SEARCH_QUOTA_STATE_LOADED:
+            return
+        _GEMINI_SEARCH_QUOTA_STATE_LOADED = True
+        path = _gemini_search_quota_state_path()
+        if path is None:
+            return
+        try:
+            state = json.loads(path.read_text(encoding="utf-8"))
+            if not isinstance(state, dict):
+                return
+            now_wall, now_mono = time.time(), time.monotonic()
+            keys = state.get("keys") or {}
+            if isinstance(keys, dict):
+                for fingerprint, expiry in keys.items():
+                    if not isinstance(fingerprint, str) or not re.fullmatch(r"[0-9a-f]{16}", fingerprint):
+                        continue
+                    remaining = float(expiry) - now_wall
+                    if remaining > 0:
+                        _GEMINI_SEARCH_KEY_COOLDOWNS[fingerprint] = now_mono + min(
+                            remaining, GEMINI_SEARCH_KEY_COOLDOWN_SECONDS
+                        )
+            global_remaining = float(state.get("global_expires_at") or 0) - now_wall
+            if global_remaining > 0:
+                _GEMINI_SEARCH_GLOBAL_COOLDOWN_UNTIL = now_mono + min(
+                    global_remaining, GEMINI_SEARCH_DAILY_COOLDOWN_SECONDS
+                )
+        except (OSError, TypeError, ValueError):
+            return
+
+
+def _save_gemini_search_quota_state() -> None:
+    """Atomically persist active cooldowns; failures never affect the search result."""
+    path = _gemini_search_quota_state_path()
+    if path is None:
+        return
+    try:
+        with _GEMINI_SEARCH_STATE_LOCK:
+            now_mono, now_wall = time.monotonic(), time.time()
+            keys = {
+                fingerprint: now_wall + (expires_at - now_mono)
+                for fingerprint, expires_at in _GEMINI_SEARCH_KEY_COOLDOWNS.items()
+                if expires_at > now_mono
+            }
+            global_expires_at = (
+                now_wall + (_GEMINI_SEARCH_GLOBAL_COOLDOWN_UNTIL - now_mono)
+                if _GEMINI_SEARCH_GLOBAL_COOLDOWN_UNTIL > now_mono else 0.0
+            )
+            path.parent.mkdir(parents=True, exist_ok=True)
+            payload = {
+                "version": 1,
+                "keys": keys,
+                "global_expires_at": global_expires_at,
+            }
+            temporary = path.with_name(path.name + f".{os.getpid()}.tmp")
+            temporary.write_text(json.dumps(payload, separators=(",", ":")), encoding="utf-8")
+            temporary.replace(path)
+    except Exception:  # noqa: BLE001 - disk/logging failures must not interrupt search
+        return
+
+
 def _gemini_key_fingerprint(api_key: str) -> str:
     """Non-reversible identifier used for per-key cooldown state and safe trace events."""
     return hashlib.sha256(str(api_key or "").strip().encode("utf-8")).hexdigest()[:16]
 
 
 def _gemini_key_cooldown_remaining(api_key: str) -> float:
+    _load_gemini_search_quota_state()
     fingerprint = _gemini_key_fingerprint(api_key)
     now = time.monotonic()
     with _GEMINI_SEARCH_STATE_LOCK:
@@ -369,6 +447,7 @@ def _gemini_key_cooldown_remaining(api_key: str) -> float:
 
 
 def _gemini_global_cooldown_remaining() -> float:
+    _load_gemini_search_quota_state()
     global _GEMINI_SEARCH_GLOBAL_COOLDOWN_UNTIL
     now = time.monotonic()
     with _GEMINI_SEARCH_STATE_LOCK:
@@ -379,6 +458,7 @@ def _gemini_global_cooldown_remaining() -> float:
 
 
 def _cooldown_gemini_search_key(api_key: str, operation: str, model: str, route_id: str = "") -> None:
+    _load_gemini_search_quota_state()
     fingerprint = _gemini_key_fingerprint(api_key)
     now = time.monotonic()
     with _GEMINI_SEARCH_STATE_LOCK:
@@ -386,6 +466,7 @@ def _cooldown_gemini_search_key(api_key: str, operation: str, model: str, route_
             _GEMINI_SEARCH_KEY_COOLDOWNS.get(fingerprint, 0.0),
             now + GEMINI_SEARCH_KEY_COOLDOWN_SECONDS,
         )
+    _save_gemini_search_quota_state()
     _trace_gemini_search(
         "web_search_quota_cooldown",
         operation,
@@ -400,6 +481,7 @@ def _cooldown_gemini_search_key(api_key: str, operation: str, model: str, route_
 
 def _pause_gemini_search_for_day_if_all_routes_limited(credentials, operation: str = "text_grounding") -> bool:
     """Pause Google grounding for a day only when every distinct configured key is rate-limited."""
+    _load_gemini_search_quota_state()
     global _GEMINI_SEARCH_GLOBAL_COOLDOWN_UNTIL
     fingerprints = {_gemini_key_fingerprint(item[0]) for item in credentials if item and item[0]}
     if not fingerprints:
@@ -412,6 +494,7 @@ def _pause_gemini_search_for_day_if_all_routes_limited(credentials, operation: s
             _GEMINI_SEARCH_GLOBAL_COOLDOWN_UNTIL,
             now + GEMINI_SEARCH_DAILY_COOLDOWN_SECONDS,
         )
+    _save_gemini_search_quota_state()
     _trace_gemini_search(
         "web_search_global_quota_pause",
         operation,
