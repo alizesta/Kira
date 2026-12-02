@@ -85,6 +85,7 @@ class VoiceApplicationService(VoiceService):
         self._stream_cloud_text = ""
         self._stream_emotion = None
         self.asr_manager = asr_manager if asr_manager is not None else ASRManager()
+        self.asr_manager.set_settings(self._settings)
         self.listener_factory = listener_factory
         self.on_heard = on_heard
         self.on_interrupted = on_interrupted
