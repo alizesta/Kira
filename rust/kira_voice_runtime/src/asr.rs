@@ -1,0 +1,513 @@
+//! Process-isolated Shenava CTC integration. All process I/O and decoding run
+//! on a dedicated worker thread; capture/DSP callbacks never wait for ASR.
+use crate::{AudioError, AudioFrame, AudioResult, AudioSpec, RuntimeEvent, SampleFormat};
+use serde_json::{json, Value};
+use std::{
+    env,
+    fs,
+    io::{self, BufRead, Write},
+    path::{Path, PathBuf},
+    process::{Child, ChildStdin, Command, Stdio},
+    sync::mpsc::{self, Receiver, RecvTimeoutError, SyncSender, TryRecvError},
+    thread::{self, JoinHandle},
+    time::{Duration, Instant},
+};
+
+const MAX_SAMPLE_COUNT: usize = 400_000;
+const MAX_PROTOCOL_LINE_BYTES: usize = 16 * 1024 * 1024;
+const READY_TIMEOUT: Duration = Duration::from_secs(120);
+const DEFAULT_INFERENCE_TIMEOUT: Duration = Duration::from_secs(30);
+
+#[derive(Debug, Clone)]
+pub struct SherpaAsrConfig {
+    pub host_path: PathBuf,
+    pub model_path: PathBuf,
+    pub tokens_path: PathBuf,
+    pub threads: u8,
+    pub inference_timeout: Duration,
+}
+
+impl SherpaAsrConfig {
+    pub fn new(
+        host_path: impl Into<PathBuf>,
+        model_path: impl Into<PathBuf>,
+        tokens_path: impl Into<PathBuf>,
+        threads: u8,
+        inference_timeout: Duration,
+    ) -> AudioResult<Self> {
+        if !(1..=8).contains(&threads) {
+            return Err(AudioError::InvalidConfiguration("ASR threads must be between 1 and 8"));
+        }
+        if !(Duration::from_secs(5)..=Duration::from_secs(120)).contains(&inference_timeout) {
+            return Err(AudioError::InvalidConfiguration("ASR inference timeout must be between 5 and 120 seconds"));
+        }
+        let config = Self {
+            host_path: host_path.into(),
+            model_path: model_path.into(),
+            tokens_path: tokens_path.into(),
+            threads,
+            inference_timeout,
+        };
+        for (label, path) in [
+            ("ASR host executable", config.host_path.as_path()),
+            ("Shenava model", config.model_path.as_path()),
+            ("Shenava tokens", config.tokens_path.as_path()),
+        ] {
+            if !path.is_file() {
+                return Err(AudioError::EngineFailure(format!("{label} is missing: {}", path.display())));
+            }
+        }
+        Ok(config)
+    }
+
+    /// Resolve explicit deployment paths. No model download or cache mutation occurs here.
+    pub fn from_environment() -> AudioResult<Self> {
+        let host = env::var_os("KIRA_ASR_RUST_HOST")
+            .map(PathBuf::from)
+            .ok_or(AudioError::InvalidConfiguration("KIRA_ASR_RUST_HOST is not configured"))?;
+        let model = env::var_os("KIRA_ASR_MODEL")
+            .map(PathBuf::from)
+            .ok_or(AudioError::InvalidConfiguration("KIRA_ASR_MODEL is not configured"))?;
+        let tokens = env::var_os("KIRA_ASR_TOKENS")
+            .map(PathBuf::from)
+            .ok_or(AudioError::InvalidConfiguration("KIRA_ASR_TOKENS is not configured"))?;
+        let threads = env::var("KIRA_ASR_THREADS")
+            .ok()
+            .and_then(|value| value.parse::<u8>().ok())
+            .unwrap_or(4)
+            .clamp(1, 8);
+        let timeout_seconds = env::var("KIRA_ASR_TIMEOUT_SECONDS")
+            .ok()
+            .and_then(|value| value.parse::<u64>().ok())
+            .unwrap_or(DEFAULT_INFERENCE_TIMEOUT.as_secs())
+            .clamp(5, 120);
+        Self::new(host, model, tokens, threads, Duration::from_secs(timeout_seconds))
+    }
+}
+
+enum WorkerCommand {
+    Transcribe { job_id: u64, turn_epoch: u64, samples: Vec<f32> },
+    Cancel { turn_epoch: u64 },
+    Shutdown,
+}
+
+pub struct SherpaAsrEngine {
+    commands: SyncSender<WorkerCommand>,
+    events: Receiver<RuntimeEvent>,
+    worker: Option<JoinHandle<()>>,
+    active_turn: Option<u64>,
+    samples: Vec<f32>,
+    next_job_id: u64,
+}
+
+impl SherpaAsrEngine {
+    pub fn new(config: SherpaAsrConfig) -> AudioResult<Self> {
+        let (command_tx, command_rx) = mpsc::sync_channel(2);
+        let (event_tx, event_rx) = mpsc::channel();
+        let worker = thread::Builder::new()
+            .name("Kira-Sherpa-ASR".to_owned())
+            .spawn(move || asr_worker(config, command_rx, event_tx))
+            .map_err(|error| AudioError::EngineFailure(format!("could not start ASR worker: {error}")))?;
+        Ok(Self {
+            commands: command_tx,
+            events: event_rx,
+            worker: Some(worker),
+            active_turn: None,
+            samples: Vec::with_capacity(MAX_SAMPLE_COUNT),
+            next_job_id: 1,
+        })
+    }
+
+    fn send(&self, command: WorkerCommand) -> AudioResult<()> {
+        self.commands.send(command)
+            .map_err(|_| AudioError::EngineFailure("ASR worker has stopped".to_owned()))
+    }
+}
+
+impl crate::AsrEngine for SherpaAsrEngine {
+    fn start_turn(&mut self, turn_epoch: u64, input_spec: AudioSpec) -> AudioResult<()> {
+        if self.active_turn.is_some() {
+            return Err(AudioError::InvalidState("an ASR turn is already active"));
+        }
+        if input_spec.sample_rate_hz() != 16_000
+            || input_spec.channels() != 1
+            || input_spec.format() != SampleFormat::F32
+        {
+            return Err(AudioError::UnsupportedFormat("Shenava requires mono F32 audio at 16 kHz"));
+        }
+        self.samples.clear();
+        self.active_turn = Some(turn_epoch);
+        Ok(())
+    }
+
+    fn submit(&mut self, frame: AudioFrame) -> AudioResult<()> {
+        let active_epoch = self.active_turn.ok_or(AudioError::InvalidState("no active ASR turn"))?;
+        if frame.metadata.turn_epoch != active_epoch {
+            return Err(AudioError::Cancelled { turn_epoch: frame.metadata.turn_epoch });
+        }
+        if frame.spec.sample_rate_hz() != 16_000
+            || frame.spec.channels() != 1
+            || frame.spec.format() != SampleFormat::F32
+        {
+            return Err(AudioError::UnsupportedFormat("Shenava accepts only mono F32 frames at 16 kHz"));
+        }
+        let input = frame.buffer.f32()?;
+        let new_len = self.samples.len().checked_add(input.len())
+            .ok_or(AudioError::InvalidBuffer("ASR utterance sample count overflow"))?;
+        if new_len > MAX_SAMPLE_COUNT {
+            return Err(AudioError::InvalidBuffer("ASR utterance exceeds the 25-second limit"));
+        }
+        if input.iter().any(|sample| !sample.is_finite()) {
+            return Err(AudioError::InvalidBuffer("ASR input contains a non-finite sample"));
+        }
+        self.samples.extend_from_slice(input);
+        Ok(())
+    }
+
+    fn finish_turn(&mut self, turn_epoch: u64) -> AudioResult<()> {
+        if self.active_turn != Some(turn_epoch) {
+            return Err(AudioError::InvalidState("finish_turn epoch does not match the active ASR turn"));
+        }
+        if self.samples.is_empty() {
+            self.active_turn = None;
+            return Err(AudioError::InvalidBuffer("ASR utterance is empty"));
+        }
+        let job_id = self.next_job_id;
+        self.next_job_id = self.next_job_id.checked_add(1)
+            .ok_or(AudioError::InvalidState("ASR job identifier exhausted"))?;
+        let samples = std::mem::replace(&mut self.samples, Vec::with_capacity(MAX_SAMPLE_COUNT));
+        self.active_turn = None;
+        self.send(WorkerCommand::Transcribe { job_id, turn_epoch, samples })
+    }
+
+    fn cancel_turn(&mut self, turn_epoch: u64) -> AudioResult<()> {
+        if self.active_turn == Some(turn_epoch) {
+            self.active_turn = None;
+            self.samples.clear();
+        }
+        self.send(WorkerCommand::Cancel { turn_epoch })
+    }
+
+    fn drain_events(&mut self) -> AudioResult<Vec<RuntimeEvent>> {
+        let mut drained = Vec::new();
+        loop {
+            match self.events.try_recv() {
+                Ok(event) => drained.push(event),
+                Err(TryRecvError::Empty) => break,
+                Err(TryRecvError::Disconnected) => {
+                    if drained.is_empty() {
+                        return Err(AudioError::EngineFailure("ASR worker event channel disconnected".to_owned()));
+                    }
+                    break;
+                }
+            }
+        }
+        Ok(drained)
+    }
+}
+
+impl Drop for SherpaAsrEngine {
+    fn drop(&mut self) {
+        let _ = self.commands.send(WorkerCommand::Shutdown);
+        if let Some(worker) = self.worker.take() {
+            let _ = worker.join();
+        }
+    }
+}
+
+struct HostProcess {
+    child: Child,
+    stdin: ChildStdin,
+    responses: Receiver<Result<String, String>>,
+}
+
+fn read_bounded_line(reader: &mut impl BufRead) -> io::Result<Option<String>> {
+    let mut bytes = Vec::with_capacity(256);
+    loop {
+        let available = reader.fill_buf()?;
+        if available.is_empty() {
+            if bytes.is_empty() {
+                return Ok(None);
+            }
+            break;
+        }
+        let count = available.iter().position(|byte| *byte == b'\n')
+            .map(|index| index + 1)
+            .unwrap_or(available.len());
+        if bytes.len().saturating_add(count) > MAX_PROTOCOL_LINE_BYTES {
+            return Err(io::Error::new(io::ErrorKind::InvalidData, "ASR host response exceeds protocol line limit"));
+        }
+        let finished = available.get(count.saturating_sub(1)) == Some(&b'\n');
+        bytes.extend_from_slice(&available[..count]);
+        reader.consume(count);
+        if finished {
+            break;
+        }
+    }
+    if bytes.last() == Some(&b'\n') { bytes.pop(); }
+    if bytes.last() == Some(&b'\r') { bytes.pop(); }
+    String::from_utf8(bytes)
+        .map(Some)
+        .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))
+}
+
+fn spawn_host(config: &SherpaAsrConfig) -> Result<HostProcess, String> {
+    for (label, path) in [
+        ("host", config.host_path.as_path()),
+        ("model", config.model_path.as_path()),
+        ("tokens", config.tokens_path.as_path()),
+    ] {
+        if !path.is_file() {
+            return Err(format!("ASR {label} file is missing: {}", path.display()));
+        }
+    }
+    let mut child = Command::new(&config.host_path)
+        .arg("--model").arg(&config.model_path)
+        .arg("--tokens").arg(&config.tokens_path)
+        .arg("--threads").arg(config.threads.to_string())
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .map_err(|error| format!("runtime_missing: could not start Sherpa host: {error}"))?;
+    let stdin = child.stdin.take()
+        .ok_or_else(|| "runtime_incompatible: Sherpa host stdin is unavailable".to_owned())?;
+    let stdout = child.stdout.take()
+        .ok_or_else(|| "runtime_incompatible: Sherpa host stdout is unavailable".to_owned())?;
+    let (response_tx, response_rx) = mpsc::channel();
+    thread::Builder::new()
+        .name("Kira-Sherpa-ASR-IPC".to_owned())
+        .spawn(move || {
+            let mut reader = io::BufReader::new(stdout);
+            loop {
+                match read_bounded_line(&mut reader) {
+                    Ok(Some(line)) => {
+                        if response_tx.send(Ok(line)).is_err() { break; }
+                    }
+                    Ok(None) => {
+                        let _ = response_tx.send(Err("Sherpa host closed stdout".to_owned()));
+                        break;
+                    }
+                    Err(error) => {
+                        let _ = response_tx.send(Err(format!("protocol_error: {error}")));
+                        break;
+                    }
+                }
+            }
+        })
+        .map_err(|error| format!("runtime_missing: could not start Sherpa IPC reader: {error}"))?;
+    let mut host = HostProcess { child, stdin, responses: response_rx };
+    let ready_line = host.responses.recv_timeout(READY_TIMEOUT)
+        .map_err(|error| format!("initialization_failed: Sherpa host readiness failed: {error}"))?
+        .map_err(|error| format!("runtime_incompatible: {error}"))?;
+    let ready: Value = serde_json::from_str(&ready_line)
+        .map_err(|error| format!("protocol_error: invalid Sherpa ready response: {error}"))?;
+    if ready.get("kind").and_then(Value::as_str) != Some("ready")
+        || ready.get("ok").and_then(Value::as_bool) != Some(true)
+    {
+        let code = ready.get("error_code").and_then(Value::as_str).unwrap_or("initialization_failed");
+        let message = ready.get("error").and_then(Value::as_str).unwrap_or("Sherpa host initialization failed");
+        let _ = host.child.kill();
+        let _ = host.child.wait();
+        return Err(format!("{code}: {message}"));
+    }
+    Ok(host)
+}
+
+fn terminate_host(host: &mut Option<HostProcess>) {
+    if let Some(mut process) = host.take() {
+        let _ = process.child.kill();
+        let _ = process.child.wait();
+    }
+}
+
+fn send_event(events: &mpsc::Sender<RuntimeEvent>, event: RuntimeEvent) {
+    let _ = events.send(event);
+}
+
+fn asr_worker(
+    config: SherpaAsrConfig,
+    commands: Receiver<WorkerCommand>,
+    events: mpsc::Sender<RuntimeEvent>,
+) {
+    let mut host: Option<HostProcess> = None;
+    while let Ok(command) = commands.recv() {
+        match command {
+            WorkerCommand::Shutdown => break,
+            WorkerCommand::Cancel { turn_epoch } => {
+                // A running Sherpa decode is synchronous; terminating its isolated
+                // process is the cancellation primitive and cannot block capture.
+                terminate_host(&mut host);
+                send_event(&events, RuntimeEvent::AsrError {
+                    turn_epoch,
+                    code: "cancelled".to_owned(),
+                    message: "ASR inference was cancelled".to_owned(),
+                });
+            }
+            WorkerCommand::Transcribe { job_id, turn_epoch, samples } => {
+                if host.is_none() {
+                    match spawn_host(&config) {
+                        Ok(process) => host = Some(process),
+                        Err(error) => {
+                            let (code, message) = split_error_code(&error);
+                            send_event(&events, RuntimeEvent::AsrError { turn_epoch, code, message });
+                            continue;
+                        }
+                    }
+                }
+                let Some(process) = host.as_mut() else { continue; };
+                let request = json!({
+                    "op": "transcribe",
+                    "job_id": job_id,
+                    "turn_epoch": turn_epoch,
+                    "sample_rate": 16_000,
+                    "samples": samples,
+                });
+                let serialized = match serde_json::to_string(&request) {
+                    Ok(value) if value.len() <= MAX_PROTOCOL_LINE_BYTES => value,
+                    Ok(_) => {
+                        send_event(&events, RuntimeEvent::AsrError {
+                            turn_epoch, code: "validation_failed".to_owned(),
+                            message: "ASR request exceeds protocol size limit".to_owned(),
+                        });
+                        continue;
+                    }
+                    Err(error) => {
+                        send_event(&events, RuntimeEvent::AsrError {
+                            turn_epoch, code: "validation_failed".to_owned(), message: error.to_string(),
+                        });
+                        continue;
+                    }
+                };
+                if let Err(error) = writeln!(process.stdin, "{serialized}").and_then(|_| process.stdin.flush()) {
+                    send_event(&events, RuntimeEvent::AsrError {
+                        turn_epoch, code: "runtime_incompatible".to_owned(),
+                        message: format!("could not send audio to Sherpa host: {error}"),
+                    });
+                    terminate_host(&mut host);
+                    continue;
+                }
+
+                let deadline = Instant::now() + config.inference_timeout;
+                let response_line = loop {
+                    match process.responses.try_recv() {
+                        Ok(Ok(line)) => break Some(Ok(line)),
+                        Ok(Err(error)) => break Some(Err(error)),
+                        Err(TryRecvError::Disconnected) => break Some(Err("Sherpa response channel disconnected".to_owned())),
+                        Err(TryRecvError::Empty) => {}
+                    }
+                    match commands.recv_timeout(Duration::from_millis(10)) {
+                        Ok(WorkerCommand::Cancel { turn_epoch: cancelled }) if cancelled == turn_epoch => {
+                            terminate_host(&mut host);
+                            send_event(&events, RuntimeEvent::AsrError {
+                                turn_epoch, code: "cancelled".to_owned(),
+                                message: "ASR inference was cancelled".to_owned(),
+                            });
+                            break None;
+                        }
+                        Ok(WorkerCommand::Cancel { turn_epoch: cancelled }) => {
+                            send_event(&events, RuntimeEvent::AsrError {
+                                turn_epoch: cancelled, code: "cancelled".to_owned(),
+                                message: "ASR turn was cancelled".to_owned(),
+                            });
+                        }
+                        Ok(WorkerCommand::Shutdown) => {
+                            terminate_host(&mut host);
+                            return;
+                        }
+                        Ok(WorkerCommand::Transcribe { turn_epoch: queued_epoch, .. }) => {
+                            send_event(&events, RuntimeEvent::AsrError {
+                                turn_epoch: queued_epoch, code: "runtime_incompatible".to_owned(),
+                                message: "ASR worker received an overlapping transcription job".to_owned(),
+                            });
+                        }
+                        Err(RecvTimeoutError::Disconnected) => {
+                            terminate_host(&mut host);
+                            return;
+                        }
+                        Err(RecvTimeoutError::Timeout) => {}
+                    }
+                    if Instant::now() >= deadline {
+                        terminate_host(&mut host);
+                        send_event(&events, RuntimeEvent::AsrError {
+                            turn_epoch, code: "inference_timeout".to_owned(),
+                            message: format!("Shenava inference exceeded {} seconds", config.inference_timeout.as_secs()),
+                        });
+                        break None;
+                    }
+                };
+                let Some(response_line) = response_line else { continue; };
+                let response_line = match response_line {
+                    Ok(line) => line,
+                    Err(error) => {
+                        send_event(&events, RuntimeEvent::AsrError {
+                            turn_epoch, code: "runtime_incompatible".to_owned(), message: error,
+                        });
+                        terminate_host(&mut host);
+                        continue;
+                    }
+                };
+                let response: Value = match serde_json::from_str(&response_line) {
+                    Ok(value) => value,
+                    Err(error) => {
+                        send_event(&events, RuntimeEvent::AsrError {
+                            turn_epoch, code: "protocol_error".to_owned(),
+                            message: format!("invalid Sherpa response: {error}"),
+                        });
+                        terminate_host(&mut host);
+                        continue;
+                    }
+                };
+                let response_job = response.get("job_id").and_then(Value::as_u64);
+                let response_epoch = response.get("turn_epoch").and_then(Value::as_u64);
+                if response.get("kind").and_then(Value::as_str) != Some("result")
+                    || response_job != Some(job_id) || response_epoch != Some(turn_epoch)
+                {
+                    send_event(&events, RuntimeEvent::AsrError {
+                        turn_epoch, code: "protocol_error".to_owned(),
+                        message: "Sherpa response job or turn identity did not match".to_owned(),
+                    });
+                    terminate_host(&mut host);
+                    continue;
+                }
+                if response.get("ok").and_then(Value::as_bool) == Some(true) {
+                    let text = response.get("text").and_then(Value::as_str).unwrap_or("").trim().to_owned();
+                    send_event(&events, RuntimeEvent::TranscriptFinal { turn_epoch, text });
+                } else {
+                    let code = response.get("error_code").and_then(Value::as_str).unwrap_or("inference_failed").to_owned();
+                    let message = response.get("error").and_then(Value::as_str).unwrap_or("Sherpa inference failed").to_owned();
+                    send_event(&events, RuntimeEvent::AsrError { turn_epoch, code, message });
+                }
+            }
+        }
+    }
+    terminate_host(&mut host);
+}
+
+fn split_error_code(error: &str) -> (String, String) {
+    match error.split_once(": ") {
+        Some((code, message)) if !code.is_empty() && code.len() <= 64 => (code.to_owned(), message.to_owned()),
+        _ => ("initialization_failed".to_owned(), error.to_owned()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn config_rejects_out_of_range_threads_and_timeouts() {
+        assert!(SherpaAsrConfig::new("host", "model", "tokens", 0, Duration::from_secs(30)).is_err());
+        assert!(SherpaAsrConfig::new("host", "model", "tokens", 9, Duration::from_secs(30)).is_err());
+        assert!(SherpaAsrConfig::new("host", "model", "tokens", 4, Duration::from_secs(4)).is_err());
+        assert!(SherpaAsrConfig::new("host", "model", "tokens", 4, Duration::from_secs(121)).is_err());
+    }
+
+    #[test]
+    fn error_code_parser_preserves_existing_ui_codes() {
+        assert_eq!(split_error_code("model_missing: weights not found"),
+            ("model_missing".to_owned(), "weights not found".to_owned()));
+        assert_eq!(split_error_code("plain failure"),
+            ("initialization_failed".to_owned(), "plain failure".to_owned()));
+    }
+}
