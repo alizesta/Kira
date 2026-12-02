@@ -461,7 +461,7 @@ impl PyTtsRuntime {
                     if remove_request {
                         self.requests.remove(&request_id);
                     }
-                    let event_type = if matches!(error, AudioError::Cancelled { .. }) {
+                    let event_type = if matches!(&error, AudioError::Cancelled { .. }) {
                         "playback_cancelled"
                     } else {
                         "playback_error"
