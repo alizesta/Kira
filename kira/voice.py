@@ -333,10 +333,9 @@ class Speaker(QObject):
             pass
 
     def _native_tts_enabled(self):
-        flag = str(os.environ.get("KIRA_TTS_RUST", "")).strip().lower()
-        return flag in {"1", "true", "yes", "on"} or str(
-            self.settings.get("local_voice_tts_runtime", "")
-        ).strip().lower() == "rust"
+        from .voice_backend.native_flags import resolve_native_flag
+
+        return resolve_native_flag("tts", self.settings).enabled
 
     def _ensure_native_tts(self, turn_epoch):
         if self._native_tts is not None:
