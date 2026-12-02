@@ -1,11 +1,12 @@
 use kira_voice_runtime::{
-    enumerate_devices, AudioBuffer, AudioError, AudioPlaybackRuntime, AudioResult,
+    decode_wav_for_output, enumerate_devices, AudioBuffer, AudioError, AudioPlaybackRuntime, AudioResult,
     PiperProcessBackend, PiperWavAdapter, RuntimeEvent, TtsEngineKind, TtsEvent, TtsProfileSnapshot,
     TtsProsodySnapshot, TtsRequest, TtsScheduler, TtsSchedulerConfig,
 };
 use pyo3::{exceptions::{PyRuntimeError, PyValueError}, prelude::*, types::PyDict};
 use std::{
     collections::{HashMap, VecDeque},
+    fs,
     path::PathBuf,
     time::Duration,
 };
@@ -184,6 +185,50 @@ impl PyTtsRuntime {
             .ok_or_else(|| PyRuntimeError::new_err("TTS runtime is closed"))?
             .submit(request, profile, sentence_index)
             .map_err(|error| PyRuntimeError::new_err(error.to_string()))
+    }
+
+    fn play_wav(
+        &mut self,
+        request_id: u64,
+        turn_epoch: u64,
+        character_id: String,
+        path: String,
+        volume_milli: u16,
+    ) -> PyResult<()> {
+        if turn_epoch != self.active_turn_epoch {
+            return Err(PyRuntimeError::new_err("WAV playback belongs to a stale turn"));
+        }
+        if request_id == 0 || volume_milli > 2000 || self.requests.contains_key(&request_id) {
+            return Err(PyValueError::new_err("WAV playback request identity or volume is invalid"));
+        }
+        let path = PathBuf::from(path);
+        let metadata = fs::metadata(&path)
+            .map_err(|error| PyRuntimeError::new_err(format!("could not inspect WAV file: {error}")))?;
+        if metadata.len() < 44 || metadata.len() > 64 * 1024 * 1024 {
+            return Err(PyValueError::new_err("WAV file is empty or exceeds the 64 MiB limit"));
+        }
+        let payload = fs::read(&path)
+            .map_err(|error| PyRuntimeError::new_err(format!("could not read WAV file: {error}")))?;
+        let device = self.device.as_ref()
+            .ok_or_else(|| PyRuntimeError::new_err("TTS runtime is closed"))?;
+        let (frames, envelope) = decode_wav_for_output(
+            &payload, device.output_spec, turn_epoch, volume_milli,
+        ).map_err(|error| PyValueError::new_err(error.to_string()))?;
+        let expected_frames = frames.iter().map(|frame| frame.frame_count()).sum();
+        self.requests.insert(request_id, RequestState {
+            turn_epoch,
+            character_id,
+            expected_frames,
+            submitted_frames: 0,
+            reclaimed_frames: 0,
+            start_frame: None,
+            envelope,
+            cancelled: false,
+        });
+        for frame in frames {
+            self.pending_frames.push_back(PendingFrame { request_id, turn_epoch, frame });
+        }
+        Ok(())
     }
 
     fn poll_events(&mut self, py: Python<'_>) -> PyResult<Vec<Py<PyDict>>> {
