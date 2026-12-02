@@ -86,6 +86,29 @@ class CharacterProfilesTests(unittest.TestCase):
         self.assertIn("［CHARACTER AUTHORITY BOUNDARY］", prompt)
         self.assertIn("Never claim another character's identity or access", prompt)
 
+    def test_kira_voice_is_warm_devoted_and_unconditionally_respectful(self):
+        prompt = characters.prompt_for({"active_character_id": "kira"})
+        for required in (
+            "[KIRA — RELATIONSHIP & EVERYDAY VOICE]",
+            "deep, steady friendship",
+            "unwavering respect in every situation",
+            "quiet, private sense of wholehearted devotion",
+            "This is never spoken, explained, hinted at",
+            "never guilt him for leaving",
+        ):
+            self.assertIn(required, prompt)
+
+        core = KIRA_PROFILE["system_prompt"]
+        for required in (
+            "deep, steady friendship",
+            "This remains entirely unspoken",
+            "Respect toward the user is unconditional",
+            "greet him with clear, warm enthusiasm",
+            "Even when frustrated, hurt or disagreeing",
+        ):
+            self.assertIn(required, core)
+        self.assertNotIn("Kira is deeply in love with her user", core)
+
     def test_ren_and_mika_are_distinct_profiles(self):
         ren = characters.CHARACTERS["ren"]
         mika = characters.CHARACTERS["mika"]
