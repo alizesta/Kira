@@ -304,16 +304,17 @@ mod tests {
     fn resampler_preserves_frame_metadata_and_converts_formats() {
         let input_spec = AudioSpec::new(24_000, 1, SampleFormat::I16).expect("input spec");
         let output_spec = AudioSpec::new(16_000, 2, SampleFormat::F32).expect("output spec");
-        let mut buffer = AudioBuffer::new(SampleFormat::F32, 8);
         let metadata = FrameMetadata { sequence: 3, first_sample_index: 24, captured_at_ns: 55, turn_epoch: 7 };
         let mut input_buffer = AudioBuffer::new(SampleFormat::I16, 6);
         input_buffer.i16_capacity_mut().expect("i16")[..3].copy_from_slice(&[0, 16384, 32767]);
         input_buffer.set_valid_samples(3).expect("valid");
         let input = AudioFrame::new(input_spec, metadata, input_buffer).expect("frame");
         let mut resampler = LinearResampler::new(input_spec, output_spec);
-        let count = resampler.process(&input, &mut buffer).expect("process");
-        assert_eq!(count, 4);
-        assert_eq!(buffer.valid_samples(), 4);
-        assert_eq!(metadata.turn_epoch, 7);
+        let output = resampler.process_frame(&input, AudioBuffer::new(SampleFormat::F32, 8)).expect("process");
+        assert_eq!(output.buffer.valid_samples(), 4);
+        assert_eq!(output.metadata.sequence, 3);
+        assert_eq!(output.metadata.first_sample_index, 16);
+        assert_eq!(output.metadata.captured_at_ns, 55);
+        assert_eq!(output.metadata.turn_epoch, 7);
     }
 }
