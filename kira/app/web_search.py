@@ -63,24 +63,26 @@ class WebSearchApplicationService:
 
     @staticmethod
     def gemini_credentials(settings: Mapping[str, Any]) -> tuple[str, str] | None:
-        """Resolve the first configured Google Route model; websearch owns model failover."""
-        for provider_id, config in (settings.get("providers") or {}).items():
+        """Resolve the highest-priority configured Google Route; websearch owns model failover."""
+        providers = settings.get("providers") or {}
+        routes = settings.get("routes") or []
+        for route in routes:
+            provider_id = route.get("provider")
+            config = providers.get(provider_id) or {}
             if (
                 "generativelanguage" in str(config.get("base_url") or "")
                 and str(config.get("api_key") or "").strip()
             ):
-                model = next(
-                    (
-                        route["model"]
-                        for route in settings.get("routes", [])
-                        if route.get("provider") == provider_id and route.get("model")
-                    ),
-                    "",
-                )
                 return (
                     str(config["api_key"]).strip(),
-                    str(model).removeprefix("models/") or "gemini-3.8-flash",
+                    str(route.get("model") or "").removeprefix("models/") or "gemini-3.8-flash",
                 )
+        for config in providers.values():
+            if (
+                "generativelanguage" in str(config.get("base_url") or "")
+                and str(config.get("api_key") or "").strip()
+            ):
+                return str(config["api_key"]).strip(), "gemini-3.8-flash"
         return None
 
     @classmethod
