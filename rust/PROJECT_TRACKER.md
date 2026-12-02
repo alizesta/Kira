@@ -109,7 +109,7 @@ Crate/module names are a starting proposal, not permission to duplicate an exist
 
 ## Voice Task 1 — Rust Runtime Crate, Contracts & Buffer Foundation
 
-**Status:** [ ] OPEN
+**Status:** [~] — @ChatGPT; implementing runtime contracts and bounded buffer foundation.
 
 **Depends on:** Voice Task 0.
 
