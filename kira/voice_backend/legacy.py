@@ -536,12 +536,64 @@ class LegacyVoiceBackend:
         self._emit("SettingsChanged", keys=sorted(key for key in values if key in VOICE_SETTING_KEYS))
         return dict(self.settings)
 
+    def start(self) -> bool:
+        if self._disposed:
+            return False
+        start = getattr(self.voice_service, "start_recording", None)
+        if not callable(start):
+            raise RuntimeError("Voice recording lifecycle is unavailable")
+        start()
+        return True
+
+    def stop(self) -> bool:
+        stopped = False
+        stop_recording = getattr(self.voice_service, "stop_recording", None)
+        if callable(stop_recording):
+            stop_recording()
+            stopped = True
+        return self.interrupt() or stopped
+
+    def speak(self, text: str, *, character_id: str | None = None, emotion: Any = None) -> Any:
+        value = str(text or "").strip()
+        if not value:
+            raise ValueError("speech text must not be empty")
+        speak = getattr(self.voice_service, "speak", None)
+        if not callable(speak):
+            raise RuntimeError("Voice speech service is unavailable")
+        return speak(value, character_id=character_id, emotion=emotion)
+
     def speak_test(self, text: str, *, character_id: str | None = None) -> Any:
         value = str(text or "").strip()
         if not value:
             raise ValueError("test speech text must not be empty")
         self.voice_service.speak(value, character_id=character_id)
         return True
+
+    def stream_reset(self, character_id: str | None = None) -> Any:
+        method = getattr(self.voice_service, "stream_reset", None)
+        if not callable(method):
+            raise RuntimeError("Voice streaming is unavailable")
+        return method(character_id=character_id)
+
+    def stream_text(
+        self, text: str, final: bool = False, *, character_id: str | None = None
+    ) -> Any:
+        method = getattr(self.voice_service, "stream_text", None)
+        if not callable(method):
+            raise RuntimeError("Voice streaming is unavailable")
+        return method(text, final=final, character_id=character_id)
+
+    def stream_end(self) -> Any:
+        method = getattr(self.voice_service, "stream_end", None)
+        if not callable(method):
+            raise RuntimeError("Voice streaming is unavailable")
+        return method()
+
+    def set_character_profile(self, character_id: str, profile: dict[str, Any]) -> Any:
+        method = getattr(self.voice_service, "set_character_tts_profile", None)
+        if not callable(method):
+            raise RuntimeError("Character TTS profiles are unavailable")
+        return method(character_id, profile)
 
     def play_file(self, path: str) -> Any:
         value = str(path or "").strip()
