@@ -14,7 +14,13 @@ from .contracts import (
     VoiceEvent,
 )
 from .legacy import LegacyVoiceBackend
-from .native_flags import NativeFlagResolver, NativeFlagState, resolve_native_flag, resolve_native_flags
+from .native_flags import (
+    NativeFlagResolver,
+    NativeFlagState,
+    resolve_native_flag,
+    resolve_native_flags,
+    set_native_settings_provider,
+)
 from .settings_map import (
     VOICE_SETTING_KEYS,
     VOICE_SETTING_SPECS,
@@ -43,5 +49,6 @@ __all__ = [
     "collect_page_values",
     "resolve_native_flag",
     "resolve_native_flags",
+    "set_native_settings_provider",
     "voice_settings_snapshot",
 ]
