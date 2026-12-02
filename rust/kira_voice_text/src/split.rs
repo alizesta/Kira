@@ -74,7 +74,7 @@ impl StreamSplitter {
             let pos = self.boundary(&self.buf, final_chunk).or_else(|| self.soft_cut(&self.buf));
             let Some(pos) = pos else { break; };
             let piece = self.buf[..pos].trim().to_owned();
-            self.buf = self.buf[pos..].trim_start_matches([' ', '\t']).to_owned();
+            self.buf = self.buf[pos..].trim_start_matches(|c| c == ' ' || c == '\t').to_owned();
             if piece.is_empty() { continue; }
             let combined = if self.carry.is_empty() { piece } else { format!("{} {}", self.carry, piece) };
             self.carry.clear();
