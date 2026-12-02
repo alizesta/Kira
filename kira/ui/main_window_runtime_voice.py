@@ -199,14 +199,14 @@ class RuntimeVoiceMixin:
                 + (f" جزئیات: {reason}" if reason else "")
             )
             return
-        self._record_voice_route(
-            "local",
-            reason or ("Gemini Live fallback" if fallback else "user selected Local"),
-        )
         self._voice_mode = "local_fallback" if fallback else "local_primary"
         self._set_mic_checked(True)
         try:
             self.start_listener()
+            self._record_voice_route(
+                "local",
+                reason or ("Gemini Live fallback" if fallback else "user selected Local"),
+            )
             self._sync_live_toggle(True)
             self._sync_voice_mode_badge()
             message = ("اتصال Gemini Live قطع شد؛ مکالمه به STT/TTS محلی منتقل شد."
@@ -319,9 +319,10 @@ class RuntimeVoiceMixin:
             if not api_key:
                 self._start_local_voice_fallback("کلید معتبر Google AI در بخش اتصالات انتخاب نشده است")
                 return
-            # The Rust TTS and Gemini Live bridges share one process device owner.
-            # Release Local playback before the full-duplex Live runtime opens.
-            self.context.services.voice_application_service.release_output_for_live_route()
+            # Local output and Gemini Live use the same exclusive process owner.
+            # Release Local playback through the backend before Live opens the devices.
+            backend = self.context.services.voice_application_service.backend
+            backend.release_output_for_live_route()
             interval_seconds, max_frames_per_minute = self.feature_controller(
                 "attachments_vision"
             ).live_video_budget()
@@ -357,7 +358,9 @@ class RuntimeVoiceMixin:
             worker.transcript.connect(self._on_gemini_transcript)
             worker.failed.connect(self._on_gemini_failed)
             worker.finished.connect(self._on_gemini_worker_finished)
-            worker.start()
+            backend.run_controller_command(
+                "gemini_live_start", worker.start, route="gemini_live"
+            )
         except Exception as exc:
             self._gemini_failure = f"{type(exc).__name__}: {exc}"
             self._start_local_voice_fallback(self._gemini_failure)
@@ -376,7 +379,15 @@ class RuntimeVoiceMixin:
             self.feature_controller("attachments_vision").set_live_video_active(False)
             worker = getattr(self, "_gemini_worker", None)
             if worker is not None and worker.isRunning():
-                worker.stop()
+                backend = self.context.services.voice_application_service.backend
+                try:
+                    backend.run_controller_command(
+                        "gemini_live_stop", worker.stop, route="gemini_live"
+                    )
+                except Exception as exc:
+                    self.feature_controller("session").on_voice_error(
+                        f"توقف Gemini Live ناموفق بود: {type(exc).__name__}: {exc}"
+                    )
             if getattr(self, "_voice_mode", "") in ("local_fallback", "local_primary", "local_stt"):
                 self.stop_listener()
             wake = self.context.views.wake_btn
@@ -499,12 +510,12 @@ class RuntimeVoiceMixin:
     def start_listener(self):
         if not bool(self.context.services.settings.get("realtime_asr_enabled", True)):
             return
-        self.context.services.voice_application_service.start_recording()
+        self.context.services.voice_application_service.backend.start_capture()
 
     def stop_listener(self):
         self.context.adapters.director.event("listening_stopped")
         self._clear_voice_preview()
-        self.context.services.voice_application_service.stop_recording()
+        self.context.services.voice_application_service.backend.stop_capture()
         self.feature_controller("session").set_status("st_ready")
         self.update_engine_label()
 
