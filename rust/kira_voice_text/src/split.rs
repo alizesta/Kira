@@ -97,8 +97,8 @@ pub fn strip_think(input: &str) -> String {
     for tag in ["think", "thinking", "analysis", "reasoning"] {
         let open = format!("<{tag}");
         let close = format!("</{tag}>");
-        if let Some(start) = value.to_lowercase().find(&open) {
-            if let Some(end) = value.to_lowercase()[start..].find(&close) {
+        if let Some(start) = value.to_ascii_lowercase().find(&open) {
+            if let Some(end) = value.to_ascii_lowercase()[start..].find(&close) {
                 value.replace_range(start..start+end+close.len(), "");
             } else { value.truncate(start); }
         }
