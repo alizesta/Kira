@@ -598,6 +598,10 @@ fn setup_with_resumption(base_setup: &Value, handle: Option<&str>) -> Result<Val
         resumption.insert("handle".to_owned(), Value::String(handle.to_owned()));
     }
     setup_object.insert("sessionResumption".to_owned(), Value::Object(resumption));
+    // Live sessions have finite context-based lifetimes (shorter when video is
+    // streamed). Sliding-window compression preserves long-running sessions.
+    setup_object.entry("contextWindowCompression".to_owned())
+        .or_insert_with(|| json!({"slidingWindow": {}}));
     Ok(setup)
 }
 
@@ -655,9 +659,13 @@ mod tests {
         let resumed = setup_with_resumption(&base, Some("fresh")).expect("setup should be valid");
         assert_eq!(resumed["setup"]["sessionResumption"]["handle"], "fresh");
         assert_eq!(resumed["setup"]["sessionResumption"]["transparent"], false);
+        assert_eq!(resumed["setup"]["contextWindowCompression"]["slidingWindow"], json!({}));
 
         let fresh = setup_with_resumption(&base, None).expect("setup should be valid");
         assert!(fresh["setup"]["sessionResumption"].get("handle").is_none());
+        let configured = json!({"setup": {"contextWindowCompression": {"triggerTokens": 8000}}});
+        let preserved = setup_with_resumption(&configured, None).expect("setup should be valid");
+        assert_eq!(preserved["setup"]["contextWindowCompression"]["triggerTokens"], 8000);
     }
 
     #[test]
