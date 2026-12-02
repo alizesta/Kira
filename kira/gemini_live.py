@@ -114,7 +114,7 @@ def build_live_connect_config(types, settings: dict, *, model: str, system_instr
             automatic_activity_detection=types.AutomaticActivityDetection(
                 start_of_speech_sensitivity=types.StartSensitivity.START_SENSITIVITY_HIGH,
                 end_of_speech_sensitivity=types.EndSensitivity.END_SENSITIVITY_HIGH,
-                prefix_padding_ms=120,
+                prefix_padding_ms=40,
                 silence_duration_ms=480,
             ),
             activity_handling=types.ActivityHandling.START_OF_ACTIVITY_INTERRUPTS,
