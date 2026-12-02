@@ -161,6 +161,20 @@ class RuntimeVoiceMixin:
         self.save_now()
         return resolve_google_api_key(self.context.services.settings, provider_id)
 
+    def _record_voice_route(self, route, reason=""):
+        """Publish the active route through the typed Voice facade."""
+        service = getattr(self.context.services, "voice_application_service", None)
+        backend = getattr(service, "backend", None)
+        set_route = getattr(backend, "set_route", None)
+        if callable(set_route):
+            try:
+                return set_route(route, reason)
+            except Exception as exc:
+                self.feature_controller("session").on_voice_error(
+                    f"ثبت مسیر صوتی ناموفق بود: {type(exc).__name__}: {exc}"
+                )
+        return None
+
     def _start_local_voice_fallback(self, reason="", *, fallback=True):
         """Start the existing local STT/chat/Piper path as fallback or selected primary."""
         if not getattr(self, "_voice_session_requested", False):
@@ -185,6 +199,10 @@ class RuntimeVoiceMixin:
                 + (f" جزئیات: {reason}" if reason else "")
             )
             return
+        self._record_voice_route(
+            "local",
+            reason or ("Gemini Live fallback" if fallback else "user selected Local"),
+        )
         self._voice_mode = "local_fallback" if fallback else "local_primary"
         self._set_mic_checked(True)
         try:
@@ -428,6 +446,7 @@ class RuntimeVoiceMixin:
             self._pending_gemini_start = True
             return
         self._pending_gemini_start = False
+        self._record_voice_route("gemini_live", "user selected Gemini Live")
         self._launch_gemini_live_worker()
 
     def set_realtime_asr(self, enabled):
