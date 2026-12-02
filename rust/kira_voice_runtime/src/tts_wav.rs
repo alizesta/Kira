@@ -1,0 +1,421 @@
+//! PCM-WAV adapters for the sentence synthesis contract.
+//!
+//! The adapters keep model/runtime hosting outside the device owner. Piper,
+//! Kitten and cloud integrations provide a WAV backend; this module validates
+//! and converts its output to the active CPAL F32 device specification.
+use crate::{
+    AudioBuffer, AudioError, AudioFrame, AudioResult, AudioSpec, FrameMetadata,
+    LinearResampler, SampleFormat, TtsCancellationToken, TtsEngine, TtsEngineKind,
+    TtsProfileSnapshot, TtsRequest, resampled_frame_count,
+};
+
+const MAX_WAV_BYTES: usize = 64 * 1024 * 1024;
+const MAX_WAV_SECONDS: u32 = 120;
+const MAX_WAV_CHANNELS: u16 = 8;
+const MIN_WAV_SAMPLE_RATE: u32 = 8_000;
+const MAX_WAV_SAMPLE_RATE: u32 = 192_000;
+
+#[derive(Debug, Clone, Copy)]
+struct WavFormat {
+    tag: u16,
+    channels: u16,
+    sample_rate: u32,
+    block_align: u16,
+    bits_per_sample: u16,
+}
+
+pub trait WavSynthesisBackend: Send + 'static {
+    /// Returns one completed WAV sentence. Implementations should check the
+    /// token during long network/process operations and terminate promptly.
+    fn synthesize_wav(
+        &mut self,
+        request: &TtsRequest,
+        profile: &TtsProfileSnapshot,
+        cancellation: &TtsCancellationToken,
+    ) -> AudioResult<Vec<u8>>;
+}
+
+pub struct PiperWavAdapter<B> {
+    backend: B,
+    output_spec: AudioSpec,
+}
+pub struct KittenWavAdapter<B> {
+    backend: B,
+    output_spec: AudioSpec,
+}
+pub struct CloudWavAdapter<B> {
+    backend: B,
+    output_spec: AudioSpec,
+}
+
+impl<B> PiperWavAdapter<B> {
+    pub fn new(backend: B, output_spec: AudioSpec) -> AudioResult<Self> {
+        validate_output_spec(output_spec)?;
+        Ok(Self { backend, output_spec })
+    }
+}
+impl<B> KittenWavAdapter<B> {
+    pub fn new(backend: B, output_spec: AudioSpec) -> AudioResult<Self> {
+        validate_output_spec(output_spec)?;
+        Ok(Self { backend, output_spec })
+    }
+}
+impl<B> CloudWavAdapter<B> {
+    pub fn new(backend: B, output_spec: AudioSpec) -> AudioResult<Self> {
+        validate_output_spec(output_spec)?;
+        Ok(Self { backend, output_spec })
+    }
+}
+
+fn validate_output_spec(spec: AudioSpec) -> AudioResult<()> {
+    if spec.format() != SampleFormat::F32 {
+        return Err(AudioError::UnsupportedFormat("TTS WAV adapters require an F32 device output specification"));
+    }
+    Ok(())
+}
+
+fn render_backend<B: WavSynthesisBackend>(
+    backend: &mut B,
+    expected_engine: TtsEngineKind,
+    output_spec: AudioSpec,
+    request: &TtsRequest,
+    profile: &TtsProfileSnapshot,
+    cancellation: &TtsCancellationToken,
+) -> AudioResult<Vec<AudioFrame>> {
+    profile.validate()?;
+    if profile.engine != expected_engine || request.character_id != profile.character_id {
+        return Err(AudioError::InvalidConfiguration("TTS adapter does not match the immutable character profile"));
+    }
+    if cancellation.is_cancelled() {
+        return Err(AudioError::Cancelled { turn_epoch: request.turn_epoch });
+    }
+    let payload = backend.synthesize_wav(request, profile, cancellation)?;
+    if cancellation.is_cancelled() {
+        return Err(AudioError::Cancelled { turn_epoch: request.turn_epoch });
+    }
+    let source_frames = decode_pcm_wav(&payload, request.turn_epoch)?;
+    let output_frames = convert_to_output_spec(source_frames, output_spec)?;
+    if cancellation.is_cancelled() {
+        return Err(AudioError::Cancelled { turn_epoch: request.turn_epoch });
+    }
+    Ok(output_frames)
+}
+
+macro_rules! impl_wav_tts_engine {
+    ($adapter:ident, $kind:expr) => {
+        impl<B: WavSynthesisBackend> TtsEngine for $adapter<B> {
+            fn synthesize(
+                &mut self,
+                request: &TtsRequest,
+                profile: &TtsProfileSnapshot,
+                cancellation: &TtsCancellationToken,
+            ) -> AudioResult<Vec<AudioFrame>> {
+                render_backend(
+                    &mut self.backend,
+                    $kind,
+                    self.output_spec,
+                    request,
+                    profile,
+                    cancellation,
+                )
+            }
+        }
+    };
+}
+impl_wav_tts_engine!(PiperWavAdapter, TtsEngineKind::Piper);
+impl_wav_tts_engine!(KittenWavAdapter, TtsEngineKind::Kitten);
+impl_wav_tts_engine!(CloudWavAdapter, TtsEngineKind::CloudWav);
+
+pub fn decode_pcm_wav(payload: &[u8], turn_epoch: u64) -> AudioResult<Vec<AudioFrame>> {
+    if payload.len() < 12 || payload.len() > MAX_WAV_BYTES
+        || &payload[0..4] != b"RIFF" || &payload[8..12] != b"WAVE"
+    {
+        return Err(AudioError::InvalidBuffer("TTS output is not a bounded RIFF/WAVE file"));
+    }
+    let riff_size = read_u32(payload, 4)? as usize;
+    let riff_end = riff_size.checked_add(8)
+        .ok_or(AudioError::InvalidBuffer("WAV RIFF length overflow"))?;
+    if riff_end > payload.len() || riff_end < 12 {
+        return Err(AudioError::InvalidBuffer("WAV RIFF length exceeds the payload"));
+    }
+
+    let mut format = None;
+    let mut data_range = None;
+    let mut cursor = 12usize;
+    while cursor.checked_add(8).is_some_and(|end| end <= riff_end) {
+        let chunk_id = &payload[cursor..cursor + 4];
+        let chunk_len = read_u32(payload, cursor + 4)? as usize;
+        let chunk_start = cursor + 8;
+        let chunk_end = chunk_start.checked_add(chunk_len)
+            .ok_or(AudioError::InvalidBuffer("WAV chunk length overflow"))?;
+        if chunk_end > riff_end {
+            return Err(AudioError::InvalidBuffer("WAV chunk exceeds the RIFF container"));
+        }
+        if chunk_id == b"fmt " {
+            if format.is_some() || chunk_len < 16 {
+                return Err(AudioError::InvalidBuffer("WAV format chunk is duplicated or truncated"));
+            }
+            format = Some(WavFormat {
+                tag: read_u16(payload, chunk_start)?,
+                channels: read_u16(payload, chunk_start + 2)?,
+                sample_rate: read_u32(payload, chunk_start + 4)?,
+                block_align: read_u16(payload, chunk_start + 12)?,
+                bits_per_sample: read_u16(payload, chunk_start + 14)?,
+            });
+        } else if chunk_id == b"data" {
+            if data_range.is_some() {
+                return Err(AudioError::InvalidBuffer("multiple WAV data chunks are unsupported"));
+            }
+            data_range = Some(chunk_start..chunk_end);
+        }
+        cursor = chunk_end.checked_add(chunk_len & 1)
+            .ok_or(AudioError::InvalidBuffer("WAV padding offset overflow"))?;
+    }
+
+    let format = format.ok_or(AudioError::InvalidBuffer("WAV format chunk is missing"))?;
+    let data_range = data_range.ok_or(AudioError::InvalidBuffer("WAV data chunk is missing"))?;
+    if !(1..=MAX_WAV_CHANNELS).contains(&format.channels)
+        || !(MIN_WAV_SAMPLE_RATE..=MAX_WAV_SAMPLE_RATE).contains(&format.sample_rate)
+    {
+        return Err(AudioError::InvalidConfiguration("WAV channel count or sample rate is outside supported bounds"));
+    }
+    let bytes_per_sample = match (format.tag, format.bits_per_sample) {
+        (1, 16) | (3, 32) => usize::from(format.bits_per_sample / 8),
+        _ => return Err(AudioError::UnsupportedFormat("TTS WAV supports PCM16 or IEEE-float32 only")),
+    };
+    let expected_align = usize::from(format.channels).checked_mul(bytes_per_sample)
+        .ok_or(AudioError::InvalidBuffer("WAV block alignment overflow"))?;
+    if usize::from(format.block_align) != expected_align {
+        return Err(AudioError::InvalidBuffer("WAV block alignment does not match its format"));
+    }
+    let data = &payload[data_range];
+    if data.is_empty() || data.len() % expected_align != 0 {
+        return Err(AudioError::InvalidBuffer("WAV data is empty or not frame-aligned"));
+    }
+    let frame_count = data.len() / expected_align;
+    let max_frames = (format.sample_rate as usize)
+        .checked_mul(MAX_WAV_SECONDS as usize)
+        .ok_or(AudioError::InvalidBuffer("WAV duration limit overflow"))?;
+    if frame_count > max_frames {
+        return Err(AudioError::InvalidBuffer("TTS WAV exceeds the 120-second limit"));
+    }
+
+    let spec = AudioSpec::new(format.sample_rate, format.channels, SampleFormat::F32)?;
+    let frames_per_packet = (format.sample_rate as usize / 50).max(1);
+    let mut output = Vec::with_capacity((frame_count + frames_per_packet - 1) / frames_per_packet);
+    let mut first_frame = 0usize;
+    while first_frame < frame_count {
+        let packet_frames = frames_per_packet.min(frame_count - first_frame);
+        let sample_count = packet_frames.checked_mul(usize::from(format.channels))
+            .ok_or(AudioError::InvalidBuffer("WAV packet sample count overflow"))?;
+        let mut buffer = AudioBuffer::new(SampleFormat::F32, sample_count);
+        let samples = buffer.f32_capacity_mut()?;
+        let sample_start = first_frame * usize::from(format.channels);
+        for (index, destination) in samples.iter_mut().enumerate() {
+            let byte_offset = (sample_start + index) * bytes_per_sample;
+            *destination = match (format.tag, format.bits_per_sample) {
+                (1, 16) => {
+                    let raw = i16::from_le_bytes([data[byte_offset], data[byte_offset + 1]]);
+                    f32::from(raw) / 32768.0
+                }
+                (3, 32) => {
+                    let raw = f32::from_le_bytes([
+                        data[byte_offset], data[byte_offset + 1],
+                        data[byte_offset + 2], data[byte_offset + 3],
+                    ]);
+                    if !raw.is_finite() {
+                        return Err(AudioError::InvalidBuffer("WAV float sample is not finite"));
+                    }
+                    raw.clamp(-1.0, 1.0)
+                }
+                _ => return Err(AudioError::UnsupportedFormat("unsupported WAV encoding")),
+            };
+        }
+        buffer.set_valid_samples(sample_count)?;
+        let sample_index = first_frame as u64;
+        let captured_at_ns = ((sample_index as u128) * 1_000_000_000u128
+            / u128::from(format.sample_rate)).min(u128::from(u64::MAX)) as u64;
+        output.push(AudioFrame::new(
+            spec,
+            FrameMetadata {
+                sequence: output.len() as u64,
+                first_sample_index: sample_index,
+                captured_at_ns,
+                turn_epoch,
+            },
+            buffer,
+        )?);
+        first_frame += packet_frames;
+    }
+    Ok(output)
+}
+
+fn convert_to_output_spec(
+    source_frames: Vec<AudioFrame>,
+    output_spec: AudioSpec,
+) -> AudioResult<Vec<AudioFrame>> {
+    validate_output_spec(output_spec)?;
+    let Some(first) = source_frames.first() else {
+        return Err(AudioError::InvalidBuffer("TTS WAV decoded no frames"));
+    };
+    let input_spec = first.spec;
+    if source_frames.iter().any(|frame| frame.spec != input_spec) {
+        return Err(AudioError::InvalidBuffer("decoded WAV frames changed format"));
+    }
+    if input_spec == output_spec {
+        return Ok(source_frames);
+    }
+    let mut resampler = LinearResampler::new(input_spec, output_spec);
+    let mut converted = Vec::with_capacity(source_frames.len());
+    for frame in source_frames {
+        let target_frames = resampled_frame_count(
+            frame.frame_count(),
+            input_spec.sample_rate_hz(),
+            output_spec.sample_rate_hz(),
+        )?.saturating_add(4);
+        let capacity_samples = output_spec.samples_for_frames(target_frames)?;
+        let output = AudioBuffer::new(SampleFormat::F32, capacity_samples);
+        let converted_frame = resampler.process_frame(&frame, output)?;
+        if converted_frame.frame_count() > 0 {
+            converted.push(converted_frame);
+        }
+    }
+    if converted.is_empty() {
+        return Err(AudioError::InvalidBuffer("WAV conversion produced no output frames"));
+    }
+    Ok(converted)
+}
+
+fn read_u16(bytes: &[u8], offset: usize) -> AudioResult<u16> {
+    let end = offset.checked_add(2)
+        .ok_or(AudioError::InvalidBuffer("WAV integer offset overflow"))?;
+    let raw = bytes.get(offset..end)
+        .ok_or(AudioError::InvalidBuffer("WAV integer field is truncated"))?;
+    Ok(u16::from_le_bytes([raw[0], raw[1]]))
+}
+fn read_u32(bytes: &[u8], offset: usize) -> AudioResult<u32> {
+    let end = offset.checked_add(4)
+        .ok_or(AudioError::InvalidBuffer("WAV integer offset overflow"))?;
+    let raw = bytes.get(offset..end)
+        .ok_or(AudioError::InvalidBuffer("WAV integer field is truncated"))?;
+    Ok(u32::from_le_bytes([raw[0], raw[1], raw[2], raw[3]]))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    fn pcm16_wav(channels: u16, rate: u32, samples: &[i16]) -> Vec<u8> {
+        let data_bytes = (samples.len() * 2) as u32;
+        let mut wav = Vec::with_capacity(44 + data_bytes as usize);
+        wav.extend_from_slice(b"RIFF");
+        wav.extend_from_slice(&(36 + data_bytes).to_le_bytes());
+        wav.extend_from_slice(b"WAVEfmt ");
+        wav.extend_from_slice(&16u32.to_le_bytes());
+        wav.extend_from_slice(&1u16.to_le_bytes());
+        wav.extend_from_slice(&channels.to_le_bytes());
+        wav.extend_from_slice(&rate.to_le_bytes());
+        let byte_rate = rate * u32::from(channels) * 2;
+        wav.extend_from_slice(&byte_rate.to_le_bytes());
+        wav.extend_from_slice(&(channels * 2).to_le_bytes());
+        wav.extend_from_slice(&16u16.to_le_bytes());
+        wav.extend_from_slice(b"data");
+        wav.extend_from_slice(&data_bytes.to_le_bytes());
+        for sample in samples {
+            wav.extend_from_slice(&sample.to_le_bytes());
+        }
+        wav
+    }
+
+    #[test]
+    fn decodes_pcm16_and_keeps_turn_and_sample_clock_metadata() {
+        let wav = pcm16_wav(1, 24_000, &[0, 16_384, -16_384, 32_767]);
+        let frames = decode_pcm_wav(&wav, 9).expect("decode WAV");
+        assert_eq!(frames.len(), 1);
+        assert_eq!(frames[0].metadata.turn_epoch, 9);
+        assert_eq!(frames[0].metadata.first_sample_index, 0);
+        assert_eq!(frames[0].spec.sample_rate_hz(), 24_000);
+        assert_eq!(frames[0].buffer.f32().expect("F32 samples"), &[0.0, 0.5, -0.5, 32_767.0 / 32_768.0]);
+    }
+
+    #[test]
+    fn rejects_truncated_or_oversized_wav_and_unsupported_sample_format() {
+        assert!(decode_pcm_wav(b"RIFF", 1).is_err());
+        let mut wav = pcm16_wav(1, 16_000, &[0, 1]);
+        wav[40..42].copy_from_slice(&24u16.to_le_bytes());
+        assert!(decode_pcm_wav(&wav, 1).is_err());
+        assert!(decode_pcm_wav(&vec![0; MAX_WAV_BYTES + 1], 1).is_err());
+    }
+
+    struct FixtureBackend {
+        calls: Arc<AtomicUsize>,
+        payload: Vec<u8>,
+    }
+    impl WavSynthesisBackend for FixtureBackend {
+        fn synthesize_wav(
+            &mut self,
+            _request: &TtsRequest,
+            _profile: &TtsProfileSnapshot,
+            cancellation: &TtsCancellationToken,
+        ) -> AudioResult<Vec<u8>> {
+            self.calls.fetch_add(1, Ordering::AcqRel);
+            if cancellation.is_cancelled() {
+                return Err(AudioError::Cancelled { turn_epoch: 1 });
+            }
+            Ok(self.payload.clone())
+        }
+    }
+
+    use std::sync::Arc;
+
+    fn profile(engine: TtsEngineKind) -> TtsProfileSnapshot {
+        TtsProfileSnapshot {
+            character_id: "kira".to_owned(),
+            engine,
+            voice_id: Some("mana".to_owned()),
+            model_id: Some("mana.onnx".to_owned()),
+            rate_milli: 1000,
+            volume_milli: 1000,
+            prosody: crate::TtsProsodySnapshot::default(),
+        }
+    }
+    fn request() -> TtsRequest {
+        TtsRequest {
+            request_id: 1,
+            turn_epoch: 1,
+            character_id: "kira".to_owned(),
+            text: "سلام".to_owned(),
+            voice_id: Some("mana".to_owned()),
+            model_id: Some("mana.onnx".to_owned()),
+            rate_milli: 1000,
+            volume_milli: 1000,
+        }
+    }
+
+    #[test]
+    fn piper_kitten_and_cloud_wav_adapters_share_the_checked_output_conversion() {
+        let wav = pcm16_wav(1, 24_000, &[0; 480]);
+        let output_spec = AudioSpec::new(48_000, 2, SampleFormat::F32).expect("output spec");
+        let calls = Arc::new(AtomicUsize::new(0));
+        let backend = FixtureBackend { calls: Arc::clone(&calls), payload: wav.clone() };
+        let mut piper = PiperWavAdapter::new(backend, output_spec).expect("Piper adapter");
+        let token = TtsCancellationToken::new_for_test();
+        let piper_frames = piper.synthesize(&request(), &profile(TtsEngineKind::Piper), &token)
+            .expect("Piper adapter synthesis");
+        assert_eq!(piper_frames[0].spec, output_spec);
+
+        let backend = FixtureBackend { calls: Arc::clone(&calls), payload: wav.clone() };
+        let mut kitten = KittenWavAdapter::new(backend, output_spec).expect("Kitten adapter");
+        let kitten_frames = kitten.synthesize(&request(), &profile(TtsEngineKind::Kitten), &token)
+            .expect("Kitten adapter synthesis");
+        assert_eq!(kitten_frames[0].spec, output_spec);
+
+        let backend = FixtureBackend { calls: Arc::clone(&calls), payload: wav };
+        let mut cloud = CloudWavAdapter::new(backend, output_spec).expect("cloud adapter");
+        let cloud_frames = cloud.synthesize(&request(), &profile(TtsEngineKind::CloudWav), &token)
+            .expect("cloud adapter synthesis");
+        assert_eq!(cloud_frames[0].spec, output_spec);
+        assert_eq!(calls.load(Ordering::Acquire), 3);
+    }
+}
