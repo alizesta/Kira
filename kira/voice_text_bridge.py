@@ -50,6 +50,8 @@ def call_rust(name, *args, settings=None):
 def apply_audio_effects_wav(payload, profile, settings=None):
     if not payload or not rust_enabled(settings):
         return None
+    if abs(float(profile.get("gain_db", 0.0))) < 1e-5 and abs(float(profile.get("pitch_semitones", 0.0))) < 0.025:
+        return bytes(payload)
     try:
         with wave.open(io.BytesIO(bytes(payload)), "rb") as source:
             channels = source.getnchannels()
