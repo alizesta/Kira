@@ -152,7 +152,7 @@ class VoicePageModelSelectionTests(unittest.TestCase):
         self.assertEqual(settings["default_tts_backend"], "piper")
         self.assertEqual(settings["tts_engine"], "piper")
         self.assertEqual(settings["voice_engine"], "local")
-        self.assertTrue(settings["local_voice_tts"] if "local_voice_tts" in settings else True)
+        self.assertNotIn("page.tts_engine", ast.unparse(method))
 
     def test_cloud_chat_tts_keeps_local_piper_fallback_setting(self):
         source = (
