@@ -16,6 +16,7 @@ required = (
     "join_wav_with_pauses",
     "prepend_wav_silence",
     "apply_pcm_effects_i16",
+    "apply_audio_effects_wav",
     "envelope_i16",
     "StreamSplitter",
 )
@@ -57,5 +58,9 @@ with wave.open(io.BytesIO(prefixed), "rb") as result:
     assert result.getnframes() == 340, result.getnframes()
 processed = native.apply_pcm_effects_i16([0] * 480, 1, 0.0, 0.2)
 assert len(processed) == 480
+pitched = native.apply_audio_effects_wav(payload, 0.0, 0.2)
+assert isinstance(pitched, bytes)
+with wave.open(io.BytesIO(pitched), "rb") as result:
+    assert result.getnframes() == 100, result.getnframes()
 
 print("kira_voice_text PyO3 import and smoke parity passed")
