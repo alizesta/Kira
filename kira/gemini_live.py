@@ -661,7 +661,6 @@ class GeminiLiveWorker(QThread):
                 self._output_gain,
             )
             self._video_ready.set()
-            self.connected.emit()
             self.state_changed.emit("gemini_connecting")
             speaking = False
             while not self._stop.is_set():
@@ -704,10 +703,8 @@ class GeminiLiveWorker(QThread):
                 self.audio_level.emit(min(1.0, level * 4.0))
                 if transition is not None:
                     self.audio_playback_changed.emit(transition)
-                if self._rust_transport.is_stopped():
-                    # The Rust worker reports the concrete fatal event before stopping.
-                    await asyncio.sleep(0.02)
-                    continue
+                if self._rust_transport.is_stopped() and not self._stop.is_set():
+                    raise RuntimeError("Gemini Live native transport stopped unexpectedly")
                 await asyncio.sleep(0.02)
             return
 
