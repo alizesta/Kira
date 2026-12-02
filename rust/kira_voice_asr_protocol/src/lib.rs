@@ -1,7 +1,6 @@
-//! Versioned, bounded protocol between the Kira runtime and its isolated ASR process.
+//! Shared JSON-lines contract between Kira and its isolated Shenava ASR host.
 use serde::{Deserialize, Serialize};
 
-pub const PROTOCOL_VERSION: u32 = 1;
 pub const SHENAVA_SAMPLE_RATE: u32 = 16_000;
 pub const SHENAVA_FEATURE_DIM: i32 = 80;
 pub const MAX_UTTERANCE_SECONDS: usize = 25;
@@ -37,52 +36,79 @@ impl AsrHostErrorCode {
     }
 }
 
-#[derive(Debug, Serialize, Deserialize)]
-#[serde(tag = "type", rename_all = "snake_case")]
+#[derive(Debug, Deserialize)]
+#[serde(tag = "op", rename_all = "snake_case")]
 pub enum AsrHostCommand {
     Transcribe {
-        protocol_version: u32,
-        request_id: u64,
+        job_id: u64,
         turn_epoch: u64,
         sample_rate: u32,
         samples: Vec<f32>,
     },
-    Shutdown {
-        protocol_version: u32,
-    },
+    Shutdown,
 }
 
-#[derive(Debug, Serialize, Deserialize)]
-#[serde(tag = "type", rename_all = "snake_case")]
-pub enum AsrHostMessage {
-    Ready {
-        protocol_version: u32,
-        engine: String,
-        sample_rate: u32,
-        feature_dim: i32,
-        supports_partial: bool,
-    },
-    StartupError {
-        protocol_version: u32,
+#[derive(Debug, Serialize)]
+pub struct AsrHostResponse {
+    pub kind: &'static str,
+    pub ok: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub job_id: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub turn_epoch: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub text: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub error_code: Option<&'static str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub inference_ms: Option<f64>,
+}
+
+impl AsrHostResponse {
+    pub fn ready(load_ms: f64) -> Self {
+        Self {
+            kind: "ready", ok: true, job_id: None, turn_epoch: None, text: None,
+            error_code: None, error: None, inference_ms: Some(load_ms),
+        }
+    }
+
+    pub fn startup_failure(code: AsrHostErrorCode, message: impl Into<String>) -> Self {
+        Self {
+            kind: "ready", ok: false, job_id: None, turn_epoch: None, text: None,
+            error_code: Some(code.as_str()), error: Some(message.into()), inference_ms: None,
+        }
+    }
+
+    pub fn failure(
+        job_id: Option<u64>,
+        turn_epoch: Option<u64>,
         code: AsrHostErrorCode,
-        message: String,
-    },
-    Transcript {
-        protocol_version: u32,
-        request_id: u64,
-        turn_epoch: u64,
-        text: String,
-    },
-    Error {
-        protocol_version: u32,
-        request_id: u64,
-        turn_epoch: u64,
-        code: AsrHostErrorCode,
-        message: String,
-    },
-    Shutdown {
-        protocol_version: u32,
-    },
+        message: impl Into<String>,
+    ) -> Self {
+        Self {
+            kind: "result", ok: false, job_id, turn_epoch, text: None,
+            error_code: Some(code.as_str()), error: Some(message.into()), inference_ms: None,
+        }
+    }
+
+    pub fn success(job_id: u64, turn_epoch: u64, text: String, elapsed_ms: f64) -> Self {
+        Self {
+            kind: "result", ok: true, job_id: Some(job_id), turn_epoch: Some(turn_epoch),
+            text: Some(text), error_code: None, error: None, inference_ms: Some(elapsed_ms),
+        }
+    }
+}
+
+pub fn validate_audio(sample_rate: u32, samples: &[f32]) -> Result<(), AsrHostErrorCode> {
+    if sample_rate != SHENAVA_SAMPLE_RATE || samples.is_empty()
+        || samples.len() > MAX_UTTERANCE_SAMPLES
+        || samples.iter().any(|sample| !sample.is_finite())
+    {
+        return Err(AsrHostErrorCode::ValidationFailed);
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -90,34 +116,43 @@ mod tests {
     use super::*;
 
     #[test]
-    fn host_protocol_round_trips_typed_transcription_commands() {
-        let request = AsrHostCommand::Transcribe {
-            protocol_version: PROTOCOL_VERSION,
-            request_id: 7,
-            turn_epoch: 42,
-            sample_rate: SHENAVA_SAMPLE_RATE,
-            samples: vec![0.0, 0.25, -0.25],
-        };
-        let encoded = serde_json::to_string(&request).expect("serialize request");
-        let decoded: AsrHostCommand = serde_json::from_str(&encoded).expect("deserialize request");
-        match decoded {
-            AsrHostCommand::Transcribe { request_id, turn_epoch, sample_rate, samples, .. } => {
-                assert_eq!(request_id, 7);
-                assert_eq!(turn_epoch, 42);
-                assert_eq!(sample_rate, SHENAVA_SAMPLE_RATE);
-                assert_eq!(samples, [0.0, 0.25, -0.25]);
-            }
-            _ => panic!("unexpected protocol command"),
-        }
+    fn host_protocol_accepts_the_python_supervisor_request_shape() {
+        let request = r#"{"op":"transcribe","job_id":7,"turn_epoch":2,"sample_rate":16000,"samples":[0.0,0.2]}"#;
+        assert!(matches!(
+            serde_json::from_str::<AsrHostCommand>(request),
+            Ok(AsrHostCommand::Transcribe {
+                job_id: 7, turn_epoch: 2, sample_rate: SHENAVA_SAMPLE_RATE, ..
+            })
+        ));
+        assert!(matches!(
+            serde_json::from_str::<AsrHostCommand>(r#"{"op":"shutdown"}"#),
+            Ok(AsrHostCommand::Shutdown)
+        ));
     }
 
     #[test]
-    fn protocol_error_codes_keep_python_compatible_names() {
-        assert_eq!(AsrHostErrorCode::RuntimeMissing.as_str(), "runtime_missing");
-        assert_eq!(AsrHostErrorCode::RuntimeIncompatible.as_str(), "runtime_incompatible");
-        assert_eq!(AsrHostErrorCode::ModelMissing.as_str(), "model_missing");
-        assert_eq!(AsrHostErrorCode::InitializationFailed.as_str(), "initialization_failed");
-        assert_eq!(AsrHostErrorCode::InferenceFailed.as_str(), "inference_failed");
+    fn response_shape_matches_python_ready_and_final_result_handshake() {
+        let ready = serde_json::to_value(AsrHostResponse::ready(12.5)).expect("ready JSON");
+        assert_eq!(ready["kind"], "ready");
+        assert_eq!(ready["ok"], true);
+        let result = serde_json::to_value(AsrHostResponse::success(7, 2, "سلام".to_owned(), 4.5))
+            .expect("result JSON");
+        assert_eq!(result["kind"], "result");
+        assert_eq!(result["job_id"], 7);
+        assert_eq!(result["turn_epoch"], 2);
+        assert_eq!(result["text"], "سلام");
+    }
+
+    #[test]
+    fn rejects_audio_outside_the_vad_contract() {
+        assert!(validate_audio(SHENAVA_SAMPLE_RATE, &[0.0]).is_ok());
+        assert_eq!(validate_audio(8_000, &[0.0]), Err(AsrHostErrorCode::ValidationFailed));
+        assert_eq!(validate_audio(SHENAVA_SAMPLE_RATE, &[]), Err(AsrHostErrorCode::ValidationFailed));
+        assert_eq!(
+            validate_audio(SHENAVA_SAMPLE_RATE, &vec![0.0; MAX_UTTERANCE_SAMPLES + 1]),
+            Err(AsrHostErrorCode::ValidationFailed)
+        );
+        assert_eq!(validate_audio(SHENAVA_SAMPLE_RATE, &[f32::NAN]), Err(AsrHostErrorCode::ValidationFailed));
     }
 
     #[test]
