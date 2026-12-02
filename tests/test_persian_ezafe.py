@@ -161,15 +161,16 @@ class PersianEzafeTests(unittest.TestCase):
             (model_dir / "tokenizer.json").write_text("{}", encoding="utf-8")
             download = mock.Mock(return_value=str(root))
             hub_module = mock.Mock(snapshot_download=download)
-            with mock.patch.dict("sys.modules", {"huggingface_hub": hub_module}), \\
-                 mock.patch.object(persian_ezafe, "_cache_directory", return_value=root):
+            with (
+                mock.patch.dict("sys.modules", {"huggingface_hub": hub_module}),
+                mock.patch.object(persian_ezafe, "_cache_directory", return_value=root),
+            ):
                 model_path, tokenizer_path = persian_ezafe._resolve_model_files()
 
         self.assertTrue(model_path.is_file())
         self.assertTrue(tokenizer_path.is_file())
         self.assertEqual(download.call_args.kwargs["revision"], persian_ezafe._MODEL_REVISION)
         self.assertTrue(download.call_args.kwargs["local_files_only"])
-
 
     def test_rust_backend_is_explicit_opt_in(self):
         with mock.patch.dict(os.environ, {"KIRA_TTS_EZAFE": "1", "KIRA_TTS_EZAFE_RUST": "0"}):
