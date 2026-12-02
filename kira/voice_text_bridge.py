@@ -9,7 +9,8 @@ from __future__ import annotations
 import functools
 import importlib
 import logging
-import os
+
+from .voice_backend.native_flags import resolve_native_flag
 
 
 _LOGGER = logging.getLogger(__name__)
