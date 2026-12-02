@@ -29,7 +29,7 @@ class ModelLedToolDiscoveryTests(unittest.TestCase):
     def test_index_escalates_to_real_weather_and_web_schemas(self):
         with tempfile.TemporaryDirectory() as temp:
             agent = ToolAgent(
-                {"tools_mode": "auto", "agent_planning": "off"},
+                {"tools_mode": "auto"},
                 data_dir=Path(temp),
                 program_root=Path("."),
             )
