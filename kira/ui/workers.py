@@ -137,15 +137,20 @@ class SearchWorker(QThread):
                 self.done.emit(self.token, True, websearch.image_research(self.images, self.user_text, self.api_key, self.depth,
                                                                          gemini=self.gemini, fallback=self.fallback, describe=self.describe))
                 return
-            query, evidence_text = self.query, self.user_text
-            if self.rewrite:                                          # only for follow-ups ("نه بابا بهتر سرچ کن"): the chat gives the meaning
-                try:
-                    query = self.rewrite() or query
-                    evidence_text = query
-                except Exception:                                     # noqa: BLE001 - fall back to the plain query
-                    query = self.query
-            self.done.emit(self.token, True, websearch.research(query, self.api_key, self.depth, evidence_text,
-                                                                          gemini=self.gemini, fallback=self.fallback))
+            if self.rewrite is None:
+                raise websearch.SearchError("مدل عبارت جست‌وجوی کوتاه نساخت؛ متن خام پیام جست‌وجو نشد.")
+            try:
+                query = websearch.clean_query(self.rewrite())
+            except Exception as exc:                                  # noqa: BLE001 - never send raw text as a fallback
+                raise websearch.SearchError(
+                    f"ساخت عبارت جست‌وجو ناموفق بود ({type(exc).__name__})؛ متن خام پیام جست‌وجو نشد."
+                ) from exc
+            if not query:
+                raise websearch.SearchError("مدل عبارت جست‌وجوی معتبر نساخت؛ متن خام پیام جست‌وجو نشد.")
+            self.done.emit(self.token, True, websearch.research(
+                query, self.api_key, self.depth, query,
+                gemini=self.gemini, fallback=self.fallback,
+            ))
         except websearch.SearchError as exc:
             self.done.emit(self.token, False, str(exc))
         except Exception as exc:                                      # noqa: BLE001 - search must never crash the chat
