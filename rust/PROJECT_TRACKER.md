@@ -181,7 +181,7 @@ Crate/module names are a starting proposal, not permission to duplicate an exist
 **Implementation record — 2026-12-02**
 - Added independent workspace crate `rust/kira_voice_text`; it has no dependency on device I/O, `kira_voice_runtime`, or `emotional_engine`.
 - Ported Persian normalization/technical-name pronunciation, ASR normalization and transcript filters, Persian number/date/time expansion, prosody tables and clause splitting, sentence streaming/think-tag filtering, LeakGuard block/note cleaning, WAV join/leading silence, and RMS envelope extraction.
-- Added in-process interleaved-i16 gain and WSOLA pitch shift (±0.55 semitones) with exact output frame count. Rust returns an explicit error rather than silently saturating on clipping; Python/ffmpeg remains the fallback.
+- Added in-process interleaved-i16 gain and WSOLA pitch shift (±0.55 semitones) with exact output frame count. WAV parsing, PCM processing, and WAV encoding all run in Rust; Python/ffmpeg remains only the fallback. Rust returns an explicit error rather than silently saturating on clipping.
 - Added optional PyO3 exports and `KIRA_VOICE_TEXT_RUST=1` switch. Python remains the default in `voice.py`, `local_voice.py`, and `listener.py`; no default cutover was made.
 - Updated `scripts/build_rust_extension.bat` to build/install the optional wheel and run a dedicated import/WAV/streaming smoke script.
 - Added JSON golden-vector generator sourced from the existing Python functions. The checked-in corpus is seeded; the generator has not been run by the agent.
