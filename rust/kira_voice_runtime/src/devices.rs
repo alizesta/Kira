@@ -465,7 +465,7 @@ fn render_f32(
     }
     if data.is_empty() { return; }
     for sample in data.iter_mut() {
-        *sample = next_sample(queue, returned, current, offset, active, outstanding, metrics);
+        *sample = next_sample(queue, returned, current, offset, metrics);
     }
     let square_sum = data.iter().map(|sample| sample * sample).sum::<f32>();
     metrics.output_level_bits.store((square_sum / data.len() as f32).sqrt().to_bits(), Ordering::Release);
@@ -521,8 +521,7 @@ fn render_u16(
 
 fn next_sample(
     queue: &mut SpscConsumer<AudioBuffer>, returned: &mut SpscProducer<AudioBuffer>,
-    current: &mut Option<AudioBuffer>, offset: &mut usize, _epoch: u64,
-    _outstanding: &AtomicUsize, metrics: &SharedMetrics,
+    current: &mut Option<AudioBuffer>, offset: &mut usize, metrics: &SharedMetrics,
 ) -> f32 {
     loop {
         if let Some(buffer) = current.as_ref() {
@@ -651,6 +650,33 @@ mod tests {
         assert!(default_id_eq(&selected, &default));
         assert!(!default_id_eq(&selected, &other));
     }
+
+    #[test]
+    fn capture_sample_handoff_stamps_the_active_turn_without_allocating() {
+        let spec = crate::AudioSpec::new(16000, 1, SampleFormat::F32).expect("audio spec");
+        let mut buffer = AudioBuffer::new(SampleFormat::F32, 8);
+        buffer.f32_capacity_mut().expect("F32 buffer")[..4].copy_from_slice(&[0.1, 0.2, 0.3, 0.4]);
+        let (mut producer, mut consumer) = SpscQueue::<AudioFrame>::new(2).expect("frame queue");
+        let mut clock = SampleClock::new();
+        let epoch = AtomicU64::new(42);
+        let metrics = SharedMetrics::default();
+        let allocations = allocation_guard::count_allocations(|| {
+            publish_capture(buffer, 4, spec, &mut clock, &epoch, &mut producer, &metrics);
+        });
+        assert_eq!(allocations, 0);
+        let frame = consumer.try_pop().expect("captured frame");
+        assert_eq!(frame.metadata.turn_epoch, 42);
+        assert_eq!(frame.frame_count(), 4);
+    }
+
+    #[test]
+    fn only_one_runtime_can_claim_the_device_owner_guard() {
+        let first = DeviceOwnerGuard::acquire().expect("first owner");
+        assert!(DeviceOwnerGuard::acquire().is_err());
+        drop(first);
+        assert!(DeviceOwnerGuard::acquire().is_ok());
+    }
+
     #[test]
     fn playback_sample_handoff_allocates_nothing_after_stream_setup() {
         let (mut input, mut queued) = SpscQueue::new(2).expect("queue");
