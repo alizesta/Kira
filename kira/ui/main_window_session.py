@@ -1392,10 +1392,10 @@ class SessionController(WindowFeatureController):
         cache = caches.setdefault(conversation_id, {})
         self.context.state._chat_action_seq += 1
         key = str(self.context.state._chat_action_seq)
+        turn_marker = getattr(session, "_chat_action_turn_id", None)
         turn_id = str(
-            getattr(session, "_chat_action_turn_id", "")
-            or getattr(session, "application_turn_id", "")
-            or ""
+            turn_marker if turn_marker is not None
+            else getattr(session, "application_turn_id", "") or ""
         )
         cache[key] = {"text": str(text), "turn_id": turn_id, "kind": kind}
         actions = [("copy", "copy", "⧉", "#C4A6FF", "#241744", "#8B6DE0", "کپی")]
