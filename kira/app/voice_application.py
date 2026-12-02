@@ -51,6 +51,7 @@ class VoiceApplicationService(VoiceService):
         on_partial: Callable[[str], None] | None = None,
         asr_manager: ASRManager | None = None,
         tts_backends: dict[str, Any] | None = None,
+        voice_backend_options: dict[str, Any] | None = None,
     ) -> None:
         if speaker is None or not callable(listener_factory):
             raise TypeError("speaker and listener_factory are required")
@@ -102,7 +103,13 @@ class VoiceApplicationService(VoiceService):
         # The typed facade is available to future Bridge/UI hosts immediately;
         # it stays on the legacy adapters until a caller injects shell ports.
         from ..voice_backend.legacy import LegacyVoiceBackend
-        self.backend = LegacyVoiceBackend(self, self._settings)
+        backend_options = dict(voice_backend_options or {})
+        reserved_options = {"voice_service", "settings"}.intersection(backend_options)
+        if reserved_options:
+            raise TypeError(
+                "voice_backend_options cannot override: " + ", ".join(sorted(reserved_options))
+            )
+        self.backend = LegacyVoiceBackend(self, self._settings, **backend_options)
 
     def start(self) -> None:
         if self._disposed:
