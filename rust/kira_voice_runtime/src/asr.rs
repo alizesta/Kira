@@ -93,7 +93,7 @@ enum WorkerCommand {
 
 pub struct SherpaAsrEngine {
     commands: SyncSender<WorkerCommand>,
-    cancellations: Sender<u64>,
+    cancellations: SyncSender<u64>,
     events: Receiver<RuntimeEvent>,
     worker: Option<JoinHandle<()>>,
     active_turn: Option<u64>,
@@ -123,7 +123,7 @@ impl SherpaAsrEngine {
 
     pub fn new(config: SherpaAsrConfig) -> AudioResult<Self> {
         let (command_tx, command_rx) = mpsc::sync_channel(2);
-        let (cancel_tx, cancel_rx) = mpsc::channel();
+        let (cancel_tx, cancel_rx) = mpsc::sync_channel(16);
         let (event_tx, event_rx) = mpsc::channel();
         let worker = thread::Builder::new()
             .name("Kira-Sherpa-ASR".to_owned())
@@ -218,8 +218,11 @@ impl crate::AsrEngine for SherpaAsrEngine {
             self.active_turn = None;
             self.samples.clear();
         }
-        self.cancellations.send(turn_epoch)
-            .map_err(|_| AudioError::EngineFailure("ASR cancellation channel has stopped".to_owned()))
+        match self.cancellations.try_send(turn_epoch) {
+            Ok(()) => Ok(()),
+            Err(TrySendError::Full(_)) => Err(AudioError::QueueFull),
+            Err(TrySendError::Disconnected(_)) => Err(AudioError::EngineFailure("ASR cancellation channel has stopped".to_owned())),
+        }
     }
 
     fn drain_events(&mut self) -> AudioResult<Vec<RuntimeEvent>> {
@@ -435,7 +438,12 @@ fn asr_worker(
             WorkerCommand::Transcribe { job_id, turn_epoch, samples } => {
                 loop {
                     match cancellations.try_recv() {
-                        Ok(cancelled_epoch) => { pending_cancellations.insert(cancelled_epoch); }
+                        Ok(cancelled_epoch) => {
+                            if pending_cancellations.len() >= 64 {
+                                pending_cancellations.clear();
+                            }
+                            pending_cancellations.insert(cancelled_epoch);
+                        }
                         Err(TryRecvError::Empty | TryRecvError::Disconnected) => break,
                     }
                 }
