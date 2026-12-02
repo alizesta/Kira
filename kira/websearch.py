@@ -33,10 +33,6 @@ class SearchError(Exception):
 
 # ---------------------------------------------------------------- when to search
 _FORCE = re.compile(r"^\s*/(web|search|سرچ)\s+(.+)$", re.I | re.S)
-_IMAGE_SEARCH_VERBS = re.compile(
-    r"(سرچ|جست\s?و\s?جو|جستجو|گوگل|google|search|look up|(?<!\w)وب(?!\w))\s*(کن|بکن|کنی|بزن|کن)?",
-    re.I,
-)
 _FOLLOWUP = re.compile(r"(این|اون|آن|همین|همون|قبلی|بالا|بهتر|دوباره|باز\s?هم|نه\s+بابا|نه\b|غلطه|اشتباه)", re.I)
 
 # Explicit user opt-out must override both keyword-based auto-search and tool calls.
@@ -362,7 +358,7 @@ def _gemini_error_detail(response) -> str:
             detail = str(getattr(response, "text", "") or "")
         except Exception:  # noqa: BLE001
             detail = ""
-    return _tidy(detail.replace("\\n", " "), 180)
+    return _tidy(detail.replace("\n", " "), 180)
 
 
 def _gemini_grounded_request(
@@ -698,7 +694,6 @@ def image_research(images: list, hint: str = "", api_key: str = "", depth: str =
                 query = clean_query(describe())
             except Exception as exc:                                            # noqa: BLE001 - the vision model may be offline
                 errors.append(f"مدل بینایی عبارت جست‌وجو را نساخت ({type(exc).__name__}).")
-        if not query:
         if not query:
             reason = " | ".join(errors)
             raise SearchError((reason + " | " if reason else "") + "مدل نتوانست از تصویر یک عبارت جست‌وجوی کوتاه بسازد؛ متن خام پیام به‌عنوان عبارت جست‌وجو استفاده نشد.")
