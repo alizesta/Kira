@@ -96,7 +96,13 @@ class WebSearchApplicationService:
         return client.chat([message], websearch.IMAGE_QUERY_PROMPT, 0.1)
 
     @classmethod
-    def make_search_query(cls, history: Sequence[Mapping[str, Any]], fallback: str, client: Any) -> str:
+    def make_search_query(
+        cls,
+        history: Sequence[Mapping[str, Any]],
+        fallback: str,
+        client: Any,
+        gemini: tuple[str, str] | None = None,
+    ) -> str:
         """Ask the active model for a concise query; never send the raw user sentence on failure."""
         import re
 
@@ -108,8 +114,12 @@ class WebSearchApplicationService:
         )
         if current and current not in last_user:
             messages.append({"role": "user", "content": current[:600]})
-        output = client.chat(messages, cls.SEARCH_QUERY_PROMPT, 0.1)
-        line = websearch.clean_query(output)
+        if gemini and gemini[0]:
+            line = websearch.gemini_query_rewrite(
+                messages, cls.SEARCH_QUERY_PROMPT, gemini[0], gemini[1]
+            )
+        else:
+            line = websearch.clean_query(client.chat(messages, cls.SEARCH_QUERY_PROMPT, 0.1))
         if line.casefold() in {"empty", "none", "no query", "n/a"}:
             return ""
         raw_words = current.split()
@@ -164,7 +174,7 @@ class WebSearchApplicationService:
         fallback = bool(settings.get("web_fallback", True))
         gemini = self.gemini_credentials(settings)
         recent = list(history or [])[-6:]
-        rewrite = lambda c=client, h=recent, q=query: self.make_search_query(h, q, c)
+        rewrite = lambda c=client, h=recent, q=query, g=gemini: self.make_search_query(h, q, c, g)
         return WebSearchOptions(
             query=query,
             api_key=key,
