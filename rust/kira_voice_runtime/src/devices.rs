@@ -754,7 +754,7 @@ fn build_output(device: &Device, epoch: Arc<AtomicU64>, metrics: Arc<SharedMetri
     let callback_count = Arc::clone(&callbacks);
     let callback_metrics = Arc::clone(&metrics);
     let error_metrics = Arc::clone(&metrics);
-    let mut current: Option<AudioBuffer> = None;
+    let mut current: Option<QueuedPlaybackBuffer> = None;
     let mut offset = 0usize;
     let mut seen_epoch = epoch.load(Ordering::Acquire);
 
@@ -921,7 +921,7 @@ fn next_sample(
 }
 
 fn return_stale(
-    current: &mut Option<AudioBuffer>, queue: &mut SpscConsumer<QueuedPlaybackBuffer>,
+    current: &mut Option<QueuedPlaybackBuffer>, queue: &mut SpscConsumer<QueuedPlaybackBuffer>,
     returned: &mut SpscProducer<AudioBuffer>, offset: &mut usize, metrics: &SharedMetrics,
 ) {
     return_buffer(current, returned, metrics);

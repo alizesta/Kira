@@ -89,3 +89,41 @@ pub struct DeviceDiagnosticRing {
     pub playback_queue_age_ns: Vec<u64>,
     pub dsp_processing_ns: Vec<u64>,
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ring_records_and_reports_nearest_rank_percentiles() {
+        let ring = DiagnosticRing::default();
+        for sample in 1..=100 {
+            ring.record_ns(sample);
+        }
+
+        let metrics = ring.quantiles();
+        assert_eq!(metrics.samples, 100);
+        assert_eq!(metrics.p50_ns, 50);
+        assert_eq!(metrics.p95_ns, 95);
+        assert_eq!(metrics.p99_ns, 99);
+        assert_eq!(metrics.max_ns, 100);
+    }
+
+    #[test]
+    fn ring_retains_only_the_most_recent_bounded_samples() {
+        let ring = DiagnosticRing::default();
+        for sample in 0..=RING_CAPACITY as u64 {
+            ring.record_ns(sample);
+        }
+
+        let samples = ring.samples();
+        assert_eq!(samples.len(), RING_CAPACITY);
+        assert_eq!(samples.first().copied(), Some(1));
+        assert_eq!(samples.last().copied(), Some(RING_CAPACITY as u64));
+    }
+
+    #[test]
+    fn empty_ring_has_zero_quantiles() {
+        assert_eq!(DiagnosticRing::default().quantiles(), MetricQuantiles::default());
+    }
+}
