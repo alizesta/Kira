@@ -1,4 +1,6 @@
 #[derive(Debug,Clone,Copy)]
+use crate::pcm::WavPcm;
+
 pub struct PitchShiftConfig { pub gain_db:f32, pub pitch_semitones:f32 }
 impl Default for PitchShiftConfig { fn default()->Self {Self{gain_db:0.0,pitch_semitones:0.0}} }
 
@@ -84,6 +86,20 @@ pub fn apply_pcm_effects_i16(input:&[i16],channels:usize,config:PitchShiftConfig
     Ok(samples.into_iter().map(|v|v.round() as i16).collect())
 }
 
+/// Apply in-process effects to a PCM16 WAV and return a canonical PCM16 WAV.
+/// The sample-frame count and stream metadata are preserved.
+pub fn apply_wav_effects(payload:&[u8],config:PitchShiftConfig)->Result<Vec<u8>,String>{
+    let mut wav=WavPcm::from_wav(payload)?;
+    if wav.bits_per_sample!=16{return Err("native effects require signed 16-bit PCM WAV".into());}
+    let samples:Vec<i16>=wav.samples.chunks_exact(2)
+        .map(|chunk|i16::from_le_bytes([chunk[0],chunk[1]])).collect();
+    let processed=apply_pcm_effects_i16(&samples,usize::from(wav.channels),config)?;
+    let mut bytes=Vec::with_capacity(processed.len()*2);
+    for sample in processed{bytes.extend_from_slice(&sample.to_le_bytes());}
+    wav.samples=bytes;
+    wav.to_wav()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -96,6 +112,21 @@ mod tests {
             assert_eq!(output.len()%2,0);
         }
     }
+    #[test]
+
+    #[test]
+    fn wav_effects_keep_frame_count_and_reject_clipping() {
+        use crate::pcm::WavPcm;
+        let samples:Vec<i16>=(0..960).map(|i|((i as f32*0.04).sin()*8000.0) as i16).collect();
+        let mut bytes=Vec::new();for sample in &samples{bytes.extend_from_slice(&sample.to_le_bytes());}
+        let wav=WavPcm{channels:1,sample_rate:24000,bits_per_sample:16,samples:bytes}.to_wav().expect("wav");
+        let output=apply_wav_effects(&wav,PitchShiftConfig{gain_db:0.0,pitch_semitones:0.3}).expect("non-clipping effects");
+        let decoded=WavPcm::from_wav(&output).expect("output wav");
+        assert_eq!(decoded.samples.len(),wav.len().saturating_sub(44));
+        let loud=WavPcm{channels:1,sample_rate:24000,bits_per_sample:16,samples:vec![0xff,0x7f;64]}.to_wav().expect("loud wav");
+        assert!(apply_wav_effects(&loud,PitchShiftConfig{gain_db:2.0,pitch_semitones:0.0}).is_err());
+    }
+
     #[test]
     fn gain_clipping_is_reported_instead_of_silently_saturating() {
         let input=vec![i16::MAX;128];
