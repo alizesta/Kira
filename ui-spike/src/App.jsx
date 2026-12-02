@@ -15,9 +15,9 @@ export default function App() {
  const timer=useRef(null), t=words[lang], rtl=lang==="fa";
  useEffect(()=>()=>clearInterval(timer.current),[]);
  const stream=()=>{ clearInterval(timer.current); setReply(""); setElapsed(0); setStreaming(true); let n=0; const start=performance.now(); timer.current=setInterval(()=>{ n=Math.min(answer.length,n+3); setReply(answer.slice(0,n)); setElapsed(performance.now()-start); if(n===answer.length){clearInterval(timer.current);setStreaming(false);} },60); };
- const send=()=>{if(input.trim()){setReply(input.trim());setInput("");}};
+ const send=()=>{if(input.trim()){clearInterval(timer.current);setStreaming(false);setReply(input.trim());setInput("");}};
  return <main className={"app "+(glow?"glow":"")} dir={rtl?"rtl":"ltr"} data-tier={tier}>
-  <div className="backdrop" data-glisse-backdrop=""><i className="orb a"/><i className="orb b"/><i className="grid"/></div>
+  <div className="backdrop" {...(tier === "refract" ? { "data-glisse-backdrop": "" } : {})}><i className="orb a"/><i className="orb b"/><i className="grid"/></div>
   <header className="top"><div className="brand"><b className="logo">✧</b><div><strong>{t.title}</strong><small>{t.subtitle}</small></div></div><div className="top-actions"><span className="live"/>{t.ready}<Button size="sm" onClick={()=>setLang(rtl?"en":"fa")}>{t.language}: {rtl?"FA":"EN"}</Button></div></header>
   <div className="layout">
    <GlassSurface className="nav"><button className="selected">◉<small>{t.chat}</small></button><button>◇<small>{t.memories}</small></button><button>♫<small>{t.voice}</small></button><button>⚙<small>{t.settings}</small></button><span className="avatar">K</span></GlassSurface>
