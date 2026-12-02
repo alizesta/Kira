@@ -842,7 +842,77 @@ class ChatApplicationService:
                     "session_id": owner,
                     "character_id": character_owner,
                     **({"request_id": request_id} if request_id else {}),
+                    **({
+                        "turn_id": str(
+                            request_state.request.metadata.get("turn_id")
+                            or request_id
+                        )
+                    } if request_id else {}),
                 },
+            )
+            if ok:
+                self._publish_event(
+                    "message_saved", session_id=owner, request_id=request_id,
+                    payload={"role": role, "content": content, "conversation_id": conversation_id},
+                )
+                return PersistenceOutcome(True)
+            error = getattr(self._persistence, "last_error", None) or "Persistence queued the message in memory."
+            self._publish_event(
+                "persistence_failed", session_id=owner, request_id=request_id,
+                payload={"operation": "message_write", "error": str(error)},
+            )
+            self._emit(ChatApplicationEvent(
+                str(request_id or ""), owner, ApplicationEventKind.PERSISTENCE_WARNING,
+                self.get_request_status(request_id) if request_id else RequestStatus.RUNNING,
+                error=str(error), persistence_ok=False,
+            ))
+            return PersistenceOutcome(False, str(error))
+        except Exception as exc:
+            error = f"{type(exc).__name__}: {exc}"
+            self._publish_event(
+                "persistence_failed", session_id=owner, request_id=request_id,
+                payload={"operation": "message_write", "error": error},
+            )
+            self._emit(ChatApplicationEvent(
+                str(request_id or ""), owner, ApplicationEventKind.PERSISTENCE_WARNING,
+                self.get_request_status(request_id) if request_id else RequestStatus.RUNNING,
+                error=error, persistence_ok=False,
+            ))
+            return PersistenceOutcome(False, error)
+
+    def delete_turn_messages(
+        self,
+        session_id: str,
+        *,
+        character_id: str,
+        conversation_id: str,
+        turn_id: str,
+        roles,
+    ) -> int:
+        """Delete only the requested roles from the latest turn in one owned conversation."""
+        owner = str(session_id or "").strip()
+        if not owner:
+            raise ValueError("session_id must not be empty")
+        if self._active_by_session.get(owner) or self.pending_count(owner):
+            raise RuntimeError("Finish or stop the current response before replacing its turn")
+        deleted = self._history.delete_turn_messages(
+            turn_id,
+            character_id=character_id,
+            conversation_id=conversation_id,
+            roles=roles,
+        )
+        self._publish_event(
+            "turn_messages_deleted",
+            session_id=owner,
+            payload={
+                "conversation_id": str(conversation_id),
+                "turn_id": str(turn_id),
+                "roles": sorted({str(role) for role in roles}),
+                "deleted": int(deleted),
+            },
+        )
+        return int(deleted)
+
             )
             if ok:
                 self._publish_event(
