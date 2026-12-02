@@ -62,6 +62,7 @@ class FakePersistence:
         self.messages = []
         self.conversations = {}
         self.history_calls = []
+        self.deleted_turns = []
         self.flush_result = 0
         self.flush_error = None
 
