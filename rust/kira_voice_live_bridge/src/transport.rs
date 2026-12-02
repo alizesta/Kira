@@ -1,0 +1,485 @@
+use super::{LiveAudioRuntime, OUTPUT_PACKET_SAMPLES};
+use base64::{engine::general_purpose::STANDARD as BASE64, Engine as _};
+use futures_util::{SinkExt, StreamExt};
+use serde_json::{json, Value};
+use std::collections::VecDeque;
+use std::sync::{
+    atomic::{AtomicBool, Ordering},
+    Arc, Mutex, MutexGuard,
+};
+use std::thread::{self, JoinHandle};
+use std::time::{Duration, Instant};
+use tokio::time::{interval, timeout, MissedTickBehavior};
+use tokio_tungstenite::{connect_async, tungstenite::Message};
+use url::Url;
+
+const LIVE_WS_ENDPOINT: &str = "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent";
+const INPUT_PACKET_BYTES: usize = 640 * 2;
+const OUTPUT_PACKET_BYTES: usize = OUTPUT_PACKET_SAMPLES * 2;
+const MAX_VIDEO_BYTES: usize = 128 * 1024;
+const MAX_SERVER_MESSAGE_BYTES: usize = 8 * 1024 * 1024;
+const EVENT_CAPACITY: usize = 64;
+const CONNECT_TIMEOUT: Duration = Duration::from_secs(15);
+const SETUP_TIMEOUT: Duration = Duration::from_secs(15);
+const MAX_RECONNECTS: u32 = 5;
+
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+struct TransportControl {
+    stopped: AtomicBool,
+    video: Mutex<Option<Vec<u8>>>,
+    events: Mutex<VecDeque<String>>,
+}
+
+impl TransportControl {
+    fn new() -> Self {
+        Self {
+            stopped: AtomicBool::new(false),
+            video: Mutex::new(None),
+            events: Mutex::new(VecDeque::with_capacity(EVENT_CAPACITY)),
+        }
+    }
+
+    fn event(&self, kind: &str, details: Value) {
+        let value = json!({"type": kind, "details": details});
+        let mut events = lock(&self.events);
+        if events.len() >= EVENT_CAPACITY {
+            events.pop_front();
+        }
+        events.push_back(value.to_string());
+    }
+
+    fn drain_events(&self) -> Vec<String> {
+        lock(&self.events).drain(..).collect()
+    }
+
+    fn queue_video(&self, jpeg: &[u8]) -> bool {
+        if jpeg.len() < 4 || jpeg.len() > MAX_VIDEO_BYTES
+            || !jpeg.starts_with(&[0xff, 0xd8]) || !jpeg.ends_with(&[0xff, 0xd9])
+            || self.stopped.load(Ordering::Acquire)
+        {
+            return false;
+        }
+        *lock(&self.video) = Some(jpeg.to_vec());
+        true
+    }
+
+    fn take_video(&self) -> Option<Vec<u8>> {
+        lock(&self.video).take()
+    }
+}
+
+pub struct GeminiLiveTransport {
+    control: Arc<TransportControl>,
+    worker: Option<JoinHandle<()>>,
+}
+
+impl GeminiLiveTransport {
+    pub fn start(
+        api_key: String,
+        setup_payload: String,
+        input_device: String,
+        output_device: String,
+        mic_gain: f32,
+        output_gain: f32,
+    ) -> Result<Self, String> {
+        if api_key.trim().is_empty() {
+            return Err("Google API key is empty".to_owned());
+        }
+        let setup: Value = serde_json::from_str(&setup_payload)
+            .map_err(|error| format!("Live setup JSON is invalid: {error}"))?;
+        if setup.get("setup").and_then(Value::as_object).is_none() {
+            return Err("Live setup payload must contain a top-level setup object".to_owned());
+        }
+        let runtime = LiveAudioRuntime::open(
+            &input_device, &output_device, mic_gain, output_gain, 1,
+        ).map_err(|error| error.to_string())?;
+        let control = Arc::new(TransportControl::new());
+        let worker_control = Arc::clone(&control);
+        let worker = thread::Builder::new()
+            .name("kira-gemini-live-transport".to_owned())
+            .spawn(move || {
+                let runtime = tokio::runtime::Builder::new_multi_thread()
+                    .worker_threads(2)
+                    .enable_all()
+                    .build();
+                match runtime {
+                    Ok(runtime_executor) => {
+                        runtime_executor.block_on(run_transport(
+                            runtime, worker_control.clone(), api_key, setup,
+                        ));
+                    }
+                    Err(error) => {
+                        worker_control.event("fatal_error", json!({
+                            "message": format!("Could not create Tokio runtime: {error}")
+                        }));
+                    }
+                }
+                worker_control.stopped.store(true, Ordering::Release);
+                worker_control.event("stopped", json!({}));
+            })
+            .map_err(|error| format!("Could not start Gemini Live transport worker: {error}"))?;
+        Ok(Self { control, worker: Some(worker) })
+    }
+
+    pub fn send_video_frame(&self, jpeg: &[u8]) -> bool {
+        self.control.queue_video(jpeg)
+    }
+
+    pub fn drain_events(&self) -> Vec<String> {
+        self.control.drain_events()
+    }
+
+    pub fn stop(&mut self) {
+        self.control.stopped.store(true, Ordering::Release);
+        if let Some(worker) = self.worker.take() {
+            let _ = worker.join();
+        }
+    }
+
+    pub fn is_stopped(&self) -> bool {
+        self.control.stopped.load(Ordering::Acquire)
+    }
+}
+
+impl Drop for GeminiLiveTransport {
+    fn drop(&mut self) {
+        self.stop();
+    }
+}
+
+#[derive(Debug)]
+enum SessionExit {
+    Reconnect(String),
+    Fatal(String),
+    Stopped,
+}
+
+async fn run_transport(
+    mut audio: LiveAudioRuntime,
+    control: Arc<TransportControl>,
+    api_key: String,
+    base_setup: Value,
+) {
+    let mut resume_handle: Option<String> = None;
+    let mut reconnect_attempt = 0u32;
+    loop {
+        if control.stopped.load(Ordering::Acquire) {
+            break;
+        }
+        audio.clear_input_queue();
+        let mut setup = base_setup.clone();
+        if let Some(setup_object) = setup.get_mut("setup").and_then(Value::as_object_mut) {
+            let mut resumption = setup_object.get("sessionResumption")
+                .and_then(Value::as_object).cloned().unwrap_or_default();
+            resumption.remove("handle");
+            if let Some(handle) = resume_handle.as_ref() {
+                resumption.insert("handle".to_owned(), Value::String(handle.clone()));
+            }
+            setup_object.insert("sessionResumption".to_owned(), Value::Object(resumption));
+        }
+        let had_resume_handle = resume_handle.is_some();
+        let exit = run_one_session(
+            &audio, &control, &api_key, setup, &mut resume_handle,
+        ).await;
+        match exit {
+            SessionExit::Stopped => break,
+            SessionExit::Fatal(message) => {
+                control.event("fatal_error", json!({"message": message}));
+                break;
+            }
+            SessionExit::Reconnect(reason) => {
+                if control.stopped.load(Ordering::Acquire) {
+                    break;
+                }
+                if let Some(handle) = resume_handle.as_ref() {
+                    if had_resume_handle || !handle.is_empty() {
+                        control.event("reconnecting", json!({
+                            "reason": reason,
+                            "will_resume": true,
+                            "attempt": reconnect_attempt + 1
+                        }));
+                    }
+                } else {
+                    control.event("session_reset", json!({
+                        "reason": reason,
+                        "context_preserved": false
+                    }));
+                }
+                reconnect_attempt = reconnect_attempt.saturating_add(1);
+                if reconnect_attempt > MAX_RECONNECTS {
+                    control.event("fatal_error", json!({
+                        "message": format!("Gemini Live reconnect limit ({MAX_RECONNECTS}) exceeded")
+                    }));
+                    break;
+                }
+                let backoff = Duration::from_millis(
+                    (250u64.saturating_mul(1u64 << reconnect_attempt.saturating_sub(1).min(5))).min(8_000)
+                );
+                tokio::time::sleep(backoff).await;
+            }
+        }
+    }
+    audio.close();
+}
+
+async fn run_one_session(
+    audio: &LiveAudioRuntime,
+    control: &Arc<TransportControl>,
+    api_key: &str,
+    setup: Value,
+    resume_handle: &mut Option<String>,
+) -> SessionExit {
+    let mut endpoint = match Url::parse(LIVE_WS_ENDPOINT) {
+        Ok(value) => value,
+        Err(error) => return SessionExit::Fatal(format!("Invalid Gemini Live endpoint: {error}")),
+    };
+    endpoint.query_pairs_mut().append_pair("key", api_key);
+    let endpoint = endpoint.to_string();
+
+    let connected = timeout(CONNECT_TIMEOUT, connect_async(endpoint.as_str())).await;
+    let (socket, _response) = match connected {
+        Err(_) => return SessionExit::Reconnect("WebSocket connect timed out".to_owned()),
+        Ok(Err(_)) => return SessionExit::Reconnect("WebSocket connection failed (credentials and URL redacted)".to_owned()),
+        Ok(Ok(value)) => value,
+    };
+    drop(endpoint);
+
+    let (mut writer, mut reader) = socket.split();
+    if let Err(error) = writer.send(Message::Text(setup.to_string().into())).await {
+        let _ = error;
+        return SessionExit::Reconnect("Could not send Live setup message".to_owned());
+    }
+
+    let setup_deadline = timeout(SETUP_TIMEOUT, async {
+        loop {
+            let message = match reader.next().await {
+                Some(Ok(message)) => message,
+                Some(Err(_)) => return Err("WebSocket failed before setup completed".to_owned()),
+                None => return Err("WebSocket closed before setup completed".to_owned()),
+            };
+            match message {
+                Message::Text(text) => {
+                    let value: Value = serde_json::from_str(text.as_ref())
+                        .map_err(|_| "Gemini sent invalid JSON during setup".to_owned())?;
+                    if let Some(error) = value.get("error") {
+                        return Err(format!("Gemini rejected Live setup: {}", safe_api_error(error)));
+                    }
+                    if value.get("setupComplete").is_some() {
+                        return Ok(());
+                    }
+                    if value.get("goAway").is_some() {
+                        return Err("Gemini sent goAway before setup completed".to_owned());
+                    }
+                }
+                Message::Ping(payload) => {
+                    // The split sink is owned outside this setup reader; tungstenite's
+                    // automatic ping handling is sufficient for this handshake phase.
+                    let _ = payload;
+                }
+                Message::Close(_) => return Err("Gemini closed the WebSocket during setup".to_owned()),
+                _ => {}
+            }
+        }
+    }).await;
+    match setup_deadline {
+        Err(_) => return SessionExit::Reconnect("Gemini Live setup timed out".to_owned()),
+        Ok(Err(error)) => return SessionExit::Fatal(error),
+        Ok(Ok(())) => {}
+    }
+
+    if resume_handle.is_some() {
+        control.event("session_resumed", json!({}));
+    } else {
+        control.event("connected", json!({}));
+    }
+
+    let mut output_tail = Vec::<u8>::with_capacity(OUTPUT_PACKET_BYTES * 2);
+    let mut send_tick = interval(Duration::from_millis(40));
+    send_tick.set_missed_tick_behavior(MissedTickBehavior::Skip);
+    let connected_at = Instant::now();
+
+    loop {
+        if control.stopped.load(Ordering::Acquire) {
+            let _ = writer.send(Message::Close(None)).await;
+            return SessionExit::Stopped;
+        }
+        tokio::select! {
+            _ = send_tick.tick() => {
+                if let Some(packet) = audio.read_input_packet(0) {
+                    let mut pcm = Vec::with_capacity(INPUT_PACKET_BYTES);
+                    for sample in packet {
+                        pcm.extend_from_slice(&sample.to_le_bytes());
+                    }
+                    let message = json!({
+                        "realtimeInput": {
+                            "audio": {
+                                "mimeType": "audio/pcm;rate=16000",
+                                "data": BASE64.encode(pcm)
+                            }
+                        }
+                    });
+                    if writer.send(Message::Text(message.to_string().into())).await.is_err() {
+                        return SessionExit::Reconnect("WebSocket audio send failed".to_owned());
+                    }
+                }
+                if let Some(jpeg) = control.take_video() {
+                    let message = json!({
+                        "realtimeInput": {
+                            "video": {
+                                "mimeType": "image/jpeg",
+                                "data": BASE64.encode(jpeg)
+                            }
+                        }
+                    });
+                    if writer.send(Message::Text(message.to_string().into())).await.is_err() {
+                        return SessionExit::Reconnect("WebSocket video send failed".to_owned());
+                    }
+                }
+            }
+            incoming = reader.next() => {
+                let message = match incoming {
+                    Some(Ok(message)) => message,
+                    Some(Err(_)) => return SessionExit::Reconnect("WebSocket receive failed".to_owned()),
+                    None => return SessionExit::Reconnect("Gemini Live WebSocket closed".to_owned()),
+                };
+                match message {
+                    Message::Text(text) => {
+                        if text.len() > MAX_SERVER_MESSAGE_BYTES {
+                            return SessionExit::Fatal("Gemini Live server message exceeded the 8 MiB safety limit".to_owned());
+                        }
+                        let value: Value = match serde_json::from_str(text.as_ref()) {
+                            Ok(value) => value,
+                            Err(_) => return SessionExit::Reconnect("Gemini Live sent malformed JSON".to_owned()),
+                        };
+                        if let Some(error) = value.get("error") {
+                            let api_error = safe_api_error(error);
+                            if is_fatal_api_error(error) {
+                                return SessionExit::Fatal(format!("Gemini Live API error: {api_error}"));
+                            }
+                            return SessionExit::Reconnect(format!("Retryable Gemini Live API error: {api_error}"));
+                        }
+                        if let Some(update) = value.get("sessionResumptionUpdate") {
+                            let resumable = update.get("resumable").and_then(Value::as_bool).unwrap_or(false);
+                            let handle = update.get("newHandle").and_then(Value::as_str).unwrap_or("");
+                            if resumable && !handle.is_empty() {
+                                *resume_handle = Some(handle.to_owned());
+                            } else {
+                                *resume_handle = None;
+                            }
+                        }
+                        if let Some(go_away) = value.get("goAway") {
+                            let time_left = go_away.get("timeLeft").and_then(Value::as_str).unwrap_or("");
+                            control.event("go_away", json!({"time_left": time_left}));
+                            return SessionExit::Reconnect("Gemini Live requested graceful reconnect".to_owned());
+                        }
+                        if let Some(content) = value.get("serverContent") {
+                            if content.get("interrupted").and_then(Value::as_bool).unwrap_or(false) {
+                                output_tail.clear();
+                                if let Err(error) = audio.interrupt() {
+                                    return SessionExit::Fatal(format!("Could not flush interrupted playback: {error}"));
+                                }
+                                control.event("playback_interrupted", json!({}));
+                            }
+                            if let Some(parts) = content.get("modelTurn").and_then(|turn| turn.get("parts")).and_then(Value::as_array) {
+                                for part in parts {
+                                    let Some(inline) = part.get("inlineData") else { continue; };
+                                    let Some(encoded) = inline.get("data").and_then(Value::as_str) else { continue; };
+                                    let decoded = match BASE64.decode(encoded) {
+                                        Ok(bytes) => bytes,
+                                        Err(_) => {
+                                            control.event("recoverable_error", json!({"message": "Invalid base64 in Gemini audio output"}));
+                                            continue;
+                                        }
+                                    };
+                                    if decoded.len() > MAX_SERVER_MESSAGE_BYTES || decoded.len() % 2 != 0 {
+                                        control.event("recoverable_error", json!({"message": "Gemini audio output was oversized or not sample-aligned"}));
+                                        continue;
+                                    }
+                                    output_tail.extend_from_slice(&decoded);
+                                    while output_tail.len() >= OUTPUT_PACKET_BYTES {
+                                        let packet = output_tail.drain(..OUTPUT_PACKET_BYTES).collect::<Vec<_>>();
+                                        if let Err(error) = audio.submit_output_packet(&packet) {
+                                            return SessionExit::Fatal(format!("Could not queue Gemini audio output: {error}"));
+                                        }
+                                    }
+                                }
+                            }
+                            for (field, role) in [("inputTranscription", "user"), ("outputTranscription", "assistant")] {
+                                if let Some(transcript) = content.get(field) {
+                                    let text = transcript.get("text").and_then(Value::as_str).unwrap_or("");
+                                    if !text.is_empty() {
+                                        control.event("transcript", json!({
+                                            "role": role,
+                                            "text": text,
+                                            "language_code": transcript.get("languageCode").and_then(Value::as_str).unwrap_or("")
+                                        }));
+                                    }
+                                }
+                            }
+                            if content.get("turnComplete").and_then(Value::as_bool).unwrap_or(false) {
+                                if !output_tail.is_empty() {
+                                    if output_tail.len() % 2 != 0 {
+                                        output_tail.pop();
+                                    }
+                                    if !output_tail.is_empty() {
+                                        output_tail.resize(OUTPUT_PACKET_BYTES, 0);
+                                        if let Err(error) = audio.submit_output_packet(&output_tail) {
+                                            return SessionExit::Fatal(format!("Could not flush final Gemini audio packet: {error}"));
+                                        }
+                                    }
+                                    output_tail.clear();
+                                }
+                                control.event("turn_complete", json!({
+                                    "generation_complete": content.get("generationComplete").and_then(Value::as_bool).unwrap_or(false)
+                                }));
+                            } else if content.get("generationComplete").and_then(Value::as_bool).unwrap_or(false) {
+                                control.event("generation_complete", json!({}));
+                            }
+                        }
+                        if let Some(call) = value.get("toolCall") {
+                            control.event("tool_call", call.clone());
+                        }
+                        if let Some(cancel) = value.get("toolCallCancellation") {
+                            control.event("tool_call_cancellation", cancel.clone());
+                        }
+                        if let Some(usage) = value.get("usageMetadata") {
+                            control.event("usage", usage.clone());
+                        }
+                        if let Some(activity) = value.get("voiceActivity") {
+                            control.event("voice_activity", activity.clone());
+                        }
+                    }
+                    Message::Ping(payload) => {
+                        if writer.send(Message::Pong(payload)).await.is_err() {
+                            return SessionExit::Reconnect("WebSocket ping response failed".to_owned());
+                        }
+                    }
+                    Message::Close(_) => return SessionExit::Reconnect("Gemini Live sent a WebSocket close frame".to_owned()),
+                    Message::Binary(_) => {
+                        control.event("recoverable_error", json!({"message": "Unexpected binary WebSocket frame; expected JSON text"}));
+                    }
+                    _ => {}
+                }
+            }
+        }
+        if connected_at.elapsed() >= Duration::from_secs(30) {
+            // A stable session resets the reconnect budget in the outer supervisor.
+            control.event("session_stable", json!({}));
+        }
+    }
+}
+
+fn safe_api_error(error: &Value) -> String {
+    let code = error.get("code").and_then(Value::as_i64).unwrap_or_default();
+    let status = error.get("status").and_then(Value::as_str).unwrap_or("UNKNOWN");
+    let message = error.get("message").and_then(Value::as_str).unwrap_or("unspecified API error");
+    format!("HTTP/API code {code} ({status}): {message}")
+}
+
+fn is_fatal_api_error(error: &Value) -> bool {
+    let code = error.get("code").and_then(Value::as_i64).unwrap_or_default();
+    (400..500).contains(&code) && code != 408 && code != 429
+}
