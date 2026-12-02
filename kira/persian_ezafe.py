@@ -18,6 +18,7 @@ import time
 from pathlib import Path
 
 _MODEL_ID = "abreza/persian-ezafe-albert"
+_MODEL_REVISION = "45e02535444a1bdc00c6bae05443bacc1acb1d6a"
 _MODEL_FILE = Path("quantized") / "model_quantized.onnx"
 _MAX_TOKENS = 512
 _EZAFE = "\u0650"
@@ -110,6 +111,7 @@ def _initialize_predictor():
     cache_dir = str(_cache_directory())
     kwargs = {
         "repo_id": _MODEL_ID,
+        "revision": _MODEL_REVISION,
         "cache_dir": cache_dir,
         "allow_patterns": ["quantized/*"],
     }

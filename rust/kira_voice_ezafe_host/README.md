@@ -5,9 +5,9 @@ Persistent, process-isolated Persian ezafe inference worker.
 ## Runtime design
 
 - Runs the quantized `abreza/persian-ezafe-albert` ONNX model in its own executable process.
-- Uses the matching fast-tokenizer `tokenizer.json` through Rust `tokenizers`, including byte offsets and the same 512-token maximum as the Python reference.
+- Uses the matching fast-tokenizer `tokenizer.json` through Rust `tokenizers` (`fancy-regex` enabled; native Oniguruma is not built), including byte offsets and the same 512-token maximum as the Python reference.
 - Uses the pinned `ort = 2.0.0-rc.10` / ONNX Runtime 1.22 build. It is isolated from Python's independently installed ONNX Runtime to avoid loading two ORT builds into one process.
-- Accepts model and tokenizer paths from Kira's shared Hugging Face cache. It does not download, bundle, or redistribute model weights.
+- Accepts model and tokenizer paths from Kira's shared Hugging Face cache. The model snapshot is pinned to commit `45e02535444a1bdc00c6bae05443bacc1acb1d6a` for stable tokenizer/weight parity. The worker does not download, bundle, or redistribute model weights.
 - Uses JSON Lines on stdin/stdout. The first line is a readiness response containing cold-load milliseconds. Each later response contains the transformed text and inference milliseconds. Diagnostics are not written to stdout.
 - A single mutable ONNX session is owned by the worker loop. Requests are serialized; Piper and the audio callback do not call the ORT session directly.
 
@@ -34,7 +34,7 @@ $env:KIRA_TTS_EZAFE_RUST = "1"
 
 Optionally set `KIRA_VOICE_EZAFE_HOST` to an explicit worker executable path.
 
-When `KIRA_TTS_EZAFE_RUST=1`, the voice path does not import `transformers`; initialization or inference failure returns the source text unchanged and does not block Piper. A failed initialization is retried with bounded exponential backoff (5 seconds to 300 seconds). Set `KIRA_TTS_EZAFE_RUST=0` to restore the Python reference backend.
+When `KIRA_TTS_EZAFE_RUST=1`, the voice path does not import `transformers`; initialization failure, IPC failure, invalid model output, or an inference response timeout returns the source text unchanged and does not block Piper. Worker startup is bounded to 120 seconds, each inference response to 15 seconds, and failures use exponential backoff (5 seconds to 300 seconds). Set `KIRA_TTS_EZAFE_RUST=0` to restore the Python reference backend.
 
 ## Model licensing and acceptance
 
