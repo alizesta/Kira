@@ -98,7 +98,7 @@ class LivePartialRecognitionTests(unittest.TestCase):
             def snapshot(self):
                 return np.zeros(RATE, dtype=np.float32)
 
-        listener = Listener(settings={})
+        listener = Listener(settings={"local_asr_partial_preview": True})
         emitted = []
         listener.partial_heard.connect(emitted.append)
         segment = ActiveSegment()
@@ -125,13 +125,27 @@ class LivePartialRecognitionTests(unittest.TestCase):
             def snapshot(self):
                 return np.zeros(RATE, dtype=np.float32)
 
-        listener = Listener(settings={})
+        listener = Listener(settings={"local_asr_partial_preview": True})
         emitted = []
         listener.partial_heard.connect(emitted.append)
         with mock.patch("kira.listener.time.monotonic", return_value=10.0):
             with mock.patch.object(listener, "_transcribe", return_value="Thanks for watching!"):
                 listener._maybe_emit_partial(ActiveSegment(), None)
         self.assertEqual(emitted, [])
+
+    def test_partial_preview_is_disabled_by_default_to_keep_audio_capture_unblocked(self):
+        from kira.listener import Listener
+
+        class ActiveSegment:
+            block = BLOCK
+            buf = [np.zeros(BLOCK, dtype=np.float32) for _ in range(32)]
+            def snapshot(self):
+                return np.zeros(RATE, dtype=np.float32)
+
+        listener = Listener(settings={})
+        with mock.patch.object(listener, "_transcribe") as transcribe:
+            listener._maybe_emit_partial(ActiveSegment(), None)
+        transcribe.assert_not_called()
 
 
 class SegmenterTests(unittest.TestCase):
