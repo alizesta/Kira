@@ -118,7 +118,7 @@ Crate/module names are a starting proposal, not permission to duplicate an exist
 
 ## Voice Task 0B — Native Engine & Dependency Feasibility Spike
 
-**Status:** [~] - @Hana
+**Status:** [x] DONE — DECISIONS DOCUMENTED; OWNER PROBES PENDING.
 
 **Depends on:** Voice Task 0.
 
@@ -136,6 +136,10 @@ Crate/module names are a starting proposal, not permission to duplicate an exist
 - Written decision + rationale per engine; chosen ONNX Runtime and hosting strategy; dependency list with versions and licenses.
 - Risks R1–R3 in the architecture document are closed or carry a recorded decision.
 - No production behavior changed; no unverified claim presented as fact.
+
+**Implementation record (2026-12-02)**
+- Added `rust/VOICE_ENGINE_SPIKE.md` with per-engine go/no-go decisions, hosting/ONNX strategy, Windows CPAL/WASAPI recommendation, candidate dependency/license register, R1–R3 decisions and owner-only probe checklist.
+- No production behavior or Cargo dependencies changed. Documentation/source review only; all native builds, probes, device tests and model/license checks listed as owner-pending were not run by the agent.
 
 ## Voice Task 1 — Rust Runtime Crate, Contracts & Buffer Foundation
 
