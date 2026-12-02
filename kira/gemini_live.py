@@ -8,6 +8,7 @@ Live audio never routes through local STT or Piper.
 from __future__ import annotations
 
 import asyncio
+import json
 import os
 import queue
 import threading
@@ -290,7 +291,9 @@ class GeminiLiveWorker(QThread):
         self._output_silence_buffers = 0
         self._input_stream = None
         self._output_stream = None
+        self._use_rust_transport = os.environ.get("KIRA_GEMINI_LIVE_TRANSPORT_RUST", "").strip() == "1"
         self._use_rust_audio = os.environ.get("KIRA_GEMINI_LIVE_RUST", "").strip() == "1"
+        self._rust_transport = None
         self._rust_audio_runtime = None
         self._rust_output_tail = bytearray()
         self._rust_audio_device_failure = ""
@@ -309,6 +312,9 @@ class GeminiLiveWorker(QThread):
         if loop is None:
             self._video_gate.reset()
             return False
+        native_transport = self._rust_transport
+        if native_transport is not None:
+            return bool(native_transport.send_video_frame(bytes(jpeg)))
         try:
             loop.call_soon_threadsafe(self._queue_video_frame, bytes(jpeg))
             return True
@@ -343,6 +349,12 @@ class GeminiLiveWorker(QThread):
     def clear_video_frames(self) -> None:
         """Discard queued images as soon as Live/source permission closes."""
         self._video_gate.reset()
+        native_transport = self._rust_transport
+        if native_transport is not None:
+            try:
+                native_transport.clear_video_frame()
+            except Exception:
+                pass
         loop = self._loop
         if loop is not None and not loop.is_closed():
             try:
@@ -500,6 +512,20 @@ class GeminiLiveWorker(QThread):
             await asyncio.sleep(0.04)
 
     def _clear_output(self):
+        native_transport = self._rust_transport
+        if native_transport is not None:
+            try:
+                native_transport.interrupt()
+            except Exception:
+                pass
+            with self._playback_lock:
+                was_speaking = self._output_speaking
+                self._output_speaking = False
+                self._output_silence_buffers = 0
+            self.audio_level.emit(0.0)
+            if was_speaking:
+                self.audio_playback_changed.emit(False)
+            return
         rust_runtime = self._rust_audio_runtime
         if rust_runtime is not None:
             self._rust_output_tail.clear()
@@ -591,17 +617,23 @@ class GeminiLiveWorker(QThread):
             return
         from google import genai
         from google.genai import types
-        if self._use_rust_audio:
+        if self._use_rust_transport:
+            from kira_voice_live_bridge import GeminiLiveTransport
+            LiveAudioRuntime = None
+            sd = None
+        elif self._use_rust_audio:
             from kira_voice_live_bridge import LiveAudioRuntime
+            GeminiLiveTransport = None
             sd = None
         else:
             import sounddevice as sd
             LiveAudioRuntime = None
+            GeminiLiveTransport = None
 
         if not self.api_key:
             raise RuntimeError("کلید Google AI در بخش اتصالات انتخاب نشده است.")
-        client = genai.Client(api_key=self.api_key)
-        self._input_chunks = None if self._use_rust_audio else asyncio.Queue(MAX_INPUT_CHUNKS)
+        client = None if self._use_rust_transport else genai.Client(api_key=self.api_key)
+        self._input_chunks = None if (self._use_rust_audio or self._use_rust_transport) else asyncio.Queue(MAX_INPUT_CHUNKS)
         self._video_chunks = asyncio.Queue(MAX_VIDEO_CHUNKS)
         self._send_lock = asyncio.Lock()
         config = build_live_connect_config(
@@ -610,6 +642,74 @@ class GeminiLiveWorker(QThread):
             model=self.model,
             system_instruction=self.system_instruction,
         )
+
+        if self._use_rust_transport:
+            config_values = config.model_dump(by_alias=True, exclude_none=True)
+            setup_payload = {
+                "setup": {
+                    "model": f"models/{self.model}",
+                    **config_values,
+                }
+            }
+            self._rust_transport = await asyncio.to_thread(
+                GeminiLiveTransport,
+                self.api_key,
+                json.dumps(setup_payload, ensure_ascii=False, separators=(",", ":")),
+                str(self.settings.get("mic_device", "") or ""),
+                str(self.settings.get("output_device", "") or ""),
+                self._mic_gain,
+                self._output_gain,
+            )
+            self._video_ready.set()
+            self.connected.emit()
+            self.state_changed.emit("gemini_connecting")
+            speaking = False
+            while not self._stop.is_set():
+                for raw_event in self._rust_transport.drain_events():
+                    try:
+                        event = json.loads(raw_event)
+                    except (TypeError, ValueError):
+                        continue
+                    kind = str(event.get("type") or "")
+                    details = event.get("details") if isinstance(event.get("details"), dict) else {}
+                    if kind in {"connected", "session_resumed"}:
+                        self.connected.emit()
+                        self.state_changed.emit("gemini_live")
+                    elif kind in {"reconnecting", "session_reset", "go_away"}:
+                        self.state_changed.emit("gemini_connecting")
+                    elif kind == "transcript":
+                        role = str(details.get("role") or "")
+                        text = str(details.get("text") or "")
+                        if role in {"user", "assistant"} and text:
+                            self.transcript.emit(role, text)
+                    elif kind == "playback_interrupted":
+                        self._clear_output()
+                    elif kind == "fatal_error":
+                        raise RuntimeError(str(details.get("message") or "Gemini Live native transport failed"))
+                    elif kind == "recoverable_error":
+                        self.state_changed.emit("gemini_reconnecting")
+                level = max(0.0, min(1.0, float(self._rust_transport.output_level())))
+                transition = None
+                with self._playback_lock:
+                    if level >= 0.0015:
+                        self._output_silence_buffers = 0
+                        if not speaking:
+                            speaking = True
+                            transition = True
+                    else:
+                        self._output_silence_buffers += 1
+                        if speaking and self._output_silence_buffers >= 8:
+                            speaking = False
+                            transition = False
+                self.audio_level.emit(min(1.0, level * 4.0))
+                if transition is not None:
+                    self.audio_playback_changed.emit(transition)
+                if self._rust_transport.is_stopped():
+                    # The Rust worker reports the concrete fatal event before stopping.
+                    await asyncio.sleep(0.02)
+                    continue
+                await asyncio.sleep(0.02)
+            return
 
         if self._use_rust_audio:
             self._rust_audio_device_failure = ""
@@ -707,6 +807,13 @@ class GeminiLiveWorker(QThread):
             self._clear_output()
         except Exception:
             pass
+        native_transport = self._rust_transport
+        self._rust_transport = None
+        if native_transport is not None:
+            try:
+                native_transport.stop()
+            except Exception:
+                pass
         rust_runtime = self._rust_audio_runtime
         self._rust_audio_runtime = None
         if rust_runtime is not None:
