@@ -102,16 +102,30 @@ class RustEmotionDirector:
         )
 
     def on_reply(self, meta, now=None):
+        """Apply reply metadata when possible; a Rust checkpoint failure cannot discard the reply."""
         if meta is None or not meta.emotions:
             return False
-        self.mood_service.on_reply(
-            meta.emotions,
-            meta.intensity,
-            now=now,
-            text=meta.text,
-            character_id=self._cid(),
-        )
-        self.engine.changed()
+        try:
+            self.mood_service.on_reply(
+                meta.emotions,
+                meta.intensity,
+                now=now,
+                text=meta.text,
+                character_id=self._cid(),
+            )
+        except Exception as error:
+            try:
+                character_id = self._cid()
+            except Exception:
+                character_id = "unknown"
+            _log.exception(
+                "Rust reply emotion could not be persisted for character %s; continuing completed chat response: %s",
+                character_id,
+                error,
+            )
+            return False
+        finally:
+            self.engine.changed()
         return True
 
     def event(self, name, now=None):

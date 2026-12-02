@@ -59,6 +59,33 @@ class RustEventFailureIsolationTests(unittest.TestCase):
         self.assertIn("SQLite database is read-only", cause_chain)
         self.assertIsInstance(raised.exception.__cause__, PermissionError)
 
+    def test_reply_emotion_checkpoint_failure_does_not_escape_completed_reply(self):
+        mood_service = SimpleNamespace(
+            on_event=Mock(),
+            on_reply=Mock(side_effect=OSError("emotion checkpoint failed")),
+        )
+        director = RustEmotionDirector(
+            mood_service,
+            character_id=lambda: "kira",
+            library=self._library(),
+        )
+        meta = SimpleNamespace(
+            emotions=["happy"],
+            intensity=45.0,
+            text="The completed chat response",
+        )
+
+        with self.assertLogs("kira.emotion.rust_director", level="ERROR") as captured:
+            result = director.on_reply(meta)
+
+        self.assertFalse(result)
+        mood_service.on_reply.assert_called_once_with(
+            ["happy"], 45.0, now=None,
+            text="The completed chat response", character_id="kira",
+        )
+        self.assertIn("continuing completed chat response", captured.output[0])
+        self.assertEqual(director.engine.serial, 1)
+
     def test_director_keeps_chat_and_clears_transient_state_when_event_save_fails(self):
         mood_service = SimpleNamespace(
             on_event=Mock(side_effect=OSError("emotion checkpoint unavailable"))
