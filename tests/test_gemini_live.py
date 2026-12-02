@@ -3,7 +3,8 @@ import unittest
 
 from kira.gemini_live import (
     LiveVideoFrameGate, resolve_google_api_key, _device_index,
-    build_live_system_instruction, build_live_connect_config, live_language_code,\n    INPUT_CHUNK_FRAMES, OUTPUT_CHUNK_FRAMES,
+    build_live_system_instruction, build_live_connect_config, live_language_code,
+    INPUT_CHUNK_FRAMES, OUTPUT_CHUNK_FRAMES,
 )
 
 
