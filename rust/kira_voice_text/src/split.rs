@@ -22,8 +22,8 @@ impl StreamSplitter {
     fn is_abbrev(text: &str, dot_byte: usize) -> bool {
         use regex::Regex;
         use std::sync::OnceLock;
-        static ABBREV:OnceLock<Regex>=OnceLock::new();
-        let rx=ABBREV.get_or_init(||Regex::new(r"([A-Za-z](?:\.[A-Za-z])*)$").expect("static abbreviation regex"));
+        static ABBREV:OnceLock<Option<Regex>>=OnceLock::new();
+        let Some(rx)=ABBREV.get_or_init(||Regex::new(r"([A-Za-z](?:\.[A-Za-z])*)$").ok()).as_ref() else{return false;};
         let Some(captures)=rx.captures(&text[..dot_byte]) else{return false;};
         let token=captures.get(1).map(|m|m.as_str().to_ascii_lowercase()).unwrap_or_default();
         ABBREVIATIONS.contains(&token.as_str())
@@ -96,9 +96,9 @@ pub fn split_sentences(input: &str) -> Vec<String> {
 pub fn strip_think(input: &str) -> String {
     use regex::Regex;
     use std::sync::OnceLock;
-    static COMPLETE:OnceLock<Regex>=OnceLock::new();
-    let complete=COMPLETE.get_or_init(||Regex::new(r"(?s)<think>.*?</think>").expect("static think regex"));
-    let without_complete=complete.replace_all(input,"");
+    static COMPLETE:OnceLock<Option<Regex>>=OnceLock::new();
+    let without_complete=COMPLETE.get_or_init(||Regex::new(r"(?s)<think>.*?</think>").ok()).as_ref()
+        .map(|rx|rx.replace_all(input,"").into_owned()).unwrap_or_else(||input.to_owned());
     let mut value=without_complete.split("<think>").next().unwrap_or("").to_owned();
     for suffix in ["<think","<thin","<thi","<th","<t","<"] {
         if value.ends_with(suffix) {value.truncate(value.len()-suffix.len());break;}
