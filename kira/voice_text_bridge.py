@@ -33,7 +33,7 @@ def _extension():
         return None
 
 
-def call_rust(name, *args, settings=None):
+def call_rust(name, *args, settings=None, log_failure=False):
     if not rust_enabled(settings):
         return None
     module = _extension()
@@ -44,7 +44,8 @@ def call_rust(name, *args, settings=None):
         return function(*args)
     except (RuntimeError, ValueError, TypeError, OverflowError) as exc:
         # Keep the Python rollback path, but never hide a native processing failure.
-        _LOGGER.warning("Rust voice-text operation %s failed; using Python fallback: %s", name, exc)
+        if log_failure:
+            _LOGGER.warning("Rust voice-text operation %s failed; using Python fallback: %s", name, exc)
         return None
 
 
@@ -61,6 +62,7 @@ def apply_audio_effects_wav(payload, profile, settings=None):
         gain_db,
         pitch_semitones,
         settings=settings,
+        log_failure=True,
     )
 
 def new_stream_splitter(settings=None):
