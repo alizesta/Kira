@@ -29,16 +29,34 @@ from .settings_map import CHARACTER_TTS_PROFILES_KEY
 _LOGGER = logging.getLogger(__name__)
 
 
-def _connect_signal(owner: Any, name: str, callback: Callable[..., Any]) -> bool:
+def _connect_signal(
+    owner: Any,
+    name: str,
+    callback: Callable[..., Any],
+    connections: list[tuple[Any, Callable[..., Any]]] | None = None,
+) -> bool:
     signal = getattr(owner, name, None)
     connect = getattr(signal, "connect", None)
     if not callable(connect):
         return False
     try:
         connect(callback)
+        if connections is not None:
+            connections.append((signal, callback))
         return True
     except (RuntimeError, TypeError):
         return False
+
+
+def _disconnect_connections(connections: list[tuple[Any, Callable[..., Any]]]) -> None:
+    while connections:
+        signal, callback = connections.pop()
+        disconnect = getattr(signal, "disconnect", None)
+        if callable(disconnect):
+            try:
+                disconnect(callback)
+            except (RuntimeError, TypeError):
+                pass
 
 
 class LegacyVoiceBackend:
@@ -102,6 +120,8 @@ class LegacyVoiceBackend:
                 configure(settings)
         self._clock = clock
         self._events: queue.SimpleQueue[VoiceEvent] = queue.SimpleQueue()
+        self._speaker_connections: list[tuple[Any, Callable[..., Any]]] = []
+        self._listener_connections: list[tuple[Any, Callable[..., Any]]] = []
         self._mic_test_listener = None
         self._last_levels = Levels()
         self._disposed = False
@@ -115,13 +135,13 @@ class LegacyVoiceBackend:
 
     def _connect_speaker_events(self) -> None:
         speaker = getattr(self.voice_service, "speaker", None)
-        _connect_signal(speaker, "started", lambda: self._emit("PlaybackStarted"))
-        _connect_signal(speaker, "finished", lambda: self._emit("PlaybackFinished"))
-        _connect_signal(speaker, "cancelled", lambda: self._emit("PlaybackInterrupted"))
-        _connect_signal(speaker, "level", self._on_speaker_level)
+        _connect_signal(speaker, "started", lambda: self._emit("PlaybackStarted"), self._speaker_connections)
+        _connect_signal(speaker, "finished", lambda: self._emit("PlaybackFinished"), self._speaker_connections)
+        _connect_signal(speaker, "cancelled", lambda: self._emit("PlaybackInterrupted"), self._speaker_connections)
+        _connect_signal(speaker, "level", self._on_speaker_level, self._speaker_connections)
         _connect_signal(speaker, "error", lambda message: self._emit(
             "Error", code="tts_failed", message=str(message), recoverable=True
-        ))
+        ), self._speaker_connections)
 
     def _on_speaker_level(self, value: Any) -> None:
         try:
@@ -488,11 +508,11 @@ class LegacyVoiceBackend:
         return str(result or "")
 
     def start_mic_test(self) -> bool:
+        if self._disposed:
+            return False
         if callable(self.mic_test_start_callback):
             result = self.mic_test_start_callback()
             return result is not False
-        if self._disposed:
-            return False
         if not callable(self.listener_factory):
             try:
                 from ..listener import Listener
@@ -534,21 +554,27 @@ class LegacyVoiceBackend:
             connect = getattr(signal, "connect", None)
             if callable(connect):
                 if event_name.startswith("Transcript"):
-                    connect(lambda text, kind=event_name: self._emit(kind, role="user", text=str(text)))
+                    callback = lambda text, kind=event_name: self._emit(kind, role="user", text=str(text))
                 elif event_name == "StateChanged":
-                    connect(lambda state: self._emit("StateChanged", state=str(state)))
+                    callback = lambda state: self._emit("StateChanged", state=str(state))
                 else:
-                    connect(lambda message=None, kind=event_name: self._emit(kind, message=str(message or "")))
+                    callback = lambda message=None, kind=event_name: self._emit(kind, message=str(message or ""))
+                try:
+                    connect(callback)
+                    self._listener_connections.append((signal, callback))
+                except (RuntimeError, TypeError):
+                    continue
         _connect_signal(listener, "error", lambda message: self._emit(
             "AsrError", code="mic_test_failed", message=str(message), recoverable=True
-        ))
-        _connect_signal(listener, "finished", lambda: self._on_mic_test_finished(listener))
+        ), self._listener_connections)
+        _connect_signal(listener, "finished", lambda: self._on_mic_test_finished(listener), self._listener_connections)
         self._mic_test_listener = listener
         try:
             listener.start()
             return True
         except Exception as exc:
             self._mic_test_listener = None
+            _disconnect_connections(self._listener_connections)
             self._emit("Error", code="mic_test_start_failed",
                        message=f"{type(exc).__name__}: {exc}", recoverable=True)
             return False
@@ -556,6 +582,7 @@ class LegacyVoiceBackend:
     def _on_mic_test_finished(self, listener: Any) -> None:
         if self._mic_test_listener is listener:
             self._mic_test_listener = None
+        _disconnect_connections(self._listener_connections)
         self._emit("Stopped", source="mic_test")
 
     def stop_mic_test(self) -> bool:
@@ -683,5 +710,16 @@ class LegacyVoiceBackend:
         if self._disposed:
             return True
         self.stop_mic_test()
+        listener = self._mic_test_listener
+        is_running = getattr(listener, "isRunning", None)
+        if callable(is_running):
+            try:
+                if is_running():
+                    return False
+            except RuntimeError:
+                return False
+        self._mic_test_listener = None
+        _disconnect_connections(self._listener_connections)
+        _disconnect_connections(self._speaker_connections)
         self._disposed = True
         return True
