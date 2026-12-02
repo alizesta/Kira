@@ -795,6 +795,21 @@ mod tests {
     }
 
     #[test]
+    fn api_error_text_redacts_raw_and_url_encoded_credentials() {
+        let key = "a+b/c?d&x";
+        let raw = json!({"code": 400, "status": "INVALID_ARGUMENT", "message": format!("bad key {key}")});
+        let rendered = safe_api_error(&raw, key);
+        assert!(!rendered.contains(key));
+        assert!(rendered.contains("[REDACTED]"));
+
+        let encoded = url::form_urlencoded::byte_serialize(key.as_bytes()).collect::<String>();
+        let encoded_error = json!({"code": 400, "status": "INVALID_ARGUMENT", "message": format!("bad key {encoded}")});
+        let rendered = safe_api_error(&encoded_error, key);
+        assert!(!rendered.contains(&encoded));
+        assert!(rendered.contains("[REDACTED]"));
+    }
+
+    #[test]
     fn authentication_and_bad_setup_errors_are_not_retried() {
         assert!(is_fatal_api_error(&json!({"code": 401, "status": "UNAUTHENTICATED"})));
         assert!(is_fatal_api_error(&json!({"code": 400, "status": "INVALID_ARGUMENT"})));
