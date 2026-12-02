@@ -24,3 +24,22 @@ impl RuntimeConfig {
         Ok(self)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn defaults_are_valid_and_bounded() {
+        let config = RuntimeConfig::default().validate().expect("default config");
+        assert_eq!(config.capture_queue_capacity, 16);
+        assert_eq!(config.playback_queue_capacity, 32);
+        assert_eq!(config.playback_underrun, UnderrunPolicy::OutputSilence);
+    }
+
+    #[test]
+    fn rejects_invalid_queue_capacity() {
+        let config = RuntimeConfig { capture_queue_capacity: 1, ..RuntimeConfig::default() };
+        assert!(config.validate().is_err());
+    }
+}
