@@ -12,6 +12,24 @@ Persistent, process-isolated native Shenava Koochik offline CTC recognizer.
 - Requests are serialized within one process. A supervisor owns the inference deadline and cancels an active native decode by terminating the worker process. Capture runs on a separate thread and does not wait for inference.
 - Input is bounded to 25 seconds to match the runtime VAD contract, must be mono F32 at 16 kHz, and must contain finite values.
 
+## Runtime selection and limits
+
+The native backend is deliberately opt-in until the Windows owner build and model
+compatibility checks pass:
+
+- Set `KIRA_ASR_RUST=1` to select this native host. When unset or false, Kira keeps
+  using the existing Python Sherpa-ONNX adapter.
+- `KIRA_ASR_THREADS` selects 1–8 CPU inference threads (default 4).
+- `KIRA_ASR_TIMEOUT_SECONDS` selects the inference deadline (default 30 seconds,
+  clamped to 5–120 seconds). A timeout kills the isolated host; the next request
+  starts a fresh process from the already-cached model.
+- `KIRA_VOICE_ASR_HOST` optionally overrides the executable path. Otherwise Kira
+  resolves the release binary under `rust/target/release`.
+- The Python Listener uses a bounded background inference queue and continues
+  draining microphone blocks while offline CTC runs. The current utterance queue
+  and capture-to-host handoff are still supervised from Python; moving the scheduler
+  fully into the Rust runtime remains a Task 4 integration item.
+
 ## Protocol
 
 Readiness:
