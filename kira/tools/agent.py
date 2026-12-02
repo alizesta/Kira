@@ -80,6 +80,8 @@ CANCEL_RX = re.compile(r"(?:\bنه\b|نکن|لغو|کنسل|منصرف|بیخی�
 
 _ACCESS_DENIAL_RX = re.compile(
     r"(?:دسترسی.{0,40}ندارم|ندارم.{0,40}دسترسی|ابزار.{0,35}(?:ندارم|در اختیارم نیست|موجود نیست)|قابلیت.{0,35}(?:ندارم|در اختیارم نیست)|"
+    r"هیچ.{0,45}(?:ابزار|مرحله|قابلیت).{0,80}(?:تعریف|ثبت|موجود|فراهم|ارائه).{0,24}(?:نشده|نشد|نیست|وجود ندارد)|"
+    r"(?:دست|اختیار).{0,25}(?:من|ما|تو).{0,25}(?:نیست|ندارم|نداریم)|"
     r"نمی.?توانم.{0,45}(?:دسترسی|کنترل|باز|اجرا|کلیک|تایپ)|"
     r"(?:don't have access|do not have access|cannot access|can't access|unable to access|"
     r"not available to me|don't have the ability|cannot control|can't control))",
@@ -341,6 +343,21 @@ class ToolAgent(AutonomyMixin):
                 plan.web = False
                 plan.fast_call = None
                 plan.session_id = owner
+                # Explicit Kira-log reads are deterministic, read-only and safe to
+                # dispatch without asking the model to rediscover an existing tool.
+                # Other diagnostic questions expose self-diagnostic schemas on the
+                # first model round so the model can query real evidence.
+                log_call = fast_commands.parse_log_request(text) if not plan.resume else None
+                if not plan.resume and "selfdiag" in protocol.detect_categories(text):
+                    plan.index_only = False
+                    plan.schema_categories = {"selfdiag"}
+                    plan.complex = False
+                if log_call:
+                    plan.categories = {"selfdiag"}
+                    plan.schema_categories = {"selfdiag"}
+                    plan.index_only = False
+                    plan.complex = False
+                    plan.fast_call = log_call
             if plan is not None and plan.categories & {"mcp", "agents"}:
                 self._ensure_mcp()
             return plan

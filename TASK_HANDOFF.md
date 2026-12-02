@@ -795,3 +795,13 @@ Added a regression for the fresh Python-loaded epoch shape (zero timestamp, empt
 
 
 - Streaming latency correction: SSE iteration uses a single `iter_content(chunk_size=1)` reader so the first complete SSE event is not buffered waiting for 512 bytes; this preserves first-event delivery for short replies while keeping chunk framing and gzip decoding in one reader.
+
+
+## Kira log-reader discovery and denial fix — 2026-12-02
+- Branch: \`new-main\`; no new branch and no GitHub Actions workflow.
+- Root cause: Auto mode initially exposes only the compact capability index and requires the model to request escalation. The denial detector did not recognize the reported wording (\`هیچ مرحله یا ابزاری ... تعریف نشده\`), so it accepted the unsupported denial instead of retrying with the real catalog.
+- Explicit requests such as \`چک کن لاگ هاتو\`, \`لاگ‌های خودت رو بررسی کن\`, \`read your logs\` and \`check Kira logs\` now dispatch the registered read-only \`kira_read_logs\` tool through the deterministic, allow-listed ToolRegistry path.
+- Diagnostic questions about Kira errors, crashes, model changes and Route changes expose the \`selfdiag\` tool schemas in the first model round. Text and native tool prompts explicitly identify \`kira_read_logs\` as the runtime-log tool and prohibit claims that no log reader exists. \`kira_files\` remains source-code-only.
+- Expanded the unsupported-access detector to catch the exact denial wording from the reported chat, triggering the existing full-catalog retry for other requests.
+- Added regression coverage for Persian/English explicit log requests, direct read-only execution against a temporary log directory, first-round diagnostic schema exposure and the reported denial phrase.
+- Runtime log contents on the user's Windows machine were not accessible from this remote repository session. Tests have been added but not executed locally here; run \`pytest tests/test_fast_commands.py tests/test_kira_log_reader.py tests/test_selfdiag_readonly.py\` on the Windows checkout. No GitHub Actions workflow was run.

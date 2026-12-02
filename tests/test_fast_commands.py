@@ -1,9 +1,12 @@
 """Regression tests for Kira's automatic deterministic command fast path."""
+import json
+import tempfile
 import unittest
+from pathlib import Path
 from contextlib import contextmanager
 from types import SimpleNamespace
 
-from kira.tools.fast_commands import parse_fast_command
+from kira.tools.fast_commands import parse_fast_command, parse_log_request
 
 
 class FastCommandParserTests(unittest.TestCase):
@@ -13,6 +16,17 @@ class FastCommandParserTests(unittest.TestCase):
         self.assertEqual(result["tool"], tool)
         if args is not None:
             self.assertEqual(result["args"], args)
+
+    def test_explicit_kira_log_inspection_requests(self):
+        for text in ("چک کن لاگ هاتو", "لاگ‌های خودت رو بررسی کن", "read your logs", "check Kira logs"):
+            result = parse_log_request(text)
+            self.assertEqual(result, {
+                "tool": "kira_read_logs",
+                "args": {"source": "all", "lines": 35},
+                "category": "selfdiag",
+            })
+        for text in ("لاگ یعنی چی؟", "سلام، لاگ‌ها جالبن"):
+            self.assertIsNone(parse_log_request(text), text)
 
     def test_datetime_right_now_variants(self):
         for text in ("What time is it right now?", "what's the time right now", "tell me the time right now"):
@@ -174,6 +188,57 @@ class GeminiLedToolPlanningTests(unittest.TestCase):
                 self.assertTrue(plan.index_only)
                 self.assertEqual(plan.schema_categories, set())
                 self.assertIsNone(plan.fast_call)
+
+    def test_explicit_log_request_executes_reader_without_model_triage(self):
+        with tempfile.TemporaryDirectory() as temp:
+            base = Path(temp)
+            app = base / "app"
+            data = base / "data"
+            (app / "kira").mkdir(parents=True)
+            logs = data / "logs"
+            logs.mkdir(parents=True)
+            (logs / "request_trace.jsonl").write_text(
+                json.dumps({
+                    "request_id": "log-fast-path-test",
+                    "phase": "route_failed",
+                    "provider": "gemini",
+                    "model": "gemini-4-hydrogen",
+                    "status_code": 503,
+                    "message": "ROOT_CAUSE_TEST_MARKER",
+                }) + "\n",
+                encoding="utf-8",
+            )
+            from kira.tools.agent import ToolAgent
+            agent = ToolAgent(
+                {"tools_mode": "auto", "agent_planning": "off"},
+                data_dir=data,
+                program_root=app,
+            )
+            agent.begin_turn("kira")
+            plan = agent.plan("چک کن لاگ هاتو", session_id="kira")
+
+            self.assertFalse(plan.index_only)
+            self.assertEqual(plan.schema_categories, {"selfdiag"})
+            self.assertEqual(plan.fast_call["tool"], "kira_read_logs")
+            result = agent._run_once(None, [], "", 0.2, plan)
+
+            self.assertEqual(result["tools"][0]["tool"], "kira_read_logs")
+            self.assertEqual(result["tools"][0]["status"], "ok")
+            self.assertIn("ROOT_CAUSE_TEST_MARKER", result["text"])
+
+    def test_diagnostic_questions_expose_log_reader_on_first_model_round(self):
+        agent = self._agent()
+        for message in ("چرا خطا داد؟", "چرا مدل هیدروژن عوض شد؟"):
+            with self.subTest(message=message):
+                plan = agent.plan(message, session_id="kira")
+                self.assertFalse(plan.index_only)
+                self.assertEqual(plan.schema_categories, {"selfdiag"})
+                self.assertIsNone(plan.fast_call)
+
+    def test_reported_missing_tool_denial_is_detected(self):
+        from kira.tools.agent import ToolAgent
+        denial = "هیچ مرحله یا ابزاری برای خوندن این لاگ‌ها تعریف نشده! این چیزا پشت پرده سیستمه و دست من و تو نیست."
+        self.assertTrue(ToolAgent._claims_missing_access(denial))
 
     def test_tools_off_disables_tool_planning(self):
         agent = self._agent(mode="off")

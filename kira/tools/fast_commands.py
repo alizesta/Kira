@@ -13,7 +13,7 @@ _ALLOWED = {
     "get_datetime", "open_app", "bluetooth_status", "bluetooth_on", "bluetooth_off",
     "audio_set_volume", "audio_change_volume", "audio_mute", "audio_unmute",
     "get_system_info", "get_resource_usage", "get_disks", "get_network_info",
-    "list_running_apps", "get_active_window",
+    "list_running_apps", "get_active_window", "kira_read_logs",
 }
 def is_direct_result_tool(name: str) -> bool:
     """Tools whose own output is already a complete, human-readable answer (no model rewrite needed)."""
@@ -39,6 +39,24 @@ def _call(tool: str, category: str, **args) -> dict | None:
     if tool not in _ALLOWED:
         return None
     return {"tool": tool, "args": args, "category": category}
+
+
+_LOG_TARGET_RX = re.compile(r"(?:\blog(?:s)?\b|\btrace(?:s)?\b|لاگ(?:\s*(?:ها|های))?)", re.I)
+_LOG_ACTION_RX = re.compile(
+    r"(?:چک|بررسی|بازبینی|نگاه|تحلیل)\s*(?:کن|کنید|کنم|کنیم)?|بخون|بخوان|"
+    r"\b(?:check|read|inspect|review|analy[sz]e)\b|\blook\s+at\b",
+    re.I,
+)
+
+
+def parse_log_request(text: str) -> dict | None:
+    """Return a safe, read-only log inspection call for an explicit user request."""
+    value = normalize(text)
+    if not value or len(value) > 180:
+        return None
+    if not _LOG_TARGET_RX.search(value) or not _LOG_ACTION_RX.search(value):
+        return None
+    return _call("kira_read_logs", "selfdiag", source="all", lines=35)
 
 
 def _datetime(text: str) -> bool:

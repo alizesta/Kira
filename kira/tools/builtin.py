@@ -88,7 +88,7 @@ def build_registry(policy: PathPolicy) -> ToolRegistry:
                        Param("max_results", "integer", "search hits, default 25", False, 25)),
                       READ, ("selfdiag",), max_chars=13000))
 
-    reg.register(Tool("kira_read_logs", "READ-ONLY inspect recent Kira runtime traces, model/route attempts, crashes and issues; call only to diagnose a reported error, model change or performance issue",
+    reg.register(Tool("kira_read_logs", "READ-ONLY inspect recent Kira runtime logs; use when the user asks to check/read Kira logs or diagnose its errors, crashes, model/route changes, failed requests or latency",
                       KiraLogReader(policy).run,
                       (Param("source", "string", "all, runtime, issues, or one exact trace/crash log filename", False, "all",
                              ("all", "runtime", "issues", "gemini_trace.jsonl", "request_trace.jsonl", "vision_trace.jsonl", "crash_native.log")),
