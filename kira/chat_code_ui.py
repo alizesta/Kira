@@ -488,6 +488,10 @@ class Kode(QObject):
         if w._closing or sess.cid not in w.sessions:
             return
         with w._as(sess):
+            if self.auto_stop:
+                self._activity_reset()
+                self._end_busy()
+                return
             try:
                 done(result)
             except Exception as exc:  # noqa: BLE001
@@ -500,6 +504,10 @@ class Kode(QObject):
         if w._closing or sess.cid not in w.sessions:
             return
         with w._as(sess):
+            if self.auto_stop:
+                self._activity_reset()
+                self._end_busy()
+                return
             w.add_chat("error", f"Kode: {error}")
             self._activity_fail("پردازش با خطا متوقف شد")
             self._end_busy()
