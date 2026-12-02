@@ -11,6 +11,7 @@ pub mod pcm;
 pub mod prosody;
 pub mod speech_text;
 pub mod split;
+pub mod telemetry;
 
 #[cfg(feature = "python-extension")]
 mod python;
