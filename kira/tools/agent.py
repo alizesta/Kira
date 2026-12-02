@@ -1002,6 +1002,8 @@ class ToolAgent(AutonomyMixin):
 
     def _final(self, res: dict, text: str, executed, stopped=None, task=None) -> dict:
         out = dict(res or {})
+        if stopped and not str(text or "").strip():
+            text = "باشه، لغو شد. عملیات متوقف شد و اقدام دیگری انجام نمی‌شود."
         out["text"] = text
         if task is not None:
             done, total = task.counts()
