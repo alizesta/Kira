@@ -161,15 +161,17 @@ class Listener(QThread):
             self.error.emit("صف تشخیص گفتار پر است؛ این قطعه برای جلوگیری از توقف ضبط رد شد.")
 
     def _drain_asr_results(self):
+        received = False
         while True:
             try:
                 generation, text = self._asr_results.get_nowait()
             except queue.Empty:
                 break
+            received = True
             if generation != self._asr_generation:
                 continue
             self._accept_asr_text(text)
-        if self._run:
+        if received and self._run:
             self.state.emit("listening")
 
     def _accept_asr_text(self, text):
