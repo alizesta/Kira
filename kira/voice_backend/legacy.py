@@ -1,0 +1,607 @@
+"""Legacy VoiceBackend adapter over Kira's current application services.
+
+This module is Qt-free: Qt output enumeration and microphone-test construction
+are injected by the shell. The adapter does not take ownership of the audio
+devices; existing Speaker, Listener and Gemini workers remain their owners.
+"""
+from __future__ import annotations
+
+from collections import deque
+from collections.abc import Callable, Mapping
+import importlib
+import logging
+import queue
+import time
+from typing import Any
+
+from .contracts import (
+    DeviceStatus,
+    EndpointId,
+    EngineStatus,
+    Levels,
+    RouteState,
+    VoiceError,
+    VoiceEvent,
+)
+from .native_flags import NativeFlagResolver, resolve_native_flags
+from .settings_map import VOICE_SETTING_KEYS, apply_voice_settings
+from .settings_map import CHARACTER_TTS_PROFILES_KEY
+
+
+_LOGGER = logging.getLogger(__name__)
+
+
+def _connect_signal(owner: Any, name: str, callback: Callable[..., Any]) -> bool:
+    signal = getattr(owner, name, None)
+    connect = getattr(signal, "connect", None)
+    if not callable(connect):
+        return False
+    try:
+        connect(callback)
+        return True
+    except (RuntimeError, TypeError):
+        return False
+
+
+def _mapping_or_empty(value: Any) -> Mapping[str, Any]:
+    return value if isinstance(value, Mapping) else {}
+
+
+class LegacyVoiceBackend:
+    """Expose the current Python/Qt Voice implementation behind a typed contract.
+
+    Args:
+        voice_service: Existing VoiceApplicationService instance.
+        settings: The shared legacy settings dictionary.
+        input_devices_provider: Optional callable returning sounddevice-compatible
+            input endpoint dictionaries. Defaults to sounddevice enumeration.
+        output_devices_provider: Shell callback returning Qt output endpoint
+            objects/dictionaries; kept injected to avoid importing Qt here.
+        listener_factory: Shell callback constructing the existing Listener.
+        route_setter: Optional runtime callback that starts/stops a route. Without
+            it set_route updates the persisted selection only, not a live session.
+        mic_test callbacks: Optional shell-owned start/stop hooks for the existing
+            STT test screen.
+    """
+
+    def __init__(
+        self,
+        voice_service: Any,
+        settings: dict[str, Any],
+        *,
+        input_devices_provider: Callable[[], Any] | None = None,
+        output_devices_provider: Callable[[], Any] | None = None,
+        listener_factory: Callable[[dict[str, Any]], Any] | None = None,
+        route_getter: Callable[[], Any] | None = None,
+        route_setter: Callable[[str, str], Any] | None = None,
+        mic_test_start: Callable[[], Any] | None = None,
+        mic_test_stop: Callable[[], Any] | None = None,
+        interrupt_callback: Callable[[], Any] | None = None,
+        levels_provider: Callable[[], Any] | None = None,
+        diagnostics_provider: Callable[[], Any] | None = None,
+        persist: Callable[[dict[str, Any]], Any] | None = None,
+        native_flags: NativeFlagResolver | None = None,
+        clock: Callable[[], float] = time.time,
+    ) -> None:
+        if voice_service is None:
+            raise TypeError("voice_service is required")
+        if not isinstance(settings, dict):
+            raise TypeError("settings must be a mutable dictionary")
+        self.voice_service = voice_service
+        self.settings = settings
+        self.asr_manager = getattr(voice_service, "asr_manager", None)
+        self.input_devices_provider = input_devices_provider
+        self.output_devices_provider = output_devices_provider
+        self.listener_factory = listener_factory
+        self.route_getter = route_getter
+        self.route_setter = route_setter
+        self.mic_test_start_callback = mic_test_start
+        self.mic_test_stop_callback = mic_test_stop
+        self.interrupt_callback = interrupt_callback
+        self.levels_provider = levels_provider
+        self.diagnostics_provider = diagnostics_provider
+        self.persist = persist
+        self.native_flags = native_flags or resolve_native_flags()
+        self._clock = clock
+        self._events: queue.SimpleQueue[VoiceEvent] = queue.SimpleQueue()
+        self._mic_test_listener = None
+        self._last_levels = Levels()
+        self._disposed = False
+        self._connect_speaker_events()
+
+    def _emit(self, event_type: str, **details: Any) -> None:
+        try:
+            self._events.put(VoiceEvent(event_type, dict(details), float(self._clock())))
+        except Exception:
+            _LOGGER.debug("Could not enqueue Voice event %s", event_type, exc_info=True)
+
+    def _connect_speaker_events(self) -> None:
+        speaker = getattr(self.voice_service, "speaker", None)
+        _connect_signal(speaker, "started", lambda: self._emit("PlaybackStarted"))
+        _connect_signal(speaker, "finished", lambda: self._emit("PlaybackFinished"))
+        _connect_signal(speaker, "cancelled", lambda: self._emit("PlaybackInterrupted"))
+        _connect_signal(speaker, "level", self._on_speaker_level)
+        _connect_signal(speaker, "error", lambda message: self._emit(
+            "Error", code="tts_failed", message=str(message), recoverable=True
+        ))
+
+    def _on_speaker_level(self, value: Any) -> None:
+        try:
+            level = max(0.0, min(1.0, float(value)))
+        except (TypeError, ValueError, OverflowError):
+            level = 0.0
+        self._last_levels = Levels(
+            input_rms=self._last_levels.input_rms,
+            output_rms=level,
+            capture_queue_depth=self._last_levels.capture_queue_depth,
+            playback_queue_depth=self._last_levels.playback_queue_depth,
+            dropped_frames=self._last_levels.dropped_frames,
+            underruns=self._last_levels.underruns,
+            captured_frames=self._last_levels.captured_frames,
+            played_frames=self._last_levels.played_frames,
+        )
+        self._emit("Levels", output_rms=level)
+
+    @staticmethod
+    def _endpoint_from_input_entry(item: Mapping[str, Any]) -> EndpointId:
+        try:
+            index = int(item.get("index")) if item.get("index") is not None else None
+        except (TypeError, ValueError, OverflowError):
+            index = None
+        return EndpointId(
+            host_api=str(item.get("hostapi") or item.get("host_api") or "").strip(),
+            name=str(item.get("name") or item.get("label") or "").strip(),
+            index=index,
+        )
+
+    @staticmethod
+    def _endpoint_from_output_entry(item: Any) -> tuple[EndpointId, str, bool]:
+        if isinstance(item, Mapping):
+            endpoint = EndpointId.from_value(item.get("endpoint") or item)
+            label = str(item.get("label") or item.get("name") or endpoint.name).strip()
+            is_default = bool(item.get("is_default") or item.get("isDefault"))
+            return endpoint, label, is_default
+        description = getattr(item, "description", None)
+        try:
+            name = str(description() if callable(description) else description or "").strip()
+        except RuntimeError:
+            name = ""
+        device_id = getattr(item, "id", None)
+        if callable(device_id):
+            try:
+                device_id = device_id()
+            except RuntimeError:
+                device_id = None
+        endpoint = EndpointId(name=str(device_id or name).strip(), host_api="Qt")
+        return endpoint, name or endpoint.name, False
+
+    def _input_entries(self) -> list[dict[str, Any]]:
+        if callable(self.input_devices_provider):
+            supplied = self.input_devices_provider()
+            return [dict(item) for item in supplied or () if isinstance(item, Mapping)]
+        try:
+            import sounddevice as sd
+            from ..audio_devices import input_device_entries
+            return input_device_entries(sd)
+        except (ImportError, OSError, RuntimeError) as exc:
+            self._emit("Error", code="input_devices_unavailable", message=str(exc), recoverable=True)
+            return []
+
+    def _output_entries(self) -> list[Any]:
+        if not callable(self.output_devices_provider):
+            return []
+        try:
+            return list(self.output_devices_provider() or ())
+        except Exception as exc:
+            self._emit("Error", code="output_devices_unavailable", message=str(exc), recoverable=True)
+            return []
+
+    def list_devices(self, direction: str | None = None) -> list[DeviceStatus]:
+        """Enumerate input and output endpoints without importing Qt."""
+        selected_input = str(self.settings.get("mic_device") or "")
+        selected_output = str(self.settings.get("output_device") or "")
+        normalized = str(direction or "").strip().casefold()
+        if normalized not in {"", "input", "output"}:
+            raise ValueError("direction must be 'input', 'output', or None")
+        result: list[DeviceStatus] = []
+        if normalized in {"", "input"}:
+            for entry in self._input_entries():
+                endpoint = self._endpoint_from_input_entry(entry)
+                token = str(entry.get("value") or endpoint.stable_key())
+                is_default = not selected_input and bool(entry.get("is_default"))
+                result.append(DeviceStatus(
+                    endpoint=endpoint,
+                    direction="input",
+                    label=str(entry.get("label") or endpoint.name),
+                    available=True,
+                    is_default=is_default,
+                    selected=bool(selected_input and selected_input in {token, endpoint.name, endpoint.stable_key()}),
+                ))
+        if normalized in {"", "output"}:
+            for item in self._output_entries():
+                endpoint, label, is_default = self._endpoint_from_output_entry(item)
+                result.append(DeviceStatus(
+                    endpoint=endpoint,
+                    direction="output",
+                    label=label,
+                    available=bool(label),
+                    is_default=is_default or not selected_output,
+                    selected=bool(selected_output and selected_output in {
+                        endpoint.name, endpoint.stable_key(), label
+                    }),
+                ))
+        return result
+
+    @staticmethod
+    def _device_setting_value(value: EndpointId | str | None) -> str:
+        if value is None:
+            return ""
+        if isinstance(value, EndpointId):
+            return value.stable_key()
+        return str(value).strip()
+
+    def select_devices(
+        self,
+        input_device: EndpointId | str | None = None,
+        output_device: EndpointId | str | None = None,
+    ) -> list[DeviceStatus]:
+        updates: dict[str, Any] = {}
+        if input_device is not None:
+            updates["mic_device"] = self._device_setting_value(input_device)
+        if output_device is not None:
+            updates["output_device"] = self._device_setting_value(output_device)
+        self.update_settings(updates)
+        self._emit("DeviceSelected", input_device=self.settings.get("mic_device", ""),
+                   output_device=self.settings.get("output_device", ""))
+        return self.list_devices()
+
+    def engine_catalog(self) -> list[EngineStatus]:
+        result: list[EngineStatus] = []
+        manager = self.asr_manager
+        if manager is not None:
+            try:
+                for item in manager.catalog():
+                    result.append(EngineStatus(
+                        engine_id=str(item.get("id") or ""),
+                        name=str(item.get("label") or item.get("name") or item.get("id") or ""),
+                        ready=False,
+                        state="available",
+                        capabilities=tuple(sorted(str(value) for value in item.get("capabilities") or ())),
+                    ))
+            except Exception as exc:
+                result.append(EngineStatus(
+                    "asr", "ASR", False, "failed", error_code="catalog_failed",
+                    error_message=f"{type(exc).__name__}: {exc}",
+                ))
+        bridge = getattr(self.voice_service, "tts_bridge", None)
+        backends = getattr(bridge, "backends", {})
+        if isinstance(backends, Mapping):
+            for engine_id, backend in backends.items():
+                try:
+                    speakers = backend.get_speakers()
+                    ready = bool(speakers) or str(engine_id) == "gemini_cloud"
+                    reason = ""
+                except Exception as exc:
+                    ready, reason = False, f"{type(exc).__name__}: {exc}"
+                result.append(EngineStatus(
+                    engine_id=str(engine_id),
+                    name=str(engine_id).replace("_", " ").title(),
+                    ready=ready,
+                    state="available" if ready else "unavailable",
+                    error_code="" if ready else "backend_unavailable",
+                    error_message=reason,
+                    capabilities=("tts",),
+                ))
+        result.append(EngineStatus(
+            engine_id="gemini_live",
+            name="Gemini Live",
+            ready=self.route_state().route == "gemini_live",
+            state="active" if self.route_state().route == "gemini_live" else "available",
+            capabilities=("duplex_audio", "transcription", "video"),
+        ))
+        return result
+
+    def engine_status(self, engine_id: str) -> EngineStatus:
+        key = str(engine_id or "").strip().casefold()
+        if key in {"asr", "shenava"} and self.asr_manager is not None:
+            try:
+                state = self.asr_manager.discover(self.settings)
+                return EngineStatus(
+                    engine_id=str(state.get("engine_id") or key),
+                    name=str(state.get("engine_name") or key),
+                    ready=bool(state.get("ready")),
+                    state=str(state.get("state") or "unavailable"),
+                    initialized=bool(state.get("initialized")),
+                    error_code=str(state.get("error_code") or ""),
+                    error_message=str(state.get("error_message") or ""),
+                    capabilities=tuple(sorted(str(v) for v in state.get("capabilities") or ())),
+                )
+            except Exception as exc:
+                return EngineStatus(key, key, False, "failed", error_code="status_failed",
+                                    error_message=f"{type(exc).__name__}: {exc}")
+        bridge = getattr(self.voice_service, "tts_bridge", None)
+        backends = getattr(bridge, "backends", {})
+        if key in backends:
+            try:
+                speakers = backends[key].get_speakers()
+                ready = bool(speakers) or key == "gemini_cloud"
+                return EngineStatus(key, key.replace("_", " ").title(), ready,
+                                    "available" if ready else "unavailable",
+                                    capabilities=("tts",))
+            except Exception as exc:
+                return EngineStatus(key, key, False, "failed",
+                                    error_code="backend_unavailable",
+                                    error_message=f"{type(exc).__name__}: {exc}")
+        if key == "gemini_live":
+            state = self.route_state()
+            return EngineStatus(key, "Gemini Live", state.route == key,
+                                "active" if state.route == key else "available",
+                                capabilities=("duplex_audio", "transcription", "video"))
+        native_key = key.removeprefix("native:")
+        if native_key in {"asr", "tts", "voice_text", "gemini_live_audio", "gemini_live_transport"}:
+            flag = self.native_flags.resolve(native_key, self.settings)
+            return EngineStatus(
+                engine_id=f"native:{native_key}",
+                name=f"Native {native_key.replace('_', ' ').title()}",
+                ready=flag.effective,
+                state="ready" if flag.effective else ("unavailable" if flag.enabled else "disabled"),
+                error_code="" if flag.effective or not flag.enabled else "native_component_unavailable",
+                error_message=flag.reason,
+                capabilities=("native",),
+            )
+        return EngineStatus(key, key or "Unknown", False, "unavailable",
+                            error_code="unsupported_engine",
+                            error_message="Voice engine is not registered")
+
+    def route_state(self) -> RouteState:
+        if callable(self.route_getter):
+            try:
+                current = self.route_getter()
+                if isinstance(current, RouteState):
+                    return current
+                if isinstance(current, Mapping):
+                    return RouteState(str(current.get("route") or "local"),
+                                      str(current.get("reason") or ""))
+                if current is not None:
+                    return RouteState(str(current), "")
+            except Exception as exc:
+                return RouteState(str(self.settings.get("voice_engine") or "local"),
+                                  f"route state unavailable: {type(exc).__name__}: {exc}")
+        return RouteState(str(self.settings.get("voice_engine") or "local"))
+
+    def set_route(self, route: str, reason: str = "") -> RouteState:
+        selected = str(route or "").strip().casefold()
+        if selected not in {"local", "gemini_live"}:
+            raise ValueError("route must be 'local' or 'gemini_live'")
+        if callable(self.route_setter):
+            result = self.route_setter(selected, str(reason or ""))
+            if isinstance(result, RouteState):
+                state = result
+            elif isinstance(result, Mapping):
+                state = RouteState(str(result.get("route") or selected),
+                                   str(result.get("reason") or reason))
+            else:
+                state = RouteState(selected, str(reason or ""))
+        else:
+            state = RouteState(selected, str(reason or ""))
+        self.update_settings({"voice_engine": state.route})
+        self._emit("RouteChanged", route=state.route, reason=state.reason)
+        return state
+
+    def update_settings(self, values: dict[str, Any], *, persist: bool = False) -> dict[str, Any]:
+        before_profiles = self.settings.get(CHARACTER_TTS_PROFILES_KEY)
+        apply_voice_settings(self.settings, values)
+        # Reassigning the same shared mapping lets the existing app service refresh
+        # TTS routing without replacing character-specific profile data.
+        try:
+            self.voice_service.settings = self.settings
+        except (AttributeError, TypeError):
+            pass
+        if self.asr_manager is not None:
+            configure = getattr(self.asr_manager, "set_settings", None)
+            if callable(configure):
+                configure(self.settings)
+        if before_profiles is not self.settings.get(CHARACTER_TTS_PROFILES_KEY):
+            raise RuntimeError("character_tts_profiles must remain untouched by Voice settings updates")
+        if persist and callable(self.persist):
+            self.persist(self.settings)
+        self._emit("SettingsChanged", keys=sorted(key for key in values if key in VOICE_SETTING_KEYS))
+        return dict(self.settings)
+
+    def speak_test(self, text: str, *, character_id: str | None = None) -> Any:
+        value = str(text or "").strip()
+        if not value:
+            raise ValueError("test speech text must not be empty")
+        self.voice_service.speak(value, character_id=character_id)
+        return True
+
+    def transcribe_file(self, path: str) -> str:
+        if self.asr_manager is None:
+            raise RuntimeError("ASR manager is unavailable")
+        try:
+            result = self.asr_manager.transcribe_file(str(path), self.settings)
+        except Exception as exc:
+            error = VoiceError(
+                code=str(getattr(exc, "code", "asr_failed")),
+                message=str(exc),
+                recoverable=str(getattr(exc, "code", "")) not in {"unsupported_engine", "model_missing"},
+                engine_id=str(getattr(exc, "engine_id", "")),
+            )
+            self._emit("AsrError", code=error.code, message=error.message,
+                       recoverable=error.recoverable, engine_id=error.engine_id)
+            raise
+        self._emit("TranscriptFinal", role="user", text=str(result or ""))
+        return str(result or "")
+
+    def start_mic_test(self) -> bool:
+        if callable(self.mic_test_start_callback):
+            result = self.mic_test_start_callback()
+            return result is not False
+        if not callable(self.listener_factory):
+            self._emit("Error", code="mic_test_unavailable",
+                       message="No microphone-test factory is configured", recoverable=True)
+            return False
+        current = self._mic_test_listener
+        if current is not None and bool(getattr(current, "isRunning", lambda: False)()):
+            return True
+        listener = self.listener_factory(self.settings)
+        for signal_name, event_name in (
+            ("heard", "TranscriptFinal"),
+            ("partial_heard", "TranscriptPartial"),
+            ("interrupted", "PlaybackInterrupted"),
+            ("state", "StateChanged"),
+            ("note", "Note"),
+        ):
+            signal = getattr(listener, signal_name, None)
+            connect = getattr(signal, "connect", None)
+            if callable(connect):
+                if event_name.startswith("Transcript"):
+                    connect(lambda text, kind=event_name: self._emit(kind, role="user", text=str(text)))
+                elif event_name == "StateChanged":
+                    connect(lambda state: self._emit("StateChanged", state=str(state)))
+                else:
+                    connect(lambda message=None, kind=event_name: self._emit(kind, message=str(message or "")))
+        _connect_signal(listener, "error", lambda message: self._emit(
+            "AsrError", code="mic_test_failed", message=str(message), recoverable=True
+        ))
+        _connect_signal(listener, "finished", lambda: self._on_mic_test_finished(listener))
+        self._mic_test_listener = listener
+        try:
+            listener.start()
+            return True
+        except Exception as exc:
+            self._mic_test_listener = None
+            self._emit("Error", code="mic_test_start_failed",
+                       message=f"{type(exc).__name__}: {exc}", recoverable=True)
+            return False
+
+    def _on_mic_test_finished(self, listener: Any) -> None:
+        if self._mic_test_listener is listener:
+            self._mic_test_listener = None
+        self._emit("Stopped", source="mic_test")
+
+    def stop_mic_test(self) -> bool:
+        if callable(self.mic_test_stop_callback):
+            result = self.mic_test_stop_callback()
+            return result is not False
+        listener = self._mic_test_listener
+        if listener is None:
+            return False
+        try:
+            listener.stop()
+            return True
+        except RuntimeError:
+            self._mic_test_listener = None
+            return False
+
+    def interrupt(self) -> bool:
+        interrupted = False
+        if callable(self.interrupt_callback):
+            try:
+                interrupted = self.interrupt_callback() is not False
+            except Exception as exc:
+                self._emit("Error", code="interrupt_failed", message=str(exc), recoverable=True)
+        try:
+            self.voice_service.stop_speaking()
+            interrupted = True
+        except Exception as exc:
+            self._emit("Error", code="interrupt_failed", message=str(exc), recoverable=True)
+        self._emit("PlaybackInterrupted")
+        return interrupted
+
+    def drain_events(self, limit: int = 128) -> list[VoiceEvent]:
+        try:
+            maximum = max(0, min(4096, int(limit)))
+        except (TypeError, ValueError, OverflowError):
+            maximum = 128
+        result: list[VoiceEvent] = []
+        for _ in range(maximum):
+            try:
+                result.append(self._events.get_nowait())
+            except queue.Empty:
+                break
+        if self.asr_manager is not None:
+            poll = getattr(self.asr_manager, "poll_events", None)
+            if callable(poll):
+                try:
+                    for raw in poll():
+                        if not isinstance(raw, Mapping):
+                            continue
+                        kind = str(raw.get("type") or "")
+                        mapped = {
+                            "transcript_final": "TranscriptFinal",
+                            "transcript_partial": "TranscriptPartial",
+                            "error": "AsrError",
+                        }.get(kind, kind)
+                        result.append(VoiceEvent(mapped, dict(raw), float(self._clock())))
+                except Exception as exc:
+                    result.append(VoiceEvent("AsrError", {
+                        "code": "event_drain_failed",
+                        "message": f"{type(exc).__name__}: {exc}",
+                    }, float(self._clock())))
+        return result[:maximum]
+
+    def poll_levels(self) -> Levels:
+        if callable(self.levels_provider):
+            try:
+                supplied = self.levels_provider()
+                if isinstance(supplied, Levels):
+                    self._last_levels = supplied
+                elif isinstance(supplied, Mapping):
+                    self._last_levels = Levels(
+                        input_rms=max(0.0, min(1.0, float(supplied.get("input_rms", 0.0) or 0.0))),
+                        output_rms=max(0.0, min(1.0, float(supplied.get("output_rms", self._last_levels.output_rms) or 0.0))),
+                        capture_queue_depth=max(0, int(supplied.get("capture_queue_depth", 0) or 0)),
+                        playback_queue_depth=max(0, int(supplied.get("playback_queue_depth", 0) or 0)),
+                        dropped_frames=max(0, int(supplied.get("dropped_frames", 0) or 0)),
+                        underruns=max(0, int(supplied.get("underruns", 0) or 0)),
+                        captured_frames=max(0, int(supplied.get("captured_frames", 0) or 0)),
+                        played_frames=max(0, int(supplied.get("played_frames", 0) or 0)),
+                    )
+            except (TypeError, ValueError, OverflowError) as exc:
+                self._emit("Error", code="levels_unavailable", message=str(exc), recoverable=True)
+        return self._last_levels
+
+    def diagnostics(self) -> dict[str, Any]:
+        route = self.route_state()
+        state = self.asr_manager.discover(self.settings) if self.asr_manager is not None else {}
+        native = {
+            key: {
+                "enabled": value.enabled,
+                "available": value.available,
+                "effective": value.effective,
+                "source": value.source,
+                "reason": value.reason,
+            }
+            for key, value in self.native_flags.resolve_all(self.settings).items()
+        }
+        supplied: dict[str, Any] = {}
+        if callable(self.diagnostics_provider):
+            try:
+                supplied = dict(self.diagnostics_provider() or {})
+            except Exception as exc:
+                supplied = {"diagnostics_error": f"{type(exc).__name__}: {exc}"}
+        return {
+            "route": {"route": route.route, "reason": route.reason},
+            "asr": {
+                "engine_id": str(state.get("engine_id") or ""),
+                "model_id": str(state.get("model_id") or ""),
+                "state": str(state.get("state") or "unknown"),
+                "ready": bool(state.get("ready")),
+                "error_code": str(state.get("error_code") or ""),
+            },
+            "selected_devices": {
+                "input": str(self.settings.get("mic_device") or ""),
+                "output": str(self.settings.get("output_device") or ""),
+            },
+            "native_components": native,
+            "speaker_active": bool(getattr(self.voice_service, "is_speaking", lambda: False)()),
+            "extra": supplied,
+        }
+
+    def dispose(self) -> bool:
+        if self._disposed:
+            return True
+        self.stop_mic_test()
+        self._disposed = True
+        return True
