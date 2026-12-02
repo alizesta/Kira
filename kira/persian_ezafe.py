@@ -172,7 +172,7 @@ def _insert_marks(text: str, spans, offsets, predictions) -> str:
 
 def _is_rust_backend_enabled() -> bool:
     """Select the isolated native worker explicitly; Python remains the default."""
-    return str(os.environ.get("KIRA_TTS_EZAFE_RUST", "")).strip().casefold() not in _FALSE_VALUES
+    return str(os.environ.get("KIRA_TTS_EZAFE_RUST", "0")).strip().casefold() not in _FALSE_VALUES
 
 
 def _resolve_model_files() -> tuple[Path, Path]:
@@ -330,18 +330,22 @@ def _load_rust_worker_locked():
 
 def _predict_with_rust_worker(text: str) -> str:
     """Send one text request to the persistent worker and return its native result."""
-    global _rust_last_error, _rust_inference_ms
+    global _rust_worker, _rust_last_error, _rust_inference_ms
     with _lock:
         process = _load_rust_worker_locked()
         if process.stdin is None or process.stdout is None:
             raise RuntimeError("Rust ALBERT worker pipes are unavailable")
         process.stdin.write(json.dumps({"text": text}, ensure_ascii=False) + "\n")
         process.stdin.flush()
-        response_line = process.stdout.readline()
-        if not response_line:
+        try:
+            response_line = process.stdout.readline()
+            if not response_line:
+                _rust_worker = None
+                raise RuntimeError("Rust ALBERT worker closed its output before returning a result")
+            response = json.loads(response_line)
+        except (OSError, ValueError, json.JSONDecodeError) as exc:
             _rust_worker = None
-            raise RuntimeError("Rust ALBERT worker closed its output before returning a result")
-        response = json.loads(response_line)
+            raise RuntimeError(f"Rust ALBERT worker IPC failed: {exc}") from exc
         if not isinstance(response, dict) or not response.get("ok"):
             detail = response.get("error", "invalid worker response") if isinstance(response, dict) else response
             _rust_last_error = str(detail)[:500]
