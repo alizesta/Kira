@@ -1,5 +1,6 @@
 """Regression coverage for HTTP chunked and gzip-compressed provider responses."""
 import gzip
+import json
 import threading
 import time
 import unittest
@@ -28,9 +29,9 @@ def _chunked_response(payload, content_type, *, compressed=True):
             self.end_headers()
             try:
                 for chunk in chunks:
-                    self.wfile.write(f"{len(chunk):X}\\r\\n".encode("ascii") + chunk + b"\\r\\n")
+                    self.wfile.write(f"{len(chunk):X}\r\n".encode("ascii") + chunk + b"\r\n")
                     self.wfile.flush()
-                self.wfile.write(b"0\\r\\n\\r\\n")
+                self.wfile.write(b"0\r\n\r\n")
                 self.wfile.flush()
             except BrokenPipeError:
                 pass
@@ -61,8 +62,8 @@ def _chunked_response(payload, content_type, *, compressed=True):
 class ChunkedTransportTests(unittest.TestCase):
     def test_sse_reads_chunked_gzip_response_with_one_reader(self):
         payload = (
-            b'data: {"candidates":[{"content":{"parts":[{"text":"hello"}]}}]}\\r\\n\\r\\n'
-            b"data: [DONE]\\r\\n\\r\\n"
+            b'data: {"candidates":[{"content":{"parts":[{"text":"hello"}]}}]}\r\n\r\n'
+            b"data: [DONE]\r\n\r\n"
         )
         first_byte_events = []
         with _chunked_response(payload, "text/event-stream") as response:
@@ -78,7 +79,7 @@ class ChunkedTransportTests(unittest.TestCase):
             "model": "gemini-4-hydrogen",
         })
         with _chunked_response(
-            __import__("json").dumps(expected, ensure_ascii=False).encode("utf-8"),
+            json.dumps(expected, ensure_ascii=False).encode("utf-8"),
             "application/json",
         ) as response:
             actual = provider._read_json_response(response, time.monotonic())

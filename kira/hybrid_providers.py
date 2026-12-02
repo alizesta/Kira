@@ -194,16 +194,16 @@ def iter_sse(response, on_first_byte=None):
                 on_first_byte = None
             buffer.extend(chunk)
             while True:
-                boundary = buffer.find(b"\\n")
+                boundary = buffer.find(b"\n")
                 if boundary < 0:
                     break
-                line = bytes(buffer[:boundary]).rstrip(b"\\r")
+                line = bytes(buffer[:boundary]).rstrip(b"\r")
                 del buffer[:boundary + 1]
                 value = payload(line)
                 if value is not None:
                     yield value
         if buffer:
-            value = payload(bytes(buffer).rstrip(b"\\r"))
+            value = payload(bytes(buffer).rstrip(b"\r"))
             if value is not None:
                 yield value
         return
