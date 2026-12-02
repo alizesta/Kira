@@ -75,13 +75,25 @@ impl Shared {
     }
 
     fn push_output(&self, packet: [i16; OUTPUT_PACKET_SAMPLES]) {
+        let epoch = self.turn_epoch.load(Ordering::Acquire);
+        let _ = self.push_output_at_epoch(packet, epoch);
+    }
+
+    fn push_output_at_epoch(
+        &self,
+        packet: [i16; OUTPUT_PACKET_SAMPLES],
+        expected_epoch: u64,
+    ) -> bool {
         let mut queue = lock(&self.output);
+        if self.turn_epoch.load(Ordering::Acquire) != expected_epoch {
+            return false;
+        }
         if queue.len() >= OUTPUT_QUEUE_CAPACITY {
             queue.pop_front();
             self.output_drops.fetch_add(1, Ordering::Relaxed);
         }
-        let epoch = self.turn_epoch.load(Ordering::Acquire);
-        queue.push_back((epoch, packet));
+        queue.push_back((expected_epoch, packet));
+        true
     }
 
     fn push_event(&self, event: String) {
@@ -157,9 +169,17 @@ impl LiveAudioRuntime {
     }
 
     pub fn submit_output_packet(&self, payload: &[u8]) -> AudioResult<()> {
+        let epoch = self.shared.turn_epoch.load(Ordering::Acquire);
+        self.submit_output_packet_at_epoch(payload, epoch).map(|_| ())
+    }
+
+    pub fn submit_output_packet_at_epoch(
+        &self,
+        payload: &[u8],
+        expected_epoch: u64,
+    ) -> AudioResult<bool> {
         let packet = decode_output_packet(payload)?;
-        self.shared.push_output(packet);
-        Ok(())
+        Ok(self.shared.push_output_at_epoch(packet, expected_epoch))
     }
 
     pub fn clear_input_queue(&self) {
@@ -167,9 +187,9 @@ impl LiveAudioRuntime {
     }
 
     pub fn interrupt(&self) -> AudioResult<u64> {
-        // Clear queued packets first. Any packet already taken by the worker
-        // still carries the old epoch and is flushed by the device callback.
-        self.shared.clear_output();
+        // Advance the epoch before clearing the queue. A concurrent submitter
+        // can then only enqueue with the old epoch (and will be rejected), or
+        // the new epoch; the device worker discards every stale packet.
         let mut current = self.shared.turn_epoch.load(Ordering::Acquire);
         let next = loop {
             let next = current.checked_add(1)
@@ -181,6 +201,7 @@ impl LiveAudioRuntime {
                 Err(actual) => current = actual,
             }
         };
+        self.shared.clear_output();
         Ok(next)
     }
 
@@ -750,12 +771,20 @@ mod tests {
     fn queued_output_packets_keep_the_epoch_at_submission_time() {
         let epoch = Arc::new(AtomicU64::new(3));
         let shared = Shared::new(Arc::clone(&epoch));
-        shared.push_output([7i16; OUTPUT_PACKET_SAMPLES]);
+        assert!(shared.push_output_at_epoch([7i16; OUTPUT_PACKET_SAMPLES], 3));
         epoch.store(4, Ordering::Release);
         let (packet_epoch, packet) = shared.pop_output().expect("queued packet");
         assert_eq!(packet_epoch, 3);
         assert_eq!(packet[0], 7);
         assert_eq!(epoch.load(Ordering::Acquire), 4);
+    }
+
+    #[test]
+    fn output_submitted_with_a_stale_epoch_is_rejected() {
+        let epoch = Arc::new(AtomicU64::new(4));
+        let shared = Shared::new(Arc::clone(&epoch));
+        assert!(!shared.push_output_at_epoch([9i16; OUTPUT_PACKET_SAMPLES], 3));
+        assert!(shared.pop_output().is_none());
     }
 
     #[test]
