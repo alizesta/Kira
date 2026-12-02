@@ -10,7 +10,10 @@ use std::sync::{
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use tokio::time::{interval, timeout, MissedTickBehavior};
-use tokio_tungstenite::{connect_async, tungstenite::Message};
+use tokio_tungstenite::{
+    connect_async_with_config,
+    tungstenite::{protocol::WebSocketConfig, Message},
+};
 use url::Url;
 
 const LIVE_WS_ENDPOINT: &str = "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent";
@@ -83,17 +86,18 @@ impl TransportControl {
     }
 
     fn interrupt(&self) -> Result<u64, String> {
-        self.audio_shared.clear_output();
         let epoch = &self.audio_shared.turn_epoch;
         let mut current = epoch.load(Ordering::Acquire);
-        loop {
+        let next = loop {
             let next = current.checked_add(1)
                 .ok_or_else(|| "Gemini Live playback epoch is exhausted".to_owned())?;
             match epoch.compare_exchange_weak(current, next, Ordering::AcqRel, Ordering::Acquire) {
-                Ok(_) => return Ok(next),
+                Ok(_) => break next,
                 Err(actual) => current = actual,
             }
-        }
+        };
+        self.audio_shared.clear_output();
+        Ok(next)
     }
 
     fn output_level(&self) -> f32 {
@@ -341,8 +345,14 @@ async fn run_one_session(
         Err(error) => return SessionExit::Fatal(error),
     };
 
+    let websocket_config = WebSocketConfig::default()
+        .max_message_size(Some(MAX_SERVER_MESSAGE_BYTES))
+        .max_frame_size(Some(MAX_SERVER_MESSAGE_BYTES));
     let connected = tokio::select! {
-        result = timeout(CONNECT_TIMEOUT, connect_async(endpoint.as_str())) => result,
+        result = timeout(
+            CONNECT_TIMEOUT,
+            connect_async_with_config(endpoint.as_str(), Some(websocket_config), false),
+        ) => result,
         _ = wait_for_stop(control) => return SessionExit::Stopped,
     };
     let (socket, _response) = match connected {
@@ -441,6 +451,10 @@ async fn run_one_session(
             return SessionExit::Stopped;
         }
         tokio::select! {
+            _ = wait_for_stop(control) => {
+                let _ = send_message(&mut writer, Message::Close(None)).await;
+                return SessionExit::Stopped;
+            }
             _ = send_tick.tick() => {
                 let current_epoch = control.audio_shared.turn_epoch.load(Ordering::Acquire);
                 if current_epoch != output_epoch {
@@ -503,6 +517,11 @@ async fn run_one_session(
                         if text.len() > MAX_SERVER_MESSAGE_BYTES {
                             return SessionExit::Fatal("Gemini Live server message exceeded the 8 MiB safety limit".to_owned());
                         }
+                        let current_epoch = control.audio_shared.turn_epoch.load(Ordering::Acquire);
+                        if current_epoch != output_epoch {
+                            output_assembler.clear();
+                            output_epoch = current_epoch;
+                        }
                         let value: Value = match serde_json::from_str(text.as_ref()) {
                             Ok(value) => value,
                             Err(_) => return SessionExit::Reconnect("Gemini Live sent malformed JSON".to_owned()),
@@ -530,14 +549,17 @@ async fn run_one_session(
                             return SessionExit::Reconnect("Gemini Live requested graceful reconnect".to_owned());
                         }
                         if let Some(content) = value.get("serverContent") {
-                            if content.get("interrupted").and_then(Value::as_bool).unwrap_or(false) {
+                            let interrupted = content.get("interrupted").and_then(Value::as_bool).unwrap_or(false);
+                            if interrupted {
                                 output_assembler.clear();
                                 pending_response_since = None;
-                                if let Err(error) = control.interrupt() {
-                                    return SessionExit::Fatal(format!("Could not flush interrupted playback: {error}"));
-                                }
+                                output_epoch = match control.interrupt() {
+                                    Ok(epoch) => epoch,
+                                    Err(error) => return SessionExit::Fatal(format!("Could not flush interrupted playback: {error}")),
+                                };
                                 control.event("playback_interrupted", json!({}));
                             }
+                            if !interrupted {
                             if let Some(parts) = content.get("modelTurn").and_then(|turn| turn.get("parts")).and_then(Value::as_array) {
                                 for part in parts {
                                     let Some(inline) = part.get("inlineData") else { continue; };
@@ -566,13 +588,17 @@ async fn run_one_session(
                                     };
                                     pending_response_since = None;
                                     for packet in packets {
-                                        if let Err(error) = audio.submit_output_packet(&packet) {
-                                            return SessionExit::Fatal(format!("Could not queue Gemini audio output: {error}"));
+                                        match audio.submit_output_packet_at_epoch(&packet, output_epoch) {
+                                            Ok(true) => {}
+                                            Ok(false) => {}
+                                            Err(error) => return SessionExit::Fatal(format!("Could not queue Gemini audio output: {error}")),
                                         }
                                     }
                                 }
                             }
-                            if let Some(transcript) = content.get("inputTranscription") {
+                            if let Some(transcript) = content.get("inputTranscription")
+                                .or_else(|| value.get("inputTranscription"))
+                            {
                                 let text = transcript.get("text").and_then(Value::as_str).unwrap_or("");
                                 if !text.is_empty() {
                                     pending_response_since = Some(Instant::now());
@@ -582,7 +608,9 @@ async fn run_one_session(
                                     input_language = language.to_owned();
                                 }
                             }
-                            if let Some(transcript) = content.get("outputTranscription") {
+                            if let Some(transcript) = content.get("outputTranscription")
+                                .or_else(|| value.get("outputTranscription"))
+                            {
                                 let text = transcript.get("text").and_then(Value::as_str).unwrap_or("");
                                 if !text.is_empty() {
                                     pending_response_since = None;
@@ -616,8 +644,10 @@ async fn run_one_session(
                                     output_language.clear();
                                 }
                                 if let Some(packet) = output_assembler.flush_padded() {
-                                    if let Err(error) = audio.submit_output_packet(&packet) {
-                                        return SessionExit::Fatal(format!("Could not flush final Gemini audio packet: {error}"));
+                                    match audio.submit_output_packet_at_epoch(&packet, output_epoch) {
+                                        Ok(true) => {}
+                                        Ok(false) => {}
+                                        Err(error) => return SessionExit::Fatal(format!("Could not flush final Gemini audio packet: {error}")),
                                     }
                                 }
                                 control.event("turn_complete", json!({
@@ -625,6 +655,7 @@ async fn run_one_session(
                                 }));
                             } else if content.get("generationComplete").and_then(Value::as_bool).unwrap_or(false) {
                                 control.event("generation_complete", json!({}));
+                            }
                             }
                         }
                         if let Some(call) = value.get("toolCall") {
