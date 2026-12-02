@@ -10,6 +10,7 @@ Behaviour (see vad.py / speech_text.py for the details):
     voice coming back through the microphone, emits `interrupted` and the sentence is still transcribed.
 """
 import queue
+import threading
 import time
 
 from PySide6.QtCore import QThread, Signal
@@ -65,7 +66,12 @@ class Listener(QThread):
         self._partial_last_samples = 0
         self._partial_last_text = ""
         self._segment_partial_text = ""
-        self._partial_decode_count = 0  # The selected local ASR is offline: every preview decodes the full utterance again.
+        self._partial_decode_count = 0  # Offline CTC preview is intentionally unsupported.
+        self._asr_jobs = queue.Queue(maxsize=2)
+        self._asr_results = queue.Queue(maxsize=8)
+        self._asr_generation = 0
+        self._asr_worker = None
+        self._asr_muted = False
 
     # ---- called by the window ----
     def begin_kira_speech(self):
@@ -93,6 +99,9 @@ class Listener(QThread):
         # Never block the GUI thread for the old 4-second wait. The owner keeps the
         # QThread reference until finished and the window's close handler defers shutdown.
         self._run = False
+        # The native ASR process is isolated; killing it cancels an active offline
+        # CTC decode without waiting for it to return to the Listener thread.
+        self.asr_manager.cancel_current()
 
     def _close_stream(self, stream):
         """Stop and release the microphone independently so one cleanup error cannot leak the device."""
@@ -104,6 +113,112 @@ class Listener(QThread):
             stream.close()
         except Exception as exc:
             self.note.emit(f"آزادسازی ورودی میکروفن: {type(exc).__name__}")
+
+    def _start_asr_worker(self):
+        if self._asr_worker is not None and self._asr_worker.is_alive():
+            return
+        self._asr_jobs = queue.Queue(maxsize=2)
+        self._asr_results = queue.Queue(maxsize=8)
+        self._asr_worker = threading.Thread(
+            target=self._asr_worker_loop,
+            name="Kira-ASR-Inference-Worker",
+            daemon=True,
+        )
+        self._asr_worker.start()
+
+    def _asr_worker_loop(self):
+        while True:
+            job = self._asr_jobs.get()
+            if job is None:
+                return
+            generation, model, audio = job
+            if generation != self._asr_generation or not self._run:
+                continue
+            self.state.emit("transcribing")
+            text = self._transcribe(model, audio)
+            try:
+                self._asr_results.put_nowait((generation, text))
+            except queue.Full:
+                try:
+                    self._asr_results.get_nowait()
+                except queue.Empty:
+                    pass
+                try:
+                    self._asr_results.put_nowait((generation, text))
+                except queue.Full:
+                    self.note.emit("صف نتیجه‌های ASR پر شد؛ یک نتیجه‌ی قدیمی کنار گذاشته شد.")
+
+    def _submit_asr(self, model, audio):
+        import numpy as np
+
+        samples = np.asarray(audio, dtype=np.float32).reshape(-1).copy()
+        if samples.size == 0:
+            return
+        job = (self._asr_generation, model, samples)
+        try:
+            self._asr_jobs.put_nowait(job)
+        except queue.Full:
+            self.error.emit("صف تشخیص گفتار پر است؛ این قطعه برای جلوگیری از توقف ضبط رد شد.")
+
+    def _drain_asr_results(self):
+        while True:
+            try:
+                generation, text = self._asr_results.get_nowait()
+            except queue.Empty:
+                break
+            if generation != self._asr_generation:
+                continue
+            self._accept_asr_text(text)
+        if self._run:
+            self.state.emit("listening")
+
+    def _accept_asr_text(self, text):
+        if not text or self._is_hallucination(text):
+            text = self._segment_partial_text
+        if text and not self._is_hallucination(text):
+            native_merged = self._native_text_call("merge_text", self._pending, text)
+            self._pending = native_merged if native_merged is not None else merge_text(self._pending, text)
+            self._emit_partial(self._clean_speech_transcript(self._pending))
+            now = time.monotonic()
+            self._pending_since = self._pending_since or now
+            native_grace = self._native_text_call("grace_for", self._pending)
+            self._pending_until = now + (float(native_grace) if native_grace is not None else grace_for(self._pending))
+
+    def _cancel_pending_asr(self):
+        self._asr_generation += 1
+        while True:
+            try:
+                self._asr_jobs.get_nowait()
+            except queue.Empty:
+                break
+        while True:
+            try:
+                self._asr_results.get_nowait()
+            except queue.Empty:
+                break
+        self.asr_manager.cancel_current()
+
+    def _stop_asr_worker(self):
+        self._cancel_pending_asr()
+        worker = self._asr_worker
+        self._asr_worker = None
+        if worker is None:
+            return
+        try:
+            self._asr_jobs.put_nowait(None)
+        except queue.Full:
+            try:
+                self._asr_jobs.get_nowait()
+            except queue.Empty:
+                pass
+            try:
+                self._asr_jobs.put_nowait(None)
+            except queue.Full:
+                pass
+        worker.join(timeout=3.0)
+        if worker.is_alive():
+            self.asr_manager.cancel_current()
+            worker.join(timeout=2.0)
 
     # ---- thread ----
     def run(self):
