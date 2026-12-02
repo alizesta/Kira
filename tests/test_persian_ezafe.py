@@ -160,8 +160,8 @@ class PersianEzafeTests(unittest.TestCase):
 
     def test_rust_backend_uses_worker_without_loading_transformers_backend(self):
         text = "کتاب خوب را خواندم"
-        with mock.patch.dict(os.environ, {"KIRA_TTS_EZAFE": "1", "KIRA_TTS_EZAFE_RUST": "1"}), \\
-             mock.patch.object(persian_ezafe, "_predict_with_rust_worker", return_value="کتابِ خوب را خواندم") as worker, \\
+        with mock.patch.dict(os.environ, {"KIRA_TTS_EZAFE": "1", "KIRA_TTS_EZAFE_RUST": "1"}), \
+             mock.patch.object(persian_ezafe, "_predict_with_rust_worker", return_value="کتابِ خوب را خواندم") as worker, \
              mock.patch.object(persian_ezafe, "_load_predictor") as python_loader:
             result = persian_ezafe.add_persian_ezafe(text)
         self.assertEqual(result, "کتابِ خوب را خواندم")
@@ -170,10 +170,10 @@ class PersianEzafeTests(unittest.TestCase):
 
     def test_rust_backend_failure_returns_original_text_without_python_model_load(self):
         text = "کتاب خوب را خواندم"
-        with mock.patch.dict(os.environ, {"KIRA_TTS_EZAFE": "1", "KIRA_TTS_EZAFE_RUST": "1"}), \\
+        with mock.patch.dict(os.environ, {"KIRA_TTS_EZAFE": "1", "KIRA_TTS_EZAFE_RUST": "1"}), \
              mock.patch.object(
                  persian_ezafe, "_predict_with_rust_worker", side_effect=RuntimeError("worker unavailable")
-             ), \\
+             ), \
              mock.patch.object(persian_ezafe, "_load_predictor") as python_loader:
             result = persian_ezafe.add_persian_ezafe(text)
             self.assertIn("worker unavailable", persian_ezafe.status()["error"])
