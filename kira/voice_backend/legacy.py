@@ -451,6 +451,16 @@ class LegacyVoiceBackend:
                                   f"route state unavailable: {type(exc).__name__}: {exc}")
         return RouteState(str(self.settings.get("voice_engine") or "local"))
 
+    def record_route_state(self, route: str, reason: str = "") -> RouteState:
+        """Record a route already activated by the application controller."""
+        selected = str(route or "").strip().casefold()
+        if selected not in {"local", "gemini_live"}:
+            raise ValueError("route must be 'local' or 'gemini_live'")
+        state = RouteState(selected, str(reason or ""))
+        self.update_settings({"voice_engine": selected})
+        self._emit("RouteChanged", route=state.route, reason=state.reason)
+        return state
+
     def set_route(self, route: str, reason: str = "") -> RouteState:
         selected = str(route or "").strip().casefold()
         if selected not in {"local", "gemini_live"}:
