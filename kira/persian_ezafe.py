@@ -311,9 +311,8 @@ def _load_rust_worker_locked():
         _rust_worker = process
         _rust_load_ms = float(ready.get("load_ms") or 0.0)
         _rust_inference_ms = None
-        _rust_load_failures = 0
-        _rust_retry_after = 0.0
-        _rust_last_error = ""
+        # Keep the consecutive-failure counter until an inference succeeds.
+        # Repeated worker crashes must increase the cooldown up to its cap.
         return process
     except Exception as exc:
         if process is not None:
