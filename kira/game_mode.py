@@ -15,7 +15,7 @@ from .desktop_capture import (
     CAPTURE_JPEG_QUALITY, CAPTURE_MAX_HEIGHT, CAPTURE_MAX_WIDTH,
     DesktopCaptureService, fit_capture_region, fit_capture_size,
 )
-from .game_detection import is_ai1_window
+from .game_detection import is_ai1_window, is_capture_utility_window
 
 _NON_GAME = {
     "explorer.exe", "dwm.exe", "applicationframehost.exe", "searchhost.exe",
@@ -110,7 +110,7 @@ class GameModeMonitor(QObject):
         """Detect a likely game in the foreground. Emits once per process launch."""
         self.last_game = None
         info = self._foreground_info()
-        if not info or is_ai1_window(info, os.getpid()):
+        if not info or is_ai1_window(info, os.getpid()) or is_capture_utility_window(info):
             return
         exe, title = info["exe"], info["title"]
         if not exe or exe in _NON_GAME or not title:
