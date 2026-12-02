@@ -387,7 +387,7 @@ Crate/module names are a starting proposal, not permission to duplicate an exist
 
 ## Voice Task 6A — Gemini Live on the Shared Device Owner
 
-**Status:** [~] — @Tina; Task 1/2 and Task 3 framing dependencies are implemented; building the Gemini Live packet bridge on the shared full-duplex device owner. Preserve Python SDK/video/transcript flow; owner build/hardware acceptance pending.
+**Status:** [x] DONE — IMPLEMENTATION COMPLETE; OWNER BUILD / LIVE RECONNECT / WINDOWS HARDWARE / ROUTE-HANDOFF ACCEPTANCE PENDING.
 
 **Depends on:** Voice Task 1 and Voice Task 2; integrate Task 3 framing where appropriate.
 
@@ -402,6 +402,19 @@ Crate/module names are a starting proposal, not permission to duplicate an exist
 - Input/output packet boundaries are sample-aligned and bounded.
 - Network failure/reconnect does not deadlock or stop microphone capture.
 - Barge-in cancels stale playback while capture remains active.
+**Dependency register**
+- Reuses the local kira-voice-runtime workspace crate and CPAL device/DSP implementation; adds no audio backend.
+- Adds serde_json 1.0 (MIT OR Apache-2.0) for host-API-aware microphone selection tokens and optional pyo3 0.30.1 (MIT OR Apache-2.0) for the PyO3 bridge.
+- Uses a process-scoped named Windows semaphore via Kernel32 FFI so separate PyO3 extension DLLs cannot own audio devices simultaneously.
+
+**Implementation record (2026-12-02)**
+- Added kira_voice_live_bridge. A Rust worker owns full-duplex capture/playback, downmix/gain/resampling, 16 kHz/640-sample input packets and 24 kHz/960-sample output packets.
+- Added bounded 12/60-packet queues (drop-oldest), epoch-based output flush, device/error events, level/drop metrics and stale-input clearing. Device callbacks stay in Rust; Python exchanges complete PCM packets only.
+- Added optional LiveAudioRuntime PyO3 API and scripts/build_rust_live_bridge.bat. KIRA_GEMINI_LIVE_RUST=1 enables it; sounddevice remains the default rollback.
+- Google GenAI transport, video, transcripts, proactive-audio configuration and Local fallback remain in Python. Native mode keeps the Rust device runtime open across bounded exponential-backoff reconnects; device failures remain fatal.
+- Added Local-to-Live handoff: stop current speech and close native TTS output before opening Live. Cross-extension device ownership is guarded by the named semaphore.
+- Added Python tests for opt-in, 40 ms packet buffering/padding, interruption, closed receive stream and TTS route handoff; Rust tests cover queue overflow and packet validation.
+- Static review only. No tests, Cargo build, Clippy, PyO3 import, Windows hardware run, Live session/reconnect, benchmark or latency measurement was executed. rust/Cargo.lock remains for owner Cargo resolution.
 
 ## Voice Task 6B — Native Gemini Live Transport (OPTIONAL, GATED)
 
