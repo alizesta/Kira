@@ -63,23 +63,49 @@ class WebSearchApplicationService:
 
     @staticmethod
     def gemini_credentials(settings: Mapping[str, Any]) -> tuple[str, str] | None:
-        """Resolve the highest-priority configured Google Route; websearch owns model failover."""
+        """Resolve the selected Google Route first; websearch owns model failover."""
         providers = settings.get("providers") or {}
-        routes = settings.get("routes") or []
-        for route in routes:
-            provider_id = route.get("provider")
+        routes = [
+            route for route in (settings.get("routes") or [])
+            if isinstance(route, Mapping)
+        ]
+
+        # Route Manager's manual choice wins over the default/automatic priority.
+        # set_default() also moves the default to the top, but honoring its ID
+        # protects this boundary when settings are migrated or reordered.
+        ordered = []
+        by_id = {str(route.get("id") or ""): route for route in routes}
+        for route_id in (
+            str(settings.get("manual_route_id") or ""),
+            str(settings.get("default_route_id") or ""),
+        ):
+            selected = by_id.get(route_id) if route_id else None
+            if selected is not None and selected not in ordered:
+                ordered.append(selected)
+        ordered.extend(route for route in routes if route not in ordered)
+
+        for route in ordered:
+            if route.get("enabled", True) is False:
+                continue
+            provider_id = str(route.get("provider") or "")
             config = providers.get(provider_id) or {}
+            base_url = str(config.get("base_url") or "").casefold()
+            is_google = provider_id.casefold() == "google" or "generativelanguage.googleapis.com" in base_url
             if (
-                "generativelanguage" in str(config.get("base_url") or "")
+                is_google
+                and config.get("enabled", True) is not False
                 and str(config.get("api_key") or "").strip()
             ):
                 return (
                     str(config["api_key"]).strip(),
                     str(route.get("model") or "").removeprefix("models/") or "gemini-3.8-flash",
                 )
-        for config in providers.values():
+        for provider_id, config in providers.items():
+            base_url = str(config.get("base_url") or "").casefold()
+            is_google = str(provider_id).casefold() == "google" or "generativelanguage.googleapis.com" in base_url
             if (
-                "generativelanguage" in str(config.get("base_url") or "")
+                is_google
+                and config.get("enabled", True) is not False
                 and str(config.get("api_key") or "").strip()
             ):
                 return str(config["api_key"]).strip(), "gemini-3.8-flash"
