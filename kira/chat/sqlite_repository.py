@@ -563,6 +563,81 @@ class SqliteChatRepository:
             self._queue_pending_locked(pending_row)
             return False
 
+    def delete_turn_messages(self, turn_id, *, character_id, conversation_id, roles):
+        """Delete selected messages from the latest request-scoped turn atomically."""
+        turn = str(turn_id or "").strip()
+        conv_id = str(conversation_id or "").strip()
+        cid = _character_id(character_id)
+        allowed_roles = {str(role).strip() for role in (roles or ())}
+        allowed_roles.intersection_update({"user", "assistant"})
+        if not turn or not conv_id or not allowed_roles:
+            raise ValueError("turn_id, conversation_id and at least one valid role are required")
+
+        with self._lock:
+            try:
+                # Pending writes must be committed before deletion or they could reappear.
+                self._flush_pending_locked()
+                with self._db() as con:
+                    self._migrate_schema(con)
+                    conversation = con.execute(
+                        "SELECT character_id, created_at FROM conversations WHERE id=?",
+                        (conv_id,),
+                    ).fetchone()
+                    if conversation is None or _character_id(conversation["character_id"]) != cid:
+                        raise PersistenceError("گفتگوی انتخاب‌شده متعلق به این شخصیت نیست.")
+
+                    latest_user = con.execute(
+                        "SELECT metadata FROM messages WHERE character_id=? AND conversation_id=? "
+                        "AND role='user' ORDER BY id DESC LIMIT 1",
+                        (cid, conv_id),
+                    ).fetchone()
+                    latest_metadata = _json_object(latest_user["metadata"]) if latest_user else {}
+                    latest_turn = str(
+                        latest_metadata.get("turn_id") or latest_metadata.get("request_id") or ""
+                    )
+                    if latest_turn != turn:
+                        raise PersistenceError("فقط آخرین نوبت گفتگو قابل ویرایش یا تولید دوباره است.")
+
+                    candidates = con.execute(
+                        "SELECT id, role, metadata FROM messages "
+                        "WHERE character_id=? AND conversation_id=? ORDER BY id",
+                        (cid, conv_id),
+                    ).fetchall()
+                    message_ids = [
+                        int(row["id"])
+                        for row in candidates
+                        if row["role"] in allowed_roles
+                        and str(
+                            (_json_object(row["metadata"]).get("turn_id")
+                             or _json_object(row["metadata"]).get("request_id") or "")
+                        ) == turn
+                    ]
+                    if not message_ids:
+                        raise PersistenceError("پیام‌های نوبت انتخاب‌شده در تاریخچه پیدا نشدند.")
+
+                    placeholders = ",".join("?" for _ in message_ids)
+                    deleted = con.execute(
+                        f"DELETE FROM messages WHERE character_id=? AND conversation_id=? "
+                        f"AND id IN ({placeholders})",
+                        (cid, conv_id, *message_ids),
+                    ).rowcount
+                    latest_stamp = con.execute(
+                        "SELECT MAX(COALESCE(created_at, '')) FROM messages "
+                        "WHERE character_id=? AND conversation_id=?",
+                        (cid, conv_id),
+                    ).fetchone()[0]
+                    updated_at = str(latest_stamp or conversation["created_at"] or _now())
+                    con.execute(
+                        "UPDATE conversations SET updated_at=? WHERE id=? AND character_id=?",
+                        (updated_at, conv_id, cid),
+                    )
+                return int(deleted or 0)
+            except PersistenceError:
+                raise
+            except (sqlite3.Error, OSError) as exc:
+                self._note_error(exc)
+                raise PersistenceError(f"Could not replace chat turn: {exc}") from exc
+
     @staticmethod
     def _is_corruption(exc) -> bool:
         if isinstance(exc, sqlite3.DatabaseError) and not isinstance(exc, (sqlite3.OperationalError, sqlite3.IntegrityError)):
