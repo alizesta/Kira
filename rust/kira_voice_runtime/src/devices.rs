@@ -138,6 +138,98 @@ pub struct PlaybackLevelSnapshot {
     pub output_latency_frames: u64,
 }
 
+/// Output-only device owner for the staged TTS cutover. It shares the same
+/// process-wide owner guard as the full-duplex runtime, so the two cannot
+/// accidentally open competing CPAL streams.
+pub struct AudioPlaybackRuntime {
+    output_stream: Stream,
+    pub playback: PlaybackSender,
+    pub output_endpoint: EndpointId,
+    pub output_spec: crate::AudioSpec,
+    metrics: Arc<SharedMetrics>,
+    _owner_guard: DeviceOwnerGuard,
+}
+impl AudioPlaybackRuntime {
+    pub fn open(output: Option<EndpointId>, epoch: u64) -> AudioResult<Self> {
+        let owner_guard = DeviceOwnerGuard::acquire()?;
+        let host = cpal::default_host();
+        let metrics = Arc::new(SharedMetrics::default());
+        let turn_epoch = Arc::new(AtomicU64::new(epoch));
+        let (output_stream, playback, output_endpoint, output_spec) =
+            open_output(&host, output.as_ref(), turn_epoch, Arc::clone(&metrics))?;
+        Ok(Self {
+            output_stream, playback, output_endpoint, output_spec,
+            metrics, _owner_guard: owner_guard,
+        })
+    }
+
+    pub fn output_failed(&self) -> bool {
+        self.metrics.output_failed.load(Ordering::Acquire)
+    }
+
+    pub fn try_submit_tts_frame(&mut self, frame: AudioFrame) -> Result<(), (AudioError, AudioFrame)> {
+        if frame.metadata.turn_epoch != self.playback.active_turn_epoch() {
+            return Err((AudioError::Cancelled { turn_epoch: frame.metadata.turn_epoch }, frame));
+        }
+        if frame.spec != self.output_spec || frame.buffer.format() != SampleFormat::F32 {
+            return Err((AudioError::UnsupportedFormat("TTS frame must match the active F32 playback device specification"), frame));
+        }
+        let AudioFrame { spec, metadata, buffer } = frame;
+        match self.playback.submit(buffer) {
+            Ok(()) => Ok(()),
+            Err(buffer) => Err((AudioError::QueueFull, AudioFrame { spec, metadata, buffer })),
+        }
+    }
+
+    pub fn begin_playback_turn(&self, epoch: u64) {
+        self.playback.set_turn_epoch(epoch);
+    }
+
+    pub fn reclaim_playback(&mut self, destination: &mut Vec<AudioBuffer>) -> usize {
+        self.playback.reclaim_into(destination)
+    }
+
+    pub fn poll_levels(&self) -> PlaybackLevelSnapshot {
+        PlaybackLevelSnapshot {
+            rms: f32::from_bits(self.metrics.output_level_bits.load(Ordering::Acquire)),
+            played_frame_index: self.metrics.played_frames.load(Ordering::Acquire),
+            audible_frame_index: self.metrics.output_level_frame_index.load(Ordering::Acquire),
+            output_latency_frames: self.metrics.output_latency_frames.load(Ordering::Acquire),
+        }
+    }
+
+    pub fn metrics(&self) -> DeviceMetrics {
+        DeviceMetrics {
+            captured_samples: 0,
+            played_samples: self.metrics.played_samples.load(Ordering::Relaxed),
+            played_frames: self.metrics.played_frames.load(Ordering::Relaxed),
+            output_level_frame_index: self.metrics.output_level_frame_index.load(Ordering::Relaxed),
+            capture_drops: 0,
+            playback_underruns: self.metrics.playback_underruns.load(Ordering::Relaxed),
+            callback_errors: self.metrics.callback_errors.load(Ordering::Relaxed),
+            output_latency_frames: self.metrics.output_latency_frames.load(Ordering::Relaxed),
+        }
+    }
+
+    pub fn drain_device_events(&self) -> Vec<RuntimeEvent> {
+        if self.metrics.output_error_pending.swap(false, Ordering::AcqRel) {
+            vec![
+                RuntimeEvent::DeviceLost { input: false, device_id: self.output_endpoint.stable_key() },
+                RuntimeEvent::Error {
+                    operation: "output_stream",
+                    message: "Output stream reported a backend failure; reopen the device runtime on a worker".into(),
+                },
+            ]
+        } else {
+            Vec::new()
+        }
+    }
+
+    pub fn stop(self) {
+        drop(self.output_stream);
+    }
+}
+
 pub struct AudioDeviceRuntime {
     input_stream: Stream,
     output_stream: Stream,
