@@ -156,9 +156,9 @@ class NativeFlagResolver:
         return self._environ if self._environ is not None else os.environ
 
     @staticmethod
-    def _setting_value(settings: Any, component: str) -> tuple[bool, bool]:
+    def _setting_value(settings: Any, component: str) -> tuple[bool, bool, str]:
         if not isinstance(settings, Mapping):
-            return False, False
+            return False, False, ""
         configured = settings.get("voice_native_components")
         if isinstance(configured, Mapping) and component in configured:
             raw = configured[component]
@@ -166,7 +166,7 @@ class NativeFlagResolver:
                 raw = raw.get("enabled")
             parsed = _as_bool(raw)
             if parsed is not None:
-                return True, parsed
+                return True, parsed, "settings"
         if component in _LEGACY_SETTINGS:
             keys, true_values = _LEGACY_SETTINGS[component]
             for key in keys:
@@ -174,11 +174,11 @@ class NativeFlagResolver:
                     continue
                 raw = settings.get(key)
                 if isinstance(raw, str):
-                    return True, raw.strip().casefold() in true_values
+                    return True, raw.strip().casefold() in true_values, "legacy"
                 parsed = _as_bool(raw)
                 if parsed is not None:
-                    return True, parsed
-        return False, False
+                    return True, parsed, "legacy"
+        return False, False, ""
 
     def resolve(self, component: str, settings: Any = None) -> NativeFlagState:
         if settings is None and self._settings_provider is not None:
@@ -199,9 +199,9 @@ class NativeFlagResolver:
                 enabled, source = parsed, "environment"
                 config_reason = ""
         else:
-            has_setting, setting_value = self._setting_value(settings, key)
+            has_setting, setting_value, setting_source = self._setting_value(settings, key)
             if has_setting:
-                enabled, source = setting_value, "settings"
+                enabled, source = setting_value, setting_source
                 config_reason = ""
             else:
                 enabled, source = False, "default"
