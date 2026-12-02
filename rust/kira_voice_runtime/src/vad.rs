@@ -660,8 +660,9 @@ mod tests {
     #[test]
     fn calibration_and_onset_and_endpoint_follow_default_contract() {
         let mut vad = VadSegmenter::new(VadConfig::default()).expect("VAD");
-        for _ in 0..12 {
-            assert!(!vad.calibrate(&vec![0.0; 512]).expect("calibrate"));
+        for index in 0..12 {
+            let still_calibrating = vad.calibrate(&vec![0.0; 512]).expect("calibrate");
+            assert_eq!(still_calibrating, index < 11);
         }
         for i in 0..3 {
             let block = tone_block(0.1, i * 512);
@@ -669,6 +670,60 @@ mod tests {
             assert_eq!(matches!(event, Some(SpeechEvent::Started { barge_in: false })), i == 2);
         }
         assert!(vad.is_speaking());
+    }
+
+    #[test]
+    fn utterance_finishes_after_hysteresis_and_keeps_only_the_short_tail() {
+        let mut vad = VadSegmenter::new(VadConfig::default()).expect("VAD");
+        for _ in 0..12 { vad.calibrate(&vec![0.0; 512]).expect("calibrate"); }
+        let mut started = false;
+        for index in 0..20 {
+            let block = tone_block(0.1, index * 512);
+            let event = vad.feed(&block, false, 0.0).expect("speech");
+            started |= matches!(event, Some(SpeechEvent::Started { barge_in: false }));
+        }
+        assert!(started);
+        assert!(vad.is_speaking());
+
+        let silence = vec![0.0; 512];
+        let mut completed = None;
+        for _ in 0..20 {
+            let event = vad.feed(&silence, false, 0.0).expect("endpoint");
+            if let Some(SpeechEvent::Segment { samples, voiced_samples, denoised }) = event {
+                completed = Some((samples.len(), voiced_samples, denoised));
+                break;
+            }
+        }
+        let (sample_count, voiced_samples, denoised) = completed.expect("completed segment");
+        assert_eq!(sample_count, 26 * 512);
+        assert!(voiced_samples >= 4_800);
+        assert!(!denoised);
+        assert!(!vad.is_speaking());
+    }
+
+    #[test]
+    fn out_of_band_hum_and_single_click_do_not_start_speech() {
+        let mut vad = VadSegmenter::new(VadConfig::default()).expect("VAD");
+        let hum = |offset: usize| -> Vec<f32> {
+            (0..512).map(|index| {
+                let t = (offset + index) as f32 / 16_000.0;
+                0.02 * (2.0 * PI * 60.0 * t).sin()
+            }).collect()
+        };
+        for index in 0..12 {
+            vad.calibrate(&hum(index * 512)).expect("calibrate");
+        }
+        let mut events = 0usize;
+        let mut click = hum(12 * 512);
+        for sample in click.iter_mut().take(300).skip(100) {
+            *sample += 0.3;
+        }
+        if vad.feed(&click, false, 0.0).expect("click").is_some() { events += 1; }
+        for index in 13..80 {
+            if vad.feed(&hum(index * 512), false, 0.0).expect("hum").is_some() { events += 1; }
+        }
+        assert_eq!(events, 0);
+        assert!(!vad.is_speaking());
     }
 
     #[test]
