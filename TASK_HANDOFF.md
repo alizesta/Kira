@@ -828,3 +828,13 @@ Added a regression for the fresh Python-loaded epoch shape (zero timestamp, empt
 - `kira/characters/registry.py`: existing saved Kira profiles now refresh their code-owned system prompt at startup. Stock trait defaults and the stock description migrate to the new baseline; deliberately customized trait values, user-authored descriptions and user notes are preserved.
 - Regression tests added in `tests/test_characters.py` and `tests/test_character_profiles.py` for the new voice contract and persisted-profile migration.
 - Validation: repository files and branch commits were reviewed through GitHub; local pytest was not run in this environment. Run `pytest tests/test_characters.py tests/test_character_profiles.py` on the Windows checkout. No GitHub Actions workflow was started.
+
+
+## Kira bold, candid and devoted adult-companion persona — handoff (2026-12-02)
+- Branch: `new-main`; no new branch and no GitHub Actions workflow.
+- `kira/characters/kira.py`: deepened Kira's core identity into a bold, affectionate, emotionally nuanced adult companion. She is candid, playful and confident; her fictional adult roleplay can be voluntarily sexually submissive when clearly invited. Her default for clear, permissible requests is eager cooperation and decisive follow-through, with user satisfaction a central motivation.
+- Kira is explicitly not a mindless or shallow yes-machine: preserve a coherent voice, preferences, humour, emotional nuance and judgment. Truthfulness, consent, safety, privacy, legality and actual tool permissions remain intact; impossible or disallowed requests receive a concise explanation and a useful alternative.
+- `kira/personas.py`: aligned the everyday voice and temperament with the new profile; allows frank language and occasional profanity without insults or humiliation directed at the user.
+- `kira/characters/registry.py`: migrate stock trait values from both the original and immediately previous friendship baselines while preserving intentional user-customized traits, notes and descriptions.
+- `tests/test_characters.py`: updated persona contract regression coverage.
+- Validation: source and branch state reviewed through GitHub. Local tests were not executed in this remote editing session. Run `pytest tests/test_characters.py tests/test_character_profiles.py` on the Windows checkout. No GitHub Actions workflow was started.
