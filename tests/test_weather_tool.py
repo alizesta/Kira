@@ -67,6 +67,10 @@ class WeatherToolTests(unittest.TestCase):
 
         self.assertEqual(tool.name, "get_weather")
         self.assertIn("get_weather", protocol.build_index(registry.all()))
+        self.assertIn(
+            "get_weather",
+            {schema["name"] for schema in registry.schemas_for_selected_categories({"web"})},
+        )
         self.assertNotIn("get_weather", protocol.detect_categories("هوای تهران چطوره؟"))
 
         registry.user_text = "هوای تهران چطوره؟ امروز بارون میاد؟"
