@@ -1,0 +1,41 @@
+import React, { useEffect, useRef, useState } from "react";
+import { Button, Switch } from "glisse";
+import { GlassSurface } from "./glass/GlassSurface.jsx";
+
+const answer = "سلام! این نمونه برای بررسی کیفیت شیشه، خوانایی فارسی، اسکرول و پاسخ جریانی ساخته شده است. هنوز به سرویس‌های اصلی کیرا متصل نیست.";
+const words = {
+ fa: { title:"کیرا", subtitle:"همراه هوشمند تو", chat:"گفت‌وگو", memories:"حافظه", voice:"صدا", settings:"تنظیمات", welcome:"خوش برگشتی", prompt:"امروز از کجا شروع کنیم؟", mood:"حال‌وهوا", focus:"تمرکز", composer:"پیامت را برای کیرا بنویس...", send:"ارسال", stream:"نمایش پاسخ جریانی", language:"زبان", quality:"کیفیت شیشه", flat:"تخت", frost:"مات", refract:"شکست نور", glow:"نور نئون", ready:"آماده‌به‌کار", note:"نمونه مستقل؛ بدون اتصال به Core" },
+ en: { title:"Kira", subtitle:"Your intelligent companion", chat:"Chat", memories:"Memories", voice:"Voice", settings:"Settings", welcome:"Welcome back", prompt:"Where shall we begin?", mood:"Mood", focus:"Focus", composer:"Write a message to Kira...", send:"Send", stream:"Stream sample reply", language:"Language", quality:"Glass quality", flat:"Flat", frost:"Frost", refract:"Refraction", glow:"Neon glow", ready:"Ready", note:"Standalone prototype; no Core connection" }
+};
+function Glyph({ children }) { return <span className="glyph" aria-hidden="true">{children}</span>; }
+
+export default function App() {
+ const [lang,setLang]=useState("fa"), [tier,setTier]=useState("refract"), [glow,setGlow]=useState(true);
+ const [input,setInput]=useState(""), [reply,setReply]=useState(""), [streaming,setStreaming]=useState(false), [elapsed,setElapsed]=useState(0);
+ const timer=useRef(null), t=words[lang], rtl=lang==="fa";
+ useEffect(()=>()=>clearInterval(timer.current),[]);
+ const stream=()=>{ clearInterval(timer.current); setReply(""); setElapsed(0); setStreaming(true); let n=0; const start=performance.now(); timer.current=setInterval(()=>{ n=Math.min(answer.length,n+3); setReply(answer.slice(0,n)); setElapsed(performance.now()-start); if(n===answer.length){clearInterval(timer.current);setStreaming(false);} },60); };
+ const send=()=>{if(input.trim()){setReply(input.trim());setInput("");}};
+ return <main className={"app "+(glow?"glow":"")} dir={rtl?"rtl":"ltr"} data-tier={tier}>
+  <div className="backdrop" data-glisse-backdrop=""><i className="orb a"/><i className="orb b"/><i className="grid"/></div>
+  <header className="top"><div className="brand"><b className="logo">✧</b><div><strong>{t.title}</strong><small>{t.subtitle}</small></div></div><div className="top-actions"><span className="live"/>{t.ready}<Button size="sm" onClick={()=>setLang(rtl?"en":"fa")}>{t.language}: {rtl?"FA":"EN"}</Button></div></header>
+  <div className="layout">
+   <GlassSurface className="nav"><button className="selected">◉<small>{t.chat}</small></button><button>◇<small>{t.memories}</small></button><button>♫<small>{t.voice}</small></button><button>⚙<small>{t.settings}</small></button><span className="avatar">K</span></GlassSurface>
+   <section className="center">
+    <div className="welcome"><div><small>✦ {t.ready}</small><h1>{t.welcome}</h1><p>{t.prompt}</p></div><span className="spark">✧</span></div>
+    <div className="stats"><GlassSurface className="stat"><small>{t.mood}</small><b>آرام و مشتاق</b><em>+12%</em></GlassSurface><GlassSurface className="stat"><small>{t.focus}</small><b>78%</b><em>Stable</em></GlassSurface><GlassSurface className="stat"><small>Runtime</small><b>Local</b><em>Spike</em></GlassSurface></div>
+    <GlassSurface className="chat"><div className="chat-head"><div><small>{t.chat}</small><h2>{t.welcome}</h2></div><span className="status">● {t.ready}</span></div>
+     <div className="messages"><div className="message"><b className="avatar">K</b><div><small>Kira</small><p>سلام! {t.prompt}</p></div></div>{reply&&<div className="message"><b className="avatar">K</b><div><small>Kira</small><p>{reply}{streaming?" ▍":""}</p></div></div>}</div>
+     <form className="composer" onSubmit={e=>{e.preventDefault();send();}}><input value={input} onChange={e=>setInput(e.target.value)} placeholder={t.composer}/><Button type="submit" variant="filled" aria-label={t.send}>➤</Button></form>
+     <div className="tools"><Button size="sm" onClick={stream} disabled={streaming}>{t.stream}</Button><small>{t.note}</small></div>
+    </GlassSurface>
+   </section>
+   <aside className="side">
+    <GlassSurface className="profile"><div className="portrait">K</div><h2>Kira</h2><small>AI Companion</small><p className="status">● {t.ready}</p></GlassSurface>
+    <GlassSurface className="controls"><h3>Spike controls</h3><label htmlFor="tier">{t.quality}</label><select id="tier" value={tier} onChange={e=>setTier(e.target.value)}><option value="flat">{t.flat}</option><option value="frost">{t.frost}</option><option value="refract">{t.refract}</option></select><div className="switch"><span>{t.glow}</span><Switch checked={glow} onCheckedChange={setGlow}/></div></GlassSurface>
+    <GlassSurface className="telemetry"><h3>Spike telemetry</h3><p><span>Reply elapsed</span><b>{elapsed?Math.round(elapsed)+" ms":"—"}</b></p><p><span>Stream</span><b>{streaming?"active":"idle"}</b></p><p><span>Tier</span><b>{tier}</b></p></GlassSurface>
+   </aside>
+  </div>
+  <footer><span>Kira UI platform spike</span><span>React · Vite · Glisse · Offline bundle</span></footer>
+ </main>;
+}
