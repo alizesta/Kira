@@ -1,6 +1,6 @@
 use kira_voice_runtime::{
     enumerate_devices, f32_to_i16, AudioBuffer, AudioDeviceRuntime, AudioError,
-    AudioFrame, AudioResult, AudioSpec, EndpointDirection, EndpointId, FrameMetadata,
+    AudioFrame, AudioResult, AudioSpec, DeviceDiagnosticsHandle, DeviceDiagnosticRing, DeviceMetrics, EndpointDirection, EndpointId, FrameMetadata, MetricQuantiles,
     LinearResampler, PcmFramer, Resampler, RuntimeEvent, SampleFormat,
 };
 #[cfg(feature = "python-extension")]
@@ -15,7 +15,7 @@ use std::sync::{
     Arc, Condvar, Mutex, MutexGuard,
 };
 use std::thread::{self, JoinHandle};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 mod transport;
 
@@ -135,6 +135,7 @@ pub struct LiveAudioRuntime {
     worker: Option<JoinHandle<()>>,
     input_device: String,
     output_device: String,
+    diagnostics: DeviceDiagnosticsHandle,
 }
 impl LiveAudioRuntime {
     pub fn open(
@@ -147,6 +148,8 @@ impl LiveAudioRuntime {
         let input = resolve_requested_endpoint(input_selection, EndpointDirection::Input)?;
         let output = resolve_requested_endpoint(output_selection, EndpointDirection::Output)?;
         let runtime = AudioDeviceRuntime::open(input, output, initial_epoch)?;
+        let diagnostics = runtime.diagnostics_handle();
+        let worker_diagnostics = diagnostics.clone();
         let input_device = runtime.input_endpoint.name.clone();
         let output_device = runtime.output_endpoint.name.clone();
         let shared_epoch = runtime.playback.shared_turn_epoch();
@@ -156,9 +159,9 @@ impl LiveAudioRuntime {
         let output_gain = if output_gain.is_finite() { output_gain.clamp(0.0, 1.0) } else { 0.9 };
         let worker = thread::Builder::new()
             .name("kira-gemini-live-audio".to_owned())
-            .spawn(move || live_audio_worker(runtime, worker_shared, mic_gain, output_gain))
+            .spawn(move || live_audio_worker(runtime, worker_shared, worker_diagnostics, mic_gain, output_gain))
             .map_err(|error| AudioError::EngineFailure(format!("could not start Gemini Live audio worker: {error}")))?;
-        Ok(Self { shared, worker: Some(worker), input_device, output_device })
+        Ok(Self { shared, worker: Some(worker), input_device, output_device, diagnostics })
     }
 
     pub fn input_device(&self) -> &str { &self.input_device }
@@ -221,7 +224,12 @@ impl LiveAudioRuntime {
             capture_drops: self.shared.capture_drops.load(Ordering::Relaxed),
             playback_underruns: self.shared.playback_underruns.load(Ordering::Relaxed),
             callback_errors: self.shared.callback_errors.load(Ordering::Relaxed),
+            device: self.diagnostics.metrics(),
         }
+    }
+
+    pub fn diagnostic_ring(&self) -> DeviceDiagnosticRing {
+        self.diagnostics.diagnostic_ring()
     }
 
     pub fn close(&mut self) {
@@ -243,6 +251,7 @@ pub struct LiveMetrics {
     pub capture_drops: u64,
     pub playback_underruns: u64,
     pub callback_errors: u64,
+    pub device: DeviceMetrics,
 }
 
 fn decode_output_packet(payload: &[u8]) -> AudioResult<[i16; OUTPUT_PACKET_SAMPLES]> {
@@ -328,6 +337,7 @@ fn resolve_requested_endpoint(
 fn live_audio_worker(
     mut runtime: AudioDeviceRuntime,
     shared: Arc<Shared>,
+    diagnostics: DeviceDiagnosticsHandle,
     mic_gain: f32,
     output_gain: f32,
 ) {
@@ -396,10 +406,15 @@ fn live_audio_worker(
         for _ in 0..MAX_CAPTURE_DRAIN_PER_TICK {
             let Some(frame) = runtime.capture.try_read() else { break; };
             did_work = true;
-            if let Err(error) = process_capture_frame(
+            let processing_started = Instant::now();
+            let input_result = process_capture_frame(
                 &frame, source_input_spec, &mut input_resampler, &mut input_framer,
                 &mut mono_samples, mic_gain, &shared,
-            ) {
+            );
+            diagnostics.record_dsp_processing_ns(
+                processing_started.elapsed().as_nanos().min(u128::from(u64::MAX)) as u64,
+            );
+            if let Err(error) = input_result {
                 shared.push_event(format!("input packet processing failed: {error}"));
             }
             if runtime.capture.recycle(frame).is_err() {
@@ -419,11 +434,16 @@ fn live_audio_worker(
                         output_sequence = 0;
                         active_epoch = packet_epoch;
                     }
-                    match make_output_frame(
+                    let processing_started = Instant::now();
+                    let output_result = make_output_frame(
                         &packet, output_gain, live_output_source_spec, runtime.output_spec,
                         &mut output_resampler, &mut output_input_index, &mut output_frame_index,
                         &mut output_sequence, packet_epoch, &mut free_buffers,
-                    ) {
+                    );
+                    diagnostics.record_dsp_processing_ns(
+                        processing_started.elapsed().as_nanos().min(u128::from(u64::MAX)) as u64,
+                    );
+                    match output_result {
                         Ok(frame) => pending_frame = frame,
                         Err(error) => shared.push_event(format!("output packet processing failed: {error}")),
                     }
@@ -669,6 +689,64 @@ impl PyLiveAudioRuntime {
         dict.set_item("callback_errors", metrics.callback_errors)?;
         dict.set_item("input_device", self.runtime.as_ref().map(LiveAudioRuntime::input_device).unwrap_or(""))?;
         dict.set_item("output_device", self.runtime.as_ref().map(LiveAudioRuntime::output_device).unwrap_or(""))?;
+        let device = PyDict::new(py);
+        device.set_item("captured_samples", metrics.device.captured_samples)?;
+        device.set_item("played_samples", metrics.device.played_samples)?;
+        device.set_item("capture_drops", metrics.device.capture_drops)?;
+        device.set_item("playback_underruns", metrics.device.playback_underruns)?;
+        device.set_item("callback_errors", metrics.device.callback_errors)?;
+        device.set_item("capture_queue_depth", metrics.device.capture_queue_depth)?;
+        device.set_item("playback_queue_depth", metrics.device.playback_queue_depth)?;
+        device.set_item("capture_queue_high_water", metrics.device.capture_queue_high_water)?;
+        device.set_item("playback_queue_high_water", metrics.device.playback_queue_high_water)?;
+        device.set_item("output_latency_frames", metrics.device.output_latency_frames)?;
+        let capture_callback = PyDict::new(py);
+        capture_callback.set_item("samples", metrics.device.capture_callback.samples)?;
+        capture_callback.set_item("p50_ns", metrics.device.capture_callback.p50_ns)?;
+        capture_callback.set_item("p95_ns", metrics.device.capture_callback.p95_ns)?;
+        capture_callback.set_item("p99_ns", metrics.device.capture_callback.p99_ns)?;
+        capture_callback.set_item("max_ns", metrics.device.capture_callback.max_ns)?;
+        device.set_item("capture_callback", capture_callback)?;
+        let playback_callback = PyDict::new(py);
+        playback_callback.set_item("samples", metrics.device.playback_callback.samples)?;
+        playback_callback.set_item("p50_ns", metrics.device.playback_callback.p50_ns)?;
+        playback_callback.set_item("p95_ns", metrics.device.playback_callback.p95_ns)?;
+        playback_callback.set_item("p99_ns", metrics.device.playback_callback.p99_ns)?;
+        playback_callback.set_item("max_ns", metrics.device.playback_callback.max_ns)?;
+        device.set_item("playback_callback", playback_callback)?;
+        let capture_queue_age = PyDict::new(py);
+        capture_queue_age.set_item("samples", metrics.device.capture_queue_age.samples)?;
+        capture_queue_age.set_item("p50_ns", metrics.device.capture_queue_age.p50_ns)?;
+        capture_queue_age.set_item("p95_ns", metrics.device.capture_queue_age.p95_ns)?;
+        capture_queue_age.set_item("p99_ns", metrics.device.capture_queue_age.p99_ns)?;
+        capture_queue_age.set_item("max_ns", metrics.device.capture_queue_age.max_ns)?;
+        device.set_item("capture_queue_age", capture_queue_age)?;
+        let playback_queue_age = PyDict::new(py);
+        playback_queue_age.set_item("samples", metrics.device.playback_queue_age.samples)?;
+        playback_queue_age.set_item("p50_ns", metrics.device.playback_queue_age.p50_ns)?;
+        playback_queue_age.set_item("p95_ns", metrics.device.playback_queue_age.p95_ns)?;
+        playback_queue_age.set_item("p99_ns", metrics.device.playback_queue_age.p99_ns)?;
+        playback_queue_age.set_item("max_ns", metrics.device.playback_queue_age.max_ns)?;
+        device.set_item("playback_queue_age", playback_queue_age)?;
+        let dsp_processing = PyDict::new(py);
+        dsp_processing.set_item("samples", metrics.device.dsp_processing.samples)?;
+        dsp_processing.set_item("p50_ns", metrics.device.dsp_processing.p50_ns)?;
+        dsp_processing.set_item("p95_ns", metrics.device.dsp_processing.p95_ns)?;
+        dsp_processing.set_item("p99_ns", metrics.device.dsp_processing.p99_ns)?;
+        dsp_processing.set_item("max_ns", metrics.device.dsp_processing.max_ns)?;
+        device.set_item("dsp_processing", dsp_processing)?;
+
+        dict.set_item("device_metrics", device)?;
+        let runtime = self.runtime.as_ref()
+            .ok_or_else(|| PyRuntimeError::new_err("Gemini Live audio runtime is closed"))?;
+        let ring = runtime.diagnostic_ring();
+        let samples = PyDict::new(py);
+        samples.set_item("capture_callback_ns", ring.capture_callback_ns)?;
+        samples.set_item("playback_callback_ns", ring.playback_callback_ns)?;
+        samples.set_item("capture_queue_age_ns", ring.capture_queue_age_ns)?;
+        samples.set_item("playback_queue_age_ns", ring.playback_queue_age_ns)?;
+        samples.set_item("dsp_processing_ns", ring.dsp_processing_ns)?;
+        dict.set_item("diagnostic_samples", samples)?;
         Ok(dict.unbind())
     }
 
