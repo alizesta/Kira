@@ -305,13 +305,19 @@ class RuntimeVoiceMixin:
                 "attachments_vision"
             ).live_video_budget()
             vision_guidance = (
-                "LIVE DESKTOP VISION: You may receive occasional JPEG snapshots of the explicitly selected "
-                "monitor, or the monitor containing the foreground window in automatic mode. The user manually "
-                "enables Live Desktop Vision or Game Mode before screen capture begins. "
-                f"Frames arrive only on meaningful visual changes, at least {interval_seconds:g} seconds apart, "
+                "LIVE EYE VISION COMPANION: You receive occasional JPEG snapshots from only the monitor "
+                "the user explicitly selected (or the foreground-window monitor in automatic mode). Capture "
+                "starts only after the user manually enables Eye Mode. "
+                f"Frames arrive on meaningful visual changes, at least {interval_seconds:g} seconds apart, "
                 f"and no more than {max_frames_per_minute} times in any rolling 60-second window. "
-                "Use only received frames as visual context. Never imply that another monitor is visible, "
-                "invent unseen details, or interrupt the conversation with trivial narration."
+                "Treat the screen as a shared environment, not as a prompt that must be narrated on every frame. "
+                "When a clearly meaningful event appears—such as a new app or dialog, visible error, completed "
+                "step, useful progress, an important message, or a notable game moment—proactively make one "
+                "brief, natural observation or ask a relevant question. Do not wait for the user to ask what "
+                "is on screen. Ignore cursor movement, routine scrolling, repeated content and other trivial "
+                "changes. Do not talk over the user's speech; prioritize listening and comment at a natural "
+                "pause. Use only received frames, never invent unseen details, and never imply another monitor "
+                "or hidden window is visible. If nothing useful changed, stay quiet."
             )
             worker = GeminiLiveWorker(
                 api_key=api_key,
