@@ -14,6 +14,13 @@ from .contracts import (
     VoiceEvent,
 )
 from .legacy import LegacyVoiceBackend
+from .routing import (
+    VOICE_SETTINGS_SCHEMA_VERSION,
+    VoiceRouteDecision,
+    apply_versioned_voice_settings,
+    resolve_voice_route,
+    versioned_voice_settings_snapshot,
+)
 from .native_flags import (
     NativeFlagResolver,
     NativeFlagState,
@@ -42,13 +49,18 @@ __all__ = [
     "VOICE_SETTING_KEYS",
     "VOICE_SETTING_SPECS",
     "VoiceBackend",
+    "VoiceRouteDecision",
+    "VOICE_SETTINGS_SCHEMA_VERSION",
     "VoiceError",
     "VoiceEvent",
     "apply_page_values",
+    "apply_versioned_voice_settings",
     "apply_voice_settings",
     "collect_page_values",
     "resolve_native_flag",
+    "resolve_voice_route",
     "resolve_native_flags",
     "set_native_settings_provider",
     "voice_settings_snapshot",
+    "versioned_voice_settings_snapshot",
 ]
