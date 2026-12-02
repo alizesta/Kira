@@ -8,24 +8,6 @@ pub struct SpscQueue;
 struct QueueInner<T> {
     slots: Box<[UnsafeCell<MaybeUninit<T>>]>, capacity: usize,
     head: AtomicUsize, tail: AtomicUsize, producer_closed: AtomicBool, consumer_closed: AtomicBool, pushes: AtomicU64, pops: AtomicU64, full: AtomicU64,
-    #[test]
-    fn producer_shutdown_is_visible_after_drain() {
-        let (mut tx, mut rx) = SpscQueue::new(2).expect("capacity");
-        tx.try_push(7_u8).expect("queue has room");
-        drop(tx);
-        assert!(!rx.is_closed());
-        assert_eq!(rx.try_pop(), Some(7));
-        assert!(rx.is_closed());
-    }
-
-    #[test]
-    fn closed_consumer_rejects_future_pushes() {
-        let (mut tx, rx) = SpscQueue::new(2).expect("capacity");
-        drop(rx);
-        assert_eq!(tx.try_push(9_u8), Err(9));
-        assert!(tx.consumer_is_closed());
-    }
-
 }
 // SAFETY: endpoints have unique producer/consumer access; Release/Acquire
 // publication prevents concurrent access to an initialized slot.
@@ -137,4 +119,22 @@ mod tests {
         recycle.recycle(buffer).expect("recycled");
         assert_eq!(acquire.acquire().expect("returned").valid_samples(), 0);
     }
+    #[test]
+    fn producer_shutdown_is_visible_after_drain() {
+        let (mut tx, mut rx) = SpscQueue::new(2).expect("capacity");
+        tx.try_push(7_u8).expect("queue has room");
+        drop(tx);
+        assert!(!rx.is_closed());
+        assert_eq!(rx.try_pop(), Some(7));
+        assert!(rx.is_closed());
+    }
+
+    #[test]
+    fn closed_consumer_rejects_future_pushes() {
+        let (mut tx, rx) = SpscQueue::new(2).expect("capacity");
+        drop(rx);
+        assert_eq!(tx.try_push(9_u8), Err(9));
+        assert!(tx.consumer_is_closed());
+    }
+
 }
