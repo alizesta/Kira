@@ -141,6 +141,14 @@ class ChatCodeGuiTests(unittest.TestCase):
         self.assertFalse(hasattr(self.cc, "button"))
         self.assertFalse([b for b in w.findChildren(QAbstractButton) if b.text().strip() == "</>"])
 
+    def test_stop_acknowledges_and_consumes_running_kode_job(self):
+        self.cc.session = self.win.cur
+        self.cc.job = object()
+        with mock.patch.object(self.cc, "_say") as say:
+            self.assertTrue(self.cc.stop(self.win.cur))
+            say.assert_called_once()
+        self.assertTrue(self.cc.auto_stop)
+
     def test_kode_activity_tracks_live_work_and_resets(self):
         panel = self.cc.win.kode_activity
         panel.reset()
