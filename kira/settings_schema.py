@@ -140,6 +140,8 @@ DEFAULTS = {
     "agent_max_replans": 3,         # how many times the plan may be revised during one task (0-5)
     # Route Manager (1.5.1): "routes" itself is created by routes.ensure_routes() on load (migrated from the old layout).
     "manual_route_id": "",          # "" = automatic by priority; otherwise the route chosen by hand
+    "chat_first_byte_timeout": 12,   # Gemini chat: seconds to wait for the first response byte before failover
+    "chat_model_cooldown_seconds": 240,  # model-level backoff after 429 / 503 / timeout (3-5 minutes)
     "failover_enabled": True,       # manual choice may still fall back within the active network policy
     "network_policy": "cloud_permitted",  # local_only blocks every Cloud route; since schema v8 the default is cloud_permitted (unknown values still fail closed to local_only)
     "default_route_id": "",
@@ -205,6 +207,8 @@ SETTING_RANGES = {
     "route_cooldown": (0, 3600),
     "routes.timeout.cloud": (5, 60),
     "routes.timeout.local": (10, 600),
+    "chat_first_byte_timeout": (5, 30),
+    "chat_model_cooldown_seconds": (180, 300),
     "routes.cooldown": (0, 3600),
 }
 
