@@ -188,6 +188,7 @@ UIA_FIXED = FixedScript("uia", UIA_SCRIPT)
 PROCESS_SNAPSHOT_SCRIPT = r"""
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+Add-Type -AssemblyName System.Management
 $items = @(Get-CimInstance -ClassName Win32_Process | ForEach-Object {
   $created = $null
   try {
