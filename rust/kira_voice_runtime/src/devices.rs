@@ -133,6 +133,7 @@ impl Drop for DeviceOwnerGuard {
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct PlaybackLevelSnapshot {
     pub rms: f32,
+    pub played_frame_index: u64,
     pub audible_frame_index: u64,
     pub output_latency_frames: u64,
 }
@@ -167,20 +168,32 @@ impl AudioDeviceRuntime {
     pub fn output_level(&self) -> f32 { f32::from_bits(self.metrics.output_level_bits.load(Ordering::Acquire)) }
     /// Worker-side bridge from a fully prepared synthesis frame into the single
     /// CPAL output owner. Frames must already match the active device format.
-    pub fn submit_tts_frame(&mut self, frame: AudioFrame) -> AudioResult<()> {
+    pub fn try_submit_tts_frame(&mut self, frame: AudioFrame) -> Result<(), (AudioError, AudioFrame)> {
         if frame.metadata.turn_epoch != self.playback.active_turn_epoch() {
-            return Err(AudioError::Cancelled { turn_epoch: frame.metadata.turn_epoch });
+            return Err((AudioError::Cancelled { turn_epoch: frame.metadata.turn_epoch }, frame));
         }
         if frame.spec != self.output_spec || frame.buffer.format() != SampleFormat::F32 {
-            return Err(AudioError::UnsupportedFormat("TTS frame must match the active F32 playback device specification"));
+            return Err((AudioError::UnsupportedFormat("TTS frame must match the active F32 playback device specification"), frame));
         }
-        self.playback.submit(frame.buffer).map_err(|_| AudioError::QueueFull)
+        let AudioFrame { spec, metadata, buffer } = frame;
+        match self.playback.submit(buffer) {
+            Ok(()) => Ok(()),
+            Err(buffer) => Err((AudioError::QueueFull, AudioFrame { spec, metadata, buffer })),
+        }
+    }
+    pub fn submit_tts_frame(&mut self, frame: AudioFrame) -> AudioResult<()> {
+        self.try_submit_tts_frame(frame).map_err(|(error, _frame)| error)
+    }
+    /// Invalidate queued output from the previous conversational turn.
+    pub fn begin_playback_turn(&self, epoch: u64) {
+        self.playback.set_turn_epoch(epoch);
     }
     /// Current output level aligned to the predicted audible sample clock.
     /// Call from a non-real-time worker/UI poll; never from an audio callback.
     pub fn poll_levels(&self) -> PlaybackLevelSnapshot {
         PlaybackLevelSnapshot {
             rms: self.output_level(),
+            played_frame_index: self.metrics.played_frames.load(Ordering::Acquire),
             audible_frame_index: self.output_level_frame_index(),
             output_latency_frames: self.output_latency_frames(),
         }
