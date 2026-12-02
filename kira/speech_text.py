@@ -10,6 +10,8 @@ from __future__ import annotations
 
 import re
 
+from .voice_text_bridge import call_rust
+
 ZWNJ = "\u200c"
 _CHAR_FIX = str.maketrans({"ي": "ی", "ى": "ی", "ك": "ک", "ة": "ه", "\u0640": "", "\u200f": "", "\u200e": ""})
 _DIACRITICS = re.compile("[\u064B-\u065F\u0670]")
@@ -31,6 +33,9 @@ SOFT_END = ",،؛:;"
 
 def normalize_fa(text: str) -> str:
     """Arabic letter variants -> Persian, remove diacritics/tatweel, 'می خوام' -> 'می‌خوام', collapse spaces and repeated marks."""
+    native = call_rust("normalize_fa", str(text or ""))
+    if native is not None:
+        return native
     text = str(text or "").translate(_CHAR_FIX)
     text = _DIACRITICS.sub("", text)
     text = _MI_PREFIX.sub(lambda m: m.group(1) + ZWNJ, text)
@@ -40,6 +45,9 @@ def normalize_fa(text: str) -> str:
 
 def is_hallucination(text: str) -> bool:
     """True for text that is almost certainly not something the person said (noise/silence artefacts)."""
+    native = call_rust("is_hallucination", str(text or ""))
+    if native is not None:
+        return bool(native)
     t = str(text or "").strip()
     if not t:
         return True
@@ -58,6 +66,9 @@ def grace_for(text: str) -> float:
 
     A finished sentence is handed over quickly; a trailing comma, a connecting word ("و", "که", "ولی"...) or a very short
     fragment means the person is probably still thinking, so wait longer."""
+    native = call_rust("grace_for", str(text or ""))
+    if native is not None:
+        return float(native)
     t = str(text or "").strip()
     if not t:
         return 0.0
@@ -78,6 +89,9 @@ def grace_for(text: str) -> float:
 
 
 def merge_text(first: str, second: str) -> str:
+    native = call_rust("merge_text", str(first or ""), str(second or ""))
+    if native is not None:
+        return native
     first, second = str(first or "").strip(), str(second or "").strip()
     return f"{first} {second}".strip() if first and second else (first or second)
 
