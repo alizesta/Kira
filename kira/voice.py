@@ -568,6 +568,7 @@ class Speaker(QObject):
         # Windows may invalidate an endpoint without removing its friendly name.
         # Prefer the system default after a device-change notification.
         self._prefer_default_output = True
+        self._close_native_tts()
         if self._fx is not None:
             self.error.emit("دستگاه خروجی صدا تغییر کرد؛ پخش فعلی متوقف شد و از خروجی پیش‌فرض ویندوز استفاده می‌شود.")
         self.stop()
@@ -600,9 +601,8 @@ class Speaker(QObject):
                 voice_id=voice_id, emotion=emotion_ids,
             )
             sess.prosody = dict(prosody)
-            sess.sentences = pieces
             sess.input_done = True
-            self._start_worker(sess)
+            self._enqueue(sess, pieces)
         except Exception as e:                # a voice problem must never break the chat
             self._report(f"شروع صدا ناموفق بود: {type(e).__name__}: {e}")
 
@@ -620,6 +620,7 @@ class Speaker(QObject):
             emotion_ids = [emotion] if isinstance(emotion, str) else emotion
             prosody = dict(resolve_prosody(emotion_ids)) if emotion_ids is not None else dict(self._prosody)
             self.stop()
+            self._close_native_tts()
             self._prosody = prosody
             session = self._new_session(
                 rate, pitch, cache, character_id=character_id,
@@ -701,6 +702,7 @@ class Speaker(QObject):
         """Play a user-supplied audio file (wav / mp3 / ogg) with approximate lip-sync."""
         try:
             self.stop()
+            self._close_native_tts()
             sess = self._new_session(None, None, False, keep=True)
             sess.sentences = [""]
             sess.paths[0] = str(path)
