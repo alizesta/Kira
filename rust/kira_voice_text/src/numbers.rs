@@ -12,7 +12,7 @@ pub fn persian_number_words(n:i64)->String {
  if v<10{return ONES[v as usize].into();}if v<20{return TEENS[(v-10) as usize].into();}
  if v<100{let base=TENS[(v/10-2) as usize];return if v%10==0{base.into()}else{format!("{base} و {}",persian_number_words((v%10) as i64))};}
  if v<1000{let base=HUNDREDS[(v/100-1) as usize];return if v%100==0{base.into()}else{format!("{base} و {}",persian_number_words((v%100) as i64))};}
- for (scale,label) in [(1_000_000_000u64,"میلیارد"),(1_000_000,"میلیون"),(1_000,"هزار")]{if v>=scale{let q=v/scale;let r=v%scale;let head=if q==1&&scale==1000{label.into()}else{format!("{} {label}",persian_number_words(q as i64))};return if r==0{head}else{format!("{head} و {}",persian_number_words(r as i64))};}}
+ for (scale,label) in [(1_000_000_000u64,"میلیارد"),(1_000_000,"میلیون"),(1_000,"هزار")]{if v>=scale{let q=v/scale;let r=v%scale;let head:String=if q==1&&scale==1000{label.to_owned()}else{format!("{} {label}",persian_number_words(q as i64))};return if r==0{head}else{format!("{head} و {}",persian_number_words(r as i64))};}}
  n.to_string()
 }
 fn digits(s:&str)->String{s.chars().map(|c|match c{'۰'..='۹'=>char::from(b'0'+(c as u32-'۰' as u32) as u8),'٠'..='٩'=>char::from(b'0'+(c as u32-'٠' as u32) as u8),_=>c}).collect()}
