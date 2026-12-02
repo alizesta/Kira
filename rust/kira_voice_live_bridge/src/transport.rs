@@ -313,8 +313,16 @@ async fn run_one_session(
                     let value: Value = serde_json::from_str(text.as_ref())
                         .map_err(|_| "Gemini sent invalid JSON during setup".to_owned())?;
                     if let Some(error) = value.get("error") {
+                        let message = safe_api_error(error, api_key);
+                        if resume_handle.is_some()
+                            && error.get("code").and_then(Value::as_i64) == Some(400)
+                            && message.to_ascii_lowercase().contains("resum")
+                        {
+                            *resume_handle = None;
+                            return Err(format!("retryable: session resumption was rejected; starting a fresh session ({message})"));
+                        }
                         let prefix = if is_fatal_api_error(error) { "fatal:" } else { "retryable:" };
-                        return Err(format!("{prefix} Gemini rejected Live setup: {}", safe_api_error(error)));
+                        return Err(format!("{prefix} Gemini rejected Live setup: {message}"));
                     }
                     if value.get("setupComplete").is_some() {
                         return Ok(());
@@ -582,10 +590,15 @@ fn parse_duration_ms(value: &str) -> u64 {
         .unwrap_or(250)
 }
 
-fn safe_api_error(error: &Value) -> String {
+fn safe_api_error(error: &Value, api_key: &str) -> String {
     let code = error.get("code").and_then(Value::as_i64).unwrap_or_default();
     let status = error.get("status").and_then(Value::as_str).unwrap_or("UNKNOWN");
-    let message = error.get("message").and_then(Value::as_str).unwrap_or("unspecified API error");
+    let raw_message = error.get("message").and_then(Value::as_str).unwrap_or("unspecified API error");
+    let mut message = raw_message.replace(api_key, "[REDACTED]");
+    let encoded_key = url::form_urlencoded::byte_serialize(api_key.as_bytes()).collect::<String>();
+    if !encoded_key.is_empty() {
+        message = message.replace(&encoded_key, "[REDACTED]");
+    }
     format!("HTTP/API code {code} ({status}): {message}")
 }
 
