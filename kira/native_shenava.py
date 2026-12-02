@@ -36,7 +36,7 @@ class RustRuntimeShenavaWorker:
         try:
             import kira_voice_asr_bridge  # noqa: F401
             return True
-        except ImportError:
+        except (ImportError, OSError):
             return False
 
     def initialize(self, model_id: str) -> dict[str, Any]:
