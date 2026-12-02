@@ -332,9 +332,11 @@ async fn run_one_session(
                         .map_err(|_| "retryable: Gemini sent invalid JSON during setup".to_owned())?;
                     if let Some(error) = value.get("error") {
                         let message = safe_api_error(error, api_key);
+                        let lower_message = message.to_ascii_lowercase();
+                        let code = error.get("code").and_then(Value::as_i64).unwrap_or_default();
                         if resume_handle.is_some()
-                            && error.get("code").and_then(Value::as_i64) == Some(400)
-                            && message.to_ascii_lowercase().contains("resum")
+                            && (code == 400 || code == 404)
+                            && (lower_message.contains("resum") || lower_message.contains("handle"))
                         {
                             *resume_handle = None;
                             return Err(format!("retryable: session resumption was rejected; starting a fresh session ({message})"));
