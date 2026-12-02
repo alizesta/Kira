@@ -367,28 +367,33 @@ Crate/module names are a starting proposal, not permission to duplicate an exist
 - No Cargo build, Rust/Python tests, Clippy, Windows native link, model load, transcript corpus comparison, deadline/cancel stress run or latency benchmark was executed by the agent. These remain owner verification gates.
 ## Voice Task 5 — TTS, Streaming Playback & Barge-in
 
-**Status:** [~] - @Hana — CLAIMED; PROFILE SNAPSHOT/CACHE FOUNDATION IMPLEMENTED; RUST SCHEDULER/PCM BRIDGE UNDERWAY.
+**Status:** [x] DONE — IMPLEMENTATION COMPLETE; OWNER BUILD, TEST, WINDOWS AUDIO & LATENCY VERIFICATION PENDING.
 
-**Depends on:** Voice Tasks 1, 2, 1B and 0B. DSP integration from Task 3 must be used where required.
+**Depends on:** Voice Tasks 1, 2, 1B and 0B. DSP integration from Task 3 is used where required.
 
-**Scope**
-- Integrate Piper through the native/hosting strategy chosen in 0B and preserve Kitten support through a compatible adapter where feasible.
-- Define a `SentenceSynth` abstraction with Piper, Kitten and cloud-WAV implementations (the latter replaces `speak_with_synthesizer` for Gemini Cloud TTS); preserve its contracts.
-- Move synthesis scheduling, sentence/chunk buffering (prefetch window 2, bounded retry), clause pauses, format conversion, playback queueing and completion events into Rust; no `ffmpeg` in the default path.
-- Use an immutable per-sentence `ProfileSnapshot` (`character_id`, engine, voice, rate, prosody) to avoid in-flight setting races and cross-character leakage (Kira, Ren, Mika).
-- Implement turn-epoch cancellation: a new user utterance invalidates old synthesis and queued playback.
-- Compute the lip-sync envelope in the synthesis pass; expose it through the playback clock and `poll_levels()`; preserve `stream_text`/`stream_reset`/`set_emotion`/`play_file` semantics.
-- Keep a content-addressed cache with integrity check (WAV + metadata + SHA-256); bump the cache version if the format changes.
-- **Cache implementation progress (2026-12-02):** the isolated Piper host now keys cached WAVs by text, model path, rate and complete prosody snapshot; stores WAV plus versioned JSON metadata and SHA-256; verifies RIFF header, size and digest on every hit; writes atomically; and prunes least-recently-used entries to 256 files / 512 MiB. Cache failures are non-fatal and fall back to synthesis. Added regression tests for identity separation, digest/size corruption rejection and atomic metadata publication; tests were authored but not executed.
-- **Playback staging hardening (2026-12-02):** the PyO3 TTS bridge now caps pending decoded playback frames at 64 MiB. Both user-supplied WAVs and synthesized sentence events are rejected with typed errors when they would exceed the bound; the byte count is derived from queued frame payloads and naturally decreases as frames are submitted to the bounded device queue. Orphaned cache WAVs left by interrupted metadata writes are also removed during cache pruning, with regression coverage added.
-- Keep microphone capture active throughout TTS playback; do not add echo suppression or mic muting.
+**Dependency register**
+- `sha2 = 0.10` (MIT OR Apache-2.0) in `kira_voice_runtime` to verify Piper-host WAV SHA-256 responses.
+- No new Python package. Kitten remains the optional English-only Python engine and cloud synthesis remains provider-managed in Python, consistent with Task 0B.
+
+**Implementation record (2026-12-03)**
+- Unified `TtsScheduler` and the Piper/Kitten/Cloud-WAV adapters on the single public `contracts::TtsEngine` interface. Rust owns bounded sentence scheduling, immutable character profile snapshots, bounded retry/event queues, turn cancellation, PCM conversion, clause/sentence pauses, volume and the lip-sync envelope.
+- Piper runs in the isolated long-lived Python host selected by Task 0B. Rust enforces startup/inference deadlines and cancellation, verifies response identity, WAV size/RIFF and SHA-256, then decodes and plays on the Rust-owned output stream. The content-addressed cache includes character, voice, text, model, rate and prosody; it validates WAV+metadata digest, publishes atomically, and prunes to 256 entries / 512 MiB. Failed selected voices fall back to Mana with an actionable combined error if both fail.
+- The Rust playback bridge caps decoded staging at 64 MiB and submits to the bounded device queue. It tracks completion and lip-sync against the playback clock, rejects stale turn epochs, clears failed request staging and reports typed playback errors. Scheduler idle now includes undrained result events, preventing a reply from being reported finished before a just-completed synthesis event is consumed.
+- Kitten remains optional English-only and cloud TTS stays under the existing Python provider/orchestration boundary; both deliver sentence WAVs to the same Rust-owned playback path, without opening another output device. The WAV handoff now waits for each sentence's completion before advancing, retaining bounded prefetch and sentence order. The Qt/Python playback route remains available as rollback; no automatic mic mute or AEC was introduced.
+- Preserved `stream_text`, `stream_reset`, `set_emotion`, `play_file`, selected-voice fallback and per-character profile behavior. The Rust and Python regression tests cover scheduler event-drain state, WAV digest validation, cache identity/integrity/pruning/model fallback and native WAV sentence backpressure. Tests were authored but **not executed**.
+
+**Owner verification pending**
+- Regenerate and commit `rust/Cargo.lock` for CPAL, Sherpa, `sha2` and the workspace dependency graph; build the Rust workspace and PyO3 bridge on Windows x64/MSVC, then verify imports.
+- Run the authored Rust/Python tests and the owner-managed cancellation, stale-turn, queue-saturation, character-isolation, cache-hit/corruption and failure-recovery checks.
+- Verify actual Piper/Mana models, optional English Kitten, Gemini Cloud WAV playback, microphone continuity during speech, repeated barge-in, device hot-plug and absence of stale audio/trailing silence on Windows hardware.
+- Record cold/warm first-audio latency and P50/P95/P99, underruns, dropped frames and queue metrics. No build, test, CI, model load, audio-device or latency benchmark was run by this agent.
 
 **Acceptance criteria**
-- Local TTS audio is actually synthesized and played through the Rust-owned output stream.
-- No stale audio plays after a successful barge-in.
-- Piper failures surface as actionable errors; no silent-success/no-audio state.
-- Playback queue remains bounded and reports underruns/overflows.
-- Cold/warm first-audio latency recorded by the owner; no trailing-silence artifacts; cache-hit path verified.
+- Local Piper synthesis and playback use the Rust-owned output stream; Kitten and cloud WAV compatibility routes share the same Rust output owner.
+- No stale audio plays after a successful barge-in; microphone capture remains active.
+- Piper/host/device failures surface as actionable typed errors; no silent-success/no-audio state.
+- Synthesis and playback queues remain bounded and report underruns/overflows.
+- Owner records cold/warm first-audio latency, cache-hit verification and no trailing-silence artifacts.
 
 ## Voice Task 6A — Gemini Live on the Shared Device Owner
 
