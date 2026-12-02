@@ -56,12 +56,12 @@ fn py_join_wavs<'py>(py:Python<'py>,items:Vec<(Vec<u8>,u32)>)->PyResult<Bound<'p
 }
 #[pyfunction(name="prepend_wav_silence")]
 fn py_prepend_silence<'py>(py:Python<'py>,payload:Vec<u8>,pause_ms:u32)->PyResult<Bound<'py,PyBytes>>{
- let bytes=prepend_wav_silence(&payload,pause_ms).map_err(pyo3::exceptions::PyValueError::new_err)?;
+ let bytes=prepend_wav_silence(&payload,pause_ms).map_err(|error| pyo3::exceptions::PyValueError::new_err(error))?;
  Ok(PyBytes::new(py,&bytes))
 }
 #[pyfunction(name="apply_pcm_effects_i16")]
 fn py_effects(samples:Vec<i16>,channels:usize,gain_db:f32,pitch_semitones:f32)->PyResult<Vec<i16>>{
- apply_pcm_effects_i16(&samples,channels,PitchShiftConfig{gain_db,pitch_semitones}).map_err(pyo3::exceptions::PyValueError::new_err)
+ apply_pcm_effects_i16(&samples,channels,PitchShiftConfig{gain_db,pitch_semitones}).map_err(|error| pyo3::exceptions::PyValueError::new_err(error))
 }
 #[pyfunction(name="envelope_i16")]
 fn py_envelope(samples:Vec<i16>,sample_rate:u32)->Vec<f32>{envelope_i16(&samples,sample_rate)}
