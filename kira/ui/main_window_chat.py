@@ -313,17 +313,36 @@ class ChatController(WindowFeatureController):
             packed["stored"] = presentation["stored"]
         self.context.session._turn_extra = packed
         self.context.session._turn_attach_kinds = [str(item.get("kind")) for item in (attachments or [])]
-        self.feature_controller("session").add_chat(
-            "user",
-            packed["display"] if packed else original_text,
-            images=attachments if packed else None,
+        turn_id = str(
+            getattr(self.context.session, "application_turn_id", "")
+            or self.context.session.application_request_id
+            or ""
         )
+        if turn_id:
+            turn_requests = getattr(self.context.session, "_chat_turn_requests", None)
+            if not isinstance(turn_requests, dict):
+                turn_requests = self.context.session._chat_turn_requests = {}
+            turn_requests[turn_id] = {
+                "text": original_text,
+                "attachments": [dict(item) for item in (attachments or [])],
+            }
+            while len(turn_requests) > 48:
+                turn_requests.pop(next(iter(turn_requests)))
+        if not _replace_user:
+            self.feature_controller("session").add_chat(
+                "user",
+                packed["display"] if packed else original_text,
+                images=attachments if packed else None,
+            )
         self.context.session._tool_plan = (
             None
             if command_dispatch.handled and not command_dispatch.continue_chat
             else self.context.services.tool_agent.plan(text, session_id=self.context.state.cur.cid)
         )
-        self.feature_controller("runtime").save_message("user", packed["stored"] if packed else original_text)
+        if not _replace_user:
+            self.feature_controller("runtime").save_message(
+                "user", packed["stored"] if packed else original_text
+            )
         if command_dispatch.handled and not command_dispatch.continue_chat:
             self.feature_controller("runtime").reply_local(command_dispatch.reply_text or "فرمان اجرا شد.")
             return
