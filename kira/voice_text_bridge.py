@@ -83,3 +83,16 @@ def apply_audio_effects_wav(payload, profile, settings=None):
         return output.getvalue()
     except (OSError, EOFError, ValueError, TypeError, wave.Error):
         return None
+
+
+def new_stream_splitter(settings=None):
+    if not rust_enabled(settings):
+        return None
+    module = _extension()
+    factory = getattr(module, "StreamSplitter", None) if module is not None else None
+    if not callable(factory):
+        return None
+    try:
+        return factory()
+    except (RuntimeError, TypeError):
+        return None
