@@ -105,7 +105,9 @@ def apply_page_values(settings: dict[str, Any], page: Any) -> dict[str, Any]:
     values = collect_page_values(page)
     selected_backend = str(values.get("default_tts_backend") or "").strip().lower()
     if selected_backend not in {"piper", "kitten", "gemini_cloud"}:
-        selected_backend = str(settings.get("default_tts_backend") or "piper").strip().lower()
+        selected_backend = str(
+            settings.get("default_tts_backend") or settings.get("tts_engine") or "piper"
+        ).strip().lower()
         values["default_tts_backend"] = selected_backend
     values["tts_engine"] = (
         selected_backend if selected_backend in {"piper", "kitten"}
