@@ -92,7 +92,7 @@ def extract_highlight(text: str | None, max_chars: int = 220) -> str | None:
 class HighlightGate:
     """Keep spontaneous game comments rare: minimum gap, hourly cap, and no repeating the same remark."""
 
-    def __init__(self, min_interval: float = 60.0, per_hour: int = 10, clock=time.monotonic):
+    def __init__(self, min_interval: float = 30.0, per_hour: int = 20, clock=time.monotonic):
         self.min_interval, self.per_hour, self._clock = float(min_interval), int(per_hour), clock
         self._sent: list[float] = []
         self._recent: list[str] = []
