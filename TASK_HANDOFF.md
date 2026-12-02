@@ -727,3 +727,11 @@ Added a regression for the fresh Python-loaded epoch shape (zero timestamp, empt
 - Updated: `rust/PROJECT_TRACKER.md`.
 - Not run: `cargo fmt`, focused Rust tests, `cargo test`, Clippy, PyO3 build/import, and Windows runtime acceptance. No GitHub Actions workflow was triggered.
 - Kode shell Stop and command timeout now produce explicit user-facing terminal messages; command errors remain visible.
+## Gemini grounding, query rewrite and Snipping Tool fix — handoff (2026-12-02)
+- Branch: new-main; no new branch or GitHub Actions workflow.
+- kira/websearch.py: removed the fixed gemini-flash-latest default; the highest-priority Google Route model is attempted first, followed by Gemini Flash models from GOOGLE_FREE_VISION_CHAIN. 404/5xx, rate-limit and network failures are recorded and model fallback continues before the outer search pipeline advances to Tavily.
+- Gemini query rewrite uses the configured Google Route directly without enabling Google Search; text and image grounding use the same model fallback transport with Google Search enabled. Invalid/failed query generation does not fall back to raw user text.
+- gemini_trace.jsonl now receives query-rewrite, text-grounding and image-grounding request/response events (operation, model, attempt, status_code, short error). Prompts, search terms and credentials are not logged.
+- kira/game_detection.py identifies Snipping Tool / Screen Sketch executable and title variants; GameModeMonitor.poll() excludes them before its large-window heuristic. The settings diagnostic order now reflects Gemini → Tavily → DuckDuckGo.
+- Regression tests updated/added: tests/test_gemini_trace.py, tests/test_web_search_application.py, tests/test_web_search_worker.py, tests/test_websearch.py, tests/test_game_detection.py, tests/test_game_mode.py.
+- Validation: test execution is NOT completed. This environment has no local repository checkout and cloning was intentionally not used, so Python tests could not be run here. Test files were reviewed from the branch; GitHub Actions were not started.
