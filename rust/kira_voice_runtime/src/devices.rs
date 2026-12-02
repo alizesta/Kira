@@ -441,7 +441,7 @@ fn build_output(device: &Device, epoch: Arc<AtomicU64>, metrics: Arc<SharedMetri
             move |data, info| {
                 callback_count.fetch_add(1, Ordering::Relaxed);
                 render_i16(data, &mut queue_consumer, &mut returned_producer, &mut current, &mut offset,
-                    &mut seen_epoch, &callback_epoch, &callback_outstanding, &callback_metrics, sample_rate, info);
+                    &mut seen_epoch, &callback_epoch, &callback_outstanding, &callback_metrics, sample_rate, channels, info);
             },
             move |_| { error_metrics.output_failed.store(true, Ordering::Release); error_metrics.callback_errors.fetch_add(1, Ordering::Relaxed); }, None),
         CpalFormat::U16 => device.build_output_stream::<u16, _, _>(&config,
@@ -491,7 +491,7 @@ fn render_f32(
 fn render_i16(
     data: &mut [i16], queue: &mut SpscConsumer<AudioBuffer>, returned: &mut SpscProducer<AudioBuffer>,
     current: &mut Option<AudioBuffer>, offset: &mut usize, seen_epoch: &mut u64, epoch: &AtomicU64,
-    outstanding: &AtomicUsize, metrics: &SharedMetrics, sample_rate: u32, info: &cpal::OutputCallbackInfo,
+    outstanding: &AtomicUsize, metrics: &SharedMetrics, sample_rate: u32, channels: u16, info: &cpal::OutputCallbackInfo,
 ) {
     let active = epoch.load(Ordering::Acquire);
     if active != *seen_epoch {
