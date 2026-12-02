@@ -505,7 +505,12 @@ fn asr_worker(
                 let response_line = loop {
                     loop {
                         match cancellations.try_recv() {
-                            Ok(cancelled_epoch) => { pending_cancellations.insert(cancelled_epoch); }
+                            Ok(cancelled_epoch) => {
+                                if pending_cancellations.len() >= 64 {
+                                    pending_cancellations.clear();
+                                }
+                                pending_cancellations.insert(cancelled_epoch);
+                            }
                             Err(TryRecvError::Empty | TryRecvError::Disconnected) => break,
                         }
                     }
