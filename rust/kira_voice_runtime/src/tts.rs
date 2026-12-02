@@ -1,7 +1,7 @@
 //! Bounded sentence-level TTS scheduling. Synthesis stays on a worker; device
 //! callbacks consume only already-prepared PCM buffers from the playback queue.
 use crate::{
-    AudioBuffer, AudioError, AudioFrame, AudioResult, AudioSpec, RuntimeEvent, SampleFormat,
+    AudioBuffer, AudioError, AudioFrame, AudioResult, AudioSpec, SampleFormat,
     TtsRequest,
 };
 use std::collections::{HashMap, VecDeque};
@@ -398,25 +398,27 @@ impl TtsScheduler {
 
     pub fn cancel_request(&self, request_id: u64, turn_epoch: u64) -> bool {
         let mut state = lock_state(&self.shared);
-        let mut removed = false;
+        let mut removed_pending = false;
         state.pending.retain(|job| {
             let matches = job.request.request_id == request_id && job.request.turn_epoch == turn_epoch;
             if matches {
                 job.token.cancel();
-                removed = true;
+                removed_pending = true;
             }
             !matches
         });
-        if let Some(token) = state.active.get(&(request_id, turn_epoch)) {
+        let active = state.active.get(&(request_id, turn_epoch));
+        if let Some(token) = active {
             token.cancel();
-            removed = true;
         }
-        if removed {
+        if removed_pending {
             push_terminal_event(&self.shared, &mut state, TtsEvent::SynthesisCancelled { request_id, turn_epoch });
             state.metrics.cancelled = state.metrics.cancelled.saturating_add(1);
+        }
+        if removed_pending || active.is_some() {
             self.shared.changed.notify_all();
         }
-        removed
+        removed_pending || active.is_some()
     }
 
     pub fn poll_events(&self, max_events: usize) -> Vec<TtsEvent> {
@@ -506,7 +508,7 @@ fn worker_loop(mut engine: Box<dyn TtsEngine>, shared: Arc<Shared>) {
             match result {
                 Ok(frames) => match TtsSynthesis::from_frames(frames, job.request.turn_epoch) {
                     Ok(synthesis) => break Ok(synthesis),
-                    Err(error) if attempts < shared.config.max_retries && !job.token.is_cancelled() => {
+                    Err(_error) if attempts < shared.config.max_retries && !job.token.is_cancelled() => {
                         attempts = attempts.saturating_add(1);
                         let mut state = lock_state(&shared);
                         state.metrics.retried = state.metrics.retried.saturating_add(1);
@@ -514,6 +516,7 @@ fn worker_loop(mut engine: Box<dyn TtsEngine>, shared: Arc<Shared>) {
                     Err(error) => break Err(error.to_string()),
                 },
                 Err(AudioError::Cancelled { .. }) => {
+                    job.token.cancel();
                     break Err(AudioError::Cancelled { turn_epoch: job.request.turn_epoch }.to_string());
                 }
                 Err(error) if attempts < shared.config.max_retries && !job.token.is_cancelled() => {
