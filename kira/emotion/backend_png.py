@@ -5,10 +5,15 @@ presentation data. This module only renders that data through the existing Qt
 soft-body rig; it does not own, classify, blend, decay, or persist emotions.
 """
 
+import logging
+
 import numpy as np
 
 from ..face import FaceAnimator
 from ..rig import Rig, CH, LIMITS
+
+
+_log = logging.getLogger(__name__)
 
 
 class EmotionRig(Rig):
@@ -66,6 +71,7 @@ class EmotionFaceAnimator(FaceAnimator):
         super().__init__(parent)
         self.director = director
         self.rig = EmotionRig()
+        self._emotion_tick_failed = False
 
     # ---- legacy API, now routed through the emotion system ----
     def set_expression(self, name, hold=None):
@@ -93,7 +99,18 @@ class EmotionFaceAnimator(FaceAnimator):
         if self._passthrough and d is not None and d.engine.serial != self._serial_seen:
             self._passthrough = False            # a reply / event asked for an emotion: the director takes over again
         if d is not None and not self._passthrough:
-            frame = d.tick()
+            try:
+                frame = d.tick()
+            except Exception:
+                if not self._emotion_tick_failed:
+                    _log.exception(
+                        "Rust emotion projection failed; keeping the last valid avatar frame"
+                    )
+                self._emotion_tick_failed = True
+                self.rig.set_overlay({}, 0.0)
+                FaceAnimator._tick(self)
+                return
+            self._emotion_tick_failed = False
             if not self.sleeping:
                 self._sync_mood(frame.base_mood)
             self.rig.set_overlay(frame.pose if (frame.active and not self.sleeping) else {}, float(self.rig.intensity))

@@ -48,17 +48,15 @@ impl CharacterState {
     pub fn restore_snapshot(
         &mut self,
         expected_id: &CharacterId,
-        snapshot: CharacterSnapshot,
+        mut snapshot: CharacterSnapshot,
         now: f64,
     ) -> Result<(), SnapshotError> {
+        snapshot.repair_invalid_self_model(expected_id);
         snapshot.validate_for(expected_id, now)?;
         if snapshot.profile != self.profile {
             return Err(SnapshotError::IdentityChanged);
         }
-        let mut self_model = snapshot.self_model.clone();
-        if !self_model.bind_to(expected_id) {
-            return Err(SnapshotError::InvalidSelfModel);
-        }
+        let self_model = snapshot.self_model.clone();
         let (emotional_engine, relationship) = EmotionalEngine::from_snapshot_parts_for_aggregate(
             &snapshot.emotional_engine_json,
             &snapshot.runtime_config_json,
@@ -107,14 +105,12 @@ impl CharacterState {
 
     pub fn from_snapshot(
         expected_id: &CharacterId,
-        snapshot: CharacterSnapshot,
+        mut snapshot: CharacterSnapshot,
         now: f64,
     ) -> Result<Self, SnapshotError> {
+        snapshot.repair_invalid_self_model(expected_id);
         snapshot.validate_for(expected_id, now)?;
-        let mut self_model = snapshot.self_model.clone();
-        if !self_model.bind_to(expected_id) {
-            return Err(SnapshotError::InvalidSelfModel);
-        }
+        let self_model = snapshot.self_model.clone();
         let (emotional_engine, relationship) = EmotionalEngine::from_snapshot_parts_for_aggregate(
             &snapshot.emotional_engine_json,
             &snapshot.runtime_config_json,

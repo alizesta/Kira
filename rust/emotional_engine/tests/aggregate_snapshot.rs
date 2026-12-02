@@ -428,6 +428,75 @@ fn corrupt_nested_state_and_memory_payloads_are_rejected_before_restore_mutates(
 }
 
 #[test]
+fn corrupt_self_model_is_reset_without_discarding_healthy_aggregate_state() {
+    let kira = id("kira");
+    let mut source = registry_with(&["kira"]);
+    feed(&mut source, &kira, FeedbackCategory::LikedSupport, T0);
+    let memory = EmotionalMemory::new(
+        kira.clone(),
+        "self-model-recovery-memory",
+        MemoryKind::Interaction,
+        "Kira remembers the user's important interaction",
+        32.0,
+        (T0 + 2.0) as i64,
+        Some(UserSignal::Stressed),
+    )
+    .unwrap();
+    let source_state = source.get_mut(&kira).unwrap();
+    source_state
+        .observe_typed_user_message(
+            &kira,
+            &[kira_emotional_engine::events::UserSignal::Praise],
+            T0 + 1.0,
+        )
+        .unwrap();
+    source_state.record_uncertainty(&kira).unwrap();
+    source_state
+        .create_emotional_memory(&kira, memory, (T0 + 2.0) as i64)
+        .unwrap();
+
+    let payload = source.aggregate_snapshot_json(&kira, T0 + 10.0).unwrap();
+    let before_engine = engine_json(&source, &kira);
+    let before_learning = learning_of(&source, &kira);
+    let mut corrupt: serde_json::Value = serde_json::from_str(&payload).unwrap();
+    // This is type-correct JSON but violates SelfModel's reflection-window invariants.
+    corrupt["self_model"]["last_reflection_at"] = serde_json::json!((T0 + 11.0) as i64);
+    let corrupt = serde_json::to_string(&corrupt).unwrap();
+
+    let mut restarted = CharacterRegistry::default();
+    restarted
+        .restore_aggregate_json(&kira, &corrupt, T0 + 10.0)
+        .unwrap();
+
+    let state = restarted.get(&kira).unwrap();
+    let repaired_model = state.self_model(&kira).unwrap();
+    assert_eq!(repaired_model.uncertainty_count, 0);
+    assert!(repaired_model.validate_at_time(T0 + 10.0));
+    assert_eq!(engine_json(&restarted, &kira), before_engine);
+    assert_eq!(
+        state
+            .emotional_memory_count(&kira, (T0 + 10.0) as i64)
+            .unwrap(),
+        1
+    );
+    let after_learning = learning_of(&restarted, &kira);
+    assert_eq!(after_learning, before_learning);
+
+    // The repaired aggregate must itself be serializable and restorable on the next launch.
+    let repaired_payload = restarted.aggregate_snapshot_json(&kira, T0 + 10.0).unwrap();
+    let mut second_restart = CharacterRegistry::default();
+    second_restart
+        .restore_aggregate_json(&kira, &repaired_payload, T0 + 10.0)
+        .unwrap();
+    assert!(second_restart
+        .get(&kira)
+        .unwrap()
+        .self_model(&kira)
+        .unwrap()
+        .validate_at_time(T0 + 10.0));
+}
+
+#[test]
 fn aggregate_restart_restores_emotion_memory_self_model_and_learning_together() {
     let kira = id("kira");
     let mut source = registry_with(&["kira"]);

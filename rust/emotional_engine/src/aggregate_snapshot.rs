@@ -285,6 +285,7 @@ impl AggregateSnapshot {
             return Err(AggregateSnapshotError::InvalidTimestamp);
         }
         legacy.snapshot.repair_future_timestamps(now)?;
+        legacy.snapshot.repair_invalid_self_model(expected_id);
         legacy.captured_at = legacy.snapshot.captured_at;
         let mut learning: Value = serde_json::from_str(&legacy.learning_json)
             .map_err(|error| AggregateSnapshotError::Serialization(error.to_string()))?;
@@ -315,6 +316,11 @@ impl AggregateSnapshot {
             return Err(AggregateSnapshotError::InvalidTimestamp);
         }
         aggregate.repair_future_timestamps(now)?;
+        let (self_model, _repaired) = aggregate
+            .self_model
+            .clone()
+            .repair_for_restore(expected_id, aggregate.captured_at);
+        aggregate.self_model = self_model;
         let snapshot = aggregate.to_legacy_snapshot()?;
         let learning_json = aggregate.expand_learning_payload()?;
         Self::validate_learning_payload(&snapshot, &learning_json)?;

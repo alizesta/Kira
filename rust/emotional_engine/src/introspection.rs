@@ -105,6 +105,22 @@ impl SelfModel {
         self.character_id.as_ref()
     }
 
+    /// Bind a snapshot model and discard only this component when its evidence is invalid.
+    ///
+    /// Emotional state, relationship, memories and learning live outside SelfModel and are
+    /// deliberately untouched by this recovery path.
+    pub(crate) fn repair_for_restore(
+        mut self,
+        character_id: &CharacterId,
+        now: f64,
+    ) -> (Self, bool) {
+        if self.bind_to(character_id) && self.validate_at_time(now) {
+            (self, false)
+        } else {
+            (SelfModel::for_character(character_id.clone()), true)
+        }
+    }
+
     pub fn bind_to(&mut self, character_id: &CharacterId) -> bool {
         if self
             .character_id

@@ -98,6 +98,19 @@ impl CharacterSnapshot {
         Ok(())
     }
 
+    /// Reset only a corrupt self-model while preserving the rest of a recoverable snapshot.
+    pub(crate) fn repair_invalid_self_model(
+        &mut self,
+        expected_id: &CharacterId,
+    ) -> bool {
+        let (model, repaired) = self
+            .self_model
+            .clone()
+            .repair_for_restore(expected_id, self.captured_at);
+        self.self_model = model;
+        repaired
+    }
+
     pub fn to_json(&self) -> Result<String, SnapshotError> {
         self.validate_for(&self.character_id, self.captured_at)?;
         if !self.self_model.validate_at_time(self.captured_at) {
@@ -114,12 +127,8 @@ impl CharacterSnapshot {
         let mut snapshot: Self = serde_json::from_str(payload)
             .map_err(|error| SnapshotError::Serialization(error.to_string()))?;
         snapshot.repair_future_timestamps(now)?;
+        snapshot.repair_invalid_self_model(expected_id);
         snapshot.validate_for(expected_id, now)?;
-        if !snapshot.self_model.bind_to(expected_id)
-            || !snapshot.self_model.validate_at_time(snapshot.captured_at)
-        {
-            return Err(SnapshotError::InvalidSelfModel);
-        }
         Ok(snapshot)
     }
 
