@@ -141,6 +141,21 @@ class TavilyTests(unittest.TestCase):
             with self.assertRaises(ws.SearchError):
                 ws.research("x", "k")
 
+    def test_diagnose_checks_google_before_tavily_and_ddg(self):
+        calls = []
+        good = {
+            "query": "q", "results": [{"title": "t", "url": "https://example.com", "snippet": "", "text": ""}],
+            "engine": "mock", "date": "d",
+        }
+        with mock.patch.object(ws, "gemini_search", side_effect=lambda *a, **k: calls.append("google") or good), \
+                mock.patch.object(ws, "tavily_search", side_effect=lambda *a, **k: calls.append("tavily") or good), \
+                mock.patch.object(ws, "ddg_search", side_effect=lambda *a, **k: calls.append("ddg") or good):
+            report = ws.diagnose("key", "basic", "query", gemini=("google-key", "gemini-3.8-flash"))
+        self.assertEqual(calls, ["google", "tavily", "ddg"])
+        self.assertTrue(report["engines"]["google"]["ok"])
+        self.assertTrue(report["engines"]["tavily"]["ok"])
+        self.assertTrue(report["engines"]["ddg"]["ok"])
+
     def test_diagnose_reports_every_engine(self):
         with self.post():
             rep = ws.diagnose("k", "basic", "آهنگ تو که معنای عشقی")
