@@ -451,6 +451,28 @@ class GeminiQuotaBackoffTests(unittest.TestCase):
         post.assert_called_once()
         self.assertGreater(ws._gemini_key_cooldown_remaining("limited-key"), 0)
 
+    def test_key_cooldown_trace_does_not_reuse_retired_gemini_25_model(self):
+        events = []
+        with mock.patch.object(
+            ws, "_trace_gemini_search",
+            side_effect=lambda *args, **fields: events.append((args, fields)),
+        ):
+            ws._cooldown_gemini_search_key(
+                "limited-key", "text_grounding", "gemini-3.8-flash", "route-a"
+            )
+            events.clear()
+            with self.assertRaises(ws.GeminiSearchRateLimited):
+                ws._gemini_grounded_request(
+                    [{"text": "query"}], "limited-key", "gemini-2.5-flash",
+                    10, "text_grounding", 64, route_id="route-a",
+                )
+
+        skips = [(args, fields) for args, fields in events if args[0] == "web_search_quota_skip"]
+        self.assertEqual(len(skips), 1)
+        self.assertEqual(skips[0][0][2], "key-cooldown")
+        self.assertEqual(skips[0][1]["fallback_model"], "gemini-3.8-flash")
+        self.assertNotIn("gemini-2.5-flash", [args[2] for args, _ in events])
+
     def test_key_and_daily_cooldowns_survive_process_state_reload(self):
         with tempfile.TemporaryDirectory() as directory:
             state_path = Path(directory) / "gemini_search_quota.json"
