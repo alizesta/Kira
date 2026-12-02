@@ -1,6 +1,7 @@
 ## Gemini-first chat routing and cancellation — handoff (2026-12-02)
 - Branch: `new-main`.
 - Default chat no longer auto-routes by generic keywords: one-shot web search requires explicit `/web`; natural-language Kode interception is disabled at the pre-Gemini boundary. Explicit Kode slash commands and Gemini ToolAgent function calls remain.
+- ToolAgent starts from a compact category-neutral capability index; Gemini explicitly requests escalation before schemas are exposed.
 - Empty cancelled tool/chat turns now return «باشه، لغو شد»; Kode Stop acknowledges cancellation and late job callbacks no longer emit stale output.
 - Regression tests updated for greeting phrases, explicit web search, Kode opt-in and empty cancellation output.
 - Validation: not run locally in this environment; GitHub Actions were not started. Run the focused tests on the Windows checkout before release.
