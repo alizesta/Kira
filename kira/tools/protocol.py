@@ -179,7 +179,7 @@ USE_TOOLS = "use_tools"            # pseudo-call of the triage round: "this turn
 _INDEX_GLOSS = {
     "time": "clock and date", "system": "PC specs and live usage", "files": "find, read and organize files and folders",
     "apps": "launch, close and inspect programs", "audio": "volume and media", "bluetooth": "Bluetooth devices",
-    "desktop": "see and operate windows, keyboard and mouse", "selfdiag": "read-only look at Kira's own code and logs", "web": "search, read and research the internet, download",
+    "desktop": "see and operate windows, keyboard and mouse", "selfdiag": "read-only look at Kira's own code and logs", "web": "search, read and research the internet, check current weather and forecasts, download",
 }
 
 INDEX_HEAD = """\
@@ -190,7 +190,7 @@ PC CAPABILITY INDEX - this assistant can act on the user's Windows computer, not
 - Treat a meaning explicitly explained or corrected by the user as local context for the current conversation. Do not assume that meaning is universal across users or dialects.
 - Profanity by itself is not a PC action. Never launch tools or modify anything merely because a vulgar phrase contains an imperative; if the intended operation is unclear, ask one concise clarification.
 - When the user asks why Kira errored/crashed, which model answered or changed, or why a request became slow/failed, consider the read-only kira_read_logs function after escalating. Call it only for that diagnostic intent; never read logs for greetings, ordinary chat, or unrelated questions. Prefer request_id/model filters when known. Base the explanation on returned records and say when evidence is missing.
-- Anything that needs this PC (files, programs, system, audio, windows, settings) or the internet (find, open, download, install, apply, send, check) - however it is worded, even if it names something you do not recognise: your ENTIRE reply must be only
+- Anything that needs this PC (files, programs, system, audio, windows, settings) or live internet information (search, weather and forecasts, current facts, find, open, download, install, apply, send, check) - however it is worded, even if it names something you do not recognise: your ENTIRE reply must be only
 <kira_tool>{"tool": "use_tools", "args": {}}</kira_tool>
 and the system then gives you the full tools and the planner. Do not describe or promise the action yourself. When unsure whether a request needs the PC, use use_tools.
 - The read-only windows_control_info tool is always available after escalation. Call it whenever you need to inspect Kira's complete live capabilities; follow its pagination offsets until "ادامه دارد" is false.
