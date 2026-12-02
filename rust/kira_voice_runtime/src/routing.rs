@@ -120,7 +120,7 @@ impl VoiceSettingsSnapshot {
     pub fn to_json(&self) -> AudioResult<String> {
         let payload = serde_json::json!({
             "schema_version": self.schema_version,
-            "values": self.values,
+            "values": &self.values,
         });
         let encoded = serde_json::to_string(&payload)
             .map_err(|_| AudioError::InvalidConfiguration("could not encode voice settings snapshot"))?;
