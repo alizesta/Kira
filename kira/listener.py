@@ -166,6 +166,7 @@ class Listener(QThread):
             try:
                 from .audio_devices import open_input_stream
 
+                requested_device = str(self.settings.get("mic_device") or "").strip()
                 device = self._input_device(sd)
                 stream, opened_device = open_input_stream(
                     sd,
@@ -175,8 +176,9 @@ class Listener(QThread):
                     channels=1,
                     dtype="float32",
                     blocksize=BLOCK,
+                    first_callback_timeout=2.0,
                 )
-                if device is not None and opened_device is None:
+                if requested_device and opened_device is None:
                     self.note.emit(
                         "میکروفون ذخیره‌شده باز نشد؛ ورودی پیش‌فرض ویندوز فعال شد."
                     )
