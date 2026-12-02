@@ -176,9 +176,9 @@ class PersianEzafeTests(unittest.TestCase):
              ), \\
              mock.patch.object(persian_ezafe, "_load_predictor") as python_loader:
             result = persian_ezafe.add_persian_ezafe(text)
+            self.assertIn("worker unavailable", persian_ezafe.status()["error"])
         self.assertEqual(result, text)
         python_loader.assert_not_called()
-        self.assertIn("worker unavailable", persian_ezafe.status()["error"])
 
     @staticmethod
     def _restore_loader(state):
