@@ -758,3 +758,8 @@ Mate Engine (shinyflvre) is a Unity/C# project under AGPL-3.0 + its own licence,
 - Fixed the unterminated outer non-capturing group in `_ACCESS_DENIAL_RX` in `kira/tools/agent.py`; importing ToolAgent no longer fails while compiling the access-denial pattern.
 - Added `tests/test_tool_agent_import.py`, a focused import regression test that imports `kira.tools.agent` during test execution so a future regex/import failure is reported as a test failure rather than breaking test collection.
 - Validation in this environment: the corrected regular expression was compiled with Python's `re` module. The repository import test and broader suite have not been executed here.
+
+## 2026-12-02 — Eye Vision shortcut in the chat composer
+- Replaced the attachment icon beside the message editor with the existing Eye Mode toggle, retaining its controller and settings-page synchronization. Added an explicit accessible name, state-aware Eye Vision tooltip and cyan/violet checked-state styling.
+- Kept file attachments available through existing drag-and-drop and clipboard-image paste handling; attachment loading/controller code was not removed.
+- Added source-level regression coverage for toolbar placement, active-state styling and retained attachment paths (`tests/test_chat_composer_eye_mode.py`).
