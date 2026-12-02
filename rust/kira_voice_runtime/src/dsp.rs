@@ -144,6 +144,30 @@ pub struct LinearResampler {
 }
 impl LinearResampler {
     pub fn new(input: AudioSpec, output: AudioSpec) -> Self { Self { input, output } }
+
+    /// Build a complete output frame without allocating; timestamps, sequence
+    /// and turn epoch are preserved while the sample index is rescaled.
+    pub fn process_frame(&mut self, input: &AudioFrame, mut output: AudioBuffer) -> AudioResult<AudioFrame> {
+        let written = self.process(input, &mut output)?;
+        let channels = usize::from(self.output.channels());
+        if written % channels != 0 {
+            return Err(AudioError::InvalidBuffer("resampler produced an unaligned frame"));
+        }
+        let scaled_index = (u128::from(input.metadata.first_sample_index)
+            * u128::from(self.output.sample_rate_hz())
+            + u128::from(self.input.sample_rate_hz()) / 2)
+            / u128::from(self.input.sample_rate_hz());
+        let first_sample_index = u64::try_from(scaled_index)
+            .map_err(|_| AudioError::InvalidBuffer("resampled sample index overflow"))?;
+        let metadata = crate::FrameMetadata {
+            sequence: input.metadata.sequence,
+            first_sample_index,
+            captured_at_ns: input.metadata.captured_at_ns,
+            turn_epoch: input.metadata.turn_epoch,
+        };
+        AudioFrame::new(self.output, metadata, output)
+    }
+
     fn sample_at(frame: &AudioFrame, index: usize) -> f32 {
         match &frame.buffer {
             AudioBuffer::F32 { samples, .. } => {
@@ -216,7 +240,7 @@ impl Resampler for LinearResampler {
                         let a = source_value(left, ch);
                         let b = source_value(right, ch);
                         let value = (a + (b - a) * fraction).clamp(-1.0, 1.0);
-                        samples[out_frame * target_channels + ch] = (value * 32767.0).round() as i16;
+                        samples[out_frame * target_channels + ch] = (value * 32768.0).round().clamp(-32768.0, 32767.0) as i16;
                     }
                 }
                 *valid_samples = target_samples;
