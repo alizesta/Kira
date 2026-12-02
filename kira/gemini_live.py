@@ -28,6 +28,7 @@ MAX_OUTPUT_CHUNKS = 60         # at 40 ms per frame, caps queued playback at 2.4
 MAX_VIDEO_CHUNKS = 1
 MAX_VIDEO_FRAME_BYTES = 128 * 1024
 VIDEO_FRAME_INTERVAL_SECONDS = 1.0
+MAX_NATIVE_RECONNECT_ATTEMPTS = 5
 
 
 def _split_pcm_frames(data: bytes, *, frame_bytes: int = OUTPUT_CHUNK_FRAMES * CHANNELS * 2) -> tuple[bytes, ...]:
@@ -292,6 +293,7 @@ class GeminiLiveWorker(QThread):
         self._use_rust_audio = os.environ.get("KIRA_GEMINI_LIVE_RUST", "").strip() == "1"
         self._rust_audio_runtime = None
         self._rust_output_tail = bytearray()
+        self._rust_audio_device_failure = ""
         self._failure = ""
         self._transcript_buffers = {"user": [], "assistant": []}
 
@@ -477,7 +479,8 @@ class GeminiLiveWorker(QThread):
                 return
             events = runtime.poll_events()
             if events:
-                raise RuntimeError("Rust Gemini Live audio device failure: " + "; ".join(events))
+                self._rust_audio_device_failure = "; ".join(events)
+                raise RuntimeError("Rust Gemini Live audio device failure: " + self._rust_audio_device_failure)
             level = max(0.0, min(1.0, float(runtime.output_level())))
             transition = None
             with self._playback_lock:
@@ -580,6 +583,8 @@ class GeminiLiveWorker(QThread):
                         if value:
                             self.transcript.emit(role, value)
                         self._transcript_buffers[role].clear()
+            if not self._stop.is_set():
+                raise ConnectionError("Gemini Live receive stream ended unexpectedly")
 
     async def _run_session(self):
         if self._stop.is_set():
@@ -605,28 +610,84 @@ class GeminiLiveWorker(QThread):
             model=self.model,
             system_instruction=self.system_instruction,
         )
+
+        if self._use_rust_audio:
+            self._rust_audio_device_failure = ""
+            self._rust_audio_runtime = await asyncio.to_thread(
+                LiveAudioRuntime,
+                str(self.settings.get("mic_device", "") or ""),
+                str(self.settings.get("output_device", "") or ""),
+                self._mic_gain,
+                self._output_gain,
+                1,
+            )
+            self._rust_output_tail.clear()
+            reconnect_attempt = 0
+            while not self._stop.is_set():
+                try:
+                    async with client.aio.live.connect(model=self.model, config=config) as session:
+                        if self._stop.is_set():
+                            return
+                        self._video_ready.set()
+                        self.connected.emit()
+                        self.state_changed.emit("gemini_live")
+                        async with asyncio.TaskGroup() as group:
+                            group.create_task(self._send_audio(session, types))
+                            group.create_task(self._send_video(session, types))
+                            group.create_task(self._receive(session))
+                            group.create_task(self._poll_rust_audio())
+                except asyncio.CancelledError:
+                    raise
+                except Exception as exc:
+                    if self._rust_audio_device_failure:
+                        raise RuntimeError(
+                            "Gemini Live audio device failure: " + self._rust_audio_device_failure
+                        ) from exc
+                    if self._stop.is_set():
+                        return
+                    reconnect_attempt += 1
+                    self._video_ready.clear()
+                    self._video_gate.reset()
+                    self._clear_video_queue_on_loop()
+                    self._clear_output()
+                    self._transcript_buffers = {"user": [], "assistant": []}
+                    self._rust_audio_runtime.clear_input_queue()
+                    if reconnect_attempt > MAX_NATIVE_RECONNECT_ATTEMPTS:
+                        raise RuntimeError(
+                            f"Gemini Live reconnect failed after {MAX_NATIVE_RECONNECT_ATTEMPTS} retries: "
+                            f"{self._format_failure(exc)}"
+                        ) from exc
+                    self.state_changed.emit("gemini_connecting")
+                    await asyncio.sleep(min(2 ** (reconnect_attempt - 1), 8))
+                    continue
+                if self._stop.is_set():
+                    return
+                reconnect_attempt += 1
+                self._video_ready.clear()
+                self._video_gate.reset()
+                self._clear_video_queue_on_loop()
+                self._clear_output()
+                self._transcript_buffers = {"user": [], "assistant": []}
+                self._rust_audio_runtime.clear_input_queue()
+                if reconnect_attempt > MAX_NATIVE_RECONNECT_ATTEMPTS:
+                    raise RuntimeError(
+                        f"Gemini Live session ended after {MAX_NATIVE_RECONNECT_ATTEMPTS} retries"
+                    )
+                self.state_changed.emit("gemini_connecting")
+                await asyncio.sleep(min(2 ** (reconnect_attempt - 1), 8))
+            return
+
         async with client.aio.live.connect(model=self.model, config=config) as session:
             if self._stop.is_set():
                 return
-            if self._use_rust_audio:
-                self._rust_audio_runtime = await asyncio.to_thread(
-                    LiveAudioRuntime,
-                    str(self.settings.get("mic_device", "") or ""),
-                    str(self.settings.get("output_device", "") or ""),
-                    self._mic_gain,
-                    self._output_gain,
-                    1,
-                )
-                self._rust_output_tail.clear()
-            else:
-                mic_device = _device_index(sd, self.settings.get("mic_device", ""), input_device=True)
-                output_device = _device_index(sd, self.settings.get("output_device", ""), input_device=False)
-                self._input_stream = sd.InputStream(
-                    device=mic_device, samplerate=INPUT_RATE, channels=CHANNELS,
-                    dtype="int16", blocksize=INPUT_CHUNK_FRAMES, callback=self._on_input,
-                )
-                self._output_stream = _open_output_stream(sd, output_device, self._on_output)
-                self._input_stream.start()
+            mic_device = _device_index(sd, self.settings.get("mic_device", ""), input_device=True)
+            output_device = _device_index(sd, self.settings.get("output_device", ""), input_device=False)
+            self._input_stream = sd.InputStream(
+                device=mic_device, samplerate=INPUT_RATE, channels=CHANNELS,
+                dtype="int16", blocksize=INPUT_CHUNK_FRAMES, callback=self._on_input,
+            )
+            self._output_stream = _open_output_stream(sd, output_device, self._on_output)
+            self._input_stream.start()
             self._video_ready.set()
             self.connected.emit()
             self.state_changed.emit("gemini_live")
@@ -634,8 +695,6 @@ class GeminiLiveWorker(QThread):
                 group.create_task(self._send_audio(session, types))
                 group.create_task(self._send_video(session, types))
                 group.create_task(self._receive(session))
-                if self._rust_audio_runtime is not None:
-                    group.create_task(self._poll_rust_audio())
 
     def _close_audio(self):
         try:
