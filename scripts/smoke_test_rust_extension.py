@@ -11,6 +11,7 @@ from pathlib import Path
 
 import kira_emotional_engine as emotion_module
 import kira_memory_engine as memory_package
+import kira_voice_asr_bridge as voice_bridge
 
 
 # Maturin may expose the native module directly or through a thin package
@@ -54,6 +55,20 @@ def require_native_extension(package, exported_type, package_name):
         package_name + " did not load a compiled PyO3 extension; package resolved to "
         + repr(resolved) + ", exported type module is " + repr(owner_module)
     )
+
+
+# Verify the native VAD facade contract used by Listener. This is an API
+# smoke check only; owner-run fixtures are still required for Python parity.
+vad = voice_bridge.VadSegmenter(100)
+for index in range(12):
+    still_calibrating = vad.calibrate([0.0] * 512)
+    if still_calibrating != (index < 11):
+        raise RuntimeError("Rust VAD calibration completion contract changed")
+if vad.block != 512 or vad.captured_samples != 0 or vad.speaking:
+    raise RuntimeError("Rust VAD exposed an invalid initial state")
+if vad.feed([0.0] * 512, False, 0.0):
+    raise RuntimeError("Rust VAD emitted a speech event for a silent block")
+vad.reset()
 
 REQUIRED_EXPORTS = ("EmotionalEngine", "CharacterState", "SelfAwarenessRuntime")
 REQUIRED_EMOTION_TELEMETRY = ("set_runtime_log_sink", "flush_runtime_log_sink")
