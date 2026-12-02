@@ -1177,18 +1177,21 @@ class VoiceSettingsController(WindowFeatureController):
     def collect_voice_settings(self):
         s = self.context.services.settings
         page = self.context.views.voice_page
-        previous_tts_engine = str(s.get("tts_engine") or "piper")
-        selected_tts_engine = str(page.tts_engine.currentData() or "piper")
         backend_control = getattr(page, "tts_backend", None)
         selected_backend = str(
             backend_control.currentData()
             if backend_control is not None
-            else (s.get("default_tts_backend") or selected_tts_engine)
+            else (s.get("default_tts_backend") or "piper")
         ).strip().lower()
-        if selected_tts_engine != previous_tts_engine and selected_backend != "gemini_cloud":
-            # The local-engine selector remains the local fallback. It must not
-            # silently replace an explicitly selected cloud default.
-            selected_backend = selected_tts_engine
+        if selected_backend not in ("piper", "kitten", "gemini_cloud"):
+            selected_backend = str(s.get("default_tts_backend") or "piper").strip().lower()
+        # Keep the legacy local-engine key synchronized for old callers. The
+        # chat TTS route is controlled only by default_tts_backend.
+        selected_local_engine = (
+            selected_backend
+            if selected_backend in ("piper", "kitten")
+            else str(s.get("tts_engine") or "piper").strip().lower()
+        )
         s.update({
             "voice_rate": page.rate.value(),
             "voice_volume": page.volume.value() / 100.0,
@@ -1199,7 +1202,7 @@ class VoiceSettingsController(WindowFeatureController):
             "stt_language": page.stt_lang.currentText(),
             "stream_speech": page.stream_chk.isChecked(),
             "voice_engine": page.voice_engine.currentData() or "local",
-            "tts_engine": page.tts_engine.currentData() or "piper",
+            "tts_engine": selected_local_engine,
             "default_tts_backend": selected_backend,
             "gemini_voice": page.gemini_voice.currentData() or "Zephyr",
             "kitten_model": page.kitten_model.currentData() or "mini",
