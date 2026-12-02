@@ -514,9 +514,9 @@ def gemini_query_rewrite(
             context.append(f"{role}: {content}")
     text = (
         str(prompt or "").strip()
-        + "\\n\\nRecent conversation (context only):\\n"
-        + ("\\n".join(context) if context else "(none)")
-        + "\\n\\nWrite a concise search query for the latest user request. Output EMPTY if there is no lookup target."
+        + "\n\nRecent conversation (context only):\n"
+        + ("\n".join(context) if context else "(none)")
+        + "\n\nWrite a concise search query for the latest user request. Output EMPTY if there is no lookup target."
     )
     response, used_model = _gemini_grounded_request(
         [{"text": text}],
