@@ -360,6 +360,7 @@ class Kode(QObject):
     # ------------------------------------------------------------ ask / patch
     def _begin_busy(self):
         w = self.win
+        self.auto_stop = False
         self.session = w.cur
         w.busy = True
         w.gen_stop_btn.show()
