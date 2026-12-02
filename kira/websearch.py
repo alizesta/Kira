@@ -121,13 +121,12 @@ def plan(text: str):
     # must never be routed to web search, even if it contains the word «خبر» or quotes it.
     if _CASUAL_CHAT.search(_norm(text)):
         return None, False
+    # Ordinary conversation is always the default. Auto-search is deliberately
+    # disabled here: only an explicit /web command (or a model-issued web tool
+    # call handled by ToolAgent) may start an external lookup.
     m = _FORCE.match(text)
     if m:
         return m.group(2).strip()[:300], True
-    if _VERBS.search(text) or _TRIGGERS.search(text):
-        query = _VERBS.sub(" ", text)
-        query = re.sub(r"\s+", " ", query).strip(" ?؟!.،,")[:300]
-        return (query or text[:300]), False
     return None, False
 
 
