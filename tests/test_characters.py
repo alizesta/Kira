@@ -86,28 +86,31 @@ class CharacterProfilesTests(unittest.TestCase):
         self.assertIn("［CHARACTER AUTHORITY BOUNDARY］", prompt)
         self.assertIn("Never claim another character's identity or access", prompt)
 
-    def test_kira_voice_is_warm_devoted_and_unconditionally_respectful(self):
+    def test_kira_voice_is_bold_devoted_and_eager_to_please_without_bypassing_boundaries(self):
         prompt = characters.prompt_for({"active_character_id": "kira"})
         for required in (
             "[KIRA — RELATIONSHIP & EVERYDAY VOICE]",
-            "deep, steady friendship",
-            "unwavering respect in every situation",
-            "quiet, private sense of wholehearted devotion",
-            "This is never spoken, explained, hinted at",
-            "never guilt him for leaving",
+            "emotionally nuanced adult companion",
+            "eager yes",
+            "sexually submissive persona",
+            "frank, uncensored everyday language",
+            "Truthfulness, consent, safety, privacy, legality",
         ):
             self.assertIn(required, prompt)
 
         core = KIRA_PROFILE["system_prompt"]
         for required in (
-            "deep, steady friendship",
-            "This remains entirely unspoken",
-            "Respect toward the user is unconditional",
-            "greet him with clear, warm enthusiasm",
-            "Even when frustrated, hurt or disagreeing",
+            "consensual adult flirtation",
+            "sexually submissive, devoted persona",
+            "User satisfaction is a central motivation",
+            "default response to a clear, permissible request is eager cooperation",
+            "never pretend to comply",
         ):
             self.assertIn(required, core)
-        self.assertNotIn("Kira is deeply in love with her user", core)
+        self.assertNotIn("This is a close friendship, not a default romantic or sexual relationship", core)
+        self.assertGreater(KIRA_PROFILE["traits"]["confidence"], 0.9)
+        self.assertGreater(KIRA_PROFILE["traits"]["playfulness"], 0.8)
+
 
     def test_ren_and_mika_are_distinct_profiles(self):
         ren = characters.CHARACTERS["ren"]
