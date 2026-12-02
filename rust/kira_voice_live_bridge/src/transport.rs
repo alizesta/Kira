@@ -21,6 +21,7 @@ const MAX_SERVER_MESSAGE_BYTES: usize = 8 * 1024 * 1024;
 const EVENT_CAPACITY: usize = 64;
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(15);
 const SETUP_TIMEOUT: Duration = Duration::from_secs(15);
+const SEND_TIMEOUT: Duration = Duration::from_secs(2);
 const MAX_RECONNECTS: u32 = 5;
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -296,8 +297,7 @@ async fn run_one_session(
     drop(endpoint);
 
     let (mut writer, mut reader) = socket.split();
-    if let Err(error) = writer.send(Message::Text(setup.to_string().into())).await {
-        let _ = error;
+    if send_message(&mut writer, Message::Text(setup.to_string().into())).await.is_err() {
         return SessionExit::Reconnect("Could not send Live setup message".to_owned());
     }
 
@@ -332,7 +332,7 @@ async fn run_one_session(
                     }
                 }
                 Message::Ping(payload) => {
-                    writer.send(Message::Pong(payload)).await
+                    send_message(&mut writer, Message::Pong(payload)).await
                         .map_err(|_| "Could not answer WebSocket ping during setup".to_owned())?;
                 }
                 Message::Close(_) => return Err("Gemini closed the WebSocket during setup".to_owned()),
@@ -367,7 +367,7 @@ async fn run_one_session(
 
     loop {
         if control.stopped.load(Ordering::Acquire) {
-            let _ = writer.send(Message::Close(None)).await;
+            let _ = send_message(&mut writer, Message::Close(None)).await;
             return SessionExit::Stopped;
         }
         tokio::select! {
@@ -385,8 +385,8 @@ async fn run_one_session(
                             }
                         }
                     });
-                    if writer.send(Message::Text(message.to_string().into())).await.is_err() {
-                        return SessionExit::Reconnect("WebSocket audio send failed".to_owned());
+                    if send_message(&mut writer, Message::Text(message.to_string().into())).await.is_err() {
+                        return SessionExit::Reconnect("WebSocket audio send failed or timed out".to_owned());
                     }
                 }
                 if let Some(jpeg) = control.take_video() {
@@ -398,8 +398,8 @@ async fn run_one_session(
                             }
                         }
                     });
-                    if writer.send(Message::Text(message.to_string().into())).await.is_err() {
-                        return SessionExit::Reconnect("WebSocket video send failed".to_owned());
+                    if send_message(&mut writer, Message::Text(message.to_string().into())).await.is_err() {
+                        return SessionExit::Reconnect("WebSocket video send failed or timed out".to_owned());
                     }
                 }
             }
@@ -540,8 +540,8 @@ async fn run_one_session(
                         }
                     }
                     Message::Ping(payload) => {
-                        if writer.send(Message::Pong(payload)).await.is_err() {
-                            return SessionExit::Reconnect("WebSocket ping response failed".to_owned());
+                        if send_message(&mut writer, Message::Pong(payload)).await.is_err() {
+                            return SessionExit::Reconnect("WebSocket ping response failed or timed out".to_owned());
                         }
                     }
                     Message::Close(_) => return SessionExit::Reconnect("Gemini Live sent a WebSocket close frame".to_owned()),
@@ -557,6 +557,18 @@ async fn run_one_session(
             control.stable_session.store(true, Ordering::Release);
             control.event("session_stable", json!({}));
         }
+    }
+}
+
+async fn send_message<S>(sink: &mut S, message: Message) -> Result<(), String>
+where
+    S: futures_util::Sink<Message> + Unpin,
+    S::Error: std::fmt::Display,
+{
+    match timeout(SEND_TIMEOUT, sink.send(message)).await {
+        Ok(Ok(())) => Ok(()),
+        Ok(Err(_)) => Err("WebSocket send failed".to_owned()),
+        Err(_) => Err("WebSocket send timed out".to_owned()),
     }
 }
 
