@@ -55,6 +55,7 @@ pub struct DeviceMetrics {
     pub capture_queue_age: MetricQuantiles,
     pub playback_queue_age: MetricQuantiles,
     pub dsp_processing: MetricQuantiles,
+    pub first_audio_latency: MetricQuantiles,
     pub capture_queue_depth: usize,
     pub playback_queue_depth: usize,
     pub capture_queue_high_water: usize,
@@ -81,6 +82,7 @@ struct SharedMetrics {
     capture_queue_age_ns: DiagnosticRing,
     playback_queue_age_ns: DiagnosticRing,
     dsp_processing_ns: DiagnosticRing,
+    first_audio_latency_ns: DiagnosticRing,
     capture_queue_depth: AtomicUsize,
     playback_queue_depth: AtomicUsize,
     capture_queue_high_water: AtomicUsize,
@@ -107,6 +109,7 @@ fn snapshot_metrics(shared: &SharedMetrics) -> DeviceMetrics {
         capture_queue_age: shared.capture_queue_age_ns.quantiles(),
         playback_queue_age: shared.playback_queue_age_ns.quantiles(),
         dsp_processing: shared.dsp_processing_ns.quantiles(),
+        first_audio_latency: shared.first_audio_latency_ns.quantiles(),
         capture_queue_depth: shared.capture_queue_depth.load(Ordering::Relaxed),
         playback_queue_depth: shared.playback_queue_depth.load(Ordering::Relaxed),
         capture_queue_high_water: shared.capture_queue_high_water.load(Ordering::Relaxed),
@@ -127,11 +130,16 @@ impl DeviceDiagnosticsHandle {
             capture_queue_age_ns: self.shared.capture_queue_age_ns.samples(),
             playback_queue_age_ns: self.shared.playback_queue_age_ns.samples(),
             dsp_processing_ns: self.shared.dsp_processing_ns.samples(),
+            first_audio_latency_ns: self.shared.first_audio_latency_ns.samples(),
         }
     }
 
     pub fn record_dsp_processing_ns(&self, duration_ns: u64) {
         self.shared.dsp_processing_ns.record_ns(duration_ns);
+    }
+
+    pub fn record_first_audio_latency_ns(&self, duration_ns: u64) {
+        self.shared.first_audio_latency_ns.record_ns(duration_ns);
     }
 }
 
@@ -173,7 +181,11 @@ impl CaptureReceiver {
     }
 }
 
-struct QueuedPlaybackBuffer { buffer: AudioBuffer, enqueued_at: Instant }
+struct QueuedPlaybackBuffer {
+    buffer: AudioBuffer,
+    enqueued_at: Instant,
+    request_started_at: Option<Instant>,
+}
 
 pub struct PlaybackSender {
     queue: SpscProducer<QueuedPlaybackBuffer>,
@@ -187,6 +199,16 @@ pub struct PlaybackSender {
 impl PlaybackSender {
     /// Submit preallocated interleaved F32 PCM. Reclaim returned buffers on this worker.
     pub fn submit(&mut self, buffer: AudioBuffer) -> Result<(), AudioBuffer> {
+        self.submit_for_request(buffer, None)
+    }
+
+    /// Submit PCM linked to a TTS request. The output callback measures delay
+    /// until it consumes the first sample, rather than producer enqueue time.
+    pub fn submit_for_request(
+        &mut self,
+        buffer: AudioBuffer,
+        request_started_at: Option<Instant>,
+    ) -> Result<(), AudioBuffer> {
         if buffer.format() != SampleFormat::F32 || buffer.valid_samples() % usize::from(self.channels) != 0 {
             return Err(buffer);
         }
@@ -198,7 +220,11 @@ impl PlaybackSender {
                 Err(actual) => current = actual,
             }
         }
-        let entry = QueuedPlaybackBuffer { buffer, enqueued_at: Instant::now() };
+        let entry = QueuedPlaybackBuffer {
+            buffer,
+            enqueued_at: Instant::now(),
+            request_started_at,
+        };
         match self.queue.try_push(entry) {
             Ok(()) => {
                 let depth = self.queue.metrics().queued;
@@ -347,6 +373,14 @@ impl AudioPlaybackRuntime {
     }
 
     pub fn try_submit_tts_frame(&mut self, frame: AudioFrame) -> Result<(), (AudioError, AudioFrame)> {
+        self.try_submit_tts_frame_at(frame, None)
+    }
+
+    pub fn try_submit_tts_frame_at(
+        &mut self,
+        frame: AudioFrame,
+        request_started_at: Option<Instant>,
+    ) -> Result<(), (AudioError, AudioFrame)> {
         if frame.metadata.turn_epoch != self.playback.active_turn_epoch() {
             return Err((AudioError::Cancelled { turn_epoch: frame.metadata.turn_epoch }, frame));
         }
@@ -354,7 +388,7 @@ impl AudioPlaybackRuntime {
             return Err((AudioError::UnsupportedFormat("TTS frame must match the active F32 playback device specification"), frame));
         }
         let AudioFrame { spec, metadata, buffer } = frame;
-        match self.playback.submit(buffer) {
+        match self.playback.submit_for_request(buffer, request_started_at) {
             Ok(()) => Ok(()),
             Err(buffer) => Err((AudioError::QueueFull, AudioFrame { spec, metadata, buffer })),
         }
@@ -435,6 +469,14 @@ impl AudioDeviceRuntime {
     /// Worker-side bridge from a fully prepared synthesis frame into the single
     /// CPAL output owner. Frames must already match the active device format.
     pub fn try_submit_tts_frame(&mut self, frame: AudioFrame) -> Result<(), (AudioError, AudioFrame)> {
+        self.try_submit_tts_frame_at(frame, None)
+    }
+
+    pub fn try_submit_tts_frame_at(
+        &mut self,
+        frame: AudioFrame,
+        request_started_at: Option<Instant>,
+    ) -> Result<(), (AudioError, AudioFrame)> {
         if frame.metadata.turn_epoch != self.playback.active_turn_epoch() {
             return Err((AudioError::Cancelled { turn_epoch: frame.metadata.turn_epoch }, frame));
         }
@@ -442,7 +484,7 @@ impl AudioDeviceRuntime {
             return Err((AudioError::UnsupportedFormat("TTS frame must match the active F32 playback device specification"), frame));
         }
         let AudioFrame { spec, metadata, buffer } = frame;
-        match self.playback.submit(buffer) {
+        match self.playback.submit_for_request(buffer, request_started_at) {
             Ok(()) => Ok(()),
             Err(buffer) => Err((AudioError::QueueFull, AudioFrame { spec, metadata, buffer })),
         }
@@ -903,9 +945,15 @@ fn next_sample(
         }
         match queue.try_pop() {
             Some(entry) => {
+                let dequeued_at = Instant::now();
                 metrics.playback_queue_age_ns.record_ns(
-                    entry.enqueued_at.elapsed().as_nanos().min(u128::from(u64::MAX)) as u64,
+                    dequeued_at.duration_since(entry.enqueued_at).as_nanos().min(u128::from(u64::MAX)) as u64,
                 );
+                if let Some(request_started_at) = entry.request_started_at {
+                    metrics.first_audio_latency_ns.record_ns(
+                        dequeued_at.duration_since(request_started_at).as_nanos().min(u128::from(u64::MAX)) as u64,
+                    );
+                }
                 update_queue_depth(&metrics.playback_queue_depth, &metrics.playback_queue_high_water, queue.metrics().queued);
                 *current = Some(entry);
             }

@@ -88,6 +88,7 @@ pub struct DeviceDiagnosticRing {
     pub capture_queue_age_ns: Vec<u64>,
     pub playback_queue_age_ns: Vec<u64>,
     pub dsp_processing_ns: Vec<u64>,
+    pub first_audio_latency_ns: Vec<u64>,
 }
 
 #[cfg(test)]
