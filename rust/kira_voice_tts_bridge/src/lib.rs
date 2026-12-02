@@ -170,6 +170,14 @@ impl PyTtsRuntime {
         if turn_epoch != self.active_turn_epoch {
             return Err(PyRuntimeError::new_err("TTS request belongs to a stale turn"));
         }
+        if request_id == 0
+            || character_id.trim().is_empty()
+            || character_id.len() > 80
+            || character_id.contains('\0')
+            || self.requests.contains_key(&request_id)
+        {
+            return Err(PyValueError::new_err("TTS request identity or character_id is invalid or already active"));
+        }
         let profile = TtsProfileSnapshot {
             character_id: character_id.clone(),
             engine: TtsEngineKind::Piper,
