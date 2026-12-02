@@ -110,6 +110,27 @@ class GeminiTraceTests(unittest.TestCase):
         self.assertNotIn("KEY-12345", serialized)
         self.assertNotIn("clean search phrase", serialized)
 
+    def test_query_rewrite_is_gemini_traced_without_google_search_tool(self):
+        body = {"candidates": [{"content": {"parts": [{"text": 'Query: "clean query"'}]}}]}
+        with tempfile.TemporaryDirectory() as folder, mock.patch.object(config, "DATA_DIR", Path(folder)), \\
+                mock.patch("kira.websearch.requests.post", return_value=Resp(200, body)) as post:
+            query = websearch.gemini_query_rewrite(
+                [{"role": "user", "content": "A long original sentence"}],
+                "Write a short search query",
+                "KEY-12345",
+                "gemini-3.8-flash",
+            )
+            ev = events(folder)
+        self.assertEqual(query, "clean query")
+        self.assertNotIn("tools", post.call_args.kwargs["json"])
+        self.assertEqual([item["phase"] for item in ev], ["web_search_request", "web_search_response"])
+        self.assertEqual(ev[0]["operation"], "query_rewrite")
+        self.assertEqual(ev[0]["model"], "gemini-3.8-flash")
+        self.assertEqual(ev[1]["status_code"], 200)
+        serialized = json.dumps(ev, ensure_ascii=False)
+        self.assertNotIn("KEY-12345", serialized)
+        self.assertNotIn("A long original sentence", serialized)
+
     def test_legacy_grounding_alias_is_replaced_by_the_free_flash_chain(self):
         models = websearch._gemini_search_models("gemini-flash-latest")
         self.assertEqual(models[0], "gemini-3.8-flash")
