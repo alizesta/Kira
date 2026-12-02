@@ -16,6 +16,16 @@ class ToolAgentImportRegressionTests(unittest.TestCase):
         self.assertTrue(result["text"])
         self.assertIn("لغو شد", result["text"])
 
+    def test_keyword_phrases_do_not_select_tool_schemas(self):
+        module = importlib.import_module("kira.tools.agent")
+        agent = module.ToolAgent({"tools_mode": "auto"})
+        for message in ("سلام چه خبر", "یکم درستت کنم، بهت eye vision میدم"):
+            with self.subTest(message=message):
+                plan = agent._plan_simple(message)
+                self.assertTrue(plan.index_only)
+                self.assertEqual(plan.schema_categories, set())
+                self.assertIsNone(plan.fast_call)
+
 
 if __name__ == "__main__":
     unittest.main()
