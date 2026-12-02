@@ -20,6 +20,6 @@ pub use lifecycle::RuntimeState;
 
 pub use devices::{enumerate_devices, AudioDeviceRuntime, CaptureReceiver, DeviceDescriptor, DeviceMetrics, DeviceMonitor, EndpointDirection, EndpointId, PlaybackSender};
 
-pub use dsp::{duplicate_mono, mix_to_mono, normalize_f32, resample_linear, resampled_frame_count, LinearResampler, PcmFramer};
+pub use dsp::{duplicate_mono, f32_to_i16, i16_to_f32, mix_to_mono, normalize_f32, resample_linear, resampled_frame_count, LinearResampler, PcmFramer};
 pub use turn::{TurnHoldBuffer, TurnHoldConfig, TurnHoldStatus, DEFAULT_MAX_HOLD};
 pub use vad::{SpeechEvent, SpeechEventKind, SpectralNoiseReducer, VadConfig, VadSegmenter};
