@@ -84,6 +84,17 @@ class VoiceSettingsMapTests(unittest.TestCase):
         self.assertTrue(expected.issubset(keys))
         self.assertTrue(all(spec.setting_key for spec in VOICE_SETTING_SPECS))
 
+    def test_every_mapped_page_control_is_collected_without_qt(self):
+        page = FakeVoicePage()
+        values = collect_page_values(page)
+        expected = {spec.setting_key for spec in VOICE_SETTING_SPECS if spec.control}
+        self.assertEqual(set(values), expected)
+        self.assertEqual(values["gemini_live_model"], "gemini-live-model")
+        self.assertEqual(values["local_voice_asr_backend"], "shenava")
+        self.assertEqual(values["realtime_asr_enabled"], True)
+        self.assertEqual(values["speak_replies"], True)
+        self.assertEqual(values["barge_in"], False)
+
     def test_page_values_round_trip_legacy_keys_and_transform_volume(self):
         settings = {"tts_engine": "piper", "character_tts_profiles": {"mika": {"engine": "kitten"}}}
         profiles = settings["character_tts_profiles"]
