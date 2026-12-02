@@ -271,6 +271,8 @@ class GeminiLiveWorker(QThread):
         self._playback_tail = b""
         self._playback_lock = threading.Lock()
         self._output_speaking = False
+        self._output_active = threading.Event()
+        self._echo_guard_enabled = bool((settings or {}).get("gemini_live_echo_guard", True))
         self._output_silence_buffers = 0
         self._input_stream = None
         self._output_stream = None
@@ -344,6 +346,11 @@ class GeminiLiveWorker(QThread):
     def _on_input(self, indata, frames, timing, status):
         if self._stop.is_set() or self._loop is None:
             return
+        # Without acoustic echo cancellation, speaker output can loop back into
+        # the microphone and trigger START_OF_ACTIVITY_INTERRUPTS on our own voice.
+        # Pause uplink only while real response audio is being rendered.
+        if self._echo_guard_enabled and self._output_active.is_set():
+            return
         import numpy as np
         audio = indata
         if self._mic_gain != 1.0:
@@ -402,6 +409,7 @@ class GeminiLiveWorker(QThread):
         with self._playback_lock:
             if level >= 0.0015:
                 self._output_silence_buffers = 0
+                self._output_active.set()
                 if not self._output_speaking:
                     self._output_speaking = True
                     transition = True
@@ -409,6 +417,7 @@ class GeminiLiveWorker(QThread):
                 self._output_silence_buffers += 1
                 if self._output_speaking and self._output_silence_buffers >= 8:
                     self._output_speaking = False
+                    self._output_active.clear()
                     transition = False
         self.audio_level.emit(min(1.0, level * 4.0))
         if transition is not None:
@@ -424,6 +433,7 @@ class GeminiLiveWorker(QThread):
             self._playback_tail = b""
             was_speaking = self._output_speaking
             self._output_speaking = False
+            self._output_active.clear()
             self._output_silence_buffers = 0
         self.audio_level.emit(0.0)
         if was_speaking:
