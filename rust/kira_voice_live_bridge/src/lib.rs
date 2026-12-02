@@ -209,7 +209,12 @@ impl LiveAudioRuntime {
     }
 
     pub fn output_level(&self) -> f32 {
-        f32::from_bits(self.shared.output_level_bits.load(Ordering::Acquire))
+        let started = Instant::now();
+        let level = f32::from_bits(self.shared.output_level_bits.load(Ordering::Acquire));
+        self.diagnostics.record_level_tap_ns(
+            started.elapsed().as_nanos().min(u128::from(u64::MAX)) as u64,
+        );
+        level
     }
 
     pub fn drain_events(&self) -> Vec<String> {

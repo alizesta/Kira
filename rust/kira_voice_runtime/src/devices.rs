@@ -56,6 +56,8 @@ pub struct DeviceMetrics {
     pub playback_queue_age: MetricQuantiles,
     pub dsp_processing: MetricQuantiles,
     pub first_audio_latency: MetricQuantiles,
+    pub barge_in_latency: MetricQuantiles,
+    pub level_tap: MetricQuantiles,
     pub capture_queue_depth: usize,
     pub playback_queue_depth: usize,
     pub capture_queue_high_water: usize,
