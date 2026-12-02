@@ -379,6 +379,7 @@ Crate/module names are a starting proposal, not permission to duplicate an exist
 - Implement turn-epoch cancellation: a new user utterance invalidates old synthesis and queued playback.
 - Compute the lip-sync envelope in the synthesis pass; expose it through the playback clock and `poll_levels()`; preserve `stream_text`/`stream_reset`/`set_emotion`/`play_file` semantics.
 - Keep a content-addressed cache with integrity check (WAV + metadata + SHA-256); bump the cache version if the format changes.
+- **Cache implementation progress (2026-12-02):** the isolated Piper host now keys cached WAVs by text, model path, rate and complete prosody snapshot; stores WAV plus versioned JSON metadata and SHA-256; verifies RIFF header, size and digest on every hit; writes atomically; and prunes least-recently-used entries to 256 files / 512 MiB. Cache failures are non-fatal and fall back to synthesis. Added regression tests for identity separation, digest/size corruption rejection and atomic metadata publication; tests were authored but not executed.
 - Keep microphone capture active throughout TTS playback; do not add echo suppression or mic muting.
 
 **Acceptance criteria**
