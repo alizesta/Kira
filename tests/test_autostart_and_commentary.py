@@ -45,6 +45,11 @@ class AutostartTests(unittest.TestCase):
 
 
 class HighlightTests(unittest.TestCase):
+    def test_default_gate_supports_more_frequent_eye_companion_comments(self):
+        gate = HighlightGate()
+        self.assertEqual(gate.min_interval, 30.0)
+        self.assertEqual(gate.per_hour, 20)
+
     def test_extract(self):
         self.assertEqual(extract_highlight("وضعیت عادی\n[HIGHLIGHT] وای باس رو زدی!"), "وای باس رو زدی!")
         self.assertIsNone(extract_highlight("فقط توضیح"))
