@@ -852,3 +852,11 @@ Added a regression for the fresh Python-loaded epoch shape (zero timestamp, empt
 - The next collection failure came from `tests/test_character_profiles.py` importing `kira.persona_memory`, which no longer exists in the current package. The current tree has `kira/voice_memory.py` for unloading speech models, not the old per-character conversational-memory API; substituting it would test unrelated behavior.
 - Removed the stale `persona_memory` import and its obsolete per-character voice-sample test class. Profile-scoped data cleanup remains covered by the registry test that creates a profile-local `voice_memory.json` and verifies deletion with that profile. Kept the current character profile, mood-baseline, Rust state-path and UI-wiring tests.
 - Awaiting local Windows pytest output; no tests are claimed as passing. No GitHub Actions workflow was run.
+
+
+## Character profile test follow-up — 2026-12-02
+- Branch: `new-main`; no new branch and no GitHub Actions.
+- Aligned Kira's legacy prompt-profile trait baseline in `kira/personas.py` with the canonical built-in profile in `kira/characters/kira.py` (playfulness .88, warmth .99, curiosity .82, confidence .94, assertiveness .76, teasing .34, empathy .98, independence .42, patience .94, carefulness .84). The registry's existing migration already recognizes the previous friendship defaults and upgrades them without overwriting intentional user customizations.
+- Made the core-voice contract assertion case-insensitive; the implementation already says `Never pretend to comply`, and the previous test failed only on capitalization.
+- Replaced stale UI test assumptions about `kira/main.py` and removed tab names with assertions against the current lazy settings composition root and `CharacterSettingsController`.
+- Local Windows pytest is still required; no tests are claimed as passed. No GitHub Actions workflow was run.
