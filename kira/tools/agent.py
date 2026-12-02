@@ -57,6 +57,7 @@ TOOL_LABELS = {
     "ui_set_text": "پر کردن فیلد متنی", "mouse_click": "کلیک روی نقطه (نیازمند تأیید)",
     "agent_stop": "توقف کار ایجنت", "agent_health": "بررسی ایجنت", "mcp_info": "وضعیت سرورهای MCP",
     "web_search": "جست‌وجوی وب", "web_read": "خواندن صفحه‌ی وب", "web_research": "تحقیق چندمنبعی در وب", "web_research_status": "وضعیت تحقیق وب",
+    "get_weather": "دریافت آب‌وهوا و پیش‌بینی",
 }
 _NORM = str.maketrans({"ي": "ی", "ك": "ک", "\u200c": " ", "\u200f": " "})
 # A confirmation is ONLY a bare "yes" (optionally with polite filler). A message that names an operation ("حذفش کن", "delete it", "فایل دیگه رو پاک کن")
