@@ -34,11 +34,10 @@ class SelfDiagReadOnlyTests(unittest.TestCase):
         self.assertIn("2: def boom", self.run_(action="read", path="kira/a.py"))
         self.assertIn("kira/a.py:3", self.run_(action="search", query="ValueError"))
 
-    def test_logs_tail_and_key_scrubbed(self):
-        out = self.run_(action="logs")
-        self.assertIn("error", out)
-        self.assertNotIn("AIza" + "c" * 30, out)
-        self.assertIn("error", self.run_(action="logs", query="error"))
+    def test_logs_are_only_available_through_the_dedicated_reader(self):
+        for args in ({"action": "logs"}, {"action": "read", "path": "logs/request_trace.jsonl"}):
+            with self.assertRaises(ToolError):
+                self.tool.run(args)
 
     def test_keys_in_code_are_scrubbed(self):
         self.assertNotIn("b" * 30, self.run_(action="read", path="kira/keys.py"))
@@ -62,7 +61,7 @@ class SelfDiagReadOnlyTests(unittest.TestCase):
 
     def test_nothing_is_ever_written(self):
         before = {p: p.read_bytes() for p in Path(self.tmp.name).rglob("*") if p.is_file()}
-        for a in ({"action": "tree"}, {"action": "read", "path": "kira/a.py"}, {"action": "search", "query": "ValueError"}, {"action": "logs"}):
+        for a in ({"action": "tree"}, {"action": "read", "path": "kira/a.py"}, {"action": "search", "query": "ValueError"}):
             self.run_(**a)
         after = {p: p.read_bytes() for p in Path(self.tmp.name).rglob("*") if p.is_file()}
         self.assertEqual(before, after)
@@ -74,13 +73,25 @@ class SelfDiagReadOnlyTests(unittest.TestCase):
         from kira.tools.builtin import build_registry
         from kira.tools.registry import READ
         reg = build_registry(PathPolicy({}, self.data, self.app))
-        tool = reg.get("kira_files") if hasattr(reg, "get") else reg.tools["kira_files"]
+        tool = reg.get("kira_files")
         self.assertEqual(tool.level, READ)
+        log_tool = reg.get("kira_read_logs")
+        self.assertEqual(log_tool.level, READ)
+        self.assertEqual(log_tool.max_chars, 8000)
 
-    def test_topic_detection(self):
-        from kira.tools.protocol import detect_categories
-        self.assertIn("selfdiag", detect_categories("لاگ خودتو بخون ببین چرا ارور میده"))
-        self.assertNotIn("selfdiag", detect_categories("سلام حالت چطوره"))
+    def test_auto_mode_exposes_capability_without_keyword_activation(self):
+        from kira.tools.agent import ToolAgent
+        from kira.tools.protocol import build_index
+        from kira.tools.registry import Tool
+
+        agent = object.__new__(ToolAgent)
+        agent.settings = {"tools_mode": "auto"}
+        for message in ("سلام", "چرا مدل هیدروژن عوض شد؟", "چرا خطا داد؟"):
+            plan = agent._plan_simple(message)
+            self.assertTrue(plan.index_only)
+            self.assertEqual(plan.schema_categories, set())
+        model_tool = Tool("kira_read_logs", "read diagnostics", lambda _args: "", (), READ, ("selfdiag",))
+        self.assertIn("kira_read_logs", build_index([model_tool]))
 
 
 if __name__ == "__main__":

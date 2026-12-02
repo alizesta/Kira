@@ -8,6 +8,7 @@ from .audio import AudioTools
 from .bluetooth import BluetoothTools
 from .fileagent import register_file_agent
 from .selfdiag import SelfDiagTools
+from .kira_log_reader import KiraLogReader
 from .selffix import SelfFixTools
 from .fileops import FileTools
 from .registry import ToolRegistry, Tool, Param, ToolError, READ, ACTION, SENSITIVE
@@ -76,15 +77,26 @@ def build_registry(policy: PathPolicy) -> ToolRegistry:
                        Param("start", "integer", "character offset to continue from", False, 0)),
                       READ, ("files",), memo=lambda a, t: f"read_file → {a.get('path')}", max_chars=13000))
 
-    reg.register(Tool("kira_files", "READ-ONLY look at Kira's own program files and logs to find the cause of a bug (action: tree | read | search | logs)",
+    reg.register(Tool("kira_files", "READ-ONLY inspect Kira's own program files (action: tree | read | search)",
                       SelfDiagTools(policy).run,
-                      (Param("action", "string", "tree=list a folder, read=file lines, search=find text in code, logs=tail of a trace log", True, "tree",
-                             ("tree", "read", "search", "logs")),
-                       Param("path", "string", "relative to the program folder, e.g. kira/websearch.py; for logs a file name like gemini_trace.jsonl"),
-                       Param("query", "string", "text/regex for search, or a word to filter log lines"),
-                       Param("start_line", "integer", "first line for read", False, 1), Param("max_lines", "integer", "lines to return (read 150, logs 40)", False, 150),
+                      (Param("action", "string", "tree=list a folder, read=file lines, search=find text in code", True, "tree",
+                             ("tree", "read", "search")),
+                       Param("path", "string", "relative to the program folder, e.g. kira/websearch.py"),
+                       Param("query", "string", "text/regex for search in code"),
+                       Param("start_line", "integer", "first line for read", False, 1),
+                       Param("max_lines", "integer", "lines to return (default 150, max 400)", False, 150),
                        Param("max_results", "integer", "search hits, default 25", False, 25)),
                       READ, ("selfdiag",), max_chars=13000))
+
+    reg.register(Tool("kira_read_logs", "READ-ONLY inspect recent Kira runtime traces, model/route attempts, crashes and issues; call only to diagnose a reported error, model change or performance issue",
+                      KiraLogReader(policy).run,
+                      (Param("source", "string", "all, runtime, issues, or one exact trace/crash log filename", False, "all",
+                             ("all", "runtime", "issues", "gemini_trace.jsonl", "request_trace.jsonl", "vision_trace.jsonl", "crash_native.log")),
+                       Param("request_id", "string", "exact request ID to correlate across trace files"),
+                       Param("model", "string", "model name to filter, e.g. gemini-4-hydrogen"),
+                       Param("query", "string", "case-insensitive text contained in a log line"),
+                       Param("lines", "integer", "maximum matching lines to return (1-100)", False, 35)),
+                      READ, ("selfdiag",), max_chars=8000))
 
     reg.register(Tool("kira_fix", "prepare a FIX for Kira's own code in a separate folder (kira_fixes/); the running program is never changed, the user copies the files over",
                       SelfFixTools(policy).run,

@@ -1,12 +1,9 @@
-"""Read-only self-diagnosis: Kira may LOOK at her own program files and trace logs, never change them.
+"""Read-only self-diagnosis for Kira's own program source.
 
-Allowed: the program folder (source, docs, tests, assets listing) and DATA_DIR/logs. Not allowed: settings, keys, chat history,
-memory, anything secret-looking, .git and caches. Files are only opened in binary read mode; there is no write or delete path
-in this module. Output is scrubbed of key-like strings and capped.
+Only program files are visible here. Runtime logs use the dedicated allowlisted kira_read_logs tool.
 """
 from __future__ import annotations
 
-import os
 import re
 from pathlib import Path
 
@@ -43,22 +40,18 @@ class SelfDiagTools:
         out = {}
         if self.policy.program_root:
             out["app"] = Path(self.policy.program_root).resolve()
-        if self.policy.data_dir:
-            out["logs"] = (Path(self.policy.data_dir) / "logs").resolve()
         if not out:
             raise ToolError("مسیر برنامه‌ی Kira برای خودعیب‌یابی مشخص نیست.")
         return out
 
     def _resolve(self, rel: str, must_exist: bool = True) -> tuple[Path, Path]:
-        """rel: 'kira/websearch.py' (program folder) or 'logs/request_trace.jsonl'. -> (real path, its root)."""
+        """Resolve a relative program-source path; logs are handled by kira_read_logs."""
         roots = self._roots()
         rel = str(rel or "").strip().replace("\\", "/").lstrip("/")
-        is_logs = rel == "logs" or rel.startswith("logs/")
-        base_key, sub = ("logs", rel[5:].lstrip("/")) if is_logs else ("app", rel)
-        if base_key not in roots:
-            raise ToolError("این بخش در دسترس نیست.", DENIED)
-        root = roots[base_key]
-        real = (root / sub).resolve() if sub else root
+        if rel == "logs" or rel.startswith("logs/"):
+            raise ToolError("لاگ‌ها فقط از ابزار اختصاصی kira_read_logs خوانده می‌شوند.", DENIED)
+        root = roots["app"]
+        real = (root / rel).resolve()
         if not _inside(real, root):
             raise ToolError("این مسیر بیرون از پوشه‌ی برنامه‌ی Kira است.", DENIED)
         for part in real.relative_to(root).parts:
@@ -72,16 +65,16 @@ class SelfDiagTools:
         if real.suffix.lower() not in TEXT_EXT:
             raise ToolError("فقط فایل متنی/کد قابل خواندن است.")
         if real.stat().st_size > MAX_FILE_BYTES:
-            raise ToolError("فایل بزرگ است؛ برای لاگ‌ها از action=logs (آخرین خط‌ها) استفاده کن.")
+            raise ToolError("فایل بزرگ است؛ خواندن مستقیم این فایل مجاز نیست.")
         with open(real, "rb") as fh:                                   # binary read only
             return fh.read().decode("utf-8", "replace").replace("\r\n", "\n")
 
     # ---- actions
     def run(self, a: dict) -> str:
         action = str(a.get("action") or "tree").lower()
-        fn = {"tree": self._tree, "read": self._read, "search": self._search, "logs": self._logs}.get(action)
+        fn = {"tree": self._tree, "read": self._read, "search": self._search}.get(action)
         if not fn:
-            raise ToolError("action باید tree، read، search یا logs باشد.")
+            raise ToolError("action باید tree، read یا search باشد.")
         return scrub(fn(a))[:MAX_OUT]
 
     def _tree(self, a: dict) -> str:
@@ -135,25 +128,3 @@ class SelfDiagTools:
                     if len(hits) >= limit:
                         return "\n".join(hits) + "\n[به سقف نتایج رسید؛ query را دقیق‌تر کن]"
         return "\n".join(hits) or "چیزی پیدا نشد."
-
-    def _logs(self, a: dict) -> str:
-        roots = self._roots()
-        if "logs" not in roots or not roots["logs"].is_dir():
-            raise ToolError("پوشه‌ی لاگ هنوز ساخته نشده است.")
-        name = os.path.basename(str(a.get("path") or "request_trace.jsonl"))
-        if not name:
-            name = "request_trace.jsonl"
-        real, _ = self._resolve("logs/" + name)
-        if real.is_dir():
-            return "\n".join(sorted(p.name for p in real.iterdir() if p.is_file()))
-        n = max(5, min(int(a.get("max_lines") or 40), 120))
-        with open(real, "rb") as fh:
-            fh.seek(0, os.SEEK_END)
-            size = fh.tell()
-            fh.seek(max(0, size - 200_000))
-            tail = fh.read().decode("utf-8", "replace").replace("\r\n", "\n").split("\n")
-        tail = [ln for ln in tail if ln.strip()][-n:]
-        q = str(a.get("query") or "").strip()
-        if q:
-            tail = [ln for ln in tail if q.lower() in ln.lower()]
-        return f"{name} — آخرین {len(tail)} خط\n" + "\n".join(ln[:400] for ln in tail)

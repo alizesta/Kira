@@ -783,3 +783,10 @@ Mate Engine (shinyflvre) is a Unity/C# project under AGPL-3.0 + its own licence,
 - News-post JSON parsing now handles fenced/prefixed JSON and makes one format-only retry on malformed output. Source-ID binding and the no-raw-source publication rule remain unchanged.
 - Installed faulthandler plus sys/thread exception hooks at startup and a process-wide Rust/PyO3 panic hook writing to `logs/crash_native.log`.
 - Added focused Rust/Python regression tests. Local execution and Windows extension rebuild remain pending; no GitHub Actions workflow was run.
+
+## 2026-12-02 — Gemini-invoked read-only log diagnosis
+- Added the read-only `kira_read_logs` function for the approved files under `DATA_DIR/logs`: Gemini/request/vision traces, runtime logs, native crash log and direct issue files. It returns a bounded tail or filtered lines (request ID, model or text), with a hard 8,000-character result cap.
+- The reader accepts source selectors, not paths; it rejects traversal and symlinks outside the logs root, has no filesystem mutation path, and retains the existing secret scrubbers.
+- The returned diagnostic summary correlates request traces to show the final responding model and failed provider/model attempts with recorded HTTP status or timeout. Auto mode exposes the capability through its model-decided tool flow; ordinary chats do not read logs or add a log-inspection pass.
+- The legacy `kira_files` tool is now code-only; logs use the dedicated allowlisted reader.
+- Regression tests added/updated for allowlisting, read-only behavior, filtering, bounds, redaction and request correlation. Local execution status is recorded in TASK_HANDOFF.md.

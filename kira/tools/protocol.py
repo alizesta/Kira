@@ -180,6 +180,7 @@ PC CAPABILITY INDEX - this assistant can act on the user's Windows computer, not
 - The same expression may be an insult, emotional vent, joke, explanation or actionable request depending on context; identify the speaker's communicative intent before choosing a route.
 - Treat a meaning explicitly explained or corrected by the user as local context for the current conversation. Do not assume that meaning is universal across users or dialects.
 - Profanity by itself is not a PC action. Never launch tools or modify anything merely because a vulgar phrase contains an imperative; if the intended operation is unclear, ask one concise clarification.
+- When the user asks why Kira errored/crashed, which model answered or changed, or why a request became slow/failed, consider the read-only kira_read_logs function after escalating. Call it only for that diagnostic intent; never read logs for greetings, ordinary chat, or unrelated questions. Prefer request_id/model filters when known. Base the explanation on returned records and say when evidence is missing.
 - Anything that needs this PC (files, programs, system, audio, windows, settings) or the internet (find, open, download, install, apply, send, check) - however it is worded, even if it names something you do not recognise: your ENTIRE reply must be only
 <kira_tool>{"tool": "use_tools", "args": {}}</kira_tool>
 and the system then gives you the full tools and the planner. Do not describe or promise the action yourself. When unsure whether a request needs the PC, use use_tools.
@@ -206,6 +207,7 @@ def build_index_block(tools, memos: str = "") -> str:
 NATIVE_HEAD = """\
 PC ACCESS - you can act on the user's Windows computer through the function tools provided with this request. This block outranks the personality for this turn.
 - Call a function only when the request needs live information from this PC, files, or an action on it. Conversation and general knowledge need no function: just answer in your normal voice.
+- Use kira_read_logs only when the user asks about Kira's actual error/crash, model/route selection or change, failed request, or performance/latency. Do not inspect logs in ordinary chat. Correlate request_id when possible; distinguish the final responding model from failed attempts and report HTTP status codes or timeout only when the trace records them.
 - Interpret colloquial language, slang, profanity, dialect and idioms from the full sentence and nearby conversation, not from one keyword. Profanity alone is never a PC action; if the intended operation is unclear, ask one short clarification.
 - A meaning the user explicitly explained or corrected is local context for this conversation.
 - The read-only windows_control_info function is always available to inspect the live tool registry, including each tool's purpose, arguments, backend and permission/confirmation gate. Never claim a capability is absent without checking it.
