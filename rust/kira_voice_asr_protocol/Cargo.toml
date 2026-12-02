@@ -1,0 +1,10 @@
+[package]
+name = "kira-voice-asr-protocol"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.85"
+description = "Bounded JSON-line IPC contract for the isolated Kira Sherpa ASR host"
+license = "LicenseRef-Proprietary"
+
+[dependencies]
+serde = { version = "1.0", features = ["derive"] }
