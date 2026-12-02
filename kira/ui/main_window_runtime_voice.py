@@ -296,7 +296,7 @@ class RuntimeVoiceMixin:
             return
         page = self.context.views.voice_page
         try:
-            from ..gemini_live import GeminiLiveWorker
+            from ..gemini_live import GeminiLiveWorker, build_live_system_instruction
             api_key = self._selected_gemini_key()
             if not api_key:
                 self._start_local_voice_fallback("کلید معتبر Google AI در بخش اتصالات انتخاب نشده است")
@@ -304,23 +304,22 @@ class RuntimeVoiceMixin:
             interval_seconds, max_frames_per_minute = self.feature_controller(
                 "attachments_vision"
             ).live_video_budget()
+            vision_guidance = (
+                "LIVE DESKTOP VISION: You may receive occasional JPEG snapshots of the explicitly selected "
+                "monitor, or the monitor containing the foreground window in automatic mode. The user manually "
+                "enables Live Desktop Vision or Game Mode before screen capture begins. "
+                f"Frames arrive only on meaningful visual changes, at least {interval_seconds:g} seconds apart, "
+                f"and no more than {max_frames_per_minute} times in any rolling 60-second window. "
+                "Use only received frames as visual context. Never imply that another monitor is visible, "
+                "invent unseen details, or interrupt the conversation with trivial narration."
+            )
             worker = GeminiLiveWorker(
                 api_key=api_key,
                 model=page.gemini_model.currentText().strip() or "gemini-3.8-live",
                 settings=self.context.services.settings,
-                system_instruction=(
-                    f"You are {self.context.services.character_service.display_name(self.context.services.settings)}. "
-                    "You are a warm, attentive, natural voice companion. Speak directly and conversationally "
-                    "in the user's language. You receive occasional JPEG snapshots of the entire explicitly "
-                    "selected monitor, or the monitor containing the foreground window in automatic mode. "
-                    "The user manually enables Live Desktop Vision or Game Mode before screen capture begins. "
-                    f"Frames arrive only on meaningful visual changes, at least {interval_seconds:g} seconds apart, "
-                    f"and no more than {max_frames_per_minute} times in any rolling 60-second window. "
-                    "Use them as continuing context and connect visible events with the user's speech. Offer "
-                    "brief helpful observations or timely warnings when useful, but do not narrate trivial changes "
-                    "or interrupt unnecessarily. Only claim to see content present in received frames; never invent "
-                    "unseen details or imply that other monitors are visible. "
-                    "Do not describe yourself as a text model or use local text-to-speech."
+                system_instruction=build_live_system_instruction(
+                    self.context.services.settings,
+                    vision_guidance=vision_guidance,
                 ),
                 parent=self.window,
             )
