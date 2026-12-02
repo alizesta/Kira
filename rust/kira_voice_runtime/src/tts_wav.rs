@@ -8,7 +8,7 @@ use std::sync::{Arc, atomic::{AtomicUsize, Ordering}};
 use crate::{
     AudioBuffer, AudioError, AudioFrame, AudioResult, AudioSpec, FrameMetadata,
     LinearResampler, SampleFormat, TtsCancellationToken, TtsEngine, TtsEngineKind,
-    TtsProfileSnapshot, TtsRequest, resampled_frame_count,
+    TtsProfileSnapshot, TtsRequest, TtsSynthesis, resampled_frame_count,
 };
 
 const MAX_WAV_BYTES: usize = 64 * 1024 * 1024;
@@ -281,6 +281,21 @@ fn append_silence(
         remaining -= count;
     }
     Ok(())
+}
+
+/// Decode a user-provided WAV and prepare it for the active CPAL output.
+pub fn decode_wav_for_output(
+    payload: &[u8],
+    output_spec: AudioSpec,
+    turn_epoch: u64,
+    volume_milli: u16,
+) -> AudioResult<(Vec<AudioFrame>, Vec<f32>)> {
+    validate_output_spec(output_spec)?;
+    let source = decode_pcm_wav(payload, turn_epoch)?;
+    let mut frames = convert_to_output_spec(source, output_spec)?;
+    apply_profile_volume(&mut frames, volume_milli)?;
+    let synthesis = TtsSynthesis::from_frames(frames, turn_epoch)?;
+    Ok(synthesis.into_parts())
 }
 
 pub fn decode_pcm_wav(payload: &[u8], turn_epoch: u64) -> AudioResult<Vec<AudioFrame>> {
