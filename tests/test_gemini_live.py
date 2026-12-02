@@ -1,8 +1,10 @@
 """Unit tests for Gemini Live credential selection and device resolution."""
+import os
 import unittest
+from unittest import mock
 
 from kira.gemini_live import (
-    LiveVideoFrameGate, resolve_google_api_key, _device_index,
+    GeminiLiveWorker, LiveVideoFrameGate, resolve_google_api_key, _device_index,
     build_live_system_instruction, build_live_connect_config, live_language_code,
     INPUT_CHUNK_FRAMES, OUTPUT_CHUNK_FRAMES, _split_pcm_frames,
 )
@@ -333,6 +335,57 @@ class GeminiLiveTests(unittest.TestCase):
             _device_index(_DuplicateAudioDevices, wasapi["value"], input_device=True),
             1,
         )
+
+
+    def test_native_rust_mode_is_explicitly_opt_in(self):
+        with mock.patch.dict(os.environ, {"KIRA_GEMINI_LIVE_RUST": "1"}):
+            worker = GeminiLiveWorker(api_key="test-key", model="test-model", settings={})
+        self.assertTrue(worker._use_rust_audio)
+
+        with mock.patch.dict(os.environ, {"KIRA_GEMINI_LIVE_RUST": "0"}):
+            worker = GeminiLiveWorker(api_key="test-key", model="test-model", settings={})
+        self.assertFalse(worker._use_rust_audio)
+
+    def test_native_output_is_buffered_into_exact_40ms_packets(self):
+        class RustAudioStub:
+            def __init__(self):
+                self.packets = []
+
+            def submit_output_packet(self, payload):
+                self.packets.append(bytes(payload))
+
+        worker = GeminiLiveWorker(api_key="test-key", model="test-model", settings={})
+        runtime = RustAudioStub()
+        worker._rust_audio_runtime = runtime
+        worker._queue_output_pcm(b"\\x01\\x00" * (OUTPUT_CHUNK_FRAMES + 1))
+
+        self.assertEqual(len(runtime.packets), 1)
+        self.assertEqual(len(runtime.packets[0]), OUTPUT_CHUNK_FRAMES * 2)
+        self.assertEqual(len(worker._rust_output_tail), 2)
+
+        worker._flush_rust_output_tail()
+        self.assertEqual(len(runtime.packets), 2)
+        self.assertEqual(len(runtime.packets[1]), OUTPUT_CHUNK_FRAMES * 2)
+        self.assertEqual(runtime.packets[1][:2], b"\\x01\\x00")
+        self.assertEqual(runtime.packets[1][2:], bytes(OUTPUT_CHUNK_FRAMES * 2 - 2))
+
+    def test_native_interrupt_flushes_tail_and_advances_device_epoch(self):
+        class RustAudioStub:
+            def __init__(self):
+                self.interrupts = 0
+
+            def interrupt(self):
+                self.interrupts += 1
+                return self.interrupts + 1
+
+        worker = GeminiLiveWorker(api_key="test-key", model="test-model", settings={})
+        runtime = RustAudioStub()
+        worker._rust_audio_runtime = runtime
+        worker._rust_output_tail.extend(b"\\x01\\x00")
+        worker._clear_output()
+
+        self.assertEqual(runtime.interrupts, 1)
+        self.assertEqual(worker._rust_output_tail, bytearray())
 
 
 if __name__ == "__main__":
