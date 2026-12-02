@@ -111,6 +111,12 @@ def redact(text, *secrets):
     return text
 
 
+def _is_timeout_exception(exc):
+    name = type(exc).__name__.casefold()
+    detail = str(exc).casefold()
+    return isinstance(exc, requests.Timeout) or "timeout" in name or "timed out" in detail
+
+
 def _api_message(response):
     try:
         data = response.json()
@@ -680,7 +686,13 @@ class BaseProvider(ChatProvider):
             except requests.Timeout as exc:
                 raise self._fail("مهلت دریافت بدنهٔ پاسخ تمام شد.", True, kind="timeout") from exc
             except requests.RequestException as exc:
+                if _is_timeout_exception(exc):
+                    raise self._fail("مهلت دریافت بدنهٔ پاسخ تمام شد.", True, kind="timeout") from exc
                 raise self._fail(f"ارتباط هنگام دریافت بدنهٔ پاسخ قطع شد: {exc}", True, kind="network") from exc
+            except Exception as exc:
+                if _is_timeout_exception(exc):
+                    raise self._fail("مهلت دریافت بدنهٔ پاسخ تمام شد.", True, kind="timeout") from exc
+                raise
             if self._cancelled():
                 raise RuntimeError("درخواست لغو شده است.")
             if ":generateContent" in url:
@@ -781,7 +793,17 @@ class BaseProvider(ChatProvider):
             request_trace("stream_read_timeout", provider=self.name, model=self.model, elapsed_ms=int((time.monotonic()-stream_started)*1000))
             raise self._fail("سرویس وسط پاسخ ساکت شد (Timeout).", True, kind="timeout") from exc
         except requests.RequestException as exc:
+            if _is_timeout_exception(exc):
+                request_trace("stream_read_timeout", provider=self.name, model=self.model,
+                              elapsed_ms=int((time.monotonic()-stream_started)*1000))
+                raise self._fail("سرویس وسط پاسخ ساکت شد (Timeout).", True, kind="timeout") from exc
             raise self._fail(f"ارتباط وسط پاسخ قطع شد: {exc}", True, kind="network") from exc
+        except Exception as exc:
+            if _is_timeout_exception(exc):
+                request_trace("stream_read_timeout", provider=self.name, model=self.model,
+                              elapsed_ms=int((time.monotonic()-stream_started)*1000))
+                raise self._fail("سرویس وسط پاسخ ساکت شد (Timeout).", True, kind="timeout") from exc
+            raise
         finally:
             request_trace("stream_closed", provider=self.name, model=self.model, elapsed_ms=int((time.monotonic()-stream_started)*1000))
             if g_on:
