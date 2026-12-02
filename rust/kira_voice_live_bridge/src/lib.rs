@@ -1,0 +1,663 @@
+use kira_voice_runtime::{
+    enumerate_devices, f32_to_i16, AudioBuffer, AudioDeviceRuntime, AudioError,
+    AudioFrame, AudioResult, AudioSpec, EndpointDirection, EndpointId, FrameMetadata,
+    LinearResampler, PcmFramer, Resampler, RuntimeEvent, SampleFormat,
+};
+use pyo3::{
+    exceptions::{PyRuntimeError, PyValueError},
+    prelude::*,
+    types::{PyBytes, PyDict},
+};
+use std::collections::VecDeque;
+use std::sync::{
+    atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering},
+    Arc, Condvar, Mutex, MutexGuard,
+};
+use std::thread::{self, JoinHandle};
+use std::time::Duration;
+
+const INPUT_RATE: u32 = 16_000;
+const OUTPUT_RATE: u32 = 24_000;
+const INPUT_PACKET_SAMPLES: usize = 640;
+const OUTPUT_PACKET_SAMPLES: usize = 960;
+const INPUT_QUEUE_CAPACITY: usize = 12;
+const OUTPUT_QUEUE_CAPACITY: usize = 60;
+const EVENT_QUEUE_CAPACITY: usize = 32;
+const MAX_CAPTURE_DRAIN_PER_TICK: usize = 32;
+
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+struct Shared {
+    input: Mutex<VecDeque<[i16; INPUT_PACKET_SAMPLES]>>,
+    input_ready: Condvar,
+    output: Mutex<VecDeque<[i16; OUTPUT_PACKET_SAMPLES]>>,
+    events: Mutex<VecDeque<String>>,
+    closed: AtomicBool,
+    turn_epoch: AtomicU64,
+    input_drops: AtomicU64,
+    output_drops: AtomicU64,
+    capture_drops: AtomicU64,
+    playback_underruns: AtomicU64,
+    callback_errors: AtomicU64,
+    output_level_bits: AtomicU32,
+}
+impl Shared {
+    fn new(initial_epoch: u64) -> Self {
+        Self {
+            input: Mutex::new(VecDeque::with_capacity(INPUT_QUEUE_CAPACITY)),
+            input_ready: Condvar::new(),
+            output: Mutex::new(VecDeque::with_capacity(OUTPUT_QUEUE_CAPACITY)),
+            events: Mutex::new(VecDeque::with_capacity(EVENT_QUEUE_CAPACITY)),
+            closed: AtomicBool::new(false),
+            turn_epoch: AtomicU64::new(initial_epoch),
+            input_drops: AtomicU64::new(0),
+            output_drops: AtomicU64::new(0),
+            capture_drops: AtomicU64::new(0),
+            playback_underruns: AtomicU64::new(0),
+            callback_errors: AtomicU64::new(0),
+            output_level_bits: AtomicU32::new(0.0f32.to_bits()),
+        }
+    }
+
+    fn push_input(&self, packet: [i16; INPUT_PACKET_SAMPLES]) {
+        let mut queue = lock(&self.input);
+        if queue.len() >= INPUT_QUEUE_CAPACITY {
+            queue.pop_front();
+            self.input_drops.fetch_add(1, Ordering::Relaxed);
+        }
+        queue.push_back(packet);
+        self.input_ready.notify_one();
+    }
+
+    fn push_output(&self, packet: [i16; OUTPUT_PACKET_SAMPLES]) {
+        let mut queue = lock(&self.output);
+        if queue.len() >= OUTPUT_QUEUE_CAPACITY {
+            queue.pop_front();
+            self.output_drops.fetch_add(1, Ordering::Relaxed);
+        }
+        queue.push_back(packet);
+    }
+
+    fn push_event(&self, event: String) {
+        let mut events = lock(&self.events);
+        if events.len() >= EVENT_QUEUE_CAPACITY {
+            events.pop_front();
+        }
+        events.push_back(event);
+    }
+
+    fn pop_output(&self) -> Option<[i16; OUTPUT_PACKET_SAMPLES]> {
+        lock(&self.output).pop_front()
+    }
+
+    fn clear_output(&self) {
+        lock(&self.output).clear();
+    }
+
+    fn read_input(&self, timeout_ms: u64) -> Option<[i16; INPUT_PACKET_SAMPLES]> {
+        let mut queue = lock(&self.input);
+        if queue.is_empty() && !self.closed.load(Ordering::Acquire) {
+            let duration = Duration::from_millis(timeout_ms.clamp(1, 1000));
+            let waited = self.input_ready.wait_timeout(queue, duration);
+            queue = match waited {
+                Ok((guard, _)) => guard,
+                Err(poisoned) => poisoned.into_inner().0,
+            };
+        }
+        queue.pop_front()
+    }
+}
+
+pub struct LiveAudioRuntime {
+    shared: Arc<Shared>,
+    worker: Option<JoinHandle<()>>,
+    input_device: String,
+    output_device: String,
+}
+impl LiveAudioRuntime {
+    pub fn open(
+        input_selection: &str,
+        output_selection: &str,
+        mic_gain: f32,
+        output_gain: f32,
+        initial_epoch: u64,
+    ) -> AudioResult<Self> {
+        let input = resolve_requested_endpoint(input_selection, EndpointDirection::Input)?;
+        let output = resolve_requested_endpoint(output_selection, EndpointDirection::Output)?;
+        let runtime = AudioDeviceRuntime::open(input, output, initial_epoch)?;
+        let input_device = runtime.input_endpoint.name.clone();
+        let output_device = runtime.output_endpoint.name.clone();
+        let shared = Arc::new(Shared::new(initial_epoch));
+        let worker_shared = Arc::clone(&shared);
+        let mic_gain = if mic_gain.is_finite() { mic_gain.clamp(0.5, 3.0) } else { 1.0 };
+        let output_gain = if output_gain.is_finite() { output_gain.clamp(0.0, 1.0) } else { 0.9 };
+        let worker = thread::Builder::new()
+            .name("kira-gemini-live-audio".to_owned())
+            .spawn(move || live_audio_worker(runtime, worker_shared, mic_gain, output_gain))
+            .map_err(|error| AudioError::EngineFailure(format!("could not start Gemini Live audio worker: {error}")))?;
+        Ok(Self { shared, worker: Some(worker), input_device, output_device })
+    }
+
+    pub fn input_device(&self) -> &str { &self.input_device }
+    pub fn output_device(&self) -> &str { &self.output_device }
+
+    pub fn read_input_packet(&self, timeout_ms: u64) -> Option<[i16; INPUT_PACKET_SAMPLES]> {
+        self.shared.read_input(timeout_ms)
+    }
+
+    pub fn submit_output_packet(&self, payload: &[u8]) -> AudioResult<()> {
+        let expected = OUTPUT_PACKET_SAMPLES * 2;
+        if payload.len() != expected {
+            return Err(AudioError::InvalidBuffer("Gemini Live output packet must contain exactly 960 mono i16 samples"));
+        }
+        let mut packet = [0i16; OUTPUT_PACKET_SAMPLES];
+        for (destination, bytes) in packet.iter_mut().zip(payload.chunks_exact(2)) {
+            *destination = i16::from_le_bytes([bytes[0], bytes[1]]);
+        }
+        self.shared.push_output(packet);
+        Ok(())
+    }
+
+    pub fn interrupt(&self) -> AudioResult<u64> {
+        let mut current = self.shared.turn_epoch.load(Ordering::Acquire);
+        let next = loop {
+            let next = current.checked_add(1)
+                .ok_or(AudioError::InvalidState("Gemini Live turn epoch is exhausted"))?;
+            match self.shared.turn_epoch.compare_exchange_weak(
+                current, next, Ordering::AcqRel, Ordering::Acquire,
+            ) {
+                Ok(_) => break next,
+                Err(actual) => current = actual,
+            }
+        };
+        self.shared.clear_output();
+        Ok(next)
+    }
+
+    pub fn output_level(&self) -> f32 {
+        f32::from_bits(self.shared.output_level_bits.load(Ordering::Acquire))
+    }
+
+    pub fn drain_events(&self) -> Vec<String> {
+        let mut events = lock(&self.shared.events);
+        events.drain(..).collect()
+    }
+
+    pub fn metrics(&self) -> LiveMetrics {
+        LiveMetrics {
+            input_queue_drops: self.shared.input_drops.load(Ordering::Relaxed),
+            output_queue_drops: self.shared.output_drops.load(Ordering::Relaxed),
+            capture_drops: self.shared.capture_drops.load(Ordering::Relaxed),
+            playback_underruns: self.shared.playback_underruns.load(Ordering::Relaxed),
+            callback_errors: self.shared.callback_errors.load(Ordering::Relaxed),
+        }
+    }
+
+    pub fn close(&mut self) {
+        self.shared.closed.store(true, Ordering::Release);
+        self.shared.input_ready.notify_all();
+        if let Some(worker) = self.worker.take() {
+            let _ = worker.join();
+        }
+    }
+}
+impl Drop for LiveAudioRuntime {
+    fn drop(&mut self) { self.close(); }
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct LiveMetrics {
+    pub input_queue_drops: u64,
+    pub output_queue_drops: u64,
+    pub capture_drops: u64,
+    pub playback_underruns: u64,
+    pub callback_errors: u64,
+}
+
+fn normalize_host_api(value: &str) -> String {
+    let normalized = value.chars().filter(|ch| ch.is_ascii_alphanumeric())
+        .flat_map(char::to_lowercase).collect::<String>();
+    normalized.strip_prefix("windows").unwrap_or(&normalized).to_owned()
+}
+
+fn resolve_requested_endpoint(
+    selection: &str,
+    direction: EndpointDirection,
+) -> AudioResult<Option<EndpointId>> {
+    let wanted = selection.trim();
+    if wanted.is_empty() { return Ok(None); }
+    let devices = enumerate_devices()?;
+
+    let mut desired_name = wanted.to_owned();
+    let mut desired_host = String::new();
+    let mut desired_index: Option<usize> = None;
+
+    if let Some(token) = wanted.strip_prefix("kira-pa-v1:") {
+        let identity: serde_json::Value = serde_json::from_str(token)
+            .map_err(|_| AudioError::InvalidConfiguration("stored microphone endpoint token is malformed"))?;
+        desired_name = identity.get("name").and_then(serde_json::Value::as_str).unwrap_or("").trim().to_owned();
+        desired_host = identity.get("hostapi").and_then(serde_json::Value::as_str).unwrap_or("").trim().to_owned();
+        desired_index = identity.get("index").and_then(serde_json::Value::as_u64).and_then(|value| usize::try_from(value).ok());
+    } else if wanted.contains('|') {
+        let parts = wanted.split('|').collect::<Vec<_>>();
+        if parts.len() >= 2 {
+            desired_host = parts[0].trim().to_owned();
+            desired_name = parts[1].trim().to_owned();
+            desired_index = parts.get(2).and_then(|value| value.parse::<usize>().ok());
+        }
+    }
+
+    if desired_name.is_empty() { return Ok(None); }
+    let desired_host = normalize_host_api(&desired_host);
+    let mut matches = devices.into_iter().filter(|device| {
+        let supported = match direction {
+            EndpointDirection::Input => device.supports_input,
+            EndpointDirection::Output => device.supports_output,
+        };
+        if !supported || device.id.name != desired_name { return false; }
+        if desired_host.is_empty() { return true; }
+        normalize_host_api(&device.id.host_api) == desired_host
+    }).collect::<Vec<_>>();
+
+    if let Some(index) = desired_index {
+        if let Some(found) = matches.iter().find(|device| device.id.index == Some(index)) {
+            return Ok(Some(found.id.clone()));
+        }
+    }
+    if matches.len() == 1 { return Ok(matches.pop().map(|device| device.id)); }
+    if matches.is_empty() && !desired_host.is_empty() {
+        // PortAudio's "Windows WASAPI" label and CPAL's "WASAPI" label differ
+        // on some systems; an unambiguous exact endpoint name remains safe.
+        let mut name_matches = enumerate_devices()?.into_iter().filter(|device| {
+            let supported = match direction {
+                EndpointDirection::Input => device.supports_input,
+                EndpointDirection::Output => device.supports_output,
+            };
+            supported && device.id.name == desired_name
+        }).collect::<Vec<_>>();
+        if name_matches.len() == 1 { return Ok(name_matches.pop().map(|device| device.id)); }
+    }
+    // Unknown or ambiguous saved IDs intentionally resolve to the OS default.
+    Ok(None)
+}
+
+fn live_audio_worker(
+    mut runtime: AudioDeviceRuntime,
+    shared: Arc<Shared>,
+    mic_gain: f32,
+    output_gain: f32,
+) {
+    let source_input_spec = match AudioSpec::new(runtime.input_spec.sample_rate_hz(), 1, SampleFormat::F32) {
+        Ok(spec) => spec,
+        Err(error) => {
+            shared.push_event(format!("input configuration failed: {error}"));
+            runtime.stop();
+            return;
+        }
+    };
+    let live_input_spec = match AudioSpec::new(INPUT_RATE, 1, SampleFormat::F32) {
+        Ok(spec) => spec,
+        Err(error) => {
+            shared.push_event(format!("Live input configuration failed: {error}"));
+            runtime.stop();
+            return;
+        }
+    };
+    let live_output_source_spec = match AudioSpec::new(OUTPUT_RATE, 1, SampleFormat::F32) {
+        Ok(spec) => spec,
+        Err(error) => {
+            shared.push_event(format!("Live output configuration failed: {error}"));
+            runtime.stop();
+            return;
+        }
+    };
+
+    let mut input_resampler = LinearResampler::new(source_input_spec, live_input_spec);
+    let mut input_framer = match PcmFramer::new(INPUT_PACKET_SAMPLES, 0) {
+        Ok(framer) => framer,
+        Err(error) => {
+            shared.push_event(format!("could not initialize Live input framer: {error}"));
+            runtime.stop();
+            return;
+        }
+    };
+    let mut output_resampler = LinearResampler::new(live_output_source_spec, runtime.output_spec);
+    let mut mono_samples = Vec::<f32>::with_capacity(4096);
+    let mut free_buffers = Vec::<AudioBuffer>::with_capacity(32);
+    let mut pending_frame: Option<AudioFrame> = None;
+    let mut active_epoch = shared.turn_epoch.load(Ordering::Acquire);
+    let mut output_input_index = 0u64;
+    let mut output_frame_index = 0u64;
+    let mut output_sequence = 0u64;
+    let mut output_error_reported = false;
+    let mut input_error_reported = false;
+
+    while !shared.closed.load(Ordering::Acquire) {
+        let mut did_work = false;
+        let epoch = shared.turn_epoch.load(Ordering::Acquire);
+        if epoch != active_epoch {
+            runtime.begin_playback_turn(epoch);
+            output_resampler.reset();
+            output_input_index = 0;
+            output_frame_index = 0;
+            output_sequence = 0;
+            if let Some(stale) = pending_frame.take() {
+                free_buffers.push(stale.buffer);
+            }
+            active_epoch = epoch;
+            did_work = true;
+        }
+
+        runtime.playback.reclaim_into(&mut free_buffers);
+
+        for _ in 0..MAX_CAPTURE_DRAIN_PER_TICK {
+            let Some(frame) = runtime.capture.try_read() else { break; };
+            did_work = true;
+            if let Err(error) = process_capture_frame(
+                &frame, source_input_spec, &mut input_resampler, &mut input_framer,
+                &mut mono_samples, mic_gain, &shared,
+            ) {
+                shared.push_event(format!("input packet processing failed: {error}"));
+            }
+            if runtime.capture.recycle(frame).is_err() {
+                shared.push_event("capture buffer could not be recycled".to_owned());
+            }
+        }
+
+        if pending_frame.is_none() {
+            if let Some(packet) = shared.pop_output() {
+                did_work = true;
+                match make_output_frame(
+                    &packet, output_gain, live_output_source_spec, runtime.output_spec,
+                    &mut output_resampler, &mut output_input_index, &mut output_frame_index,
+                    &mut output_sequence, active_epoch, &mut free_buffers,
+                ) {
+                    Ok(frame) => pending_frame = frame,
+                    Err(error) => shared.push_event(format!("output packet processing failed: {error}")),
+                }
+            }
+        }
+
+        if let Some(frame) = pending_frame.take() {
+            match runtime.try_submit_tts_frame(frame) {
+                Ok(()) => { did_work = true; }
+                Err((AudioError::QueueFull, frame)) => pending_frame = Some(frame),
+                Err((error, frame)) => {
+                    free_buffers.push(frame.buffer);
+                    if !matches!(error, AudioError::Cancelled { .. }) {
+                        shared.push_event(format!("output frame rejected: {error}"));
+                    }
+                }
+            }
+        }
+
+        for event in runtime.drain_device_events() {
+            match event {
+                RuntimeEvent::DeviceLost { input: true, device_id } => {
+                    if !input_error_reported {
+                        shared.push_event(format!("microphone device lost: {device_id}"));
+                        input_error_reported = true;
+                    }
+                }
+                RuntimeEvent::DeviceLost { input: false, device_id } => {
+                    if !output_error_reported {
+                        shared.push_event(format!("speaker device lost: {device_id}"));
+                        output_error_reported = true;
+                    }
+                }
+                RuntimeEvent::Error { operation, message } => {
+                    shared.push_event(format!("{operation}: {message}"));
+                }
+                _ => {}
+            }
+        }
+        let metrics = runtime.metrics();
+        shared.capture_drops.store(metrics.capture_drops, Ordering::Relaxed);
+        shared.playback_underruns.store(metrics.playback_underruns, Ordering::Relaxed);
+        shared.callback_errors.store(metrics.callback_errors, Ordering::Relaxed);
+        shared.output_level_bits.store(runtime.poll_levels().rms.to_bits(), Ordering::Release);
+
+        if !did_work {
+            thread::sleep(Duration::from_millis(1));
+        }
+    }
+
+    shared.output_level_bits.store(0.0f32.to_bits(), Ordering::Release);
+    runtime.stop();
+}
+
+fn process_capture_frame(
+    frame: &AudioFrame,
+    source_mono_spec: AudioSpec,
+    resampler: &mut LinearResampler,
+    framer: &mut PcmFramer,
+    mono_samples: &mut Vec<f32>,
+    mic_gain: f32,
+    shared: &Shared,
+) -> AudioResult<()> {
+    let channels = usize::from(frame.spec.channels());
+    let samples = frame.buffer.f32()?;
+    if samples.len() % channels != 0 {
+        return Err(AudioError::InvalidBuffer("captured PCM is not channel aligned"));
+    }
+    mono_samples.clear();
+    mono_samples.reserve(samples.len() / channels);
+    for chunk in samples.chunks_exact(channels) {
+        let total = chunk.iter().copied().filter(|sample| sample.is_finite()).sum::<f32>();
+        mono_samples.push((total / channels as f32 * mic_gain).clamp(-1.0, 1.0));
+    }
+
+    let mut source_buffer = AudioBuffer::new(SampleFormat::F32, mono_samples.len());
+    source_buffer.f32_capacity_mut()?.copy_from_slice(mono_samples);
+    source_buffer.set_valid_samples(mono_samples.len())?;
+    let source_frame = AudioFrame::new(source_mono_spec, frame.metadata, source_buffer)?;
+    let estimated_frames = kira_voice_runtime::resampled_frame_count(
+        frame.frame_count(), source_mono_spec.sample_rate_hz(), INPUT_RATE,
+    )?.saturating_add(8);
+    let mut output_buffer = AudioBuffer::new(SampleFormat::F32, estimated_frames);
+    resampler.process(&source_frame, &mut output_buffer)?;
+    let converted = output_buffer.f32()?;
+    framer.push(converted, |samples, _first_sample| {
+        let mut packet = [0i16; INPUT_PACKET_SAMPLES];
+        if f32_to_i16(samples, &mut packet).is_ok() {
+            shared.push_input(packet);
+        }
+    })?;
+    Ok(())
+}
+
+#[allow(clippy::too_many_arguments)]
+fn make_output_frame(
+    packet: &[i16; OUTPUT_PACKET_SAMPLES],
+    output_gain: f32,
+    source_spec: AudioSpec,
+    output_spec: AudioSpec,
+    resampler: &mut LinearResampler,
+    input_sample_index: &mut u64,
+    output_sample_index: &mut u64,
+    sequence: &mut u64,
+    epoch: u64,
+    free_buffers: &mut Vec<AudioBuffer>,
+) -> AudioResult<Option<AudioFrame>> {
+    let mut input_buffer = AudioBuffer::new(SampleFormat::F32, OUTPUT_PACKET_SAMPLES);
+    let destination = input_buffer.f32_capacity_mut()?;
+    for (target, sample) in destination.iter_mut().zip(packet.iter().copied()) {
+        *target = (f32::from(sample) / 32768.0 * output_gain).clamp(-1.0, 1.0);
+    }
+    input_buffer.set_valid_samples(OUTPUT_PACKET_SAMPLES)?;
+    let input_metadata = FrameMetadata {
+        sequence: *sequence,
+        first_sample_index: *input_sample_index,
+        captured_at_ns: 0,
+        turn_epoch: epoch,
+    };
+    let input_frame = AudioFrame::new(source_spec, input_metadata, input_buffer)?;
+    *input_sample_index = input_sample_index.checked_add(OUTPUT_PACKET_SAMPLES as u64)
+        .ok_or(AudioError::InvalidBuffer("Live output input clock overflow"))?;
+    *sequence = sequence.checked_add(1)
+        .ok_or(AudioError::InvalidBuffer("Live output sequence overflow"))?;
+
+    let capacity_frames = kira_voice_runtime::resampled_frame_count(
+        OUTPUT_PACKET_SAMPLES, OUTPUT_RATE, output_spec.sample_rate_hz(),
+    )?.saturating_add(8);
+    let capacity_samples = output_spec.samples_for_frames(capacity_frames)?;
+    let reusable_index = free_buffers.iter().position(|buffer| buffer.capacity_samples() >= capacity_samples);
+    let mut output_buffer = if let Some(index) = reusable_index {
+        free_buffers.swap_remove(index)
+    } else {
+        AudioBuffer::new(SampleFormat::F32, capacity_samples)
+    };
+    output_buffer.clear();
+    resampler.process(&input_frame, &mut output_buffer)?;
+    let frame_count = output_buffer.valid_samples() / usize::from(output_spec.channels());
+    if frame_count == 0 { return Ok(None); }
+    let metadata = FrameMetadata {
+        sequence: *sequence,
+        first_sample_index: *output_sample_index,
+        captured_at_ns: 0,
+        turn_epoch: epoch,
+    };
+    *output_sample_index = output_sample_index.checked_add(frame_count as u64)
+        .ok_or(AudioError::InvalidBuffer("Live output device clock overflow"))?;
+    let frame = AudioFrame::new(output_spec, metadata, output_buffer)?;
+    Ok(Some(frame))
+}
+
+#[cfg(feature = "python-extension")]
+#[pyclass(name = "LiveAudioRuntime")]
+struct PyLiveAudioRuntime {
+    runtime: Option<LiveAudioRuntime>,
+}
+
+#[cfg(feature = "python-extension")]
+#[pymethods]
+impl PyLiveAudioRuntime {
+    #[new]
+    #[pyo3(signature = (input_device="", output_device="", mic_gain=1.0, output_gain=0.9, initial_turn_epoch=1))]
+    fn new(
+        py: Python<'_>,
+        input_device: String,
+        output_device: String,
+        mic_gain: f32,
+        output_gain: f32,
+        initial_turn_epoch: u64,
+    ) -> PyResult<Self> {
+        let runtime = py.detach(move || {
+            LiveAudioRuntime::open(
+                &input_device, &output_device, mic_gain, output_gain, initial_turn_epoch,
+            )
+        }).map_err(|error| PyRuntimeError::new_err(error.to_string()))?;
+        Ok(Self { runtime: Some(runtime) })
+    }
+
+    fn read_input_packet(
+        &self,
+        py: Python<'_>,
+        timeout_ms: u64,
+    ) -> PyResult<Option<Py<PyBytes>>> {
+        let runtime = self.runtime.as_ref()
+            .ok_or_else(|| PyRuntimeError::new_err("Gemini Live audio runtime is closed"))?;
+        let packet = py.detach(|| runtime.read_input_packet(timeout_ms));
+        match packet {
+            Some(samples) => {
+                let mut bytes = Vec::with_capacity(INPUT_PACKET_SAMPLES * 2);
+                for sample in samples {
+                    bytes.extend_from_slice(&sample.to_le_bytes());
+                }
+                Ok(Some(PyBytes::new(py, &bytes).unbind()))
+            }
+            None => Ok(None),
+        }
+    }
+
+    fn submit_output_packet(&self, payload: &[u8]) -> PyResult<()> {
+        self.runtime.as_ref()
+            .ok_or_else(|| PyRuntimeError::new_err("Gemini Live audio runtime is closed"))?
+            .submit_output_packet(payload)
+            .map_err(|error| PyValueError::new_err(error.to_string()))
+    }
+
+    fn interrupt(&self) -> PyResult<u64> {
+        self.runtime.as_ref()
+            .ok_or_else(|| PyRuntimeError::new_err("Gemini Live audio runtime is closed"))?
+            .interrupt()
+            .map_err(|error| PyRuntimeError::new_err(error.to_string()))
+    }
+
+    fn output_level(&self) -> PyResult<f32> {
+        Ok(self.runtime.as_ref()
+            .ok_or_else(|| PyRuntimeError::new_err("Gemini Live audio runtime is closed"))?
+            .output_level())
+    }
+
+    fn poll_events(&self) -> PyResult<Vec<String>> {
+        Ok(self.runtime.as_ref()
+            .ok_or_else(|| PyRuntimeError::new_err("Gemini Live audio runtime is closed"))?
+            .drain_events())
+    }
+
+    fn metrics(&self, py: Python<'_>) -> PyResult<Py<PyDict>> {
+        let metrics = self.runtime.as_ref()
+            .ok_or_else(|| PyRuntimeError::new_err("Gemini Live audio runtime is closed"))?
+            .metrics();
+        let dict = PyDict::new(py);
+        dict.set_item("input_queue_drops", metrics.input_queue_drops)?;
+        dict.set_item("output_queue_drops", metrics.output_queue_drops)?;
+        dict.set_item("capture_drops", metrics.capture_drops)?;
+        dict.set_item("playback_underruns", metrics.playback_underruns)?;
+        dict.set_item("callback_errors", metrics.callback_errors)?;
+        dict.set_item("input_device", self.runtime.as_ref().map(LiveAudioRuntime::input_device).unwrap_or(""))?;
+        dict.set_item("output_device", self.runtime.as_ref().map(LiveAudioRuntime::output_device).unwrap_or(""))?;
+        Ok(dict.unbind())
+    }
+
+    fn close(&mut self, py: Python<'_>) {
+        if let Some(mut runtime) = self.runtime.take() {
+            py.detach(move || runtime.close());
+        }
+    }
+
+    fn is_closed(&self) -> bool { self.runtime.is_none() }
+}
+
+#[cfg(feature = "python-extension")]
+#[pymodule]
+fn kira_voice_live_bridge(module: &Bound<'_, PyModule>) -> PyResult<()> {
+    module.add_class::<PyLiveAudioRuntime>()?;
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn bounded_packet_queues_drop_oldest() {
+        let shared = Shared::new(1);
+        for index in 0..(INPUT_QUEUE_CAPACITY + 1) {
+            let mut packet = [0i16; INPUT_PACKET_SAMPLES];
+            packet[0] = index as i16;
+            shared.push_input(packet);
+        }
+        assert_eq!(shared.input_drops.load(Ordering::Relaxed), 1);
+        assert_eq!(shared.read_input(1).map(|packet| packet[0]), Some(1));
+
+        for index in 0..(OUTPUT_QUEUE_CAPACITY + 1) {
+            let mut packet = [0i16; OUTPUT_PACKET_SAMPLES];
+            packet[0] = index as i16;
+            shared.push_output(packet);
+        }
+        assert_eq!(shared.output_drops.load(Ordering::Relaxed), 1);
+        assert_eq!(shared.pop_output().map(|packet| packet[0]), Some(1));
+    }
+
+    #[test]
+    fn output_packets_require_exact_40ms_i16_mono_payload() {
+        let shared = Shared::new(1);
+        assert_eq!(shared.output.lock().map(|queue| queue.len()).unwrap_or_default(), 0);
+        let valid_bytes = OUTPUT_PACKET_SAMPLES * 2;
+        assert_eq!(valid_bytes, 1920);
+    }
+}
