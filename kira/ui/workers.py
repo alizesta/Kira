@@ -137,6 +137,19 @@ class SearchWorker(QThread):
                 self.done.emit(self.token, True, websearch.image_research(self.images, self.user_text, self.api_key, self.depth,
                                                                          gemini=self.gemini, fallback=self.fallback, describe=self.describe))
                 return
+            if self.gemini and self.gemini[0]:
+                result = websearch.research(
+                    self.query,
+                    self.api_key,
+                    self.depth,
+                    self.user_text,
+                    gemini=self.gemini,
+                    fallback=self.fallback,
+                    query_rewrite=self.rewrite,
+                )
+                self.done.emit(self.token, True, result)
+                return
+
             if self.rewrite is None:
                 raise websearch.SearchError("مدل عبارت جست‌وجوی کوتاه نساخت؛ متن خام پیام جست‌وجو نشد.")
             try:
@@ -147,10 +160,15 @@ class SearchWorker(QThread):
                 ) from exc
             if not query:
                 raise websearch.SearchError("مدل عبارت جست‌وجوی معتبر نساخت؛ متن خام پیام جست‌وجو نشد.")
-            self.done.emit(self.token, True, websearch.research(
-                query, self.api_key, self.depth, query,
-                gemini=self.gemini, fallback=self.fallback,
-            ))
+            result = websearch.research(
+                query,
+                self.api_key,
+                self.depth,
+                query,
+                gemini=None,
+                fallback=self.fallback,
+            )
+            self.done.emit(self.token, True, result)
         except websearch.SearchError as exc:
             self.done.emit(self.token, False, str(exc))
         except Exception as exc:                                      # noqa: BLE001 - search must never crash the chat
