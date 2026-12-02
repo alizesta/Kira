@@ -69,8 +69,8 @@ The capture worker must recycle each consumed buffer with `CaptureReceiver::recy
 ## Worker-side PCM, DSP and framing (Task 3)
 
 - PCM normalization maps non-finite samples to silence and clamps finite samples to
-  [-1, 1]. Channel conversion supports interleaved channel averaging and mono
-  duplication without per-call allocation.
+  [-1, 1]. Signed I16↔F32 conversion, interleaved channel averaging and mono
+  duplication write into caller-owned buffers without per-call allocation.
 - Linear resampling follows the existing Python implementation in
   kira/local_voice.py::_resample_mono_float32: rounded output length and sample
   positions i * source_rate / target_rate, with endpoint hold. This preserves current
@@ -91,10 +91,10 @@ voiced duration, 25-second maximum segment, 100–4000 Hz band energy, adaptive 
 floor and separate start/stay thresholds with hysteresis. It emits start/barge,
 completed-segment and rejected-noise events without allocating per frame.
 
-Barge-in uses the current CPAL output-level tap supplied by the worker. It learns the
-mic/output ratio for 14 blocks, then requires persistent input above the adaptive
-echo estimate for 12 blocks. It only reports interruption; it does not stop capture,
-mute the microphone or perform AEC.
+Barge-in uses the current CPAL output-level tap supplied by the worker through
+set_playback_reference(). It learns the mic/output ratio for 14 blocks, then requires
+persistent input above the adaptive echo estimate for 12 blocks. The runtime exposes
+a SpeechBargeIn result; it does not stop capture, mute the microphone or perform AEC.
 
 SpectralNoiseReducer ports the segment-wise 512/256 STFT spectral subtraction path
 with quiet-frame median calibration, frequency/time mask smoothing and conservative
