@@ -11,6 +11,7 @@ use std::{
     sync::mpsc::{self, Receiver, RecvTimeoutError, SyncSender, TryRecvError, TrySendError, Sender},
     thread::{self, JoinHandle},
     time::{Duration, Instant},
+    collections::VecDeque,
 };
 
 const MAX_SAMPLE_COUNT: usize = MAX_UTTERANCE_SAMPLES;
@@ -357,10 +358,34 @@ fn asr_worker(
     events: mpsc::Sender<RuntimeEvent>,
 ) {
     let mut host: Option<HostProcess> = None;
-    while let Ok(command) = commands.recv() {
+    let mut pending_jobs = VecDeque::with_capacity(2);
+    loop {
+        let command = if let Some(queued) = pending_jobs.pop_front() {
+            queued
+        } else {
+            match commands.recv() {
+                Ok(command) => command,
+                Err(_) => break,
+            }
+        };
         match command {
             WorkerCommand::Shutdown => break,
             WorkerCommand::Transcribe { job_id, turn_epoch, samples } => {
+                let mut cancelled_before_start = false;
+                loop {
+                    match cancellations.try_recv() {
+                        Ok(cancelled_epoch) if cancelled_epoch == turn_epoch => cancelled_before_start = true,
+                        Ok(_) => {}
+                        Err(TryRecvError::Empty | TryRecvError::Disconnected) => break,
+                    }
+                }
+                if cancelled_before_start {
+                    send_event(&events, RuntimeEvent::AsrError {
+                        turn_epoch, code: "cancelled".to_owned(),
+                        message: "ASR inference was cancelled before it started".to_owned(),
+                    });
+                    continue;
+                }
                 if host.is_none() {
                     match spawn_host(&config) {
                         Ok(process) => host = Some(process),
@@ -434,11 +459,8 @@ fn asr_worker(
                             terminate_host(&mut host);
                             return;
                         }
-                        Ok(WorkerCommand::Transcribe { turn_epoch: queued_epoch, .. }) => {
-                            send_event(&events, RuntimeEvent::AsrError {
-                                turn_epoch: queued_epoch, code: "runtime_incompatible".to_owned(),
-                                message: "ASR worker received an overlapping transcription job".to_owned(),
-                            });
+                        Ok(queued @ WorkerCommand::Transcribe { .. }) => {
+                            pending_jobs.push_back(queued);
                         }
                         Err(RecvTimeoutError::Disconnected) => {
                             terminate_host(&mut host);
