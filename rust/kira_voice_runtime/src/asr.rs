@@ -1,20 +1,19 @@
 //! Process-isolated Shenava CTC integration. All process I/O and decoding run
 //! on a dedicated worker thread; capture/DSP callbacks never wait for ASR.
 use crate::{AudioError, AudioFrame, AudioResult, AudioSpec, RuntimeEvent, SampleFormat};
+use kira_voice_asr_protocol::{MAX_PROTOCOL_LINE_BYTES, MAX_UTTERANCE_SAMPLES, SHENAVA_SAMPLE_RATE};
 use serde_json::{json, Value};
 use std::{
     env,
-    fs,
     io::{self, BufRead, Write},
-    path::{Path, PathBuf},
+    path::PathBuf,
     process::{Child, ChildStdin, Command, Stdio},
     sync::mpsc::{self, Receiver, RecvTimeoutError, SyncSender, TryRecvError},
     thread::{self, JoinHandle},
     time::{Duration, Instant},
 };
 
-const MAX_SAMPLE_COUNT: usize = 400_000;
-const MAX_PROTOCOL_LINE_BYTES: usize = 16 * 1024 * 1024;
+const MAX_SAMPLE_COUNT: usize = MAX_UTTERANCE_SAMPLES;
 const READY_TIMEOUT: Duration = Duration::from_secs(120);
 const DEFAULT_INFERENCE_TIMEOUT: Duration = Duration::from_secs(30);
 
@@ -129,7 +128,7 @@ impl crate::AsrEngine for SherpaAsrEngine {
         if self.active_turn.is_some() {
             return Err(AudioError::InvalidState("an ASR turn is already active"));
         }
-        if input_spec.sample_rate_hz() != 16_000
+        if input_spec.sample_rate_hz() != SHENAVA_SAMPLE_RATE
             || input_spec.channels() != 1
             || input_spec.format() != SampleFormat::F32
         {
@@ -145,7 +144,7 @@ impl crate::AsrEngine for SherpaAsrEngine {
         if frame.metadata.turn_epoch != active_epoch {
             return Err(AudioError::Cancelled { turn_epoch: frame.metadata.turn_epoch });
         }
-        if frame.spec.sample_rate_hz() != 16_000
+        if frame.spec.sample_rate_hz() != SHENAVA_SAMPLE_RATE
             || frame.spec.channels() != 1
             || frame.spec.format() != SampleFormat::F32
         {
@@ -270,12 +269,18 @@ fn spawn_host(config: &SherpaAsrConfig) -> Result<HostProcess, String> {
         .stderr(Stdio::null())
         .spawn()
         .map_err(|error| format!("runtime_missing: could not start Sherpa host: {error}"))?;
-    let stdin = child.stdin.take()
-        .ok_or_else(|| "runtime_incompatible: Sherpa host stdin is unavailable".to_owned())?;
-    let stdout = child.stdout.take()
-        .ok_or_else(|| "runtime_incompatible: Sherpa host stdout is unavailable".to_owned())?;
+    let Some(stdin) = child.stdin.take() else {
+        let _ = child.kill();
+        let _ = child.wait();
+        return Err("runtime_incompatible: Sherpa host stdin is unavailable".to_owned());
+    };
+    let Some(stdout) = child.stdout.take() else {
+        let _ = child.kill();
+        let _ = child.wait();
+        return Err("runtime_incompatible: Sherpa host stdout is unavailable".to_owned());
+    };
     let (response_tx, response_rx) = mpsc::channel();
-    thread::Builder::new()
+    if let Err(error) = thread::Builder::new()
         .name("Kira-Sherpa-ASR-IPC".to_owned())
         .spawn(move || {
             let mut reader = io::BufReader::new(stdout);
@@ -295,11 +300,25 @@ fn spawn_host(config: &SherpaAsrConfig) -> Result<HostProcess, String> {
                 }
             }
         })
-        .map_err(|error| format!("runtime_missing: could not start Sherpa IPC reader: {error}"))?;
+    {
+        let _ = child.kill();
+        let _ = child.wait();
+        return Err(format!("runtime_missing: could not start Sherpa IPC reader: {error}"));
+    }
     let mut host = HostProcess { child, stdin, responses: response_rx };
-    let ready_line = host.responses.recv_timeout(READY_TIMEOUT)
-        .map_err(|error| format!("initialization_failed: Sherpa host readiness failed: {error}"))?
-        .map_err(|error| format!("runtime_incompatible: {error}"))?;
+    let ready_line = match host.responses.recv_timeout(READY_TIMEOUT) {
+        Ok(Ok(line)) => line,
+        Ok(Err(error)) => {
+            let _ = host.child.kill();
+            let _ = host.child.wait();
+            return Err(format!("runtime_incompatible: {error}"));
+        }
+        Err(error) => {
+            let _ = host.child.kill();
+            let _ = host.child.wait();
+            return Err(format!("initialization_failed: Sherpa host readiness failed: {error}"));
+        }
+    };
     let ready: Value = serde_json::from_str(&ready_line)
         .map_err(|error| format!("protocol_error: invalid Sherpa ready response: {error}"))?;
     if ready.get("kind").and_then(Value::as_str) != Some("ready")
@@ -360,7 +379,7 @@ fn asr_worker(
                     "op": "transcribe",
                     "job_id": job_id,
                     "turn_epoch": turn_epoch,
-                    "sample_rate": 16_000,
+                    "sample_rate": SHENAVA_SAMPLE_RATE,
                     "samples": samples,
                 });
                 let serialized = match serde_json::to_string(&request) {
