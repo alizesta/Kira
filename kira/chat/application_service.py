@@ -893,7 +893,7 @@ class ChatApplicationService:
         owner = str(session_id or "").strip()
         if not owner:
             raise ValueError("session_id must not be empty")
-        if self._active_by_session.get(owner) or self.pending_count(owner):
+        if self._active_by_session.get(owner) or self.has_pending_work(owner):
             raise RuntimeError("Finish or stop the current response before replacing its turn")
         deleted = self._history.delete_turn_messages(
             turn_id,
