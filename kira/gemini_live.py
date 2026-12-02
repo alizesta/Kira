@@ -84,6 +84,46 @@ def build_live_system_instruction(settings: dict, *, vision_guidance: str = "") 
         parts.append(visual)
     return "\n\n".join(part for part in parts if part)
 
+
+def build_live_connect_config(types, settings: dict, *, model: str, system_instruction: str = ""):
+    """Build the Live API config with explicit language and low-latency turn detection."""
+    language_code = live_language_code(settings)
+    speech_values = {
+        "voice_config": types.VoiceConfig(
+            prebuilt_voice_config=types.PrebuiltVoiceConfig(
+                voice_name=str((settings or {}).get("gemini_voice") or "Zephyr")
+            )
+        )
+    }
+    if language_code:
+        speech_values["language_code"] = language_code
+    transcription_values = {"language_codes": [language_code]} if language_code else {}
+    config_values = {
+        "response_modalities": ["AUDIO"],
+        "speech_config": types.SpeechConfig(**speech_values),
+        "input_audio_transcription": types.AudioTranscriptionConfig(**transcription_values),
+        "output_audio_transcription": types.AudioTranscriptionConfig(),
+        "realtime_input_config": types.RealtimeInputConfig(
+            automatic_activity_detection=types.AutomaticActivityDetection(
+                start_of_speech_sensitivity=types.StartSensitivity.START_SENSITIVITY_HIGH,
+                end_of_speech_sensitivity=types.EndSensitivity.END_SENSITIVITY_HIGH,
+                prefix_padding_ms=120,
+                silence_duration_ms=480,
+            ),
+            activity_handling=types.ActivityHandling.START_OF_ACTIVITY_INTERRUPTS,
+            turn_coverage=types.TurnCoverage.TURN_INCLUDES_ONLY_ACTIVITY,
+        ),
+    }
+    if system_instruction:
+        config_values["system_instruction"] = str(system_instruction)
+    proactivity_type = getattr(types, "ProactivityConfig", None)
+    model_supports_proactive_audio = str(model or "").casefold() not in GEMINI_LIVE_MODELS_WITHOUT_PROACTIVE_AUDIO
+    if (callable(proactivity_type) and model_supports_proactive_audio
+            and bool((settings or {}).get("gemini_live_proactive_audio", True))):
+        config_values["proactivity"] = proactivity_type(proactive_audio=True)
+    return types.LiveConnectConfig(**config_values)
+
+
 class LiveVideoFrameGate:
     """Validate JPEG frames and enforce a one-frame-per-second ceiling."""
 
@@ -455,41 +495,12 @@ class GeminiLiveWorker(QThread):
         self._input_chunks = asyncio.Queue(MAX_INPUT_CHUNKS)
         self._video_chunks = asyncio.Queue(MAX_VIDEO_CHUNKS)
         self._send_lock = asyncio.Lock()
-        language_code = live_language_code(self.settings)
-        speech_values = {
-            "voice_config": types.VoiceConfig(
-                prebuilt_voice_config=types.PrebuiltVoiceConfig(
-                    voice_name=str(self.settings.get("gemini_voice") or "Zephyr")
-                )
-            )
-        }
-        if language_code:
-            speech_values["language_code"] = language_code
-        transcription_values = {"language_codes": [language_code]} if language_code else {}
-        config_values = {
-            "response_modalities": ["AUDIO"],
-            "speech_config": types.SpeechConfig(**speech_values),
-            "input_audio_transcription": types.AudioTranscriptionConfig(**transcription_values),
-            "output_audio_transcription": types.AudioTranscriptionConfig(),
-            "realtime_input_config": types.RealtimeInputConfig(
-                automatic_activity_detection=types.AutomaticActivityDetection(
-                    start_of_speech_sensitivity=types.StartSensitivity.START_SENSITIVITY_HIGH,
-                    end_of_speech_sensitivity=types.EndSensitivity.END_SENSITIVITY_HIGH,
-                    prefix_padding_ms=120,
-                    silence_duration_ms=480,
-                ),
-                activity_handling=types.ActivityHandling.START_OF_ACTIVITY_INTERRUPTS,
-                turn_coverage=types.TurnCoverage.TURN_INCLUDES_ONLY_ACTIVITY,
-            ),
-        }
-        if self.system_instruction:
-            config_values["system_instruction"] = self.system_instruction
-        proactivity_type = getattr(types, "ProactivityConfig", None)
-        model_supports_proactive_audio = self.model.casefold() not in GEMINI_LIVE_MODELS_WITHOUT_PROACTIVE_AUDIO
-        if (callable(proactivity_type) and model_supports_proactive_audio
-                and bool(self.settings.get("gemini_live_proactive_audio", True))):
-            config_values["proactivity"] = proactivity_type(proactive_audio=True)
-        config = types.LiveConnectConfig(**config_values)
+        config = build_live_connect_config(
+            types,
+            self.settings,
+            model=self.model,
+            system_instruction=self.system_instruction,
+        )
         mic_device = _device_index(sd, self.settings.get("mic_device", ""), input_device=True)
         output_device = _device_index(sd, self.settings.get("output_device", ""), input_device=False)
         async with client.aio.live.connect(model=self.model, config=config) as session:
