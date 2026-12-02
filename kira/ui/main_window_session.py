@@ -1504,6 +1504,20 @@ class SessionController(WindowFeatureController):
                 conversation_id=conversation_id,
             ) if remaining_count else []
             session.view.clear()
+            action_caches = getattr(session, "_chat_action_texts_by_conversation", {})
+            if isinstance(action_caches, dict):
+                action_cache = action_caches.get(conversation_id)
+                if isinstance(action_cache, dict):
+                    action_cache.clear()
+            # Drop transient state derived from the removed turn before restoring
+            # the surviving transcript or dispatching its replacement.
+            session._turn_extra = None
+            session._turn_attach_kinds = []
+            session._tool_plan = None
+            session._web_found = None
+            session._brain_user_text = ""
+            session._brain_mode_name = None
+            session._eye_auto_turn = None
             was_suppressed = getattr(self, "_suppress_conversation_refresh", False)
             self._suppress_conversation_refresh = True
             try:
