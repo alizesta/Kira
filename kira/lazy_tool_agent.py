@@ -181,29 +181,11 @@ class LazyToolAgent:
         if mode == "off":
             return None
 
-        from .tools import protocol
-
-        detected = protocol.detect_categories(text)
-        instance = self._instance
-        owner = str(session_id or "")
-        if instance is not None:
-            context = getattr(instance.registry, "web_context", None)
-            current = context.store.current() if context is not None else None
-            if (
-                current is not None
-                and current.status == "paused"
-                and len(str(text or "").split()) <= 6
-                and __import__("re").search(r"ادامه|بده|بزن|continue|resume", str(text or ""), __import__("re").I)
-            ):
-                detected.add("web")
-        # In normal auto mode every turn receives the same compact, category-neutral
-        # capability index. The model decides whether tools are needed; local keyword
-        # detection must never prevent an ordinary request from reaching ToolAgent.
-        # Competitive Game Mode remains an explicit restriction: only detected web
-        # requests may pass through while that mode is active.
-        if self._pending_competitive_safe_mode and "web" not in detected:
-            return None
-        return self._get().plan(text, session_id=owner)
+        # The model decides whether tools are needed. Category detection must not
+        # gate entry here, including for colloquial weather and search requests.
+        # Competitive Game Mode restrictions are enforced inside ToolAgent's plan
+        # and execution guard, so they do not depend on a keyword match either.
+        return self._get().plan(text, session_id=str(session_id or ""))
 
     def request_cancel(self, *args: Any, **kwargs: Any) -> bool:
         """A not-yet-created agent has no running requests to cancel."""
