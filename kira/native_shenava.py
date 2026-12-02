@@ -24,7 +24,7 @@ class NativeASRError(RuntimeError):
 
 class ShenavaNativeWorker:
     STARTUP_TIMEOUT_SECONDS = 120.0
-    MAX_AUDIO_SECONDS = 30
+    MAX_AUDIO_SECONDS = 25
     MAX_SAMPLES = 16_000 * MAX_AUDIO_SECONDS
 
     def __init__(self) -> None:
@@ -175,9 +175,21 @@ class ShenavaNativeWorker:
         try:
             ready = self._read_line(self.STARTUP_TIMEOUT_SECONDS)
             if ready.get("kind") != "ready" or not ready.get("ok"):
+                code = str(ready.get("error_code") or "initialization_failed")
+                if code not in {
+                    "runtime_missing", "runtime_incompatible", "model_missing",
+                    "validation_failed", "initialization_failed", "inference_failed",
+                    "inference_timeout", "cancelled", "protocol_error",
+                }:
+                    code = "initialization_failed"
                 raise NativeASRError(
-                    str(ready.get("error_code") or "initialization_failed"),
+                    code,
                     str(ready.get("error") or "Native Shenava worker initialization failed"),
+                )
+            if ready.get("supports_partial") is True:
+                raise NativeASRError(
+                    "runtime_incompatible",
+                    "Shenava CTC host must not advertise incremental partial transcripts",
                 )
         except Exception:
             self._discard_process()
@@ -198,7 +210,7 @@ class ShenavaNativeWorker:
         if samples.size == 0:
             return ""
         if samples.size > self.MAX_SAMPLES:
-            raise NativeASRError("invalid_audio_length", "Shenava segments are limited to 30 seconds")
+            raise NativeASRError("validation_failed", "Shenava segments are limited to 25 seconds")
         samples = np.nan_to_num(samples, nan=0.0, posinf=0.0, neginf=0.0)
         samples = np.clip(samples, -1.0, 1.0)
         values = samples.tolist()
@@ -228,12 +240,23 @@ class ShenavaNativeWorker:
                 self._discard_process()
                 raise NativeASRError("runtime_incompatible", f"Native Shenava IPC failed: {exc}") from exc
 
-            if response.get("kind") != "result" or response.get("job_id") != job_id:
+            if (
+                response.get("kind") != "result"
+                or response.get("job_id") != job_id
+                or response.get("turn_epoch") != job_id
+            ):
                 self._discard_process()
-                raise NativeASRError("runtime_incompatible", "Native Shenava returned a mismatched job response")
+                raise NativeASRError("runtime_incompatible", "Native Shenava returned a mismatched job/turn response")
             if not response.get("ok"):
+                code = str(response.get("error_code") or "inference_failed")
+                if code not in {
+                    "runtime_missing", "runtime_incompatible", "model_missing",
+                    "validation_failed", "initialization_failed", "inference_failed",
+                    "inference_timeout", "cancelled", "protocol_error",
+                }:
+                    code = "inference_failed"
                 raise NativeASRError(
-                    str(response.get("error_code") or "inference_failed"),
+                    code,
                     str(response.get("error") or "Native Shenava inference failed"),
                 )
             text = response.get("text")
