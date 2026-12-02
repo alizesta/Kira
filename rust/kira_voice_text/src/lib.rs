@@ -22,7 +22,7 @@ pub use numbers::{expand_persian_numbers, persian_number_words};
 pub use pcm::{envelope_i16, join_wav_with_pauses, prepend_wav_silence, WavPcm};
 pub use prosody::{resolve_prosody, ProsodyProfile};
 pub use speech_text::{clean_transcript, grace_for, is_hallucination, merge_text};
-pub use split::{split_sentences, StreamSplitter};
+pub use split::{split_sentences, strip_think, StreamSplitter};
 
 #[cfg(test)]
 mod golden_vectors {
