@@ -548,7 +548,33 @@ async fn run_one_session(
                             control.reconnect_delay_ms.store(parse_duration_ms(time_left).saturating_sub(250).clamp(50, 1_000), Ordering::Release);
                             return SessionExit::Reconnect("Gemini Live requested graceful reconnect".to_owned());
                         }
-                        if let Some(content) = value.get("serverContent") {
+                        let content = value.get("serverContent");
+                        let input_transcription = content.and_then(|item| item.get("inputTranscription"))
+                            .or_else(|| value.get("inputTranscription"));
+                        if let Some(transcript) = input_transcription {
+                            let text = transcript.get("text").and_then(Value::as_str).unwrap_or("");
+                            if !text.is_empty() {
+                                pending_response_since = Some(Instant::now());
+                            }
+                            input_transcript.push_str(text);
+                            if let Some(language) = transcript.get("languageCode").and_then(Value::as_str) {
+                                input_language = language.to_owned();
+                            }
+                        }
+                        let output_transcription = content.and_then(|item| item.get("outputTranscription"))
+                            .or_else(|| value.get("outputTranscription"));
+                        if let Some(transcript) = output_transcription {
+                            let text = transcript.get("text").and_then(Value::as_str).unwrap_or("");
+                            if !text.is_empty() {
+                                pending_response_since = None;
+                            }
+                            output_transcript.push_str(text);
+                            if let Some(language) = transcript.get("languageCode").and_then(Value::as_str) {
+                                output_language = language.to_owned();
+                            }
+                        }
+
+                        if let Some(content) = content {
                             let interrupted = content.get("interrupted").and_then(Value::as_bool).unwrap_or(false);
                             if interrupted {
                                 output_assembler.clear();
@@ -594,30 +620,6 @@ async fn run_one_session(
                                             Err(error) => return SessionExit::Fatal(format!("Could not queue Gemini audio output: {error}")),
                                         }
                                     }
-                                }
-                            }
-                            if let Some(transcript) = content.get("inputTranscription")
-                                .or_else(|| value.get("inputTranscription"))
-                            {
-                                let text = transcript.get("text").and_then(Value::as_str).unwrap_or("");
-                                if !text.is_empty() {
-                                    pending_response_since = Some(Instant::now());
-                                }
-                                input_transcript.push_str(text);
-                                if let Some(language) = transcript.get("languageCode").and_then(Value::as_str) {
-                                    input_language = language.to_owned();
-                                }
-                            }
-                            if let Some(transcript) = content.get("outputTranscription")
-                                .or_else(|| value.get("outputTranscription"))
-                            {
-                                let text = transcript.get("text").and_then(Value::as_str).unwrap_or("");
-                                if !text.is_empty() {
-                                    pending_response_since = None;
-                                }
-                                output_transcript.push_str(text);
-                                if let Some(language) = transcript.get("languageCode").and_then(Value::as_str) {
-                                    output_language = language.to_owned();
                                 }
                             }
                             if content.get("waitingForInput").and_then(Value::as_bool).unwrap_or(false) {
