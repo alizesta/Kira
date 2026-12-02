@@ -91,7 +91,7 @@ def _other_characters_block(settings, active_character_id: str) -> str:
     lines.append(
         "You may refer to them, but never access, quote, or claim knowledge of their private chats, notes, or memories."
     )
-    return "\\n".join(lines)[:399]
+    return "\n".join(lines)
 
 
 _VOICE_GUIDANCE = {
