@@ -183,6 +183,7 @@ Crate/module names are a starting proposal, not permission to duplicate an exist
 - Ported Persian normalization/technical-name pronunciation, ASR normalization and transcript filters, Persian number/date/time expansion, prosody tables and clause splitting, sentence streaming/think-tag filtering, LeakGuard block/note cleaning, WAV join/leading silence, and RMS envelope extraction.
 - Added in-process interleaved-i16 gain and WSOLA pitch shift (±0.55 semitones) with exact output frame count. WAV parsing, PCM processing, and WAV encoding all run in Rust; Python/ffmpeg remains only the fallback. Rust returns an explicit error rather than silently saturating on clipping.
 - Added optional PyO3 exports and `KIRA_VOICE_TEXT_RUST=1` switch. Python remains the default in `voice.py`, `local_voice.py`, and `listener.py`; no default cutover was made.
+- Static review removed all non-test Rust `.unwrap()`/`.expect()` calls; regex initialization failure paths now degrade safely.
 - Updated `scripts/build_rust_extension.bat` to build/install the optional wheel and run a dedicated import/WAV/streaming smoke script.
 - Added JSON golden-vector generator sourced from the existing Python functions. The checked-in corpus is seeded; the generator has not been run by the agent.
 - `rust/Cargo.lock` was not regenerated: the workspace lockfile is already awaiting the Task 2 owner build/lockfile pass. The owner build will resolve the new crate dependencies as well.
