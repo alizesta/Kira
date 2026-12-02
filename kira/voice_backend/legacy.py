@@ -135,12 +135,13 @@ class LegacyVoiceBackend:
 
     def _connect_speaker_events(self) -> None:
         speaker = getattr(self.voice_service, "speaker", None)
-        _connect_signal(speaker, "started", lambda: self._emit("PlaybackStarted"), self._speaker_connections)
-        _connect_signal(speaker, "finished", lambda: self._emit("PlaybackFinished"), self._speaker_connections)
-        _connect_signal(speaker, "cancelled", lambda: self._emit("PlaybackInterrupted"), self._speaker_connections)
+        epoch = lambda: max(0, int(getattr(speaker, "_gen", 0) or 0))
+        _connect_signal(speaker, "started", lambda: self._emit("PlaybackStarted", turn_epoch=epoch()), self._speaker_connections)
+        _connect_signal(speaker, "finished", lambda: self._emit("PlaybackFinished", turn_epoch=epoch()), self._speaker_connections)
+        _connect_signal(speaker, "cancelled", lambda: self._emit("PlaybackInterrupted", turn_epoch=epoch()), self._speaker_connections)
         _connect_signal(speaker, "level", self._on_speaker_level, self._speaker_connections)
         _connect_signal(speaker, "error", lambda message: self._emit(
-            "Error", code="tts_failed", message=str(message), recoverable=True
+            "Error", operation="tts", code="tts_failed", message=str(message)
         ), self._speaker_connections)
 
     def _on_speaker_level(self, value: Any) -> None:
@@ -158,7 +159,14 @@ class LegacyVoiceBackend:
             captured_frames=self._last_levels.captured_frames,
             played_frames=self._last_levels.played_frames,
         )
-        self._emit("Levels", output_rms=level)
+        self._emit(
+            "MetricsSnapshot",
+            captured_frames=self._last_levels.captured_frames,
+            played_frames=self._last_levels.played_frames,
+            dropped_frames=self._last_levels.dropped_frames,
+            underruns=self._last_levels.underruns,
+            output_rms=level,
+        )
 
     @staticmethod
     def _endpoint_from_input_entry(item: Mapping[str, Any]) -> EndpointId:
@@ -312,8 +320,10 @@ class LegacyVoiceBackend:
         if output_device is not None:
             updates["output_device"] = self._device_setting_value(output_device, "output")
         self.update_settings(updates)
-        self._emit("DeviceSelected", input_device=self.settings.get("mic_device", ""),
-                   output_device=self.settings.get("output_device", ""))
+        if input_device is not None:
+            self._emit("DeviceSelected", input=True, device_id=self.settings.get("mic_device", ""))
+        if output_device is not None:
+            self._emit("DeviceSelected", input=False, device_id=self.settings.get("output_device", ""))
         return self.list_devices()
 
     def engine_catalog(self) -> list[EngineStatus]:
@@ -501,10 +511,9 @@ class LegacyVoiceBackend:
                 recoverable=str(getattr(exc, "code", "")) not in {"unsupported_engine", "model_missing"},
                 engine_id=str(getattr(exc, "engine_id", "")),
             )
-            self._emit("AsrError", code=error.code, message=error.message,
-                       recoverable=error.recoverable, engine_id=error.engine_id)
+            self._emit("AsrError", turn_epoch=0, code=error.code, message=error.message)
             raise
-        self._emit("TranscriptFinal", role="user", text=str(result or ""))
+        self._emit("TranscriptFinal", turn_epoch=0, role="user", text=str(result or ""))
         return str(result or "")
 
     def start_mic_test(self) -> bool:
@@ -554,7 +563,7 @@ class LegacyVoiceBackend:
             connect = getattr(signal, "connect", None)
             if callable(connect):
                 if event_name.startswith("Transcript"):
-                    callback = lambda text, kind=event_name: self._emit(kind, role="user", text=str(text))
+                    callback = lambda text, kind=event_name: self._emit(kind, turn_epoch=0, role="user", text=str(text))
                 elif event_name == "StateChanged":
                     callback = lambda state: self._emit("StateChanged", state=str(state))
                 else:
@@ -565,7 +574,7 @@ class LegacyVoiceBackend:
                 except (RuntimeError, TypeError):
                     continue
         _connect_signal(listener, "error", lambda message: self._emit(
-            "AsrError", code="mic_test_failed", message=str(message), recoverable=True
+            "AsrError", turn_epoch=0, code="mic_test_failed", message=str(message)
         ), self._listener_connections)
         _connect_signal(listener, "finished", lambda: self._on_mic_test_finished(listener), self._listener_connections)
         self._mic_test_listener = listener
