@@ -240,6 +240,8 @@ impl WavSynthesisBackend for PiperProcessBackend {
             "request_id": request.request_id,
             "turn_epoch": request.turn_epoch,
             "sentence_index": sentence_index,
+            "character_id": request.character_id,
+            "voice_id": profile.voice_id.as_deref().unwrap_or(""),
             "text": request.text,
             "output_path": output_path.to_string_lossy(),
             "model_path": profile.model_id.as_deref().unwrap_or(""),
