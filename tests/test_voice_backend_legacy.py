@@ -74,9 +74,27 @@ class FakeVoiceService:
         self.tts_bridge = type("Bridge", (), {"backends": {}})()
         self.is_active = False
 
-    def speak(self, text, *, character_id=None):
-        self.speaker.speak(text, character_id=character_id)
+    def speak(self, text, *, character_id=None, emotion=None):
+        self.speaker.speak(text, character_id=character_id, emotion=emotion)
         return True
+
+    def stream_reset(self, character_id=None):
+        self.stream_character = character_id
+
+    def stream_text(self, text, final=False, *, character_id=None):
+        self.stream_value = (text, final, character_id)
+
+    def stream_end(self):
+        self.stream_finished = True
+
+    def set_character_tts_profile(self, character_id, profile):
+        self.profile_value = (character_id, profile)
+
+    def start_recording(self):
+        self.recording = True
+
+    def stop_recording(self):
+        self.recording = False
 
     def stop_speaking(self):
         self.speaker.stop()
@@ -222,6 +240,24 @@ class LegacyVoiceBackendTests(unittest.TestCase):
         self.assertIs(self.settings["character_tts_profiles"], self.profiles)
         with self.assertRaisesRegex(ValueError, "version"):
             self.backend.apply_settings_snapshot({"schema_version": 99, "values": {}})
+
+    def test_typed_facade_exposes_speech_streaming_and_character_profile_commands(self):
+        self.backend.speak("سلام", character_id="mika", emotion={"happy": 0.8})
+        self.assertEqual(self.service.speaker.spoken[-1][0], "سلام")
+        self.backend.stream_reset("ren")
+        self.backend.stream_text("درود", final=True, character_id="ren")
+        self.backend.stream_end()
+        self.backend.set_character_profile("mika", {"engine": "kitten"})
+        self.assertEqual(self.service.stream_character, "ren")
+        self.assertEqual(self.service.stream_value, ("درود", True, "ren"))
+        self.assertTrue(self.service.stream_finished)
+        self.assertEqual(self.service.profile_value, ("mika", {"engine": "kitten"}))
+
+    def test_typed_facade_start_stop_lifecycle_delegates_to_application_service(self):
+        self.assertTrue(self.backend.start())
+        self.assertTrue(self.service.recording)
+        self.assertTrue(self.backend.stop())
+        self.assertFalse(self.service.recording)
 
     def test_asr_file_transcription_and_levels(self):
         self.assertEqual(self.backend.transcribe_file("sample.wav"), "سلام")
