@@ -1,10 +1,10 @@
 """Single authority for local ASR selection and engine lifecycle."""
 from __future__ import annotations
-import os
 from threading import RLock
 from typing import Any, Protocol
 
 from .native_shenava import NativeASRError
+from .voice_backend.native_flags import resolve_native_flag
 
 
 class ASRError(RuntimeError):
@@ -40,11 +40,23 @@ class ShenavaASRAdapter:
         from .native_shenava import ShenavaNativeWorker
         self._worker = ShenavaNativeWorker()
         self._runtime_worker = None
+        self._backend_kind = None
+        self._settings: dict[str, Any] = {}
 
-    @staticmethod
-    def _native_enabled():
-        value = str(os.environ.get("KIRA_ASR_RUST", "0")).strip().casefold()
-        return value not in {"", "0", "false", "no", "off", "disabled"}
+    def set_settings(self, settings=None):
+        if settings is not None:
+            self._settings = settings if isinstance(settings, dict) else {}
+
+    def _native_flag(self):
+        return resolve_native_flag("asr", self._settings)
+
+    def _native_enabled(self):
+        return self._native_flag().enabled
+
+    def configuration_key(self, settings=None):
+        if settings is not None:
+            self.set_settings(settings)
+        return self._native_flag().enabled
 
     @property
     def default_model(self) -> str:
@@ -71,7 +83,12 @@ class ShenavaASRAdapter:
 
     def _runtime_status(self):
         if self._native_enabled():
-            from .native_shenava import ShenavaNativeWorker
+            flag = self._native_flag()
+            if not flag.available:
+                return False, "", "runtime_missing"
+            from .native_shenava import RustRuntimeShenavaWorker, ShenavaNativeWorker
+            if RustRuntimeShenavaWorker.available():
+                return True, "kira_voice_asr_bridge", ""
             try:
                 host = ShenavaNativeWorker.resolve_host_path()
             except FileNotFoundError:
@@ -147,23 +164,33 @@ class ShenavaASRAdapter:
     def initialize(self, model_id: str):
         if not self._native_enabled():
             from . import local_voice
+            self._backend_kind = "python"
             return local_voice.load_shenava(model_id)
         try:
             from .native_shenava import RustRuntimeShenavaWorker
             if RustRuntimeShenavaWorker.available():
                 self._runtime_worker = RustRuntimeShenavaWorker()
-                return self._runtime_worker.initialize(model_id)
-            return self._worker.initialize(model_id)
+                result = self._runtime_worker.initialize(model_id)
+                self._backend_kind = "rust_runtime"
+                return result
+            result = self._worker.initialize(model_id)
+            self._backend_kind = "native_host"
+            return result
         except FileNotFoundError as exc:
+            self._backend_kind = None
             raise ASRError("runtime_missing", str(exc), engine_id=self.engine_id, model_id=model_id) from exc
         except NativeASRError as exc:
+            self._backend_kind = None
             raise ASRError(exc.code, str(exc), engine_id=self.engine_id, model_id=model_id) from exc
         except Exception as exc:
+            self._backend_kind = None
             raise ASRError("initialization_failed", f"راه‌اندازی موتور native شنوا ناموفق بود: {exc}",
                            engine_id=self.engine_id, model_id=model_id) from exc
 
     def transcribe(self, audio, sample_rate, model_id):
-        if not self._native_enabled():
+        if self._backend_kind == "python" or (
+            self._backend_kind is None and not self._native_enabled()
+        ):
             from . import local_voice
             return local_voice.transcribe_shenava(audio, sample_rate, model_id)
         try:
@@ -193,7 +220,9 @@ class ShenavaASRAdapter:
         return self._runtime_worker is not None
 
     def transcribe_file(self, path, model_id):
-        if not self._native_enabled():
+        if self._backend_kind == "python" or (
+            self._backend_kind is None and not self._native_enabled()
+        ):
             from . import local_voice
             return local_voice.transcribe_shenava_file(path, model_id)
         from . import local_voice
@@ -207,21 +236,32 @@ class ShenavaASRAdapter:
         )
 
     def cancel_current(self):
-        if not self._native_enabled():
+        if self._backend_kind == "python" or (
+            self._backend_kind is None and not self._native_enabled()
+        ):
             return False
         worker = self._runtime_worker or self._worker
         return worker.cancel_current()
 
     def shutdown(self):
-        if self._native_enabled():
+        backend_kind = self._backend_kind
+        if backend_kind in {"rust_runtime", "native_host"}:
             worker, self._runtime_worker = self._runtime_worker, None
             if worker is not None:
                 worker.shutdown()
             else:
                 self._worker.shutdown()
-        else:
+        elif backend_kind == "python":
             from . import local_voice
             local_voice.unload_shenava()
+        else:
+            # No backend was initialized, but retain the legacy cleanup semantics.
+            if self._native_enabled():
+                self._worker.shutdown()
+            else:
+                from . import local_voice
+                local_voice.unload_shenava()
+        self._backend_kind = None
 
 
 class ASRManager:
@@ -233,8 +273,24 @@ class ASRManager:
         self._active_model = ""
         self._state = "idle"
         self._last_error: ASRError | None = None
+        self._settings: dict[str, Any] = {}
+        self._active_config_key = None
         for adapter in adapters if adapters is not None else (ShenavaASRAdapter(),):
             self.register(adapter)
+
+    def set_settings(self, settings=None):
+        """Share the live Voice settings with adapters that expose optional configuration."""
+        if settings is not None:
+            self._settings = settings if isinstance(settings, dict) else {}
+        for adapter in self._adapters.values():
+            setter = getattr(adapter, "set_settings", None)
+            if callable(setter):
+                setter(self._settings)
+
+    @staticmethod
+    def _configuration_key(adapter, settings):
+        resolver = getattr(adapter, "configuration_key", None)
+        return resolver(settings) if callable(resolver) else None
 
     def register(self, adapter: ASRAdapter):
         engine_id = str(getattr(adapter, "engine_id", "") or "").strip().lower()
@@ -247,12 +303,13 @@ class ASRManager:
                 raise RuntimeError("Cannot replace the active ASR adapter")
             self._adapters[engine_id] = adapter
 
-    def catalog(self):
+    def catalog(self, settings=None):
+        self.set_settings(settings)
         with self._lock:
             return [dict(adapter.catalog_entry()) for adapter in self._adapters.values()]
 
     def select(self, settings=None):
-        values = settings or {}
+        values = settings if settings is not None else self._settings
         engine_id = str(values.get("local_voice_asr_backend") or "shenava").strip().lower()
         adapter = self._adapters.get(engine_id)
         model_id = str(values.get("local_voice_asr_model") or "").strip()
@@ -265,14 +322,17 @@ class ASRManager:
         return engine_id, model_id
 
     def discover(self, settings=None):
+        self.set_settings(settings)
+        values = settings if settings is not None else self._settings
         try:
-            engine_id, model_id = self.select(settings)
+            engine_id, model_id = self.select(values)
         except ASRError as exc:
             return {"engine_id": exc.engine_id, "engine_name": "موتور پشتیبانی‌نشده",
                     "model_id": exc.model_id, "runtime_installed": False, "model_ready": False,
                     "ready": False, "initialized": False, "state": "unavailable",
                     "capabilities": [], "error_code": exc.code, "error_message": str(exc)}
         adapter = self._adapters[engine_id]
+        config_key = self._configuration_key(adapter, values)
         try:
             snapshot = dict(adapter.inspect(model_id))
         except Exception as exc:
@@ -281,7 +341,11 @@ class ASRManager:
                         "ready": False, "capabilities": sorted(adapter.capabilities),
                         "error_code": "discovery_failed", "error_message": f"{type(exc).__name__}: {exc}"}
         with self._lock:
-            active = self._active_adapter is adapter and self._active_model == model_id
+            active = (
+                self._active_adapter is adapter
+                and self._active_model == model_id
+                and self._active_config_key == config_key
+            )
             error_matches_selection = bool(
                 self._last_error is not None
                 and self._last_error.engine_id == engine_id
@@ -323,18 +387,21 @@ class ASRManager:
             return f"ASR نامعتبر · {exc.engine_id or 'unknown'}"
 
     def initialize(self, settings=None):
+        self.set_settings(settings)
+        values = settings if settings is not None else self._settings
         with self._lock:
             try:
-                engine_id, model_id = self.select(settings)
+                engine_id, model_id = self.select(values)
             except ASRError as exc:
                 if self._active_adapter is not None:
                     self._shutdown_locked()
                 self._state, self._last_error = "failed", exc
                 raise
             adapter = self._adapters[engine_id]
+            config_key = self._configuration_key(adapter, values)
             if (self._active_adapter is adapter and self._active_model == model_id
-                    and self._state != "failed"):
-                return self.discover(settings)
+                    and self._active_config_key == config_key and self._state != "failed"):
+                return self.discover(values)
             if self._active_adapter is not None:
                 self._shutdown_locked()
             self._state = "validating"
@@ -370,10 +437,13 @@ class ASRManager:
                 self._state, self._last_error = "failed", error
                 raise error from exc
             self._active_adapter, self._active_model = adapter, model_id
+            self._active_config_key = config_key
             self._state, self._last_error = "ready", None
-            return self.discover(settings)
+            return self.discover(values)
 
     def _ensure_selected(self, settings):
+        self.set_settings(settings)
+        values = settings if settings is not None else self._settings
         with self._lock:
             cleanup_pending = bool(
                 self._state == "failed"
@@ -385,15 +455,20 @@ class ASRManager:
                 # Never run inference while a previous adapter may still own native resources.
                 # Retry cleanup even when the newly selected engine is unsupported.
                 self._shutdown_locked()
-            engine_id, model_id = self.select(settings)
+            engine_id, model_id = self.select(values)
+            adapter = self._adapters[engine_id]
+            config_key = self._configuration_key(adapter, values)
             if (self._active_adapter is None or self._active_adapter.engine_id != engine_id
-                    or self._active_model != model_id):
-                self.initialize(settings)
+                    or self._active_model != model_id
+                    or self._active_config_key != config_key):
+                self.initialize(values)
         return engine_id, model_id
 
     def transcribe(self, audio, sample_rate, settings=None):
+        self.set_settings(settings)
+        values = settings if settings is not None else self._settings
         with self._lock:
-            engine_id, model_id = self._ensure_selected(settings)
+            engine_id, model_id = self._ensure_selected(values)
             try:
                 result = str(self._active_adapter.transcribe(audio, int(sample_rate), model_id) or "").strip()
                 self._state, self._last_error = "ready", None
@@ -440,8 +515,10 @@ class ASRManager:
             return poll()
 
     def transcribe_file(self, path, settings=None):
+        self.set_settings(settings)
+        values = settings if settings is not None else self._settings
         with self._lock:
-            engine_id, model_id = self._ensure_selected(settings)
+            engine_id, model_id = self._ensure_selected(values)
             try:
                 result = str(self._active_adapter.transcribe_file(str(path), model_id) or "").strip()
                 self._state, self._last_error = "ready", None
@@ -456,9 +533,11 @@ class ASRManager:
                 raise error from exc
 
     def install_selected(self, settings=None, *, cancel_event=None):
+        self.set_settings(settings)
+        values = settings if settings is not None else self._settings
         with self._lock:
             try:
-                engine_id, model_id = self.select(settings)
+                engine_id, model_id = self.select(values)
             except ASRError as exc:
                 if self._active_adapter is not None:
                     self._shutdown_locked()
@@ -495,6 +574,7 @@ class ASRManager:
             self._state, self._last_error = "failed", error
             raise error from exc
         self._active_adapter, self._active_model = None, ""
+        self._active_config_key = None
         self._state, self._last_error = "idle", None
 
     def shutdown(self):
