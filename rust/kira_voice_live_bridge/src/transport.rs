@@ -136,9 +136,16 @@ impl GeminiLiveTransport {
                     .build();
                 match runtime {
                     Ok(runtime_executor) => {
-                        runtime_executor.block_on(run_transport(
-                            runtime, worker_control.clone(), api_key, setup,
-                        ));
+                        let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                            runtime_executor.block_on(run_transport(
+                                runtime, worker_control.clone(), api_key, setup,
+                            ));
+                        }));
+                        if outcome.is_err() {
+                            worker_control.event("fatal_error", json!({
+                                "message": "Gemini Live transport worker panicked; audio runtime is being released"
+                            }));
+                        }
                     }
                     Err(error) => {
                         worker_control.event("fatal_error", json!({
