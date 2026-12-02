@@ -614,13 +614,19 @@ class LegacyVoiceBackend:
             try:
                 interrupted = self.interrupt_callback() is not False
             except Exception as exc:
-                self._emit("Error", code="interrupt_failed", message=str(exc), recoverable=True)
+                self._emit("Error", operation="interrupt", code="interrupt_failed", message=str(exc))
+        speaker = getattr(self.voice_service, "speaker", None)
+        had_session = getattr(speaker, "_session", None) is not None
+        epoch = max(0, int(getattr(speaker, "_gen", 0) or 0))
         try:
             self.voice_service.stop_speaking()
             interrupted = True
         except Exception as exc:
-            self._emit("Error", code="interrupt_failed", message=str(exc), recoverable=True)
-        self._emit("PlaybackInterrupted")
+            self._emit("Error", operation="interrupt", code="interrupt_failed", message=str(exc))
+        # Speaker emits its cancelled signal when a reply session existed. Avoid
+        # publishing a duplicate event; still cover injected speakers without it.
+        if not had_session:
+            self._emit("PlaybackInterrupted", turn_epoch=epoch)
         return interrupted
 
     def drain_events(self, limit: int = 128) -> list[VoiceEvent]:
