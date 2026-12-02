@@ -6,6 +6,7 @@ mod contracts;
 mod error;
 mod events;
 mod lifecycle;
+mod tts;
 mod devices;
 pub mod dsp;
 pub mod vad;
@@ -23,3 +24,5 @@ pub use devices::{enumerate_devices, AudioDeviceRuntime, CaptureReceiver, Device
 pub use dsp::{duplicate_mono, f32_to_i16, i16_to_f32, mix_to_mono, normalize_f32, resample_linear, resampled_frame_count, LinearResampler, PcmFramer};
 pub use turn::{TurnHoldBuffer, TurnHoldConfig, TurnHoldStatus, DEFAULT_MAX_HOLD};
 pub use vad::{SpeechEvent, SpeechEventKind, SpectralNoiseReducer, VadConfig, VadSegmenter};
+
+pub use tts::{TtsCancellationToken, TtsEngineKind, TtsEvent, TtsMetrics, TtsProfileSnapshot, TtsProsodySnapshot, TtsScheduler, TtsSchedulerConfig, TtsSynthesis, DEFAULT_TTS_EVENT_CAPACITY, DEFAULT_TTS_PREFETCH_WINDOW};
