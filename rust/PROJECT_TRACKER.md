@@ -418,9 +418,14 @@ Crate/module names are a starting proposal, not permission to duplicate an exist
 
 ## Voice Task 6B — Native Gemini Live Transport (OPTIONAL, GATED)
 
-**Status:** [ ] BLOCKED — AFTER TASK 6A; REQUIRES OWNER APPROVAL
+**Status:** [~] IN PROGRESS — OWNER REQUESTED TASK 6B; PROTOCOL SPIKE COMPLETE; RUST/TOKIO TRANSPORT IMPLEMENTATION PENDING.
 
 **Gate:** Start only if 6A measurements show a transport-level problem or the owner requests it. First deliverable is a protocol spike document: setup, realtime audio/video, interruption, input/output transcription, `go_away`, session resumption, proactive audio, reconnect and API-key handling (no official Rust SDK is assumed).
+**Implementation record (2026-12-02)**
+- Owner explicitly requested Task 6B. Added `rust/GEMINI_LIVE_PROTOCOL_SPIKE.md` after inspecting Kira's current `GeminiLiveWorker`, the Task 6A Rust audio bridge, workspace manifests and current official Gemini Live API documentation.
+- Decision: direct Gemini Developer API v1beta JSON-over-WebSocket transport in Rust/Tokio; no official Rust SDK assumed. Keep Google GenAI Python SDK as default rollback until parity and Windows acceptance.
+- Documented setup parity, 16 kHz/24 kHz PCM framing, JPEG video constraints, interruption epochs, independently ordered transcription events, proactive audio model gating, GoAway/session-resumption handling, reconnect/error policy, API-key redaction, Rust boundary, candidate dependencies and owner acceptance probes.
+- No Cargo dependencies, production code, Cargo.lock or runtime behavior changed in this protocol-spike commit. No tests/build/network session/TLS probe/hardware run was executed.
 
 **Scope**
 - Move Gemini Live WebSocket/session audio transport, PCM framing, input pacing, output buffering and cancellation into Rust/Tokio.
