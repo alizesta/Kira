@@ -1,7 +1,7 @@
 //! Bounded sentence-level TTS scheduling. Synthesis stays on a worker; device
 //! callbacks consume only already-prepared PCM buffers from the playback queue.
 use crate::{
-    AudioBuffer, AudioError, AudioFrame, AudioResult, AudioSpec, SampleFormat,
+    AudioBuffer, AudioError, AudioFrame, AudioResult, AudioSpec, DiagnosticRing, MetricQuantiles, SampleFormat,
     TtsEngine, TtsRequest,
 };
 use std::collections::{HashMap, VecDeque};
@@ -11,7 +11,7 @@ use std::sync::{
     Arc, Condvar, Mutex, MutexGuard,
 };
 use std::thread::{self, JoinHandle};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 pub const DEFAULT_TTS_PREFETCH_WINDOW: usize = 2;
 pub const DEFAULT_TTS_EVENT_CAPACITY: usize = 8;
@@ -250,6 +250,7 @@ pub struct TtsMetrics {
     pub retried: u64,
     pub queue_overflows: u64,
     pub dropped_events: u64,
+    pub synthesis_duration: MetricQuantiles,
 }
 
 struct Job {
@@ -270,6 +271,7 @@ struct Shared {
     state: Mutex<State>,
     changed: Condvar,
     config: TtsSchedulerConfig,
+    synthesis_duration_ns: DiagnosticRing,
 }
 fn lock_state(shared: &Shared) -> MutexGuard<'_, State> {
     shared.state.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
@@ -297,6 +299,7 @@ impl TtsScheduler {
             }),
             changed: Condvar::new(),
             config,
+            synthesis_duration_ns: DiagnosticRing::default(),
         });
         let worker_shared = Arc::clone(&shared);
         let worker = thread::Builder::new()
@@ -421,7 +424,13 @@ impl TtsScheduler {
     }
 
     pub fn metrics(&self) -> TtsMetrics {
-        lock_state(&self.shared).metrics
+        let mut metrics = lock_state(&self.shared).metrics;
+        metrics.synthesis_duration = self.shared.synthesis_duration_ns.quantiles();
+        metrics
+    }
+
+    pub fn synthesis_duration_samples_ns(&self) -> Vec<u64> {
+        self.shared.synthesis_duration_ns.samples()
     }
 
     pub fn is_idle(&self) -> bool {
@@ -488,9 +497,13 @@ fn worker_loop(mut engine: Box<dyn TtsEngine>, shared: Arc<Shared>) {
             if job.token.is_cancelled() {
                 break Err(AudioError::Cancelled { turn_epoch: job.request.turn_epoch }.to_string());
             }
+            let synthesis_started = Instant::now();
             let result = catch_unwind(AssertUnwindSafe(|| {
                 engine.synthesize(&job.request, job.sentence_index, &job.profile, &job.token)
             }));
+            shared.synthesis_duration_ns.record_ns(
+                synthesis_started.elapsed().as_nanos().min(u128::from(u64::MAX)) as u64,
+            );
             let result = match result {
                 Ok(result) => result,
                 Err(_) => Err(AudioError::EngineFailure("TTS engine panicked".to_owned())),
