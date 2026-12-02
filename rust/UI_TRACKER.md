@@ -145,7 +145,7 @@ L0  Platform: host (QtWebEngine/WebView2) · capabilities · DPI · GPU tier · 
 - Added Glisse-backed GlassSurface adapter, 8 glass surfaces, Kira violet/cyan scene, flat/frost/refraction tier control, glow toggle, fa-RTL/en-LTR switch and a local streaming-text fixture.
 - Added PySide6 QWebEngineView host harness with DWM off/Mica/Acrylic selector.
 - Added Tauri 2 / WebView2 host scaffold. Direct JS dependencies and Rust crates are version-pinned and license-recorded in the spike README.
-- Added `docs/UI_PLATFORM_DECISION.md`; all hardware/render/performance measurements remain explicitly OWNER PENDING. QWebChannel latency echo probe is not implemented yet.
+- Added `docs/UI_PLATFORM_DECISION.md`; all hardware/render/performance measurements remain explicitly OWNER PENDING. Added a 500-sample QWebChannel echo benchmark button; its measured median/P95 results remain OWNER PENDING.
 - No npm install, lockfile generation, build, tests, Qt launch or Tauri launch was performed. Owner-run lockfiles and host measurements are required before the platform decision.
 
 
