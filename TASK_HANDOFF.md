@@ -805,3 +805,14 @@ Added a regression for the fresh Python-loaded epoch shape (zero timestamp, empt
 - Expanded the unsupported-access detector to catch the exact denial wording from the reported chat, triggering the existing full-catalog retry for other requests.
 - Added regression coverage for Persian/English explicit log requests, direct read-only execution against a temporary log directory, first-round diagnostic schema exposure and the reported denial phrase.
 - Runtime log contents on the user's Windows machine were not accessible from this remote repository session. Tests have been added but not executed locally here; run \`pytest tests/test_fast_commands.py tests/test_kira_log_reader.py tests/test_selfdiag_readonly.py\` on the Windows checkout. No GitHub Actions workflow was run.
+
+
+## Log analysis and message edit action correction — 2026-12-02
+- Branch: \`new-main\`; no branch creation and no GitHub Actions workflow.
+- Log reader enumerates every approved root log file and every approved direct file under \`logs/issues\`; previous newest-five runtime and first-eight issue sampling is removed. Each file contributes its bounded latest 4 MiB / 20,000 lines, and JSON objects are parsed even when prefixed by timestamp/thread metadata.
+- Tool output is a compact diagnostic brief: counts by file, error/warning classifications, short sanitized evidence and request-ID correlations. Raw log lines are not appended. The READ-only tool output cap is 14,000 characters.
+- Explicit \`چک کن لاگ هاتو\` requests now read logs internally, send the diagnostic brief to a separate model-only synthesis turn with tools disabled, and return an explanation instead of the tool payload. Prompt rules require root cause/evidence/impact/fix, distinguish warnings from successful operations, and forbid raw log dumps.
+- Message action links now use the unambiguous path form \`kira-action:/message/edit/<id>\` / \`.../copy/<id>\`; the handler reads the action from the path and retains compatibility with old authority-based links.
+- Added regressions for scanning beyond five runtime files and eight issue files, parsing prefixed JSON events, bounded non-raw findings, larger tool-result size and distinct edit/copy action URLs.
+- The user-provided excerpt confirms a timeout for request \`dde99d06\` on \`gemini-3.8-flash\`; repeated \`production_snapshot\` events shown there are successful ~0.25 ms operations, not evidence of a crash. The full on-device log set was not available to this remote code-edit session, so no broader live-machine diagnosis is claimed.
+- Tests were added but not run in this environment. Run \`pytest tests/test_kira_log_reader.py tests/test_dashboard_chat.py\` on the Windows checkout. No GitHub Actions workflow was run.

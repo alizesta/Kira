@@ -839,7 +839,44 @@ class ToolAgent(AutonomyMixin):
                     self._active_web_sessions.add(owner)
             try:
                 if getattr(plan, "fast_call", None):
-                    return self._run_fast(plan.fast_call, on_chunk or (lambda s: None), on_tool)
+                    call = dict(plan.fast_call)
+                    if call.get("tool") == "kira_read_logs":
+                        results = self._run_calls([call], [], on_tool)
+                        if self._cancel.is_set():
+                            return self._final({}, "", results, stopped=True)
+                        analysis_messages = list(messages) + [
+                            {"role": "assistant", "content": protocol.canonical_call(call)},
+                            {"role": "user", "content": self._results_message(results)},
+                        ]
+                        analysis_prompt = (
+                            system_prompt + "\n\n"
+                            + protocol.build_block("", last_round=True) + "\n\n"
+                            + protocol.LAST_ROUND_NOTE + "\n\n"
+                            + protocol.LOG_ANALYSIS_RULES
+                        )
+                        gate = protocol.ToolGate(on_chunk or (lambda _piece: None))
+                        try:
+                            response = router.chat_stream(
+                                analysis_messages, analysis_prompt, self.temperature(temperature),
+                                on_chunk=gate.feed, on_event=on_event, retry_index=retry_index,
+                            )
+                        except Exception as exc:  # noqa: BLE001 - never expose raw logs when synthesis fails
+                            gate.finish()
+                            summary = (
+                                "لاگ‌های مجاز خوانده شدند، اما مرحلهٔ جمع‌بندی تحلیلی ناموفق بود. "
+                                f"{type(exc).__name__}: {str(exc)[:160]}"
+                            )
+                            if callable(on_chunk):
+                                on_chunk(summary)
+                            return self._final({}, summary, results)
+                        gate.finish()
+                        summary = gate.visible.strip()
+                        if not summary:
+                            summary = "لاگ‌ها خوانده شدند، اما گزارش تحلیلی از مدل دریافت نشد."
+                            if callable(on_chunk):
+                                on_chunk(summary)
+                        return self._final(response, summary, results)
+                    return self._run_fast(call, on_chunk or (lambda s: None), on_tool)
                 # Every model round that reasons about or invokes tools belongs to
                 # the heavy tier, including multi-step planning and native calls.
                 # The deterministic local fast-command path above makes no model

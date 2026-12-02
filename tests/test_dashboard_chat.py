@@ -14,11 +14,23 @@ from PySide6.QtWidgets import (
 )
 
 from kira.ui import dashboard_chat
+from kira.ui.main_window_session import SessionController
 
 _APP = QApplication.instance() or QApplication([])
 
 
 class BubbleTests(unittest.TestCase):
+    def test_edit_and_copy_actions_have_distinct_links(self):
+        context = SimpleNamespace(
+            state=SimpleNamespace(_chat_action_seq=0, _chat_action_texts={}),
+            session=SimpleNamespace(view=QTextBrowser()),
+        )
+        controller = object.__new__(SessionController)
+        controller.context = context
+        html = controller.chat_actions_html("user", "متن آزمایشی")
+        self.assertIn("kira-action:/message/copy/1", html)
+        self.assertIn("kira-action:/message/edit/1", html)
+
     def test_assistant_bubble_has_avatar_text_and_time(self):
         html = dashboard_chat.bubble_html("assistant", "Hey there", "ltr", stamp="8:18 PM", avatar_url=dashboard_chat.AVATAR_URL)
         self.assertIn(dashboard_chat.AVATAR_URL, html)

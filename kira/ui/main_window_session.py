@@ -1399,7 +1399,7 @@ class SessionController(WindowFeatureController):
                 inner = f'<span style="color:{colour};font-size:13pt;">{glyph}</span>'
             cells.append(
                 f'<td width="26" height="22" align="right" valign="middle">'
-                f'<a href="kira-action://{action}/{key}" title="{tooltip}" '
+                f'<a href="kira-action:/message/{action}/{key}" title="{tooltip}" '
                 f'style="text-decoration:none;">{inner}</a>'
                 f'</td>'
             )
@@ -1412,8 +1412,13 @@ class SessionController(WindowFeatureController):
     def handle_chat_link(self, url):
         """Handle local message actions while preserving normal external links."""
         if url.scheme() == "kira-action":
-            action = url.host()
-            key = url.path().strip("/")
+            parts = [part for part in url.path().strip("/").split("/") if part]
+            if len(parts) >= 3 and parts[0] == "message":
+                action, key = parts[1], parts[2]
+            else:
+                # Backward compatibility for old authority-based links.
+                action = url.host()
+                key = parts[0] if parts else ""
             text = self.context.state._chat_action_texts.get(key)
             if text is None:
                 return

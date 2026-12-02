@@ -72,21 +72,35 @@ class KiraLogReaderTests(unittest.TestCase):
         self.assertNotIn('"request_id": "a"', by_query)
 
     def test_only_allowlisted_files_and_no_path_arguments(self):
-        self.write_lines("secret.txt", ["must not be read"])
-        self.write_lines("request_trace.jsonl", ["allowed"])
+        self.write_lines("secret.txt", ["ERROR must not be read"])
+        self.write_lines("request_trace.jsonl", ["ERROR allowed-marker"])
         with self.assertRaises(ToolError):
             self.tool.run({"source": "../../secret.txt"})
         with self.assertRaises(ToolError):
             self.tool.run({"source": "secret.txt"})
         out = self.tool.run({"source": "request_trace.jsonl"})
-        self.assertIn("allowed", out)
+        self.assertIn("allowed-marker", out)
         self.assertNotIn("must not be read", out)
+        self.assertNotIn("tail:", out)
 
-    def test_runtime_and_issues_are_supported_inside_logs_only(self):
-        self.write_lines("runtime-ui.log", ["runtime marker"])
-        self.write_lines("issues/issue-17.md", ["issue marker"])
-        self.assertIn("runtime marker", self.tool.run({"source": "runtime"}))
-        self.assertIn("issue marker", self.tool.run({"source": "issues"}))
+    def test_all_runtime_and_issue_files_are_scanned_not_sampled(self):
+        for index in range(7):
+            self.write_lines(f"runtime-W49-{index}.log", [f"ERROR runtime-marker-{index}"])
+        for index in range(10):
+            self.write_lines(f"issues/issue-{index}.md", [f"ERROR issue-marker-{index}"])
+        out = self.tool.run({"source": "all", "lines": 100})
+        self.assertIn("runtime-marker-6", out)
+        self.assertIn("issue-marker-9", out)
+        self.assertIn("runtime-W49-0.log", out)
+        self.assertIn("issues/issue-0.md", out)
+
+    def test_prefixed_runtime_json_event_is_parsed_and_correlated(self):
+        self.write_lines("runtime-W49-2026.log", [
+            '2026-12-02T07:48:33.153+03:30 [event] [thread=15264] {"event":"provider_error","request_id":"runtime-rid","component":"provider","model":"gemini-4-hydrogen","message":"ReadTimeout"}'
+        ])
+        out = self.tool.run({"source": "runtime"})
+        self.assertIn("runtime-rid", out)
+        self.assertIn("ReadTimeout", out)
 
     def test_symlinks_outside_logs_are_rejected(self):
         outside = self.base / "outside.log"
@@ -105,10 +119,17 @@ class KiraLogReaderTests(unittest.TestCase):
         self.assertNotIn(secret, out)
         self.assertLessEqual(len(out), MAX_OUTPUT_CHARS)
 
-    def test_line_count_is_bounded(self):
-        self.write_lines("request_trace.jsonl", [f"line-{i}" for i in range(120)])
+    def test_findings_are_bounded_and_raw_lines_are_not_returned(self):
+        self.write_lines("request_trace.jsonl", [
+            {"request_id": f"req-{i}", "phase": "route_failed", "model": "m", "error_kind": "timeout",
+             "message": f"timeout-marker-{i}"}
+            for i in range(120)
+        ])
         out = self.tool.run({"source": "request_trace.jsonl", "lines": 7})
-        self.assertEqual(out.count("line-"), 7)
+        self.assertIn("شواهد ارائه‌شده به مدل: 7", out)
+        self.assertIn("timeout-marker-", out)
+        self.assertNotIn('"phase": "route_failed"', out)
+        self.assertNotIn("tail:", out)
 
     def test_reader_has_no_filesystem_mutation_calls(self):
         before = {p.relative_to(self.base): p.read_bytes() for p in self.base.rglob("*") if p.is_file()}
@@ -126,7 +147,7 @@ class KiraLogReaderTests(unittest.TestCase):
         self.assertIsNotNone(tool)
         self.assertEqual(tool.level, READ)
         self.assertEqual(tool.categories, ("selfdiag",))
-        self.assertEqual(tool.max_chars, 8000)
+        self.assertEqual(tool.max_chars, 14000)
         schema = tool.json_schema()
         self.assertIn("source", schema["parameters"]["properties"])
         self.assertNotIn("path", schema["parameters"]["properties"])

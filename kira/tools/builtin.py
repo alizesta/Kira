@@ -88,15 +88,15 @@ def build_registry(policy: PathPolicy) -> ToolRegistry:
                        Param("max_results", "integer", "search hits, default 25", False, 25)),
                       READ, ("selfdiag",), max_chars=13000))
 
-    reg.register(Tool("kira_read_logs", "READ-ONLY inspect recent Kira runtime logs; use when the user asks to check/read Kira logs or diagnose its errors, crashes, model/route changes, failed requests or latency",
+    reg.register(Tool("kira_read_logs", "READ-ONLY analyze every approved Kira runtime log, trace, crash and issue file; returns diagnostic findings and correlations, never a raw log dump",
                       KiraLogReader(policy).run,
                       (Param("source", "string", "all, runtime, issues, or one exact trace/crash log filename", False, "all",
                              ("all", "runtime", "issues", "gemini_trace.jsonl", "request_trace.jsonl", "vision_trace.jsonl", "crash_native.log")),
                        Param("request_id", "string", "exact request ID to correlate across trace files"),
                        Param("model", "string", "model name to filter, e.g. gemini-4-hydrogen"),
                        Param("query", "string", "case-insensitive text contained in a log line"),
-                       Param("lines", "integer", "maximum matching lines to return (1-100)", False, 35)),
-                      READ, ("selfdiag",), max_chars=8000))
+                       Param("lines", "integer", "maximum diagnostic findings to include (1-100); raw log lines are never returned", False, 35)),
+                      READ, ("selfdiag",), max_chars=14000))
 
     reg.register(Tool("kira_fix", "prepare a FIX for Kira's own code in a separate folder (kira_fixes/); the running program is never changed, the user copies the files over",
                       SelfFixTools(policy).run,
