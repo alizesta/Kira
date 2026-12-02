@@ -1,5 +1,5 @@
 //! CPAL device ownership and real-time-safe PCM hand-off.
-use crate::{create_buffer_pool, AudioBuffer, AudioError, AudioResult, BufferPoolReturn, RuntimeEvent, SampleFormat, SpscConsumer, SpscProducer, SpscQueue};
+use crate::{create_buffer_pool, AudioBuffer, AudioError, AudioFrame, AudioResult, BufferPoolReturn, RuntimeEvent, SampleClock, SampleFormat, SpscConsumer, SpscProducer, SpscQueue};
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{Device, SampleFormat as CpalFormat, Stream, StreamConfig};
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering};
@@ -61,10 +61,10 @@ struct SharedMetrics {
     output_failed: AtomicBool,
 }
 
-pub struct CaptureReceiver { queue: SpscConsumer<AudioBuffer>, recycle: BufferPoolReturn }
+pub struct CaptureReceiver { queue: SpscConsumer<AudioFrame>, recycle: BufferPoolReturn }
 impl CaptureReceiver {
-    pub fn try_read(&mut self) -> Option<AudioBuffer> { self.queue.try_pop() }
-    pub fn recycle(&mut self, buffer: AudioBuffer) -> Result<(), AudioBuffer> { self.recycle.recycle(buffer) }
+    pub fn try_read(&mut self) -> Option<AudioFrame> { self.queue.try_pop() }
+    pub fn recycle(&mut self, frame: AudioFrame) -> Result<(), AudioBuffer> { self.recycle.recycle(frame.buffer) }
     pub fn queued(&self) -> usize { self.queue.metrics().queued }
 }
 
@@ -109,6 +109,19 @@ impl PlaybackSender {
     pub fn outstanding(&self) -> usize { self.outstanding.load(Ordering::Acquire) }
 }
 
+static DEVICE_OWNER_ACTIVE: AtomicBool = AtomicBool::new(false);
+struct DeviceOwnerGuard;
+impl DeviceOwnerGuard {
+    fn acquire() -> AudioResult<Self> {
+        DEVICE_OWNER_ACTIVE.compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
+            .map(|_| Self)
+            .map_err(|_| AudioError::InvalidState("a voice runtime already owns the audio devices"))
+    }
+}
+impl Drop for DeviceOwnerGuard {
+    fn drop(&mut self) { DEVICE_OWNER_ACTIVE.store(false, Ordering::Release); }
+}
+
 pub struct AudioDeviceRuntime {
     input_stream: Stream,
     output_stream: Stream,
@@ -119,17 +132,20 @@ pub struct AudioDeviceRuntime {
     pub input_spec: crate::AudioSpec,
     pub output_spec: crate::AudioSpec,
     metrics: Arc<SharedMetrics>,
+    _owner_guard: DeviceOwnerGuard,
 }
 impl AudioDeviceRuntime {
     /// One selected endpoint attempt plus one Windows-default retry per direction.
     pub fn open(input: Option<EndpointId>, output: Option<EndpointId>, epoch: u64) -> AudioResult<Self> {
+        let owner_guard = DeviceOwnerGuard::acquire()?;
         let host = cpal::default_host();
         let metrics = Arc::new(SharedMetrics::default());
+        let turn_epoch = Arc::new(AtomicU64::new(epoch));
         let (input_stream, capture, input_endpoint, input_spec) =
-            open_input(&host, input.as_ref(), Arc::clone(&metrics))?;
+            open_input(&host, input.as_ref(), Arc::clone(&turn_epoch), Arc::clone(&metrics))?;
         let (output_stream, playback, output_endpoint, output_spec) =
-            open_output(&host, output.as_ref(), epoch, Arc::clone(&metrics))?;
-        Ok(Self { input_stream, output_stream, capture, playback, input_endpoint, output_endpoint, input_spec, output_spec, metrics })
+            open_output(&host, output.as_ref(), Arc::clone(&turn_epoch), Arc::clone(&metrics))?;
+        Ok(Self { input_stream, output_stream, capture, playback, input_endpoint, output_endpoint, input_spec, output_spec, metrics, _owner_guard: owner_guard })
     }
     pub fn input_failed(&self) -> bool { self.metrics.input_failed.load(Ordering::Acquire) }
     pub fn output_failed(&self) -> bool { self.metrics.output_failed.load(Ordering::Acquire) }
@@ -222,15 +238,15 @@ fn resolve_device(host: &cpal::Host, requested: Option<&EndpointId>, direction: 
     Ok((device, EndpointId { host_api, name, index: None }))
 }
 
-fn open_input(host: &cpal::Host, requested: Option<&EndpointId>, metrics: Arc<SharedMetrics>)
+fn open_input(host: &cpal::Host, requested: Option<&EndpointId>, epoch: Arc<AtomicU64>, metrics: Arc<SharedMetrics>)
     -> AudioResult<(Stream, CaptureReceiver, EndpointId, crate::AudioSpec)> {
     let (device, endpoint) = resolve_device(host, requested, EndpointDirection::Input)?;
-    if let Ok((stream, receiver, spec, callbacks)) = build_input(&device, Arc::clone(&metrics)) {
+    if let Ok((stream, receiver, spec, callbacks)) = build_input(&device, Arc::clone(&epoch), Arc::clone(&metrics)) {
         if wait_for_callback(&callbacks) { return Ok((stream, receiver, endpoint, spec)); }
     }
     let (default, fallback_id) = resolve_device(host, None, EndpointDirection::Input)?;
     let same_endpoint = default_id_eq(&endpoint, &fallback_id);
-    let (stream, receiver, spec, callbacks) = build_input(&default, metrics)?;
+    let (stream, receiver, spec, callbacks) = build_input(&default, epoch, metrics)?;
     if !wait_for_callback(&callbacks) {
         let detail = if same_endpoint { "Windows default input endpoint failed its retry callback watchdog" } else { "Windows default input endpoint produced no callback within 2 seconds" };
         return Err(AudioError::DeviceFailure(detail.into()));
@@ -238,7 +254,7 @@ fn open_input(host: &cpal::Host, requested: Option<&EndpointId>, metrics: Arc<Sh
     Ok((stream, receiver, fallback_id, spec))
 }
 
-fn build_input(device: &Device, metrics: Arc<SharedMetrics>)
+fn build_input(device: &Device, epoch: Arc<AtomicU64>, metrics: Arc<SharedMetrics>)
     -> AudioResult<(Stream, CaptureReceiver, crate::AudioSpec, Arc<AtomicU64>)> {
     let supported = device.default_input_config().map_err(|e| AudioError::DeviceFailure(e.to_string()))?;
     let format = supported.sample_format();
@@ -247,11 +263,14 @@ fn build_input(device: &Device, metrics: Arc<SharedMetrics>)
     let sample_rate = config.sample_rate.0;
     let capacity = MAX_CALLBACK_FRAMES.saturating_mul(usize::from(channels));
     let (mut pool, pool_return) = create_buffer_pool(SampleFormat::F32, CAPTURE_CAPACITY, capacity)?;
-    let (mut producer, consumer) = SpscQueue::new(CAPTURE_CAPACITY)?;
+    let (mut producer, consumer) = SpscQueue::new::<AudioFrame>(CAPTURE_CAPACITY)?;
     let callbacks = Arc::new(AtomicU64::new(0));
     let callback_count = Arc::clone(&callbacks);
     let callback_metrics = Arc::clone(&metrics);
     let error_metrics = Arc::clone(&metrics);
+    let callback_epoch = Arc::clone(&epoch);
+    let spec = crate::AudioSpec::new(sample_rate, channels, SampleFormat::F32)?;
+    let mut sample_clock = SampleClock::new();
 
     let stream = match format {
         CpalFormat::F32 => device.build_input_stream::<f32, _, _>(&config,
@@ -263,19 +282,13 @@ fn build_input(device: &Device, metrics: Arc<SharedMetrics>)
                     Ok(dst) if dst.len() >= data.len() => { dst[..data.len()].copy_from_slice(data); true }
                     _ => false,
                 };
-                if !copied || buffer.set_valid_samples(data.len()).is_err() {
+                if !copied {
                     callback_metrics.capture_drops.fetch_add(1, Ordering::Relaxed);
                     std::mem::forget(buffer);
                     callback_metrics.callback_errors.fetch_add(1, Ordering::Relaxed);
                     return;
                 }
-                if let Err(buffer) = producer.try_push(buffer) {
-                    callback_metrics.capture_drops.fetch_add(1, Ordering::Relaxed);
-                    std::mem::forget(buffer);
-                    callback_metrics.callback_errors.fetch_add(1, Ordering::Relaxed);
-                    return;
-                }
-                callback_metrics.captured_samples.fetch_add(data.len() as u64, Ordering::Relaxed);
+                publish_capture(buffer, data.len(), spec, &mut sample_clock, &callback_epoch, &mut producer, &callback_metrics);
             },
             move |_| { error_metrics.input_failed.store(true, Ordering::Release); error_metrics.input_error_pending.store(true, Ordering::Release); error_metrics.callback_errors.fetch_add(1, Ordering::Relaxed); }, None),
         CpalFormat::I16 => device.build_input_stream::<i16, _, _>(&config,
@@ -290,19 +303,13 @@ fn build_input(device: &Device, metrics: Arc<SharedMetrics>)
                     }
                     _ => false,
                 };
-                if !copied || buffer.set_valid_samples(data.len()).is_err() {
+                if !copied {
                     callback_metrics.capture_drops.fetch_add(1, Ordering::Relaxed);
                     std::mem::forget(buffer);
                     callback_metrics.callback_errors.fetch_add(1, Ordering::Relaxed);
                     return;
                 }
-                if let Err(buffer) = producer.try_push(buffer) {
-                    callback_metrics.capture_drops.fetch_add(1, Ordering::Relaxed);
-                    std::mem::forget(buffer);
-                    callback_metrics.callback_errors.fetch_add(1, Ordering::Relaxed);
-                    return;
-                }
-                callback_metrics.captured_samples.fetch_add(data.len() as u64, Ordering::Relaxed);
+                publish_capture(buffer, data.len(), spec, &mut sample_clock, &callback_epoch, &mut producer, &callback_metrics);
             },
             move |_| { error_metrics.input_failed.store(true, Ordering::Release); error_metrics.callback_errors.fetch_add(1, Ordering::Relaxed); }, None),
         CpalFormat::U16 => device.build_input_stream::<u16, _, _>(&config,
@@ -317,32 +324,68 @@ fn build_input(device: &Device, metrics: Arc<SharedMetrics>)
                     }
                     _ => false,
                 };
-                if !copied || buffer.set_valid_samples(data.len()).is_err() {
+                if !copied {
                     callback_metrics.capture_drops.fetch_add(1, Ordering::Relaxed);
                     std::mem::forget(buffer);
                     callback_metrics.callback_errors.fetch_add(1, Ordering::Relaxed);
                     return;
                 }
-                if let Err(buffer) = producer.try_push(buffer) {
-                    callback_metrics.capture_drops.fetch_add(1, Ordering::Relaxed);
-                    std::mem::forget(buffer);
-                    callback_metrics.callback_errors.fetch_add(1, Ordering::Relaxed);
-                    return;
-                }
-                callback_metrics.captured_samples.fetch_add(data.len() as u64, Ordering::Relaxed);
+                publish_capture(buffer, data.len(), spec, &mut sample_clock, &callback_epoch, &mut producer, &callback_metrics);
             },
             move |_| { error_metrics.input_failed.store(true, Ordering::Release); error_metrics.input_error_pending.store(true, Ordering::Release); error_metrics.callback_errors.fetch_add(1, Ordering::Relaxed); }, None),
         other => return Err(AudioError::DeviceFailure(format!("unsupported input sample format: {other:?}"))),
     }.map_err(|e| AudioError::DeviceFailure(e.to_string()))?;
     stream.play().map_err(|e| AudioError::DeviceFailure(e.to_string()))?;
-    let spec = crate::AudioSpec::new(sample_rate, channels, SampleFormat::F32)?;
     Ok((stream, CaptureReceiver { queue: consumer, recycle: pool_return }, spec, callbacks))
 }
 
-fn open_output(host: &cpal::Host, requested: Option<&EndpointId>, epoch: u64, metrics: Arc<SharedMetrics>)
+
+fn publish_capture(
+    mut buffer: AudioBuffer,
+    valid_samples: usize,
+    spec: crate::AudioSpec,
+    clock: &mut SampleClock,
+    epoch: &AtomicU64,
+    producer: &mut SpscProducer<AudioFrame>,
+    metrics: &SharedMetrics,
+) {
+    if buffer.set_valid_samples(valid_samples).is_err() {
+        metrics.capture_drops.fetch_add(1, Ordering::Relaxed);
+        std::mem::forget(buffer);
+        metrics.callback_errors.fetch_add(1, Ordering::Relaxed);
+        return;
+    }
+    let frame_count = valid_samples / usize::from(spec.channels());
+    let metadata = match clock.stamp(frame_count, epoch.load(Ordering::Acquire)) {
+        Ok(metadata) => metadata,
+        Err(_) => {
+            metrics.capture_drops.fetch_add(1, Ordering::Relaxed);
+            std::mem::forget(buffer);
+            metrics.callback_errors.fetch_add(1, Ordering::Relaxed);
+            return;
+        }
+    };
+    let frame = match AudioFrame::new(spec, metadata, buffer) {
+        Ok(frame) => frame,
+        Err(_) => {
+            metrics.capture_drops.fetch_add(1, Ordering::Relaxed);
+            metrics.callback_errors.fetch_add(1, Ordering::Relaxed);
+            return;
+        }
+    };
+    if let Err(frame) = producer.try_push(frame) {
+        metrics.capture_drops.fetch_add(1, Ordering::Relaxed);
+        std::mem::forget(frame);
+        metrics.callback_errors.fetch_add(1, Ordering::Relaxed);
+        return;
+    }
+    metrics.captured_samples.fetch_add(valid_samples as u64, Ordering::Relaxed);
+}
+
+fn open_output(host: &cpal::Host, requested: Option<&EndpointId>, epoch: Arc<AtomicU64>, metrics: Arc<SharedMetrics>)
     -> AudioResult<(Stream, PlaybackSender, EndpointId, crate::AudioSpec)> {
     let (device, endpoint) = resolve_device(host, requested, EndpointDirection::Output)?;
-    if let Ok((stream, sender, spec, callbacks)) = build_output(&device, epoch, Arc::clone(&metrics)) {
+    if let Ok((stream, sender, spec, callbacks)) = build_output(&device, Arc::clone(&epoch), Arc::clone(&metrics)) {
         if wait_for_callback(&callbacks) { return Ok((stream, sender, endpoint, spec)); }
     }
     let (default, fallback_id) = resolve_device(host, None, EndpointDirection::Output)?;
@@ -355,7 +398,7 @@ fn open_output(host: &cpal::Host, requested: Option<&EndpointId>, epoch: u64, me
     Ok((stream, sender, fallback_id, spec))
 }
 
-fn build_output(device: &Device, initial_epoch: u64, metrics: Arc<SharedMetrics>)
+fn build_output(device: &Device, epoch: Arc<AtomicU64>, metrics: Arc<SharedMetrics>)
     -> AudioResult<(Stream, PlaybackSender, crate::AudioSpec, Arc<AtomicU64>)> {
     let supported = device.default_output_config().map_err(|e| AudioError::DeviceFailure(e.to_string()))?;
     let format = supported.sample_format();
@@ -365,7 +408,6 @@ fn build_output(device: &Device, initial_epoch: u64, metrics: Arc<SharedMetrics>
     let (mut queue_producer, mut queue_consumer) = SpscQueue::new(PLAYBACK_CAPACITY)?;
     let (mut returned_producer, returned_consumer) = SpscQueue::new(PLAYBACK_CAPACITY)?;
     let outstanding = Arc::new(AtomicUsize::new(0));
-    let epoch = Arc::new(AtomicU64::new(initial_epoch));
     let callback_epoch = Arc::clone(&epoch);
     let callback_outstanding = Arc::clone(&outstanding);
     let callbacks = Arc::new(AtomicU64::new(0));
