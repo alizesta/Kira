@@ -8,7 +8,6 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 import importlib
-import importlib.util
 import os
 from collections.abc import Callable, Mapping
 from typing import Any
