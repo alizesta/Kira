@@ -211,16 +211,13 @@ async fn run_transport(
         }
         audio.clear_input_queue();
         let _ = audio.interrupt();
-        let mut setup = base_setup.clone();
-        if let Some(setup_object) = setup.get_mut("setup").and_then(Value::as_object_mut) {
-            let mut resumption = setup_object.get("sessionResumption")
-                .and_then(Value::as_object).cloned().unwrap_or_default();
-            resumption.remove("handle");
-            if let Some(handle) = resume_handle.as_ref() {
-                resumption.insert("handle".to_owned(), Value::String(handle.clone()));
+        let setup = match setup_with_resumption(&base_setup, resume_handle.as_deref()) {
+            Ok(value) => value,
+            Err(error) => {
+                control.event("fatal_error", json!({"message": error}));
+                break;
             }
-            setup_object.insert("sessionResumption".to_owned(), Value::Object(resumption));
-        }
+        };
         let had_resume_handle = resume_handle.is_some();
         let exit = run_one_session(
             &audio, &control, &api_key, setup, &mut resume_handle,
@@ -278,12 +275,10 @@ async fn run_one_session(
     setup: Value,
     resume_handle: &mut Option<String>,
 ) -> SessionExit {
-    let mut endpoint = match Url::parse(LIVE_WS_ENDPOINT) {
+    let endpoint = match build_live_url(api_key) {
         Ok(value) => value,
-        Err(error) => return SessionExit::Fatal(format!("Invalid Gemini Live endpoint: {error}")),
+        Err(error) => return SessionExit::Fatal(error),
     };
-    endpoint.query_pairs_mut().append_pair("key", api_key);
-    let endpoint = endpoint.to_string();
 
     let connected = timeout(CONNECT_TIMEOUT, connect_async(endpoint.as_str())).await;
     let (socket, _response) = match connected {
@@ -557,6 +552,27 @@ async fn run_one_session(
     }
 }
 
+fn setup_with_resumption(base_setup: &Value, handle: Option<&str>) -> Result<Value, String> {
+    let mut setup = base_setup.clone();
+    let setup_object = setup.get_mut("setup").and_then(Value::as_object_mut)
+        .ok_or_else(|| "Live setup payload must contain a setup object".to_owned())?;
+    let mut resumption = setup_object.get("sessionResumption")
+        .and_then(Value::as_object).cloned().unwrap_or_default();
+    resumption.remove("handle");
+    if let Some(handle) = handle {
+        resumption.insert("handle".to_owned(), Value::String(handle.to_owned()));
+    }
+    setup_object.insert("sessionResumption".to_owned(), Value::Object(resumption));
+    Ok(setup)
+}
+
+fn build_live_url(api_key: &str) -> Result<String, String> {
+    let mut endpoint = Url::parse(LIVE_WS_ENDPOINT)
+        .map_err(|error| format!("Invalid Gemini Live endpoint: {error}"))?;
+    endpoint.query_pairs_mut().append_pair("key", api_key);
+    Ok(endpoint.to_string())
+}
+
 fn parse_duration_ms(value: &str) -> u64 {
     let trimmed = value.trim();
     let number = trimmed.strip_suffix('s').unwrap_or(trimmed);
@@ -576,4 +592,44 @@ fn safe_api_error(error: &Value) -> String {
 fn is_fatal_api_error(error: &Value) -> bool {
     let code = error.get("code").and_then(Value::as_i64).unwrap_or_default();
     (400..500).contains(&code) && code != 408 && code != 429
+}
+
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn websocket_url_encodes_api_key_as_a_query_value() {
+        let url = Url::parse(&build_live_url("a+b/c?d&x").expect("URL should build"))
+            .expect("URL should parse");
+        let pairs = url.query_pairs().collect::<Vec<_>>();
+        assert_eq!(pairs, vec![(std::borrow::Cow::Borrowed("key"), std::borrow::Cow::Borrowed("a+b/c?d&x"))]);
+    }
+
+    #[test]
+    fn setup_always_enables_resumption_and_uses_only_the_latest_handle() {
+        let base = json!({"setup": {"model": "models/test", "sessionResumption": {"transparent": false, "handle": "stale"}}});
+        let resumed = setup_with_resumption(&base, Some("fresh")).expect("setup should be valid");
+        assert_eq!(resumed["setup"]["sessionResumption"]["handle"], "fresh");
+        assert_eq!(resumed["setup"]["sessionResumption"]["transparent"], false);
+
+        let fresh = setup_with_resumption(&base, None).expect("setup should be valid");
+        assert!(fresh["setup"]["sessionResumption"].get("handle").is_none());
+    }
+
+    #[test]
+    fn go_away_duration_is_parsed_and_bounded_by_supervisor() {
+        assert_eq!(parse_duration_ms("60s"), 60_000);
+        assert_eq!(parse_duration_ms("0.5s"), 500);
+        assert_eq!(parse_duration_ms("invalid"), 250);
+    }
+
+    #[test]
+    fn authentication_and_bad_setup_errors_are_not_retried() {
+        assert!(is_fatal_api_error(&json!({"code": 401, "status": "UNAUTHENTICATED"})));
+        assert!(is_fatal_api_error(&json!({"code": 400, "status": "INVALID_ARGUMENT"})));
+        assert!(!is_fatal_api_error(&json!({"code": 429, "status": "RESOURCE_EXHAUSTED"})));
+        assert!(!is_fatal_api_error(&json!({"code": 503, "status": "UNAVAILABLE"})));
+    }
 }
