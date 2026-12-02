@@ -15,13 +15,13 @@ Independent, deterministic Persian speech-text and PCM utility crate.
 | `regex = 1` | deterministic text parsing | MIT OR Apache-2.0 |
 | `unicode-normalization = 0.1` | NFC normalization | MIT OR Apache-2.0 |
 | `serde = 1`, `serde_json = 1` | golden-vector corpus | MIT OR Apache-2.0 |
-| `pyo3 = 0.30.1` (optional) | Python extension bridge | Apache-2.0 |
+| `pyo3 = 0.30.1` (optional) | Python extension bridge | MIT OR Apache-2.0 |
 
 No audio backend, inference engine, DSP dependency, or runtime crate is added.
 
 ## Optional Python cutover
 
-The extension is disabled by default. Build it with the repository's existing PyO3/maturin process and the `python-extension` feature. After the owner has built it and accepted the parity/audio results, set:
+The extension is disabled by default. Build it with `scripts\\build_rust_extension.bat` (which builds and installs the optional wheel) or the crate's maturin command using the `python-extension` feature. After the owner has built it and accepted the parity/audio results, set:
 
 ```powershell
 $env:KIRA_VOICE_TEXT_RUST = "1"
