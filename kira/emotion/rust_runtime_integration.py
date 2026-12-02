@@ -472,9 +472,32 @@ class RustEmotionIntegration:
         aggregate = self._runtimes.get(cid)
         if aggregate is None:
             raise RustEmotionRuntimeError(f"Rust runtime is not open for character {cid}")
+        payload = event.get("payload") if isinstance(event, dict) else None
+        payload_kind = (
+            str(payload.get("kind") or "unknown")
+            if isinstance(payload, dict)
+            else type(payload).__name__
+        )
+        event_id = (
+            str(event.get("event_id") or "<missing>")
+            if isinstance(event, dict)
+            else "<invalid>"
+        )
+        checkpoint_dir = str(getattr(aggregate, "directory", "<unknown>"))
         try:
             return aggregate.apply_event_and_save(event, now)
         except Exception as error:
+            # Keep the original PyO3/SQLite exception chain: this is the only
+            # reliable way to distinguish an ABI mismatch from event validation
+            # or a filesystem/SQLite checkpoint failure on the owner machine.
+            _log.exception(
+                "Rust emotion event transition/checkpoint failed; "
+                "character_id=%s event_id=%s payload_kind=%s checkpoint_dir=%s",
+                cid,
+                event_id,
+                payload_kind,
+                checkpoint_dir,
+            )
             raise RustEmotionRuntimeError(
                 f"Rust event transition and checkpoint failed for {cid}"
             ) from error

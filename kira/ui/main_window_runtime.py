@@ -369,20 +369,52 @@ class RuntimeController(RuntimeVoiceMixin, WindowFeatureController):
     def on_error(self, error):
         if self.context.state._closing:
             return
-        self.context.session.timer.stop()
-        self._stream_flush(final=True)
-        self.context.session._stream_pos = None
+
         front_session = self.context.state.cur is self.context.state.front
+        try:
+            self.context.session.timer.stop()
+        except Exception:  # noqa: BLE001 - error cleanup must continue to the idle transition
+            _log.exception("Could not stop the chat response timer after a provider error")
+        try:
+            self._stream_flush(final=True)
+        except Exception:  # noqa: BLE001 - a failed UI flush must not keep the request busy
+            _log.exception("Could not flush the partial chat response after a provider error")
+        self.context.session._stream_pos = None
+
         if getattr(self.context.session, "_speech_live", False) and front_session:
-            self.context.services.voice_application_service.stream_end()
-        self.feature_controller("session").add_chat("error", self.feature_controller("session").t("reply_err", e=error))
+            try:
+                self.context.services.voice_application_service.stream_end()
+            except Exception:  # noqa: BLE001 - speech teardown is independent of chat teardown
+                _log.exception("Could not stop streamed speech after a provider error")
+
+        try:
+            self.feature_controller("session").add_chat(
+                "error",
+                self.feature_controller("session").t("reply_err", e=error),
+            )
+        except Exception:  # noqa: BLE001 - rendering the error must not keep the session busy
+            _log.exception("Could not render the chat provider error")
+
+        try:
+            if front_session:
+                self.context.adapters.director.event("response_failed")
+        except Exception:  # noqa: BLE001 - emotion is optional and must not block request cleanup
+            _log.exception("Could not record the non-fatal Rust response_failed emotion event")
+        finally:
+            # Always clear busy/thinking state, even if event persistence or another
+            # presentation callback fails while handling the provider error.
+            self.finish_request(None)
+
         if front_session:
-            self.context.adapters.director.event("response_failed")
-        self.finish_request(None)
-        if front_session:
-            self.set_badge("error")
-            self.feature_controller("lifecycle").check_status()
-        self._send_next_pending()
+            try:
+                self.set_badge("error")
+                self.feature_controller("lifecycle").check_status()
+            except Exception:  # noqa: BLE001 - status decoration is not part of request completion
+                _log.exception("Could not refresh the chat status after request cleanup")
+        try:
+            self._send_next_pending()
+        except Exception:  # noqa: BLE001 - one UI callback must not strand the session queue
+            _log.exception("Could not dispatch the next queued chat request after an error")
 
     def _schedule_chat_callback(self, callback):
         QTimer.singleShot(0, callback)

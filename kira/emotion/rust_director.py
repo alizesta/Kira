@@ -9,12 +9,16 @@ No Python emotion engine, score map, decay, blending, priority or persistence li
 """
 from __future__ import annotations
 
+import logging
 import time
 from types import SimpleNamespace
 from typing import Callable
 
 from .library import Library
 from .parser import parse_reply as _parse_reply
+
+
+_log = logging.getLogger(__name__)
 
 
 class _EnginePresentationCompat:
@@ -111,10 +115,14 @@ class RustEmotionDirector:
         return True
 
     def event(self, name, now=None):
+        """Apply an optional Rust event without allowing persistence failures to block chat.
+
+        Speaking/listening are presentation state, not durable emotion state. Update
+        them before the native call so a failed checkpoint cannot leave the avatar in
+        a stale listening/thinking state.
+        """
         # User messages are already submitted by MoodService.on_user_message.
         # vision_unclear is submitted with its richer "eye" detail by the caller.
-        if name not in ("user_message", "vision_unclear"):
-            self.mood_service.on_event(name, character_id=self._cid())
         if name in ("tts_started", "response_started"):
             self._speaking = name == "tts_started"
         elif name in ("tts_stopped", "response_finished", "response_failed", "response_cancelled", "user_interrupt"):
@@ -123,7 +131,26 @@ class RustEmotionDirector:
             self._listening = True
         elif name in ("response_started", "response_finished", "response_failed", "response_cancelled", "user_interrupt"):
             self._listening = False
-        self.engine.changed()
+
+        try:
+            if name not in ("user_message", "vision_unclear"):
+                self.mood_service.on_event(name, character_id=self._cid())
+        except Exception as error:
+            # mood.py and RustEmotionIntegration log the full underlying exception
+            # chain; this boundary deliberately converts the failed event to a
+            # non-fatal presentation warning so the provider request can continue.
+            try:
+                character_id = self._cid()
+            except Exception:
+                character_id = "unknown"
+            _log.warning(
+                "Rust emotion event %s could not be persisted for character %s; continuing chat: %s",
+                name,
+                character_id,
+                error,
+            )
+        finally:
+            self.engine.changed()
 
     def request_direct(self, name, intensity=None, hold=None):
         emotion_id = self.library.resolve_name(name)
