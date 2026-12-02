@@ -33,6 +33,7 @@ class ShenavaNativeWorker:
         self._lines: queue.Queue[tuple[bool, str]] | None = None
         self._reader: threading.Thread | None = None
         self._next_job_id = 1
+        self._cancel_generation = 0
         self._timeout_seconds = self._read_timeout()
 
     @staticmethod
@@ -216,6 +217,7 @@ class ShenavaNativeWorker:
         values = samples.tolist()
 
         with self._lock:
+            cancel_generation = self._cancel_generation
             process = self._start_locked(model_id)
             if process.stdin is None:
                 self._discard_process()
@@ -233,11 +235,15 @@ class ShenavaNativeWorker:
                 process.stdin.write(json.dumps(request, separators=(",", ":"), allow_nan=False) + "\n")
                 process.stdin.flush()
                 response = self._read_line(self._timeout_seconds)
-            except NativeASRError:
+            except NativeASRError as exc:
                 self._discard_process()
+                if self._cancel_generation != cancel_generation:
+                    raise NativeASRError("cancelled", "Native Shenava inference was cancelled") from exc
                 raise
             except (OSError, ValueError, BrokenPipeError) as exc:
                 self._discard_process()
+                if self._cancel_generation != cancel_generation:
+                    raise NativeASRError("cancelled", "Native Shenava inference was cancelled") from exc
                 raise NativeASRError("runtime_incompatible", f"Native Shenava IPC failed: {exc}") from exc
 
             if (
@@ -266,7 +272,9 @@ class ShenavaNativeWorker:
 
     def cancel_current(self) -> bool:
         # Deliberately does not acquire _lock: transcribe() holds that lock while
-        # waiting for native inference. Terminating this child is the cancellation.
+        # waiting for native inference. A generation change distinguishes a user
+        # cancellation from an unexpected child crash or IPC failure.
+        self._cancel_generation += 1
         process = self._process
         if process is None or process.poll() is not None:
             return False
