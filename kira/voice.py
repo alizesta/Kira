@@ -408,8 +408,8 @@ class Speaker(QObject):
             length_scale_milli = max(500, min(1500, int(round(float(prosody.get("length_scale", 1.0)) * 1000))))
             noise_scale_milli = max(500, min(900, int(round(float(prosody.get("noise_scale", 0.667)) * 1000))))
             noise_w_milli = max(600, min(950, int(round(float(prosody.get("noise_w", 0.8)) * 1000))))
-            comma_pause_ms = max(0, min(1500, int(prosody.get("comma_pause_ms", 180))))
-            sentence_pause_ms = max(0, min(2500, int(prosody.get("sentence_pause_ms", 320))))
+            comma_pause_ms = max(0, min(1500, int(prosody.get("pause_comma_ms", 180))))
+            sentence_pause_ms = max(0, min(2500, int(prosody.get("pause_sentence_ms", 320))))
             request_id = self._native_request_id
             try:
                 runtime.submit_sentence(
