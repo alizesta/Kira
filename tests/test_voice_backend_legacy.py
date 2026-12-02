@@ -191,6 +191,17 @@ class LegacyVoiceBackendTests(unittest.TestCase):
         self.assertIs(self.service.settings, self.settings)
         self.assertIs(self.service.asr_manager.settings, self.settings)
 
+    def test_record_route_state_does_not_invoke_runtime_route_setter(self):
+        calls = []
+        self.backend.route_setter = lambda route, reason: calls.append((route, reason))
+        state = self.backend.record_route_state("gemini_live", "connected")
+        self.assertEqual(state, RouteState("gemini_live", "connected"))
+        self.assertEqual(calls, [])
+        self.assertEqual(self.settings["voice_engine"], "gemini_live")
+        event = self.backend.drain_events()[-1]
+        self.assertEqual(event.type, "RouteChanged")
+        self.assertEqual(event.details["route"], "gemini_live")
+
     def test_route_speech_interrupt_and_events_use_typed_contract(self):
         state = self.backend.set_route("gemini_live", "user selected")
         self.assertEqual(state, RouteState("gemini_live", "user selected"))
