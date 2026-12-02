@@ -67,7 +67,7 @@ class LazyToolAgentDiscoveryTests(unittest.TestCase):
             registry.user_text = "ببند"
             denied = registry.execute("window_close", {"window": "Steam"})
             self.assertEqual(denied.status, "denied")
-            self.assertNotIn(("close", 0), [])
+            self.assertIn("Game Mode", denied.text)
 
     def test_tools_off_still_skips_the_agent(self):
         created = []
