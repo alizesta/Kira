@@ -49,7 +49,7 @@ fn py_resolve_prosody(py:Python<'_>,emotions:Vec<String>,intensity:Option<f32>)-
 }
 #[pyfunction(name="join_wav_with_pauses")]
 fn py_join_wavs<'py>(py:Python<'py>,items:Vec<(Vec<u8>,u32)>)->PyResult<Bound<'py,PyBytes>>{
- let bytes=join_wav_with_pauses(&items).map_err(pyo3::exceptions::PyValueError::new_err)?;
+ let bytes=join_wav_with_pauses(&items).map_err(|error| pyo3::exceptions::PyValueError::new_err(error))?;
  Ok(PyBytes::new(py,&bytes))
 }
 #[pyfunction(name="prepend_wav_silence")]
