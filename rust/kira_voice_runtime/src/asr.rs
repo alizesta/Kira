@@ -86,6 +86,7 @@ impl SherpaAsrConfig {
 }
 
 enum WorkerCommand {
+    Warmup,
     Transcribe { job_id: u64, turn_epoch: u64, samples: Vec<f32> },
     Shutdown,
 }
@@ -101,6 +102,25 @@ pub struct SherpaAsrEngine {
 }
 
 impl SherpaAsrEngine {
+    /// Load the isolated recognizer and wait for its readiness handshake.
+    /// This runs during ASR initialization, never on a device callback.
+    pub fn warmup(&mut self) -> AudioResult<()> {
+        self.commands.try_send(WorkerCommand::Warmup)
+            .map_err(|error| match error {
+                TrySendError::Full(_) => AudioError::QueueFull,
+                TrySendError::Disconnected(_) => AudioError::EngineFailure("ASR worker has stopped".to_owned()),
+            })?;
+        match self.events.recv_timeout(READY_TIMEOUT + Duration::from_secs(5)) {
+            Ok(RuntimeEvent::AsrReady) => Ok(()),
+            Ok(RuntimeEvent::AsrError { code, message, .. }) => {
+                Err(AudioError::EngineFailure(format!("{code}: {message}")))
+            }
+            Ok(_) => Err(AudioError::EngineFailure("ASR worker returned an unexpected readiness event".to_owned())),
+            Err(RecvTimeoutError::Timeout) => Err(AudioError::EngineFailure("ASR recognizer readiness timed out".to_owned())),
+            Err(RecvTimeoutError::Disconnected) => Err(AudioError::EngineFailure("ASR worker stopped during initialization".to_owned())),
+        }
+    }
+
     pub fn new(config: SherpaAsrConfig) -> AudioResult<Self> {
         let (command_tx, command_rx) = mpsc::sync_channel(2);
         let (cancel_tx, cancel_rx) = mpsc::channel();
@@ -384,6 +404,32 @@ fn asr_worker(
         };
         match command {
             WorkerCommand::Shutdown => break,
+            WorkerCommand::Warmup => {
+                let stale = match host.as_mut() {
+                    Some(process) => match process.child.try_wait() {
+                        Ok(Some(_)) => true,
+                        Ok(None) => false,
+                        Err(_) => true,
+                    },
+                    None => false,
+                };
+                if stale {
+                    terminate_host(&mut host);
+                }
+                if host.is_none() {
+                    match spawn_host(&config) {
+                        Ok(process) => host = Some(process),
+                        Err(error) => {
+                            let (code, message) = split_error_code(&error);
+                            send_event(&events, RuntimeEvent::AsrError {
+                                turn_epoch: 0, code, message,
+                            });
+                            continue;
+                        }
+                    }
+                }
+                send_event(&events, RuntimeEvent::AsrReady);
+            }
             WorkerCommand::Transcribe { job_id, turn_epoch, samples } => {
                 let mut cancelled_before_start = false;
                 loop {
