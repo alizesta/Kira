@@ -1,10 +1,22 @@
 use pyo3::prelude::*;
 use pyo3::types::PyDict;
+use pyo3::prelude::*;
 use crate::{clean_for_speech,normalize_fa,normalize_persian_tts_text,expand_persian_numbers,split_sentences};
 use crate::speech_text::{is_hallucination,grace_for,merge_text,clean_transcript};
 use crate::prosody::{resolve_prosody,split_comma_clauses};
 use crate::pcm::{join_wav_with_pauses,prepend_wav_silence,envelope_i16};
 use crate::effects::{apply_pcm_effects_i16,PitchShiftConfig};
+use crate::split::StreamSplitter;
+
+#[pyclass(name="StreamSplitter")]
+struct PyStreamSplitter { inner: StreamSplitter }
+#[pymethods]
+impl PyStreamSplitter {
+ #[new]
+ fn new()->Self {Self{inner:StreamSplitter::new()}}
+ fn push(&mut self,delta:&str)->Vec<String>{self.inner.push(delta)}
+ fn flush(&mut self)->Vec<String>{self.inner.flush()}
+}
 
 #[pyfunction(name="normalize_fa")]
 fn py_normalize_fa(text:&str)->String{normalize_fa(text)}
@@ -48,6 +60,7 @@ fn py_effects(samples:Vec<i16>,channels:usize,gain_db:f32,pitch_semitones:f32)->
 fn py_envelope(samples:Vec<i16>,sample_rate:u32)->Vec<f32>{envelope_i16(&samples,sample_rate)}
 #[pymodule]
 fn kira_voice_text(module:&Bound<'_,PyModule>)->PyResult<()>{
+ module.add_class::<PyStreamSplitter>()?;
  module.add_function(wrap_pyfunction!(py_normalize_fa,module)?)?;
  module.add_function(wrap_pyfunction!(py_normalize_tts,module)?)?;
  module.add_function(wrap_pyfunction!(py_expand_numbers,module)?)?;
