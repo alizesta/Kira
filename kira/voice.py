@@ -298,6 +298,7 @@ class Speaker(QObject):
         self._native_request_id = 1
         self._native_pending_sentences = deque()
         self._native_request_map = {}
+        atexit.register(self._close_native_tts)
         self._tts_warmup_timer = None
         if bool(self.settings.get("local_voice_tts", True)):
             # Let the window paint and the event loop settle before optional model warm-up.
