@@ -1018,7 +1018,10 @@ class ToolAgent(AutonomyMixin):
                     out["_escalate"] = True
                     return out
                 calls, errors = protocol.parse_calls(gate.raw)
-                full_local_catalog = set(protocol.ALL_CATEGORIES) - {"mcp", "agents"}
+                full_local_catalog = (
+                    {"web"} if self._competitive_safe_mode
+                    else set(protocol.ALL_CATEGORIES) - {"mcp", "agents"}
+                )
                 has_full_local_catalog = full_local_catalog.issubset(self._schema_categories(plan))
                 if any(call.get("tool") == protocol.USE_TOOLS for call in calls) and not has_full_local_catalog:
                     out = self._final(res, "", executed)
