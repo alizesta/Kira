@@ -41,7 +41,7 @@ class LazyToolAgentDiscoveryTests(unittest.TestCase):
         self.assertLess(len(protocol.build_index(agent._instance.registry.for_categories(plans[0].categories))), 2000)
         self.assertTrue(agent.realized)
 
-    def test_game_mode_still_uses_model_discovery_but_exposes_only_web(self):
+    def test_game_mode_still_uses_model_discovery_without_restricting_tool_catalog(self):
         with tempfile.TemporaryDirectory() as temp:
             agent = LazyToolAgent(
                 lambda: ToolAgent(
@@ -58,16 +58,17 @@ class LazyToolAgentDiscoveryTests(unittest.TestCase):
 
             self.assertIsNotNone(plan)
             self.assertTrue(plan.index_only)
-            self.assertEqual(plan.categories, {"web"})
+            self.assertEqual(
+                plan.categories,
+                set(protocol.ALL_CATEGORIES) - {"mcp", "agents"},
+            )
             registry = agent._instance.registry
-            web_index = protocol.build_index(registry.for_categories({"web"}))
-            self.assertIn("get_weather", web_index)
-            self.assertNotIn("window_close", web_index)
-
-            registry.user_text = "ببند"
-            denied = registry.execute("window_close", {"window": "Steam"})
-            self.assertEqual(denied.status, "denied")
-            self.assertIn("Game Mode", denied.text)
+            index = protocol.build_index(registry.for_categories(plan.categories))
+            self.assertIn("get_weather", index)
+            self.assertIn("window_close", index)
+            self.assertIsNone(
+                agent._instance._game_mode_execution_guard(registry.get("window_close"))
+            )
 
     def test_tools_off_still_skips_the_agent(self):
         created = []
