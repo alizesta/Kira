@@ -49,6 +49,11 @@ impl WavPcm {
         out.extend_from_slice(&self.samples);Ok(out)
     }
 }
+fn round_ties_even(value:f64)->usize {
+    let floor=value.floor();let fraction=value-floor;
+    let rounded=if fraction<0.5 {floor} else if fraction>0.5 {floor+1.0} else if (floor as u64)%2==0 {floor} else {floor+1.0};
+    rounded.max(0.0) as usize
+}
 pub fn join_wav_with_pauses(items:&[(Vec<u8>,u32)])->Result<Vec<u8>,String> {
     if items.is_empty(){return Ok(Vec::new());}
     let mut first:Option<WavPcm>=None;let mut samples=Vec::new();
@@ -61,7 +66,7 @@ pub fn join_wav_with_pauses(items:&[(Vec<u8>,u32)])->Result<Vec<u8>,String> {
         } else { first=Some(wav.clone()); }
         samples.extend_from_slice(&wav.samples);
         let frame_bytes=usize::from(wav.channels)*usize::from(wav.bits_per_sample/8);
-        let silence_frames=(f64::from(wav.sample_rate)*f64::from(*pause_ms)/1000.0).round() as usize;
+        let silence_frames=round_ties_even(f64::from(wav.sample_rate)*f64::from(*pause_ms)/1000.0);
         samples.resize(samples.len().saturating_add(silence_frames.saturating_mul(frame_bytes)),0);
     }
     let mut out=first.ok_or("no WAV data")?;out.samples=samples;out.to_wav()
@@ -70,7 +75,7 @@ pub fn prepend_wav_silence(payload:&[u8],pause_ms:u32)->Result<Vec<u8>,String> {
     if payload.is_empty() || pause_ms==0{return Ok(payload.to_vec());}
     let mut wav=WavPcm::from_wav(payload)?;
     let frame_bytes=usize::from(wav.channels)*usize::from(wav.bits_per_sample/8);
-    let frames=(f64::from(wav.sample_rate)*f64::from(pause_ms)/1000.0).round() as usize;
+    let frames=round_ties_even(f64::from(wav.sample_rate)*f64::from(pause_ms)/1000.0);
     let mut samples=vec![0;frames.saturating_mul(frame_bytes)];samples.extend_from_slice(&wav.samples);wav.samples=samples;wav.to_wav()
 }
 pub fn envelope_i16(samples:&[i16],sample_rate:u32)->Vec<f32>{
@@ -78,12 +83,37 @@ pub fn envelope_i16(samples:&[i16],sample_rate:u32)->Vec<f32>{
     let hop=((u64::from(sample_rate)*40)/1000).max(1) as usize;
     let mut values=Vec::new();
     for chunk in samples.chunks(hop){
-        let mean=chunk.iter().map(|v|{let f=f32::from(*v)/32768.0;f*f}).sum::<f32>()/chunk.len().max(1) as f32;
+        let mean=chunk.iter().map(|v|{let f=f32::from(*v)/32768.0;f*f}).sum::<f32>()/hop as f32;
         values.push(mean.sqrt());
     }
     if values.is_empty(){return values;}
     let mut sorted=values.clone();sorted.sort_by(|a,b|a.total_cmp(b));
-    let idx=((sorted.len() as f32*0.95).ceil() as usize).saturating_sub(1).min(sorted.len()-1);
-    let reference=if sorted[idx]>0.0{sorted[idx]}else{1.0};
+    let position=(sorted.len()-1) as f32*0.95;
+    let lower=position.floor() as usize;let upper=position.ceil() as usize;
+    let fraction=position-lower as f32;
+    let percentile=sorted[lower]+(sorted[upper]-sorted[lower])*fraction;
+    let reference=if percentile>0.0{percentile}else{1.0};
     values.into_iter().map(|v|(v/reference).clamp(0.0,1.0).powf(0.8)).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn wav_round_trip_and_leading_silence_preserve_format() {
+        let source=WavPcm{channels:1,sample_rate:24000,bits_per_sample:16,samples:vec![1,0,2,0,3,0]};
+        let encoded=source.to_wav().expect("valid WAV");
+        let decoded=WavPcm::from_wav(&encoded).expect("decode WAV");
+        assert_eq!(decoded,source);
+        let prefixed=prepend_wav_silence(&encoded,10).expect("prepend silence");
+        let decoded=WavPcm::from_wav(&prefixed).expect("decode prefixed WAV");
+        assert_eq!(decoded.samples.len(),source.samples.len()+480*2);
+        assert_eq!(&decoded.samples[decoded.samples.len()-source.samples.len()..],source.samples.as_slice());
+    }
+    #[test]
+    fn wav_join_rejects_mismatched_formats() {
+        let a=WavPcm{channels:1,sample_rate:16000,bits_per_sample:16,samples:vec![0,0]}.to_wav().expect("wav");
+        let b=WavPcm{channels:1,sample_rate:24000,bits_per_sample:16,samples:vec![0,0]}.to_wav().expect("wav");
+        assert!(join_wav_with_pauses(&[(a,0),(b,0)]).is_err());
+    }
 }
