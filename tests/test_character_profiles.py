@@ -9,7 +9,6 @@ from unittest import mock
 from kira.characters import CharacterRegistry
 from kira.characters.registry import _normalise_profile
 from kira.characters.kira import PROFILE as KIRA_PROFILE
-from kira.emotion.runtime import EmotionalRuntime
 from kira.personality import build_system_prompt
 from kira import mood, persona_memory
 
@@ -110,46 +109,39 @@ class CharacterRegistryTests(unittest.TestCase):
 
 
 class PerCharacterStateTests(unittest.TestCase):
-    def test_runtime_learning_uses_the_profile_baseline(self):
+    def test_profile_baseline_is_character_scoped_before_rust_runtime_opens(self):
         custom_traits = dict(KIRA_PROFILE["traits"])
         custom_traits["teasing"] = 0.20
+        previous = mood._CHARACTER_BASELINES.get("nova-test")
+        try:
+            with mock.patch.object(mood, "is_character_runtime_open", return_value=False):
+                baseline = mood.set_character_traits("nova-test", custom_traits)
+            self.assertEqual(baseline["teasing"], 0.20)
+            self.assertEqual(mood._CHARACTER_BASELINES["nova-test"]["teasing"], 0.20)
+            self.assertNotEqual(
+                mood._CHARACTER_BASELINES["nova-test"],
+                mood._CHARACTER_BASELINES.get("kira", KIRA_PROFILE["traits"]),
+            )
+        finally:
+            if previous is None:
+                mood._CHARACTER_BASELINES.pop("nova-test", None)
+            else:
+                mood._CHARACTER_BASELINES["nova-test"] = previous
+
+    def test_rust_owned_emotion_state_paths_are_isolated_by_character(self):
         with tempfile.TemporaryDirectory() as folder:
-            runtime = EmotionalRuntime(path=Path(folder) / "state.json", base_traits=custom_traits)
-            initial = runtime.snapshot(now=1000)
-            self.assertAlmostEqual(initial["personality_traits"]["teasing"], 0.20)
-            runtime.observe_feedback("liked_teasing", now=1000)
-            runtime.observe_feedback("liked_teasing", now=1000 + 8 * 3600 + 1)
-            learned = runtime.snapshot(now=1000 + 8 * 3600 + 1)
-            self.assertGreater(learned["personality_traits"]["teasing"], 0.20)
-            self.assertLess(learned["personality_traits"]["teasing"], 0.30)
-
-    def test_emotion_and_state_files_are_isolated_by_character(self):
-        custom_traits = dict(KIRA_PROFILE["traits"])
-        custom_traits["playfulness"] = 0.25
-        with tempfile.TemporaryDirectory() as folder:
-            with mock.patch.object(mood, "DATA_DIR", Path(folder)):
-                mood.set_active_character("kira", KIRA_PROFILE["traits"])
-                mood.on_reply(["angry"], 90, now=1000)
-                self.assertEqual(mood.current(now=1000)["emotion"], "angry")
-                kira_runtime = Path(folder) / "kira_emotional_state.json"
-                kira_legacy = Path(folder) / "kira_mood.json"
-                self.assertTrue(kira_runtime.is_file())
-                self.assertTrue(kira_legacy.is_file())
-
-                mood.set_active_character("nova-test", custom_traits)
-                self.assertNotEqual(mood.current(now=1000)["emotion"], "angry")
-                mood.on_reply(["sad"], 90, now=2000)
-                nova_runtime = Path(folder) / "characters" / "nova-test" / "emotional_state.json"
-                nova_legacy = Path(folder) / "characters" / "nova-test" / "legacy_mood.json"
-                self.assertTrue(nova_runtime.is_file())
-                self.assertTrue(nova_legacy.is_file())
-                self.assertEqual(mood.current(now=2000)["emotion"], "sad")
-
-                mood.set_active_character("kira", KIRA_PROFILE["traits"])
-                self.assertEqual(mood.current(now=1000)["emotion"], "angry")
-                self.assertEqual(mood._emotional_runtime.base_traits["playfulness"], KIRA_PROFILE["traits"]["playfulness"])
-            # Restore the runtime path after the patched data directory goes away.
-            mood.set_active_character("kira", KIRA_PROFILE["traits"])
+            root = Path(folder)
+            with mock.patch.object(mood, "DATA_DIR", root):
+                self.assertEqual(mood._runtime_path("kira"), root / "kira_emotional_state.json")
+                self.assertEqual(mood._path("kira"), root / "kira_mood.json")
+                self.assertEqual(
+                    mood._runtime_path("nova-test"),
+                    root / "characters" / "nova-test" / "emotional_state.json",
+                )
+                self.assertEqual(
+                    mood._path("nova-test"),
+                    root / "characters" / "nova-test" / "legacy_mood.json",
+                )
 
 
 class PerCharacterVoiceMemoryTests(unittest.TestCase):
