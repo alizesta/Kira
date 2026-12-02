@@ -292,7 +292,8 @@ fn spawn_host(config: &SherpaAsrConfig) -> Result<HostProcess, String> {
         ("tokens", config.tokens_path.as_path()),
     ] {
         if !path.is_file() {
-            return Err(format!("ASR {label} file is missing: {}", path.display()));
+            let code = if label == "host" { "runtime_missing" } else { "model_missing" };
+            return Err(format!("{code}: ASR {label} file is missing: {}", path.display()));
         }
     }
     let mut child = Command::new(&config.host_path)
@@ -526,6 +527,9 @@ fn asr_worker(
                         Ok(WorkerCommand::Shutdown) => {
                             terminate_host(&mut host);
                             return;
+                        }
+                        Ok(WorkerCommand::Warmup) => {
+                            send_event(&events, RuntimeEvent::AsrReady);
                         }
                         Ok(queued @ WorkerCommand::Transcribe { .. }) => {
                             pending_jobs.push_back(queued);
