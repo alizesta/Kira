@@ -105,6 +105,15 @@ class ChatPersistence:
     def update_stream_message(self, message_id, content, **options):
         return self._invoke(self._repository.update_stream_message, message_id, content, **options)
 
+    def delete_turn_messages(self, turn_id, *, character_id, conversation_id, roles):
+        return self._invoke(
+            self._repository.delete_turn_messages,
+            turn_id,
+            character_id=character_id,
+            conversation_id=conversation_id,
+            roles=roles,
+        )
+
     def conversation_context(self, limit=12, max_chars=12000, character_id=None, conversation_id=None):
         return self._repository.conversation_context(limit, max_chars, character_id, conversation_id)
 
