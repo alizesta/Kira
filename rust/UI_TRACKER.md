@@ -133,12 +133,21 @@ L0  Platform: host (QtWebEngine/WebView2) · capabilities · DPI · GPU tier · 
 
 ## UI Task G0 — Platform Spike & Decision Gate
 
-**Status:** [ ] READY
+**Status:** [~] IN PROGRESS — ISOLATED PROTOTYPE SCAFFOLD READY; OWNER MEASUREMENTS PENDING.
 
 **Scope**
 - Minimal prototype (owner-run): React + Vite page with the chat background and 6–10 glass surfaces (card, composer pill, nav rail, buttons), `@kira/glass` prototype derived from the glisse technique, neon rim/glow, matte grain, tiers, hosted in (a) PySide6 `QWebEngineView` and (b) a Tauri/WebView2 window.
 - Verify on the reference machine: refraction path active in both hosts, scroll/typing smoothness, streaming chat at realistic token rates, Persian RTL/BiDi correctness, memory and GPU load, DWM Mica/Acrylic behaviour (optional), transparent/frameless caveats, QWebChannel round-trip latency.
 - Decide host(s), tier thresholds, area cap, and confirm or reject the web approach; keep Plan B (Qt baked glass) documented. Output `docs/UI_PLATFORM_DECISION.md`. Record every dependency before adding.
+
+**Implementation completed so far (2026-12-03)**
+- Added isolated `ui-spike/` React/Vite prototype; production dependencies and legacy Qt startup remain untouched.
+- Added Glisse-backed GlassSurface adapter, 8 glass surfaces, Kira violet/cyan scene, flat/frost/refraction tier control, glow toggle, fa-RTL/en-LTR switch and a local streaming-text fixture.
+- Added PySide6 QWebEngineView host harness with DWM off/Mica/Acrylic selector.
+- Added Tauri 2 / WebView2 host scaffold. Direct JS dependencies and Rust crates are version-pinned and license-recorded in the spike README.
+- Added `docs/UI_PLATFORM_DECISION.md`; all hardware/render/performance measurements remain explicitly OWNER PENDING. QWebChannel latency echo probe is not implemented yet.
+- No npm install, lockfile generation, build, tests, Qt launch or Tauri launch was performed. Owner-run lockfiles and host measurements are required before the platform decision.
+
 
 **Acceptance criteria**
 - Written go/no-go with owner-measured results (marked `OWNER PROBE PENDING` until supplied); no unverified claim presented as fact.
