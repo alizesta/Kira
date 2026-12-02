@@ -270,3 +270,7 @@ Local-only speech stack: Qwen3-ASR primary STT, faster-whisper local fallback, P
 - With a configured Google Route, Gemini creates and executes the concise query inside one native Google Search grounding request; no extra rewrite request is made on success. If Google fails or exact-phrase evidence is insufficient, a separate Gemini rewrite is performed only before Tavily/DuckDuckGo fallback. Without a Google Route, the active chat model creates the short query. Invalid rewrites fail closed; raw chat text is never sent directly to fallback engines.
 - Windows Snipping Tool / Screen Sketch executables and their window titles are excluded from foreground-game detection, including full-screen windows.
 - Regression coverage: tests/test_gemini_trace.py, tests/test_web_search_application.py, tests/test_web_search_worker.py, tests/test_websearch.py, tests/test_game_detection.py, and tests/test_game_mode.py. Local execution status is tracked in TASK_HANDOFF.md.
+
+## Chat composer — Eye Vision shortcut (2026-12-02)
+- The former attachment icon beside the message editor is now the Eye Vision / Eye Mode toggle, in the same toolbar slot. Its checked state has a distinct cyan/violet glass-neon treatment and its accessible name/tooltip identifies Eye Vision and the current state.
+- File attachment support remains intact through the existing editor drag-and-drop and clipboard-image paste paths; only the composer attachment button was removed. The attachment controller and picker implementation remain available.
