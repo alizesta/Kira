@@ -335,7 +335,7 @@ class Speaker(QObject):
     def _native_tts_enabled(self):
         from .voice_backend.native_flags import resolve_native_flag
 
-        return resolve_native_flag("tts", self.settings).enabled
+        return resolve_native_flag("tts", self.settings).effective
 
     def _ensure_native_tts(self, turn_epoch):
         if self._native_tts is not None:
