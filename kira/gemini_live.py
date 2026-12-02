@@ -6,6 +6,7 @@ streams. It never routes microphone audio through the local STT or Piper path.
 from __future__ import annotations
 
 import asyncio
+import os
 import queue
 import threading
 
@@ -286,6 +287,9 @@ class GeminiLiveWorker(QThread):
         self._output_silence_buffers = 0
         self._input_stream = None
         self._output_stream = None
+        self._use_rust_audio = os.environ.get("KIRA_GEMINI_LIVE_RUST", "").strip() == "1"
+        self._rust_audio_runtime = None
+        self._rust_output_tail = bytearray()
         self._failure = ""
         self._transcript_buffers = {"user": [], "assistant": []}
 
@@ -428,6 +432,16 @@ class GeminiLiveWorker(QThread):
 
     def _queue_output_pcm(self, payload: bytes) -> None:
         """Bound queued playback by audio duration, not by provider message count."""
+        rust_runtime = self._rust_audio_runtime
+        if rust_runtime is not None:
+            for chunk in _split_pcm_frames(payload):
+                self._rust_output_tail.extend(chunk)
+                while len(self._rust_output_tail) >= OUTPUT_CHUNK_FRAMES * CHANNELS * 2:
+                    packet_size = OUTPUT_CHUNK_FRAMES * CHANNELS * 2
+                    packet = bytes(self._rust_output_tail[:packet_size])
+                    del self._rust_output_tail[:packet_size]
+                    rust_runtime.submit_output_packet(packet)
+            return
         for chunk in _split_pcm_frames(payload):
             try:
                 self._output_chunks.put_nowait(chunk)
@@ -442,7 +456,57 @@ class GeminiLiveWorker(QThread):
                 except queue.Full:
                     pass
 
+    def _flush_rust_output_tail(self) -> None:
+        runtime = self._rust_audio_runtime
+        if runtime is None or not self._rust_output_tail:
+            return
+        packet_size = OUTPUT_CHUNK_FRAMES * CHANNELS * 2
+        tail = bytes(self._rust_output_tail)
+        self._rust_output_tail.clear()
+        if len(tail) % 2:
+            tail = tail[:-1]
+        if tail:
+            runtime.submit_output_packet(tail + bytes(max(0, packet_size - len(tail))))
+
+    async def _poll_rust_audio(self):
+        while not self._stop.is_set():
+            runtime = self._rust_audio_runtime
+            if runtime is None:
+                return
+            events = runtime.poll_events()
+            if events:
+                raise RuntimeError("Rust Gemini Live audio device failure: " + "; ".join(events))
+            level = max(0.0, min(1.0, float(runtime.output_level())))
+            transition = None
+            with self._playback_lock:
+                if level >= 0.0015:
+                    self._output_silence_buffers = 0
+                    if not self._output_speaking:
+                        self._output_speaking = True
+                        transition = True
+                else:
+                    self._output_silence_buffers += 1
+                    if self._output_speaking and self._output_silence_buffers >= 8:
+                        self._output_speaking = False
+                        transition = False
+            self.audio_level.emit(min(1.0, level * 4.0))
+            if transition is not None:
+                self.audio_playback_changed.emit(transition)
+            await asyncio.sleep(0.04)
+
     def _clear_output(self):
+        rust_runtime = self._rust_audio_runtime
+        if rust_runtime is not None:
+            self._rust_output_tail.clear()
+            rust_runtime.interrupt()
+            with self._playback_lock:
+                was_speaking = self._output_speaking
+                self._output_speaking = False
+                self._output_silence_buffers = 0
+            self.audio_level.emit(0.0)
+            if was_speaking:
+                self.audio_playback_changed.emit(False)
+            return
         with self._playback_lock:
             while True:
                 try:
@@ -459,7 +523,12 @@ class GeminiLiveWorker(QThread):
 
     async def _send_audio(self, session, types):
         while not self._stop.is_set():
-            chunk = await self._input_chunks.get()
+            if self._rust_audio_runtime is not None:
+                chunk = await asyncio.to_thread(self._rust_audio_runtime.read_input_packet, 100)
+                if chunk is None:
+                    continue
+            else:
+                chunk = await self._input_chunks.get()
             async with self._send_lock:
                 await session.send_realtime_input(
                     audio=types.Blob(data=chunk, mime_type=f"audio/pcm;rate={INPUT_RATE}")
@@ -503,6 +572,7 @@ class GeminiLiveWorker(QThread):
                 if output_text:
                     self._transcript_buffers["assistant"].append(output_text)
                 if getattr(content, "turn_complete", False):
+                    self._flush_rust_output_tail()
                     for role in ("user", "assistant"):
                         value = "".join(self._transcript_buffers[role]).strip()
                         if value:
@@ -514,12 +584,17 @@ class GeminiLiveWorker(QThread):
             return
         from google import genai
         from google.genai import types
-        import sounddevice as sd
+        if self._use_rust_audio:
+            from kira_voice_live_bridge import LiveAudioRuntime
+            sd = None
+        else:
+            import sounddevice as sd
+            LiveAudioRuntime = None
 
         if not self.api_key:
             raise RuntimeError("کلید Google AI در بخش اتصالات انتخاب نشده است.")
         client = genai.Client(api_key=self.api_key)
-        self._input_chunks = asyncio.Queue(MAX_INPUT_CHUNKS)
+        self._input_chunks = None if self._use_rust_audio else asyncio.Queue(MAX_INPUT_CHUNKS)
         self._video_chunks = asyncio.Queue(MAX_VIDEO_CHUNKS)
         self._send_lock = asyncio.Lock()
         config = build_live_connect_config(
@@ -528,19 +603,28 @@ class GeminiLiveWorker(QThread):
             model=self.model,
             system_instruction=self.system_instruction,
         )
-        mic_device = _device_index(sd, self.settings.get("mic_device", ""), input_device=True)
-        output_device = _device_index(sd, self.settings.get("output_device", ""), input_device=False)
         async with client.aio.live.connect(model=self.model, config=config) as session:
             if self._stop.is_set():
                 return
-            self._input_stream = sd.InputStream(
-                device=mic_device, samplerate=INPUT_RATE, channels=CHANNELS,
-                dtype="int16", blocksize=INPUT_CHUNK_FRAMES, callback=self._on_input,
-            )
-            self._output_stream = _open_output_stream(
-                sd, output_device, self._on_output
-            )
-            self._input_stream.start()
+            if self._use_rust_audio:
+                self._rust_audio_runtime = await asyncio.to_thread(
+                    LiveAudioRuntime,
+                    str(self.settings.get("mic_device", "") or ""),
+                    str(self.settings.get("output_device", "") or ""),
+                    self._mic_gain,
+                    self._output_gain,
+                    1,
+                )
+                self._rust_output_tail.clear()
+            else:
+                mic_device = _device_index(sd, self.settings.get("mic_device", ""), input_device=True)
+                output_device = _device_index(sd, self.settings.get("output_device", ""), input_device=False)
+                self._input_stream = sd.InputStream(
+                    device=mic_device, samplerate=INPUT_RATE, channels=CHANNELS,
+                    dtype="int16", blocksize=INPUT_CHUNK_FRAMES, callback=self._on_input,
+                )
+                self._output_stream = _open_output_stream(sd, output_device, self._on_output)
+                self._input_stream.start()
             self._video_ready.set()
             self.connected.emit()
             self.state_changed.emit("gemini_live")
@@ -548,9 +632,21 @@ class GeminiLiveWorker(QThread):
                 group.create_task(self._send_audio(session, types))
                 group.create_task(self._send_video(session, types))
                 group.create_task(self._receive(session))
+                if self._rust_audio_runtime is not None:
+                    group.create_task(self._poll_rust_audio())
 
     def _close_audio(self):
-        self._clear_output()
+        try:
+            self._clear_output()
+        except Exception:
+            pass
+        rust_runtime = self._rust_audio_runtime
+        self._rust_audio_runtime = None
+        if rust_runtime is not None:
+            try:
+                rust_runtime.close()
+            except Exception:
+                pass
         for stream in (self._input_stream, self._output_stream):
             if stream is None:
                 continue
