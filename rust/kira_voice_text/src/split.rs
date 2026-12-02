@@ -20,12 +20,13 @@ impl StreamSplitter {
         out
     }
     fn is_abbrev(text: &str, dot_byte: usize) -> bool {
-        let prefix = &text[..dot_byte];
-        let mut start = prefix.len();
-        for (i, ch) in prefix.char_indices().rev() {
-            if ch.is_ascii_alphabetic() || ch == '.' { start = i; } else { break; }
-        }
-        let token=prefix[start..].to_ascii_lowercase();\n        ABBREVIATIONS.contains(&token.as_str())
+        use regex::Regex;
+        use std::sync::OnceLock;
+        static ABBREV:OnceLock<Regex>=OnceLock::new();
+        let rx=ABBREV.get_or_init(||Regex::new(r"([A-Za-z](?:\.[A-Za-z])*)$").expect("static abbreviation regex"));
+        let Some(captures)=rx.captures(&text[..dot_byte]) else{return false;};
+        let token=captures.get(1).map(|m|m.as_str().to_ascii_lowercase()).unwrap_or_default();
+        ABBREVIATIONS.contains(&token.as_str())
     }
     fn boundary(&self, text: &str, final_chunk: bool) -> Option<usize> {
         let chars: Vec<(usize,char)> = text.char_indices().collect();
