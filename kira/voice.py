@@ -786,7 +786,6 @@ class Speaker(QObject):
         rate = snapshot.rate
         prosody = snapshot.prosody_dict()
         identity = local_voice.tts_cache_identity(model_path) if s.cache else model_path
-        prosody_key = json.dumps(prosody, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
         cache_identity = {
             "version": _CACHE_VERSION,
             "character_id": snapshot.character_id,
@@ -877,7 +876,7 @@ class Speaker(QObject):
                     return wav_path, envelope
             audio = kitten_tts.synthesize(spoken, model)
             if idx > 0:
-                prosody = s.prosody or resolve_prosody()
+                prosody = snapshot.prosody_dict()
                 audio = prepend_wav_silence(audio, prosody["pause_sentence_ms"])
             return self._save_local_wav(f"kira_{s.gen}_{idx}", audio, s.cache, wav_path, meta_path)
 
