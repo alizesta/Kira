@@ -913,36 +913,6 @@ class ChatApplicationService:
         )
         return int(deleted)
 
-            )
-            if ok:
-                self._publish_event(
-                    "message_saved", session_id=owner, request_id=request_id,
-                    payload={"role": role, "content": content, "conversation_id": conversation_id},
-                )
-                return PersistenceOutcome(True)
-            error = getattr(self._persistence, "last_error", None) or "Persistence queued the message in memory."
-            self._publish_event(
-                "persistence_failed", session_id=owner, request_id=request_id,
-                payload={"operation": "message_write", "error": str(error)},
-            )
-            self._emit(ChatApplicationEvent(
-                str(request_id or ""), owner, ApplicationEventKind.PERSISTENCE_WARNING,
-                self.get_request_status(request_id) if request_id else RequestStatus.RUNNING,
-                error=str(error), persistence_ok=False,
-            ))
-            return PersistenceOutcome(False, str(error))
-        except Exception as exc:
-            error = f"{type(exc).__name__}: {exc}"
-            self._publish_event(
-                "persistence_failed", session_id=owner, request_id=request_id,
-                payload={"operation": "message_write", "error": error},
-            )
-            self._emit(ChatApplicationEvent(
-                str(request_id or ""), owner, ApplicationEventKind.PERSISTENCE_WARNING,
-                self.get_request_status(request_id) if request_id else RequestStatus.RUNNING,
-                error=error, persistence_ok=False,
-            ))
-            return PersistenceOutcome(False, error)
 
     def cancel_request(self, request_id: str, *, partial_status: str = "cancelled") -> bool:
         if partial_status not in ("cancelled", "interrupted"):
