@@ -1468,9 +1468,20 @@ class SessionController(WindowFeatureController):
             )
             if user_message is None:
                 raise RuntimeError("پیام کاربرِ مربوط به این نوبت در تاریخچه پیدا نشد.")
-            turn_requests = getattr(session, "_chat_turn_requests", {})
+            requests_by_conversation = getattr(
+                session, "_chat_turn_requests_by_conversation", {}
+            )
+            turn_requests = (
+                requests_by_conversation.get(conversation_id, {})
+                if isinstance(requests_by_conversation, dict) else {}
+            )
             request_data = turn_requests.get(turn_id, {}) if isinstance(turn_requests, dict) else {}
-            user_text = str(request_data.get("text") or user_message.get("content") or "")
+            cached_text = (
+                request_data.get("text")
+                if isinstance(request_data, dict) and "text" in request_data
+                else user_message.get("content")
+            )
+            user_text = str(cached_text or "")
             attachments = [
                 dict(item) for item in (request_data.get("attachments") or [])
                 if isinstance(item, dict)
