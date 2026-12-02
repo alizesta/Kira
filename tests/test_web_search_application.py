@@ -73,6 +73,18 @@ class WebSearchApplicationServiceTests(unittest.TestCase):
             ("secret", "gemini-2.5-flash"),
         )
 
+    def test_gemini_credentials_without_a_route_use_a_current_free_model(self):
+        settings = {
+            "providers": {
+                "google": {
+                    "base_url": "https://generativelanguage.googleapis.com/v1beta",
+                    "api_key": "secret",
+                }
+            },
+            "routes": [],
+        }
+        self.assertEqual(self.service.gemini_credentials(settings), ("secret", "gemini-3.8-flash"))
+
     def test_gemini_credentials_ignore_unconfigured_or_non_google_providers(self):
         self.assertIsNone(
             self.service.gemini_credentials(
@@ -87,16 +99,35 @@ class WebSearchApplicationServiceTests(unittest.TestCase):
         result = self.service.make_search_query(history, "literal query", client)
 
         self.assertEqual(result, "better search")
-        self.assertEqual(client.calls[0][0], history[-6:])
+        self.assertEqual(
+            client.calls[0][0],
+            history[-6:] + [{"role": "user", "content": "literal query"}],
+        )
         self.assertEqual(client.calls[0][2], 0.1)
 
-    def test_invalid_search_query_rewrite_preserves_literal_query(self):
+    def test_invalid_search_query_rewrite_returns_empty_instead_of_raw_text(self):
         client = _ChatClient("x")
 
         self.assertEqual(
             self.service.make_search_query([], "literal Persian query", client),
-            "literal Persian query",
+            "",
         )
+
+    def test_full_sentence_echo_is_rejected_as_a_search_query(self):
+        sentence = "سلام کیرا امروز حالت چطوره و چه خبر شده"
+        client = _ChatClient(sentence)
+        self.assertEqual(self.service.make_search_query([], sentence, client), "")
+
+    def test_normal_search_requests_are_also_rewritten(self):
+        client = _ChatClient("Query: نرخ دلار")
+        query = "لطفاً آخرین وضعیت نرخ دلار امروز رو برام پیدا کن"
+        options = self.service.web_search_options(
+            {"tavily_api_key": "key", "web_fallback": True},
+            query,
+            [{"role": "user", "content": query}],
+            client,
+        )
+        self.assertEqual(options.rewrite(), "نرخ دلار")
 
     def test_plan_request_never_uses_keywords_or_tool_plan_for_auto_search(self):
         with patch(
