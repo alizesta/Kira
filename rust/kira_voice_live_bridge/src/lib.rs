@@ -690,6 +690,18 @@ mod tests {
     }
 
     #[test]
+    fn queued_output_packets_keep_the_epoch_at_submission_time() {
+        let epoch = Arc::new(AtomicU64::new(3));
+        let shared = Shared::new(Arc::clone(&epoch));
+        shared.push_output([7i16; OUTPUT_PACKET_SAMPLES]);
+        epoch.store(4, Ordering::Release);
+        let (packet_epoch, packet) = shared.pop_output().expect("queued packet");
+        assert_eq!(packet_epoch, 3);
+        assert_eq!(packet[0], 7);
+        assert_eq!(epoch.load(Ordering::Acquire), 4);
+    }
+
+    #[test]
     fn output_packets_require_exact_40ms_i16_mono_payload() {
         let mut payload = vec![0u8; OUTPUT_PACKET_SAMPLES * 2];
         payload[0..2].copy_from_slice(&i16::MIN.to_le_bytes());
