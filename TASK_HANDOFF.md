@@ -845,3 +845,10 @@ Added a regression for the fresh Python-loaded epoch shape (zero timestamp, empt
 - Root cause: `tests/test_character_profiles.py` still imported `EmotionalRuntime` from `kira.emotion.runtime`, a Python emotion engine module intentionally removed when emotion state ownership moved to the Rust aggregate. Reintroducing that module would create an obsolete Python fallback and contradict the current architecture.
 - Removed the stale Python-runtime import and replaced its tests with checks for per-character baseline isolation before Rust runtime startup and the current Rust-owned per-character state-file paths. Character profile CRUD, prompt, voice-memory and UI wiring tests remain unchanged.
 - The Windows run had not progressed past collection, so no tests are claimed as passed. Re-run `.venv\\Scripts\\python.exe -m pytest tests/test_characters.py tests/test_character_profiles.py -v` locally. No GitHub Actions workflow was run.
+
+
+## Follow-up: remove obsolete persona-memory test dependency — 2026-12-02
+- Branch: `new-main`; no new branch and no GitHub Actions.
+- The next collection failure came from `tests/test_character_profiles.py` importing `kira.persona_memory`, which no longer exists in the current package. The current tree has `kira/voice_memory.py` for unloading speech models, not the old per-character conversational-memory API; substituting it would test unrelated behavior.
+- Removed the stale `persona_memory` import and its obsolete per-character voice-sample test class. Profile-scoped data cleanup remains covered by the registry test that creates a profile-local `voice_memory.json` and verifies deletion with that profile. Kept the current character profile, mood-baseline, Rust state-path and UI-wiring tests.
+- Awaiting local Windows pytest output; no tests are claimed as passing. No GitHub Actions workflow was run.
