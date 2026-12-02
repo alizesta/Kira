@@ -13,6 +13,7 @@ import threading
 import wave
 
 from .config import DATA_DIR
+from .voice_text_bridge import call_rust
 from .speech_split import StreamSplitter, split_sentences, strip_think
 from .retry_utils import run_with_retry
 from .leak_guard import strip_blocks, scrub_lines
@@ -95,6 +96,9 @@ PLAYBACK_START_TIMEOUT_MS = 8000   # a sentence that has not become audible by t
 def _envelope(pcm, rate):
     """Loudness per 40 ms (0..1) from 16-bit samples; drives the mouth."""
     import numpy as np
+    native = call_rust("envelope_i16", pcm.astype(np.int16, copy=False).tolist(), int(rate))
+    if native is not None:
+        return native
     a = pcm.astype(np.float32) / 32768.0
     hop = max(1, rate * HOP_MS // 1000)
     n = max(1, (len(a) + hop - 1) // hop)
@@ -109,6 +113,9 @@ _EMOJI = re.compile("[\U0001F000-\U0001FAFF\u2600-\u27BF\uFE0F\u200d]")
 
 
 def clean_for_speech(text):
+    native = call_rust("clean_for_speech", str(text or ""))
+    if native is not None:
+        return native
     text = scrub_lines(strip_blocks(text))                          # analysis blocks / echoed notes are never spoken
     text = re.sub(r"\[(neutral|happy|excited|sad|bored|angry|shy|surprised|thinking)\]", "", text, flags=re.I)
     text = re.sub(r"https?://\S+", "", text)
