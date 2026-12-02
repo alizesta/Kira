@@ -153,6 +153,20 @@ impl PySherpaAsrEngine {
         Ok(output)
     }
 
+    fn metrics(&self, py: Python<'_>) -> PyResult<Py<PyDict>> {
+        let engine = self.engine.as_ref()
+            .ok_or_else(|| PyRuntimeError::new_err("ASR engine is closed"))?;
+        let metrics = engine.inference_metrics();
+        let dict = PyDict::new(py);
+        dict.set_item("inference_samples", metrics.samples)?;
+        dict.set_item("inference_p50_ns", metrics.p50_ns)?;
+        dict.set_item("inference_p95_ns", metrics.p95_ns)?;
+        dict.set_item("inference_p99_ns", metrics.p99_ns)?;
+        dict.set_item("inference_max_ns", metrics.max_ns)?;
+        dict.set_item("inference_samples_ns", engine.inference_samples_ns())?;
+        Ok(dict.unbind())
+    }
+
     fn close(&mut self, py: Python<'_>) {
         if let Some(mut engine) = self.engine.take() {
             if let Some(epoch) = self.active_epoch.take() {

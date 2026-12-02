@@ -1,6 +1,6 @@
 use kira_voice_runtime::{
     enumerate_devices, f32_to_i16, AudioBuffer, AudioDeviceRuntime, AudioError,
-    AudioFrame, AudioResult, AudioSpec, DeviceDiagnosticsHandle, DeviceDiagnosticRing, DeviceMetrics, EndpointDirection, EndpointId, FrameMetadata, MetricQuantiles,
+    AudioFrame, AudioResult, AudioSpec, DeviceDiagnosticsHandle, DeviceDiagnosticRing, DeviceMetrics, EndpointDirection, EndpointId, FrameMetadata,
     LinearResampler, PcmFramer, Resampler, RuntimeEvent, SampleFormat,
 };
 #[cfg(feature = "python-extension")]
@@ -700,6 +700,13 @@ impl PyLiveAudioRuntime {
         device.set_item("capture_queue_high_water", metrics.device.capture_queue_high_water)?;
         device.set_item("playback_queue_high_water", metrics.device.playback_queue_high_water)?;
         device.set_item("output_latency_frames", metrics.device.output_latency_frames)?;
+        let first_audio_latency = PyDict::new(py);
+        first_audio_latency.set_item("samples", metrics.device.first_audio_latency.samples)?;
+        first_audio_latency.set_item("p50_ns", metrics.device.first_audio_latency.p50_ns)?;
+        first_audio_latency.set_item("p95_ns", metrics.device.first_audio_latency.p95_ns)?;
+        first_audio_latency.set_item("p99_ns", metrics.device.first_audio_latency.p99_ns)?;
+        first_audio_latency.set_item("max_ns", metrics.device.first_audio_latency.max_ns)?;
+        device.set_item("first_audio_latency", first_audio_latency)?;
         let capture_callback = PyDict::new(py);
         capture_callback.set_item("samples", metrics.device.capture_callback.samples)?;
         capture_callback.set_item("p50_ns", metrics.device.capture_callback.p50_ns)?;
@@ -746,6 +753,7 @@ impl PyLiveAudioRuntime {
         samples.set_item("capture_queue_age_ns", ring.capture_queue_age_ns)?;
         samples.set_item("playback_queue_age_ns", ring.playback_queue_age_ns)?;
         samples.set_item("dsp_processing_ns", ring.dsp_processing_ns)?;
+        samples.set_item("first_audio_latency_ns", ring.first_audio_latency_ns)?;
         dict.set_item("diagnostic_samples", samples)?;
         Ok(dict.unbind())
     }
