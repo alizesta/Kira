@@ -116,6 +116,9 @@ class VoiceApplicationService(VoiceService):
         if self._disposed:
             return True
         self.stop_all()
+        backend = getattr(self, "backend", None)
+        if backend is not None and not backend.dispose():
+            return False
         if self._is_running(self.listener) or self._is_running(self.stopping_listener):
             return False
         speaker_idle = getattr(self.speaker, "is_idle", None)
