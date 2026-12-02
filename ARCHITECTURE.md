@@ -60,3 +60,4 @@ The existing Gemini Live audio worker accepts privacy-checked full-monitor JPEG 
 - Default route: ordinary user text → Gemini chat. Keyword-based web auto-search and natural-language Kode interception are not routing authorities.
 - Web lookup starts through explicit `/web` or a Gemini-issued ToolAgent function call. Existing registry permissions and confirmation gates remain authoritative.
 - Cancellation is terminal and user-visible: empty stopped results receive a cancellation message; Kode late callbacks are suppressed after Stop.
+- ToolAgent auto mode starts with a compact, category-neutral capability index. No keyword-selected tool schemas or deterministic fast calls; Gemini must explicitly escalate to the required schema set.
