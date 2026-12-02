@@ -126,7 +126,7 @@ def build_live_connect_config(types, settings: dict, *, model: str, system_instr
     proactivity_type = getattr(types, "ProactivityConfig", None)
     model_supports_proactive_audio = str(model or "").casefold() not in GEMINI_LIVE_MODELS_WITHOUT_PROACTIVE_AUDIO
     if (callable(proactivity_type) and model_supports_proactive_audio
-            and bool((settings or {}).get("gemini_live_proactive_audio", True))):
+            and bool((settings or {}).get("gemini_live_proactive_audio", False))):
         config_values["proactivity"] = proactivity_type(proactive_audio=True)
     return types.LiveConnectConfig(**config_values)
 
