@@ -259,7 +259,7 @@ Inspected both files. **Not yet inspected** (U1/U2 must read them first): `main_
 
 ## Voice UI Task U1 — Voice Facade & Settings Contract (Python only)
 
-**Status:** [ ] READY
+**Status:** [~] — @Tina — CLAIMED; IMPLEMENTATION IN PROGRESS
 
 **Depends on:** Voice Task 1. Independent of the UI rewrite; it becomes the **voice domain of the Bridge**.
 
