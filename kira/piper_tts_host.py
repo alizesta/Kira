@@ -53,6 +53,27 @@ def _cache_identity(request: dict) -> str:
     return hashlib.sha256(encoded).hexdigest()
 
 
+def _prepare_piper_model(local_voice, request: dict) -> str:
+    """Preserve the desktop path's selected-voice to Mana fallback behavior."""
+    selected = str(request.get("model_path") or "").strip()
+    try:
+        local_voice.ensure_tts_ready(selected)
+        return selected
+    except Exception as selected_error:
+        if not selected:
+            raise
+        try:
+            local_voice.ensure_tts_ready("")
+        except Exception as fallback_error:
+            raise RuntimeError(
+                "مدل Piper انتخاب‌شده آماده نشد و صدای پیش‌فرض Mana هم قابل بارگذاری نیست؛ "
+                f"مدل انتخابی: {type(selected_error).__name__}: {selected_error}؛ "
+                f"مدل پیش‌فرض: {type(fallback_error).__name__}: {fallback_error}"
+            ) from fallback_error
+        request["model_path"] = ""
+        return ""
+
+
 def _load_cache(cache_dir: Path, key: str) -> bytes | None:
     wav_path = cache_dir / (key + ".wav")
     meta_path = cache_dir / (key + ".json")
@@ -215,15 +236,23 @@ def main() -> int:
             cache_hit = payload is not None
             if payload is None:
                 from . import local_voice
-                local_voice.ensure_tts_ready(request.get("model_path") or "")
-                prosody = dict(request["prosody"])
-                payload = local_voice.synthesize_persian(
-                    request["text"],
-                    request.get("model_path") or "",
-                    rate=request["rate"],
-                    prosody=prosody,
-                    postprocess=True,
-                )
+                original_model = str(request.get("model_path") or "").strip()
+                model_path = _prepare_piper_model(local_voice, request)
+                if model_path != original_model:
+                    # The fallback voice has a different identity and must never
+                    # reuse a cache entry created for the unavailable selection.
+                    cache_key = _cache_identity(request)
+                    payload = _load_cache(cache_dir, cache_key)
+                    cache_hit = payload is not None
+                if payload is None:
+                    prosody = dict(request["prosody"])
+                    payload = local_voice.synthesize_persian(
+                        request["text"],
+                        model_path,
+                        rate=request["rate"],
+                        prosody=prosody,
+                        postprocess=True,
+                    )
                 if not isinstance(payload, (bytes, bytearray)) or not payload.startswith(b"RIFF"):
                     raise RuntimeError("Piper returned an invalid WAV payload")
                 if not 44 <= len(payload) <= MAX_WAV_BYTES:
