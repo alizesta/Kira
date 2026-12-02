@@ -1,8 +1,8 @@
 """Gemini Live worker with Python SDK and opt-in Rust-owned audio/network paths.
 
-KIRA_GEMINI_LIVE_RUST=1 selects the Rust device owner with the Python SDK.
-KIRA_GEMINI_LIVE_TRANSPORT_RUST=1 selects the Rust device owner and raw Tokio
-WebSocket transport; Python retains UI/video handling and exchanges no PCM.
+The KIRA_GEMINI_LIVE_RUST and KIRA_GEMINI_LIVE_TRANSPORT_RUST environment
+overrides, or the matching voice_native_components settings, opt into available
+Rust device/audio and raw Tokio WebSocket paths. Python retains UI/video handling.
 The default remains the Google GenAI Python SDK plus sounddevice. Live audio
 never routes through local STT or Piper.
 """
