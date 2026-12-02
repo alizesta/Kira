@@ -318,7 +318,8 @@ fn spawn_host(config: &SherpaAsrConfig) -> Result<HostProcess, String> {
         let _ = child.wait();
         return Err("runtime_incompatible: Sherpa host stdout is unavailable".to_owned());
     };
-    let (response_tx, response_rx) = mpsc::channel();
+    // Keep child output bounded even if a faulty host emits more than one response per job.
+    let (response_tx, response_rx) = mpsc::sync_channel(2);
     if let Err(error) = thread::Builder::new()
         .name("Kira-Sherpa-ASR-IPC".to_owned())
         .spawn(move || {
