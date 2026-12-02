@@ -25,7 +25,7 @@ def dispatch(table):
     """requests.post stand-in keyed by a substring of the URL; each value is a Resp, exception, or list (sequence)."""
     calls = []
 
-    def fake(url, headers=None, json=None, timeout=None):
+    def fake(url, headers=None, json=None, timeout=None, stream=False, **kwargs):
         calls.append((url, json, headers))
         for key, val in table.items():
             if key in url:
@@ -40,6 +40,79 @@ def dispatch(table):
 
 
 class ProviderTests(unittest.TestCase):
+    def test_google_json_uses_short_first_byte_deadline_then_full_read_timeout(self):
+        provider = hybrid_ai.OpenAICompatibleProvider({
+            "base_url": "https://generativelanguage.googleapis.com/v1beta/openai",
+            "api_key": "google-test-key",
+            "model": "gemini-3.8-flash",
+            "timeout": 60,
+            "first_byte_timeout": 13,
+        }, name="custom-gemini")
+        body = b'{"choices":[{"message":{"content":"fast"}}]}'
+        response = mock.Mock()
+        response.status_code = 200
+        response.headers = {}
+        response.encoding = "utf-8"
+        response.raw = mock.Mock()
+        sock = mock.Mock()
+        response.raw._connection = mock.Mock()
+        response.raw._connection.sock = sock
+        response.raw.read.return_value = body[:1]
+        response.iter_content.return_value = iter([body[1:]])
+        with mock.patch("requests.post", return_value=response) as post:
+            self.assertEqual(provider.chat(MSGS, SYS), "fast")
+        self.assertEqual(post.call_args.kwargs["timeout"], (10, 13))
+        self.assertTrue(post.call_args.kwargs["stream"])
+        sock.settimeout.assert_called_with(60)
+
+    def test_google_stream_uses_short_first_byte_deadline_then_full_read_timeout(self):
+        provider = hybrid_ai.OpenAICompatibleProvider({
+            "base_url": "https://generativelanguage.googleapis.com/v1beta/openai",
+            "api_key": "google-test-key",
+            "model": "gemini-3.8-flash",
+            "timeout": 60,
+            "first_byte_timeout": 14,
+        }, name="custom-gemini")
+        rest = (
+            b'ata: {"candidates":[{"content":{"parts":[{"text":"fast"}]}}]}\\n\\n'
+            b'data: [DONE]\\n\\n'
+        )
+        response = mock.Mock()
+        response.status_code = 200
+        response.headers = {}
+        response.raw = mock.Mock()
+        sock = mock.Mock()
+        response.raw._connection = mock.Mock()
+        response.raw._connection.sock = sock
+        response.raw.read.return_value = b"d"
+        response.iter_content.return_value = iter([rest])
+        with mock.patch("requests.post", return_value=response) as post:
+            self.assertEqual("".join(provider.stream(MSGS, SYS)), "fast")
+        self.assertEqual(post.call_args.kwargs["timeout"], (10, 14))
+        self.assertTrue(post.call_args.kwargs["stream"])
+        sock.settimeout.assert_called_with(60)
+
+    def test_model_503_cooldown_is_shared_by_model_not_just_route(self):
+        r = router("groq", "cloudflare")
+        route = next(item for item in r.routes() if item["provider"] == "groq")
+        route["model"] = "gemini-4-hydrogen"
+        r.settings["providers"]["groq"]["base_url"] = "https://generativelanguage.googleapis.com/v1beta/openai"
+        r.settings["chat_model_cooldown_seconds"] = 240
+        error = ProviderError("groq", "overloaded", True, 503, "server")
+        with mock.patch("kira.hybrid_ai.gemini_trace") as trace:
+            r._mark_failure(route, error)
+        alternate_route = {**route, "id": "alternate-hydrogen-route"}
+        healthy_route = {**route, "id": "flash-route", "model": "gemini-3.8-flash"}
+        ok, reason = r.eligibility(alternate_route)
+        self.assertFalse(ok)
+        self.assertEqual(reason, "model_cooldown")
+        self.assertGreater(r._model_cooldown_remaining(alternate_route), 239)
+        self.assertTrue(r.eligibility(healthy_route)[0])
+        trace.assert_called_once()
+        self.assertEqual(trace.call_args.args[0], "model_cooldown_started")
+        self.assertEqual(trace.call_args.kwargs["model"], "gemini-4-hydrogen")
+        self.assertIn("cooldown_until", trace.call_args.kwargs)
+
     def test_google_stream_does_not_retry_503_and_spend_daily_quota(self):
         provider = hybrid_ai.OpenAICompatibleProvider({
             "base_url": "https://generativelanguage.googleapis.com/v1beta/openai",
