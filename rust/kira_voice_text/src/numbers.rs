@@ -37,7 +37,7 @@ pub fn expand_persian_numbers(input:&str)->String{
  value=replace_captures(&value,date,|c,s|{let m=c.get(0).unwrap();if !boundary_ok(s,m.start(),m.end()){return m.as_str().into();}let(y,mo,d)=if c.get(1).is_some(){(c[1].parse().unwrap_or(0),c[2].parse().unwrap_or(0),c[3].parse().unwrap_or(0))}else{(c[6].parse().unwrap_or(0),c[5].parse().unwrap_or(0),c[4].parse().unwrap_or(0))};valid_date(y,mo,d).unwrap_or_else(||m.as_str().into())});
  let time=TIME.get_or_init(||Regex::new(r"(\d{1,2}):([0-5]\d)").expect("static time regex"));
  value=replace_captures(&value,time,|c,s|{let m=c.get(0).unwrap();if !boundary_ok(s,m.start(),m.end()){return m.as_str().into();}format!("{} و {} دقیقه",persian_number_words(c[1].parse().unwrap_or(0)),persian_number_words(c[2].parse().unwrap_or(0)))});
- let num=NUM.get_or_init(||Regex::new(r"\d{1,3}(?:,\d{3})*(?:\.\d+)?|\d{4,}").expect("static number regex"));
+ let num=NUM.get_or_init(||Regex::new(r"\d{4,}|\d{1,3}(?:,\d{3})*(?:\.\d+)?").expect("static number regex"));
  replace_captures(&value,num,|c,s|{
   let m=c.get(0).unwrap();let token=m.as_str();
   let before=s[..m.start()].chars().last();let after=s[m.end()..].chars().next();
