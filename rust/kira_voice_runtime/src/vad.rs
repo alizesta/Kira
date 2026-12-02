@@ -715,6 +715,21 @@ impl VadEngine for VadSegmenter {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::{AudioBuffer, AudioSpec, FrameMetadata, VadEngine};
+
+    fn runtime_frame(block: &[f32], sample_index: u64) -> AudioFrame {
+        let spec = AudioSpec::new(16_000, 1, SampleFormat::F32).expect("spec");
+        let mut buffer = AudioBuffer::new(SampleFormat::F32, block.len());
+        buffer.f32_capacity_mut().expect("F32 storage").copy_from_slice(block);
+        buffer.set_valid_samples(block.len()).expect("valid sample count");
+        let metadata = FrameMetadata {
+            sequence: sample_index / block.len() as u64,
+            first_sample_index: sample_index,
+            captured_at_ns: sample_index * 1_000_000_000 / 16_000,
+            turn_epoch: 1,
+        };
+        AudioFrame::new(spec, metadata, buffer).expect("audio frame")
+    }
 
     fn tone_block(amplitude: f32, offset: usize) -> Vec<f32> {
         (0..512).map(|i| amplitude * (2.0 * PI * 440.0 * (offset + i) as f32 / 16_000.0).sin()).collect()
@@ -728,6 +743,65 @@ mod tests {
         assert!(config.validate().is_err());
         let config = VadConfig { min_voiced_ms: 0, ..VadConfig::default() };
         assert!(config.validate().is_err());
+    }
+
+    #[test]
+    fn runtime_trait_reports_boundaries_and_exposes_completed_audio() {
+        let mut vad = VadSegmenter::new(VadConfig::default()).expect("VAD");
+        let silence = vec![0.0; 512];
+        for index in 0..12 {
+            let frame = runtime_frame(&silence, index * 512);
+            assert_eq!(VadEngine::process(&mut vad, &frame).expect("calibration"), VadResult::Silence);
+        }
+
+        let mut boundary = None;
+        for index in 0..3 {
+            let tone = tone_block(0.1, index * 512);
+            let frame = runtime_frame(&tone, (12 + index) * 512);
+            boundary = Some(VadEngine::process(&mut vad, &frame).expect("onset"));
+        }
+        assert!(matches!(boundary, Some(VadResult::SpeechStarted { .. })));
+
+        for index in 15..28 {
+            let tone = tone_block(0.1, index * 512);
+            let frame = runtime_frame(&tone, index as u64 * 512);
+            let result = VadEngine::process(&mut vad, &frame).expect("speech");
+            assert!(matches!(result, VadResult::SpeechOngoing));
+        }
+
+        let mut ended = false;
+        for index in 28..60 {
+            let frame = runtime_frame(&silence, index * 512);
+            let result = VadEngine::process(&mut vad, &frame).expect("endpoint");
+            if matches!(result, VadResult::SpeechEnded { .. }) {
+                ended = true;
+                break;
+            }
+        }
+        assert!(ended);
+        assert!(vad.last_segment().map(|samples| !samples.is_empty()).unwrap_or(false));
+    }
+
+    #[test]
+    fn runtime_trait_surfaces_barge_in_separately() {
+        let mut vad = VadSegmenter::new(VadConfig::default()).expect("VAD");
+        let silence = vec![0.0; 512];
+        for index in 0..12 {
+            let frame = runtime_frame(&silence, index * 512);
+            let _ = VadEngine::process(&mut vad, &frame).expect("calibration");
+        }
+        vad.set_playback_reference(true, 0.2);
+        for index in 12..26 {
+            let frame = runtime_frame(&silence, index * 512);
+            assert_eq!(VadEngine::process(&mut vad, &frame).expect("barge calibration"), VadResult::Silence);
+        }
+        let mut barge = false;
+        for index in 26..38 {
+            let tone = tone_block(0.2, (index - 26) * 512);
+            let frame = runtime_frame(&tone, index * 512);
+            barge |= matches!(VadEngine::process(&mut vad, &frame).expect("barge"), VadResult::SpeechBargeIn { .. });
+        }
+        assert!(barge);
     }
 
     #[test]
