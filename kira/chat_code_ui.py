@@ -206,8 +206,7 @@ class Kode(QObject):
 
     # ------------------------------------------------------------ entry point from MainWindow.submit
     def handle(self, text, voice=False):
-        """True when Kira's code side took the message. Kira decides from the wording (and, when unsure, asks the model)
-        whether the person wants work on the project; ordinary talk returns False and goes the normal way."""
+        """Intercept only explicit Kode commands; ordinary language always continues to Gemini chat."""
         w = self.win
         if w._closing:
             return True
