@@ -262,3 +262,11 @@ Local-only speech stack: Qwen3-ASR primary STT, faster-whisper local fallback, P
 - ToolAgent auto mode uses a compact, category-neutral capability index; keyword detection and deterministic fast-command parsing do not select or execute tools. Gemini must explicitly request escalation before tool schemas are exposed.
 
 - Explicit Kode shell commands also report Stop and timeout as terminal user-visible outcomes; late output is not mistaken for success.
+
+
+## Google grounding, query cleanup and capture utilities — 2026-12-02
+- Web Search resolves the highest-priority configured Google Route and passes its model ID to direct Gemini generateContent calls. Gemini Flash free models from GOOGLE_FREE_VISION_CHAIN are tried in order before the search pipeline falls back to Tavily; the legacy gemini-flash-latest alias is not used as a default.
+- Gemini grounding and query-rewrite attempts are written to logs/gemini_trace.jsonl through request_trace.gemini_trace, with operation, model, attempt, HTTP status and a short error. API keys, request prompts and search text are not recorded.
+- A configured Google Route uses Gemini to turn recent conversation plus the current lookup request into one short search phrase before it reaches a search engine. Without a Google Route, the active chat model may write the phrase. Invalid/failed rewrites stop the search; raw user text is never used as a fallback query.
+- Windows Snipping Tool / Screen Sketch executables and their window titles are excluded from foreground-game detection, including full-screen windows.
+- Regression coverage: tests/test_gemini_trace.py, tests/test_web_search_application.py, tests/test_web_search_worker.py, tests/test_websearch.py, tests/test_game_detection.py, and tests/test_game_mode.py. Local execution status is tracked in TASK_HANDOFF.md.
