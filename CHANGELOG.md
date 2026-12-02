@@ -1,3 +1,6 @@
+## 2026-12-02 — Tool activation is Gemini-led
+- Auto-mode ToolAgent now presents the compact capability index without keyword-selected schemas or deterministic fast calls; Gemini must explicitly request escalation before tool schemas become available.
+
 ## 2026-12-02 — Chat routing defaults to conversation; cancellation always replies
 - Disabled keyword-triggered one-shot web search; explicit `/web` and Gemini ToolAgent calls remain available.
 - Removed natural-language Kode interception from the pre-Gemini chat path; explicit Kode commands remain supported.
