@@ -88,7 +88,7 @@ Crate/module names are a starting proposal, not permission to duplicate an exist
 
 ## Voice Task 0 — Existing Audio Stack Audit & Baseline
 
-**Status:** [ ] OPEN
+**Status:** [~] — Active audit
 
 **Scope**
 - Read the current `new-main` implementations and call paths for microphone capture, playback, local ASR, Piper, Kitten, Gemini Live, VAD, settings and UI integration.
