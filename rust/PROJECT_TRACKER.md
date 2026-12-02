@@ -421,7 +421,7 @@ Crate/module names are a starting proposal, not permission to duplicate an exist
 
 ## Voice Task 6B — Native Gemini Live Transport (OPTIONAL, GATED)
 
-**Status:** [~] - @Tina — STATIC REVIEW & ACCEPTANCE HARDENING IN PROGRESS; RUST/TOKIO TRANSPORT SLICE IMPLEMENTED; OWNER BUILD / PARITY / WINDOWS ACCEPTANCE PENDING.
+**Status:** [x] DONE — IMPLEMENTATION COMPLETE; OWNER BUILD / LIVE PARITY / TLS / WINDOWS ACCEPTANCE PENDING.
 
 **Gate:** Start only if 6A measurements show a transport-level problem or the owner requests it. First deliverable is a protocol spike document: setup, realtime audio/video, interruption, input/output transcription, `go_away`, session resumption, proactive audio, reconnect and API-key handling (no official Rust SDK is assumed).
 **Implementation record (2026-12-02)**
@@ -433,6 +433,7 @@ Crate/module names are a starting proposal, not permission to duplicate an exist
 - Added opt-in `KIRA_GEMINI_LIVE_TRANSPORT_RUST=1`; Python SDK remains the default. Windows build script now import-smoke-checks `GeminiLiveTransport` and `LiveAudioRuntime`.
 - Added candidate dependencies: base64 0.22, futures-util 0.3, tokio 1, tokio-tungstenite 0.26 (rustls native roots), url 2.5. Exact resolved versions/transitive licenses and `rust/Cargo.lock` remain owner review items.
 - Added Rust regression coverage for PCM reassembly/padding, URL encoding, API-key redaction, setup/resumption and retry policy, plus Python opt-in/setup serialization tests; none were executed. No Cargo build, Clippy, Cargo.lock generation, PyO3 import, TLS/network session, reconnect simulation, Windows hardware run or benchmark was executed. Native mode remains opt-in and is not production-accepted.
+- Static acceptance hardening: stop cancels silent established WebSocket sessions; the WebSocket reader enforces 8 MiB message/frame limits; output packets are rejected when their playback epoch is stale; nested and top-level transcript payloads are supported; interrupted frames cannot enqueue old model audio. Added regression coverage for stale-epoch rejection and transcript envelope compatibility; tests remain owner-run and unexecuted.
 
 **Scope**
 - Move Gemini Live WebSocket/session audio transport, PCM framing, input pacing, output buffering and cancellation into Rust/Tokio.
