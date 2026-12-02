@@ -55,6 +55,10 @@ class CharacterRegistryTests(unittest.TestCase):
             # An intentional non-stock setting survives the bundled personality update.
             self.assertEqual(profile["traits"]["patience"], 0.33)
 
+            registry.update("kira", description="A description written by the user.")
+            preserved = CharacterRegistry(folder).get("kira")
+            self.assertEqual(preserved["description"], "A description written by the user.")
+
     def test_create_update_reload_activate_and_delete_custom_profile(self):
         with tempfile.TemporaryDirectory() as folder:
             registry = CharacterRegistry(folder)
