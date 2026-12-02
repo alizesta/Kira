@@ -63,6 +63,8 @@ DEFAULTS = {
     "gemini_voice": "Zephyr",             # Gemini Live prebuilt voice name (see GEMINI_VOICES in ui/pages/voice_page.py)
     "gemini_tts_model": "gemini-2.5-flash-preview-tts",  # Gemini Developer API speech synthesis model
     "voice_local_fallback": True,        # retain existing local STT/TTS as the fallback path
+    "gemini_live_proactive_audio": True,  # allow supported Live models to initiate relevant back-channel interaction
+    "local_asr_partial_preview": False,   # offline preview re-decodes the full utterance and can delay capture
     "active_modes": True,                # per-message Active Mode (chat / task / plain answer): the request outranks the personality
     "stream_speech": True,               # speech starts from the first finished sentence while the reply is still being written
     "voice_rate": 0,                      # local Piper speech speed adjustment
