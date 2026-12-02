@@ -17,6 +17,8 @@ use std::sync::{
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
+mod transport;
+
 const INPUT_RATE: u32 = 16_000;
 const OUTPUT_RATE: u32 = 24_000;
 const INPUT_PACKET_SAMPLES: usize = 640;
@@ -658,10 +660,59 @@ impl PyLiveAudioRuntime {
     fn is_closed(&self) -> bool { self.runtime.is_none() }
 }
 
+
+#[cfg(feature = "python-extension")]
+#[pyclass(name = "GeminiLiveTransport")]
+struct PyGeminiLiveTransport {
+    transport: Option<transport::GeminiLiveTransport>,
+}
+
+#[cfg(feature = "python-extension")]
+#[pymethods]
+impl PyGeminiLiveTransport {
+    #[new]
+    #[pyo3(signature = (api_key, setup_json, input_device="", output_device="", mic_gain=1.0, output_gain=0.9))]
+    fn new(
+        py: Python<'_>,
+        api_key: String,
+        setup_json: String,
+        input_device: String,
+        output_device: String,
+        mic_gain: f32,
+        output_gain: f32,
+    ) -> PyResult<Self> {
+        let transport = py.detach(move || {
+            transport::GeminiLiveTransport::start(
+                api_key, setup_json, input_device, output_device, mic_gain, output_gain,
+            )
+        }).map_err(PyRuntimeError::new_err)?;
+        Ok(Self { transport: Some(transport) })
+    }
+
+    fn send_video_frame(&self, jpeg: &[u8]) -> bool {
+        self.transport.as_ref().is_some_and(|transport| transport.send_video_frame(jpeg))
+    }
+
+    fn drain_events(&self) -> Vec<String> {
+        self.transport.as_ref().map(transport::GeminiLiveTransport::drain_events).unwrap_or_default()
+    }
+
+    fn stop(&mut self, py: Python<'_>) {
+        if let Some(mut transport) = self.transport.take() {
+            py.detach(move || transport.stop());
+        }
+    }
+
+    fn is_stopped(&self) -> bool {
+        self.transport.as_ref().is_none_or(transport::GeminiLiveTransport::is_stopped)
+    }
+}
+
 #[cfg(feature = "python-extension")]
 #[pymodule]
 fn kira_voice_live_bridge(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_class::<PyLiveAudioRuntime>()?;
+    module.add_class::<PyGeminiLiveTransport>()?;
     Ok(())
 }
 
