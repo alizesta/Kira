@@ -109,7 +109,7 @@ Crate/module names are a starting proposal, not permission to duplicate an exist
 
 ## Voice Task 1 — Rust Runtime Crate, Contracts & Buffer Foundation
 
-**Status:** [~] — @ChatGPT; implementing runtime contracts and bounded buffer foundation.
+**Status:** [x] DONE — IMPLEMENTATION COMPLETE; OWNER BUILD/TESTING PENDING.
 
 **Depends on:** Voice Task 0.
 
@@ -125,6 +125,14 @@ Crate/module names are a starting proposal, not permission to duplicate an exist
 - No placeholder APIs or unimplemented branches.
 - Queue capacity, overflow policy, ownership and shutdown behavior are explicit and documented.
 - Unit-level test coverage is added but not executed by the agent under the owner-managed testing rule.
+
+**Implementation record (2026-12-02)**
+- Added independent workspace member `kira_voice_runtime` with typed PCM/spec/frame/sample-clock/error/config/lifecycle contracts.
+- Added a bounded lock-free SPSC queue with single-owner endpoints, explicit reject-newest behavior, counters and documented overflow handling; added a preallocated PCM buffer pool with explicit exhaustion/recycle outcomes.
+- Added Capture, Playback, Resampler, VAD, ASR, TTS and ProviderTransport traits, plus control-plane RuntimeCommand/RuntimeEvent types that carry no PCM.
+- Added crate README and source-level unit tests for frame validation, queue behavior, buffer recycling and runtime configuration.
+- Added no third-party Cargo dependencies. No CPAL/WASAPI, DSP, ASR/TTS, Tokio, device I/O or PyO3 bridge was introduced; those remain in their assigned later tasks.
+- **Verification:** source and workspace files were fetched back from `new-main` for static inspection. Cargo build, tests, clippy and hardware checks were not run, per owner-managed testing rules.
 
 ## Voice Task 2 — Native Device I/O & Single Hardware Ownership
 
