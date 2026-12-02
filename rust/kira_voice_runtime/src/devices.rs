@@ -112,6 +112,7 @@ impl PlaybackSender {
         count
     }
     pub fn set_turn_epoch(&self, epoch: u64) { self.turn_epoch.store(epoch, Ordering::Release); }
+    pub fn active_turn_epoch(&self) -> u64 { self.turn_epoch.load(Ordering::Acquire) }
     pub fn queued(&self) -> usize { self.queue.metrics().queued }
     pub fn outstanding(&self) -> usize { self.outstanding.load(Ordering::Acquire) }
 }
@@ -127,6 +128,13 @@ impl DeviceOwnerGuard {
 }
 impl Drop for DeviceOwnerGuard {
     fn drop(&mut self) { DEVICE_OWNER_ACTIVE.store(false, Ordering::Release); }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct PlaybackLevelSnapshot {
+    pub rms: f32,
+    pub audible_frame_index: u64,
+    pub output_latency_frames: u64,
 }
 
 pub struct AudioDeviceRuntime {
@@ -157,6 +165,26 @@ impl AudioDeviceRuntime {
     pub fn input_failed(&self) -> bool { self.metrics.input_failed.load(Ordering::Acquire) }
     pub fn output_failed(&self) -> bool { self.metrics.output_failed.load(Ordering::Acquire) }
     pub fn output_level(&self) -> f32 { f32::from_bits(self.metrics.output_level_bits.load(Ordering::Acquire)) }
+    /// Worker-side bridge from a fully prepared synthesis frame into the single
+    /// CPAL output owner. Frames must already match the active device format.
+    pub fn submit_tts_frame(&mut self, frame: AudioFrame) -> AudioResult<()> {
+        if frame.metadata.turn_epoch != self.playback.active_turn_epoch() {
+            return Err(AudioError::Cancelled { turn_epoch: frame.metadata.turn_epoch });
+        }
+        if frame.spec != self.output_spec || frame.buffer.format() != SampleFormat::F32 {
+            return Err(AudioError::UnsupportedFormat("TTS frame must match the active F32 playback device specification"));
+        }
+        self.playback.submit(frame.buffer).map_err(|_| AudioError::QueueFull)
+    }
+    /// Current output level aligned to the predicted audible sample clock.
+    /// Call from a non-real-time worker/UI poll; never from an audio callback.
+    pub fn poll_levels(&self) -> PlaybackLevelSnapshot {
+        PlaybackLevelSnapshot {
+            rms: self.output_level(),
+            audible_frame_index: self.output_level_frame_index(),
+            output_latency_frames: self.output_latency_frames(),
+        }
+    }
     /// Convert asynchronous backend failures into control-plane events on the caller's worker.
     pub fn drain_device_events(&self) -> Vec<RuntimeEvent> {
         let mut events = Vec::new();
