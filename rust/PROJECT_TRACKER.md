@@ -210,6 +210,9 @@ Crate/module names are a starting proposal, not permission to duplicate an exist
 
 **Depends on:** Voice Task 1.
 
+**Dependency register (recorded before implementation)**
+- `cpal = 0.16.0` (Apache-2.0; Rust 1.70 MSRV) for WASAPI-backed device discovery, capture and playback. No ASIO feature. Windows endpoint hot-plug will use debounced enumeration polling initially; no additional Windows crate is introduced.
+
 **Scope**
 - Implement microphone capture and speaker playback through the selected Windows audio backend (evaluate CPAL/WASAPI against current device requirements and the 0B findings).
 - Centralize device discovery, default-device selection, explicit device selection, hot-plug and recovery; do not assume the backend reports hot-plug — use OS notifications or debounced polling.
