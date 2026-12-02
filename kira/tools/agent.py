@@ -786,7 +786,7 @@ class ToolAgent(AutonomyMixin):
                 plan.index_only = False
                 # A narrow category guess must never make Kira claim that a registered capability is absent.
                 # On this one fallback only, expose every built-in local category; MCP/agents stay opt-in.
-                plan.schema_categories = set(protocol.ALL_CATEGORIES) - {"mcp", "agents"}
+                plan.schema_categories = set(full_local_catalog)
                 plan.web = "web" in plan.schema_categories
                 if self.planning_enabled() and plan.complex:
                     plan.reasons = ("بررسی دوباره با فهرست کامل قابلیت‌های محلی",)
