@@ -170,12 +170,10 @@ class ShenavaASRAdapter:
             from .native_shenava import RustRuntimeShenavaWorker
             if RustRuntimeShenavaWorker.available():
                 self._runtime_worker = RustRuntimeShenavaWorker()
-                result = self._runtime_worker.initialize(model_id)
                 self._backend_kind = "rust_runtime"
-                return result
-            result = self._worker.initialize(model_id)
+                return self._runtime_worker.initialize(model_id)
             self._backend_kind = "native_host"
-            return result
+            return self._worker.initialize(model_id)
         except FileNotFoundError as exc:
             self._backend_kind = None
             raise ASRError("runtime_missing", str(exc), engine_id=self.engine_id, model_id=model_id) from exc
