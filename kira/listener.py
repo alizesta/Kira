@@ -164,12 +164,22 @@ class Listener(QThread):
         stream = None
         try:
             try:
+                from .audio_devices import open_input_stream
+
                 device = self._input_device(sd)
-                stream = sd.InputStream(
-                    samplerate=RATE, channels=1, dtype="float32",
-                    blocksize=BLOCK, callback=callback, device=device,
+                stream, opened_device = open_input_stream(
+                    sd,
+                    device,
+                    callback,
+                    samplerate=RATE,
+                    channels=1,
+                    dtype="float32",
+                    blocksize=BLOCK,
                 )
-                stream.start()
+                if device is not None and opened_device is None:
+                    self.note.emit(
+                        "میکروفون ذخیره‌شده باز نشد؛ ورودی پیش‌فرض ویندوز فعال شد."
+                    )
             except Exception as exc:
                 self.error.emit(f"میکروفون باز نشد: {type(exc).__name__}: {exc}")
                 return
