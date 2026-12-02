@@ -1,5 +1,5 @@
 //! CPAL device ownership and real-time-safe PCM hand-off.
-use crate::{create_buffer_pool, AudioBuffer, AudioError, AudioResult, BufferPoolReturn, SampleFormat, SpscConsumer, SpscProducer, SpscQueue};
+use crate::{create_buffer_pool, AudioBuffer, AudioError, AudioResult, BufferPoolReturn, RuntimeEvent, SampleFormat, SpscConsumer, SpscProducer, SpscQueue};
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{Device, SampleFormat as CpalFormat, Stream, StreamConfig};
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering};
@@ -48,8 +48,8 @@ pub struct DeviceMetrics {
 }
 #[derive(Default)]
 struct SharedMetrics {
-    input_callbacks: AtomicU64,
-    output_callbacks: AtomicU64,
+    input_error_pending: AtomicBool,
+    output_error_pending: AtomicBool,
     captured_samples: AtomicU64,
     played_samples: AtomicU64,
     capture_drops: AtomicU64,
@@ -134,6 +134,19 @@ impl AudioDeviceRuntime {
     pub fn input_failed(&self) -> bool { self.metrics.input_failed.load(Ordering::Acquire) }
     pub fn output_failed(&self) -> bool { self.metrics.output_failed.load(Ordering::Acquire) }
     pub fn output_level(&self) -> f32 { f32::from_bits(self.metrics.output_level_bits.load(Ordering::Acquire)) }
+    /// Convert asynchronous backend failures into control-plane events on the caller's worker.
+    pub fn drain_device_events(&self) -> Vec<RuntimeEvent> {
+        let mut events = Vec::new();
+        if self.metrics.input_error_pending.swap(false, Ordering::AcqRel) {
+            events.push(RuntimeEvent::DeviceLost { input: true, device_id: self.input_endpoint.stable_key() });
+            events.push(RuntimeEvent::Error { operation: "input_stream", message: "Input stream reported a backend failure; reopen the device runtime on a worker".into() });
+        }
+        if self.metrics.output_error_pending.swap(false, Ordering::AcqRel) {
+            events.push(RuntimeEvent::DeviceLost { input: false, device_id: self.output_endpoint.stable_key() });
+            events.push(RuntimeEvent::Error { operation: "output_stream", message: "Output stream reported a backend failure; reopen the device runtime on a worker".into() });
+        }
+        events
+    }
     pub fn output_latency_frames(&self) -> u64 { self.metrics.output_latency_frames.load(Ordering::Acquire) }
     pub fn metrics(&self) -> DeviceMetrics {
         DeviceMetrics {
@@ -260,7 +273,7 @@ fn build_input(device: &Device, metrics: Arc<SharedMetrics>)
                 }
                 callback_metrics.captured_samples.fetch_add(data.len() as u64, Ordering::Relaxed);
             },
-            move |_| { error_metrics.input_failed.store(true, Ordering::Release); error_metrics.callback_errors.fetch_add(1, Ordering::Relaxed); }, None),
+            move |_| { error_metrics.input_failed.store(true, Ordering::Release); error_metrics.input_error_pending.store(true, Ordering::Release); error_metrics.callback_errors.fetch_add(1, Ordering::Relaxed); }, None),
         CpalFormat::I16 => device.build_input_stream::<i16, _, _>(&config,
             move |data, _| {
                 callback_count.fetch_add(1, Ordering::Relaxed);
@@ -285,6 +298,28 @@ fn build_input(device: &Device, metrics: Arc<SharedMetrics>)
                 callback_metrics.captured_samples.fetch_add(data.len() as u64, Ordering::Relaxed);
             },
             move |_| { error_metrics.input_failed.store(true, Ordering::Release); error_metrics.callback_errors.fetch_add(1, Ordering::Relaxed); }, None),
+        CpalFormat::U16 => device.build_input_stream::<u16, _, _>(&config,
+            move |data, _| {
+                callback_count.fetch_add(1, Ordering::Relaxed);
+                if data.len() > capacity { callback_metrics.capture_drops.fetch_add(1, Ordering::Relaxed); return; }
+                let Some(mut buffer) = pool.acquire() else { callback_metrics.capture_drops.fetch_add(1, Ordering::Relaxed); return; };
+                let copied = match buffer.f32_capacity_mut() {
+                    Ok(dst) if dst.len() >= data.len() => {
+                        for (target, source) in dst.iter_mut().zip(data.iter()) { *target = (f32::from(*source) - 32768.0) / 32768.0; }
+                        true
+                    }
+                    _ => false,
+                };
+                if !copied || buffer.set_valid_samples(data.len()).is_err() { callback_metrics.capture_drops.fetch_add(1, Ordering::Relaxed); return; }
+                if let Err(buffer) = producer.try_push(buffer) {
+                    callback_metrics.capture_drops.fetch_add(1, Ordering::Relaxed);
+                    std::mem::forget(buffer);
+                    callback_metrics.callback_errors.fetch_add(1, Ordering::Relaxed);
+                    return;
+                }
+                callback_metrics.captured_samples.fetch_add(data.len() as u64, Ordering::Relaxed);
+            },
+            move |_| { error_metrics.input_failed.store(true, Ordering::Release); error_metrics.input_error_pending.store(true, Ordering::Release); error_metrics.callback_errors.fetch_add(1, Ordering::Relaxed); }, None),
         other => return Err(AudioError::DeviceFailure(format!("unsupported input sample format: {other:?}"))),
     }.map_err(|e| AudioError::DeviceFailure(e.to_string()))?;
     stream.play().map_err(|e| AudioError::DeviceFailure(e.to_string()))?;
@@ -335,7 +370,7 @@ fn build_output(device: &Device, initial_epoch: u64, metrics: Arc<SharedMetrics>
                 render_f32(data, &mut queue_consumer, &mut returned_producer, &mut current, &mut offset,
                     &mut seen_epoch, &callback_epoch, &callback_outstanding, &callback_metrics, sample_rate, info);
             },
-            move |_| { error_metrics.output_failed.store(true, Ordering::Release); error_metrics.callback_errors.fetch_add(1, Ordering::Relaxed); }, None),
+            move |_| { error_metrics.output_failed.store(true, Ordering::Release); error_metrics.output_error_pending.store(true, Ordering::Release); error_metrics.callback_errors.fetch_add(1, Ordering::Relaxed); }, None),
         CpalFormat::I16 => device.build_output_stream::<i16, _, _>(&config,
             move |data, info| {
                 callback_count.fetch_add(1, Ordering::Relaxed);
@@ -343,6 +378,13 @@ fn build_output(device: &Device, initial_epoch: u64, metrics: Arc<SharedMetrics>
                     &mut seen_epoch, &callback_epoch, &callback_outstanding, &callback_metrics, sample_rate, info);
             },
             move |_| { error_metrics.output_failed.store(true, Ordering::Release); error_metrics.callback_errors.fetch_add(1, Ordering::Relaxed); }, None),
+        CpalFormat::U16 => device.build_output_stream::<u16, _, _>(&config,
+            move |data, info| {
+                callback_count.fetch_add(1, Ordering::Relaxed);
+                render_u16(data, &mut queue_consumer, &mut returned_producer, &mut current, &mut offset,
+                    &mut seen_epoch, &callback_epoch, &callback_outstanding, &callback_metrics, sample_rate, info);
+            },
+            move |_| { error_metrics.output_failed.store(true, Ordering::Release); error_metrics.output_error_pending.store(true, Ordering::Release); error_metrics.callback_errors.fetch_add(1, Ordering::Relaxed); }, None),
         other => return Err(AudioError::DeviceFailure(format!("unsupported output sample format: {other:?}"))),
     }.map_err(|e| AudioError::DeviceFailure(e.to_string()))?;
     stream.play().map_err(|e| AudioError::DeviceFailure(e.to_string()))?;
@@ -388,6 +430,29 @@ fn render_i16(
         let value = next_sample(queue, returned, current, offset, active, outstanding, metrics).clamp(-1.0, 1.0);
         *sample = (value * f32::from(i16::MAX)) as i16;
         let normalized = f32::from(*sample) / 32768.0;
+        square_sum += normalized * normalized;
+    }
+    metrics.output_level_bits.store((square_sum / data.len() as f32).sqrt().to_bits(), Ordering::Release);
+    metrics.played_samples.fetch_add(data.len() as u64, Ordering::Relaxed);
+    record_latency(metrics, sample_rate, info);
+}
+
+fn render_u16(
+    data: &mut [u16], queue: &mut SpscConsumer<AudioBuffer>, returned: &mut SpscProducer<AudioBuffer>,
+    current: &mut Option<AudioBuffer>, offset: &mut usize, seen_epoch: &mut u64, epoch: &AtomicU64,
+    outstanding: &AtomicUsize, metrics: &SharedMetrics, sample_rate: u32, info: &cpal::OutputCallbackInfo,
+) {
+    let active = epoch.load(Ordering::Acquire);
+    if active != *seen_epoch {
+        return_stale(current, queue, returned, offset, metrics);
+        *seen_epoch = active;
+    }
+    if data.is_empty() { return; }
+    let mut square_sum = 0.0f32;
+    for sample in data.iter_mut() {
+        let value = next_sample(queue, returned, current, offset, active, outstanding, metrics).clamp(-1.0, 1.0);
+        *sample = ((value * 32767.0) + 32768.0).clamp(0.0, 65535.0) as u16;
+        let normalized = (f32::from(*sample) - 32768.0) / 32768.0;
         square_sum += normalized * normalized;
     }
     metrics.output_level_bits.store((square_sum / data.len() as f32).sqrt().to_bits(), Ordering::Release);
