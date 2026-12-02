@@ -138,6 +138,38 @@ class LegacyVoiceBackend:
         except Exception:
             _LOGGER.debug("Could not enqueue Voice event %s", event_type, exc_info=True)
 
+    def run_controller_command(
+        self, operation: str, action: Callable[[], Any], **details: Any
+    ) -> Any:
+        """Run one shell-owned transition and publish typed command lifecycle events."""
+        name = str(operation or "").strip().casefold()
+        if not name or len(name) > 64:
+            raise ValueError("controller command name must contain 1 to 64 characters")
+        if not callable(action):
+            raise TypeError("controller command action must be callable")
+        if self._disposed:
+            raise RuntimeError("Voice backend has been disposed")
+        context = {
+            str(key): value
+            for key, value in details.items()
+            if key not in {"operation", "code", "message"}
+            and isinstance(value, (str, int, float, bool))
+        }
+        self._emit("CommandStarted", operation=name, **context)
+        try:
+            result = action()
+        except Exception as exc:
+            self._emit(
+                "Error",
+                operation=name,
+                code="controller_command_failed",
+                message=f"{type(exc).__name__}: {exc}",
+                **context,
+            )
+            raise
+        self._emit("CommandCompleted", operation=name, **context)
+        return result
+
     def _connect_speaker_events(self) -> None:
         speaker = getattr(self.voice_service, "speaker", None)
         epoch = lambda: max(0, int(getattr(speaker, "_gen", 0) or 0))
@@ -546,22 +578,49 @@ class LegacyVoiceBackend:
         self._emit("SettingsChanged", keys=sorted(key for key in values if key in VOICE_SETTING_KEYS))
         return dict(self.settings)
 
-    def start(self) -> bool:
+    def start_capture(self) -> bool:
         if self._disposed:
             return False
         start = getattr(self.voice_service, "start_recording", None)
         if not callable(start):
             raise RuntimeError("Voice recording lifecycle is unavailable")
-        start()
+        self.run_controller_command("capture_start", start)
         return True
 
-    def stop(self) -> bool:
-        stopped = False
+    def stop_capture(self) -> bool:
         stop_recording = getattr(self.voice_service, "stop_recording", None)
-        if callable(stop_recording):
-            stop_recording()
-            stopped = True
+        if not callable(stop_recording):
+            return False
+        self.run_controller_command("capture_stop", stop_recording)
+        return True
+
+    def start(self) -> bool:
+        return self.start_capture()
+
+    def stop(self) -> bool:
+        stopped = self.stop_capture()
         return self.interrupt() or stopped
+
+    def release_output_for_live_route(self) -> bool:
+        """Release Local output before the exclusive Rust Live device owner starts."""
+        release = getattr(self.voice_service, "release_output_for_live_route", None)
+        if callable(release):
+            self.run_controller_command("live_device_handoff_release", release, route="gemini_live")
+            return True
+
+        def release_legacy_output() -> None:
+            stop_speaking = getattr(self.voice_service, "stop_speaking", None)
+            if callable(stop_speaking):
+                stop_speaking()
+            speaker = getattr(self.voice_service, "speaker", None)
+            close_native = getattr(speaker, "_close_native_tts", None)
+            if callable(close_native):
+                close_native()
+
+        self.run_controller_command(
+            "live_device_handoff_release", release_legacy_output, route="gemini_live"
+        )
+        return True
 
     def speak(self, text: str, *, character_id: str | None = None, emotion: Any = None) -> Any:
         value = str(text or "").strip()
