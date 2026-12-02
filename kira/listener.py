@@ -16,6 +16,7 @@ from PySide6.QtCore import QThread, Signal
 
 from .asr_manager import ASRManager, ASRError
 from .speech_fixes import SpeechFixes
+from .voice_text_bridge import call_rust
 from .speech_text import clean_transcript, grace_for, is_hallucination, merge_text
 from .vad import BLOCK, RATE, Segmenter
 
@@ -301,10 +302,18 @@ class Listener(QThread):
             return
         self._partial_decode_count += 1
         hypothesis = self._transcribe(model, audio)
-        if not hypothesis or is_hallucination(hypothesis):
+        native_hallucination = call_rust("is_hallucination", hypothesis, settings=self.settings)
+        if not hypothesis or (bool(native_hallucination) if native_hallucination is not None else is_hallucination(hypothesis)):
             return
         self.fixes.refresh()
-        cleaned = clean_transcript(hypothesis, self.language, self.fixes)
+        native_text = call_rust("clean_transcript", hypothesis, self.language, settings=self.settings)
+        if native_text is None:
+            cleaned = clean_transcript(hypothesis, self.language, self.fixes)
+        else:
+            self.fixes.refresh()
+            cleaned = self.fixes.apply(native_text) if native_text else ""
+            if cleaned and call_rust("is_hallucination", cleaned, settings=self.settings):
+                cleaned = ""
         if cleaned:
             self._segment_partial_text = cleaned
             self._emit_partial(merge_text(self._pending, cleaned))
@@ -320,7 +329,13 @@ class Listener(QThread):
             if now < self._pending_until and now - self._pending_since < MAX_HOLD_S:
                 return
         self.fixes.refresh()
-        text = clean_transcript(self._pending, self.language, self.fixes)
+        native_text = call_rust("clean_transcript", self._pending, self.language, settings=self.settings)
+        if native_text is None:
+            text = clean_transcript(self._pending, self.language, self.fixes)
+        else:
+            text = self.fixes.apply(native_text) if native_text else ""
+            if text and call_rust("is_hallucination", text, settings=self.settings):
+                text = ""
         self._pending, self._pending_since = "", 0.0
         if len(text) > 1:
             self.partial_heard.emit("")
