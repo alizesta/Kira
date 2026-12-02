@@ -368,7 +368,7 @@ class GeminiLiveTests(unittest.TestCase):
         worker = GeminiLiveWorker(api_key="test-key", model="test-model", settings={})
         runtime = RustAudioStub()
         worker._rust_audio_runtime = runtime
-        worker._queue_output_pcm(b"\\x01\\x00" * (OUTPUT_CHUNK_FRAMES + 1))
+        worker._queue_output_pcm(bytes((1, 0)) * (OUTPUT_CHUNK_FRAMES + 1))
 
         self.assertEqual(len(runtime.packets), 1)
         self.assertEqual(len(runtime.packets[0]), OUTPUT_CHUNK_FRAMES * 2)
@@ -377,7 +377,7 @@ class GeminiLiveTests(unittest.TestCase):
         worker._flush_rust_output_tail()
         self.assertEqual(len(runtime.packets), 2)
         self.assertEqual(len(runtime.packets[1]), OUTPUT_CHUNK_FRAMES * 2)
-        self.assertEqual(runtime.packets[1][:2], b"\\x01\\x00")
+        self.assertEqual(runtime.packets[1][:2], bytes((1, 0)))
         self.assertEqual(runtime.packets[1][2:], bytes(OUTPUT_CHUNK_FRAMES * 2 - 2))
 
     def test_native_interrupt_flushes_tail_and_advances_device_epoch(self):
@@ -392,7 +392,7 @@ class GeminiLiveTests(unittest.TestCase):
         worker = GeminiLiveWorker(api_key="test-key", model="test-model", settings={})
         runtime = RustAudioStub()
         worker._rust_audio_runtime = runtime
-        worker._rust_output_tail.extend(b"\\x01\\x00")
+        worker._rust_output_tail.extend(bytes((1, 0)))
         worker._clear_output()
 
         self.assertEqual(runtime.interrupts, 1)
