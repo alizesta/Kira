@@ -384,7 +384,6 @@ class VoicePage(QScrollArea):
         # These controls determine whether, and how, ordinary chat replies are spoken.
         lift(tts_form, self.speak_chk)
         output_form.insertRow(0, self.speak_chk)
-        lift(tts_form, self.tts_backend)
         output_form.addRow("موتور خواندن پاسخ‌های چت", self.tts_backend)
         lift(tts_form, self.local_tts_chk)
         output_form.addRow(self.local_tts_chk)
