@@ -13,3 +13,5 @@ crate-type = ["rlib"]
 [dependencies]
 cpal = { version = "0.16.0", default-features = true }
 kira-voice-text = { path = "../kira_voice_text" }
+kira-voice-asr-protocol = { path = "../kira_voice_asr_protocol" }
+serde_json = "1.0"
