@@ -1,4 +1,6 @@
 """Regression checks for the live neon emotion indicator wiring."""
+import ast
+import json
 from pathlib import Path
 import unittest
 
@@ -22,6 +24,49 @@ class NeonEmotionGlyphTests(unittest.TestCase):
         self.assertIn('startswith("emotion_")', self.icons)
         self.assertTrue((ROOT / "assets" / "icons" / "emotion_happy.svg").is_file())
         self.assertTrue((ROOT / "assets" / "icons" / "emotion_neutral.svg").is_file())
+
+    def test_every_rust_emotion_has_a_valid_face_svg_and_wave_family(self):
+        library = json.loads(
+            (ROOT / "emotion_library" / "emotions.json").read_text(encoding="utf-8")
+        )
+        emotion_ids = {str(item["id"]) for item in library["emotions"]}
+
+        session_tree = ast.parse(self.session)
+        controller = next(
+            node for node in session_tree.body
+            if isinstance(node, ast.ClassDef) and node.name == "SessionController"
+        )
+        update_method = next(
+            node for node in controller.body
+            if isinstance(node, ast.FunctionDef) and node.name == "update_mood_indicator"
+        )
+        face_assignment = next(
+            node for node in ast.walk(update_method)
+            if isinstance(node, ast.Assign)
+            and any(isinstance(target, ast.Name) and target.id == "face_map" for target in node.targets)
+        )
+        face_map = ast.literal_eval(face_assignment.value)
+        available_faces = {
+            path.stem.removeprefix("emotion_")
+            for path in (ROOT / "assets" / "icons").glob("emotion_*.svg")
+        }
+
+        for emotion_id in emotion_ids:
+            self.assertIn(emotion_id, face_map, f"no face mapping for {emotion_id}")
+            self.assertIn(face_map[emotion_id], available_faces, f"missing SVG for {emotion_id}")
+
+        shell_tree = ast.parse(
+            (ROOT / "kira" / "ui" / "chat_shell.py").read_text(encoding="utf-8")
+        )
+        wave_kinds_node = next(
+            node.value for node in shell_tree.body
+            if isinstance(node, ast.Assign)
+            and any(isinstance(target, ast.Name) and target.id == "_WAVE_KINDS" for target in node.targets)
+        )
+        wave_kinds = ast.literal_eval(wave_kinds_node)
+        mapped_wave_emotions = set().union(*wave_kinds.values())
+        self.assertTrue(mapped_wave_emotions.issubset(emotion_ids))
+        self.assertIn('return "sine", lines', (ROOT / "kira" / "ui" / "chat_shell.py").read_text(encoding="utf-8"))
 
     def test_header_object_names_match_the_neon_stylesheet_selectors(self):
         self.assertIn('setObjectName("moodEmotionIcon")', self.header)
