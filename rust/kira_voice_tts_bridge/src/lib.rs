@@ -11,10 +11,24 @@ use std::{
     time::Duration,
 };
 
+const MAX_PENDING_FRAME_BYTES: usize = 64 * 1024 * 1024;
+
 struct PendingFrame {
     request_id: u64,
     turn_epoch: u64,
     frame: kira_voice_runtime::AudioFrame,
+}
+
+fn pending_frame_bytes(frames: &VecDeque<PendingFrame>) -> usize {
+    frames.iter().fold(0usize, |total, pending| {
+        total.saturating_add(pending.frame.buffer.valid_samples().saturating_mul(4))
+    })
+}
+
+fn incoming_frame_bytes(frames: &[kira_voice_runtime::AudioFrame]) -> usize {
+    frames.iter().fold(0usize, |total, frame| {
+        total.saturating_add(frame.buffer.valid_samples().saturating_mul(4))
+    })
 }
 
 struct SubmittedFrame {
@@ -215,6 +229,11 @@ impl PyTtsRuntime {
         let (frames, envelope) = decode_wav_for_output(
             &payload, device.output_spec, turn_epoch, volume_milli,
         ).map_err(|error| PyValueError::new_err(error.to_string()))?;
+        let additional_bytes = incoming_frame_bytes(&frames);
+        let queued_bytes = pending_frame_bytes(&self.pending_frames);
+        if queued_bytes.saturating_add(additional_bytes) > MAX_PENDING_FRAME_BYTES {
+            return Err(PyValueError::new_err("TTS playback staging queue is full (64 MiB limit)"));
+        }
         let expected_frames = frames.iter().map(|frame| frame.frame_count()).sum();
         self.requests.insert(request_id, RequestState {
             turn_epoch,
@@ -257,6 +276,15 @@ impl PyTtsRuntime {
                     request_id, turn_epoch, character_id, frames, envelope, ..
                 } => {
                     if turn_epoch != self.active_turn_epoch {
+                        continue;
+                    }
+                    let additional_bytes = incoming_frame_bytes(&frames);
+                    let queued_bytes = pending_frame_bytes(&self.pending_frames);
+                    if queued_bytes.saturating_add(additional_bytes) > MAX_PENDING_FRAME_BYTES {
+                        push_event(
+                            py, &mut output, "synthesis_failed", request_id, turn_epoch,
+                            Some("TTS playback staging queue is full (64 MiB limit)"),
+                        )?;
                         continue;
                     }
                     let expected_frames = frames.iter().map(|frame| frame.frame_count()).sum();
