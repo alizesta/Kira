@@ -109,6 +109,19 @@ class RustRuntimeShenavaWorker:
             code = "queue_full" if "queue is full" in str(exc).casefold() else "inference_failed"
             raise NativeASRError(code, f"Rust ASR submission failed: {detail}") from exc
 
+    def metrics(self) -> dict[str, Any]:
+        with self._state_lock:
+            engine = self._engine
+        if engine is None:
+            return {}
+        getter = getattr(engine, "metrics", None)
+        if not callable(getter):
+            return {}
+        try:
+            return dict(getter())
+        except Exception as exc:
+            return {"error": f"{type(exc).__name__}: {exc}"}
+
     def poll_events(self) -> list[dict[str, Any]]:
         with self._state_lock:
             engine = self._engine

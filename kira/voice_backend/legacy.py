@@ -875,6 +875,12 @@ class LegacyVoiceBackend:
             result["ezafe_error"] = f"{type(exc).__name__}: {exc}"
 
         try:
+            if self.asr_manager is not None:
+                result["asr"] = self.asr_manager.diagnostics()
+        except Exception as exc:
+            result["asr_error"] = f"{type(exc).__name__}: {exc}"
+
+        try:
             import kira_voice_text
             diagnostics = getattr(kira_voice_text, "diagnostics", None)
             if callable(diagnostics):

@@ -242,6 +242,19 @@ class ShenavaASRAdapter:
         worker = self._runtime_worker or self._worker
         return worker.cancel_current()
 
+    def diagnostics(self) -> dict[str, Any]:
+        """Return native ASR counters without triggering engine initialization."""
+        if self._backend_kind != "rust_runtime" or self._runtime_worker is None:
+            return {"backend": self._backend_kind or "inactive", "available": False}
+        getter = getattr(self._runtime_worker, "metrics", None)
+        if not callable(getter):
+            return {"backend": "rust_runtime", "available": False}
+        try:
+            return {"backend": "rust_runtime", "available": True, **dict(getter())}
+        except Exception as exc:
+            return {"backend": "rust_runtime", "available": False,
+                    "error": f"{type(exc).__name__}: {exc}"}
+
     def shutdown(self):
         backend_kind = self._backend_kind
         if backend_kind in {"rust_runtime", "native_host"}:
@@ -482,6 +495,21 @@ class ASRManager:
                                  engine_id=engine_id, model_id=model_id)
                 self._state, self._last_error = "failed", error
                 raise error from exc
+
+    def diagnostics(self) -> dict[str, Any]:
+        with self._lock:
+            adapter = self._active_adapter
+            engine_id = str(getattr(adapter, "engine_id", "") or "")
+            state = self._state
+            getter = getattr(adapter, "diagnostics", None) if adapter is not None else None
+            if callable(getter):
+                try:
+                    details = dict(getter())
+                except Exception as exc:
+                    details = {"available": False, "error": f"{type(exc).__name__}: {exc}"}
+            else:
+                details = {"available": False}
+        return {"engine_id": engine_id, "state": state, **details}
 
     @property
     def supports_async(self):
