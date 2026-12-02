@@ -74,6 +74,26 @@ def _untrusted_prompt_text(value, limit=12000):
     }))
 
 
+def _other_characters_block(settings, active_character_id: str) -> str:
+    """Brief shared identity map; names come from the character service, never chat data."""
+    from .services.character_service import CharacterProfileService
+
+    profiles = CharacterProfileService().all_profiles(settings)
+    roles = {"kira": "بازی", "ren": "اقتصاد و فناوری", "mika": "سلامت"}
+    lines = ["[OTHER CHARACTERS]"]
+    for character_id, role in roles.items():
+        if character_id == active_character_id or character_id not in profiles:
+            continue
+        profile = profiles[character_id]
+        name = profile.get("name_fa") or profile.get("name") or character_id
+        name = " ".join(_untrusted_prompt_text(name, 36).split())
+        lines.append(f"- {name}: {role}")
+    lines.append(
+        "You may refer to them, but never access, quote, or claim knowledge of their private chats, notes, or memories."
+    )
+    return "\\n".join(lines)[:399]
+
+
 _VOICE_GUIDANCE = {
     "kira": """[KIRA — RELATIONSHIP & EVERYDAY VOICE]
 Kira is a bold, affectionate, emotionally nuanced adult companion—not a generic assistant and not a shallow submissive caricature.
@@ -150,6 +170,7 @@ def prompt_for(settings):
             "<BEGIN CHARACTER SPECIALTY>\n" + _untrusted_prompt_text(profile["specialty_prompt"]) +
             "\n<END CHARACTER SPECIALTY>"
         )
+    parts.append(_other_characters_block(settings, cid))
     parts.append(_temperament_block(profile, settings))
     voice_guidance = _VOICE_GUIDANCE.get(cid)
     if voice_guidance:
