@@ -1,6 +1,6 @@
 use kira_voice_runtime::{
     AsrEngine, AudioBuffer, AudioFrame, AudioSpec, FrameMetadata, RuntimeEvent,
-    SampleFormat, SherpaAsrConfig, SherpaAsrEngine,
+    SampleFormat, SherpaAsrConfig, SherpaAsrEngine, TurnHoldBuffer, TurnHoldConfig,
 };
 use pyo3::{exceptions::{PyRuntimeError, PyValueError}, prelude::*, types::PyDict};
 use std::time::Duration;
@@ -164,8 +164,56 @@ impl PySherpaAsrEngine {
     }
 }
 
+
+#[pyclass(name = "TurnHoldBuffer")]
+struct PyTurnHoldBuffer {
+    inner: TurnHoldBuffer,
+}
+
+#[pymethods]
+impl PyTurnHoldBuffer {
+    #[new]
+    #[pyo3(signature = (max_hold_seconds=40))]
+    fn new(max_hold_seconds: u64) -> PyResult<Self> {
+        if !(1..=120).contains(&max_hold_seconds) {
+            return Err(PyValueError::new_err("max_hold_seconds must be between 1 and 120"));
+        }
+        Ok(Self {
+            inner: TurnHoldBuffer::new(TurnHoldConfig {
+                max_hold: Duration::from_secs(max_hold_seconds),
+            }),
+        })
+    }
+
+    fn push_segment(&mut self, text: &str) -> String {
+        self.inner.push_segment(text, std::time::Instant::now());
+        self.inner.pending().to_owned()
+    }
+
+    fn pending(&self) -> String {
+        self.inner.pending().to_owned()
+    }
+
+    fn is_due(&self) -> bool {
+        self.inner.is_due(std::time::Instant::now())
+    }
+
+    fn take_due(&mut self) -> Option<String> {
+        self.inner.take_due(std::time::Instant::now())
+    }
+
+    fn flush(&mut self) -> Option<String> {
+        self.inner.flush()
+    }
+
+    fn reset(&mut self) {
+        self.inner.reset();
+    }
+}
+
 #[pymodule]
 fn kira_voice_asr_bridge(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_class::<PySherpaAsrEngine>()?;
+    module.add_class::<PyTurnHoldBuffer>()?;
     Ok(())
 }
