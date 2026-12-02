@@ -39,7 +39,7 @@ fn py_merge_text(first:&str,second:&str)->String{merge_text(first,second)}
 #[pyfunction(name="clean_transcript")]
 fn py_clean_transcript(text:&str,language:Option<&str>)->String{measure(Stage::TranscriptCleanup, || clean_transcript(text,language))}
 #[pyfunction(name="split_comma_clauses")]
-fn py_split_clauses(text:&str)->Vec<String>{split_comma_clauses(text)}
+fn py_split_clauses(text:&str)->Vec<String>{measure(Stage::ClauseSplit, || split_comma_clauses(text))}
 #[pyfunction(name="resolve_prosody")]
 fn py_resolve_prosody(py:Python<'_>,emotions:Vec<String>,intensity:Option<f32>)->PyResult<Py<PyDict>>{
  let profile=measure(Stage::Prosody, || resolve_prosody(&emotions.iter().map(String::as_str).collect::<Vec<_>>(),intensity));
@@ -58,7 +58,8 @@ fn py_join_wavs<'py>(py:Python<'py>,items:Vec<(Vec<u8>,u32)>)->PyResult<Bound<'p
 }
 #[pyfunction(name="prepend_wav_silence")]
 fn py_prepend_silence<'py>(py:Python<'py>,payload:Vec<u8>,pause_ms:u32)->PyResult<Bound<'py,PyBytes>>{
- let bytes=prepend_wav_silence(&payload,pause_ms).map_err(|error| pyo3::exceptions::PyValueError::new_err(error))?;
+ let bytes=measure(Stage::WavSilence, || prepend_wav_silence(&payload,pause_ms))
+  .map_err(|error| pyo3::exceptions::PyValueError::new_err(error))?;
  Ok(PyBytes::new(py,&bytes))
 }
 #[pyfunction(name="apply_pcm_effects_i16")]

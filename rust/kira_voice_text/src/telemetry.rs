@@ -92,10 +92,12 @@ pub enum Stage {
     PitchPcm,
     PitchWav,
     WavAssembly,
+    WavSilence,
+    ClauseSplit,
 }
 
 impl Stage {
-    pub const ALL: [Self; 10] = [
+    pub const ALL: [Self; 12] = [
         Self::NormalizeFa,
         Self::NormalizeTts,
         Self::NumberExpansion,
@@ -106,6 +108,8 @@ impl Stage {
         Self::PitchPcm,
         Self::PitchWav,
         Self::WavAssembly,
+        Self::WavSilence,
+        Self::ClauseSplit,
     ];
 
     pub fn name(self) -> &'static str {
@@ -120,6 +124,8 @@ impl Stage {
             Self::PitchPcm => "pitch_pcm",
             Self::PitchWav => "pitch_wav",
             Self::WavAssembly => "wav_assembly",
+            Self::WavSilence => "wav_silence",
+            Self::ClauseSplit => "clause_split",
         }
     }
 
@@ -135,12 +141,14 @@ impl Stage {
             Self::PitchPcm => 7,
             Self::PitchWav => 8,
             Self::WavAssembly => 9,
+            Self::WavSilence => 10,
+            Self::ClauseSplit => 11,
         }
     }
 }
 
 struct Telemetry {
-    rings: [Ring; 10],
+    rings: [Ring; 12],
 }
 
 impl Default for Telemetry {
@@ -170,4 +178,32 @@ pub fn snapshot() -> Vec<(&'static str, Quantiles, Vec<u64>)> {
         let ring = &metrics.rings[stage.index()];
         (stage.name(), ring.quantiles(), ring.samples())
     }).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn metrics_keep_a_bounded_window_and_percentiles() {
+        let ring = Ring::default();
+        for sample in 1..=100 {
+            ring.record(sample);
+        }
+        let metrics = ring.quantiles();
+        assert_eq!(metrics.samples, 100);
+        assert_eq!(metrics.p50_ns, 50);
+        assert_eq!(metrics.p95_ns, 95);
+        assert_eq!(metrics.p99_ns, 99);
+        assert_eq!(metrics.max_ns, 100);
+    }
+
+    #[test]
+    fn metrics_snapshot_includes_every_named_stage() {
+        let names = Stage::ALL.map(Stage::name);
+        assert!(names.contains(&"normalize_fa"));
+        assert!(names.contains(&"clause_split"));
+        assert!(names.contains(&"pitch_wav"));
+        assert!(names.contains(&"wav_silence"));
+    }
 }
