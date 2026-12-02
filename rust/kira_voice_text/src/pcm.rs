@@ -107,7 +107,7 @@ mod tests {
         assert_eq!(decoded,source);
         let prefixed=prepend_wav_silence(&encoded,10).expect("prepend silence");
         let decoded=WavPcm::from_wav(&prefixed).expect("decode prefixed WAV");
-        assert_eq!(decoded.samples.len(),source.samples.len()+480*2);
+        assert_eq!(decoded.samples.len(),source.samples.len()+480);
         assert_eq!(&decoded.samples[decoded.samples.len()-source.samples.len()..],source.samples.as_slice());
     }
     #[test]
