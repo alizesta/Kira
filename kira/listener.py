@@ -9,6 +9,7 @@ Behaviour (see vad.py / speech_text.py for the details):
   * barge-in: while Kira talks the microphone keeps listening; the person's voice, clearly louder than Kira's own
     voice coming back through the microphone, emits `interrupted` and the sentence is still transcribed.
 """
+import os
 import queue
 import threading
 import time
@@ -373,7 +374,17 @@ class Listener(QThread):
             if not self._run:
                 return
 
-            seg = self._seg = Segmenter(self.sensitivity)
+            try:
+                use_rust_vad = str(os.environ.get("KIRA_VAD_RUST", "0")).strip().casefold() in {"1", "true", "yes", "on"}
+                if use_rust_vad:
+                    from kira_voice_asr_bridge import VadSegmenter as RustVadSegmenter
+                    seg = RustVadSegmenter(self.sensitivity)
+                else:
+                    seg = Segmenter(self.sensitivity)
+            except Exception as exc:
+                self.error.emit(f"راه‌اندازی VAD انتخاب‌شده ناموفق بود: {type(exc).__name__}: {exc}")
+                return
+            self._seg = seg
             try:
                 while self._run:
                     first = self._next_block(q)
@@ -485,7 +496,12 @@ class Listener(QThread):
         if self._partial_decode_count >= 1:
             return
         now = time.monotonic()
-        audio_samples = len(segmenter.buf) * segmenter.block
+        captured_samples = getattr(segmenter, "captured_samples", None)
+        audio_samples = (
+            int(captured_samples)
+            if captured_samples is not None
+            else len(segmenter.buf) * segmenter.block
+        )
         if audio_samples < int(RATE * PARTIAL_MIN_AUDIO_S):
             return
         if now - self._partial_last_at < PARTIAL_INTERVAL_S:
