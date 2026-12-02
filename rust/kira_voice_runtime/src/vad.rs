@@ -50,10 +50,10 @@ impl VadConfig {
         {
             return Err(AudioError::InvalidConfiguration("VAD block counts and segment duration must be positive"));
         }
-        if self.calibration_blocks > 4_096 || self.pre_roll_blocks > 4_096
-            || self.onset_blocks > 4_096 || self.barge_calibration_blocks > 4_096
-            || self.barge_blocks > 4_096 || self.max_segment_ms > 120_000
-            || self.min_voiced_ms > self.max_segment_ms
+        if self.calibration_blocks > 256 || self.pre_roll_blocks > 64
+            || self.onset_blocks > 64 || self.tail_blocks > 64
+            || self.barge_calibration_blocks > 256 || self.barge_blocks > 256
+            || self.max_segment_ms > 30_000 || self.min_voiced_ms > self.max_segment_ms
         {
             return Err(AudioError::InvalidConfiguration("VAD configuration exceeds safe memory or duration limits"));
         }
@@ -225,6 +225,9 @@ impl SpectralNoiseReducer {
         let frame_size = 512usize;
         let hop_size = frame_size / 2;
         let bins = frame_size / 2 + 1;
+        if max_segment_samples > 5_760_000 || calibration_blocks == 0 || calibration_blocks > 256 {
+            return Err(AudioError::InvalidConfiguration("denoiser capacity or calibration exceeds safe limits"));
+        }
         let scratch_len = max_segment_samples.checked_add(frame_size * 2)
             .ok_or(AudioError::InvalidConfiguration("denoiser scratch size overflow"))?;
         let mut window = vec![0.0f32; frame_size].into_boxed_slice();
