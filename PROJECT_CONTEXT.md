@@ -1,6 +1,6 @@
 ## Gemini chat first-byte failover and model cooldown — 2026-12-02
 - `chat_first_byte_timeout` defaults to 12 seconds (configurable 5–30): Gemini chat waits this long for the first response-body byte, then restores the Route's full read timeout (for example, 60 seconds) for the rest of the answer. This applies to streamed SSE and JSON chat responses.
-- `chat_model_cooldown_seconds` defaults to 240 seconds (configurable 180–300). HTTP 429/503 and read timeouts temporarily skip only the failing endpoint/model; Google Gemini model cooldown is shared across Google Routes/keys for that model. The model becomes eligible again automatically.
+- `chat_model_cooldown_seconds` defaults to 240 seconds (configurable 180–300). HTTP 429/503 and read timeouts temporarily skip only the failing endpoint/model; Google Gemini model cooldown is shared across Google Routes/keys for that model. Daily-quota 429 blocks expire with this same short window; only `no_free` (the model has no free-tier quota at all) remains permanent. The model becomes eligible again automatically.
 - Route priority and manual selection are unchanged; `gemini-4-hydrogen` remains in its existing priority position. `gemini_trace.jsonl` records `first_response_byte`, `model_cooldown_started` and `model_cooldown_skipped` with an expiry timestamp.
 - Regression coverage: `tests/test_providers.py` and `tests/test_websearch.py`.
 
