@@ -726,3 +726,4 @@ Added a regression for the fresh Python-loaded epoch shape (zero timestamp, empt
 - Added regression coverage for upper/lower band overflow and successful `LearningState::restore_json` validation of the migrated payload.
 - Updated: `rust/PROJECT_TRACKER.md`.
 - Not run: `cargo fmt`, focused Rust tests, `cargo test`, Clippy, PyO3 build/import, and Windows runtime acceptance. No GitHub Actions workflow was triggered.
+- Kode shell Stop and command timeout now produce explicit user-facing terminal messages; command errors remain visible.
