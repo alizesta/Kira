@@ -288,6 +288,47 @@ async fn run_transport(
     audio.close();
 }
 
+struct PcmPacketAssembler {
+    pending: Vec<u8>,
+}
+
+impl PcmPacketAssembler {
+    fn new() -> Self {
+        Self { pending: Vec::with_capacity(OUTPUT_PACKET_BYTES * 2) }
+    }
+
+    fn push(&mut self, bytes: &[u8]) -> Result<Vec<Vec<u8>>, &'static str> {
+        if bytes.len() % 2 != 0 {
+            return Err("Gemini output PCM is not i16 sample-aligned");
+        }
+        self.pending.extend_from_slice(bytes);
+        let packet_count = self.pending.len() / OUTPUT_PACKET_BYTES;
+        let mut packets = Vec::with_capacity(packet_count);
+        while self.pending.len() >= OUTPUT_PACKET_BYTES {
+            packets.push(self.pending.drain(..OUTPUT_PACKET_BYTES).collect());
+        }
+        Ok(packets)
+    }
+
+    fn flush_padded(&mut self) -> Option<Vec<u8>> {
+        if self.pending.is_empty() {
+            return None;
+        }
+        if self.pending.len() % 2 != 0 {
+            self.pending.pop();
+        }
+        if self.pending.is_empty() {
+            return None;
+        }
+        self.pending.resize(OUTPUT_PACKET_BYTES, 0);
+        Some(std::mem::take(&mut self.pending))
+    }
+
+    fn clear(&mut self) {
+        self.pending.clear();
+    }
+}
+
 async fn run_one_session(
     audio: &LiveAudioRuntime,
     control: &Arc<TransportControl>,
@@ -382,7 +423,7 @@ async fn run_one_session(
         control.event("connected", json!({}));
     }
 
-    let mut output_tail = Vec::<u8>::with_capacity(OUTPUT_PACKET_BYTES * 2);
+    let mut output_assembler = PcmPacketAssembler::new();
     let mut output_epoch = control.audio_shared.turn_epoch.load(Ordering::Acquire);
     let mut input_transcript = String::new();
     let mut output_transcript = String::new();
@@ -403,7 +444,7 @@ async fn run_one_session(
             _ = send_tick.tick() => {
                 let current_epoch = control.audio_shared.turn_epoch.load(Ordering::Acquire);
                 if current_epoch != output_epoch {
-                    output_tail.clear();
+                    output_assembler.clear();
                     output_epoch = current_epoch;
                 }
                 if pending_response_since.is_some_and(|started| started.elapsed() >= TURN_RESPONSE_TIMEOUT) {
@@ -479,7 +520,7 @@ async fn run_one_session(
                         }
                         if let Some(content) = value.get("serverContent") {
                             if content.get("interrupted").and_then(Value::as_bool).unwrap_or(false) {
-                                output_tail.clear();
+                                output_assembler.clear();
                                 pending_response_since = None;
                                 if let Err(error) = control.interrupt() {
                                     return SessionExit::Fatal(format!("Could not flush interrupted playback: {error}"));
@@ -505,10 +546,15 @@ async fn run_one_session(
                                         control.event("recoverable_error", json!({"message": "Gemini audio output was oversized or not sample-aligned"}));
                                         continue;
                                     }
-                                    output_tail.extend_from_slice(&decoded);
+                                    let packets = match output_assembler.push(&decoded) {
+                                        Ok(packets) => packets,
+                                        Err(error) => {
+                                            control.event("recoverable_error", json!({"message": error}));
+                                            continue;
+                                        }
+                                    };
                                     pending_response_since = None;
-                                    while output_tail.len() >= OUTPUT_PACKET_BYTES {
-                                        let packet = output_tail.drain(..OUTPUT_PACKET_BYTES).collect::<Vec<_>>();
+                                    for packet in packets {
                                         if let Err(error) = audio.submit_output_packet(&packet) {
                                             return SessionExit::Fatal(format!("Could not queue Gemini audio output: {error}"));
                                         }
@@ -558,17 +604,10 @@ async fn run_one_session(
                                     output_transcript.clear();
                                     output_language.clear();
                                 }
-                                if !output_tail.is_empty() {
-                                    if output_tail.len() % 2 != 0 {
-                                        output_tail.pop();
+                                if let Some(packet) = output_assembler.flush_padded() {
+                                    if let Err(error) = audio.submit_output_packet(&packet) {
+                                        return SessionExit::Fatal(format!("Could not flush final Gemini audio packet: {error}"));
                                     }
-                                    if !output_tail.is_empty() {
-                                        output_tail.resize(OUTPUT_PACKET_BYTES, 0);
-                                        if let Err(error) = audio.submit_output_packet(&output_tail) {
-                                            return SessionExit::Fatal(format!("Could not flush final Gemini audio packet: {error}"));
-                                        }
-                                    }
-                                    output_tail.clear();
                                 }
                                 control.event("turn_complete", json!({
                                     "generation_complete": content.get("generationComplete").and_then(Value::as_bool).unwrap_or(false)
@@ -684,6 +723,33 @@ fn is_fatal_api_error(error: &Value) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn pcm_assembler_reframes_arbitrary_chunks_into_exact_40ms_packets() {
+        let mut assembler = PcmPacketAssembler::new();
+        assert!(assembler.push(&vec![1; 700]).expect("aligned chunk").is_empty());
+        let packets = assembler.push(&vec![2; 1_220]).expect("aligned chunk");
+        assert_eq!(packets.len(), 1);
+        assert_eq!(packets[0].len(), OUTPUT_PACKET_BYTES);
+        assert_eq!(&packets[0][..700], &vec![1; 700]);
+        assert_eq!(&packets[0][700..], &vec![2; 1_220]);
+        assert!(assembler.flush_padded().is_none());
+    }
+
+    #[test]
+    fn pcm_assembler_pads_only_the_final_partial_packet_and_can_clear_on_interrupt() {
+        let mut assembler = PcmPacketAssembler::new();
+        assembler.push(&[1, 2, 3, 4]).expect("aligned PCM");
+        let final_packet = assembler.flush_padded().expect("partial packet should flush");
+        assert_eq!(final_packet.len(), OUTPUT_PACKET_BYTES);
+        assert_eq!(&final_packet[..4], &[1, 2, 3, 4]);
+        assert!(final_packet[4..].iter().all(|sample| *sample == 0));
+
+        assembler.push(&[5, 6]).expect("aligned PCM");
+        assembler.clear();
+        assert!(assembler.flush_padded().is_none());
+        assert!(assembler.push(&[1]).is_err());
+    }
 
     #[test]
     fn websocket_url_encodes_api_key_as_a_query_value() {
