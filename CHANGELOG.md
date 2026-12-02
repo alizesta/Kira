@@ -4,6 +4,7 @@
 - On the configured Google Route, Gemini creates and executes the concise query inside the same native Google Search grounding request; there is no extra rewrite round-trip on success. A separate rewrite runs only when Tavily/DuckDuckGo fallback is needed, and invalid output fails closed.
 - Excluded Windows Snipping Tool / Screen Sketch windows from foreground-game detection, even when the capture window fills the screen.
 - Added regression tests for model fallback/logging, clean query generation, worker handoff, and capture-utility classification.
+- Rust event/checkpoint failures now log the underlying exception chain with character, event, payload kind and checkpoint directory. Emotion event/reply persistence is non-fatal to chat, and provider-error cleanup always returns the session to ready state; focused regressions were added.
 
 - Kode shell execution now reports cancellation and timeout explicitly instead of returning only a process exit code.
 

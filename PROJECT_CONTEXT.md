@@ -271,6 +271,12 @@ Local-only speech stack: Qwen3-ASR primary STT, faster-whisper local fallback, P
 - Windows Snipping Tool / Screen Sketch executables and their window titles are excluded from foreground-game detection, including full-screen windows.
 - Regression coverage: tests/test_gemini_trace.py, tests/test_web_search_application.py, tests/test_web_search_worker.py, tests/test_websearch.py, tests/test_game_detection.py, and tests/test_game_mode.py. Local execution status is tracked in TASK_HANDOFF.md.
 
+## Rust emotion event failure isolation — 2026-12-02
+- A canonical event/checkpoint failure is logged with its chained native/PyO3/SQLite exception, character ID, event ID, payload kind and the actual checkpoint directory. The source wrapper keeps `RustEmotionRuntimeError` compatibility without concealing the cause from runtime logs.
+- Rust-backed emotion events and reply-tag persistence are optional side effects at the chat boundary: failures are logged and swallowed after the presentation state is updated. The provider request, saved response and pending-chat dispatch continue.
+- Provider error cleanup invokes `finish_request()` in `finally`, so the session leaves `busy`/`st_thinking` and restores the ready controls even if `response_failed` emotion persistence throws.
+- Regression source: `tests/test_rust_event_failure_isolation.py`. Local execution and Windows/PyO3 runtime verification remain pending; no GitHub Actions workflow was run.
+
 ## Chat composer — Eye Vision shortcut (2026-12-02)
 - The former attachment icon beside the message editor is now the Eye Vision / Eye Mode toggle, in the same toolbar slot. Its checked state has a distinct cyan/violet glass-neon treatment and its accessible name/tooltip identifies Eye Vision and the current state.
 - File attachment support remains intact through the existing editor drag-and-drop and clipboard-image paste paths; only the composer attachment button was removed. The attachment controller and picker implementation remain available.

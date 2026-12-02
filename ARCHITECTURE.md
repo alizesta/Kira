@@ -70,5 +70,10 @@ The existing Gemini Live audio worker accepts privacy-checked full-monitor JPEG 
 - Gemini request/response events use request_trace.gemini_trace and the shared asynchronous runtime log writer. The full Google error object is retained up to 3,500 characters with API-key redaction; prompts and search text are excluded.
 - game_detection.is_capture_utility_window() excludes Snipping Tool / Screen Sketch identities before the full-screen game heuristic in GameModeMonitor.poll().
 
+## Rust emotion event failure isolation — 2026-12-02
+- `RustEmotionIntegration.apply_event()` records the original exception chain plus character ID, event ID, payload kind and emotion checkpoint directory. The native `apply_event_and_save` transaction remains authoritative and retains its atomic state/checkpoint semantics.
+- `RustEmotionDirector.event()` and `on_reply()` treat failed emotion persistence as a non-fatal side effect; transient speaking/listening presentation state is updated independently. Chat dispatch and completed replies continue without waiting for emotion persistence.
+- `RuntimeController.on_error()` always calls `finish_request()` in a `finally` path, restoring `busy`, Stop/input controls and `st_ready` even when an emotion event fails.
+
 ## Chat composer Eye Vision control
 The composer exposes the existing `game_mode_btn` as the Eye Vision toggle in the former attachment-button slot, wired to `AttachmentsVisionController.set_game_mode` and kept synchronized with the Eye Vision settings page. Checked-state styling is scoped to `QToolButton#gameModeBtn` and uses the existing glass/neon theme. File loading is not coupled to this control: `ChatInput.filesDropped` and `ChatInput.imagePasted` continue to feed `ChatAttachmentController`; only the visible attachment button was removed from the composer.

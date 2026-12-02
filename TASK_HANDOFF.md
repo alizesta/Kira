@@ -740,3 +740,13 @@ Added a regression for the fresh Python-loaded epoch shape (zero timestamp, empt
 - On `new-main`, the Eye Mode toggle (`game_mode_btn`) now occupies the former attachment-button slot beside the message editor. It remains wired to `set_game_mode` and the Eye Vision settings page; active state is visually highlighted with a scoped cyan/violet glass style and the tooltip reports the state.
 - The visible attachment button was removed only from the composer. `filesDropped` and `imagePasted` signals still route to the attachment controller; picker/controller code remains in the project.
 - Regression coverage: `tests/test_chat_composer_eye_mode.py`. Local execution is pending in an environment with the project checkout and PySide6.
+
+
+## Rust emotion event/checkpoint failure isolation — handoff (2026-12-02)
+- Branch: `new-main`; no new branch or GitHub Actions workflow.
+- `RustEmotionIntegration.apply_event()` now records the complete Python → PyO3 → Rust exception chain and adds character ID, event ID, payload kind and the actual emotion checkpoint directory. `RustEmotionRuntimeError` remains the public wrapper.
+- `RustEmotionDirector.event()` and `on_reply()` make emotion persistence non-fatal to provider dispatch and completed chat replies. Speaking/listening state changes happen independently of the durable event write.
+- `RuntimeController.on_error()` calls `finish_request()` from `finally`, so provider errors cannot leave the UI in `busy` / `st_thinking`; the Stop/input controls and ready status are restored.
+- Added focused regression coverage in `tests/test_rust_event_failure_isolation.py` for the native exception chain, event failure isolation, reply-emotion failure and request cleanup.
+- Static source review confirms the Python/PyO3 method argument order matches and the Rust checkpoint path reports directory/SQLite failures distinctly. The exact owner-machine root cause (extension/API mismatch versus local storage/SQLite permissions or another native validation failure) cannot be identified without the new `runtime-*.log` traceback.
+- Local tests were requested but could not run: there is no mounted checkout and the temporary shallow checkout failed because this environment could not resolve `github.com`. No tests are claimed as passed; no Actions were started. Owner Windows build/import and runtime log verification remain pending.
