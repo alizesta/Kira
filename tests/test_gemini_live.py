@@ -4,7 +4,7 @@ import unittest
 from kira.gemini_live import (
     LiveVideoFrameGate, resolve_google_api_key, _device_index,
     build_live_system_instruction, build_live_connect_config, live_language_code,
-    INPUT_CHUNK_FRAMES, OUTPUT_CHUNK_FRAMES,
+    INPUT_CHUNK_FRAMES, OUTPUT_CHUNK_FRAMES, _split_pcm_frames,
 )
 
 
@@ -42,6 +42,11 @@ class GeminiLiveTests(unittest.TestCase):
     def test_live_audio_packets_use_40ms_chunks(self):
         self.assertEqual(INPUT_CHUNK_FRAMES / 16000, 0.04)
         self.assertEqual(OUTPUT_CHUNK_FRAMES / 24000, 0.04)
+
+    def test_live_output_payloads_are_split_into_sample_aligned_40ms_frames(self):
+        chunks = _split_pcm_frames(b"x" * (OUTPUT_CHUNK_FRAMES * 2 * 2 + 2))
+        self.assertEqual([len(chunk) for chunk in chunks], [OUTPUT_CHUNK_FRAMES * 2] * 2 + [2])
+        self.assertTrue(all(len(chunk) % 2 == 0 for chunk in chunks))
 
     def test_live_language_selection_defaults_to_persian(self):
         self.assertEqual(live_language_code({}), "fa")
@@ -151,7 +156,7 @@ class GeminiLiveTests(unittest.TestCase):
         self.assertNotIn("language_code", config.speech_config.__dict__)
         self.assertNotIn("language_codes", config.input_audio_transcription.__dict__)
 
-    def test_live_proactive_audio_is_opt_in_and_can_be_enabled_explicitly(self):
+    def test_live_proactive_audio_is_enabled_by_default_and_can_be_disabled(self):
         from types import SimpleNamespace
 
         class Record:
@@ -175,13 +180,13 @@ class GeminiLiveTests(unittest.TestCase):
         default_config = build_live_connect_config(
             fake_types, {"stt_language": "fa"}, model="gemini-3.8-live"
         )
-        enabled_config = build_live_connect_config(
+        disabled_config = build_live_connect_config(
             fake_types,
-            {"stt_language": "fa", "gemini_live_proactive_audio": True},
+            {"stt_language": "fa", "gemini_live_proactive_audio": False},
             model="gemini-3.8-live",
         )
-        self.assertFalse(hasattr(default_config, "proactivity"))
-        self.assertTrue(enabled_config.proactivity.proactive_audio)
+        self.assertTrue(default_config.proactivity.proactive_audio)
+        self.assertFalse(hasattr(disabled_config, "proactivity"))
 
     def test_models_without_proactive_audio_do_not_receive_that_config(self):
         from types import SimpleNamespace
