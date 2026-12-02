@@ -145,7 +145,7 @@ impl PySelfAwarenessRuntime {
                         .duration_since(UNIX_EPOCH)
                         .map(|duration| duration.as_millis())
                         .unwrap_or_default();
-                    let _ = writeln!(file, "\\n[{millis}] Rust/PyO3 panic: {info}");
+                    let _ = writeln!(file, "\n[{millis}] Rust/PyO3 panic: {info}");
                     let _ = writeln!(file, "{}", std::backtrace::Backtrace::force_capture());
                     let _ = file.flush();
                 }
