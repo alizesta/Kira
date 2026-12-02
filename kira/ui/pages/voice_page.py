@@ -278,11 +278,13 @@ class VoicePage(QScrollArea):
         self.tts_engine = QComboBox()
         self.tts_engine.addItem("Piper · فارسی (پیش‌فرض)", "piper")
         self.tts_engine.addItem("KittenTTS · انگلیسی، سریع و سبک", "kitten")
-        self.tts_engine.setToolTip("موتور ساخت صدای کیرا. جمله‌های فارسی همیشه با Piper خوانده می‌شوند؛ Kitten فقط انگلیسی می‌خواند.")
+        self.tts_engine.setToolTip(
+            "تنظیم قدیمی برای سازگاری با پیکربندی‌های قبلی؛ موتور واقعی خواندن پاسخ چت در کارت «خروجی صدا» انتخاب می‌شود."
+        )
         saved_engine = str(settings.get("tts_engine") or SETTINGS_DEFAULTS["tts_engine"]).lower()
         self.tts_engine.setCurrentIndex(max(0, self.tts_engine.findData(saved_engine)))
-        self.tts_engine.currentIndexChanged.connect(lambda *_: self.autosave_requested.emit())
-        tts_form.addRow("موتور صدا", self.tts_engine)
+        self.tts_engine.setParent(tts_box)
+        self.tts_engine.hide()
         self.tts_backend = QComboBox()
         self.tts_backend.addItem("Piper · محلی و فارسی", "piper")
         self.tts_backend.addItem("KittenTTS · محلی و انگلیسی", "kitten")
@@ -292,11 +294,10 @@ class VoicePage(QScrollArea):
         ).strip().lower()
         self.tts_backend.setCurrentIndex(max(0, self.tts_backend.findData(selected_backend)))
         self.tts_backend.setToolTip(
-            "موتور پیش‌فرض گفتار. Gemini Cloud از اتصال Google AI انتخاب‌شده در همین صفحه استفاده می‌کند؛ "
-            "پروفایل اختصاصی هر شخصیت می‌تواند موتور و صدای جداگانه داشته باشد."
+            "این گزینه موتور واقعی خواندن پاسخ‌های چت را تعیین می‌کند؛ حتی وقتی ورودی میکروفن در حالت محلی است. "
+            "Gemini Cloud از اتصال Google AI همین صفحه استفاده می‌کند. پروفایل اختصاصی هر شخصیت می‌تواند این انتخاب را override کند."
         )
         self.tts_backend.currentIndexChanged.connect(lambda *_: self.autosave_requested.emit())
-        tts_form.addRow("موتور پیش‌فرض گفتار", self.tts_backend)
         self.kitten_model = QComboBox()
         self.kitten_model.addItem("Kitten 2 Pico · INT4 · 4 MB", "pico")
         self.kitten_model.addItem("Kitten 2 Nano · INT4 · 8.8 MB", "nano")
@@ -366,7 +367,7 @@ class VoicePage(QScrollArea):
         realtime_form.addRow(realtime_hint)
         mode_form.addRow(self._realtime_group)
 
-        # local (offline): input = Shenava (automatic), output = the TTS engine
+        # local (offline): input = selected local ASR; chat speech output is configured in the output card.
         self._local_group = QWidget()
         local_form = QFormLayout(self._local_group)
         local_form.setContentsMargins(0, 0, 0, 0)
@@ -374,20 +375,20 @@ class VoicePage(QScrollArea):
         stt_value = QLabel()
         self.asr_engine_label = stt_value
         local_form.addRow("ورودی (STT)", stt_value)
-        old = lift(tts_form, self.tts_engine)
-        local_form.addRow("خروجی (TTS)", self.tts_engine)
-        if old is not None:
-            old.hide()
-            old.deleteLater()
-        local_hint = QLabel("جمله‌های فارسی همیشه با Piper خوانده می‌شوند؛ Kitten فقط انگلیسی می‌خواند.")
+        local_hint = QLabel("موتور واقعی خواندن پاسخ‌های چت در کارت «خروجی صدا» انتخاب می‌شود.")
         local_hint.setObjectName("hint")
         local_hint.setWordWrap(True)
         local_form.addRow(local_hint)
         mode_form.addRow(self._local_group)
 
-        # speaking on/off belongs with the output card
+        # These controls determine whether, and how, ordinary chat replies are spoken.
         lift(tts_form, self.speak_chk)
         output_form.insertRow(0, self.speak_chk)
+        lift(tts_form, self.tts_backend)
+        output_form.addRow("موتور خواندن پاسخ‌های چت", self.tts_backend)
+        lift(tts_form, self.local_tts_chk)
+        output_form.addRow(self.local_tts_chk)
+        self.output_form = output_form
 
         # ---- everything else lives in one collapsed "advanced" area ----
         self.advanced_toggle = QToolButton()
