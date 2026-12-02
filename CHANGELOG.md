@@ -764,3 +764,8 @@ Mate Engine (shinyflvre) is a Unity/C# project under AGPL-3.0 + its own licence,
 - Replaced the attachment icon beside the message editor with the existing Eye Mode toggle, retaining its controller and settings-page synchronization. Added an explicit accessible name, state-aware Eye Vision tooltip and cyan/violet checked-state styling.
 - Kept file attachments available through existing drag-and-drop and clipboard-image paste handling; attachment loading/controller code was not removed.
 - Added source-level regression coverage for toolbar placement, active-state styling and retained attachment paths (`tests/test_chat_composer_eye_mode.py`).
+
+## 2026-12-02 — Gemini grounding quota backoff
+- Removed Gemini 2.5 Flash and Flash-Lite from the Google grounding model chain. HTTP 429 now immediately stops the current API key's model chain and places that key on a 30-minute cooldown; distinct Google Route keys are tried in Route Manager priority order before Tavily.
+- When every configured Google key is rate-limited, Gemini grounding is paused for 24 hours and subsequent searches go directly to external fallback. A quota failure also skips the deferred Gemini query-rewrite request, avoiding another round trip before Tavily.
+- Added regression coverage for excluded models, per-key cooldown, secondary-Route failover and daily grounding pause.

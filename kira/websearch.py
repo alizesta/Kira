@@ -10,8 +10,10 @@ Nothing here touches the UI.
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import re
+import threading
 import time
 from datetime import date
 from html import unescape
@@ -27,10 +29,26 @@ BLOCK_CHARS = 7000              # hard cap of the block that is sent to the mode
 ENGINE_NAMES = {"tavily": "Tavily", "google": "Google (Gemini)", "ddg": "DuckDuckGo"}
 TIMEOUT = 25
 DEPTHS = {"basic": "سریع (۱ اعتبار)", "advanced": "دقیق (۲ اعتبار)"}
+GEMINI_SEARCH_KEY_COOLDOWN_SECONDS = 30 * 60
+GEMINI_SEARCH_DAILY_COOLDOWN_SECONDS = 24 * 60 * 60
+GEMINI_SEARCH_EXCLUDED_MODELS = frozenset({"gemini-2.5-flash", "gemini-2.5-flash-lite"})
+_DEFAULT_GEMINI_SEARCH_MODELS = (
+    "gemini-3.8-flash",
+    "gemini-3.6-flash",
+    "gemini-3.5-flash-lite",
+    "gemini-3.1-flash-lite",
+)
+_GEMINI_SEARCH_STATE_LOCK = threading.RLock()
+_GEMINI_SEARCH_KEY_COOLDOWNS: dict[str, float] = {}
+_GEMINI_SEARCH_GLOBAL_COOLDOWN_UNTIL = 0.0
 
 
 class SearchError(Exception):
     """Message is Persian and safe to show to the user."""
+
+
+class GeminiSearchRateLimited(SearchError):
+    """The Gemini API key or all configured grounding Routes are cooling down."""
 
 
 # ---------------------------------------------------------------- when to search
@@ -302,34 +320,130 @@ def ddg_search(query: str, timeout: float = 15):
 GEMINI_SEARCH_URL = "https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
 
 
-GEMINI_SEARCH_RETRY_STATUSES = frozenset({400, 404, 408, 409, 429, 500, 502, 503, 504})
+GEMINI_SEARCH_RETRY_STATUSES = frozenset({400, 404, 408, 409, 500, 502, 503, 504})
 
 
 def _gemini_search_models(primary: str | None = None) -> tuple[str, ...]:
-    """Selected Google Route first, then the supported Gemini Flash free chain."""
+    """Selected Route first, then supported Flash models; never include Gemini 2.5 Flash."""
     try:
         from .settings_schema import GOOGLE_FREE_VISION_CHAIN
         configured = tuple(
             str(item).removeprefix("models/").strip()
             for item in GOOGLE_FREE_VISION_CHAIN
             if str(item).startswith("gemini-")
+            and str(item).removeprefix("models/").strip().casefold() not in GEMINI_SEARCH_EXCLUDED_MODELS
         )
     except Exception:  # noqa: BLE001 - keep the web-search module usable in isolation
-        configured = ("gemini-3.8-flash", "gemini-3.6-flash", "gemini-3.5-flash-lite", "gemini-3.1-flash-lite")
+        configured = _DEFAULT_GEMINI_SEARCH_MODELS
+    if not configured:
+        configured = _DEFAULT_GEMINI_SEARCH_MODELS
 
     selected = str(primary or "").strip().removeprefix("models/")
-    # Do not revive the legacy alias as a hidden default.
-    if selected.lower() == "gemini-flash-latest":
+    if selected.casefold() == "gemini-flash-latest" or selected.casefold() in GEMINI_SEARCH_EXCLUDED_MODELS:
         selected = ""
-    # Gemini 3.x text inference is free, but its Search grounding is not on the
-    # Free tier. Keep the Gemini 2.5 grounding-compatible models as a final
-    # no-cost Search fallback for accounts that cannot ground with 3.x.
-    legacy_free_grounding = ("gemini-2.5-flash", "gemini-2.5-flash-lite")
     candidates = []
-    for item in ((selected,) if selected else ()) + configured + legacy_free_grounding:
-        if item.startswith("gemini-") and item not in candidates:
+    for item in ((selected,) if selected else ()) + configured:
+        if (
+            item.startswith("gemini-")
+            and item.casefold() not in GEMINI_SEARCH_EXCLUDED_MODELS
+            and item not in candidates
+        ):
             candidates.append(item)
     return tuple(candidates)
+
+
+def _gemini_key_fingerprint(api_key: str) -> str:
+    """Non-reversible identifier used for per-key cooldown state and safe trace events."""
+    return hashlib.sha256(str(api_key or "").strip().encode("utf-8")).hexdigest()[:16]
+
+
+def _gemini_key_cooldown_remaining(api_key: str) -> float:
+    fingerprint = _gemini_key_fingerprint(api_key)
+    now = time.monotonic()
+    with _GEMINI_SEARCH_STATE_LOCK:
+        expires_at = _GEMINI_SEARCH_KEY_COOLDOWNS.get(fingerprint, 0.0)
+        if expires_at <= now:
+            _GEMINI_SEARCH_KEY_COOLDOWNS.pop(fingerprint, None)
+            return 0.0
+        return expires_at - now
+
+
+def _gemini_global_cooldown_remaining() -> float:
+    global _GEMINI_SEARCH_GLOBAL_COOLDOWN_UNTIL
+    now = time.monotonic()
+    with _GEMINI_SEARCH_STATE_LOCK:
+        if _GEMINI_SEARCH_GLOBAL_COOLDOWN_UNTIL <= now:
+            _GEMINI_SEARCH_GLOBAL_COOLDOWN_UNTIL = 0.0
+            return 0.0
+        return _GEMINI_SEARCH_GLOBAL_COOLDOWN_UNTIL - now
+
+
+def _cooldown_gemini_search_key(api_key: str, operation: str, model: str, route_id: str = "") -> None:
+    fingerprint = _gemini_key_fingerprint(api_key)
+    now = time.monotonic()
+    with _GEMINI_SEARCH_STATE_LOCK:
+        _GEMINI_SEARCH_KEY_COOLDOWNS[fingerprint] = max(
+            _GEMINI_SEARCH_KEY_COOLDOWNS.get(fingerprint, 0.0),
+            now + GEMINI_SEARCH_KEY_COOLDOWN_SECONDS,
+        )
+    _trace_gemini_search(
+        "web_search_quota_cooldown",
+        operation,
+        model,
+        1,
+        status_code=429,
+        key_fingerprint=fingerprint,
+        route_id=route_id or None,
+        cooldown_seconds=GEMINI_SEARCH_KEY_COOLDOWN_SECONDS,
+    )
+
+
+def _pause_gemini_search_for_day_if_all_routes_limited(credentials, operation: str = "text_grounding") -> bool:
+    """Pause Google grounding for a day only when every distinct configured key is rate-limited."""
+    global _GEMINI_SEARCH_GLOBAL_COOLDOWN_UNTIL
+    fingerprints = {_gemini_key_fingerprint(item[0]) for item in credentials if item and item[0]}
+    if not fingerprints:
+        return False
+    now = time.monotonic()
+    with _GEMINI_SEARCH_STATE_LOCK:
+        if not all(_GEMINI_SEARCH_KEY_COOLDOWNS.get(key, 0.0) > now for key in fingerprints):
+            return False
+        _GEMINI_SEARCH_GLOBAL_COOLDOWN_UNTIL = max(
+            _GEMINI_SEARCH_GLOBAL_COOLDOWN_UNTIL,
+            now + GEMINI_SEARCH_DAILY_COOLDOWN_SECONDS,
+        )
+    _trace_gemini_search(
+        "web_search_global_quota_pause",
+        operation,
+        "all-routes",
+        0,
+        status_code=429,
+        route_count=len(fingerprints),
+        cooldown_seconds=GEMINI_SEARCH_DAILY_COOLDOWN_SECONDS,
+    )
+    return True
+
+
+def _normalize_gemini_routes(gemini=None, gemini_routes=None):
+    """Normalize ordered Google Route tuples and the legacy single-key argument."""
+    candidates = list(gemini_routes or ())
+    if gemini:
+        candidates.append(gemini)
+    normalized, seen = [], set()
+    for item in candidates:
+        if not isinstance(item, (tuple, list)) or len(item) < 2:
+            continue
+        api_key = str(item[0] or "").strip()
+        if not api_key:
+            continue
+        fingerprint = _gemini_key_fingerprint(api_key)
+        if fingerprint in seen:
+            continue
+        seen.add(fingerprint)
+        model = str(item[1] or "").strip().removeprefix("models/")
+        route_id = str(item[2] or "").strip() if len(item) > 2 else ""
+        normalized.append((api_key, model, route_id))
+    return tuple(normalized)
 
 
 def _trace_gemini_search(phase: str, operation: str, model: str, attempt: int, **fields) -> None:
@@ -398,8 +512,26 @@ def _gemini_grounded_request(
     max_output_tokens: int,
     *,
     google_search: bool = True,
+    route_id: str = "",
 ):
-    """Try the chosen Route, then free Gemini models; exhaust model fallbacks before Tavily."""
+    """Use one Route's model chain; HTTP 429 cools the key and stops that chain immediately."""
+    fingerprint = _gemini_key_fingerprint(api_key)
+    global_remaining = _gemini_global_cooldown_remaining()
+    if global_remaining > 0:
+        _trace_gemini_search(
+            "web_search_quota_skip", operation, "all-routes", 0,
+            status_code=429, key_fingerprint=fingerprint,
+            route_id=route_id or None, cooldown_seconds=int(global_remaining),
+        )
+        raise GeminiSearchRateLimited("Google grounding is paused until the daily quota window resets.")
+    key_remaining = _gemini_key_cooldown_remaining(api_key)
+    if key_remaining > 0:
+        _trace_gemini_search(
+            "web_search_quota_skip", operation, str(primary_model or "route"), 0,
+            status_code=429, key_fingerprint=fingerprint,
+            route_id=route_id or None, cooldown_seconds=int(key_remaining),
+        )
+        raise GeminiSearchRateLimited("Google grounding Route is cooling down after HTTP 429.")
     models = _gemini_search_models(primary_model)
     if not models:
         raise SearchError("مدل Gemini سازگار با Google Search در دسترس نیست.")
@@ -411,6 +543,8 @@ def _gemini_grounded_request(
             model,
             attempt,
             api="generateContent",
+            key_fingerprint=fingerprint,
+            route_id=route_id or None,
         )
         try:
             payload = {
@@ -429,7 +563,8 @@ def _gemini_grounded_request(
             detail = type(exc).__name__
             _trace_gemini_search(
                 "web_search_response", operation, model, attempt,
-                status_code=0, error=detail,
+                status_code=0, error=detail, key_fingerprint=fingerprint,
+                route_id=route_id or None,
             )
             errors.append(f"{model}: timeout")
             continue
@@ -437,7 +572,8 @@ def _gemini_grounded_request(
             detail = type(exc).__name__
             _trace_gemini_search(
                 "web_search_response", operation, model, attempt,
-                status_code=0, error=detail,
+                status_code=0, error=detail, key_fingerprint=fingerprint,
+                route_id=route_id or None,
             )
             errors.append(f"{model}: {detail}")
             continue
@@ -451,10 +587,17 @@ def _gemini_grounded_request(
             attempt,
             status_code=status,
             error=detail or None,
+            key_fingerprint=fingerprint,
+            route_id=route_id or None,
         )
         if status == 200:
             return response, model
         errors.append(f"{model}: HTTP {status}" + (f" ({detail})" if detail else ""))
+        if status == 429:
+            _cooldown_gemini_search_key(api_key, operation, model, route_id)
+            raise GeminiSearchRateLimited(
+                f"Google grounding Route returned HTTP 429; key paused for {GEMINI_SEARCH_KEY_COOLDOWN_SECONDS // 60} minutes."
+            )
         # Invalid credentials are account-wide. A tier/model-specific grounding
         # restriction may still allow the next compatible Gemini model.
         if status == 401 or (status == 403 and not _gemini_search_permission_limited(response)):
@@ -463,7 +606,7 @@ def _gemini_grounded_request(
             break
 
     summary = "؛ ".join(errors[:4]) or "پاسخی از مدل‌های Gemini دریافت نشد."
-    raise SearchError(f"Google grounding با مدل‌های رایگان Gemini ناموفق بود: {summary}")
+    raise SearchError(f"Google grounding با مدل‌های پشتیبانی‌شده Gemini ناموفق بود: {summary}")
 
 
 def parse_grounding(data: dict, query: str) -> dict:
@@ -506,7 +649,7 @@ GEMINI_GOOGLE_SEARCH_PROMPT = (
 )
 
 
-def gemini_search(query: str, api_key: str, model: str | None = None, timeout: float = 30):
+def gemini_search(query: str, api_key: str, model: str | None = None, timeout: float = 30, route_id: str = ""):
     """Generate a concise query and run native Google Search in one Gemini request."""
     api_key = (api_key or "").strip()
     if not api_key:
@@ -523,6 +666,7 @@ def gemini_search(query: str, api_key: str, model: str | None = None, timeout: f
         timeout,
         "text_grounding",
         64,
+        route_id=route_id,
     )
     try:
         found = parse_grounding(response.json(), query)
@@ -549,6 +693,7 @@ def gemini_query_rewrite(
     api_key: str,
     model: str | None = None,
     timeout: float = 20,
+    route_id: str = "",
 ) -> str:
     """Ask Gemini itself for one concise search query, without invoking Google Search."""
     context = []
@@ -575,6 +720,7 @@ def gemini_query_rewrite(
         "query_rewrite",
         96,
         google_search=False,
+        route_id=route_id,
     )
     try:
         candidate = (response.json().get("candidates") or [{}])[0]
@@ -658,29 +804,39 @@ def research(
     gemini: tuple[str, str] | None = None,
     fallback: bool = True,
     query_rewrite=None,
+    gemini_routes=None,
 ):
-    """Use native Gemini Search first; rewrite only when an external fallback needs it.
+    """Try distinct Google Routes before Tavily, with quota-aware key/model cooldowns.
 
-    On Google success, Gemini's webSearchQueries metadata supplies the concise query
-    made inside the grounding request. If Google fails or phrase evidence is insufficient,
-    the rewrite callback is invoked before Tavily/DuckDuckGo.
+    On a 429, stop that key's model chain immediately and do not invoke another
+    Gemini rewrite request before fallback. Other configured Google keys are
+    still tried once, in Route priority order, before Tavily.
     """
     text = user_text or query
     mode = mode_for(text)
+    credentials = _normalize_gemini_routes(gemini, gemini_routes)
     resolved_fallback = {"query": query, "ready": query_rewrite is None}
 
     def fallback_query():
         if not resolved_fallback["ready"]:
             try:
                 cleaned = clean_query(query_rewrite())
+            except GeminiSearchRateLimited:
+                cleaned = clean_query(query)
+                if not cleaned:
+                    raise SearchError("سهمیه Gemini تمام شده و عبارت امنی برای fallback آماده نیست.")
+                resolved_fallback["query"] = cleaned
+                resolved_fallback["ready"] = True
+                _pause_gemini_search_for_day_if_all_routes_limited(credentials, "query_rewrite")
             except Exception as exc:  # noqa: BLE001 - never forward literal chat text
                 raise SearchError(
                     f"ساخت عبارت جست‌وجوی fallback ناموفق بود ({type(exc).__name__})؛ متن خام پیام جست‌وجو نشد."
                 ) from exc
-            if not cleaned:
-                raise SearchError("مدل عبارت جست‌وجوی کوتاه نساخت؛ متن خام پیام جست‌وجو نشد.")
-            resolved_fallback["query"] = cleaned
-            resolved_fallback["ready"] = True
+            else:
+                if not cleaned:
+                    raise SearchError("مدل عبارت جست‌وجوی کوتاه نساخت؛ متن خام پیام جست‌وجو نشد.")
+                resolved_fallback["query"] = cleaned
+                resolved_fallback["ready"] = True
         return resolved_fallback["query"]
 
     def tavily_run():
@@ -690,19 +846,27 @@ def research(
         return ddg_search(fallback_query())
 
     tavily = ("Tavily", tavily_run)
-    google = ("Google (Gemini)", lambda: gemini_search(query, gemini[0], gemini[1])) if gemini and gemini[0] else None
+    google = [
+        (
+            "Google (Gemini)",
+            lambda item=item: gemini_search(
+                query, item[0], item[1], route_id=item[2]
+            ),
+        )
+        for item in credentials
+    ] if fallback else []
     ddg = ("DuckDuckGo", ddg_run)
-    if not fallback:
-        engines = [tavily]
-    elif google:
-        engines = [google, tavily, ddg]
-    else:
-        engines = [tavily, ddg]
+    engines = [tavily] if not fallback else google + [tavily, ddg]
 
     errors, found = [], None
+    quota_limited = False
     for i, (label, run) in enumerate(engines):
         try:
             candidate = run()
+        except GeminiSearchRateLimited as exc:
+            quota_limited = True
+            errors.append(f"{label}: {exc}")
+            continue
         except SearchError as exc:
             errors.append(f"{label}: {exc}")
             continue
@@ -723,8 +887,17 @@ def research(
             found["note"] = f"{engines[0][0]} کار نکرد ({errors[0]}) پس با {label} جست‌وجو شد."
         break
 
+    if quota_limited:
+        # The user's explicit search phrase is already a safe query; do not
+        # spend another Google request rewriting it after quota exhaustion.
+        safe_query = clean_query(query)
+        if safe_query:
+            resolved_fallback["query"] = safe_query
+            resolved_fallback["ready"] = True
+        _pause_gemini_search_for_day_if_all_routes_limited(credentials, "text_grounding")
+
     if found is None:
-        raise SearchError(" | ".join(errors))
+        raise SearchError(" | ".join(errors) or "Google grounding و جست‌وجوی جایگزین در دسترس نیست.")
     assessment = found.get("assessment") or {}
     if (
         found.get("engine") == "tavily"
@@ -795,7 +968,7 @@ def clean_query(text: str) -> str:
     return line[:200] if 2 <= len(line) <= 200 else ""
 
 
-def gemini_image_search(images: list, hint: str, api_key: str, model: str | None = None, timeout: float = 45):
+def gemini_image_search(images: list, hint: str, api_key: str, model: str | None = None, timeout: float = 45, route_id: str = ""):
     """Gemini sees the image, generates its own concise Google queries, and records every model attempt."""
     api_key = (api_key or "").strip()
     if not api_key:
@@ -811,7 +984,7 @@ def gemini_image_search(images: list, hint: str, api_key: str, model: str | None
         + (f"\nContext from the user's message (use for meaning, not as a verbatim search query): {hint[:300]}" if hint else "")
     })
     response, used_model = _gemini_grounded_request(
-        parts, api_key, model, timeout, "image_grounding", 400
+        parts, api_key, model, timeout, "image_grounding", 400, route_id=route_id
     )
     try:
         data = response.json()
@@ -836,18 +1009,31 @@ def gemini_image_search(images: list, hint: str, api_key: str, model: str | None
     return found
 
 
-def image_research(images: list, hint: str = "", api_key: str = "", depth: str = "basic",
-                   gemini: tuple[str, str] | None = None, fallback: bool = True, describe=None):
-    """Search the web for what a picture shows.
-    1) Gemini + Google Search with the picture itself (when a Gemini key exists);
-    2) otherwise describe() - a vision model writes a short query from the picture - and the normal text pipeline runs on it:
-       Tavily, then Google (Gemini), then DuckDuckGo.  -> found dict like research(), with found['image'] = True."""
+def image_research(
+    images: list,
+    hint: str = "",
+    api_key: str = "",
+    depth: str = "basic",
+    gemini: tuple[str, str] | None = None,
+    fallback: bool = True,
+    describe=None,
+    gemini_routes=None,
+):
+    """Try configured Google Routes for image grounding before text-engine fallback."""
     errors, found = [], None
-    if gemini and gemini[0]:
+    credentials = _normalize_gemini_routes(gemini, gemini_routes)
+    quota_limited = False
+    for key, model, route_id in credentials:
         try:
-            found = gemini_image_search(images, hint, gemini[0], gemini[1])
+            found = gemini_image_search(images, hint, key, model, route_id=route_id)
+            break
+        except GeminiSearchRateLimited as exc:
+            quota_limited = True
+            errors.append(str(exc))
         except SearchError as exc:
             errors.append(str(exc))
+    if quota_limited:
+        _pause_gemini_search_for_day_if_all_routes_limited(credentials, "image_grounding")
     if found is None:
         query = ""
         if describe:
@@ -858,7 +1044,15 @@ def image_research(images: list, hint: str = "", api_key: str = "", depth: str =
         if not query:
             reason = " | ".join(errors)
             raise SearchError((reason + " | " if reason else "") + "مدل نتوانست از تصویر یک عبارت جست‌وجوی کوتاه بسازد؛ متن خام پیام به‌عنوان عبارت جست‌وجو استفاده نشد.")
-        found = research(query, api_key, depth, query, gemini=gemini, fallback=fallback)
+        found = research(
+            query,
+            api_key,
+            depth,
+            query,
+            gemini=gemini,
+            gemini_routes=gemini_routes,
+            fallback=fallback,
+        )
         if errors:
             found["note"] = (found.get("note") or "") + (" " if found.get("note") else "") + f"جست‌وجو با خودِ تصویر ممکن نشد ({errors[0]})؛ از روی توصیفِ تصویر جست‌وجو شد."
     found["image"] = True

@@ -70,7 +70,7 @@ class WebSearchApplicationServiceTests(unittest.TestCase):
 
         self.assertEqual(
             self.service.gemini_credentials(settings),
-            ("secret", "gemini-2.5-flash"),
+            ("secret", "gemini-3.8-flash"),
         )
 
     def test_gemini_credentials_follow_google_route_priority(self):
@@ -84,6 +84,29 @@ class WebSearchApplicationServiceTests(unittest.TestCase):
                 {"provider": "google-a", "model": "gemini-3.8-flash"},
             ],
         }
+        self.assertEqual(self.service.gemini_credentials(settings), ("key-b", "gemini-3.6-flash"))
+
+    def test_gemini_route_credentials_return_distinct_keys_in_route_priority_order(self):
+        settings = {
+            "providers": {
+                "google-a": {"base_url": "https://generativelanguage.googleapis.com/v1beta", "api_key": "key-a"},
+                "google-b": {"base_url": "https://generativelanguage.googleapis.com/v1beta", "api_key": "key-b"},
+            },
+            "routes": [
+                {"id": "route-a", "provider": "google-a", "model": "gemini-3.8-flash"},
+                {"id": "route-b", "provider": "google-b", "model": "gemini-3.6-flash"},
+                {"id": "route-b-alt", "provider": "google-b", "model": "gemini-3.5-flash-lite"},
+            ],
+            "manual_route_id": "route-b",
+            "default_route_id": "route-a",
+        }
+        self.assertEqual(
+            self.service.gemini_route_credentials(settings),
+            (
+                ("key-b", "gemini-3.6-flash", "route-b"),
+                ("key-a", "gemini-3.8-flash", "route-a"),
+            ),
+        )
         self.assertEqual(self.service.gemini_credentials(settings), ("key-b", "gemini-3.6-flash"))
 
     def test_gemini_credentials_honor_the_manual_google_route(self):

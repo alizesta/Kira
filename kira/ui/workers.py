@@ -117,10 +117,10 @@ class SearchWorker(QThread):
     done = Signal(int, bool, object)
 
     def __init__(self, token, query, api_key, depth, rewrite=None, user_text=None, gemini=None, fallback=True,
-                 images=None, describe=None):
+                 images=None, describe=None, gemini_routes=None):
         super().__init__()
         self.token, self.query, self.api_key, self.depth, self.rewrite = token, query, api_key, depth, rewrite
-        self.gemini, self.fallback = gemini, fallback
+        self.gemini, self.gemini_routes, self.fallback = gemini, tuple(gemini_routes or ()), fallback
         self.images, self.describe = images, describe          # picture search: the pictures + a callback that turns them into a query
         self.user_text = user_text or query
 
@@ -135,15 +135,17 @@ class SearchWorker(QThread):
         try:
             if self.images:                                           # search WITH a picture (Gemini sees it; the others get a text query)
                 self.done.emit(self.token, True, websearch.image_research(self.images, self.user_text, self.api_key, self.depth,
-                                                                         gemini=self.gemini, fallback=self.fallback, describe=self.describe))
+                                                                         gemini=self.gemini, gemini_routes=self.gemini_routes,
+                                                                         fallback=self.fallback, describe=self.describe))
                 return
-            if self.gemini and self.gemini[0]:
+            if (self.gemini and self.gemini[0]) or self.gemini_routes:
                 result = websearch.research(
                     self.query,
                     self.api_key,
                     self.depth,
                     self.user_text,
                     gemini=self.gemini,
+                    gemini_routes=self.gemini_routes,
                     fallback=self.fallback,
                     query_rewrite=self.rewrite,
                 )

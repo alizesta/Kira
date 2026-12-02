@@ -397,6 +397,7 @@ class ChatController(WindowFeatureController):
             fallback=options.fallback,
             images=list(options.images),
             describe=options.describe,
+            gemini_routes=options.gemini_routes,
         )
         self.context.session._search_worker.done.connect(self.context.state.cur.relay.search_done)
         self.context.session._search_worker.start()
@@ -429,6 +430,7 @@ class ChatController(WindowFeatureController):
             user_text=options.user_text,
             gemini=options.gemini,
             fallback=options.fallback,
+            gemini_routes=options.gemini_routes,
         )
         self.context.session._search_worker.done.connect(self.context.state.cur.relay.search_done)
         self.context.session._search_worker.start()

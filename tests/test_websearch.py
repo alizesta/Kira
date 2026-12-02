@@ -333,15 +333,17 @@ class FallbackTests(unittest.TestCase):
         self.assertEqual(tavily_inputs, ["clean fallback query"])
         self.assertEqual(found["engine"], "tavily")
 
-    def test_free_grounding_models_are_appended_after_the_selected_google_route(self):
-        with mock.patch("kira.settings_schema.GOOGLE_FREE_VISION_CHAIN", ("gemini-3.8-flash",)):
-            models = ws._gemini_search_models("gemini-3.8-flash")
-        self.assertEqual(
-            models,
-            ("gemini-3.8-flash", "gemini-2.5-flash", "gemini-2.5-flash-lite"),
-        )
+    def test_google_search_chain_excludes_gemini_25_flash_variants_even_when_selected(self):
+        with mock.patch(
+            "kira.settings_schema.GOOGLE_FREE_VISION_CHAIN",
+            ("gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-3.8-flash"),
+        ):
+            models = ws._gemini_search_models("gemini-2.5-flash")
+        self.assertEqual(models[0], "gemini-3.8-flash")
+        self.assertNotIn("gemini-2.5-flash", models)
+        self.assertNotIn("gemini-2.5-flash-lite", models)
 
-    def test_free_tier_google_search_restriction_falls_back_to_supported_25_models(self):
+    def test_free_tier_google_search_restriction_falls_back_to_next_supported_model(self):
         good = {
             "candidates": [{
                 "groundingMetadata": {
@@ -361,7 +363,7 @@ class FallbackTests(unittest.TestCase):
             Resp(status=200, js=good),
         ]
         ws._CACHE.clear()
-        with mock.patch("kira.settings_schema.GOOGLE_FREE_VISION_CHAIN", ("gemini-3.8-flash",)), mock.patch(
+        with mock.patch("kira.settings_schema.GOOGLE_FREE_VISION_CHAIN", ("gemini-3.8-flash", "gemini-3.6-flash")), mock.patch(
             "kira.websearch.requests.post", side_effect=responses
         ) as post:
             found = ws.gemini_search("search request", "google-key", "gemini-3.8-flash")
@@ -370,8 +372,8 @@ class FallbackTests(unittest.TestCase):
             call.args[0].split("/models/", 1)[1].split(":", 1)[0]
             for call in post.call_args_list
         ]
-        self.assertEqual(attempted, ["gemini-3.8-flash", "gemini-2.5-flash"])
-        self.assertEqual(found["model"], "gemini-2.5-flash")
+        self.assertEqual(attempted, ["gemini-3.8-flash", "gemini-3.6-flash"])
+        self.assertEqual(found["model"], "gemini-3.6-flash")
         self.assertEqual(found["query"], "clean query")
 
     def test_unrelated_google_403_is_still_treated_as_account_wide(self):
@@ -421,6 +423,82 @@ class FallbackTests(unittest.TestCase):
             with self.assertRaises(ws.SearchError) as cm:
                 ws.research("q", "k")
         self.assertIn("x-fail", str(cm.exception))
+
+
+class GeminiQuotaBackoffTests(unittest.TestCase):
+    def setUp(self):
+        with ws._GEMINI_SEARCH_STATE_LOCK:
+            ws._GEMINI_SEARCH_KEY_COOLDOWNS.clear()
+            ws._GEMINI_SEARCH_GLOBAL_COOLDOWN_UNTIL = 0.0
+        ws._CACHE.clear()
+
+    def test_http_429_stops_same_key_model_chain_and_skips_key_during_cooldown(self):
+        response = Resp(status=429, js={"error": {"status": "RESOURCE_EXHAUSTED", "message": "quota exceeded"}})
+        with mock.patch("kira.settings_schema.GOOGLE_FREE_VISION_CHAIN", ("gemini-3.8-flash", "gemini-3.6-flash")), \
+                mock.patch("kira.websearch.requests.post", return_value=response) as post:
+            with self.assertRaises(ws.GeminiSearchRateLimited):
+                ws.gemini_search("query", "limited-key", "gemini-3.8-flash")
+            with self.assertRaises(ws.GeminiSearchRateLimited):
+                ws.gemini_search("query 2", "limited-key", "gemini-3.8-flash")
+        post.assert_called_once()
+        self.assertGreater(ws._gemini_key_cooldown_remaining("limited-key"), 0)
+
+    def test_secondary_google_route_is_attempted_before_tavily_after_primary_429(self):
+        events = []
+        good = {
+            "query": "concise",
+            "search_queries": ["concise"],
+            "date": "d",
+            "engine": "google",
+            "results": [{"title": "t", "url": "https://example.com", "snippet": "supported", "text": ""}],
+        }
+
+        def google(query, key, model, route_id=""):
+            events.append(("google", key, route_id))
+            if key == "key-a":
+                ws._cooldown_gemini_search_key(key, "text_grounding", model, route_id)
+                raise ws.GeminiSearchRateLimited("429")
+            return dict(good)
+
+        routes = (("key-a", "gemini-3.8-flash", "route-a"), ("key-b", "gemini-3.6-flash", "route-b"))
+        with mock.patch.object(ws, "gemini_search", side_effect=google), \
+                mock.patch.object(ws, "tavily_search", side_effect=AssertionError("Tavily must wait for Route B")):
+            found = ws.research("query", "tavily-key", gemini_routes=routes)
+        self.assertEqual(found["engine"], "google")
+        self.assertEqual(events, [("google", "key-a", "route-a"), ("google", "key-b", "route-b")])
+
+    def test_all_routes_429_pause_gemini_for_a_day_and_use_tavily_without_rewrite(self):
+        calls = []
+        tavily_result = {
+            "query": "clean query",
+            "date": "d",
+            "engine": "tavily",
+            "results": [{"title": "t", "url": "https://example.com", "snippet": "s", "text": ""}],
+        }
+
+        def google(query, key, model, route_id=""):
+            calls.append(key)
+            ws._cooldown_gemini_search_key(key, "text_grounding", model, route_id)
+            raise ws.GeminiSearchRateLimited("429")
+
+        routes = (("key-a", "gemini-3.8-flash", "route-a"), ("key-b", "gemini-3.6-flash", "route-b"))
+        rewrite_calls = []
+        with mock.patch.object(ws, "gemini_search", side_effect=google), \
+                mock.patch.object(ws, "tavily_search", return_value=dict(tavily_result)) as tavily:
+            found = ws.research(
+                "clean query", "tavily-key", user_text="longer user message",
+                gemini_routes=routes, query_rewrite=lambda: rewrite_calls.append("rewrite") or "rewritten",
+            )
+        self.assertEqual(calls, ["key-a", "key-b"])
+        self.assertEqual(tavily.call_args.args[0], "clean query")
+        self.assertEqual(rewrite_calls, [])
+        self.assertEqual(found["engine"], "tavily")
+        self.assertGreater(ws._gemini_global_cooldown_remaining(), 0)
+
+        with mock.patch("kira.websearch.requests.post", side_effect=AssertionError("Gemini must stay paused")), \
+                mock.patch.object(ws, "tavily_search", return_value=dict(tavily_result)):
+            found_again = ws.research("next query", "tavily-key", gemini_routes=routes)
+        self.assertEqual(found_again["engine"], "tavily")
 
 
 class ImageSearchQuerySafetyTests(unittest.TestCase):

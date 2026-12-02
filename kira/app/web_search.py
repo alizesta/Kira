@@ -23,6 +23,7 @@ class WebSearchOptions:
     rewrite: Callable[[], str] | None = None
     images: tuple[Mapping[str, Any], ...] = ()
     describe: Callable[[], Any] | None = None
+    gemini_routes: tuple[tuple[str, str, str], ...] = ()
 
     @property
     def available(self) -> bool:
@@ -62,17 +63,13 @@ class WebSearchApplicationService:
         return bool(str(settings.get("tavily_api_key", "")).strip() or settings.get("web_fallback", True))
 
     @staticmethod
-    def gemini_credentials(settings: Mapping[str, Any]) -> tuple[str, str] | None:
-        """Resolve the selected Google Route first; websearch owns model failover."""
+    def gemini_route_credentials(settings: Mapping[str, Any]) -> tuple[tuple[str, str, str], ...]:
+        """Return unique Google credentials in manual/default/remaining Route order."""
         providers = settings.get("providers") or {}
         routes = [
             route for route in (settings.get("routes") or [])
             if isinstance(route, Mapping)
         ]
-
-        # Route Manager's manual choice wins over the default/automatic priority.
-        # set_default() also moves the default to the top, but honoring its ID
-        # protects this boundary when settings are migrated or reordered.
         ordered = []
         by_id = {str(route.get("id") or ""): route for route in routes}
         for route_id in (
@@ -84,6 +81,7 @@ class WebSearchApplicationService:
                 ordered.append(selected)
         ordered.extend(route for route in routes if route not in ordered)
 
+        credentials, seen_keys = [], set()
         for route in ordered:
             if route.get("enabled", True) is False:
                 continue
@@ -91,25 +89,38 @@ class WebSearchApplicationService:
             config = providers.get(provider_id) or {}
             base_url = str(config.get("base_url") or "").casefold()
             is_google = provider_id.casefold() == "google" or "generativelanguage.googleapis.com" in base_url
+            api_key = str(config.get("api_key") or "").strip()
             if (
-                is_google
-                and config.get("enabled", True) is not False
-                and str(config.get("api_key") or "").strip()
+                not is_google
+                or config.get("enabled", True) is False
+                or not api_key
+                or api_key in seen_keys
             ):
-                return (
-                    str(config["api_key"]).strip(),
-                    str(route.get("model") or "").removeprefix("models/") or "gemini-3.8-flash",
-                )
-        for provider_id, config in providers.items():
-            base_url = str(config.get("base_url") or "").casefold()
-            is_google = str(provider_id).casefold() == "google" or "generativelanguage.googleapis.com" in base_url
-            if (
-                is_google
-                and config.get("enabled", True) is not False
-                and str(config.get("api_key") or "").strip()
-            ):
-                return str(config["api_key"]).strip(), "gemini-3.8-flash"
-        return None
+                continue
+            selected_model = str(route.get("model") or "").strip().removeprefix("models/")
+            candidates = websearch._gemini_search_models(selected_model)
+            model = candidates[0] if candidates else "gemini-3.8-flash"
+            credentials.append((api_key, model, str(route.get("id") or "")))
+            seen_keys.add(api_key)
+
+        # Preserve the legacy provider fallback only when no active Google Route resolved.
+        if not credentials and not routes:
+            for provider_id, config in providers.items():
+                config = config or {}
+                base_url = str(config.get("base_url") or "").casefold()
+                is_google = str(provider_id).casefold() == "google" or "generativelanguage.googleapis.com" in base_url
+                api_key = str(config.get("api_key") or "").strip()
+                if is_google and config.get("enabled", True) is not False and api_key:
+                    candidates = websearch._gemini_search_models(config.get("model"))
+                    credentials.append((api_key, candidates[0] if candidates else "gemini-3.8-flash", ""))
+                    break
+        return tuple(credentials)
+
+    @staticmethod
+    def gemini_credentials(settings: Mapping[str, Any]) -> tuple[str, str] | None:
+        """Compatibility accessor for the first configured Google Route."""
+        credentials = WebSearchApplicationService.gemini_route_credentials(settings)
+        return credentials[0][:2] if credentials else None
 
     @classmethod
     def make_image_query(cls, images: Sequence[Mapping[str, Any]], hint: str, client: Any) -> Any:
@@ -198,7 +209,8 @@ class WebSearchApplicationService:
     ) -> WebSearchOptions:
         key = str(settings.get("tavily_api_key", "")).strip()
         fallback = bool(settings.get("web_fallback", True))
-        gemini = self.gemini_credentials(settings)
+        gemini_routes = self.gemini_route_credentials(settings)
+        gemini = gemini_routes[0][:2] if gemini_routes else None
         recent = list(history or [])[-6:]
         rewrite = lambda c=client, h=recent, q=query, g=gemini: self.make_search_query(h, q, c, g)
         return WebSearchOptions(
@@ -209,6 +221,7 @@ class WebSearchApplicationService:
             gemini=gemini,
             user_text=query,
             rewrite=rewrite,
+            gemini_routes=gemini_routes,
         )
 
     def image_search_options(
@@ -220,7 +233,8 @@ class WebSearchApplicationService:
     ) -> WebSearchOptions:
         key = str(settings.get("tavily_api_key", "")).strip()
         fallback = bool(settings.get("web_fallback", True))
-        gemini = self.gemini_credentials(settings)
+        gemini_routes = self.gemini_route_credentials(settings)
+        gemini = gemini_routes[0][:2] if gemini_routes else None
         image_list = tuple(images or ())
         describe = lambda c=client, items=image_list, text=hint: self.make_image_query(items, text, c)
         return WebSearchOptions(
@@ -232,6 +246,7 @@ class WebSearchApplicationService:
             user_text=hint,
             images=image_list,
             describe=describe,
+            gemini_routes=gemini_routes,
         )
 
     @staticmethod

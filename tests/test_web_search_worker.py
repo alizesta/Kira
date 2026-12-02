@@ -32,6 +32,7 @@ class SearchWorkerQuerySafetyTests(unittest.TestCase):
             rewrite=lambda: rewrite_calls.append("called") or "clean fallback query",
             user_text="RAW FULL USER SENTENCE",
             gemini=("google-key", "gemini-3.8-flash"),
+            gemini_routes=(("google-key", "gemini-3.8-flash", "route-google"),),
         )
         expected = {"engine": "google", "query": "clean model query", "results": []}
         with patch("kira.websearch.research", return_value=expected) as research:
@@ -40,6 +41,10 @@ class SearchWorkerQuerySafetyTests(unittest.TestCase):
         self.assertEqual(rewrite_calls, [])
         self.assertEqual(research.call_args.args[0], "RAW FULL USER SENTENCE")
         self.assertEqual(research.call_args.kwargs["gemini"], ("google-key", "gemini-3.8-flash"))
+        self.assertEqual(
+            research.call_args.kwargs["gemini_routes"],
+            (("google-key", "gemini-3.8-flash", "route-google"),),
+        )
         self.assertIs(research.call_args.kwargs["query_rewrite"], worker.rewrite)
 
     def test_only_the_clean_model_query_reaches_search_engines(self):
