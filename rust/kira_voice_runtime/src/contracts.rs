@@ -37,6 +37,7 @@ pub trait TtsEngine: Send + 'static {
     fn synthesize(
         &mut self,
         request: &TtsRequest,
+        sentence_index: u32,
         profile: &TtsProfileSnapshot,
         cancellation: &TtsCancellationToken,
     ) -> AudioResult<Vec<AudioFrame>>;
