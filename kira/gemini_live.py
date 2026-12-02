@@ -1,9 +1,10 @@
-"""Gemini Live transport with an opt-in Rust-owned full-duplex audio path.
+"""Gemini Live worker with Python SDK and opt-in Rust-owned audio/network paths.
 
-The Google GenAI session, video frames and transcripts stay in Python. With
-KIRA_GEMINI_LIVE_RUST=1, Rust owns both audio devices and Python exchanges only
-bounded 40 ms PCM packets; otherwise the legacy sounddevice path remains active.
-Live audio never routes through local STT or Piper.
+KIRA_GEMINI_LIVE_RUST=1 selects the Rust device owner with the Python SDK.
+KIRA_GEMINI_LIVE_TRANSPORT_RUST=1 selects the Rust device owner and raw Tokio
+WebSocket transport; Python retains UI/video handling and exchanges no PCM.
+The default remains the Google GenAI Python SDK plus sounddevice. Live audio
+never routes through local STT or Piper.
 """
 from __future__ import annotations
 
