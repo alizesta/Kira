@@ -138,6 +138,46 @@ if errorlevel 1 (
 )
 popd
 
+rem Build and install the opt-in Persian voice-text/PCM extension.
+pushd rust\kira_voice_text
+cargo clean -p kira-voice-text
+if errorlevel 1 (
+    popd
+    echo ERROR: Could not clean the kira-voice-text build artifacts.
+    exit /b 1
+)
+"%KIRA_PYTHON%" -m maturin build --release --features python-extension --interpreter "%KIRA_PYTHON%" --out target/wheels
+if errorlevel 1 (
+    popd
+    echo ERROR: Voice-text PyO3 wheel build failed.
+    exit /b 1
+)
+if not exist "target\wheels\kira_voice_text-*.whl" (
+    popd
+    echo ERROR: Maturin did not produce the expected kira_voice_text wheel.
+    exit /b 1
+)
+set "KIRA_VOICE_TEXT_WHEEL="
+for %%F in (target\wheels\kira_voice_text-*.whl) do set "KIRA_VOICE_TEXT_WHEEL=%%F"
+if not defined KIRA_VOICE_TEXT_WHEEL (
+    popd
+    echo ERROR: Maturin did not produce the expected kira_voice_text wheel.
+    exit /b 1
+)
+"%KIRA_PYTHON%" -m pip install --force-reinstall "%KIRA_VOICE_TEXT_WHEEL%"
+if errorlevel 1 (
+    popd
+    echo ERROR: Could not install the voice-text wheel into the selected Python environment.
+    exit /b 1
+)
+popd
+
+"%KIRA_PYTHON%" -c "import kira_voice_text as v; required=('normalize_fa','normalize_persian_tts_text','expand_persian_numbers','clean_for_speech','split_sentences','resolve_prosody','join_wav_with_pauses','prepend_wav_silence','apply_pcm_effects_i16','envelope_i16','StreamSplitter'); missing=[name for name in required if not hasattr(v,name)]; assert not missing, 'Missing voice-text exports: '+', '.join(missing); print('Voice-text PyO3 extension imports OK')"
+if errorlevel 1 (
+    echo ERROR: Built voice-text extension could not be imported or is missing required exports.
+    exit /b 1
+)
+
 "%KIRA_PYTHON%" -c "import kira_emotional_engine as e; required=('EmotionalEngine','CharacterState','SelfAwarenessRuntime'); missing=[name for name in required if not hasattr(e,name)]; assert not missing, 'Missing emotion exports: '+', '.join(missing); native=('production_snapshot_and_save','apply_event_and_save','process_user_message_and_save','process_model_signals_and_save','observe_memory_and_save','process_reply_and_save'); missing_native=[name for name in native if not callable(getattr(e.SelfAwarenessRuntime,name,None))]; assert not missing_native, 'Missing atomic emotion APIs: '+', '.join(missing_native); import kira_memory_engine as m; memory_required=('MemoryEngine','query_from_context','normalize_text'); missing_memory=[name for name in memory_required if not hasattr(m,name)]; assert not missing_memory, 'Missing memory exports: '+', '.join(missing_memory); assert hasattr(m.MemoryEngine, 'checkpoint_and_backup'), 'Missing memory shutdown checkpoint API'; print('PyO3 extension imports OK:', ', '.join(required), '+ atomic transaction APIs + '+', '.join(memory_required))"
 if errorlevel 1 (
     echo ERROR: Built extension could not be imported or is missing required exports.
@@ -147,6 +187,11 @@ if errorlevel 1 (
 "%KIRA_PYTHON%" scripts\smoke_test_rust_extension.py
 if errorlevel 1 (
     echo ERROR: PyO3 runtime API smoke test failed.
+    exit /b 1
+)
+"%KIRA_PYTHON%" scripts\smoke_test_voice_text.py
+if errorlevel 1 (
+    echo ERROR: Voice-text PyO3 smoke test failed.
     exit /b 1
 )
 
