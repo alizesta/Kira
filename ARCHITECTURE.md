@@ -61,3 +61,4 @@ The existing Gemini Live audio worker accepts privacy-checked full-monitor JPEG 
 - Web lookup starts through explicit `/web` or a Gemini-issued ToolAgent function call. Existing registry permissions and confirmation gates remain authoritative.
 - Cancellation is terminal and user-visible: empty stopped results receive a cancellation message; Kode late callbacks are suppressed after Stop.
 - ToolAgent auto mode starts with a compact, category-neutral capability index. No keyword-selected tool schemas or deterministic fast calls; Gemini must explicitly escalate to the required schema set.
+- Kode shell-process cancellation and timeout are explicit terminal states with user-facing messages; late completion output cannot silently replace the cancellation result.
