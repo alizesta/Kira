@@ -1515,8 +1515,11 @@ class SessionController(WindowFeatureController):
             session._turn_attach_kinds = []
             session._tool_plan = None
             session._web_found = None
+            session._brain = None
             session._brain_user_text = ""
             session._brain_mode_name = None
+            session._turn_voice = False
+            session._body_done = []
             session._eye_auto_turn = None
             was_suppressed = getattr(self, "_suppress_conversation_refresh", False)
             self._suppress_conversation_refresh = True
