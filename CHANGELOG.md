@@ -1,3 +1,5 @@
+- Kode shell execution now reports cancellation and timeout explicitly instead of returning only a process exit code.
+
 ## 2026-12-02 — Tool activation is Gemini-led
 - Auto-mode ToolAgent now presents the compact capability index without keyword-selected schemas or deterministic fast calls; Gemini must explicitly request escalation before tool schemas become available.
 
