@@ -263,7 +263,7 @@ Crate/module names are a starting proposal, not permission to duplicate an exist
 
 ## Voice Task 3 — DSP, Resampling, VAD, Endpointing & Turn-Taking
 
-**Status:** [~] - @Hana — CLAIMED; IMPLEMENTATION UNDERWAY (TASKS 2 AND 1B IMPLEMENTED; OWNER VERIFICATION REMAINS SEPARATE).
+**Status:** [x] DONE — IMPLEMENTATION COMPLETE; OWNER BUILD/PARITY/PERFORMANCE/TESTING PENDING.
 
 **Depends on:** Voice Task 2 and Voice Task 1B.
 
@@ -283,9 +283,18 @@ Crate/module names are a starting proposal, not permission to duplicate an exist
 - Kira's own playback at normal volume does not self-trigger barge-in in the owner test.
 - Noise processing can be disabled independently.
 
+**Implementation record (2026-12-02)**
+- Added worker-side signed PCM I16↔F32 conversion, finite-value normalization, interleaved channel downmix, mono expansion, caller-buffer resampling and a fixed-size PCM framer.
+- Added a stateful linear resampler with cumulative source/output clocks, cross-frame sample history, turn/discontinuity reset, channel-layout conversion, format conversion and output-frame metadata preservation. Stateless sizing follows Python's ties-to-even frame-count rule; no Rubato dependency was added without measured evidence.
+- Ported speech-band VAD with 100–4000 Hz energy, median startup calibration, adaptive floor, separate onset/stay thresholds, pre-roll, tail trimming, short-noise rejection, minimum/maximum segment duration and the 14/12-block barge-in detector. Added the `VadEngine` integration, explicit `SpeechBargeIn`, worker-set playback reference and completed-segment access.
+- Added optional segment-wise 512/256 spectral subtraction with quiet-frame calibration and smoothed gain mask; independently switchable and disabled by default.
+- Added `TurnHoldBuffer` using the existing `kira-voice-text` `grace_for` and `merge_text` functions with the 40-second hard cap. No Python or ASR work runs from the device callback.
+- Dependency register: added only the local workspace dependency `kira-voice-text = { path = "../kira_voice_text" }`; no new registry crate was introduced. The pre-existing CPAL lockfile resolution from Task 2 remains pending owner Cargo resolution.
+- **Static review:** re-fetched the changed Rust sources; no non-test `.unwrap()`/`.expect()`, `todo!` or `unimplemented!` calls were found in the reviewed Task 3 production code. VAD/DSP frame processing uses preallocated storage; transcript string merging runs on the worker.
+- **Owner verification pending:** Cargo build/test/clippy; lockfile generation; Python golden-vector and one-block VAD-boundary parity; barge-in/self-echo fixtures; noise-reduction A/B; sample-count/clock tests over 44.1→16 kHz and other actual device rates; resampler P50/P95/P99 benchmark. No build, test, CI, benchmark or hardware probe was run by the agent. The `kira_voice_text`/Python end-to-end hand-off remains to be completed with native ASR integration in Task 4.
 ## Voice Task 4 — Local ASR Native Integration
 
-**Status:** [ ] BLOCKED — AFTER TASK 3 AND TASK 0B
+**Status:** [~] - @Hana — CLAIMED; IMPLEMENTATION UNDERWAY (TASK 3 IMPLEMENTED; OWNER VERIFICATION REMAINS SEPARATE).
 
 **Depends on:** Voice Task 3 and Voice Task 0B.
 
