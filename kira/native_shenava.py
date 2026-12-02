@@ -22,6 +22,125 @@ class NativeASRError(RuntimeError):
         self.code = str(code)
 
 
+class RustRuntimeShenavaWorker:
+    """Typed-event adapter to the Rust-owned ASR scheduler and isolated host."""
+
+    def __init__(self) -> None:
+        self._engine = None
+        self._state_lock = threading.RLock()
+        self._active_epoch: int | None = None
+        self._next_epoch = time.monotonic_ns() & ((1 << 63) - 1)
+
+    @staticmethod
+    def available() -> bool:
+        try:
+            import kira_voice_asr_bridge  # noqa: F401
+            return True
+        except ImportError:
+            return False
+
+    def initialize(self, model_id: str) -> dict[str, Any]:
+        from . import local_voice
+
+        import kira_voice_asr_bridge
+
+        host = ShenavaNativeWorker.resolve_host_path()
+        model, tokens = local_voice._resolve_shenava_model_files(model_id)
+        try:
+            threads = max(1, min(8, int(os.environ.get("KIRA_ASR_THREADS", "4"))))
+        except (TypeError, ValueError):
+            threads = 4
+        try:
+            timeout = max(5, min(120, int(float(os.environ.get("KIRA_ASR_TIMEOUT_SECONDS", "30")))))
+        except (TypeError, ValueError, OverflowError):
+            timeout = 30
+        engine = kira_voice_asr_bridge.SherpaAsrEngine(
+            str(host), str(model), str(tokens), threads, timeout
+        )
+        with self._state_lock:
+            previous, self._engine = self._engine, engine
+            self._active_epoch = None
+        if previous is not None:
+            previous.close()
+        return {
+            "ready": True,
+            "backend": "rust-runtime",
+            "capabilities": ["offline", "persian", "microphone", "final_transcripts"],
+            "supports_partial": False,
+        }
+
+    def transcribe(self, audio: Any, sample_rate: int, model_id: str) -> str:
+        import numpy as np
+        from . import local_voice
+
+        samples = local_voice._resample_mono_float32(audio, sample_rate, 16_000)
+        samples = np.asarray(samples, dtype=np.float32).reshape(-1)
+        if samples.size == 0:
+            return ""
+        if samples.size > ShenavaNativeWorker.MAX_SAMPLES:
+            raise NativeASRError("validation_failed", "Shenava segments are limited to 25 seconds")
+        samples = np.clip(np.nan_to_num(samples, nan=0.0, posinf=0.0, neginf=0.0), -1.0, 1.0)
+
+        with self._state_lock:
+            engine = self._engine
+            if engine is None:
+                raise NativeASRError("runtime_missing", "Rust ASR runtime bridge is not initialized")
+            epoch = self._next_epoch
+            self._next_epoch = 1 if epoch >= (1 << 63) - 1 else epoch + 1
+            self._active_epoch = epoch
+
+        try:
+            engine.start_turn(epoch)
+            # Submit bounded blocks on the Listener's ASR worker, not the
+            # sounddevice callback. Rust owns the inference queue and host IPC.
+            for offset in range(0, int(samples.size), 512):
+                engine.submit(epoch, samples[offset:offset + 512].tolist())
+            engine.finish_turn(epoch)
+
+            deadline = time.monotonic() + ShenavaNativeWorker._read_timeout() + 5.0
+            while time.monotonic() < deadline:
+                for event in engine.poll_events():
+                    if int(event.get("turn_epoch", -1)) != epoch:
+                        continue
+                    if event.get("type") == "transcript_final":
+                        return str(event.get("text") or "").strip()
+                    if event.get("type") == "error":
+                        raise NativeASRError(
+                            str(event.get("code") or "inference_failed"),
+                            str(event.get("message") or "Native Shenava inference failed"),
+                        )
+                time.sleep(0.01)
+            engine.cancel_turn(epoch)
+            raise NativeASRError("inference_timeout", "Rust ASR runtime did not return a final transcript before its deadline")
+        except NativeASRError:
+            raise
+        except Exception as exc:
+            raise NativeASRError("inference_failed", f"Rust ASR bridge failed: {type(exc).__name__}: {exc}") from exc
+        finally:
+            with self._state_lock:
+                if self._active_epoch == epoch:
+                    self._active_epoch = None
+
+    def cancel_current(self) -> bool:
+        with self._state_lock:
+            engine = self._engine
+            epoch = self._active_epoch
+        if engine is None or epoch is None:
+            return False
+        try:
+            engine.cancel_turn(epoch)
+            return True
+        except Exception:
+            return False
+
+    def shutdown(self) -> None:
+        with self._state_lock:
+            engine, self._engine = self._engine, None
+            self._active_epoch = None
+        if engine is not None:
+            engine.close()
+
+
 class ShenavaNativeWorker:
     MAX_PROTOCOL_LINE_BYTES = 16 * 1024 * 1024
     STARTUP_TIMEOUT_SECONDS = 120.0
