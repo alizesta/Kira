@@ -23,6 +23,7 @@ class NativeASRError(RuntimeError):
 
 
 class ShenavaNativeWorker:
+    MAX_PROTOCOL_LINE_BYTES = 16 * 1024 * 1024
     STARTUP_TIMEOUT_SECONDS = 120.0
     MAX_AUDIO_SECONDS = 25
     MAX_SAMPLES = 16_000 * MAX_AUDIO_SECONDS
@@ -73,12 +74,17 @@ class ShenavaNativeWorker:
             output.put((False, "Native ASR worker stdout pipe is unavailable"))
             return
         try:
-            for line in stream:
+            while True:
+                line = stream.readline(ShenavaNativeWorker.MAX_PROTOCOL_LINE_BYTES + 1)
+                if not line:
+                    output.put((False, "Native ASR worker closed stdout"))
+                    return
+                if len(line.encode("utf-8")) > ShenavaNativeWorker.MAX_PROTOCOL_LINE_BYTES or not line.endswith("\n"):
+                    output.put((False, "Native ASR worker exceeded the bounded JSON-line response size"))
+                    return
                 output.put((True, line))
         except Exception as exc:
             output.put((False, f"{type(exc).__name__}: {exc}"))
-        else:
-            output.put((False, "Native ASR worker closed stdout"))
 
     def _read_line(self, timeout: float) -> dict[str, Any]:
         if self._lines is None:
@@ -232,7 +238,10 @@ class ShenavaNativeWorker:
                 "samples": values,
             }
             try:
-                process.stdin.write(json.dumps(request, separators=(",", ":"), allow_nan=False) + "\n")
+                payload = json.dumps(request, separators=(",", ":"), allow_nan=False)
+                if len(payload.encode("utf-8")) + 1 > self.MAX_PROTOCOL_LINE_BYTES:
+                    raise NativeASRError("validation_failed", "Native Shenava request exceeds the bounded IPC line size")
+                process.stdin.write(payload + "\n")
                 process.stdin.flush()
                 response = self._read_line(self._timeout_seconds)
             except NativeASRError as exc:
