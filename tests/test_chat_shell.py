@@ -194,6 +194,21 @@ class ChatShellTests(unittest.TestCase):
         self.assertIn("Happy", texts(p.avatar_card))
         self.assertIn("Energetic", texts(p.avatar_card))
 
+    def test_character_mood_face_uses_the_current_session_character(self):
+        context, _ = build()
+        rendered = []
+        face = SimpleNamespace(setPixmap=rendered.append)
+        context.views.mood_emotion_icon = face
+        context.state.cur.cid = "ren"
+        # A stale/global selection must not override the currently active Session.
+        context.services.character_service.active_id = lambda _settings: "kira"
+        icon = SimpleNamespace(pixmap=lambda *_size: "ren-bull")
+        with patch("kira.ui.chat_shell.make_icon", return_value=icon) as make_icon:
+            chat_shell._paint_mood_face(context)
+
+        make_icon.assert_called_once_with("bull", normal="#ff5964", hover="#ffffff")
+        self.assertEqual(rendered, ["ren-bull"])
+
     def test_kira_uses_one_large_static_portrait_and_other_characters_keep_avatar(self):
         context, p = build("en")
         original_avatar = QWidget(p.avatar_card)
