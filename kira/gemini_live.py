@@ -301,9 +301,9 @@ class GeminiLiveWorker(QThread):
         self._output_silence_buffers = 0
         self._input_stream = None
         self._output_stream = None
-        native_flags = resolve_native_flags(self.settings)
-        self._use_rust_transport = native_flags.resolve("gemini_live_transport").enabled
-        self._use_rust_audio = native_flags.resolve("gemini_live_audio").enabled
+        native_flags = resolve_native_flags()
+        self._use_rust_transport = native_flags.resolve("gemini_live_transport", self.settings).enabled
+        self._use_rust_audio = native_flags.resolve("gemini_live_audio", self.settings).enabled
         self._rust_transport = None
         self._rust_audio_runtime = None
         self._rust_output_tail = bytearray()
