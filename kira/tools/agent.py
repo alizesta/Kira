@@ -332,28 +332,15 @@ class ToolAgent(AutonomyMixin):
             self.registry.user_text = str(text or "")
             if self.mode() == "off":
                 return None
+            # No keyword/category matcher may activate a tool or bypass Gemini.
+            # In auto mode the model first sees a compact local capability index;
+            # it must explicitly escalate through the tool protocol before schemas
+            # are exposed and any operation can execute.
             plan = self.decide(text, self._plan_simple(text))
-            fast_call = fast_commands.parse_fast_command(text)
-            if plan is None and fast_call:
-                tool = self.registry.get(fast_call["tool"])
-                if tool is not None:
-                    plan = ToolPlan(set(tool.categories), protocol.is_strong(text))
             if plan is not None:
-                plan.web = "web" in self._schema_categories(plan) and (bool(protocol.detect_categories(text) & {"web"}) or self._web_resume(text))
+                plan.web = False
+                plan.fast_call = None
                 plan.session_id = owner
-                if fast_call and not plan.complex and not plan.resume:
-                    tool = self.registry.get(fast_call["tool"])
-                    category = fast_call.get("category")
-                    tool_categories = set(getattr(tool, "categories", ()) or ()) if tool is not None else set()
-                    if (tool is not None and tool.level <= ACTION and not tool.external
-                            and category in plan.categories and category in tool_categories):
-                        plan.fast_call = {"tool": fast_call["tool"], "args": dict(fast_call.get("args") or {}),
-                                          "category": category}
-                        if plan.schema_categories is None:
-                            plan.schema_categories = set(tool_categories)
-                        else:
-                            plan.schema_categories.update(tool_categories)
-                        plan.index_only = False
             if plan is not None and plan.categories & {"mcp", "agents"}:
                 self._ensure_mcp()
             return plan
@@ -375,23 +362,15 @@ class ToolAgent(AutonomyMixin):
                 protocol.is_strong(text),
                 schema_categories=set(all_categories),
             )
-        detected = protocol.detect_categories(text)
-        if self._web_resume(text):
-            detected.add("web")
-        # In auto mode the model itself classifies every turn as conversation,
-        # knowledge, or an actionable task. Give it local capabilities up front
-        # so an unfamiliar app/task is not lost by a keyword/category prefilter.
-        # External MCP/agent capabilities remain opt-in via explicit user intent.
+        # Keep the first pass small and category-neutral. The model sees the
+        # compact inventory on every ordinary turn and decides whether to ask
+        # for the full schemas; no message keyword selects web, desktop or files.
         cats = set(protocol.ALL_CATEGORIES) - {"mcp", "agents"}
-        cats.update(detected & {"mcp", "agents"})
-        # Keep the complete allowed category set for runtime safety and task routing,
-        # but expose only the categories signalled by this request to the model.
-        # An unclassified request remains on the compact index and can explicitly escalate.
         return ToolPlan(
             cats,
             protocol.is_strong(text),
-            index_only=not detected,
-            schema_categories=set(detected),
+            index_only=True,
+            schema_categories=set(),
         )
 
     def temperature(self, temperature: float) -> float:
