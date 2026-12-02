@@ -1,0 +1,683 @@
+//! Worker-thread speech-band VAD, hysteretic endpointing and optional segment denoising.
+//! The defaults intentionally mirror kira/vad.py; calibration and audio processing
+//! happen outside CPAL callbacks.
+use crate::{AudioError, AudioResult};
+use std::f32::consts::PI;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct VadConfig {
+    pub sample_rate_hz: u32,
+    pub block_samples: usize,
+    pub sensitivity: u16,
+    pub calibration_blocks: usize,
+    pub onset_blocks: usize,
+    pub pre_roll_blocks: usize,
+    pub tail_blocks: usize,
+    pub min_voiced_ms: u32,
+    pub max_segment_ms: u32,
+    pub barge_calibration_blocks: usize,
+    pub barge_blocks: usize,
+    pub noise_reduction_enabled: bool,
+}
+impl Default for VadConfig {
+    fn default() -> Self {
+        Self {
+            sample_rate_hz: 16_000,
+            block_samples: 512,
+            sensitivity: 100,
+            calibration_blocks: 12,
+            onset_blocks: 3,
+            pre_roll_blocks: 12,
+            tail_blocks: 6,
+            min_voiced_ms: 300,
+            max_segment_ms: 25_000,
+            barge_calibration_blocks: 14,
+            barge_blocks: 12,
+            noise_reduction_enabled: false,
+        }
+    }
+}
+impl VadConfig {
+    pub fn validate(self) -> AudioResult<Self> {
+        if self.sample_rate_hz == 0 || self.block_samples == 0 {
+            return Err(AudioError::InvalidConfiguration("VAD sample rate and block size must be positive"));
+        }
+        if self.block_samples < 16 || self.calibration_blocks == 0 || self.onset_blocks == 0
+            || self.pre_roll_blocks == 0 || self.barge_calibration_blocks == 0 || self.barge_blocks == 0
+            || self.max_segment_ms == 0
+        {
+            return Err(AudioError::InvalidConfiguration("VAD block counts and segment duration must be positive"));
+        }
+        if self.sample_rate_hz < 8_000 {
+            return Err(AudioError::InvalidConfiguration("VAD requires a sample rate of at least 8 kHz for the speech band"));
+        }
+        let max_samples = (u128::from(self.sample_rate_hz) * u128::from(self.max_segment_ms)) / 1_000;
+        if max_samples > usize::MAX as u128 {
+            return Err(AudioError::InvalidConfiguration("VAD segment capacity overflows address space"));
+        }
+        Ok(self)
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SpeechEventKind { Started, BargeIn, Segment, RejectedNoise }
+
+pub enum SpeechEvent<'a> {
+    Started { barge_in: bool },
+    Segment { samples: &'a [f32], voiced_samples: usize, denoised: bool },
+    RejectedNoise,
+}
+
+struct BandLevelMeter {
+    rate: u32,
+    block: usize,
+    window: Box<[f32]>,
+    cos: Box<[f32]>,
+    sin: Box<[f32]>,
+    band_start: usize,
+    band_end: usize,
+}
+impl BandLevelMeter {
+    fn new(rate: u32, block: usize) -> AudioResult<Self> {
+        let bins = block / 2 + 1;
+        let entries = bins.checked_mul(block)
+            .ok_or(AudioError::InvalidConfiguration("VAD spectrum lookup size overflow"))?;
+        let mut window = vec![0.0f32; block].into_boxed_slice();
+        let mut cos = vec![0.0f32; entries].into_boxed_slice();
+        let mut sin = vec![0.0f32; entries].into_boxed_slice();
+        let denominator = (block.saturating_sub(1)).max(1) as f32;
+        for n in 0..block {
+            window[n] = 0.5 - 0.5 * (2.0 * PI * n as f32 / denominator).cos();
+        }
+        for k in 0..bins {
+            for n in 0..block {
+                let angle = 2.0 * PI * (k as f32 * n as f32) / block as f32;
+                cos[k * block + n] = angle.cos();
+                sin[k * block + n] = angle.sin();
+            }
+        }
+        let low = ((100u64 * block as u64 + u64::from(rate) - 1) / u64::from(rate)) as usize;
+        let high = ((4_000u64 * block as u64) / u64::from(rate)).min((bins - 1) as u64) as usize;
+        if low > high {
+            return Err(AudioError::InvalidConfiguration("VAD speech band is empty for this rate and block size"));
+        }
+        Ok(Self { rate, block, window, cos, sin, band_start: low, band_end: high })
+    }
+
+    fn level(&self, block: &[f32]) -> AudioResult<f32> {
+        if block.len() != self.block {
+            return Err(AudioError::InvalidBuffer("VAD received a block with the wrong sample count"));
+        }
+        let mean = block.iter().map(|v| if v.is_finite() { f64::from(*v) } else { 0.0 }).sum::<f64>() / self.block as f64;
+        let rms = (block.iter().map(|v| {
+            let value = if v.is_finite() { f64::from(*v) } else { 0.0 } - mean;
+            value * value
+        }).sum::<f64>() / self.block as f64).sqrt();
+        if rms < 1e-6 { return Ok(0.0); }
+
+        let bins = self.block / 2 + 1;
+        let mut total = 0.0f64;
+        let mut band = 0.0f64;
+        for k in 0..bins {
+            let mut real = 0.0f64;
+            let mut imaginary = 0.0f64;
+            let offset = k * self.block;
+            for n in 0..self.block {
+                let sample = (if block[n].is_finite() { f64::from(block[n]) } else { 0.0 } - mean)
+                    * f64::from(self.window[n]);
+                real += sample * f64::from(self.cos[offset + n]);
+                imaginary -= sample * f64::from(self.sin[offset + n]);
+            }
+            let power = real * real + imaginary * imaginary;
+            total += power;
+            if k >= self.band_start && k <= self.band_end { band += power; }
+        }
+        let fraction = band / total.max(1e-12);
+        Ok((rms * fraction.sqrt()) as f32)
+    }
+}
+
+#[derive(Clone, Copy, Default)]
+struct Complex { re: f32, im: f32 }
+impl Complex {
+    fn multiply(self, other: Self) -> Self {
+        Self { re: self.re * other.re - self.im * other.im, im: self.re * other.im + self.im * other.re }
+    }
+}
+
+fn fft(values: &mut [Complex], inverse: bool) {
+    let n = values.len();
+    let mut j = 0usize;
+    for i in 1..n {
+        let mut bit = n >> 1;
+        while j & bit != 0 { j ^= bit; bit >>= 1; }
+        j ^= bit;
+        if i < j { values.swap(i, j); }
+    }
+    let mut length = 2usize;
+    while length <= n {
+        let angle = if inverse { 2.0 * PI / length as f32 } else { -2.0 * PI / length as f32 };
+        let root = Complex { re: angle.cos(), im: angle.sin() };
+        for start in (0..n).step_by(length) {
+            let mut factor = Complex { re: 1.0, im: 0.0 };
+            for offset in 0..(length / 2) {
+                let even = values[start + offset];
+                let odd = values[start + offset + length / 2].multiply(factor);
+                values[start + offset] = Complex { re: even.re + odd.re, im: even.im + odd.im };
+                values[start + offset + length / 2] = Complex { re: even.re - odd.re, im: even.im - odd.im };
+                factor = factor.multiply(root);
+            }
+        }
+        length <<= 1;
+    }
+    if inverse {
+        let scale = 1.0 / n as f32;
+        for value in values { value.re *= scale; value.im *= scale; }
+    }
+}
+
+/// Conservative, segment-wise spectral subtraction. It mirrors the Python
+/// reducer's 512/256 STFT, quiet-frame median, soft floor and temporal mask
+/// smoothing. It is not used in the device callback and is disabled by default.
+pub struct SpectralNoiseReducer {
+    frame_size: usize,
+    hop_size: usize,
+    window: Box<[f32]>,
+    frame: Box<[Complex]>,
+    noise_profile: Box<[f32]>,
+    previous_gain: Box<[f32]>,
+    magnitude: Box<[f32]>,
+    calibration: Vec<Box<[f32]>>,
+    calibration_attempts: usize,
+    calibration_blocks: usize,
+    calibrated: bool,
+    strength: f32,
+    floor_gain: f32,
+    noise_update: f32,
+    output: Vec<f32>,
+    weight: Vec<f32>,
+    padded: Vec<f32>,
+}
+impl SpectralNoiseReducer {
+    pub fn new(max_segment_samples: usize, calibration_blocks: usize) -> AudioResult<Self> {
+        let frame_size = 512usize;
+        let hop_size = frame_size / 2;
+        let bins = frame_size / 2 + 1;
+        let scratch_len = max_segment_samples.checked_add(frame_size * 2)
+            .ok_or(AudioError::InvalidConfiguration("denoiser scratch size overflow"))?;
+        let mut window = vec![0.0f32; frame_size].into_boxed_slice();
+        for (index, value) in window.iter_mut().enumerate() {
+            *value = 0.5 - 0.5 * (2.0 * PI * index as f32 / (frame_size - 1) as f32).cos();
+        }
+        Ok(Self {
+            frame_size, hop_size, window,
+            frame: vec![Complex::default(); frame_size].into_boxed_slice(),
+            noise_profile: vec![0.0; bins].into_boxed_slice(),
+            previous_gain: vec![1.0; bins].into_boxed_slice(),
+            magnitude: vec![0.0; bins].into_boxed_slice(),
+            calibration: Vec::with_capacity(calibration_blocks),
+            calibration_attempts: 0,
+            calibration_blocks: calibration_blocks.max(1),
+            calibrated: false,
+            strength: 0.78,
+            floor_gain: 0.22,
+            noise_update: 0.002,
+            output: vec![0.0; scratch_len],
+            weight: vec![0.0; scratch_len],
+            padded: vec![0.0; scratch_len],
+        })
+    }
+
+    fn spectrum_magnitudes(&mut self, block: &[f32]) -> AudioResult<()> {
+        if block.len() != self.frame_size {
+            return Err(AudioError::InvalidBuffer("denoiser calibration block has the wrong size"));
+        }
+        let mean = block.iter().map(|v| f64::from(if v.is_finite() { *v } else { 0.0 })).sum::<f64>() / block.len() as f64;
+        for index in 0..self.frame_size {
+            let sample = if block[index].is_finite() { block[index] } else { 0.0 };
+            self.frame[index] = Complex { re: (sample - mean as f32) * self.window[index], im: 0.0 };
+        }
+        fft(&mut self.frame, false);
+        for index in 0..self.magnitude.len() {
+            let value = self.frame[index];
+            self.magnitude[index] = (value.re * value.re + value.im * value.im).sqrt();
+        }
+        Ok(())
+    }
+
+    pub fn calibrate_block(&mut self, block: &[f32], quiet: bool) -> AudioResult<bool> {
+        if self.calibrated { return Ok(true); }
+        self.calibration_attempts += 1;
+        if quiet {
+            self.spectrum_magnitudes(block)?;
+            self.calibration.push(self.magnitude.to_vec().into_boxed_slice());
+        }
+        if self.calibration_attempts < self.calibration_blocks { return Ok(false); }
+        self.calibrated = true;
+        if self.calibration.len() >= self.calibration_blocks.min(4) {
+            let mut values = [0.0f32; 12];
+            for bin in 0..self.noise_profile.len() {
+                let count = self.calibration.len().min(values.len());
+                for (index, spectrum) in self.calibration.iter().take(count).enumerate() {
+                    values[index] = spectrum[bin];
+                }
+                values[..count].sort_by(f32::total_cmp);
+                self.noise_profile[bin] = if count % 2 == 0 {
+                    (values[count / 2 - 1] + values[count / 2]) * 0.5
+                } else { values[count / 2] };
+            }
+        }
+        self.calibration.clear();
+        Ok(true)
+    }
+
+    pub fn update_noise(&mut self, block: &[f32]) -> AudioResult<()> {
+        if !self.calibrated || self.noise_update <= 0.0 { return Ok(()); }
+        self.spectrum_magnitudes(block)?;
+        for (noise, observed) in self.noise_profile.iter_mut().zip(self.magnitude.iter().copied()) {
+            *noise = *noise * (1.0 - self.noise_update) + observed * self.noise_update;
+        }
+        Ok(())
+    }
+
+    pub fn process(&mut self, input: &[f32], output: &mut [f32]) -> AudioResult<usize> {
+        if output.len() < input.len() {
+            return Err(AudioError::InvalidBuffer("denoiser output is too small"));
+        }
+        if input.is_empty() { return Ok(0); }
+        let has_profile = self.calibrated && self.noise_profile.iter().any(|value| *value > 1e-7);
+        if !has_profile || input.len() < self.frame_size || !input.iter().any(|value| *value != 0.0) {
+            for (dst, src) in output.iter_mut().zip(input.iter().copied()) {
+                *dst = if src.is_finite() { src.clamp(-1.0, 1.0) } else { 0.0 };
+            }
+            return Ok(input.len());
+        }
+        let half = self.frame_size / 2;
+        let needed = input.len().checked_add(half * 2)
+            .ok_or(AudioError::InvalidBuffer("denoiser padded segment size overflow"))?;
+        if needed > self.padded.len() || needed > self.output.len() || needed > self.weight.len() {
+            return Err(AudioError::InvalidBuffer("segment exceeds configured denoiser capacity"));
+        }
+        self.padded[..half].fill(0.0);
+        self.padded[half..half + input.len()].copy_from_slice(input);
+        self.padded[half + input.len()..needed].fill(0.0);
+        // Match numpy's reflect padding (the edge sample itself is not repeated).
+        if input.len() > 1 {
+            for index in 0..half {
+                self.padded[index] = input[(half - index).min(input.len() - 1)];
+                self.padded[half + input.len() + index] = input[input.len().saturating_sub(2 + index).min(input.len() - 1)];
+            }
+        }
+        self.output[..needed].fill(0.0);
+        self.weight[..needed].fill(0.0);
+        self.previous_gain.fill(1.0);
+        let frame_count = ((needed.saturating_sub(self.frame_size) + self.hop_size - 1) / self.hop_size) + 1;
+        let required = (frame_count - 1) * self.hop_size + self.frame_size;
+        if required > self.padded.len() {
+            return Err(AudioError::InvalidBuffer("denoiser frame padding exceeds scratch capacity"));
+        }
+        self.padded[needed..required].fill(0.0);
+        for frame_index in 0..frame_count {
+            let start = frame_index * self.hop_size;
+            for index in 0..self.frame_size {
+                let sample = self.padded[start + index];
+                self.frame[index] = Complex { re: sample * self.window[index], im: 0.0 };
+            }
+            fft(&mut self.frame, false);
+            let bins = self.noise_profile.len();
+            for index in 0..bins {
+                let value = self.frame[index];
+                let magnitude = (value.re * value.re + value.im * value.im).sqrt();
+                let estimate = self.strength * self.noise_profile[index];
+                let raw_gain = (1.0 - estimate / magnitude.max(1e-8)).max(self.floor_gain);
+                let left = if index == 0 { 0.0 } else { (1.0 - self.strength * self.noise_profile[index - 1] / {
+                    let v = self.frame[index - 1]; (v.re * v.re + v.im * v.im).sqrt().max(1e-8)
+                }).max(self.floor_gain) };
+                let right = if index + 1 == bins { 0.0 } else { (1.0 - self.strength * self.noise_profile[index + 1] / {
+                    let v = self.frame[index + 1]; (v.re * v.re + v.im * v.im).sqrt().max(1e-8)
+                }).max(self.floor_gain) };
+                let smoothed = (0.2 * left + 0.6 * raw_gain + 0.2 * right).max(self.floor_gain);
+                let gain = (0.68 * self.previous_gain[index] + 0.32 * smoothed).clamp(self.floor_gain, 1.0);
+                self.previous_gain[index] = gain;
+                self.frame[index].re *= gain;
+                self.frame[index].im *= gain;
+                if index > 0 && index < self.frame_size / 2 {
+                    let mirrored = self.frame_size - index;
+                    self.frame[mirrored].re *= gain;
+                    self.frame[mirrored].im *= gain;
+                }
+            }
+            fft(&mut self.frame, true);
+            for index in 0..self.frame_size {
+                let position = start + index;
+                let window = self.window[index];
+                self.output[position] += self.frame[index].re * window;
+                self.weight[position] += window * window;
+            }
+        }
+        for index in 0..input.len() {
+            let value = self.output[half + index] / self.weight[half + index].max(1e-7);
+            output[index] = if value.is_finite() { value.clamp(-1.0, 1.0) } else { input[index].clamp(-1.0, 1.0) };
+        }
+        Ok(input.len())
+    }
+}
+
+pub struct VadSegmenter {
+    config: VadConfig,
+    meter: BandLevelMeter,
+    denoiser: SpectralNoiseReducer,
+    noise_reduction_enabled: bool,
+    min_start: f32,
+    min_stay: f32,
+    factor: f32,
+    noise: f32,
+    calibration: Vec<f32>,
+    calibration_seen: usize,
+    pre_roll: Box<[f32]>,
+    pre_roll_blocks: usize,
+    pre_roll_cursor: usize,
+    segment: Vec<f32>,
+    processed: Vec<f32>,
+    segment_blocks: usize,
+    last_segment_samples: usize,
+    speaking: bool,
+    onset: usize,
+    silence: usize,
+    voiced: usize,
+    last_voiced_blocks: usize,
+    voiced_average: f32,
+    barge_cal_count: usize,
+    barge_mic_sum: f32,
+    barge_output_sum: f32,
+    barge_mic_max: f32,
+    barge_loud: usize,
+}
+impl VadSegmenter {
+    pub fn new(config: VadConfig) -> AudioResult<Self> {
+        let config = config.validate()?;
+        let meter = BandLevelMeter::new(config.sample_rate_hz, config.block_samples)?;
+        let max_samples = (u64::from(config.sample_rate_hz) * u64::from(config.max_segment_ms) / 1_000) as usize;
+        let reserve = max_samples
+            .checked_add(config.pre_roll_blocks * config.block_samples)
+            .and_then(|v| v.checked_add(config.block_samples))
+            .ok_or(AudioError::InvalidConfiguration("VAD segment buffer capacity overflow"))?;
+        let mut segment = Vec::with_capacity(reserve);
+        segment.resize(0, 0.0);
+        let mut processed = Vec::with_capacity(reserve);
+        processed.resize(0, 0.0);
+        let pre_capacity = config.pre_roll_blocks.checked_mul(config.block_samples)
+            .ok_or(AudioError::InvalidConfiguration("VAD pre-roll capacity overflow"))?;
+        let denoiser = SpectralNoiseReducer::new(reserve, config.calibration_blocks)?;
+        let sensitivity = f32::from(config.sensitivity.clamp(50, 200));
+        let factor = 100.0 / sensitivity;
+        Ok(Self {
+            config, meter, denoiser,
+            noise_reduction_enabled: config.noise_reduction_enabled,
+            min_start: 0.014 * factor, min_stay: 0.008 * factor, factor,
+            noise: 0.003, calibration: Vec::with_capacity(config.calibration_blocks),
+            calibration_seen: 0,
+            pre_roll: vec![0.0; pre_capacity].into_boxed_slice(),
+            pre_roll_blocks: 0, pre_roll_cursor: 0,
+            segment, processed, segment_blocks: 0, last_segment_samples: 0,
+            speaking: false, onset: 0, silence: 0, voiced: 0,
+            last_voiced_blocks: 0, voiced_average: 0.0,
+            barge_cal_count: 0, barge_mic_sum: 0.0, barge_output_sum: 0.0,
+            barge_mic_max: 0.0, barge_loud: 0,
+        })
+    }
+
+    pub fn is_calibrating(&self) -> bool { self.calibration_seen < self.config.calibration_blocks }
+    pub fn is_speaking(&self) -> bool { self.speaking }
+    pub fn noise_floor(&self) -> f32 { self.noise }
+    pub fn set_noise_reduction_enabled(&mut self, enabled: bool) { self.noise_reduction_enabled = enabled; }
+
+    pub fn calibrate(&mut self, block: &[f32]) -> AudioResult<bool> {
+        if !self.is_calibrating() { return Ok(false); }
+        let level = self.meter.level(block)?;
+        let quiet = level < (self.min_start * 2.0).max(self.noise * 4.0);
+        self.denoiser.calibrate_block(block, quiet)?;
+        self.calibration.push(level);
+        self.calibration_seen += 1;
+        if !self.is_calibrating() {
+            self.calibration.sort_by(f32::total_cmp);
+            self.noise = self.calibration[self.calibration.len() / 2].clamp(0.001, 0.05);
+            self.calibration.clear();
+            return Ok(false);
+        }
+        Ok(true)
+    }
+
+    fn start_threshold(&self) -> f32 { self.min_start.max(self.noise * 3.5 * self.factor) }
+    fn stay_threshold(&self) -> f32 { self.min_stay.max((self.noise * 2.0 * self.factor).max(0.15 * self.voiced_average)) }
+
+    fn push_pre_roll(&mut self, block: &[f32]) {
+        let capacity = self.config.block_samples;
+        let start = self.pre_roll_cursor * capacity;
+        self.pre_roll[start..start + capacity].copy_from_slice(block);
+        self.pre_roll_cursor = (self.pre_roll_cursor + 1) % self.config.pre_roll_blocks;
+        self.pre_roll_blocks = (self.pre_roll_blocks + 1).min(self.config.pre_roll_blocks);
+    }
+
+    fn append_segment(&mut self, block: &[f32]) -> AudioResult<()> {
+        let remaining = self.segment.capacity().saturating_sub(self.segment.len());
+        if block.len() > remaining {
+            return Err(AudioError::InvalidBuffer("VAD segment reached its configured buffer capacity"));
+        }
+        self.segment.extend_from_slice(block);
+        self.segment_blocks += 1;
+        Ok(())
+    }
+
+    fn reset_barge_watch(&mut self) {
+        self.barge_cal_count = 0;
+        self.barge_mic_sum = 0.0;
+        self.barge_output_sum = 0.0;
+        self.barge_mic_max = 0.0;
+        self.barge_loud = 0;
+    }
+
+    fn begin(&mut self, barge: bool) -> AudioResult<()> {
+        self.speaking = true;
+        self.segment.clear();
+        self.segment_blocks = 0;
+        let blocks = self.pre_roll_blocks;
+        if blocks > 0 {
+            let oldest = if self.pre_roll_blocks == self.config.pre_roll_blocks { self.pre_roll_cursor } else { 0 };
+            for offset in 0..blocks {
+                let index = (oldest + offset) % self.config.pre_roll_blocks;
+                let start = index * self.config.block_samples;
+                let block = &self.pre_roll[start..start + self.config.block_samples];
+                if self.segment.len() + block.len() <= self.segment.capacity() {
+                    self.segment.extend_from_slice(block);
+                    self.segment_blocks += 1;
+                }
+            }
+        }
+        self.pre_roll_blocks = 0;
+        self.pre_roll_cursor = 0;
+        self.silence = 0;
+        self.voiced = self.onset.max(self.config.onset_blocks);
+        self.last_voiced_blocks = self.segment_blocks.max(1);
+        self.voiced_average = self.start_threshold() * 1.5;
+        self.onset = 0;
+        self.reset_barge_watch();
+        Ok(())
+    }
+
+    fn check_barge(&mut self, level: f32, output_level: f32) -> bool {
+        if self.barge_cal_count < self.config.barge_calibration_blocks {
+            self.barge_cal_count += 1;
+            self.barge_mic_sum += level;
+            self.barge_output_sum += output_level.max(0.0);
+            self.barge_mic_max = self.barge_mic_max.max(level);
+            return false;
+        }
+        let echo = if self.barge_output_sum >= 1.0 {
+            (self.barge_mic_sum / self.barge_output_sum) * output_level.max(0.0)
+        } else { self.barge_mic_max };
+        let threshold = (self.start_threshold() * 1.5).max(echo * 2.0 + self.noise * 2.0);
+        if level > threshold { self.barge_loud += 1; } else { self.barge_loud = self.barge_loud.saturating_sub(1); }
+        self.barge_loud >= self.config.barge_blocks
+    }
+
+    fn finish(&mut self) -> AudioResult<SpeechEvent<'_>> {
+        let tail = self.config.tail_blocks.saturating_mul(self.config.block_samples);
+        let end = self.segment.len().min(self.last_voiced_blocks.saturating_mul(self.config.block_samples).saturating_add(tail));
+        let voiced_samples = self.voiced.saturating_mul(self.config.block_samples);
+        self.last_segment_samples = end;
+        self.speaking = false;
+        self.onset = 0;
+        self.silence = 0;
+        self.voiced = 0;
+        self.last_voiced_blocks = 0;
+        self.voiced_average = 0.0;
+        self.reset_barge_watch();
+        if voiced_samples >= (u64::from(self.config.sample_rate_hz) * u64::from(self.config.min_voiced_ms) / 1_000) as usize
+            && end > 0
+        {
+            if self.noise_reduction_enabled {
+                self.denoiser.process(&self.segment[..end], &mut self.processed[..end])?;
+                Ok(SpeechEvent::Segment { samples: &self.processed[..end], voiced_samples, denoised: true })
+            } else {
+                Ok(SpeechEvent::Segment { samples: &self.segment[..end], voiced_samples, denoised: false })
+            }
+        } else {
+            Ok(SpeechEvent::RejectedNoise)
+        }
+    }
+
+    /// Feed one mono F32 block. During playback, supply the CPAL output-level tap
+    /// normalized to the same units as the microphone band level. Barge-in only
+    /// emits an event; it never mutes capture or enables echo cancellation.
+    pub fn feed(&mut self, block: &[f32], kira_speaking: bool, kira_output_level: f32) -> AudioResult<Option<SpeechEvent<'_>>> {
+        if self.is_calibrating() {
+            return Err(AudioError::InvalidState("VAD must complete calibration before feed"));
+        }
+        let level = self.meter.level(block)?;
+        if !self.speaking {
+            self.push_pre_roll(block);
+            if kira_speaking {
+                if self.check_barge(level, kira_output_level) {
+                    self.begin(true)?;
+                    return Ok(Some(SpeechEvent::Started { barge_in: true }));
+                }
+                return Ok(None);
+            }
+            self.reset_barge_watch();
+            if level < self.start_threshold() {
+                self.denoiser.update_noise(block)?;
+                let alpha = if level < self.noise { 0.1 } else { 0.005 };
+                self.noise = ((1.0 - alpha) * self.noise + alpha * level).clamp(0.001, 0.05);
+                self.onset = 0;
+                return Ok(None);
+            }
+            self.onset += 1;
+            if self.onset >= self.config.onset_blocks {
+                self.begin(false)?;
+                return Ok(Some(SpeechEvent::Started { barge_in: false }));
+            }
+            return Ok(None);
+        }
+
+        self.append_segment(block)?;
+        if level > self.stay_threshold() {
+            self.silence = 0;
+            self.voiced += 1;
+            self.last_voiced_blocks = self.segment_blocks;
+            self.voiced_average = if self.voiced_average == 0.0 { level } else { 0.9 * self.voiced_average + 0.1 * level };
+        } else {
+            self.silence += 1;
+        }
+        let voiced_ms = self.voiced as u64 * self.config.block_samples as u64 * 1_000 / u64::from(self.config.sample_rate_hz);
+        let end_ms = 420 + if voiced_ms < 1_000 { 100 } else { 0 };
+        let silence_blocks = ((u64::from(end_ms) * u64::from(self.config.sample_rate_hz)) / 1_000
+            / self.config.block_samples as u64) as usize;
+        let max_blocks = (u64::from(self.config.max_segment_ms) * u64::from(self.config.sample_rate_hz)
+            / 1_000 / self.config.block_samples as u64) as usize;
+        if self.silence >= silence_blocks.max(1) || self.segment_blocks > max_blocks {
+            return self.finish().map(Some);
+        }
+        Ok(None)
+    }
+
+    /// Clear the current utterance while preserving the learned room-noise floor.
+    pub fn reset(&mut self) {
+        self.speaking = false;
+        self.segment.clear();
+        self.segment_blocks = 0;
+        self.pre_roll_blocks = 0;
+        self.pre_roll_cursor = 0;
+        self.onset = 0;
+        self.silence = 0;
+        self.voiced = 0;
+        self.last_voiced_blocks = 0;
+        self.voiced_average = 0.0;
+        self.last_segment_samples = 0;
+        self.reset_barge_watch();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn tone_block(amplitude: f32, offset: usize) -> Vec<f32> {
+        (0..512).map(|i| amplitude * (2.0 * PI * 440.0 * (offset + i) as f32 / 16_000.0).sin()).collect()
+    }
+
+    #[test]
+    fn calibration_and_onset_and_endpoint_follow_default_contract() {
+        let mut vad = VadSegmenter::new(VadConfig::default()).expect("VAD");
+        for _ in 0..12 {
+            assert!(!vad.calibrate(&vec![0.0; 512]).expect("calibrate"));
+        }
+        for i in 0..3 {
+            let block = tone_block(0.1, i * 512);
+            let event = vad.feed(&block, false, 0.0).expect("feed");
+            assert_eq!(matches!(event, Some(SpeechEvent::Started { barge_in: false })), i == 2);
+        }
+        assert!(vad.is_speaking());
+    }
+
+    #[test]
+    fn short_bumps_are_rejected_after_tail_and_silence() {
+        let mut config = VadConfig::default();
+        config.min_voiced_ms = 300;
+        let mut vad = VadSegmenter::new(config).expect("VAD");
+        for _ in 0..12 { vad.calibrate(&vec![0.0; 512]).expect("calibrate"); }
+        let tone = tone_block(0.1, 0);
+        for _ in 0..3 { let _ = vad.feed(&tone, false, 0.0).expect("onset"); }
+        let silence = vec![0.0; 512];
+        let mut result = None;
+        for _ in 0..30 {
+            result = vad.feed(&silence, false, 0.0).expect("silence");
+            if result.is_some() { break; }
+        }
+        assert!(matches!(result, Some(SpeechEvent::RejectedNoise)));
+    }
+
+    #[test]
+    fn barge_in_requires_calibration_and_persistent_loudness() {
+        let mut vad = VadSegmenter::new(VadConfig::default()).expect("VAD");
+        for _ in 0..12 { vad.calibrate(&vec![0.0; 512]).expect("calibrate"); }
+        let human = tone_block(0.2, 0);
+        for _ in 0..14 { assert!(vad.feed(&human, true, 0.0).expect("barge calibration").is_none()); }
+        let mut started = false;
+        for _ in 0..12 {
+            started |= matches!(vad.feed(&human, true, 0.0).expect("barge check"), Some(SpeechEvent::Started { barge_in: true }));
+        }
+        assert!(started);
+    }
+
+    #[test]
+    fn noise_reduction_is_independently_switchable_and_keeps_length() {
+        let mut reducer = SpectralNoiseReducer::new(4096, 12).expect("reducer");
+        let quiet = vec![0.002f32; 512];
+        for _ in 0..12 { reducer.calibrate_block(&quiet, true).expect("calibrate"); }
+        let input = tone_block(0.2, 0).into_iter().chain(vec![0.0; 1024]).collect::<Vec<_>>();
+        let mut output = vec![0.0; input.len()];
+        assert_eq!(reducer.process(&input, &mut output).expect("process"), input.len());
+        assert!(output.iter().all(|sample| sample.is_finite()));
+    }
+}
