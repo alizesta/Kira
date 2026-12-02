@@ -72,11 +72,11 @@ pub fn resolve_prosody(emotions:&[&str],intensity:Option<f32>)->ProsodyProfile {
     }
 }
 pub fn split_comma_clauses(input:&str)->Vec<String> {
-    let mut out=Vec::new(); let mut start=0; let chars:Vec<(usize,char)>=input.char_indices().collect();
+    let mut out:Vec<String>=Vec::new(); let mut start=0; let chars:Vec<(usize,char)>=input.char_indices().collect();
     for (idx,(byte,ch)) in chars.iter().enumerate() {
         let next=chars.get(idx+1).map(|(_,c)|*c);
         if "،؛;".contains(*ch) || (*ch==',' && !next.map(|c|c.is_ascii_digit()).unwrap_or(false)) {
-            let end=byte+ch.len_utf8(); let piece=input[start..end].trim();
+            let end=*byte+ch.len_utf8(); let piece=input[start..end].trim();
             if !piece.is_empty() { if let Some(last)=out.last_mut() { if piece.chars().count()<3 { last.push(' ');last.push_str(piece); } else {out.push(piece.to_owned());} } else {out.push(piece.to_owned());} }
             start=end;
         }
