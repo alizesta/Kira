@@ -238,7 +238,7 @@ class ChatController(WindowFeatureController):
             )
             return
 
-    def _process_chat_request(self, text, attachments=None, _voice=False):
+    def _process_chat_request(self, text, attachments=None, _voice=False, *, _replace_user=False):
         voice = bool(_voice)
         if self.context.services.coding_agent_application_service.dispatch(
             code_chat=getattr(self.context.views, "code_chat", None),
