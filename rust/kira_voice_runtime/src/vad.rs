@@ -757,7 +757,7 @@ mod tests {
         let mut boundary = None;
         for index in 0..3 {
             let tone = tone_block(0.1, index * 512);
-            let frame = runtime_frame(&tone, (12 + index) * 512);
+            let frame = runtime_frame(&tone, ((12 + index) * 512) as u64);
             boundary = Some(VadEngine::process(&mut vad, &frame).expect("onset"));
         }
         assert!(matches!(boundary, Some(VadResult::SpeechStarted { .. })));
@@ -798,7 +798,7 @@ mod tests {
         let mut barge = false;
         for index in 26..38 {
             let tone = tone_block(0.2, (index - 26) * 512);
-            let frame = runtime_frame(&tone, index * 512);
+            let frame = runtime_frame(&tone, (index * 512) as u64);
             barge |= matches!(VadEngine::process(&mut vad, &frame).expect("barge"), VadResult::SpeechBargeIn { .. });
         }
         assert!(barge);
