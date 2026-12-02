@@ -1,6 +1,7 @@
 use kira_voice_runtime::{
     AsrEngine, AudioBuffer, AudioFrame, AudioSpec, FrameMetadata, RuntimeEvent,
-    SampleFormat, SherpaAsrConfig, SherpaAsrEngine, TurnHoldBuffer, TurnHoldConfig,
+    SampleFormat, SherpaAsrConfig, SherpaAsrEngine, SpeechEvent, TurnHoldBuffer, TurnHoldConfig,
+    VadConfig, VadSegmenter as RustVadSegmenter,
 };
 use pyo3::{exceptions::{PyRuntimeError, PyValueError}, prelude::*, types::PyDict};
 use std::time::Duration;
@@ -165,6 +166,64 @@ impl PySherpaAsrEngine {
 }
 
 
+
+#[pyclass(name = "VadSegmenter")]
+struct PyVadSegmenter {
+    inner: RustVadSegmenter,
+}
+
+#[pymethods]
+impl PyVadSegmenter {
+    #[new]
+    #[pyo3(signature = (sensitivity=100, noise_reduction_enabled=false))]
+    fn new(sensitivity: u16, noise_reduction_enabled: bool) -> PyResult<Self> {
+        let config = VadConfig {
+            sensitivity,
+            noise_reduction_enabled,
+            ..VadConfig::default()
+        };
+        let inner = RustVadSegmenter::new(config)
+            .map_err(|error| PyValueError::new_err(error.to_string()))?;
+        Ok(Self { inner })
+    }
+
+    #[getter]
+    fn speaking(&self) -> bool { self.inner.is_speaking() }
+
+    #[getter]
+    fn block(&self) -> usize { self.inner.block_samples() }
+
+    #[getter]
+    fn captured_samples(&self) -> usize { self.inner.captured_samples() }
+
+    fn calibrate(&mut self, samples: Vec<f32>) -> PyResult<bool> {
+        self.inner.calibrate(&samples)
+            .map_err(|error| PyValueError::new_err(error.to_string()))
+    }
+
+    fn feed(
+        &mut self,
+        samples: Vec<f32>,
+        kira_speaking: bool,
+        kira_level: f32,
+    ) -> PyResult<Vec<(String, Vec<f32>)>> {
+        let event = self.inner.feed(&samples, kira_speaking, kira_level)
+            .map_err(|error| PyValueError::new_err(error.to_string()))?;
+        let Some(event) = event else { return Ok(Vec::new()); };
+        let converted = match event {
+            SpeechEvent::Started { barge_in: true } => ("barge".to_owned(), Vec::new()),
+            SpeechEvent::Started { barge_in: false } => ("start".to_owned(), Vec::new()),
+            SpeechEvent::Segment { samples, .. } => ("segment".to_owned(), samples.to_vec()),
+            SpeechEvent::RejectedNoise => ("noise".to_owned(), Vec::new()),
+        };
+        Ok(vec![converted])
+    }
+
+    fn snapshot(&self) -> Vec<f32> { self.inner.snapshot() }
+
+    fn reset(&mut self) { self.inner.reset(); }
+}
+
 #[pyclass(name = "TurnHoldBuffer")]
 struct PyTurnHoldBuffer {
     inner: TurnHoldBuffer,
@@ -214,6 +273,7 @@ impl PyTurnHoldBuffer {
 #[pymodule]
 fn kira_voice_asr_bridge(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_class::<PySherpaAsrEngine>()?;
+    module.add_class::<PyVadSegmenter>()?;
     module.add_class::<PyTurnHoldBuffer>()?;
     Ok(())
 }
