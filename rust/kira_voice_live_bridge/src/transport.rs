@@ -76,6 +76,10 @@ impl TransportControl {
         lock(&self.video).take()
     }
 
+    fn clear_video(&self) {
+        lock(&self.video).take();
+    }
+
     fn interrupt(&self) -> Result<u64, String> {
         self.audio_shared.clear_output();
         let epoch = &self.audio_shared.turn_epoch;
@@ -150,6 +154,10 @@ impl GeminiLiveTransport {
 
     pub fn send_video_frame(&self, jpeg: &[u8]) -> bool {
         self.control.queue_video(jpeg)
+    }
+
+    pub fn clear_video_frame(&self) {
+        self.control.clear_video();
     }
 
     pub fn drain_events(&self) -> Vec<String> {
