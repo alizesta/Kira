@@ -324,6 +324,9 @@ class ASRManager:
                 result = str(self._active_adapter.transcribe(audio, int(sample_rate), model_id) or "").strip()
                 self._state, self._last_error = "ready", None
                 return result
+            except ASRError as error:
+                self._state, self._last_error = "failed", error
+                raise
             except Exception as exc:
                 error = ASRError("inference_failed", f"اجرای ASR ناموفق بود: {type(exc).__name__}: {exc}",
                                  engine_id=engine_id, model_id=model_id)
@@ -337,6 +340,9 @@ class ASRManager:
                 result = str(self._active_adapter.transcribe_file(str(path), model_id) or "").strip()
                 self._state, self._last_error = "ready", None
                 return result
+            except ASRError as error:
+                self._state, self._last_error = "failed", error
+                raise
             except Exception as exc:
                 error = ASRError("inference_failed", f"تشخیص فایل ناموفق بود: {type(exc).__name__}: {exc}",
                                  engine_id=engine_id, model_id=model_id)
@@ -388,6 +394,23 @@ class ASRManager:
     def shutdown(self):
         with self._lock:
             self._shutdown_locked()
+
+    @property
+    def supports_partial(self):
+        # Offline Shenava's CTC decoder has no incremental transcript API.
+        adapter = self._active_adapter or self._adapters.get("shenava")
+        return bool(adapter is not None and "partial_transcripts" in adapter.capabilities)
+
+    def cancel_current(self):
+        # Do not acquire _lock: transcribe() owns it while waiting for the worker.
+        adapter = self._active_adapter
+        cancel = getattr(adapter, "cancel_current", None) if adapter is not None else None
+        if not callable(cancel):
+            return False
+        try:
+            return bool(cancel())
+        except Exception:
+            return False
 
     @property
     def active_engine_id(self):
