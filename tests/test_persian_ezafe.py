@@ -152,6 +152,34 @@ class PersianEzafeTests(unittest.TestCase):
             self.assertEqual(persian_ezafe._cache_directory(), Path(temp))
             self.assertEqual(os.environ["HUGGINGFACE_HUB_CACHE"], temp)
 
+    def test_rust_backend_is_explicit_opt_in(self):
+        with mock.patch.dict(os.environ, {"KIRA_TTS_EZAFE": "1", "KIRA_TTS_EZAFE_RUST": "0"}):
+            self.assertFalse(persian_ezafe._is_rust_backend_enabled())
+        with mock.patch.dict(os.environ, {"KIRA_TTS_EZAFE": "1", "KIRA_TTS_EZAFE_RUST": "1"}):
+            self.assertTrue(persian_ezafe._is_rust_backend_enabled())
+
+    def test_rust_backend_uses_worker_without_loading_transformers_backend(self):
+        text = "کتاب خوب را خواندم"
+        with mock.patch.dict(os.environ, {"KIRA_TTS_EZAFE": "1", "KIRA_TTS_EZAFE_RUST": "1"}), \\
+             mock.patch.object(persian_ezafe, "_predict_with_rust_worker", return_value="کتابِ خوب را خواندم") as worker, \\
+             mock.patch.object(persian_ezafe, "_load_predictor") as python_loader:
+            result = persian_ezafe.add_persian_ezafe(text)
+        self.assertEqual(result, "کتابِ خوب را خواندم")
+        worker.assert_called_once_with(text)
+        python_loader.assert_not_called()
+
+    def test_rust_backend_failure_returns_original_text_without_python_model_load(self):
+        text = "کتاب خوب را خواندم"
+        with mock.patch.dict(os.environ, {"KIRA_TTS_EZAFE": "1", "KIRA_TTS_EZAFE_RUST": "1"}), \\
+             mock.patch.object(
+                 persian_ezafe, "_predict_with_rust_worker", side_effect=RuntimeError("worker unavailable")
+             ), \\
+             mock.patch.object(persian_ezafe, "_load_predictor") as python_loader:
+            result = persian_ezafe.add_persian_ezafe(text)
+        self.assertEqual(result, text)
+        python_loader.assert_not_called()
+        self.assertIn("worker unavailable", persian_ezafe.status()["error"])
+
     @staticmethod
     def _restore_loader(state):
         (persian_ezafe._predictor, persian_ezafe._load_failures,
