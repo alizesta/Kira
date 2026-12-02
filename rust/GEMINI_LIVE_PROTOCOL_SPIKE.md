@@ -67,7 +67,7 @@ The Rust setup payload must preserve the current Python `build_live_connect_conf
 - `realtimeInputConfig.turnCoverage = TURN_INCLUDES_ONLY_ACTIVITY`
 - `proactivity.proactiveAudio` only when enabled and supported by the selected model. Kira currently excludes `gemini-3.1-flash-live-preview` from this config.
 
-Enable `sessionResumption` in setup for the native transport. Do not invent or silently add unsupported model fields. Model-specific setup validation and the Python-vs-Rust serialized setup comparison are required before cutover.
+Enable `sessionResumption` in setup for the native transport. Also enable default `contextWindowCompression.slidingWindow = {}` when the supplied config does not already define it; preserve an explicit caller-provided compression policy. This supports long-running sessions while retaining a model-specific setup compatibility gate. Do not silently add unsupported model fields; compare the serialized setup and verify every selectable model before cutover.
 
 ## 4. Realtime audio and video
 
