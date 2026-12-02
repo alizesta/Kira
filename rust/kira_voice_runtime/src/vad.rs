@@ -1,7 +1,7 @@
 //! Worker-thread speech-band VAD, hysteretic endpointing and optional segment denoising.
 //! The defaults intentionally mirror kira/vad.py; calibration and audio processing
 //! happen outside CPAL callbacks.
-use crate::{AudioError, AudioResult};
+use crate::{AudioError, AudioFrame, AudioResult, SampleFormat, VadEngine, VadResult};
 use std::f32::consts::PI;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -413,6 +413,10 @@ pub struct VadSegmenter {
     voiced: usize,
     last_voiced_blocks: usize,
     voiced_average: f32,
+    playback_speaking: bool,
+    playback_level: f32,
+    last_segment_len: usize,
+    last_segment_denoised: bool,
     barge_cal_count: usize,
     barge_mic_sum: f32,
     barge_output_sum: f32,
@@ -446,6 +450,8 @@ impl VadSegmenter {
             segment, processed, segment_blocks: 0,
             speaking: false, onset: 0, silence: 0, voiced: 0,
             last_voiced_blocks: 0, voiced_average: 0.0,
+            playback_speaking: false, playback_level: 0.0,
+            last_segment_len: 0, last_segment_denoised: false,
             barge_cal_count: 0, barge_mic_sum: 0.0, barge_output_sum: 0.0,
             barge_mic_max: 0.0, barge_loud: 0,
         })
@@ -455,6 +461,24 @@ impl VadSegmenter {
     pub fn is_speaking(&self) -> bool { self.speaking }
     pub fn noise_floor(&self) -> f32 { self.noise }
     pub fn set_noise_reduction_enabled(&mut self, enabled: bool) { self.noise_reduction_enabled = enabled; }
+
+    /// Update the output reference before processing the next input frame.
+    /// The value must use the same normalized amplitude scale as the microphone.
+    pub fn set_playback_reference(&mut self, speaking: bool, output_level: f32) {
+        self.playback_speaking = speaking;
+        self.playback_level = if output_level.is_finite() { output_level.max(0.0) } else { 0.0 };
+    }
+
+    /// Borrow the most recently completed segment. It remains valid until the
+    /// next segment begins or the segmenter is reset.
+    pub fn last_segment(&self) -> Option<&[f32]> {
+        if self.last_segment_len == 0 { return None; }
+        if self.last_segment_denoised {
+            Some(&self.processed[..self.last_segment_len])
+        } else {
+            Some(&self.segment[..self.last_segment_len])
+        }
+    }
 
     pub fn calibrate(&mut self, block: &[f32]) -> AudioResult<bool> {
         if !self.is_calibrating() { return Ok(false); }
@@ -502,6 +526,8 @@ impl VadSegmenter {
     }
 
     fn begin(&mut self) {
+        self.last_segment_len = 0;
+        self.last_segment_denoised = false;
         self.speaking = true;
         self.segment.clear();
         self.segment_blocks = 0;
@@ -548,6 +574,8 @@ impl VadSegmenter {
         let tail = self.config.tail_blocks.saturating_mul(self.config.block_samples);
         let end = self.segment.len().min(self.last_voiced_blocks.saturating_mul(self.config.block_samples).saturating_add(tail));
         let voiced_samples = self.voiced.saturating_mul(self.config.block_samples);
+        self.last_segment_len = 0;
+        self.last_segment_denoised = false;
         self.speaking = false;
         self.onset = 0;
         self.silence = 0;
@@ -560,8 +588,11 @@ impl VadSegmenter {
         {
             if self.noise_reduction_enabled {
                 self.denoiser.process(&self.segment[..end], &mut self.processed[..end])?;
+                self.last_segment_len = end;
+                self.last_segment_denoised = true;
                 Ok(SpeechEvent::Segment { samples: &self.processed[..end], voiced_samples, denoised: true })
             } else {
+                self.last_segment_len = end;
                 Ok(SpeechEvent::Segment { samples: &self.segment[..end], voiced_samples, denoised: false })
             }
         } else {
@@ -635,8 +666,50 @@ impl VadSegmenter {
         self.voiced = 0;
         self.last_voiced_blocks = 0;
         self.voiced_average = 0.0;
+        self.last_segment_len = 0;
+        self.last_segment_denoised = false;
+        self.playback_speaking = false;
+        self.playback_level = 0.0;
         self.reset_barge_watch();
     }
+}
+
+impl VadEngine for VadSegmenter {
+    fn process(&mut self, frame: &AudioFrame) -> AudioResult<VadResult> {
+        if frame.spec.sample_rate_hz() != self.config.sample_rate_hz
+            || frame.spec.channels() != 1
+            || frame.spec.format() != SampleFormat::F32
+        {
+            return Err(AudioError::UnsupportedFormat("VAD requires mono F32 input at its configured sample rate"));
+        }
+        let samples = frame.buffer.f32()?;
+        if samples.len() != self.config.block_samples {
+            return Err(AudioError::InvalidBuffer("VAD runtime frame does not match the configured block size"));
+        }
+        let frame_end = frame.metadata.first_sample_index
+            .checked_add(samples.len() as u64)
+            .ok_or(AudioError::InvalidBuffer("VAD sample index overflow"))?;
+
+        if self.is_calibrating() {
+            self.calibrate(samples)?;
+            return Ok(VadResult::Silence);
+        }
+
+        match self.feed(samples, self.playback_speaking, self.playback_level)? {
+            Some(SpeechEvent::Started { barge_in: true }) => {
+                Ok(VadResult::SpeechBargeIn { sample_index: frame.metadata.first_sample_index })
+            }
+            Some(SpeechEvent::Started { barge_in: false }) => {
+                Ok(VadResult::SpeechStarted { sample_index: frame.metadata.first_sample_index })
+            }
+            Some(SpeechEvent::Segment { .. }) => Ok(VadResult::SpeechEnded { sample_index: frame_end }),
+            Some(SpeechEvent::RejectedNoise) => Ok(VadResult::Silence),
+            None if self.is_speaking() => Ok(VadResult::SpeechOngoing),
+            None => Ok(VadResult::Silence),
+        }
+    }
+
+    fn reset(&mut self) { VadSegmenter::reset(self); }
 }
 
 #[cfg(test)]
