@@ -89,6 +89,9 @@ class GeminiTraceTests(unittest.TestCase):
             response(200, good),
         ]
         with tempfile.TemporaryDirectory() as folder, mock.patch.object(config, "DATA_DIR", Path(folder)), \
+                mock.patch("kira.settings_schema.GOOGLE_FREE_VISION_CHAIN", (
+                    "gemini-3.8-flash", "gemini-3.6-flash", "gemini-3.5-flash-lite",
+                )), \
                 mock.patch("kira.websearch.requests.post", side_effect=responses) as post, \
                 mock.patch("kira.websearch.tavily_search", side_effect=AssertionError("Tavily ran before Gemini fallback")):
             found = websearch.research(
@@ -99,12 +102,13 @@ class GeminiTraceTests(unittest.TestCase):
         websearch._CACHE.clear()
 
         self.assertEqual(found["engine"], "google")
-        self.assertEqual(found["model"], "gemini-3.6-flash")
+        self.assertEqual(found["model"], "gemini-3.5-flash-lite")
         models = [
             call.args[0].split("/models/", 1)[1].split(":", 1)[0]
             for call in post.call_args_list
         ]
-        self.assertEqual(models, ["gemini-2.5-flash", "gemini-3.8-flash", "gemini-3.6-flash"])
+        self.assertEqual(models, ["gemini-3.8-flash", "gemini-3.6-flash", "gemini-3.5-flash-lite"])
+        self.assertNotIn("gemini-2.5-flash", models)
         self.assertEqual(found["query"], "clean model query")
         self.assertIn(
             "create ONE short, precise search query",
