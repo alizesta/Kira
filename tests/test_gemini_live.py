@@ -1,7 +1,10 @@
 """Unit tests for Gemini Live credential selection and device resolution."""
 import unittest
 
-from kira.gemini_live import (\n    LiveVideoFrameGate, resolve_google_api_key, _device_index,\n    build_live_system_instruction, live_language_code,\n)
+from kira.gemini_live import (
+    LiveVideoFrameGate, resolve_google_api_key, _device_index,
+    build_live_system_instruction, live_language_code,
+)
 
 
 class _AudioDevices:
