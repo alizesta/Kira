@@ -1,0 +1,465 @@
+//! CPAL device ownership and real-time-safe PCM hand-off.
+use crate::{create_buffer_pool, AudioBuffer, AudioError, AudioResult, BufferPoolReturn, SampleFormat, SpscConsumer, SpscProducer, SpscQueue};
+use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
+use cpal::{Device, SampleFormat as CpalFormat, Stream, StreamConfig};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering};
+use std::sync::Arc;
+use std::thread;
+use std::time::{Duration, Instant};
+
+const CAPTURE_CAPACITY: usize = 16;
+const PLAYBACK_CAPACITY: usize = 32;
+const MAX_CALLBACK_FRAMES: usize = 4096;
+const FIRST_CALLBACK_TIMEOUT: Duration = Duration::from_secs(2);
+const POLL_INTERVAL: Duration = Duration::from_millis(500);
+
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct EndpointId { pub host_api: String, pub name: String, pub index: Option<usize> }
+impl EndpointId {
+    pub fn legacy(name: impl Into<String>) -> Self {
+        Self { host_api: String::new(), name: name.into(), index: None }
+    }
+    pub fn stable_key(&self) -> String {
+        match self.index {
+            Some(index) => format!("{}|{}|{}", self.host_api, self.name, index),
+            None => format!("{}|{}", self.host_api, self.name),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+pub struct DeviceDescriptor {
+    pub id: EndpointId,
+    pub is_default_input: bool,
+    pub is_default_output: bool,
+    pub supports_input: bool,
+    pub supports_output: bool,
+}
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EndpointDirection { Input, Output }
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct DeviceMetrics {
+    pub captured_samples: u64,
+    pub played_samples: u64,
+    pub capture_drops: u64,
+    pub playback_underruns: u64,
+    pub callback_errors: u64,
+    pub output_latency_frames: u64,
+}
+#[derive(Default)]
+struct SharedMetrics {
+    input_callbacks: AtomicU64,
+    output_callbacks: AtomicU64,
+    captured_samples: AtomicU64,
+    played_samples: AtomicU64,
+    capture_drops: AtomicU64,
+    playback_underruns: AtomicU64,
+    callback_errors: AtomicU64,
+    output_level_bits: AtomicU32,
+    output_latency_frames: AtomicU64,
+    input_failed: AtomicBool,
+    output_failed: AtomicBool,
+}
+
+pub struct CaptureReceiver { queue: SpscConsumer<AudioBuffer>, recycle: BufferPoolReturn }
+impl CaptureReceiver {
+    pub fn try_read(&mut self) -> Option<AudioBuffer> { self.queue.try_pop() }
+    pub fn recycle(&mut self, buffer: AudioBuffer) -> Result<(), AudioBuffer> { self.recycle.recycle(buffer) }
+    pub fn queued(&self) -> usize { self.queue.metrics().queued }
+}
+
+pub struct PlaybackSender {
+    queue: SpscProducer<AudioBuffer>,
+    returned: SpscConsumer<AudioBuffer>,
+    outstanding: Arc<AtomicUsize>,
+    turn_epoch: Arc<AtomicU64>,
+    capacity: usize,
+    channels: u16,
+}
+impl PlaybackSender {
+    /// Submit preallocated interleaved F32 PCM. Reclaim returned buffers on this worker.
+    pub fn submit(&mut self, buffer: AudioBuffer) -> Result<(), AudioBuffer> {
+        if buffer.format() != SampleFormat::F32 || buffer.valid_samples() % usize::from(self.channels) != 0 {
+            return Err(buffer);
+        }
+        let mut current = self.outstanding.load(Ordering::Acquire);
+        loop {
+            if current >= self.capacity { return Err(buffer); }
+            match self.outstanding.compare_exchange_weak(current, current + 1, Ordering::AcqRel, Ordering::Acquire) {
+                Ok(_) => break,
+                Err(actual) => current = actual,
+            }
+        }
+        match self.queue.try_push(buffer) {
+            Ok(()) => Ok(()),
+            Err(buffer) => { self.outstanding.fetch_sub(1, Ordering::AcqRel); Err(buffer) }
+        }
+    }
+    pub fn reclaim_into(&mut self, destination: &mut Vec<AudioBuffer>) -> usize {
+        let mut count = 0;
+        while let Some(buffer) = self.returned.try_pop() {
+            self.outstanding.fetch_sub(1, Ordering::AcqRel);
+            destination.push(buffer);
+            count += 1;
+        }
+        count
+    }
+    pub fn set_turn_epoch(&self, epoch: u64) { self.turn_epoch.store(epoch, Ordering::Release); }
+    pub fn queued(&self) -> usize { self.queue.metrics().queued }
+    pub fn outstanding(&self) -> usize { self.outstanding.load(Ordering::Acquire) }
+}
+
+pub struct AudioDeviceRuntime {
+    input_stream: Stream,
+    output_stream: Stream,
+    pub capture: CaptureReceiver,
+    pub playback: PlaybackSender,
+    pub input_endpoint: EndpointId,
+    pub output_endpoint: EndpointId,
+    pub input_spec: crate::AudioSpec,
+    pub output_spec: crate::AudioSpec,
+    metrics: Arc<SharedMetrics>,
+}
+impl AudioDeviceRuntime {
+    /// One selected endpoint attempt plus one Windows-default retry per direction.
+    pub fn open(input: Option<EndpointId>, output: Option<EndpointId>, epoch: u64) -> AudioResult<Self> {
+        let host = cpal::default_host();
+        let metrics = Arc::new(SharedMetrics::default());
+        let (input_stream, capture, input_endpoint, input_spec) =
+            open_input(&host, input.as_ref(), Arc::clone(&metrics))?;
+        let (output_stream, playback, output_endpoint, output_spec) =
+            open_output(&host, output.as_ref(), epoch, Arc::clone(&metrics))?;
+        Ok(Self { input_stream, output_stream, capture, playback, input_endpoint, output_endpoint, input_spec, output_spec, metrics })
+    }
+    pub fn input_failed(&self) -> bool { self.metrics.input_failed.load(Ordering::Acquire) }
+    pub fn output_failed(&self) -> bool { self.metrics.output_failed.load(Ordering::Acquire) }
+    pub fn output_level(&self) -> f32 { f32::from_bits(self.metrics.output_level_bits.load(Ordering::Acquire)) }
+    pub fn output_latency_frames(&self) -> u64 { self.metrics.output_latency_frames.load(Ordering::Acquire) }
+    pub fn metrics(&self) -> DeviceMetrics {
+        DeviceMetrics {
+            captured_samples: self.metrics.captured_samples.load(Ordering::Relaxed),
+            played_samples: self.metrics.played_samples.load(Ordering::Relaxed),
+            capture_drops: self.metrics.capture_drops.load(Ordering::Relaxed),
+            playback_underruns: self.metrics.playback_underruns.load(Ordering::Relaxed),
+            callback_errors: self.metrics.callback_errors.load(Ordering::Relaxed),
+            output_latency_frames: self.output_latency_frames(),
+        }
+    }
+    /// Drop both streams on a worker thread before opening replacement endpoints.
+    pub fn stop(self) { drop(self.input_stream); drop(self.output_stream); }
+}
+
+pub struct DeviceMonitor { last_poll: Instant, snapshot: Vec<DeviceDescriptor> }
+impl DeviceMonitor {
+    pub fn new() -> AudioResult<Self> { Ok(Self { last_poll: Instant::now(), snapshot: enumerate_devices()? }) }
+    /// Worker-thread debounced polling; audio callbacks never enumerate or recover devices.
+    pub fn poll_changed(&mut self) -> AudioResult<Option<Vec<DeviceDescriptor>>> {
+        if self.last_poll.elapsed() < POLL_INTERVAL { return Ok(None); }
+        self.last_poll = Instant::now();
+        let current = enumerate_devices()?;
+        if current == self.snapshot { return Ok(None); }
+        self.snapshot.clone_from(&current);
+        Ok(Some(current))
+    }
+}
+
+pub fn enumerate_devices() -> AudioResult<Vec<DeviceDescriptor>> {
+    let host = cpal::default_host();
+    let host_api = host.id().name().to_owned();
+    let default_input = host.default_input_device().and_then(|d| d.name().ok());
+    let default_output = host.default_output_device().and_then(|d| d.name().ok());
+    let devices = host.devices().map_err(|e| AudioError::DeviceFailure(e.to_string()))?;
+    let mut result = Vec::new();
+    for (index, device) in devices.enumerate() {
+        let name = match device.name() { Ok(name) => name, Err(_) => continue };
+        let supports_input = device.supported_input_configs().map(|mut c| c.next().is_some()).unwrap_or(false);
+        let supports_output = device.supported_output_configs().map(|mut c| c.next().is_some()).unwrap_or(false);
+        result.push(DeviceDescriptor {
+            id: EndpointId { host_api: host_api.clone(), name: name.clone(), index: Some(index) },
+            is_default_input: default_input.as_deref() == Some(name.as_str()),
+            is_default_output: default_output.as_deref() == Some(name.as_str()),
+            supports_input, supports_output,
+        });
+    }
+    result.sort();
+    Ok(result)
+}
+
+fn resolve_device(host: &cpal::Host, requested: Option<&EndpointId>, direction: EndpointDirection) -> AudioResult<(Device, EndpointId)> {
+    let host_api = host.id().name().to_owned();
+    if let Some(wanted) = requested {
+        let devices = host.devices().map_err(|e| AudioError::DeviceFailure(e.to_string()))?;
+        for (index, device) in devices.enumerate() {
+            let name = match device.name() { Ok(name) => name, Err(_) => continue };
+            let supported = match direction {
+                EndpointDirection::Input => device.supported_input_configs().map(|mut c| c.next().is_some()).unwrap_or(false),
+                EndpointDirection::Output => device.supported_output_configs().map(|mut c| c.next().is_some()).unwrap_or(false),
+            };
+            if supported && wanted.name == name && (wanted.host_api.is_empty() || wanted.host_api == host_api)
+                && wanted.index.map_or(true, |wanted_index| wanted_index == index) {
+                return Ok((device, EndpointId { host_api, name, index: Some(index) }));
+            }
+        }
+    }
+    let device = match direction {
+        EndpointDirection::Input => host.default_input_device(),
+        EndpointDirection::Output => host.default_output_device(),
+    }.ok_or_else(|| AudioError::DeviceUnavailable(format!("no default {direction:?} endpoint")))?;
+    let name = device.name().map_err(|e| AudioError::DeviceFailure(e.to_string()))?;
+    Ok((device, EndpointId { host_api, name, index: None }))
+}
+
+fn open_input(host: &cpal::Host, requested: Option<&EndpointId>, metrics: Arc<SharedMetrics>)
+    -> AudioResult<(Stream, CaptureReceiver, EndpointId, crate::AudioSpec)> {
+    let (device, endpoint) = resolve_device(host, requested, EndpointDirection::Input)?;
+    if let Ok((stream, receiver, spec, callbacks)) = build_input(&device, Arc::clone(&metrics)) {
+        if wait_for_callback(&callbacks) { return Ok((stream, receiver, endpoint, spec)); }
+    }
+    let (default, fallback_id) = resolve_device(host, None, EndpointDirection::Input)?;
+    if default_id_eq(&endpoint, &fallback_id) {
+        return Err(AudioError::DeviceFailure("input endpoint produced no callback within 2 seconds; default retry resolves to the same endpoint".into()));
+    }
+    let (stream, receiver, spec, callbacks) = build_input(&default, metrics)?;
+    if !wait_for_callback(&callbacks) { return Err(AudioError::DeviceFailure("Windows default input endpoint produced no callback within 2 seconds".into())); }
+    Ok((stream, receiver, fallback_id, spec))
+}
+
+fn build_input(device: &Device, metrics: Arc<SharedMetrics>)
+    -> AudioResult<(Stream, CaptureReceiver, crate::AudioSpec, Arc<AtomicU64>)> {
+    let supported = device.default_input_config().map_err(|e| AudioError::DeviceFailure(e.to_string()))?;
+    let format = supported.sample_format();
+    let config: StreamConfig = supported.into();
+    let channels = config.channels;
+    let sample_rate = config.sample_rate.0;
+    let capacity = MAX_CALLBACK_FRAMES.saturating_mul(usize::from(channels));
+    let (mut pool, pool_return) = create_buffer_pool(SampleFormat::F32, CAPTURE_CAPACITY, capacity)?;
+    let (mut producer, consumer) = SpscQueue::new(CAPTURE_CAPACITY)?;
+    let callbacks = Arc::new(AtomicU64::new(0));
+    let callback_count = Arc::clone(&callbacks);
+    let callback_metrics = Arc::clone(&metrics);
+    let error_metrics = Arc::clone(&metrics);
+
+    let stream = match format {
+        CpalFormat::F32 => device.build_input_stream::<f32, _, _>(&config,
+            move |data, _| {
+                callback_count.fetch_add(1, Ordering::Relaxed);
+                if data.len() > capacity { callback_metrics.capture_drops.fetch_add(1, Ordering::Relaxed); return; }
+                let Some(mut buffer) = pool.acquire() else { callback_metrics.capture_drops.fetch_add(1, Ordering::Relaxed); return; };
+                let copied = match buffer.f32_capacity_mut() {
+                    Ok(dst) if dst.len() >= data.len() => { dst[..data.len()].copy_from_slice(data); true }
+                    _ => false,
+                };
+                if !copied || buffer.set_valid_samples(data.len()).is_err() {
+                    callback_metrics.capture_drops.fetch_add(1, Ordering::Relaxed); return;
+                }
+                if let Err(buffer) = producer.try_push(buffer) {
+                    callback_metrics.capture_drops.fetch_add(1, Ordering::Relaxed);
+                    std::mem::forget(buffer);
+                    callback_metrics.callback_errors.fetch_add(1, Ordering::Relaxed);
+                    return;
+                }
+                callback_metrics.captured_samples.fetch_add(data.len() as u64, Ordering::Relaxed);
+            },
+            move |_| { error_metrics.input_failed.store(true, Ordering::Release); error_metrics.callback_errors.fetch_add(1, Ordering::Relaxed); }, None),
+        CpalFormat::I16 => device.build_input_stream::<i16, _, _>(&config,
+            move |data, _| {
+                callback_count.fetch_add(1, Ordering::Relaxed);
+                if data.len() > capacity { callback_metrics.capture_drops.fetch_add(1, Ordering::Relaxed); return; }
+                let Some(mut buffer) = pool.acquire() else { callback_metrics.capture_drops.fetch_add(1, Ordering::Relaxed); return; };
+                let copied = match buffer.f32_capacity_mut() {
+                    Ok(dst) if dst.len() >= data.len() => {
+                        for (target, source) in dst.iter_mut().zip(data.iter()) { *target = f32::from(*source) / 32768.0; }
+                        true
+                    }
+                    _ => false,
+                };
+                if !copied || buffer.set_valid_samples(data.len()).is_err() {
+                    callback_metrics.capture_drops.fetch_add(1, Ordering::Relaxed); return;
+                }
+                if let Err(buffer) = producer.try_push(buffer) {
+                    callback_metrics.capture_drops.fetch_add(1, Ordering::Relaxed);
+                    std::mem::forget(buffer);
+                    callback_metrics.callback_errors.fetch_add(1, Ordering::Relaxed);
+                    return;
+                }
+                callback_metrics.captured_samples.fetch_add(data.len() as u64, Ordering::Relaxed);
+            },
+            move |_| { error_metrics.input_failed.store(true, Ordering::Release); error_metrics.callback_errors.fetch_add(1, Ordering::Relaxed); }, None),
+        other => return Err(AudioError::DeviceFailure(format!("unsupported input sample format: {other:?}"))),
+    }.map_err(|e| AudioError::DeviceFailure(e.to_string()))?;
+    stream.play().map_err(|e| AudioError::DeviceFailure(e.to_string()))?;
+    let spec = crate::AudioSpec::new(sample_rate, channels, SampleFormat::F32)?;
+    Ok((stream, CaptureReceiver { queue: consumer, recycle: pool_return }, spec, callbacks))
+}
+
+fn open_output(host: &cpal::Host, requested: Option<&EndpointId>, epoch: u64, metrics: Arc<SharedMetrics>)
+    -> AudioResult<(Stream, PlaybackSender, EndpointId, crate::AudioSpec)> {
+    let (device, endpoint) = resolve_device(host, requested, EndpointDirection::Output)?;
+    if let Ok((stream, sender, spec, callbacks)) = build_output(&device, epoch, Arc::clone(&metrics)) {
+        if wait_for_callback(&callbacks) { return Ok((stream, sender, endpoint, spec)); }
+    }
+    let (default, fallback_id) = resolve_device(host, None, EndpointDirection::Output)?;
+    if default_id_eq(&endpoint, &fallback_id) {
+        return Err(AudioError::DeviceFailure("output endpoint produced no callback within 2 seconds; default retry resolves to the same endpoint".into()));
+    }
+    let (stream, sender, spec, callbacks) = build_output(&default, epoch, metrics)?;
+    if !wait_for_callback(&callbacks) { return Err(AudioError::DeviceFailure("Windows default output endpoint produced no callback within 2 seconds".into())); }
+    Ok((stream, sender, fallback_id, spec))
+}
+
+fn build_output(device: &Device, initial_epoch: u64, metrics: Arc<SharedMetrics>)
+    -> AudioResult<(Stream, PlaybackSender, crate::AudioSpec, Arc<AtomicU64>)> {
+    let supported = device.default_output_config().map_err(|e| AudioError::DeviceFailure(e.to_string()))?;
+    let format = supported.sample_format();
+    let config: StreamConfig = supported.into();
+    let channels = config.channels;
+    let sample_rate = config.sample_rate.0;
+    let (mut queue_producer, mut queue_consumer) = SpscQueue::new(PLAYBACK_CAPACITY)?;
+    let (mut returned_producer, returned_consumer) = SpscQueue::new(PLAYBACK_CAPACITY)?;
+    let outstanding = Arc::new(AtomicUsize::new(0));
+    let epoch = Arc::new(AtomicU64::new(initial_epoch));
+    let callback_epoch = Arc::clone(&epoch);
+    let callback_outstanding = Arc::clone(&outstanding);
+    let callbacks = Arc::new(AtomicU64::new(0));
+    let callback_count = Arc::clone(&callbacks);
+    let callback_metrics = Arc::clone(&metrics);
+    let error_metrics = Arc::clone(&metrics);
+    let mut current: Option<AudioBuffer> = None;
+    let mut offset = 0usize;
+    let mut seen_epoch = initial_epoch;
+
+    let stream = match format {
+        CpalFormat::F32 => device.build_output_stream::<f32, _, _>(&config,
+            move |data, info| {
+                callback_count.fetch_add(1, Ordering::Relaxed);
+                render_f32(data, &mut queue_consumer, &mut returned_producer, &mut current, &mut offset,
+                    &mut seen_epoch, &callback_epoch, &callback_outstanding, &callback_metrics, sample_rate, info);
+            },
+            move |_| { error_metrics.output_failed.store(true, Ordering::Release); error_metrics.callback_errors.fetch_add(1, Ordering::Relaxed); }, None),
+        CpalFormat::I16 => device.build_output_stream::<i16, _, _>(&config,
+            move |data, info| {
+                callback_count.fetch_add(1, Ordering::Relaxed);
+                render_i16(data, &mut queue_consumer, &mut returned_producer, &mut current, &mut offset,
+                    &mut seen_epoch, &callback_epoch, &callback_outstanding, &callback_metrics, sample_rate, info);
+            },
+            move |_| { error_metrics.output_failed.store(true, Ordering::Release); error_metrics.callback_errors.fetch_add(1, Ordering::Relaxed); }, None),
+        other => return Err(AudioError::DeviceFailure(format!("unsupported output sample format: {other:?}"))),
+    }.map_err(|e| AudioError::DeviceFailure(e.to_string()))?;
+    stream.play().map_err(|e| AudioError::DeviceFailure(e.to_string()))?;
+    let spec = crate::AudioSpec::new(sample_rate, channels, SampleFormat::F32)?;
+    let sender = PlaybackSender { queue: queue_producer, returned: returned_consumer, outstanding,
+        turn_epoch: epoch, capacity: PLAYBACK_CAPACITY, channels };
+    Ok((stream, sender, spec, callbacks))
+}
+
+fn render_f32(
+    data: &mut [f32], queue: &mut SpscConsumer<AudioBuffer>, returned: &mut SpscProducer<AudioBuffer>,
+    current: &mut Option<AudioBuffer>, offset: &mut usize, seen_epoch: &mut u64, epoch: &AtomicU64,
+    outstanding: &AtomicUsize, metrics: &SharedMetrics, sample_rate: u32, info: &cpal::OutputCallbackInfo,
+) {
+    let active = epoch.load(Ordering::Acquire);
+    if active != *seen_epoch {
+        return_stale(current, queue, returned, offset, metrics);
+        *seen_epoch = active;
+    }
+    if data.is_empty() { return; }
+    for sample in data.iter_mut() {
+        *sample = next_sample(queue, returned, current, offset, active, outstanding, metrics);
+    }
+    let square_sum = data.iter().map(|sample| sample * sample).sum::<f32>();
+    metrics.output_level_bits.store((square_sum / data.len() as f32).sqrt().to_bits(), Ordering::Release);
+    metrics.played_samples.fetch_add(data.len() as u64, Ordering::Relaxed);
+    record_latency(metrics, sample_rate, info);
+}
+
+fn render_i16(
+    data: &mut [i16], queue: &mut SpscConsumer<AudioBuffer>, returned: &mut SpscProducer<AudioBuffer>,
+    current: &mut Option<AudioBuffer>, offset: &mut usize, seen_epoch: &mut u64, epoch: &AtomicU64,
+    outstanding: &AtomicUsize, metrics: &SharedMetrics, sample_rate: u32, info: &cpal::OutputCallbackInfo,
+) {
+    let active = epoch.load(Ordering::Acquire);
+    if active != *seen_epoch {
+        return_stale(current, queue, returned, offset, metrics);
+        *seen_epoch = active;
+    }
+    if data.is_empty() { return; }
+    let mut square_sum = 0.0f32;
+    for sample in data.iter_mut() {
+        let value = next_sample(queue, returned, current, offset, active, outstanding, metrics).clamp(-1.0, 1.0);
+        *sample = (value * f32::from(i16::MAX)) as i16;
+        let normalized = f32::from(*sample) / 32768.0;
+        square_sum += normalized * normalized;
+    }
+    metrics.output_level_bits.store((square_sum / data.len() as f32).sqrt().to_bits(), Ordering::Release);
+    metrics.played_samples.fetch_add(data.len() as u64, Ordering::Relaxed);
+    record_latency(metrics, sample_rate, info);
+}
+
+fn next_sample(
+    queue: &mut SpscConsumer<AudioBuffer>, returned: &mut SpscProducer<AudioBuffer>,
+    current: &mut Option<AudioBuffer>, offset: &mut usize, _epoch: u64,
+    _outstanding: &AtomicUsize, metrics: &SharedMetrics,
+) -> f32 {
+    loop {
+        if let Some(buffer) = current.as_ref() {
+            if *offset < buffer.valid_samples() {
+                let value = buffer.f32().ok().and_then(|s| s.get(*offset)).copied().unwrap_or(0.0);
+                *offset += 1;
+                return value;
+            }
+            return_buffer(current, returned, metrics);
+            *offset = 0;
+        }
+        match queue.try_pop() {
+            Some(buffer) => *current = Some(buffer),
+            None => {
+                metrics.playback_underruns.fetch_add(1, Ordering::Relaxed);
+                return 0.0;
+            }
+        }
+    }
+}
+
+fn return_stale(
+    current: &mut Option<AudioBuffer>, queue: &mut SpscConsumer<AudioBuffer>,
+    returned: &mut SpscProducer<AudioBuffer>, offset: &mut usize, metrics: &SharedMetrics,
+) {
+    return_buffer(current, returned, metrics);
+    *offset = 0;
+    while let Some(buffer) = queue.try_pop() {
+        if let Err(buffer) = returned.try_push(buffer) {
+            std::mem::forget(buffer);
+            metrics.callback_errors.fetch_add(1, Ordering::Relaxed);
+        }
+    }
+}
+
+fn return_buffer(current: &mut Option<AudioBuffer>, returned: &mut SpscProducer<AudioBuffer>, metrics: &SharedMetrics) {
+    if let Some(buffer) = current.take() {
+        if let Err(buffer) = returned.try_push(buffer) {
+            // Prevent a real-time deallocation if the bounded in-flight invariant is violated.
+            std::mem::forget(buffer);
+            metrics.callback_errors.fetch_add(1, Ordering::Relaxed);
+        }
+    }
+}
+
+fn record_latency(metrics: &SharedMetrics, sample_rate: u32, info: &cpal::OutputCallbackInfo) {
+    let timestamp = info.timestamp();
+    let latency = timestamp.playback.duration_since(&timestamp.callback).map_or(Duration::ZERO, |d| d);
+    let frames = (latency.as_secs_f64() * f64::from(sample_rate)).max(0.0) as u64;
+    metrics.output_latency_frames.store(frames, Ordering::Release);
+}
+
+fn wait_for_callback(callbacks: &AtomicU64) -> bool {
+    let deadline = Instant::now() + FIRST_CALLBACK_TIMEOUT;
+    while Instant::now() < deadline {
+        if callbacks.load(Ordering::Acquire) > 0 { return true; }
+        thread::sleep(Duration::from_millis(10));
+    }
+    callbacks.load(Ordering::Acquire) > 0
+}
+
+fn default_id_eq(left: &EndpointId, right: &EndpointId) -> bool {
+    left.host_api == right.host_api && left.name == right.name
+}
