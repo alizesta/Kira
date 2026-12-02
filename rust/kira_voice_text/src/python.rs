@@ -13,7 +13,7 @@ struct PyStreamSplitter { inner: StreamSplitter }
 impl PyStreamSplitter {
  #[new]
  fn new()->Self {Self{inner:StreamSplitter::new()}}
- fn push(&mut self,delta:&str)->Vec<String>{self.inner.push(delta)}
+ fn push(&mut self,delta:Option<&str>)->Vec<String>{self.inner.push(delta.unwrap_or(""))}
  fn flush(&mut self)->Vec<String>{self.inner.flush()}
 }
 
