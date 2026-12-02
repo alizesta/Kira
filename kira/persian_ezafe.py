@@ -7,6 +7,7 @@ never prevents Piper from speaking the original text.
 from __future__ import annotations
 
 import atexit
+from collections import deque
 import json
 import logging
 import os
@@ -42,6 +43,39 @@ _rust_retry_after = 0.0
 _rust_last_error = ""
 _rust_load_ms = None
 _rust_inference_ms = None
+_ezafe_inference_samples_ms: deque[float] = deque(maxlen=512)
+
+
+def _record_inference_ms(value: float | None) -> None:
+    if value is None:
+        return
+    try:
+        duration = float(value)
+    except (TypeError, ValueError, OverflowError):
+        return
+    if not (duration >= 0.0 and duration < float("inf")):
+        return
+    with _lock:
+        _ezafe_inference_samples_ms.append(duration)
+
+
+def _inference_metrics_locked() -> dict[str, object]:
+    values = sorted(_ezafe_inference_samples_ms)
+    if not values:
+        return {"samples": 0, "p50_ms": 0.0, "p95_ms": 0.0, "p99_ms": 0.0, "max_ms": 0.0, "samples_ms": []}
+
+    def percentile(numerator: int) -> float:
+        rank = (len(values) * numerator + 99) // 100
+        return values[max(0, min(len(values) - 1, rank - 1))]
+
+    return {
+        "samples": len(values),
+        "p50_ms": percentile(50),
+        "p95_ms": percentile(95),
+        "p99_ms": percentile(99),
+        "max_ms": values[-1],
+        "samples_ms": list(_ezafe_inference_samples_ms),
+    }
 
 
 def is_enabled() -> bool:
@@ -435,6 +469,7 @@ def _predict_with_rust_worker(text: str) -> str:
             raise error
         value = response.get("inference_ms")
         _rust_inference_ms = float(value) if value is not None else None
+        _record_inference_ms(_rust_inference_ms)
         _rust_load_failures = 0
         _rust_retry_after = 0.0
         _rust_last_error = ""
@@ -460,6 +495,7 @@ def add_persian_ezafe(text: str) -> str:
 
     try:
         tokenizer, session, input_names, np = _load_predictor()
+        inference_started = time.perf_counter()
         encoded = tokenizer(
             source,
             return_tensors="np",
@@ -482,7 +518,9 @@ def add_persian_ezafe(text: str) -> str:
         # A tokenization boundary inside a word is not sufficient evidence to edit it.
         covered_spans = [span for span in spans if span.end() <= covered_end]
         _last_error = ""
-        return _insert_marks(source, covered_spans, offsets, predictions)
+        result = _insert_marks(source, covered_spans, offsets, predictions)
+        _record_inference_ms((time.perf_counter() - inference_started) * 1000.0)
+        return result
     except Exception as exc:
         _last_error = f"{type(exc).__name__}: {exc}"[:500]
         _log.warning("Persian ezafe inference failed; original text will be synthesized: %s", _last_error)
@@ -525,5 +563,6 @@ def status() -> dict:
             "retry_in_seconds": round(retry_in, 1),
             "load_ms": _rust_load_ms if rust_selected else None,
             "inference_ms": _rust_inference_ms if rust_selected else None,
+            "inference_metrics": _inference_metrics_locked(),
             "cache_dir": str(_cache_directory()) if loaded else "",
         }
