@@ -260,3 +260,5 @@ Local-only speech stack: Qwen3-ASR primary STT, faster-whisper local fallback, P
 - Empty cancellation results are converted to a short user-visible cancellation reply. Kode suppresses late completion/error output after a user stop.
 
 - ToolAgent auto mode uses a compact, category-neutral capability index; keyword detection and deterministic fast-command parsing do not select or execute tools. Gemini must explicitly request escalation before tool schemas are exposed.
+
+- Explicit Kode shell commands also report Stop and timeout as terminal user-visible outcomes; late output is not mistaken for success.
