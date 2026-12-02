@@ -118,7 +118,7 @@ Crate/module names are a starting proposal, not permission to duplicate an exist
 
 ## Voice Task 0B — Native Engine & Dependency Feasibility Spike
 
-**Status:** [ ] READY
+**Status:** [~] - @Hana
 
 **Depends on:** Voice Task 0.
 
