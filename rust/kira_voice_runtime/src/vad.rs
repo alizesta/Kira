@@ -57,9 +57,6 @@ impl VadConfig {
         {
             return Err(AudioError::InvalidConfiguration("VAD configuration exceeds safe memory or duration limits"));
         }
-        if self.block_samples != 512 {
-            return Err(AudioError::InvalidConfiguration("VAD currently preserves the Python 512-sample block contract"));
-        }
         if self.sample_rate_hz < 8_000 {
             return Err(AudioError::InvalidConfiguration("VAD requires a sample rate of at least 8 kHz for the speech band"));
         }
@@ -422,12 +419,12 @@ impl VadSegmenter {
         let config = config.validate()?;
         let meter = BandLevelMeter::new(config.sample_rate_hz, config.block_samples)?;
         let max_samples = (u64::from(config.sample_rate_hz) * u64::from(config.max_segment_ms) / 1_000) as usize;
-        let reserve = max_samples
-            .checked_add(config.pre_roll_blocks * config.block_samples)
-            .and_then(|v| v.checked_add(config.block_samples))
-            .ok_or(AudioError::InvalidConfiguration("VAD segment buffer capacity overflow"))?;
         let pre_capacity = config.pre_roll_blocks.checked_mul(config.block_samples)
             .ok_or(AudioError::InvalidConfiguration("VAD pre-roll capacity overflow"))?;
+        let reserve = max_samples
+            .checked_add(pre_capacity)
+            .and_then(|v| v.checked_add(config.block_samples))
+            .ok_or(AudioError::InvalidConfiguration("VAD segment buffer capacity overflow"))?;
         let mut segment = Vec::with_capacity(reserve);
         let processed = vec![0.0; reserve];
         let denoiser = SpectralNoiseReducer::new(reserve, config.calibration_blocks)?;
