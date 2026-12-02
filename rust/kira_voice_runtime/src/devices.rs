@@ -113,6 +113,7 @@ impl PlaybackSender {
     }
     pub fn set_turn_epoch(&self, epoch: u64) { self.turn_epoch.store(epoch, Ordering::Release); }
     pub fn active_turn_epoch(&self) -> u64 { self.turn_epoch.load(Ordering::Acquire) }
+    pub fn shared_turn_epoch(&self) -> Arc<AtomicU64> { Arc::clone(&self.turn_epoch) }
     pub fn queued(&self) -> usize { self.queue.metrics().queued }
     pub fn outstanding(&self) -> usize { self.outstanding.load(Ordering::Acquire) }
 }
