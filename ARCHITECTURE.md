@@ -54,3 +54,9 @@ The existing Gemini Live audio worker accepts privacy-checked full-monitor JPEG 
 ## Reverse API — DeepSeek
 
 `kira/reverse_api/` contains external web-chat transports, while provider routing and the Chat application retain ownership of character identity, prompts, conversation history, memory, Skills and tool execution. The built-in DeepSeek transport uses an encrypted local browser session and a serialized headless Playwright request. It refreshes the stored browser state after replies, streams a bounded/reconciled response tail, preserves partial output at Route timeout, and observes cancellation requested before worker startup. See [DeepSeek Reverse API](docs/REVERSE_API_FA.md) for setup and runtime limitations.
+
+
+## Chat intent and tool activation — 2026-12-02
+- Default route: ordinary user text → Gemini chat. Keyword-based web auto-search and natural-language Kode interception are not routing authorities.
+- Web lookup starts through explicit `/web` or a Gemini-issued ToolAgent function call. Existing registry permissions and confirmation gates remain authoritative.
+- Cancellation is terminal and user-visible: empty stopped results receive a cancellation message; Kode late callbacks are suppressed after Stop.
