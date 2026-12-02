@@ -120,3 +120,24 @@ fixture-based segment-boundary comparison, resampler P50/P95/P99, and normal-vol
 Kira playback/barge-in checks on Windows. The agent did not run local tests, CI,
 GitHub Actions or hardware probes. The Task 2 CPAL lockfile resolution also remains
 owner-managed.
+
+
+## Native Shenava ASR runtime
+
+`SherpaAsrEngine` implements the shared `AsrEngine` contract and owns a
+bounded command queue plus a dedicated process-supervision worker. It accepts
+mono F32 frames at 16 kHz, rejects non-finite data and utterances longer than
+25 seconds, and submits completed utterances to the isolated
+`kira_voice_asr_host` process. The host is started lazily and must be built
+separately; model and token files are resolved by the application and passed
+explicitly through `SherpaAsrConfig` (or the `KIRA_ASR_RUST_HOST`,
+`KIRA_ASR_MODEL`, and `KIRA_ASR_TOKENS` environment variables). No download
+or second model cache is created by the runtime.
+
+The ASR worker preserves `KIRA_ASR_THREADS` in the range 1–8 (default 4),
+uses a 30-second default inference deadline bounded to 5–120 seconds, and
+kills/restarts the isolated host on cancellation, timeout, or protocol failure.
+It emits typed `TranscriptFinal` and `AsrError` events. Shenava is offline
+CTC; partial transcript events are intentionally unsupported. The optional
+`kira-voice-asr-bridge` PyO3 module exposes these events to Python as typed
+dictionaries. Device callbacks never perform IPC or inference.
