@@ -458,7 +458,7 @@ class ChatCodeGuiTests(unittest.TestCase):
         asked = []
         self.cc.confirm = lambda title, text, **k: (asked.append(text), next(answers))[1]
         self.script_model({"action": "shell", "command": "print('from-agent-shell')"}, {"action": "finish", "summary": "ok"})
-        self.send("پروژه را چک کن و درست کن")
+        self.send("/auto پروژه را چک کن و درست کن")
         self.assertIn("from-agent-shell", self.chat_text())
         self.assertTrue(any("print('from-agent-shell')" in t for t in asked))
 
