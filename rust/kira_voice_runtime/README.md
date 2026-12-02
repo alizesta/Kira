@@ -76,9 +76,17 @@ The capture worker must recycle each consumed buffer with `CaptureReceiver::recy
   positions i * source_rate / target_rate, with endpoint hold. This preserves current
   behavior for Local 16 kHz ASR and Gemini 16/24 kHz paths. Rubato is not added until
   owner measurements justify changing the algorithm; no throughput claim is made.
-- LinearResampler implements the runtime Resampler contract for F32/I16 input/output,
-  and process_frame preserves sequence, capture timestamp and turn epoch while
-  converting first_sample_index to the output sample-rate domain.
+- LinearResampler implements the runtime Resampler contract for F32/I16 input/output.
+  Chunked processing uses a cumulative sample clock with ties-to-even frame rounding,
+  so common non-integer ratios (for example 44.1 kHz to 16 kHz) do not accumulate
+  per-block rounding drift. A sample-history window is retained across contiguous
+  frames and reset on a sequence gap or turn-epoch change. process_frame preserves
+  sequence, capture timestamp and turn epoch while mapping first_sample_index to
+  the output sample-rate domain.
+- Linear interpolation is selected to preserve the existing Python resampling
+  convention; it is not an anti-aliasing/polyphase filter. No quality or throughput
+  benchmark is claimed. Rubato or another band-limited implementation remains a
+  measured follow-up if owner tests show the linear path is insufficient.
 - PcmFramer assembles fixed-size mono F32 blocks from arbitrary input chunks using
   storage allocated once at construction. Its callback executes synchronously on the
   caller's worker thread, never the device callback.
@@ -89,7 +97,9 @@ VadSegmenter mirrors kira/vad.py defaults: 16 kHz, 512-sample blocks, 12-block
 startup calibration, 3-block onset, 12-block pre-roll, 6-block tail, 300 ms minimum
 voiced duration, 25-second maximum segment, 100–4000 Hz band energy, adaptive noise
 floor and separate start/stay thresholds with hysteresis. It emits start/barge,
-completed-segment and rejected-noise events without allocating per frame.
+completed-segment and rejected-noise events without allocating per frame. The
+VadEngine adapter validates mono F32 frame contracts and rejects joining utterances
+across a capture sample-index gap or turn-epoch change; room calibration is retained.
 
 Barge-in uses the current CPAL output-level tap supplied by the worker through
 set_playback_reference(). It learns the mic/output ratio for 14 blocks, then requires
