@@ -12,7 +12,9 @@ Rules enforced here (in code, not in the prompt)
   * Keys are a closed whitelist (editing shortcuts, navigation, Enter, Esc, Tab ...). No Win key, no Alt+F4 (use window_close), no Ctrl+Alt+Del.
   * Controls whose name sounds destructive / irreversible / a login or payment can only be used through the confirmed twin tool.
   * Password fields are never read or filled; typed text that looks like a key or password is refused.
-  * Results are real: closing re-checks that the window is gone; typing / clicking say that the effect itself cannot be verified.
+  * Results are real: closing re-checks the target process tree; a hidden or tray window is NOT proof of exit.
+  * Force termination uses only a recent verified process snapshot and always requires the user's explicit confirmation.
+  * Typing / clicking say that the effect itself cannot be verified.
 """
 from __future__ import annotations
 
@@ -687,7 +689,6 @@ class DesktopTools:
         for _ in range(12):
             self._sleep(0.25)
             if not self._remaining_processes(family):
-                self._pending_closes.clear()
                 return (
                     f"برنامهٔ «{w['process'] or w['title'][:40]}» بسته شد؛ خروج پردازه‌های مرتبط تأیید شد "
                     f"(روش خروج: {graceful_method})."
