@@ -124,7 +124,7 @@ def clean_for_speech(text):
     return re.sub(r"\s+", " ", text).strip()
 
 
-def __split_sentences(text):
+def _split_sentences(text):
     native = call_rust("split_sentences", str(text or ""))
     return native if native is not None else split_sentences(text)
 
@@ -374,7 +374,7 @@ class Speaker(QObject):
     def speak(self, text, rate=None, pitch=None, cache=False, *, character_id="kira", emotion=None, voice_id=None):
         """Speak a complete text using the requested character's configured engine and voice."""
         try:
-            pieces = [c for c in (clean_for_speech(x) for x in split_sentences(text)) if c]
+            pieces = [c for c in (clean_for_speech(x) for x in _split_sentences(text)) if c]
             if not pieces:
                 return
             if isinstance(emotion, dict):
@@ -412,7 +412,7 @@ class Speaker(QObject):
         if not callable(synthesizer):
             raise TypeError("synthesizer must be callable")
         try:
-            pieces = [piece for piece in (clean_for_speech(item) for item in split_sentences(text)) if piece]
+            pieces = [piece for piece in (clean_for_speech(item) for item in _split_sentences(text)) if piece]
             if not pieces:
                 return
             emotion_ids = [emotion] if isinstance(emotion, str) else emotion
