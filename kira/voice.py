@@ -1,5 +1,6 @@
 """Kira local-only speech output: Piper synthesis and Qt audio playback."""
 import atexit
+from dataclasses import dataclass
 import logging
 import hashlib
 import io
@@ -27,7 +28,7 @@ CACHE_DIR = DATA_DIR / "voice_cache"
 CACHE_DIR.mkdir(exist_ok=True)
 HOP_MS = 40
 _CACHE_LOCK = threading.RLock()
-_CACHE_VERSION = "local-persian-piper-emotion-v6"
+_CACHE_VERSION = "local-persian-piper-emotion-v7"
 
 
 def _valid_cached_envelope(envelope, frames, sample_rate):
@@ -55,7 +56,8 @@ def _load_cached_audio(wav_path, meta_path):
         envelope = metadata.get("envelope") if isinstance(metadata, dict) else None
         if (
             isinstance(metadata, dict)
-            and metadata.get("version") == 1
+            and metadata.get("version") == 2
+            and metadata.get("cache_key") == os.path.splitext(os.path.basename(wav_path))[0]
             and metadata.get("wav_sha256") == hashlib.sha256(payload).hexdigest()
             and metadata.get("frames") == frames
             and metadata.get("sample_rate") == sample_rate
@@ -201,6 +203,21 @@ def _silent_remove(path):
     except OSError:
         pass
 
+@dataclass(frozen=True)
+class ProfileSnapshot:
+    """Immutable synthesis settings captured for one queued sentence."""
+    character_id: str
+    engine: str
+    voice_id: str
+    model_id: str
+    rate: int
+    local_enabled: bool
+    prosody_items: tuple
+
+    def prosody_dict(self):
+        return dict(self.prosody_items)
+
+
 class _Session:
     """One spoken reply: its sentences in order, what is already synthesized, and how far playback is."""
 
@@ -224,6 +241,7 @@ class _Session:
         self.error_sent = False
         self.streaming = False          # fed while the reply is still being written
         self.synthesizer = None          # optional injected cloud/backend sentence synthesizer
+        self.profile_snapshot = None     # immutable snapshot for the sentence currently being synthesized
 
 
 class Speaker(QObject):
@@ -573,6 +591,68 @@ class Speaker(QObject):
         self._session = s
         return s
 
+    def _snapshot_profile(self, session, text):
+        """Freeze character routing and prosody before a sentence enters synthesis."""
+        profile_map = self.settings.get("character_tts_profiles") or {}
+        character_id = str(getattr(session, "character_id", "kira") or "kira").strip().lower()
+        profile = profile_map.get(character_id, {}) if isinstance(profile_map, dict) else {}
+        profile = profile if isinstance(profile, dict) else {}
+        engine = str(
+            profile.get("engine")
+            or self.settings.get("default_tts_backend")
+            or self.settings.get("tts_engine")
+            or "piper"
+        ).strip().lower()
+        if engine not in ("piper", "kitten"):
+            engine = str(self.settings.get("tts_engine") or "piper").strip().lower()
+            if engine not in ("piper", "kitten"):
+                engine = "piper"
+
+        voice_id = str(getattr(session, "voice_id", "") or profile.get("voice_id") or "").strip()
+        if engine == "kitten" and self._ARABIC_SCRIPT.search(str(text)):
+            # KittenTTS is English-only; keep Persian/Arabic speech on Piper.
+            engine, voice_id = "piper", ""
+
+        if engine == "kitten":
+            model_id = str(
+                voice_id or profile.get("model") or self.settings.get("kitten_model") or "mini"
+            ).strip().lower()
+        elif voice_id == "mana":
+            model_id = ""
+        elif voice_id:
+            model_id = voice_id
+        else:
+            model_id = str(self.settings.get("local_voice_tts_model") or "").strip()
+
+        try:
+            base_rate = int(self.settings.get("voice_rate", 0))
+        except (TypeError, ValueError):
+            base_rate = 0
+        try:
+            session_rate = int(getattr(session, "rate", 0) or 0)
+        except (TypeError, ValueError):
+            session_rate = 0
+        rate = max(-50, min(50, base_rate + session_rate))
+        with session.cond:
+            prosody = dict(session.prosody or resolve_prosody())
+        try:
+            pitch_offset = float(getattr(session, "pitch", 0) or 0) * 0.03
+        except (TypeError, ValueError):
+            pitch_offset = 0.0
+        prosody["pitch_semitones"] = max(
+            -0.55,
+            min(0.55, float(prosody.get("pitch_semitones", 0.0)) + pitch_offset),
+        )
+        return ProfileSnapshot(
+            character_id=character_id,
+            engine=engine,
+            voice_id=voice_id,
+            model_id=model_id,
+            rate=rate,
+            local_enabled=bool(self.settings.get("local_voice_tts", True)),
+            prosody_items=tuple(sorted(prosody.items())),
+        )
+
     def _enqueue(self, s, pieces):
         pieces = [c for c in (clean_for_speech(x) for x in pieces) if c]
         if not pieces:
@@ -635,6 +715,9 @@ class Speaker(QObject):
                     s.cond.wait(0.25)
                 text = s.sentences[idx]
             try:
+                profile_snapshot = self._snapshot_profile(s, text)
+                with s.cond:
+                    s.profile_snapshot = profile_snapshot
                 if idx in s.paths:
                     result = (s.paths[idx], [])
                 elif callable(s.synthesizer):
@@ -644,7 +727,7 @@ class Speaker(QObject):
                     )
                 else:
                     result = run_with_retry(
-                        lambda: self._synth(s, idx, text),
+                        lambda: self._synth(s, idx, text, profile_snapshot),
                         cancel_event=lambda: s.gen != self._gen,
                     )
             except Exception as exc:
@@ -662,44 +745,18 @@ class Speaker(QObject):
             )
             idx += 1
 
-    def _synth(self, s, idx, text):
-        """Synthesize one sentence with emotion prosody, clause pauses and cache isolation."""
+    def _synth(self, s, idx, text, profile_snapshot=None):
+        """Synthesize one sentence using its immutable character/profile snapshot."""
         from . import local_voice
         from .voice_prosody import expand_persian_numbers
 
-        profile_map = self.settings.get("character_tts_profiles") or {}
-        character_id = str(getattr(s, "character_id", "kira") or "kira").strip().lower()
-        profile = profile_map.get(character_id, {}) if isinstance(profile_map, dict) else {}
-        profile = profile if isinstance(profile, dict) else {}
-        engine = str(
-            profile.get("engine")
-            or self.settings.get("default_tts_backend")
-            or self.settings.get("tts_engine")
-            or "piper"
-        ).strip().lower()
-        if engine not in ("piper", "kitten"):
-            # Speaker is the local-only fallback. Cloud engines are routed by
-            # TTSBridge; a direct local call must use the configured local engine.
-            engine = str(self.settings.get("tts_engine") or "piper").strip().lower()
-            if engine not in ("piper", "kitten"):
-                engine = "piper"
-        selected_voice = str(getattr(s, "voice_id", "") or profile.get("voice_id") or "").strip()
-        if engine == "kitten":
-            if not Speaker._ARABIC_SCRIPT.search(str(text)):
-                return self._synth_kitten(s, idx, text, selected_voice or None)
-            # KittenTTS is English-only; Persian/Arabic text uses the configured Piper voice.
-            selected_voice = ""
-        if selected_voice == "mana":
-            model_path = ""
-        elif selected_voice:
-            model_path = selected_voice
-        else:
-            model_path = str(self.settings.get("local_voice_tts_model") or "").strip()
-        if not bool(self.settings.get("local_voice_tts", True)):
+        snapshot = profile_snapshot or self._snapshot_profile(s, text)
+        if not snapshot.local_enabled:
             raise RuntimeError("استفاده از TTS محلی غیرفعال است؛ از بخش مدل‌های Local آن را فعال کن.")
-        # The delayed startup warm-up may still be running when the first reply
-        # arrives. Validate and load the selected model in this synthesis worker;
-        # if a saved custom path is stale/incomplete, keep speech working with Mana.
+        if snapshot.engine == "kitten":
+            return self._synth_kitten(s, idx, text, snapshot)
+
+        model_path = snapshot.model_id
         try:
             local_voice.ensure_tts_ready(model_path)
             self._tts_fallback_for = ""
@@ -726,18 +783,24 @@ class Speaker(QObject):
         spoken_text = expand_persian_numbers(local_voice.normalize_persian_tts_text(text))
         if not spoken_text:
             raise RuntimeError("متن قابل‌خواندن برای تولید صدا باقی نمانده است.")
-        rate = max(-50, min(50, int(self.settings.get("voice_rate", 0)) + s.rate))
-        with s.cond:
-            prosody = dict(s.prosody or resolve_prosody())
-        prosody["pitch_semitones"] = max(
-            -0.55,
-            min(0.55, float(prosody.get("pitch_semitones", 0.0)) + float(s.pitch or 0) * 0.03),
-        )
+        rate = snapshot.rate
+        prosody = snapshot.prosody_dict()
         identity = local_voice.tts_cache_identity(model_path) if s.cache else model_path
         prosody_key = json.dumps(prosody, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
-        cache_key = hashlib.sha1(
-            f"{_CACHE_VERSION}|{identity!r}|{rate}|{prosody_key}|leading-pause={int(idx > 0)}|{spoken_text}".encode("utf-8")
-        ).hexdigest()[:20]
+        cache_identity = {
+            "version": _CACHE_VERSION,
+            "character_id": snapshot.character_id,
+            "engine": snapshot.engine,
+            "voice_id": snapshot.voice_id,
+            "model_identity": repr(identity),
+            "rate": rate,
+            "prosody": prosody,
+            "leading_pause_ms": prosody["pause_sentence_ms"] if idx > 0 else 0,
+            "text": spoken_text,
+        }
+        cache_key = hashlib.sha256(
+            json.dumps(cache_identity, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False).encode("utf-8")
+        ).hexdigest()
         tag = f"kira_{s.gen}_{idx}"
         base = str(CACHE_DIR) if s.cache else self._tmp
         wav_path = os.path.join(base, cache_key + ".wav")
@@ -781,20 +844,29 @@ class Speaker(QObject):
         return (str(self.settings.get("default_tts_backend") or self.settings.get("tts_engine") or "piper").lower() == "kitten"
                 and not self._ARABIC_SCRIPT.search(str(text)))
 
-    def _synth_kitten(self, s, idx, text, selected_model=None):
-        """One English sentence with KittenTTS 2 (CPU ONNX); same file/envelope contract as the Piper path."""
+    def _synth_kitten(self, s, idx, text, profile_snapshot=None):
+        """One English sentence with KittenTTS 2 using its immutable profile snapshot."""
         from . import kitten_tts
-        profile_map = self.settings.get("character_tts_profiles") or {}
-        character_id = str(getattr(s, "character_id", "kira") or "kira").strip().lower()
-        profile = profile_map.get(character_id, {}) if isinstance(profile_map, dict) else {}
-        profile = profile if isinstance(profile, dict) else {}
-        model = str(selected_model or profile.get("model") or self.settings.get("kitten_model") or "mini").lower()
+        snapshot = profile_snapshot or self._snapshot_profile(s, text)
+        model = str(snapshot.model_id or "mini").lower()
         if not kitten_tts.runtime_installed():
             raise RuntimeError("KittenTTS نصب نیست؛ از تنظیمات صدا دکمه «نصب و تست KittenTTS» را بزن.")
         spoken = clean_for_speech(text)
         if not spoken:
             raise RuntimeError("متن قابل‌خواندن برای تولید صدا باقی نمانده است.")
-        cache_key = hashlib.sha1(f"kitten|{model}|{idx > 0}|{spoken}".encode("utf-8")).hexdigest()[:20]
+        model_info = kitten_tts.model_info(model)
+        cache_identity = {
+            "version": _CACHE_VERSION,
+            "character_id": snapshot.character_id,
+            "engine": "kitten",
+            "model": model_info.get("id", model),
+            "voice_id": snapshot.voice_id,
+            "leading_pause_ms": snapshot.prosody_dict().get("pause_sentence_ms", 0) if idx > 0 else 0,
+            "text": spoken,
+        }
+        cache_key = hashlib.sha256(
+            json.dumps(cache_identity, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False).encode("utf-8")
+        ).hexdigest()
         base = str(CACHE_DIR) if s.cache else self._tmp
         wav_path = os.path.join(base, cache_key + ".wav")
         meta_path = os.path.join(base, cache_key + ".json")
@@ -836,7 +908,8 @@ class Speaker(QObject):
         if cache:
             _atomic_write(path, payload)
             metadata = {
-                "version": 1,
+                "version": 2,
+                "cache_key": os.path.splitext(os.path.basename(wav_path))[0],
                 "wav_sha256": hashlib.sha256(payload).hexdigest(),
                 "frames": frames,
                 "sample_rate": sample_rate,
