@@ -16,6 +16,7 @@ pub enum RuntimeCommand {
 pub enum RuntimeEvent {
     Started, Stopped, StateChanged(crate::RuntimeState), RouteChanged(RuntimeRoute),
     DeviceSelected { input: bool, device_id: String }, DeviceLost { input: bool, device_id: String },
+    AsrReady,
     TranscriptPartial { turn_epoch: u64, text: String }, TranscriptFinal { turn_epoch: u64, text: String },
     AsrError { turn_epoch: u64, code: String, message: String },
     SpeechStarted { turn_epoch: u64, sample_index: u64 }, SpeechEnded { turn_epoch: u64, sample_index: u64 },
