@@ -4,7 +4,7 @@ import unittest
 
 from kira.tools.builtin import build_registry
 from kira.tools.access import PathPolicy
-from kira.tools.desktop import DesktopModule, DesktopTools, parse_combo
+from kira.tools.desktop import DesktopModule, DesktopTools, Win32Backend, parse_combo
 from kira.tools.registry import ACTION, OK, NEEDS_CONFIRM, DENIED, ERROR, Tool
 from kira.tools.registry import ToolError
 
@@ -120,6 +120,37 @@ class FakeBackend:
     def uia(self, args):
         self.log.append(("uia", args["mode"], args.get("name")))
         return self.uia_result
+
+
+class Win32GracefulExitTests(unittest.TestCase):
+    def test_steam_cli_shutdown_is_preferred_without_also_launching_uri(self):
+        backend = Win32Backend()
+        with (
+            mock.patch.object(backend, "_need"),
+            mock.patch("kira.tools.desktop.subprocess.Popen") as popen,
+            mock.patch("kira.tools.desktop.os.startfile", create=True) as startfile,
+        ):
+            method = backend.request_steam_exit([
+                {"pid": 10, "name": "steam.exe", "exe": r"C:\\Steam\\steam.exe"},
+            ])
+
+        self.assertEqual(method, "steam.exe -shutdown")
+        popen.assert_called_once()
+        startfile.assert_not_called()
+
+    def test_steam_uri_is_fallback_only_when_cli_cannot_start(self):
+        backend = Win32Backend()
+        with (
+            mock.patch.object(backend, "_need"),
+            mock.patch("kira.tools.desktop.subprocess.Popen", side_effect=OSError("blocked")),
+            mock.patch("kira.tools.desktop.os.startfile", create=True) as startfile,
+        ):
+            method = backend.request_steam_exit([
+                {"pid": 10, "name": "steam.exe", "exe": r"C:\\Steam\\steam.exe"},
+            ])
+
+        self.assertEqual(method, "steam://exit")
+        startfile.assert_called_once_with("steam://exit")
 
 
 class DesktopTests(unittest.TestCase):
