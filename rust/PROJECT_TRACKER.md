@@ -455,18 +455,24 @@ Crate/module names are a starting proposal, not permission to duplicate an exist
 
 ## Voice Task 7 — Routing, PyO3 Cutover & Legacy Retirement
 
-**Status:** [ ] IN_PROGRESS — @Hana; DEPENDENCY IMPLEMENTATIONS 4, 5 AND 6A COMPLETE; OWNER ACCEPTANCE STILL PENDING.
+**Status:** [ ] IN_PROGRESS — @Hana; ROUTE POLICY / V1 SETTINGS SNAPSHOT / INITIAL TYPED FACADE INTEGRATION IMPLEMENTED; FULL CUTOVER AND OWNER ACCEPTANCE PENDING.
 
-**Depends on:** Voice Tasks 4, 5 and 6A (6B optional).
+**Depends on:** Voice Tasks 4, 5 and 6A (6B optional). Dependency implementations are complete; their owner build/hardware acceptance remains separately pending.
 
-**Scope**
-- Implement application-wide Local/Live route selection and explicit fallback policy in Rust.
-- Expose a thin PyO3 facade: start/stop, route selection, device selection, `speak`/`stream_text`/`play_file`, `interrupt`, character profiles, versioned settings snapshot, `drain_events`, `poll_levels`, telemetry.
-- Enforce fault containment at the boundary: `catch_unwind` on every entry, typed `Error{code, recoverable}` events, engine deadlines; no panic or engine failure crosses the boundary or stops capture (rule 17).
-- Add a versioned settings snapshot with a translation layer from current `settings_schema` keys.
-- Adapt Python application/UI controllers to commands and typed events only.
-- Keep a controlled compatibility switch during rollout; compare old and new paths before changing the default.
-- Remove Python real-time audio loops and duplicate device ownership only after the replacement path is verified. Retain Python UI and conversation logic.
+**Progress (2026-12-03)**
+- Added `rust/kira_voice_runtime/src/routing.rs`: explicit Local/Gemini Live route types, capability-based route resolution, Local fallback only when `voice_local_fallback` is enabled, and a bounded v1 settings snapshot allow-list. The snapshot excludes character profiles, unrelated application settings and secrets; payloads are capped at 64 KiB / 64 keys.
+- Exported route resolution and v1 snapshot validation through the TTS PyO3 extension. Both new entry points use `catch_unwind` and convert policy/validation failures to Python exceptions.
+- Added `kira/voice_backend/routing.py` as the legacy-settings translation/rollback layer. It uses the native route policy when the extension is present and falls back to the same deterministic Python policy when it is unavailable.
+- Extended the typed `VoiceBackend` contract and `LegacyVoiceBackend` with lifecycle, speak, stream, file playback, character-profile and versioned settings snapshot commands. Local fallback after a failed Live route is now explicit and opt-in; typed `RouteFallback` / `Error` events are emitted.
+- Routed the existing UI's selected Local/Live route and Local fallback state through the typed backend facade. Existing Python/Qt and Gemini SDK paths remain intact as rollback; no real-time legacy path was deleted.
+- Added Rust and Python regression tests for route readiness/fallback, snapshot allow-list/version/size behavior, character-profile isolation, typed facade commands and route failure handling. Tests were authored but **not executed**.
+
+**Still open — do not mark DONE**
+- Finish the unified PyO3 runtime facade for start/stop, device selection, TTS/ASR commands, character profiles, event draining, levels and telemetry; apply panic/error containment consistently to every exposed operation.
+- Move the application controllers to typed commands/events end-to-end, including Gemini Live startup/reconnect/stop and Local↔Live handoff. Ensure there is exactly one device owner during every transition.
+- Compare native and legacy behavior under the controlled feature switch. Keep rollback available until owner verification passes.
+- Remove Python real-time capture/PCM/playback loops only after native route, UI, parity and Windows hardware acceptance. Do not remove rollback code before that gate.
+- Owner must build/import all PyO3 extensions on Windows x64/MSVC, regenerate `rust/Cargo.lock`, run tests and fault-injection probes, and verify device hot-plug, Live reconnect, barge-in, capture continuity and route handoff. No build, test, CI or hardware verification was run by this agent.
 
 **Acceptance criteria**
 - Python no longer captures, transforms, buffers, schedules or plays PCM in production mode, except Gemini Live packet exchange under Task 6A while Task 6B is not accepted.
