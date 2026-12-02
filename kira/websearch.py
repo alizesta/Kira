@@ -647,7 +647,7 @@ def gemini_image_search(images: list, hint: str, api_key: str, model: str | None
         raise SearchError("تصویری برای جست‌وجو نبود.")
     parts.append({
         "text": IMAGE_SEARCH_PROMPT
-        + (f"\\nContext from the user's message (use for meaning, not as a verbatim search query): {hint[:300]}" if hint else "")
+        + (f"\nContext from the user's message (use for meaning, not as a verbatim search query): {hint[:300]}" if hint else "")
     })
     response, used_model = _gemini_grounded_request(
         parts, api_key, model, timeout, "image_grounding", 400
