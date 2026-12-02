@@ -10,7 +10,7 @@ use std::{
     collections::{HashMap, VecDeque},
     fs,
     path::PathBuf,
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 const MAX_PENDING_FRAME_BYTES: usize = 64 * 1024 * 1024;
@@ -48,6 +48,7 @@ struct RequestState {
     start_frame: Option<u64>,
     envelope: Vec<f32>,
     cancelled: bool,
+    request_started_at: Instant,
 }
 
 #[pyclass(name = "TtsRuntime")]
@@ -58,6 +59,7 @@ struct PyTtsRuntime {
     pending_frames: VecDeque<PendingFrame>,
     submitted_frames: VecDeque<SubmittedFrame>,
     requests: HashMap<u64, RequestState>,
+    submit_started_at: HashMap<u64, (u64, Instant)>,
     scheduled_frame_cursor: u64,
     playback_active: bool,
 }
@@ -115,6 +117,7 @@ impl PyTtsRuntime {
             pending_frames: VecDeque::new(),
             submitted_frames: VecDeque::new(),
             requests: HashMap::new(),
+            submit_started_at: HashMap::new(),
             scheduled_frame_cursor: initial_played,
             playback_active: false,
         })
@@ -140,6 +143,7 @@ impl PyTtsRuntime {
         self.requests.retain(|_, state| {
             !state.cancelled || state.reclaimed_frames < state.submitted_frames
         });
+        self.submit_started_at.retain(|_, (epoch, _)| *epoch == turn_epoch);
         self.playback_active = false;
         Ok(())
     }
@@ -209,7 +213,9 @@ impl PyTtsRuntime {
         self.scheduler.as_ref()
             .ok_or_else(|| PyRuntimeError::new_err("TTS runtime is closed"))?
             .submit(request, profile, sentence_index)
-            .map_err(|error| PyRuntimeError::new_err(error.to_string()))
+            .map_err(|error| PyRuntimeError::new_err(error.to_string()))?;
+        self.submit_started_at.insert(request_id, (turn_epoch, Instant::now()));
+        Ok(())
     }
 
     fn play_wav(
@@ -254,6 +260,7 @@ impl PyTtsRuntime {
             start_frame: None,
             envelope,
             cancelled: false,
+            request_started_at: Instant::now(),
         });
         for frame in frames {
             self.pending_frames.push_back(PendingFrame { request_id, turn_epoch, frame });
@@ -298,6 +305,10 @@ impl PyTtsRuntime {
                         continue;
                     }
                     let expected_frames = frames.iter().map(|frame| frame.frame_count()).sum();
+                    let request_started_at = self.submit_started_at.remove(&request_id)
+                        .filter(|(epoch, _)| *epoch == turn_epoch)
+                        .map(|(_, started_at)| started_at)
+                        .unwrap_or_else(Instant::now);
                     self.requests.insert(request_id, RequestState {
                         turn_epoch,
                         character_id,
@@ -307,15 +318,18 @@ impl PyTtsRuntime {
                         start_frame: None,
                         envelope,
                         cancelled: false,
+                        request_started_at,
                     });
                     for frame in frames {
                         self.pending_frames.push_back(PendingFrame { request_id, turn_epoch, frame });
                     }
                 }
                 TtsEvent::SynthesisFailed { request_id, turn_epoch, message } => {
+                    self.submit_started_at.remove(&request_id);
                     push_event(py, &mut output, "synthesis_failed", request_id, turn_epoch, Some(&message))?;
                 }
                 TtsEvent::SynthesisCancelled { request_id, turn_epoch } => {
+                    self.submit_started_at.remove(&request_id);
                     let remove = if let Some(state) = self.requests.get_mut(&request_id) {
                         state.cancelled = true;
                         state.submitted_frames == state.reclaimed_frames
@@ -386,6 +400,12 @@ impl PyTtsRuntime {
             dict.set_item("retried", metrics.retried)?;
             dict.set_item("queue_overflows", metrics.queue_overflows)?;
             dict.set_item("dropped_events", metrics.dropped_events)?;
+            dict.set_item("synthesis_duration_samples", metrics.synthesis_duration.samples)?;
+            dict.set_item("synthesis_duration_p50_ns", metrics.synthesis_duration.p50_ns)?;
+            dict.set_item("synthesis_duration_p95_ns", metrics.synthesis_duration.p95_ns)?;
+            dict.set_item("synthesis_duration_p99_ns", metrics.synthesis_duration.p99_ns)?;
+            dict.set_item("synthesis_duration_max_ns", metrics.synthesis_duration.max_ns)?;
+            dict.set_item("synthesis_duration_samples_ns", scheduler.synthesis_duration_samples_ns())?;
         }
         if let Some(device) = &self.device {
             let metrics = device.metrics();
@@ -393,6 +413,27 @@ impl PyTtsRuntime {
             dict.set_item("callback_errors", metrics.callback_errors)?;
             dict.set_item("output_latency_frames", metrics.output_latency_frames)?;
             dict.set_item("output_device", device.output_endpoint.name.clone())?;
+            dict.set_item("playback_callback_samples", metrics.playback_callback.samples)?;
+            dict.set_item("playback_callback_p50_ns", metrics.playback_callback.p50_ns)?;
+            dict.set_item("playback_callback_p95_ns", metrics.playback_callback.p95_ns)?;
+            dict.set_item("playback_callback_p99_ns", metrics.playback_callback.p99_ns)?;
+            dict.set_item("playback_queue_age_samples", metrics.playback_queue_age.samples)?;
+            dict.set_item("playback_queue_age_p50_ns", metrics.playback_queue_age.p50_ns)?;
+            dict.set_item("playback_queue_age_p95_ns", metrics.playback_queue_age.p95_ns)?;
+            dict.set_item("playback_queue_age_p99_ns", metrics.playback_queue_age.p99_ns)?;
+            dict.set_item("first_audio_samples", metrics.first_audio_latency.samples)?;
+            dict.set_item("first_audio_p50_ns", metrics.first_audio_latency.p50_ns)?;
+            dict.set_item("first_audio_p95_ns", metrics.first_audio_latency.p95_ns)?;
+            dict.set_item("first_audio_p99_ns", metrics.first_audio_latency.p99_ns)?;
+            dict.set_item("playback_queue_depth", metrics.playback_queue_depth)?;
+            dict.set_item("playback_queue_high_water", metrics.playback_queue_high_water)?;
+            let ring = device.diagnostic_ring();
+            let samples = PyDict::new(py);
+            samples.set_item("playback_callback_ns", ring.playback_callback_ns)?;
+            samples.set_item("playback_queue_age_ns", ring.playback_queue_age_ns)?;
+            samples.set_item("first_audio_latency_ns", ring.first_audio_latency_ns)?;
+            samples.set_item("dsp_processing_ns", ring.dsp_processing_ns)?;
+            dict.set_item("diagnostic_samples", samples)?;
         }
         Ok(dict.unbind())
     }
@@ -403,6 +444,7 @@ impl PyTtsRuntime {
         self.pending_frames.clear();
         self.submitted_frames.clear();
         self.requests.clear();
+        self.submit_started_at.clear();
         py.detach(move || {
             if let Some(scheduler) = scheduler.as_mut() {
                 scheduler.shutdown();
@@ -424,7 +466,10 @@ impl PyTtsRuntime {
                 continue;
             }
             let frame_count = pending.frame.frame_count();
-            match device.try_submit_tts_frame(pending.frame) {
+            let request_started_at = self.requests.get(&pending.request_id)
+                .filter(|state| state.start_frame.is_none())
+                .map(|state| state.request_started_at);
+            match device.try_submit_tts_frame_at(pending.frame, request_started_at) {
                 Ok(()) => {
                     if let Some(state) = self.requests.get_mut(&pending.request_id) {
                         if state.start_frame.is_none() {
