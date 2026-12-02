@@ -501,7 +501,7 @@ fn worker_loop(mut engine: Box<dyn TtsEngine>, shared: Arc<Shared>) {
                 break Err(AudioError::Cancelled { turn_epoch: job.request.turn_epoch }.to_string());
             }
             let result = catch_unwind(AssertUnwindSafe(|| {
-                engine.synthesize(&job.request, &job.profile, &job.token)
+                engine.synthesize(&job.request, job.sentence_index, &job.profile, &job.token)
             }));
             let result = match result {
                 Ok(result) => result,
@@ -606,6 +606,7 @@ mod tests {
         fn synthesize(
             &mut self,
             request: &TtsRequest,
+            _sentence_index: u32,
             _profile: &TtsProfileSnapshot,
             cancellation: &TtsCancellationToken,
         ) -> AudioResult<Vec<AudioFrame>> {
