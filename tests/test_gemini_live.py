@@ -3,7 +3,7 @@ import unittest
 
 from kira.gemini_live import (
     LiveVideoFrameGate, resolve_google_api_key, _device_index,
-    build_live_system_instruction, live_language_code,
+    build_live_system_instruction, build_live_connect_config, live_language_code,
 )
 
 
@@ -74,6 +74,102 @@ class GeminiLiveTests(unittest.TestCase):
             vision_guidance="Only describe frames actually received.",
         )
         self.assertIn("Only describe frames actually received.", prompt)
+
+
+    def test_live_connect_config_pins_persian_and_uses_short_turn_detection(self):
+        from types import SimpleNamespace
+
+        class Record:
+            def __init__(self, **values):
+                self.__dict__.update(values)
+
+        fake_types = SimpleNamespace(
+            VoiceConfig=Record,
+            PrebuiltVoiceConfig=Record,
+            SpeechConfig=Record,
+            AudioTranscriptionConfig=Record,
+            RealtimeInputConfig=Record,
+            AutomaticActivityDetection=Record,
+            LiveConnectConfig=Record,
+            ProactivityConfig=Record,
+            StartSensitivity=SimpleNamespace(START_SENSITIVITY_HIGH="start_high"),
+            EndSensitivity=SimpleNamespace(END_SENSITIVITY_HIGH="end_high"),
+            ActivityHandling=SimpleNamespace(START_OF_ACTIVITY_INTERRUPTS="interrupt"),
+            TurnCoverage=SimpleNamespace(TURN_INCLUDES_ONLY_ACTIVITY="activity_only"),
+        )
+        config = build_live_connect_config(
+            fake_types,
+            {
+                "stt_language": "fa",
+                "gemini_voice": "Kore",
+                "gemini_live_proactive_audio": False,
+            },
+            model="gemini-3.8-live",
+            system_instruction="Kira's real profile",
+        )
+
+        self.assertEqual(config.speech_config.language_code, "fa")
+        self.assertEqual(config.speech_config.voice_config.prebuilt_voice_config.voice_name, "Kore")
+        self.assertEqual(config.input_audio_transcription.language_codes, ["fa"])
+        self.assertEqual(config.realtime_input_config.automatic_activity_detection.silence_duration_ms, 480)
+        self.assertEqual(config.realtime_input_config.automatic_activity_detection.prefix_padding_ms, 120)
+        self.assertEqual(config.realtime_input_config.turn_coverage, "activity_only")
+        self.assertEqual(config.system_instruction, "Kira's real profile")
+        self.assertFalse(hasattr(config, "proactivity"))
+
+    def test_auto_language_mode_does_not_send_a_forced_language_code(self):
+        from types import SimpleNamespace
+
+        class Record:
+            def __init__(self, **values):
+                self.__dict__.update(values)
+
+        fake_types = SimpleNamespace(
+            VoiceConfig=Record,
+            PrebuiltVoiceConfig=Record,
+            SpeechConfig=Record,
+            AudioTranscriptionConfig=Record,
+            RealtimeInputConfig=Record,
+            AutomaticActivityDetection=Record,
+            LiveConnectConfig=Record,
+            StartSensitivity=SimpleNamespace(START_SENSITIVITY_HIGH="start_high"),
+            EndSensitivity=SimpleNamespace(END_SENSITIVITY_HIGH="end_high"),
+            ActivityHandling=SimpleNamespace(START_OF_ACTIVITY_INTERRUPTS="interrupt"),
+            TurnCoverage=SimpleNamespace(TURN_INCLUDES_ONLY_ACTIVITY="activity_only"),
+        )
+        config = build_live_connect_config(
+            fake_types, {"stt_language": "auto", "gemini_live_proactive_audio": False},
+            model="gemini-3.8-live",
+        )
+        self.assertNotIn("language_code", config.speech_config.__dict__)
+        self.assertNotIn("language_codes", config.input_audio_transcription.__dict__)
+
+    def test_models_without_proactive_audio_do_not_receive_that_config(self):
+        from types import SimpleNamespace
+
+        class Record:
+            def __init__(self, **values):
+                self.__dict__.update(values)
+
+        fake_types = SimpleNamespace(
+            VoiceConfig=Record,
+            PrebuiltVoiceConfig=Record,
+            SpeechConfig=Record,
+            AudioTranscriptionConfig=Record,
+            RealtimeInputConfig=Record,
+            AutomaticActivityDetection=Record,
+            LiveConnectConfig=Record,
+            ProactivityConfig=Record,
+            StartSensitivity=SimpleNamespace(START_SENSITIVITY_HIGH="start_high"),
+            EndSensitivity=SimpleNamespace(END_SENSITIVITY_HIGH="end_high"),
+            ActivityHandling=SimpleNamespace(START_OF_ACTIVITY_INTERRUPTS="interrupt"),
+            TurnCoverage=SimpleNamespace(TURN_INCLUDES_ONLY_ACTIVITY="activity_only"),
+        )
+        config = build_live_connect_config(
+            fake_types, {"stt_language": "fa"},
+            model="gemini-3.1-flash-live-preview",
+        )
+        self.assertFalse(hasattr(config, "proactivity"))
 
     def test_live_video_gate_limits_valid_jpeg_to_one_fps(self):
         clock = _Clock()
