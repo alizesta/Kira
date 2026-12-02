@@ -18,7 +18,6 @@ Rules enforced here (in code, not in the prompt)
 """
 from __future__ import annotations
 
-import csv
 import json
 import os
 import re
@@ -186,6 +185,29 @@ $out | ConvertTo-Json -Depth 5 -Compress
 UIA_FIXED = FixedScript("uia", UIA_SCRIPT)
 
 
+PROCESS_SNAPSHOT_SCRIPT = r"""
+$ErrorActionPreference = 'Stop'
+[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+$items = @(Get-CimInstance -ClassName Win32_Process | ForEach-Object {
+  $created = $null
+  try {
+    if ($_.CreationDate) {
+      $created = [Management.ManagementDateTimeConverter]::ToDateTime($_.CreationDate).ToUniversalTime().Ticks / 10000000.0
+    }
+  } catch {}
+  [pscustomobject]@{
+    pid = [int]$_.ProcessId
+    ppid = [int]$_.ParentProcessId
+    name = [string]$_.Name
+    exe = [string]$_.ExecutablePath
+    create_time = $created
+  }
+})
+[pscustomobject]@{ processes = $items } | ConvertTo-Json -Depth 4 -Compress
+"""
+PROCESS_SNAPSHOT_FIXED = FixedScript("process_snapshot", PROCESS_SNAPSHOT_SCRIPT)
+
+
 class Win32Backend:
     """Windows-only calls. Everything returns plain data; nothing here decides policy."""
 
@@ -244,20 +266,48 @@ class Win32Backend:
 
         if not IS_WIN:
             raise ToolError("خواندن پردازه‌های زنده فقط روی ویندوز ممکن است.")
-        output = sysinfo._run(["tasklist", "/FO", "CSV", "/NH"], timeout=8)
-        if not output.strip():
-            raise ToolError("فهرست پردازه‌ها خوانده نشد؛ بسته‌شدن واقعی قابل تأیید نیست.")
+        data = run_fixed(
+            PROCESS_SNAPSHOT_FIXED,
+            timeout=12,
+            api_name="فهرست پردازه‌های ویندوز",
+        )
+        if data.get("fatal"):
+            detail = redact_secrets(str(data.get("error") or ""))
+            raise ToolError(
+                "خواندن درخت پردازه‌ها ممکن نشد؛ بسته‌شدن واقعی قابل تأیید نیست. "
+                + detail[:180]
+            )
+        raw = data.get("processes")
+        if isinstance(raw, dict):
+            raw = [raw]
+        if not isinstance(raw, list) or not raw:
+            raise ToolError("فهرست پردازه‌ها خالی یا نامعتبر بود؛ بسته‌شدن واقعی قابل تأیید نیست.")
         found = []
-        for row in csv.reader(output.splitlines()):
-            if len(row) < 2:
+        for item in raw:
+            if not isinstance(item, dict):
                 continue
             try:
-                pid = int(str(row[1]).replace(",", "").strip())
+                pid = int(item.get("pid") or 0)
+                ppid = int(item.get("ppid") or 0)
             except (TypeError, ValueError):
                 continue
-            found.append({"pid": pid, "ppid": 0, "name": str(row[0]).strip(), "exe": "", "create_time": None})
+            name = str(item.get("name") or "").strip()
+            if pid <= 0 or not name:
+                continue
+            created = item.get("create_time")
+            try:
+                created = float(created) if created is not None else None
+            except (TypeError, ValueError):
+                created = None
+            found.append({
+                "pid": pid,
+                "ppid": ppid,
+                "name": name,
+                "exe": str(item.get("exe") or ""),
+                "create_time": created,
+            })
         if not found:
-            raise ToolError("فهرست پردازه‌های ویندوز قابل‌خواندن نبود؛ بسته‌شدن واقعی قابل تأیید نیست.")
+            raise ToolError("هیچ پردازهٔ معتبری خوانده نشد؛ بسته‌شدن واقعی قابل تأیید نیست.")
         return found
 
     def request_steam_exit(self, processes: list[dict]) -> str:
