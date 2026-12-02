@@ -1,5 +1,5 @@
 //! CPAL device ownership and real-time-safe PCM hand-off.
-use crate::{create_buffer_pool, AudioBuffer, AudioError, AudioFrame, AudioResult, BufferPoolReturn, RuntimeEvent, SampleClock, SampleFormat, SpscConsumer, SpscProducer, SpscQueue};
+use crate::{create_buffer_pool, AudioBuffer, AudioError, AudioFrame, AudioResult, BufferPoolReturn, DeviceDiagnosticRing, DiagnosticRing, MetricQuantiles, RuntimeEvent, SampleClock, SampleFormat, SpscConsumer, SpscProducer, SpscQueue};
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{Device, SampleFormat as CpalFormat, Stream, StreamConfig};
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering};
@@ -50,7 +50,17 @@ pub struct DeviceMetrics {
     pub playback_underruns: u64,
     pub callback_errors: u64,
     pub output_latency_frames: u64,
+    pub capture_callback: MetricQuantiles,
+    pub playback_callback: MetricQuantiles,
+    pub capture_queue_age: MetricQuantiles,
+    pub playback_queue_age: MetricQuantiles,
+    pub dsp_processing: MetricQuantiles,
+    pub capture_queue_depth: usize,
+    pub playback_queue_depth: usize,
+    pub capture_queue_high_water: usize,
+    pub playback_queue_high_water: usize,
 }
+
 #[derive(Default)]
 struct SharedMetrics {
     input_error_pending: AtomicBool,
@@ -66,22 +76,113 @@ struct SharedMetrics {
     output_latency_frames: AtomicU64,
     input_failed: AtomicBool,
     output_failed: AtomicBool,
+    capture_callback_ns: DiagnosticRing,
+    playback_callback_ns: DiagnosticRing,
+    capture_queue_age_ns: DiagnosticRing,
+    playback_queue_age_ns: DiagnosticRing,
+    dsp_processing_ns: DiagnosticRing,
+    capture_queue_depth: AtomicUsize,
+    playback_queue_depth: AtomicUsize,
+    capture_queue_high_water: AtomicUsize,
+    playback_queue_high_water: AtomicUsize,
 }
 
-pub struct CaptureReceiver { queue: SpscConsumer<AudioFrame>, recycle: BufferPoolReturn }
-impl CaptureReceiver {
-    pub fn try_read(&mut self) -> Option<AudioFrame> { self.queue.try_pop() }
-    pub fn recycle(&mut self, frame: AudioFrame) -> Result<(), AudioBuffer> { self.recycle.recycle(frame.buffer) }
-    pub fn queued(&self) -> usize { self.queue.metrics().queued }
+fn update_queue_depth(current: &AtomicUsize, high_water: &AtomicUsize, depth: usize) {
+    current.store(depth, Ordering::Relaxed);
+    high_water.fetch_max(depth, Ordering::Relaxed);
 }
+
+fn snapshot_metrics(shared: &SharedMetrics) -> DeviceMetrics {
+    DeviceMetrics {
+        captured_samples: shared.captured_samples.load(Ordering::Relaxed),
+        played_samples: shared.played_samples.load(Ordering::Relaxed),
+        played_frames: shared.played_frames.load(Ordering::Relaxed),
+        output_level_frame_index: shared.output_level_frame_index.load(Ordering::Relaxed),
+        capture_drops: shared.capture_drops.load(Ordering::Relaxed),
+        playback_underruns: shared.playback_underruns.load(Ordering::Relaxed),
+        callback_errors: shared.callback_errors.load(Ordering::Relaxed),
+        output_latency_frames: shared.output_latency_frames.load(Ordering::Relaxed),
+        capture_callback: shared.capture_callback_ns.quantiles(),
+        playback_callback: shared.playback_callback_ns.quantiles(),
+        capture_queue_age: shared.capture_queue_age_ns.quantiles(),
+        playback_queue_age: shared.playback_queue_age_ns.quantiles(),
+        dsp_processing: shared.dsp_processing_ns.quantiles(),
+        capture_queue_depth: shared.capture_queue_depth.load(Ordering::Relaxed),
+        playback_queue_depth: shared.playback_queue_depth.load(Ordering::Relaxed),
+        capture_queue_high_water: shared.capture_queue_high_water.load(Ordering::Relaxed),
+        playback_queue_high_water: shared.playback_queue_high_water.load(Ordering::Relaxed),
+    }
+}
+
+#[derive(Clone)]
+pub struct DeviceDiagnosticsHandle { shared: Arc<SharedMetrics> }
+
+impl DeviceDiagnosticsHandle {
+    pub fn metrics(&self) -> DeviceMetrics { snapshot_metrics(&self.shared) }
+
+    pub fn diagnostic_ring(&self) -> DeviceDiagnosticRing {
+        DeviceDiagnosticRing {
+            capture_callback_ns: self.shared.capture_callback_ns.samples(),
+            playback_callback_ns: self.shared.playback_callback_ns.samples(),
+            capture_queue_age_ns: self.shared.capture_queue_age_ns.samples(),
+            playback_queue_age_ns: self.shared.playback_queue_age_ns.samples(),
+            dsp_processing_ns: self.shared.dsp_processing_ns.samples(),
+        }
+    }
+
+    pub fn record_dsp_processing_ns(&self, duration_ns: u64) {
+        self.shared.dsp_processing_ns.record_ns(duration_ns);
+    }
+}
+
+struct CallbackTimer<'a> { ring: &'a DiagnosticRing, started: Instant }
+impl<'a> CallbackTimer<'a> {
+    fn new(ring: &'a DiagnosticRing) -> Self { Self { ring, started: Instant::now() } }
+}
+impl Drop for CallbackTimer<'_> {
+    fn drop(&mut self) {
+        self.ring.record_ns(self.started.elapsed().as_nanos().min(u128::from(u64::MAX)) as u64);
+    }
+}
+
+pub struct CaptureReceiver {
+    queue: SpscConsumer<AudioFrame>,
+    recycle: BufferPoolReturn,
+    clock_origin: Instant,
+    metrics: Arc<SharedMetrics>,
+}
+impl CaptureReceiver {
+    pub fn try_read(&mut self) -> Option<AudioFrame> {
+        let frame = self.queue.try_pop()?;
+        let now_ns = self.clock_origin.elapsed().as_nanos().min(u128::from(u64::MAX)) as u64;
+        self.metrics.capture_queue_age_ns.record_ns(now_ns.saturating_sub(frame.metadata.captured_at_ns));
+        update_queue_depth(
+            &self.metrics.capture_queue_depth,
+            &self.metrics.capture_queue_high_water,
+            self.queue.metrics().queued,
+        );
+        Some(frame)
+    }
+    pub fn recycle(&mut self, frame: AudioFrame) -> Result<(), AudioBuffer> {
+        self.recycle.recycle(frame.buffer)
+    }
+    pub fn queued(&self) -> usize {
+        let depth = self.queue.metrics().queued;
+        update_queue_depth(&self.metrics.capture_queue_depth, &self.metrics.capture_queue_high_water, depth);
+        depth
+    }
+}
+
+struct QueuedPlaybackBuffer { buffer: AudioBuffer, enqueued_at: Instant }
 
 pub struct PlaybackSender {
-    queue: SpscProducer<AudioBuffer>,
+    queue: SpscProducer<QueuedPlaybackBuffer>,
     returned: SpscConsumer<AudioBuffer>,
     outstanding: Arc<AtomicUsize>,
     turn_epoch: Arc<AtomicU64>,
     capacity: usize,
     channels: u16,
+    metrics: Arc<SharedMetrics>,
 }
 impl PlaybackSender {
     /// Submit preallocated interleaved F32 PCM. Reclaim returned buffers on this worker.
@@ -97,9 +198,17 @@ impl PlaybackSender {
                 Err(actual) => current = actual,
             }
         }
-        match self.queue.try_push(buffer) {
-            Ok(()) => Ok(()),
-            Err(buffer) => { self.outstanding.fetch_sub(1, Ordering::AcqRel); Err(buffer) }
+        let entry = QueuedPlaybackBuffer { buffer, enqueued_at: Instant::now() };
+        match self.queue.try_push(entry) {
+            Ok(()) => {
+                let depth = self.queue.metrics().queued;
+                update_queue_depth(&self.metrics.playback_queue_depth, &self.metrics.playback_queue_high_water, depth);
+                Ok(())
+            }
+            Err(entry) => {
+                self.outstanding.fetch_sub(1, Ordering::AcqRel);
+                Err(entry.buffer)
+            }
         }
     }
     pub fn reclaim_into(&mut self, destination: &mut Vec<AudioBuffer>) -> usize {
@@ -268,17 +377,12 @@ impl AudioPlaybackRuntime {
         }
     }
 
-    pub fn metrics(&self) -> DeviceMetrics {
-        DeviceMetrics {
-            captured_samples: 0,
-            played_samples: self.metrics.played_samples.load(Ordering::Relaxed),
-            played_frames: self.metrics.played_frames.load(Ordering::Relaxed),
-            output_level_frame_index: self.metrics.output_level_frame_index.load(Ordering::Relaxed),
-            capture_drops: 0,
-            playback_underruns: self.metrics.playback_underruns.load(Ordering::Relaxed),
-            callback_errors: self.metrics.callback_errors.load(Ordering::Relaxed),
-            output_latency_frames: self.metrics.output_latency_frames.load(Ordering::Relaxed),
-        }
+    pub fn metrics(&self) -> DeviceMetrics { snapshot_metrics(&self.metrics) }
+    pub fn diagnostics_handle(&self) -> DeviceDiagnosticsHandle {
+        DeviceDiagnosticsHandle { shared: Arc::clone(&self.metrics) }
+    }
+    pub fn diagnostic_ring(&self) -> DeviceDiagnosticRing {
+        self.diagnostics_handle().diagnostic_ring()
     }
 
     pub fn drain_device_events(&self) -> Vec<RuntimeEvent> {
@@ -376,17 +480,12 @@ impl AudioDeviceRuntime {
     pub fn output_latency_frames(&self) -> u64 { self.metrics.output_latency_frames.load(Ordering::Acquire) }
     /// Sample-clock frame index at which the most recent RMS level is predicted to be audible.
     pub fn output_level_frame_index(&self) -> u64 { self.metrics.output_level_frame_index.load(Ordering::Acquire) }
-    pub fn metrics(&self) -> DeviceMetrics {
-        DeviceMetrics {
-            captured_samples: self.metrics.captured_samples.load(Ordering::Relaxed),
-            played_samples: self.metrics.played_samples.load(Ordering::Relaxed),
-            played_frames: self.metrics.played_frames.load(Ordering::Relaxed),
-            output_level_frame_index: self.output_level_frame_index(),
-            capture_drops: self.metrics.capture_drops.load(Ordering::Relaxed),
-            playback_underruns: self.metrics.playback_underruns.load(Ordering::Relaxed),
-            callback_errors: self.metrics.callback_errors.load(Ordering::Relaxed),
-            output_latency_frames: self.output_latency_frames(),
-        }
+    pub fn metrics(&self) -> DeviceMetrics { snapshot_metrics(&self.metrics) }
+    pub fn diagnostics_handle(&self) -> DeviceDiagnosticsHandle {
+        DeviceDiagnosticsHandle { shared: Arc::clone(&self.metrics) }
+    }
+    pub fn diagnostic_ring(&self) -> DeviceDiagnosticRing {
+        self.diagnostics_handle().diagnostic_ring()
     }
     /// Drop both streams on a worker thread before opening replacement endpoints.
     pub fn stop(self) { drop(self.input_stream); drop(self.output_stream); }
@@ -500,11 +599,13 @@ fn build_input(device: &Device, epoch: Arc<AtomicU64>, metrics: Arc<SharedMetric
     let error_metrics = Arc::clone(&metrics);
     let callback_epoch = Arc::clone(&epoch);
     let spec = crate::AudioSpec::new(sample_rate, channels, SampleFormat::F32)?;
-    let mut sample_clock = SampleClock::new();
+    let capture_clock_origin = Instant::now();
+    let mut sample_clock = SampleClock::with_origin(capture_clock_origin);
 
     let stream = match format {
         CpalFormat::F32 => device.build_input_stream::<f32, _, _>(&config,
             move |data, _| {
+                let _timing = CallbackTimer::new(&callback_metrics.capture_callback_ns);
                 callback_count.fetch_add(1, Ordering::Relaxed);
                 if data.len() > capacity { callback_metrics.capture_drops.fetch_add(1, Ordering::Relaxed); return; }
                 let Some(mut buffer) = pool.acquire() else { callback_metrics.capture_drops.fetch_add(1, Ordering::Relaxed); return; };
@@ -523,6 +624,7 @@ fn build_input(device: &Device, epoch: Arc<AtomicU64>, metrics: Arc<SharedMetric
             move |_| { error_metrics.input_failed.store(true, Ordering::Release); error_metrics.input_error_pending.store(true, Ordering::Release); error_metrics.callback_errors.fetch_add(1, Ordering::Relaxed); }, None),
         CpalFormat::I16 => device.build_input_stream::<i16, _, _>(&config,
             move |data, _| {
+                let _timing = CallbackTimer::new(&callback_metrics.capture_callback_ns);
                 callback_count.fetch_add(1, Ordering::Relaxed);
                 if data.len() > capacity { callback_metrics.capture_drops.fetch_add(1, Ordering::Relaxed); return; }
                 let Some(mut buffer) = pool.acquire() else { callback_metrics.capture_drops.fetch_add(1, Ordering::Relaxed); return; };
@@ -544,6 +646,7 @@ fn build_input(device: &Device, epoch: Arc<AtomicU64>, metrics: Arc<SharedMetric
             move |_| { error_metrics.input_failed.store(true, Ordering::Release); error_metrics.callback_errors.fetch_add(1, Ordering::Relaxed); }, None),
         CpalFormat::U16 => device.build_input_stream::<u16, _, _>(&config,
             move |data, _| {
+                let _timing = CallbackTimer::new(&callback_metrics.capture_callback_ns);
                 callback_count.fetch_add(1, Ordering::Relaxed);
                 if data.len() > capacity { callback_metrics.capture_drops.fetch_add(1, Ordering::Relaxed); return; }
                 let Some(mut buffer) = pool.acquire() else { callback_metrics.capture_drops.fetch_add(1, Ordering::Relaxed); return; };
@@ -566,7 +669,12 @@ fn build_input(device: &Device, epoch: Arc<AtomicU64>, metrics: Arc<SharedMetric
         other => return Err(AudioError::DeviceFailure(format!("unsupported input sample format: {other:?}"))),
     }.map_err(|e| AudioError::DeviceFailure(e.to_string()))?;
     stream.play().map_err(|e| AudioError::DeviceFailure(e.to_string()))?;
-    Ok((stream, CaptureReceiver { queue: consumer, recycle: pool_return }, spec, callbacks))
+    Ok((stream, CaptureReceiver {
+        queue: consumer,
+        recycle: pool_return,
+        clock_origin: capture_clock_origin,
+        metrics: Arc::clone(&metrics),
+    }, spec, callbacks))
 }
 
 
@@ -608,6 +716,7 @@ fn publish_capture(
         metrics.callback_errors.fetch_add(1, Ordering::Relaxed);
         return;
     }
+    update_queue_depth(&metrics.capture_queue_depth, &metrics.capture_queue_high_water, producer.metrics().queued);
     metrics.captured_samples.fetch_add(valid_samples as u64, Ordering::Relaxed);
 }
 
@@ -636,7 +745,7 @@ fn build_output(device: &Device, epoch: Arc<AtomicU64>, metrics: Arc<SharedMetri
     let config: StreamConfig = supported.into();
     let channels = config.channels;
     let sample_rate = config.sample_rate.0;
-    let (mut queue_producer, mut queue_consumer) = SpscQueue::new(PLAYBACK_CAPACITY)?;
+    let (mut queue_producer, mut queue_consumer) = SpscQueue::new::<QueuedPlaybackBuffer>(PLAYBACK_CAPACITY)?;
     let (mut returned_producer, returned_consumer) = SpscQueue::new(PLAYBACK_CAPACITY)?;
     let outstanding = Arc::new(AtomicUsize::new(0));
     let callback_epoch = Arc::clone(&epoch);
@@ -652,6 +761,7 @@ fn build_output(device: &Device, epoch: Arc<AtomicU64>, metrics: Arc<SharedMetri
     let stream = match format {
         CpalFormat::F32 => device.build_output_stream::<f32, _, _>(&config,
             move |data, info| {
+                let _timing = CallbackTimer::new(&callback_metrics.playback_callback_ns);
                 callback_count.fetch_add(1, Ordering::Relaxed);
                 render_f32(data, &mut queue_consumer, &mut returned_producer, &mut current, &mut offset,
                     &mut seen_epoch, &callback_epoch, &callback_outstanding, &callback_metrics, sample_rate, channels, info);
@@ -659,6 +769,7 @@ fn build_output(device: &Device, epoch: Arc<AtomicU64>, metrics: Arc<SharedMetri
             move |_| { error_metrics.output_failed.store(true, Ordering::Release); error_metrics.output_error_pending.store(true, Ordering::Release); error_metrics.callback_errors.fetch_add(1, Ordering::Relaxed); }, None),
         CpalFormat::I16 => device.build_output_stream::<i16, _, _>(&config,
             move |data, info| {
+                let _timing = CallbackTimer::new(&callback_metrics.playback_callback_ns);
                 callback_count.fetch_add(1, Ordering::Relaxed);
                 render_i16(data, &mut queue_consumer, &mut returned_producer, &mut current, &mut offset,
                     &mut seen_epoch, &callback_epoch, &callback_outstanding, &callback_metrics, sample_rate, channels, info);
@@ -666,6 +777,7 @@ fn build_output(device: &Device, epoch: Arc<AtomicU64>, metrics: Arc<SharedMetri
             move |_| { error_metrics.output_failed.store(true, Ordering::Release); error_metrics.output_error_pending.store(true, Ordering::Release); error_metrics.callback_errors.fetch_add(1, Ordering::Relaxed); }, None),
         CpalFormat::U16 => device.build_output_stream::<u16, _, _>(&config,
             move |data, info| {
+                let _timing = CallbackTimer::new(&callback_metrics.playback_callback_ns);
                 callback_count.fetch_add(1, Ordering::Relaxed);
                 render_u16(data, &mut queue_consumer, &mut returned_producer, &mut current, &mut offset,
                     &mut seen_epoch, &callback_epoch, &callback_outstanding, &callback_metrics, sample_rate, channels, info);
@@ -675,14 +787,17 @@ fn build_output(device: &Device, epoch: Arc<AtomicU64>, metrics: Arc<SharedMetri
     }.map_err(|e| AudioError::DeviceFailure(e.to_string()))?;
     stream.play().map_err(|e| AudioError::DeviceFailure(e.to_string()))?;
     let spec = crate::AudioSpec::new(sample_rate, channels, SampleFormat::F32)?;
-    let sender = PlaybackSender { queue: queue_producer, returned: returned_consumer, outstanding,
-        turn_epoch: epoch, capacity: PLAYBACK_CAPACITY, channels };
+    let sender = PlaybackSender {
+        queue: queue_producer, returned: returned_consumer, outstanding,
+        turn_epoch: epoch, capacity: PLAYBACK_CAPACITY, channels,
+        metrics: Arc::clone(&metrics),
+    };
     Ok((stream, sender, spec, callbacks))
 }
 
 fn render_f32(
-    data: &mut [f32], queue: &mut SpscConsumer<AudioBuffer>, returned: &mut SpscProducer<AudioBuffer>,
-    current: &mut Option<AudioBuffer>, offset: &mut usize, seen_epoch: &mut u64, epoch: &AtomicU64,
+    data: &mut [f32], queue: &mut SpscConsumer<QueuedPlaybackBuffer>, returned: &mut SpscProducer<AudioBuffer>,
+    current: &mut Option<QueuedPlaybackBuffer>, offset: &mut usize, seen_epoch: &mut u64, epoch: &AtomicU64,
     outstanding: &AtomicUsize, metrics: &SharedMetrics, sample_rate: u32, channels: u16, info: &cpal::OutputCallbackInfo,
 ) {
     let active = epoch.load(Ordering::Acquire);
@@ -709,8 +824,8 @@ fn render_f32(
 }
 
 fn render_i16(
-    data: &mut [i16], queue: &mut SpscConsumer<AudioBuffer>, returned: &mut SpscProducer<AudioBuffer>,
-    current: &mut Option<AudioBuffer>, offset: &mut usize, seen_epoch: &mut u64, epoch: &AtomicU64,
+    data: &mut [i16], queue: &mut SpscConsumer<QueuedPlaybackBuffer>, returned: &mut SpscProducer<AudioBuffer>,
+    current: &mut Option<QueuedPlaybackBuffer>, offset: &mut usize, seen_epoch: &mut u64, epoch: &AtomicU64,
     outstanding: &AtomicUsize, metrics: &SharedMetrics, sample_rate: u32, channels: u16, info: &cpal::OutputCallbackInfo,
 ) {
     let active = epoch.load(Ordering::Acquire);
@@ -740,8 +855,8 @@ fn render_i16(
 }
 
 fn render_u16(
-    data: &mut [u16], queue: &mut SpscConsumer<AudioBuffer>, returned: &mut SpscProducer<AudioBuffer>,
-    current: &mut Option<AudioBuffer>, offset: &mut usize, seen_epoch: &mut u64, epoch: &AtomicU64,
+    data: &mut [u16], queue: &mut SpscConsumer<QueuedPlaybackBuffer>, returned: &mut SpscProducer<AudioBuffer>,
+    current: &mut Option<QueuedPlaybackBuffer>, offset: &mut usize, seen_epoch: &mut u64, epoch: &AtomicU64,
     outstanding: &AtomicUsize, metrics: &SharedMetrics, sample_rate: u32, channels: u16, info: &cpal::OutputCallbackInfo,
 ) {
     let active = epoch.load(Ordering::Acquire);
@@ -771,12 +886,13 @@ fn render_u16(
 }
 
 fn next_sample(
-    queue: &mut SpscConsumer<AudioBuffer>, returned: &mut SpscProducer<AudioBuffer>,
-    current: &mut Option<AudioBuffer>, offset: &mut usize, _epoch: u64,
+    queue: &mut SpscConsumer<QueuedPlaybackBuffer>, returned: &mut SpscProducer<AudioBuffer>,
+    current: &mut Option<QueuedPlaybackBuffer>, offset: &mut usize, _epoch: u64,
     _outstanding: &AtomicUsize, underrun_recorded: &mut bool, metrics: &SharedMetrics,
 ) -> f32 {
     loop {
-        if let Some(buffer) = current.as_ref() {
+        if let Some(entry) = current.as_ref() {
+            let buffer = &entry.buffer;
             if *offset < buffer.valid_samples() {
                 let value = buffer.f32().ok().and_then(|samples| samples.get(*offset)).copied().unwrap_or(0.0);
                 *offset += 1;
@@ -786,7 +902,13 @@ fn next_sample(
             *offset = 0;
         }
         match queue.try_pop() {
-            Some(buffer) => *current = Some(buffer),
+            Some(entry) => {
+                metrics.playback_queue_age_ns.record_ns(
+                    entry.enqueued_at.elapsed().as_nanos().min(u128::from(u64::MAX)) as u64,
+                );
+                update_queue_depth(&metrics.playback_queue_depth, &metrics.playback_queue_high_water, queue.metrics().queued);
+                *current = Some(entry);
+            }
             None => {
                 if !*underrun_recorded {
                     metrics.playback_underruns.fetch_add(1, Ordering::Relaxed);
@@ -799,22 +921,23 @@ fn next_sample(
 }
 
 fn return_stale(
-    current: &mut Option<AudioBuffer>, queue: &mut SpscConsumer<AudioBuffer>,
+    current: &mut Option<AudioBuffer>, queue: &mut SpscConsumer<QueuedPlaybackBuffer>,
     returned: &mut SpscProducer<AudioBuffer>, offset: &mut usize, metrics: &SharedMetrics,
 ) {
     return_buffer(current, returned, metrics);
     *offset = 0;
-    while let Some(buffer) = queue.try_pop() {
-        if let Err(buffer) = returned.try_push(buffer) {
+    while let Some(entry) = queue.try_pop() {
+        if let Err(buffer) = returned.try_push(entry.buffer) {
             std::mem::forget(buffer);
             metrics.callback_errors.fetch_add(1, Ordering::Relaxed);
         }
     }
+    update_queue_depth(&metrics.playback_queue_depth, &metrics.playback_queue_high_water, queue.metrics().queued);
 }
 
-fn return_buffer(current: &mut Option<AudioBuffer>, returned: &mut SpscProducer<AudioBuffer>, metrics: &SharedMetrics) {
-    if let Some(buffer) = current.take() {
-        if let Err(buffer) = returned.try_push(buffer) {
+fn return_buffer(current: &mut Option<QueuedPlaybackBuffer>, returned: &mut SpscProducer<AudioBuffer>, metrics: &SharedMetrics) {
+    if let Some(entry) = current.take() {
+        if let Err(buffer) = returned.try_push(entry.buffer) {
             // Prevent a real-time deallocation if the bounded in-flight invariant is violated.
             std::mem::forget(buffer);
             metrics.callback_errors.fetch_add(1, Ordering::Relaxed);

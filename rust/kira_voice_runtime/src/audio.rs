@@ -76,7 +76,10 @@ impl AudioFrame {
 pub struct SampleClock { origin: Instant, next_sample_index: u64, next_sequence: u64 }
 impl Default for SampleClock { fn default() -> Self { Self::new() } }
 impl SampleClock {
-    pub fn new() -> Self { Self { origin: Instant::now(), next_sample_index: 0, next_sequence: 0 } }
+    pub fn new() -> Self { Self::with_origin(Instant::now()) }
+    pub fn with_origin(origin: Instant) -> Self {
+        Self { origin, next_sample_index: 0, next_sequence: 0 }
+    }
     pub fn stamp(&mut self, frames: usize, turn_epoch: u64) -> AudioResult<FrameMetadata> {
         let count = u64::try_from(frames).map_err(|_| AudioError::InvalidConfiguration("frame count exceeds clock range"))?;
         let first_sample_index = self.next_sample_index;
