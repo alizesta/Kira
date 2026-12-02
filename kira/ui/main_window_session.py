@@ -760,10 +760,17 @@ class SessionController(WindowFeatureController):
             if str(text).strip():
                 previous_timestamp = getattr(self, "_history_message_created_at", None)
                 self._history_message_created_at = str(item.get("created_at") or "")
+                metadata = item.get("metadata")
+                metadata = metadata if isinstance(metadata, dict) else {}
+                previous_turn_id = getattr(self.context.session, "_chat_action_turn_id", None)
+                self.context.session._chat_action_turn_id = str(
+                    metadata.get("turn_id") or metadata.get("request_id") or ""
+                )
                 try:
                     self.add_chat(role, text)
                 finally:
                     self._history_message_created_at = previous_timestamp
+                    self.context.session._chat_action_turn_id = previous_turn_id
                 shown += 1
         if shown:
             self.add_chat("system", self.t("history_restored"))
