@@ -607,15 +607,15 @@ class AttachmentsVisionController(WindowFeatureController):
                 self.feature_controller("runtime").stop_listener()
 
         if not enabled:
-            self.context.views.game_mode_btn.setToolTip("Eye Mode خاموش است؛ برای دیدن صفحه کلیک کن")
+            self.context.views.game_mode_btn.setToolTip("Eye Vision · Eye Mode خاموش است؛ برای دیدن صفحه کلیک کن")
             if announce:
                 self.feature_controller("session").add_chat("system", "Eye Mode خاموش شد؛ ضبط صفحه، تحلیل و ارسال فریم‌ها متوقف شدند.")
         elif self.context.services.game_mode_application_service.is_story(self.context.state._game_mode_profile):
-            self.context.views.game_mode_btn.setToolTip("Eye Mode روشن است · Story audio فعال")
+            self.context.views.game_mode_btn.setToolTip("Eye Vision · Eye Mode روشن است · Story audio فعال")
             if announce:
                 self.feature_controller("session").add_chat("system", "Eye Mode روشن شد؛ تصویر مانیتور انتخاب‌شده به‌صورت زنده و با رعایت محدودیت‌های حریم خصوصی بررسی می‌شود.")
         else:
-            self.context.views.game_mode_btn.setToolTip("Eye Mode روشن است · حالت امن")
+            self.context.views.game_mode_btn.setToolTip("Eye Vision · Eye Mode روشن است · حالت امن")
             if announce:
                 self.feature_controller("session").add_chat("system", "Eye Mode روشن شد؛ تصویر مانیتور انتخاب‌شده فقط‌خواندنی تحلیل می‌شود.")
         if enabled and vision_allowed and announce:
