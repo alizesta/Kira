@@ -27,6 +27,10 @@ The consumer reports closed only after the producer endpoint is dropped and all
 published items are drained. Dropping the consumer makes future producer pushes
 return the original item. Once both endpoints are dropped, unread queued items are
 destroyed exactly once when the final shared queue allocation is released.
+The consumer reports closed only after the producer endpoint is dropped and all
+published items are drained. Dropping the consumer makes future producer pushes
+return the original item. Once both endpoints are dropped, unread queued items are
+destroyed exactly once when the final shared queue allocation is released.
 
 create_buffer_pool allocates a fixed set of same-format PCM buffers before streaming.
 The device callback owns BufferPoolAcquire; one downstream worker owns
