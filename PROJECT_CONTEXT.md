@@ -258,3 +258,5 @@ Local-only speech stack: Qwen3-ASR primary STT, faster-whisper local fallback, P
 - Ordinary natural-language messages stay in the normal Gemini chat by default. Kode is entered through explicit Kode commands; words such as «خبر», «درست» or «eye vision» are not local mode switches.
 - Automatic one-shot web search is disabled. Explicit `/web` remains available; Gemini may also request the registered web tools through ToolAgent function calling.
 - Empty cancellation results are converted to a short user-visible cancellation reply. Kode suppresses late completion/error output after a user stop.
+
+- ToolAgent auto mode uses a compact, category-neutral capability index; keyword detection and deterministic fast-command parsing do not select or execute tools. Gemini must explicitly request escalation before tool schemas are exposed.
