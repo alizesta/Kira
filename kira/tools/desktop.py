@@ -589,6 +589,19 @@ class DesktopTools:
         self._pending_closes: dict[str, dict] = {}
 
     @staticmethod
+    def _stem(window: dict) -> str:
+        """Return a normalized executable name without its Windows .exe suffix."""
+        executable = str(window.get("process") or "").strip()
+        if not executable:
+            executable = str(window.get("exe") or "").strip()
+        # Window metadata may contain either a bare process name or a full
+        # Windows path. Split both slash styles even when tests run off Windows.
+        executable = executable.replace("\\", "/").rsplit("/", 1)[-1]
+        if executable.casefold().endswith(".exe"):
+            executable = executable[:-4]
+        return _fa(executable).replace(" ", "")
+
+    @staticmethod
     def _same_process(expected: dict, current: dict) -> bool:
         if str(expected.get("name") or "").casefold() != str(current.get("name") or "").casefold():
             return False
