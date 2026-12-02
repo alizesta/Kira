@@ -3,7 +3,7 @@ use crate::{create_buffer_pool, AudioBuffer, AudioError, AudioFrame, AudioResult
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{Device, SampleFormat as CpalFormat, Stream, StreamConfig};
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -62,6 +62,14 @@ pub struct DeviceMetrics {
     pub playback_queue_high_water: usize,
 }
 
+fn monotonic_now_ns() -> u64 {
+    static ORIGIN: OnceLock<Instant> = OnceLock::new();
+    ORIGIN.get_or_init(Instant::now)
+        .elapsed()
+        .as_nanos()
+        .min(u128::from(u64::MAX)) as u64
+}
+
 #[derive(Default)]
 struct SharedMetrics {
     input_error_pending: AtomicBool,
@@ -83,6 +91,9 @@ struct SharedMetrics {
     playback_queue_age_ns: DiagnosticRing,
     dsp_processing_ns: DiagnosticRing,
     first_audio_latency_ns: DiagnosticRing,
+    barge_in_started_ns: AtomicU64,
+    barge_in_latency_ns: DiagnosticRing,
+    level_tap_ns: DiagnosticRing,
     capture_queue_depth: AtomicUsize,
     playback_queue_depth: AtomicUsize,
     capture_queue_high_water: AtomicUsize,
@@ -110,6 +121,8 @@ fn snapshot_metrics(shared: &SharedMetrics) -> DeviceMetrics {
         playback_queue_age: shared.playback_queue_age_ns.quantiles(),
         dsp_processing: shared.dsp_processing_ns.quantiles(),
         first_audio_latency: shared.first_audio_latency_ns.quantiles(),
+        barge_in_latency: shared.barge_in_latency_ns.quantiles(),
+        level_tap: shared.level_tap_ns.quantiles(),
         capture_queue_depth: shared.capture_queue_depth.load(Ordering::Relaxed),
         playback_queue_depth: shared.playback_queue_depth.load(Ordering::Relaxed),
         capture_queue_high_water: shared.capture_queue_high_water.load(Ordering::Relaxed),
@@ -131,6 +144,8 @@ impl DeviceDiagnosticsHandle {
             playback_queue_age_ns: self.shared.playback_queue_age_ns.samples(),
             dsp_processing_ns: self.shared.dsp_processing_ns.samples(),
             first_audio_latency_ns: self.shared.first_audio_latency_ns.samples(),
+            barge_in_latency_ns: self.shared.barge_in_latency_ns.samples(),
+            level_tap_ns: self.shared.level_tap_ns.samples(),
         }
     }
 
@@ -140,6 +155,14 @@ impl DeviceDiagnosticsHandle {
 
     pub fn record_first_audio_latency_ns(&self, duration_ns: u64) {
         self.shared.first_audio_latency_ns.record_ns(duration_ns);
+    }
+
+    pub fn mark_barge_in_started(&self) {
+        self.shared.barge_in_started_ns.store(monotonic_now_ns(), Ordering::Release);
+    }
+
+    pub fn record_level_tap_ns(&self, duration_ns: u64) {
+        self.shared.level_tap_ns.record_ns(duration_ns);
     }
 }
 
@@ -357,6 +380,7 @@ pub struct AudioPlaybackRuntime {
 impl AudioPlaybackRuntime {
     pub fn open(output: Option<EndpointId>, epoch: u64) -> AudioResult<Self> {
         let owner_guard = DeviceOwnerGuard::acquire()?;
+        let _ = monotonic_now_ns();
         let host = cpal::default_host();
         let metrics = Arc::new(SharedMetrics::default());
         let turn_epoch = Arc::new(AtomicU64::new(epoch));
@@ -454,6 +478,7 @@ impl AudioDeviceRuntime {
     /// One selected endpoint attempt plus one Windows-default retry per direction.
     pub fn open(input: Option<EndpointId>, output: Option<EndpointId>, epoch: u64) -> AudioResult<Self> {
         let owner_guard = DeviceOwnerGuard::acquire()?;
+        let _ = monotonic_now_ns();
         let host = cpal::default_host();
         let metrics = Arc::new(SharedMetrics::default());
         let turn_epoch = Arc::new(AtomicU64::new(epoch));
@@ -981,6 +1006,10 @@ fn return_stale(
         }
     }
     update_queue_depth(&metrics.playback_queue_depth, &metrics.playback_queue_high_water, queue.metrics().queued);
+    let interrupt_started = metrics.barge_in_started_ns.swap(0, Ordering::AcqRel);
+    if interrupt_started > 0 {
+        metrics.barge_in_latency_ns.record_ns(monotonic_now_ns().saturating_sub(interrupt_started));
+    }
 }
 
 fn return_buffer(current: &mut Option<QueuedPlaybackBuffer>, returned: &mut SpscProducer<AudioBuffer>, metrics: &SharedMetrics) {

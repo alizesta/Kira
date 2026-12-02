@@ -351,7 +351,11 @@ impl PyTtsRuntime {
     fn poll_levels(&self, py: Python<'_>) -> PyResult<Py<PyDict>> {
         let device = self.device.as_ref()
             .ok_or_else(|| PyRuntimeError::new_err("TTS runtime is closed"))?;
+        let level_tap_started = Instant::now();
         let snapshot = device.poll_levels();
+        device.diagnostics_handle().record_level_tap_ns(
+            level_tap_started.elapsed().as_nanos().min(u128::from(u64::MAX)) as u64,
+        );
         let channels = usize::from(device.output_spec.channels()).max(1);
         let hop_frames = (device.output_spec.sample_rate_hz() as u64 * 40 / 1000).max(1);
         let mut level = 0.0f32;
@@ -425,6 +429,14 @@ impl PyTtsRuntime {
             dict.set_item("first_audio_p50_ns", metrics.first_audio_latency.p50_ns)?;
             dict.set_item("first_audio_p95_ns", metrics.first_audio_latency.p95_ns)?;
             dict.set_item("first_audio_p99_ns", metrics.first_audio_latency.p99_ns)?;
+            dict.set_item("barge_in_samples", metrics.barge_in_latency.samples)?;
+            dict.set_item("barge_in_p50_ns", metrics.barge_in_latency.p50_ns)?;
+            dict.set_item("barge_in_p95_ns", metrics.barge_in_latency.p95_ns)?;
+            dict.set_item("barge_in_p99_ns", metrics.barge_in_latency.p99_ns)?;
+            dict.set_item("level_tap_samples", metrics.level_tap.samples)?;
+            dict.set_item("level_tap_p50_ns", metrics.level_tap.p50_ns)?;
+            dict.set_item("level_tap_p95_ns", metrics.level_tap.p95_ns)?;
+            dict.set_item("level_tap_p99_ns", metrics.level_tap.p99_ns)?;
             dict.set_item("playback_queue_depth", metrics.playback_queue_depth)?;
             dict.set_item("playback_queue_high_water", metrics.playback_queue_high_water)?;
             let ring = device.diagnostic_ring();
@@ -432,6 +444,8 @@ impl PyTtsRuntime {
             samples.set_item("playback_callback_ns", ring.playback_callback_ns)?;
             samples.set_item("playback_queue_age_ns", ring.playback_queue_age_ns)?;
             samples.set_item("first_audio_latency_ns", ring.first_audio_latency_ns)?;
+            samples.set_item("barge_in_latency_ns", ring.barge_in_latency_ns)?;
+            samples.set_item("level_tap_ns", ring.level_tap_ns)?;
             samples.set_item("dsp_processing_ns", ring.dsp_processing_ns)?;
             dict.set_item("diagnostic_samples", samples)?;
         }
