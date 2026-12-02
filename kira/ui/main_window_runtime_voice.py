@@ -165,7 +165,7 @@ class RuntimeVoiceMixin:
         """Publish the active route through the typed Voice facade."""
         service = getattr(self.context.services, "voice_application_service", None)
         backend = getattr(service, "backend", None)
-        set_route = getattr(backend, "set_route", None)
+        set_route = getattr(backend, "record_route_state", None)
         if callable(set_route):
             try:
                 return set_route(route, reason)
