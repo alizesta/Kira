@@ -7,6 +7,9 @@ mod error;
 mod events;
 mod lifecycle;
 mod devices;
+pub mod dsp;
+pub mod vad;
+pub mod turn;
 pub use audio::{AudioBuffer, AudioFrame, AudioSpec, FrameMetadata, SampleClock, SampleFormat};
 pub use buffer::{create_buffer_pool, BufferPoolAcquire, BufferPoolReturn, QueueMetrics, SpscQueue, SpscConsumer, SpscProducer};
 pub use config::{OverflowPolicy, RuntimeConfig, UnderrunPolicy};
@@ -16,3 +19,7 @@ pub use events::{RuntimeCommand, RuntimeEvent, RuntimeRoute, TtsRequest};
 pub use lifecycle::RuntimeState;
 
 pub use devices::{enumerate_devices, AudioDeviceRuntime, CaptureReceiver, DeviceDescriptor, DeviceMetrics, DeviceMonitor, EndpointDirection, EndpointId, PlaybackSender};
+
+pub use dsp::{duplicate_mono, mix_to_mono, normalize_f32, resample_linear, resampled_frame_count, LinearResampler, PcmFramer};
+pub use turn::{TurnHoldBuffer, TurnHoldConfig, TurnHoldStatus, DEFAULT_MAX_HOLD};
+pub use vad::{SpeechEvent, SpeechEventKind, SpectralNoiseReducer, VadConfig, VadSegmenter};
