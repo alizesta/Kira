@@ -6,13 +6,9 @@ settings) only after building the optional Rust extension and accepting parity.
 """
 from __future__ import annotations
 
-import array
 import functools
 import importlib
-import io
 import os
-import sys
-import wave
 
 
 def rust_enabled(settings=None) -> bool:
@@ -50,42 +46,17 @@ def call_rust(name, *args, settings=None):
 def apply_audio_effects_wav(payload, profile, settings=None):
     if not payload or not rust_enabled(settings):
         return None
-    if abs(float(profile.get("gain_db", 0.0))) < 1e-5 and abs(float(profile.get("pitch_semitones", 0.0))) < 0.025:
+    gain_db = float(profile.get("gain_db", 0.0))
+    pitch_semitones = float(profile.get("pitch_semitones", 0.0))
+    if abs(gain_db) < 1e-5 and abs(pitch_semitones) < 0.025:
         return bytes(payload)
-    try:
-        with wave.open(io.BytesIO(bytes(payload)), "rb") as source:
-            channels = source.getnchannels()
-            width = source.getsampwidth()
-            rate = source.getframerate()
-            if source.getcomptype() != "NONE" or width != 2:
-                return None
-            samples = array.array("h")
-            samples.frombytes(source.readframes(source.getnframes()))
-        if sys.byteorder != "little":
-            samples.byteswap()
-        result = call_rust(
-            "apply_pcm_effects_i16",
-            samples.tolist(),
-            int(channels),
-            float(profile.get("gain_db", 0.0)),
-            float(profile.get("pitch_semitones", 0.0)),
-            settings=settings,
-        )
-        if result is None:
-            return None
-        output_samples = array.array("h", result)
-        if sys.byteorder != "little":
-            output_samples.byteswap()
-        output = io.BytesIO()
-        with wave.open(output, "wb") as target:
-            target.setnchannels(channels)
-            target.setsampwidth(2)
-            target.setframerate(rate)
-            target.writeframes(output_samples.tobytes())
-        return output.getvalue()
-    except (OSError, EOFError, ValueError, TypeError, wave.Error):
-        return None
-
+    return call_rust(
+        "apply_audio_effects_wav",
+        bytes(payload),
+        gain_db,
+        pitch_semitones,
+        settings=settings,
+    )
 
 def new_stream_splitter(settings=None):
     if not rust_enabled(settings):
