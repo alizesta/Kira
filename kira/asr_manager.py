@@ -175,6 +175,16 @@ class ShenavaASRAdapter:
             raise ASRError("inference_failed", f"اجرای شنوا ناموفق بود: {type(exc).__name__}: {exc}",
                            engine_id=self.engine_id, model_id=model_id) from exc
 
+    def submit_async(self, audio, sample_rate, model_id):
+        worker = self._runtime_worker
+        if worker is None:
+            return None
+        return worker.submit_async(audio, sample_rate, model_id)
+
+    def poll_events(self):
+        worker = self._runtime_worker
+        return worker.poll_events() if worker is not None else []
+
     def transcribe_file(self, path, model_id):
         if not self._native_enabled():
             from . import local_voice
@@ -389,6 +399,41 @@ class ASRManager:
                                  engine_id=engine_id, model_id=model_id)
                 self._state, self._last_error = "failed", error
                 raise error from exc
+
+    @property
+    def supports_async(self):
+        with self._lock:
+            adapter = self._active_adapter
+            return callable(getattr(adapter, "submit_async", None)) and callable(
+                getattr(adapter, "poll_events", None)
+            )
+
+    def submit_async(self, audio, sample_rate, settings=None):
+        with self._lock:
+            engine_id, model_id = self._ensure_selected(settings)
+            adapter = self._active_adapter
+            submit = getattr(adapter, "submit_async", None)
+            if not callable(submit):
+                return None
+            try:
+                return submit(audio, int(sample_rate), model_id)
+            except ASRError:
+                raise
+            except Exception as exc:
+                raise ASRError(
+                    "inference_failed",
+                    f"ارسال قطعه به صف native ASR ناموفق بود: {type(exc).__name__}: {exc}",
+                    engine_id=engine_id,
+                    model_id=model_id,
+                ) from exc
+
+    def poll_events(self):
+        with self._lock:
+            adapter = self._active_adapter
+            poll = getattr(adapter, "poll_events", None) if adapter is not None else None
+            if not callable(poll):
+                return []
+            return poll()
 
     def transcribe_file(self, path, settings=None):
         with self._lock:
