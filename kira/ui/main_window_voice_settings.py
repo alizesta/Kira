@@ -1175,44 +1175,12 @@ class VoiceSettingsController(WindowFeatureController):
         )
 
     def collect_voice_settings(self):
-        s = self.context.services.settings
-        page = self.context.views.voice_page
-        backend_control = getattr(page, "tts_backend", None)
-        selected_backend = str(
-            backend_control.currentData()
-            if backend_control is not None
-            else (s.get("default_tts_backend") or "piper")
-        ).strip().lower()
-        if selected_backend not in ("piper", "kitten", "gemini_cloud"):
-            selected_backend = str(s.get("default_tts_backend") or "piper").strip().lower()
-        # Keep the legacy local-engine key synchronized for old callers. The
-        # chat TTS route is controlled only by default_tts_backend.
-        selected_local_engine = (
-            selected_backend
-            if selected_backend in ("piper", "kitten")
-            else str(s.get("tts_engine") or "piper").strip().lower()
+        from ..voice_backend.settings_map import apply_page_values
+
+        apply_page_values(
+            self.context.services.settings,
+            self.context.views.voice_page,
         )
-        s.update({
-            "voice_rate": page.rate.value(),
-            "voice_volume": page.volume.value() / 100.0,
-            "output_device": page.out_device.currentData() or "",
-            "mic_device": page.mic_device.currentData() or "",
-            "mic_gain": page.mic_gain.value(),
-            "mic_sensitivity": page.mic_sens.value(),
-            "stt_language": page.stt_lang.currentText(),
-            "stream_speech": page.stream_chk.isChecked(),
-            "voice_engine": page.voice_engine.currentData() or "local",
-            "tts_engine": selected_local_engine,
-            "default_tts_backend": selected_backend,
-            "gemini_voice": page.gemini_voice.currentData() or "Zephyr",
-            "kitten_model": page.kitten_model.currentData() or "mini",
-            "gemini_live_provider": page.gemini_provider.currentData() or "",
-            "gemini_live_model": page.gemini_model.currentText().strip() or "gemini-3.8-live",
-            "voice_local_fallback": page.local_fallback_chk.isChecked(),
-            "local_voice_asr_backend": page.asr_backend.currentData() or "",
-            "local_voice_asr_model": page.asr_model.currentData() or "",
-            "realtime_asr_enabled": page.real_time_asr_chk.isChecked(),
-        })
 
     def autosave_voice(self):
         """Voice sliders / devices are saved as soon as they are changed (the Save button is not needed for them)."""
