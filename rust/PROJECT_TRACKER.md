@@ -207,7 +207,13 @@ Crate/module names are a starting proposal, not permission to duplicate an exist
 
 ## Voice Task 1C — Native Persian Ezafe
 
-**Status:** [~] - @Agent — CLAIMED; IMPLEMENTATION UNDERWAY (TASKS 1B AND 0B DEPENDENCIES MET; MODEL LICENSE / PINNED ONNX RUNTIME HOST DETAILS STILL UNDER REVIEW).
+**Status:** [~] - @Agent — CLAIMED; IMPLEMENTATION UNDERWAY.
+
+**Dependency register (recorded before implementation)**
+- `tokenizers = 0.21.4` (Apache-2.0; default features disabled) for the existing fast-tokenizer JSON and byte-offset mappings.
+- `ort = 2.0.0-rc.10` (MIT OR Apache-2.0; ONNX Runtime 1.22.0; Rust 1.81 MSRV) in a separate worker process, with `std`, `download-binaries`, and `copy-dylibs` features. This pins a Rust-1.85-compatible ORT build and isolates its DLL from Python's independently installed ONNX Runtime.
+- `serde = 1` and `serde_json = 1` (MIT OR Apache-2.0) for bounded JSON-lines worker IPC.
+- No model weights are bundled. The Hugging Face model-card license is not declared in the inspected model metadata; redistribution/use terms remain an explicit owner legal-review item. The worker accepts cache paths and does not download model files.
 
 **Depends on:** Voice Task 1B and Voice Task 0B.
 
