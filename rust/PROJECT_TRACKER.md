@@ -387,7 +387,7 @@ Crate/module names are a starting proposal, not permission to duplicate an exist
 
 ## Voice Task 6A — Gemini Live on the Shared Device Owner
 
-**Status:** [ ] BLOCKED — AFTER TASK 2
+**Status:** [~] — @Tina; Task 1/2 and Task 3 framing dependencies are implemented; building the Gemini Live packet bridge on the shared full-duplex device owner. Preserve Python SDK/video/transcript flow; owner build/hardware acceptance pending.
 
 **Depends on:** Voice Task 1 and Voice Task 2; integrate Task 3 framing where appropriate.
 
