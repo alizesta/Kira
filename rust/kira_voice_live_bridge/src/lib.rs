@@ -689,8 +689,8 @@ impl PyGeminiLiveTransport {
         Ok(Self { transport: Some(transport) })
     }
 
-    fn send_video_frame(&self, jpeg: &[u8]) -> bool {
-        self.transport.as_ref().is_some_and(|transport| transport.send_video_frame(jpeg))
+    fn send_video_frame(&self, jpeg: Vec<u8>) -> bool {
+        self.transport.as_ref().is_some_and(|transport| transport.send_video_frame(&jpeg))
     }
 
     fn clear_video_frame(&self) {
