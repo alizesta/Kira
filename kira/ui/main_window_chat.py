@@ -61,7 +61,15 @@ class ChatController(WindowFeatureController):
             return
         with self.feature_controller("session")._as(session):
             session.application_request_id = request.request_id
-            self._process_chat_request(request.text, list(request.attachments), request.voice)
+            session.application_turn_id = str(
+                request.metadata.get("turn_id") or request.request_id
+            )
+            self._process_chat_request(
+                request.text,
+                list(request.attachments),
+                request.voice,
+                _replace_user=bool(request.metadata.get("replace_user")),
+            )
 
     def _on_chat_application_event(self, event):
         session = self.context.services.session_manager.get_session(event.session_id)
