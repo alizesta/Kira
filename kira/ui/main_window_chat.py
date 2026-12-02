@@ -191,7 +191,8 @@ class ChatController(WindowFeatureController):
 
         QTimer.singleShot(0, run)
 
-    def submit(self, text, attachments=None, _voice=None, *, _eye_detail=False):
+    def submit(self, text, attachments=None, _voice=None, *, _eye_detail=False,
+               _replace_user=False, _turn_id=None):
         if self.context.state.cur.status in ("closing", "closed", "failed"):
             return
         if _voice is None:
