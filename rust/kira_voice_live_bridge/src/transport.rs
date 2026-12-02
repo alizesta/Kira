@@ -378,6 +378,7 @@ async fn run_one_session(
     }
 
     let mut output_tail = Vec::<u8>::with_capacity(OUTPUT_PACKET_BYTES * 2);
+    let mut output_epoch = control.audio_shared.turn_epoch.load(Ordering::Acquire);
     let mut input_transcript = String::new();
     let mut output_transcript = String::new();
     let mut input_language = String::new();
@@ -395,6 +396,11 @@ async fn run_one_session(
         }
         tokio::select! {
             _ = send_tick.tick() => {
+                let current_epoch = control.audio_shared.turn_epoch.load(Ordering::Acquire);
+                if current_epoch != output_epoch {
+                    output_tail.clear();
+                    output_epoch = current_epoch;
+                }
                 if pending_response_since.is_some_and(|started| started.elapsed() >= TURN_RESPONSE_TIMEOUT) {
                     return SessionExit::Reconnect("Gemini Live produced no response after finalized input transcription".to_owned());
                 }
