@@ -291,6 +291,33 @@ class VoiceApplicationServiceTests(unittest.TestCase):
         self.assertEqual(self.service.tts_bridge.default_engine, "cloud")
         self.assertEqual(calls[0][0], "hello")
 
+    def test_switching_chat_tts_back_to_piper_restores_local_speech_and_streaming(self):
+        from kira.tts_bridge import CallableTTSBackend
+
+        cloud_calls = []
+        cloud = CallableTTSBackend(
+            lambda: [{"id": "cloud-voice", "name": "Cloud"}],
+            lambda text, **kwargs: cloud_calls.append((text, kwargs)) or "cloud-result",
+        )
+        self.service.register_tts_backend("cloud", cloud)
+        self.service.set_default_tts_backend("cloud")
+        self.service.stream_reset(character_id="kira")
+        self.service.stream_text("Cloud reply", character_id="kira")
+        self.service.stream_end()
+        self.assertEqual(cloud_calls[0][0], "Cloud reply")
+
+        self.service.set_default_tts_backend("piper")
+        self.assertEqual(self.service.settings["default_tts_backend"], "piper")
+        self.assertEqual(self.service.settings["tts_engine"], "piper")
+        self.service.speak("پاسخ فارسی با پایپر", character_id="kira")
+        self.service.stream_reset(character_id="kira")
+        self.service.stream_text("پاسخ جریانی پایپر", character_id="kira")
+        self.service.stream_end()
+
+        self.assertEqual(self.speaker.spoken[-1][0], "پاسخ فارسی با پایپر")
+        self.assertEqual(self.speaker.streamed[-1], ("پاسخ جریانی پایپر", False))
+        self.assertEqual(self.speaker.end_count, 1)
+
     def test_default_backend_can_be_switched_after_cloud_registration(self):
         from kira.tts_bridge import CallableTTSBackend
 
