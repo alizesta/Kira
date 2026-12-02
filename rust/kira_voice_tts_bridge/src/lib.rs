@@ -131,6 +131,9 @@ impl PyTtsRuntime {
             .map_err(|error| PyRuntimeError::new_err(error.to_string()))?;
         let device = self.device.as_ref()
             .ok_or_else(|| PyRuntimeError::new_err("TTS runtime is closed"))?;
+        if self.playback_active && device.playback.outstanding() > 0 {
+            device.diagnostics_handle().mark_barge_in_started();
+        }
         device.begin_playback_turn(turn_epoch);
         self.scheduled_frame_cursor = device.poll_levels().played_frame_index;
         self.active_turn_epoch = turn_epoch;

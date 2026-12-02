@@ -190,6 +190,7 @@ impl LiveAudioRuntime {
     }
 
     pub fn interrupt(&self) -> AudioResult<u64> {
+        self.diagnostics.mark_barge_in_started();
         // Advance the epoch before clearing the queue. A concurrent submitter
         // can then only enqueue with the old epoch (and will be rejected), or
         // the new epoch; the device worker discards every stale packet.
