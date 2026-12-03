@@ -78,6 +78,6 @@ Do not infer results from browser-only rendering. Record both hosts independentl
 
 - The in-app Performance control records browser frame intervals, Long Tasks, Event Timing (when supported), typing/scroll/navigation-to-frame latency, real streaming chunk timing, navigation/paint timing, browser memory, viewport and devicePixelRatio.
 - The recorder's test-only glass tier selector switches the shell among Flat, Frost and Glisse Refraction. The page backdrop is marked for the Glisse refraction path; the owner must visually confirm the optical effect is active in the actual host.
-- Windows process sampling is provided by `Measure-WindowsHost.ps1`; it records process CPU, working set/private bytes, per-process GPU Engine counters and system/driver/host metadata.
+- Windows process sampling is provided by `Measure-WindowsHost.ps1`; it follows the selected UI process and its QtWebEngine/WebView2 descendants, aggregating CPU, working set/private bytes and GPU Engine counters with system/driver/host metadata.
 - Follow [docs/UI_PERFORMANCE_PROTOCOL.md](../docs/UI_PERFORMANCE_PROTOCOL.md) for repeatable phases, DPI matrix, soak test and result ledger.
 - No performance result has been collected by the agent. Use paired, identical legacy/Web UI workloads and retain raw JSON/CSV/environment files. GPU engine sums are per-process engine metrics, not whole-adapter utilization.
