@@ -335,10 +335,12 @@ Until KSE-04 is done, Kira never executes code she wrote; she only commits it af
 
 ## KSE-04 — Independent Recovery Supervisor & Safe Execution Sandbox
 
-**Status:** [ ] NOT STARTED  
-**Primary agent:** Security / Runtime Isolation Agent  
+**Status:** [~] — @Hana IN PROGRESS  
+**Primary agent:** Hana  
 **Depends on:** KSE-00, KSE-01  
 **Goal:** Build the safety foundation before enabling autonomous edits.
+
+**Progress (2026-12-04):** @Hana claimed KSE-04 after confirming KSE-00/01 contracts, the existing KSE-04A launcher/rollback boundary and the current Rust workspace. Implementation is constrained to an independently launchable Rust supervisor prototype, versioned authenticated IPC primitives, fail-closed staging/path policy, bounded execution interfaces and recovery/security documentation. No Windows service, named-pipe ACL, restricted-token, Job Object, AppContainer or VM isolation is claimed until the target Windows owner verification.
 
 **Agent instructions**
 1. Design a small supervisor process/service outside the editable application package. It must start/monitor Kira, validate deployment manifests, activate versions and restore the last known-good version.
