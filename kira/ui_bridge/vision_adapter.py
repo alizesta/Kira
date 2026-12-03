@@ -77,7 +77,7 @@ class VisionBridgeAdapter:
     def set_budget(self, interval_seconds: float, frames_per_minute: int) -> dict[str, Any]:
         interval = float(interval_seconds)
         frames = int(frames_per_minute)
-        if not 1.0 <= interval <= 60
+        if not 1.0 <= interval <= 60:
             raise ValueError("Vision frame interval must be between 1 and 60 seconds")
         if not 1 <= frames <= 60:
             raise ValueError("Vision frame budget must be between 1 and 60 frames per minute")
