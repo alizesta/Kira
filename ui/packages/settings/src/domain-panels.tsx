@@ -946,17 +946,16 @@ function VisionPanel({ client, fa }: Pick<DomainPanelProps, "client" | "fa">) {
     { value: "story", label: fa ? "داستانی" : "Story" }
   ];
   const modeOptions = [
-    { value: "balanced", label: fa ? "متعادل" : "Balanced" },
-    { value: "quality", label: fa ? "کیفیت" : "Quality" },
-    { value: "performance", label: fa ? "کارایی" : "Performance" },
-    { value: "low_latency", label: fa ? "تأخیر کم" : "Low latency" },
-    { value: "high_quality", label: fa ? "کیفیت بالا" : "High quality" }
+    { value: "economic", label: fa ? "اقتصادی · بار پردازشی کمتر" : "Economic · lower processing load" },
+    { value: "smart", label: fa ? "هوشمند · متعادل" : "Smart · balanced" },
+    { value: "fast", label: fa ? "سریع · کمترین تأخیر" : "Fast · lowest latency" }
   ];
 
   const saveBudget = () => {
     const interval = Number(intervalDraft);
     const frames = Number(framesDraft);
-    if (!Number.isFinite(interval) || !Number.isInteger(frames)) {
+    if (!Number.isFinite(interval) || interval < 0.5 || interval > 60 ||
+        !Number.isInteger(frames) || frames < 1 || frames > 60) {
       setStatus(fa ? "مقادیر Frame Budget معتبر نیستند." : "Frame budget values are invalid.");
       return;
     }
