@@ -73,7 +73,7 @@ Shell خام، دسترسی دلخواه به فایل‌سیستم و ارث‌
 
 Envelope نسخه‌دار فقط برای رویدادهای پایدار گردش‌کار/ممیزی KSE استفاده می‌شود (Approval، Policy Decision، فراخوانی ابزار ممتاز، فاز Deployment و نتیجهٔ Recovery)، نه برای تمام رویدادهای UI، Voice یا برنامه. Envelope شامل Event ID، Aggregate ID، Sequence در موارد نیازمند ترتیب، نوع/نسخهٔ Schema، Producer، Timestamp، Correlation/Causation ID، برچسب حساسیت و ارجاع Payload است. Log ساختاریافتهٔ فعلی مرجع Diagnostics می‌ماند؛ Metric موقت از Dispatcher محدود درون‌فرایندی عبور می‌کند. رویدادها Append-only و Redacted هستند.
 
-State مرجع در Service مالک خود باقی می‌ماند. اگر State و Audit در یک Store مربوط به KSE هستند، یک Transaction کافی است؛ Outbox فقط برای تحویل اتمیک بین Storeهای جدا لازم می‌شود. Consumerها Idempotent هستند و Duplicate/Gap را تشخیص می‌دهند. Replay پیش‌فرض بدون Side Effect است. از دست‌رفتن Telemetry می‌تواند کیفیت مشاهده‌پذیری را کاهش دهد اما نباید مکالمهٔ عادی را متوقف کند؛ Action ممتاز که به مجوز/ممیزی پایدار نیاز دارد در صورت عدم ثبت ایمن Fail-Closed می‌شود.
+State مرجع در Service مالک خود باقی می‌ماند. اگر State و Audit در یک Store مربوط به KSE هستند، یک Transaction کافی است؛ Outbox فقط برای تحویل اتمیک بین Storeهای جدا لازم می‌شود. Consumerها Idempotent هستند و Duplicate/Gap را تشخیص می‌دهند. Replay پیش‌فرض بدون Side Effect است. تصمیم مجوز/تأیید و Intent عملیات حساس باید پیش از Side Effect به‌صورت پایدار ثبت شود؛ نتیجه یا وضعیت Recovery بلافاصله پس از آن ثبت می‌شود. اگر ثبت نتیجه بعد از اجرا شکست خورد، عملیات نامطمئن علامت‌گذاری و پیش از Retry توسط Supervisor تطبیق داده می‌شود. از دست‌رفتن Telemetry نباید مکالمهٔ عادی را متوقف کند؛ Action ممتاز در صورت عدم ثبت امن مجوز/ممیزی پیش از اجرا Fail-Closed می‌شود.
 
 ### Policy Engine قطعی و تأییدها
 
