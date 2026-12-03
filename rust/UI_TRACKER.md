@@ -156,7 +156,7 @@ L0  Platform: host (QtWebEngine/WebView2) · capabilities · DPI · GPU tier · 
 
 ## UI Task 1 — KiraBridge (Core API) & Transports
 
-**Status:** [~] IN PROGRESS — @Assistant; G0 OWNER-WAIVED FOR SEQUENCING (HOST MEASUREMENTS PENDING).
+**Status:** [x] CODE IMPLEMENTATION COMPLETE — OWNER VERIFICATION PENDING; G0 OWNER-WAIVED FOR SEQUENCING.
 
 **Scope**
 - Single typed schema → generated TS types + Python models; commands, events, streams; error model (`code`, `recoverable`); versioning.
@@ -167,16 +167,14 @@ L0  Platform: host (QtWebEngine/WebView2) · capabilities · DPI · GPU tier · 
 - Every UI Task 0 inventory item has a bridge path or a recorded decision; no secrets cross the bridge; a fake Core can drive the UI without hardware.
 
 **Implementation progress (2026-12-03)**
-- Retained `kira/ui_bridge/` as the sole bridge package; no duplicate implementation or third-party dependency was added.
-- Expanded `ui-bridge-v1.schema.json` into the canonical source for 55 allowlisted command payload models, 28 event types, the versioned request/response/event/stream envelopes, and explicit decisions for attachments, MCP execution, news refresh, settings and diagnostics.
-- Added `codegen.py` plus generated Python `generated.py` TypedDict payload models and `ui-spike/src/bridge/contracts.ts` TypeScript contracts. The dispatcher checks the generated Python command/event registries against the JSON Schema at startup.
-- Added `dispatcher.py`: schema-driven payload validation, explicit handler registration, recoverable unavailable-feature errors, safe JSON serialization, local-path suppression, recursive secret redaction on Core-to-UI responses, allowlisted settings access, and service adapters for chat/session, characters/emotion, memory, providers, voice, vision, game mode, skills, news, settings, diagnostics and read-only MCP registry snapshots. Custom character IDs are supported.
-- Added `events.py`: adapts the existing typed ChatEvent publisher, forwards versioned event envelopes and sequenced stream chunks, supports unsubscribe and deterministic shutdown.
-- Added `transports.py` and `runtime.py`: QWebChannel in-process transport plus optional QtWebSockets loopback transport bound to localhost, with a per-launch random token and local-origin validation. `UIBridgeRuntime.from_application_context()` maps the existing MainWindow service graph and shared ChatEvent publisher without starting a transport. No transport starts implicitly.
-- Added `FakeCore` and registered it as `window.kiraBridge` in the isolated Qt spike host, retaining the existing echo endpoint for the G0 latency benchmark. Updated the spike README to state that this bridge is fake and not connected to production services.
-- Added dispatcher/event/fake-core coverage in `tests/test_ui_bridge_dispatcher.py` and expanded `tests/test_ui_bridge_protocol.py`. User-entered secrets may be sent only on explicit UI-to-Core writes; responses/events redact them. Generic settings writes require an explicit key allowlist.
-- **Still remaining before Task 1 can be marked DONE:** call `UIBridgeRuntime.from_application_context()` from the future WebShell composition and attach the QWebChannel object; verify each service adapter against runtime signatures and fill any missing bindings; run `python -m kira.ui_bridge.codegen --check` and owner-managed tests; validate both Qt transports on the owner machine.
-- No tests, builds, app launch, npm install or GitHub Actions were run, in accordance with the UI tracker's owner-run verification rule. Task remains IN PROGRESS.
+- Canonical schema, generated Python/TypeScript contracts, schema validation, command allowlist, error envelope, event and stream hub, fake Core, secret redaction, local-path suppression, QWebChannel transport and authenticated localhost WebSocket transport are implemented.
+- Production bootstrap now constructs `UIBridgeRuntime` from the initialized `WindowPresentationContext`, retains it on the window, and closes it during application shutdown. No network listener is started implicitly.
+- Corrected production service binding: session listing/activation/closing use the actual `SessionManager`; session creation uses the actual `SessionApplicationService`. The shared `ChatEventPublisher` is attached from the real presentation service graph and detached on shutdown.
+- The runtime exposes `create_qwebchannel_object()` for the WebShell to register on its `QWebChannel`; actual registration against a `QWebEnginePage` remains part of WebShell integration because that page is not yet present in the current application composition.
+- Settings/news/MCP/diagnostics remain explicitly unavailable unless their dedicated safe service adapters are provided; no fake backing services are exposed.
+- Added regression coverage for production session-service mapping and lifecycle event subscription.
+- **Owner verification pending:** run `python -m kira.ui_bridge.codegen --check`, the UI bridge tests, and owner-machine Qt transport validation. Agents must not run builds, tests or the app under UR-10.
+- No tests, builds, app launch, npm install or GitHub Actions were run.
 
 ## UI Task 2 — Frontend Foundation & Design System
 

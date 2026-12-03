@@ -120,6 +120,7 @@ def test_runtime_maps_production_context_and_detaches_chat_events() -> None:
     services = SimpleNamespace(
         chat_application_service=object(),
         session_application_service=object(),
+        session_manager=object(),
         character_service=object(),
         mood_service=object(),
         memory_service=object(),
@@ -133,6 +134,8 @@ def test_runtime_maps_production_context_and_detaches_chat_events() -> None:
     )
     runtime = UIBridgeRuntime.from_application_context(SimpleNamespace(services=services))
     assert runtime.dispatcher.commands
+    assert runtime.dispatcher._handlers.get("session.create") is not None
+    assert runtime.dispatcher._handlers.get("session.list") is not None
     assert publisher.callbacks
     runtime.close()
     assert publisher.callbacks == {}

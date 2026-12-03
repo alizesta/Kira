@@ -342,6 +342,14 @@ def run_application(*, transfer_file_port: ChatTransferFilePort | None = None) -
             runtime_settings_application_service=container.resolve("runtime_settings_application_service"),
             console_log_capture=console_log_capture,
         )
+        from ..ui_bridge.runtime import UIBridgeRuntime
+
+        # Build the production bridge from the initialized service graph. The
+        # WebShell registers the QWebChannel object when its QWebEnginePage exists.
+        # No socket/listener is started during desktop startup.
+        ui_bridge_runtime = UIBridgeRuntime.from_application_context(
+            window.presentation_context
+        )
         mark_phase("window_composed")
     except Exception:
         if "module_manager" in locals():
@@ -353,6 +361,7 @@ def run_application(*, transfer_file_port: ChatTransferFilePort | None = None) -
         raise
 
     window._dependency_container = container
+    window._ui_bridge_runtime = ui_bridge_runtime
     window._event_bus = event_bus
     window._chat_event_publisher = chat_event_publisher
     window._session_manager = session_manager
@@ -362,6 +371,7 @@ def run_application(*, transfer_file_port: ChatTransferFilePort | None = None) -
     from ..services.mood_service import MoodStateService
     mood_service = MoodStateService()
     app.aboutToQuit.connect(mood_service.shutdown)
+    app.aboutToQuit.connect(ui_bridge_runtime.close)
     app.aboutToQuit.connect(module_manager.shutdown)
     app.aboutToQuit.connect(event_bus.close)
     # Flush only after all application services have emitted their shutdown diagnostics.

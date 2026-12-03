@@ -301,8 +301,9 @@ def build_service_handlers(services: Mapping[str, Any]) -> dict[str, Callable]:
         handlers["session.list"] = lambda p, r: [
             session_dto(item) for item in service("sessions").list_sessions()
         ]
+    if service("session_application") is not None:
         handlers["session.create"] = lambda p, r: session_dto(
-            service("sessions").create_active_session(p["character_id"])
+            service("session_application").create_active_session(p["character_id"])
         )
     def activate_session(payload, request):
         manager = service("sessions")
