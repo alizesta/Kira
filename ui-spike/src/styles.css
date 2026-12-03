@@ -232,7 +232,8 @@ footer{max-width:1540px;margin:15px auto 0;display:flex;justify-content:space-be
 .kira-pending-attachment { display: inline-flex; min-width: 0; max-width: min(100%, 250px); align-items: center; gap: 7px; padding: 6px 8px; border: 1px solid color-mix(in srgb, var(--violet), transparent 74%); border-radius: 10px; color: #ded4f4; background: rgba(26,18,48,.62); font-size: 10px; }
 .kira-pending-attachment > span:nth-child(2) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .kira-pending-attachment-icon { color: var(--cyan); }
-.kira-pending-attachment button { flex: 0 0 auto; width: 18px; height: 18px; border: 0; border-radius: 6px; color: #d6c9ee; background: rgba(255,255,255,.08); cursor: pointer; }
+.kira-pending-attachment > button:not(.kira-pending-attachment__preview) { flex: 0 0 auto; width: 18px; height: 18px; border: 0; border-radius: 6px; color: #d6c9ee; background: rgba(255,255,255,.08); cursor: pointer; }
+.kira-pending-attachment > .kira-pending-attachment__preview { flex: 1; width: auto; height: auto; text-align: start; }
 .kira-pending-attachments small { color: #9186a9; font-size: 9px; }
 .kira-message-attachments { display: flex; flex-wrap: wrap; gap: 5px; margin: 7px 2px 0; }
 .kira-message-attachments span { display: inline-flex; max-width: 100%; overflow: hidden; padding: 4px 7px; border: 1px solid color-mix(in srgb, var(--cyan), transparent 80%); border-radius: 7px; color: #b9eaf2; background: rgba(12,42,53,.35); font-size: 9px; text-overflow: ellipsis; white-space: nowrap; }
@@ -254,3 +255,8 @@ footer{max-width:1540px;margin:15px auto 0;display:flex;justify-content:space-be
 .kira-attachment-preview img { display: block; width: 100%; max-height: 55vh; object-fit: contain; border-radius: 12px; background: rgba(0,0,0,.25); }
 @keyframes kira-sheet-in { from { transform: translateX(24px); opacity: .6; } to { transform: translateX(0); opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { .kira-sheet { animation: none; } }
+
+.kira-dialog-action { min-height: 34px; padding: 0 13px; border: 1px solid rgba(177,150,230,.25); border-radius: 10px; color: #d9d0e7; background: rgba(255,255,255,.06); font-size: 10px; cursor: pointer; }
+.kira-dialog-action.is-primary { border-color: rgba(115,206,225,.4); color: #f0fbff; background: rgba(50,132,160,.38); }
+.kira-dialog-action.is-danger { border-color: rgba(255,120,150,.36); color: #ffdbe4; background: rgba(150,45,80,.28); }
+.kira-dialog-action:focus-visible,.kira-dialog__close:focus-visible { outline: 2px solid var(--cyan); outline-offset: 2px; }
