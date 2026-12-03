@@ -752,11 +752,13 @@ function VisionPanel({
   const refreshPermissions = useCallback(async () => {
     setPermissionStatus("");
     try {
-      setPermissions(asRecord(await client.call("game_mode.permissions")));
+      setPermissions(asRecord(await client.call("game_mode.permissions", {
+        profile: text(values.eye_mode_profile, "competitive_safe")
+      })));
     } catch (error) {
       setPermissionStatus(errorMessage(error, fa));
     }
-  }, [client, fa]);
+  }, [client, fa, values.eye_mode_profile]);
 
   useEffect(() => { void refreshPermissions(); }, [refreshPermissions]);
 
