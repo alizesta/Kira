@@ -157,6 +157,7 @@ class SelfIntrospectionService:
 
     def build_index(self, *, force: bool = False) -> IndexSnapshot:
         started = time.monotonic()
+        self._verify_source_snapshot()
         tracked = self._tracked_paths()
         diagnostics: list[str] = []
         indexed: list[IndexedFile] = []
@@ -276,6 +277,41 @@ class SelfIntrospectionService:
         freshness = "UNVERIFIED" if current_revision is None else ("CURRENT" if current_revision == snapshot.source_revision else "STALE")
         return IntrospectionResult(term, mode, snapshot.source_revision, snapshot.snapshot_id, tuple(hits), snapshot.complete, freshness)
 
+    def _verify_source_snapshot(self) -> None:
+        env = {
+            "PATH": os.environ.get("PATH", ""),
+            "GIT_CONFIG_NOSYSTEM": "1",
+            "GIT_CONFIG_GLOBAL": os.devnull,
+            "GIT_OPTIONAL_LOCKS": "0",
+            "GIT_TERMINAL_PROMPT": "0",
+        }
+        for key in ("SYSTEMROOT", "WINDIR", "HOME", "USERPROFILE"):
+            if os.environ.get(key):
+                env[key] = os.environ[key]
+        try:
+            head = subprocess.run(
+                ["git", "rev-parse", "--verify", "HEAD"],
+                cwd=self.root, env=env, stdin=subprocess.DEVNULL,
+                stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                timeout=self.timeout_seconds, check=False, shell=False,
+            )
+            status = subprocess.run(
+                ["git", "status", "--porcelain", "--untracked-files=no"],
+                cwd=self.root, env=env, stdin=subprocess.DEVNULL,
+                stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                timeout=self.timeout_seconds, check=False, shell=False,
+            )
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            raise IntrospectionError("Unable to verify the repository revision safely.") from exc
+        if head.returncode != 0 or status.returncode != 0:
+            raise IntrospectionError("Git could not verify the requested source snapshot.")
+        head_sha = head.stdout.decode("ascii", "strict").strip().lower()
+        requested = self.source_revision.lower()
+        if len(requested) < 7 or not head_sha.startswith(requested):
+            raise IntrospectionError("Requested source revision does not match the checked-out HEAD.")
+        if status.stdout:
+            raise IntrospectionError("Tracked working-tree changes exist; refusing to label mutable files with a commit revision.")
+
     def _tracked_paths(self) -> list[str]:
         env = {
             "PATH": os.environ.get("PATH", ""),
@@ -289,7 +325,7 @@ class SelfIntrospectionService:
                 env[key] = os.environ[key]
         try:
             result = subprocess.run(
-                ["git", "ls-files", "--cached", "-z"],
+                ["git", "-c", "core.fsmonitor=false", "ls-files", "--cached", "-z"],
                 cwd=self.root,
                 env=env,
                 stdin=subprocess.DEVNULL,
@@ -399,7 +435,7 @@ class SelfIntrospectionService:
     def _is_entry_point(rel: str) -> bool:
         name = Path(rel).name.casefold()
         return name in {
-            "main.py", "__main__.py", "main.rs", "lib.rs", "index.ts",
+            "main.py", "__main__.py", "main.rs", "index.ts",
             "index.tsx", "index.js", "index.jsx", "start_kira.bat",
             "install.bat", "update_kira.bat",
         } or name.startswith(("vite.config.", "webpack.config."))
