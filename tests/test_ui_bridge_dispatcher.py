@@ -363,3 +363,13 @@ def test_conversation_archive_is_character_scoped_and_calls_core_signature() -> 
     assert accepted["payload"]["result"]["success"] is True
     assert rejected["payload"]["result"] is False
     assert chat.archived == ["conversation-kira"]
+
+
+def test_provider_api_key_is_rejected_by_general_provider_update_command() -> None:
+    dispatcher = BridgeDispatcher({})
+    response = dispatcher.dispatch(request("providers.update_provider", {
+        "provider_id": "groq",
+        "changes": {"api_key": "must-not-cross-general-update"},
+    }))
+    assert response["ok"] is False
+    assert response["error"]["code"] == "invalid_request"
