@@ -34,6 +34,7 @@ class NativeLocalVoiceListener:
         self.settings = settings
         self.asr_manager = asr_manager
         self._callbacks: dict[str, list[Callable[..., Any]]] = {name: [] for name in self._EVENTS}
+        self._relay = self._create_qt_relay()
         self._stop = threading.Event()
         self._ready = threading.Event()
         self._thread: threading.Thread | None = None
@@ -67,13 +68,41 @@ class NativeLocalVoiceListener:
 
         return unsubscribe
 
-    def _emit(self, event: str, *args: Any) -> None:
+    def _create_qt_relay(self):
+        """Create a lazy Qt signal relay so UI callbacks run on their owning thread."""
+        try:
+            from PySide6.QtCore import QObject, Signal, Slot
+
+            owner = self
+
+            class _Relay(QObject):
+                event = Signal(str, object)
+
+                def __init__(self):
+                    super().__init__()
+                    self.event.connect(self.dispatch)
+
+                @Slot(str, object)
+                def dispatch(self, name, args):
+                    owner._deliver(name, *tuple(args or ()))
+
+            return _Relay()
+        except (ImportError, RuntimeError):
+            return None
+
+    def _deliver(self, event: str, *args: Any) -> None:
         for callback in tuple(self._callbacks.get(event, ())):
             try:
                 callback(*args)
             except Exception:
-                # UI callbacks must not terminate the audio polling owner.
                 continue
+
+    def _emit(self, event: str, *args: Any) -> None:
+        relay = self._relay
+        if relay is not None:
+            relay.event.emit(event, tuple(args))
+            return
+        self._deliver(event, *args)
 
     @staticmethod
     def _bounded_int(value: Any, default: int, low: int, high: int) -> int:
