@@ -1565,6 +1565,11 @@
       "description": "Capture an explicitly requested foreground-window image through the privacy gate.",
       "properties": {},
       "additionalProperties": false
+    },
+    "chat.activity_snapshot": {
+      "description": "Return the current real KodeActivityPanel progress state.",
+      "properties": {},
+      "additionalProperties": false
     }
   },
   "x-kira-events": [
