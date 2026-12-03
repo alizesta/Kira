@@ -98,6 +98,7 @@ class IndexedFile:
     imports: tuple[ImportRef, ...] = ()
     is_entry_point: bool = False
     runtime_versions: tuple[RuntimeRef, ...] = ()
+    diagnostics: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -232,13 +233,16 @@ class SelfIntrospectionService:
             cached = previous.get(rel)
             if cached is not None and cached.sha256 == digest:
                 entry = cached
+                file_diags = list(entry.diagnostics)
+                if rel == "docs/MODULE_OWNERSHIP.md":
+                    ownership.extend(self._parse_ownership(raw.decode("utf-8", "replace")))
             else:
                 entry, file_diags, ownership_rows = self._index_file(rel, raw, digest)
-                diagnostics.extend(file_diags)
                 ownership.extend(ownership_rows)
+            diagnostics.extend(file_diags)
+            if file_diags:
+                complete = False
             indexed.append(entry)
-            if cached is not None and cached.sha256 == digest and rel == "docs/MODULE_OWNERSHIP.md":
-                ownership.extend(self._parse_ownership(raw.decode("utf-8", "replace")))
 
         self._verify_source_snapshot()
         indexed.sort(key=lambda item: item.path)
@@ -270,6 +274,8 @@ class SelfIntrospectionService:
         term = str(query or "").strip().casefold()
         if len(term) < 2:
             raise ValueError("Query must contain at least two characters.")
+        if len(term) > 256:
+            raise ValueError("Query must not exceed 256 characters.")
         if not (1 <= limit <= 100):
             raise ValueError("limit must be between 1 and 100.")
         hits: list[QueryHit] = []
@@ -280,6 +286,8 @@ class SelfIntrospectionService:
                 symbol_matches = [symbol for symbol in entry.symbols if term in symbol.name.casefold()]
                 if path_match:
                     hits.append(QueryHit(entry.path, "tracked_file", snapshot.source_revision, entry.sha256))
+                    if len(hits) >= limit:
+                        break
                 for symbol in symbol_matches:
                     hits.append(QueryHit(entry.path, f"{symbol.kind}:{symbol.name}:{symbol.line}", snapshot.source_revision, entry.sha256))
                     if len(hits) >= limit:
@@ -450,7 +458,7 @@ class SelfIntrospectionService:
         try:
             text = raw.decode("utf-8")
         except UnicodeDecodeError:
-            return IndexedFile(rel, digest, len(raw), "binary_or_non_utf8"), ["NON_UTF8_SKIPPED:" + rel], ownership
+            return IndexedFile(rel, digest, len(raw), "binary_or_non_utf8", diagnostics=("NON_UTF8_SKIPPED:" + rel,)), ["NON_UTF8_SKIPPED:" + rel], ownership
 
         symbols: list[SymbolRef] = []
         imports: list[ImportRef] = []
@@ -496,6 +504,7 @@ class SelfIntrospectionService:
             imports=tuple(sorted(set(imports), key=lambda item: (item.module.casefold(), item.line))),
             is_entry_point=self._is_entry_point(rel),
             runtime_versions=tuple(runtime_versions),
+            diagnostics=tuple(diagnostics),
         ), diagnostics, ownership
 
     @staticmethod
