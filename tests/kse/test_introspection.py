@@ -89,7 +89,7 @@ class SelfIntrospectionTests(unittest.TestCase):
         self.assertNotIn("fixture-secret-that-must-not-be-indexed", repr(snapshot))
 
     def test_malformed_source_and_manifest_mark_snapshot_incomplete(self) -> None:
-        (self.root / "malformed.py").write_text("def broken(:\\n    pass\\n", encoding="utf-8")
+        (self.root / "malformed.py").write_text("def broken(:\n    pass\n", encoding="utf-8")
         bad_package = self.root / "bad-package"
         bad_package.mkdir()
         (bad_package / "package.json").write_text('{"name": "broken", "dependencies": ', encoding="utf-8")
@@ -134,7 +134,7 @@ class SelfIntrospectionTests(unittest.TestCase):
             self.skipTest("Windows junction test")
         outside = Path(self.temp.name) / "outside"
         outside.mkdir()
-        (outside / "escape.py").write_text("class Outside: pass\\n", encoding="utf-8")
+        (outside / "escape.py").write_text("class Outside: pass\n", encoding="utf-8")
         junction = self.root / "junction"
         command = 'mklink /J "{}" "{}"'.format(junction, outside)
         result = subprocess.run(["cmd.exe", "/c", command], stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=False)
