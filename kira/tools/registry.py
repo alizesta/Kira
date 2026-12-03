@@ -292,13 +292,19 @@ class ToolRegistry:
         if not isinstance(args, dict):
             raise ToolError("آرگومان‌های ابزار باید یک شیء JSON باشند.", BAD_ARGS)
         known = {p.name: p for p in tool.params}
-        unknown = [str(key) for key in args if key not in known]
+        internal_keys = {"_kse_head", "_kse_digest"} if tool.name.startswith("kira_github_") and tool.precheck else set()
+        unknown = [str(key) for key in args if key not in known and key not in internal_keys]
         if unknown:
             shown = ", ".join(unknown[:5])
             suffix = "، ..." if len(unknown) > 5 else ""
             raise ToolError(f"پارامتر ناشناخته برای ابزار «{tool.name}»: {shown}{suffix}. فقط پارامترهای تعریف‌شده پذیرفته می‌شوند.", BAD_ARGS)
         out: dict[str, Any] = {}
         for key, value in args.items():
+            if key in internal_keys:
+                if not isinstance(value, str) or len(value) > 128:
+                    raise ToolError("شناسهٔ تأیید داخلی معتبر نیست.", BAD_ARGS)
+                out[key] = value
+                continue
             param = known[key]
             if value is None or (isinstance(value, str) and not value.strip() and param.type != "string"):
                 continue
