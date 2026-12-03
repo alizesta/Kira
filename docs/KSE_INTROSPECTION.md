@@ -1,6 +1,6 @@
 # KSE-02 — Self-Introspection & Repository Intelligence
 
-**Status:** Initial read-only index implementation in progress  
+**Status:** Implementation complete — owner verification pending  
 **Branch:** `new-main`  
 **Implementation:** `kira/kse/introspection.py`  
 **Depends on:** KSE-01 contracts
@@ -28,16 +28,16 @@ The index is deterministic for a fixed revision and indexed file content. The sn
 - module ownership rows from `docs/MODULE_OWNERSHIP.md`;
 - bounded scan diagnostics and a `complete` flag.
 
-Cargo workspace members and shared dependencies are indexed from `Cargo.toml`; package dependency declarations are extracted from `package.json`, `pyproject.toml` and requirements files. Runtime queries use the installer’s explicit Python 3.11/3.12 constraint, `.python-version` / `pyproject.toml`, Cargo `rust-version` / Rust toolchain files and Node `engines` / `.node-version` when present. These are declared constraints, not proof of the interpreter currently running.\n\nThe snapshot identifier hashes the revision, index version, completeness state and sorted path/hash pairs. A query returns source revision, snapshot ID, evidence path, symbol/import line where available, and file hash. Freshness is `CURRENT`, `STALE` or `UNVERIFIED`; callers must supply the current revision to distinguish the first two.
+Cargo workspace members and shared dependencies are indexed from `Cargo.toml`; package dependency declarations are extracted from `package.json`, `pyproject.toml` and requirements files. Runtime queries use the installer’s explicit Python 3.11/3.12 constraint, `.python-version` / `pyproject.toml`, Cargo `rust-version` / Rust toolchain files and Node `engines` / `.node-version` when present. These are declared constraints, not proof of the interpreter currently running.\n\nThe snapshot identifier hashes the revision, index version, completeness state and sorted path/hash pairs. A query returns source revision, snapshot ID, evidence path, symbol/import line where available, and file hash. Freshness is `CURRENT`, `STALE` or `UNVERIFIED`; callers must supply the current revision to distinguish the first two. Query results also carry `evidence_status`: `FOUND`, `NOT_FOUND_COMPLETE` or `UNAVAILABLE_INCOMPLETE`. The latter prevents an empty result from an incomplete scan being presented as proof of absence. Manifest declarations without a stable source line report line `0` rather than inventing a line number.
 
 ## Privacy and resource controls
 
 - Only Git-indexed files are considered. Untracked files are ignored.
 - Private-data, cache, credential and secret-like paths are excluded before reading.
 - Only source, documentation, selected package manifests and allowlisted configuration extensions are read. Arbitrary JSON, logs, databases, model files and binary artifacts are not indexed.
-- Symlinks, path escapes, non-regular files and non-UTF-8 content are rejected or skipped with a diagnostic.
+- Symlinks, Windows junctions/reparse points, path escapes, non-regular files and non-UTF-8 content are rejected or skipped with a diagnostic.
 - Source text is parsed transiently; it is not retained in the index or query result. The index stores metadata, symbol/import names, line numbers and hashes only.
-- File count, per-file bytes, total bytes, tracked-list size and elapsed scan time are bounded.
+- File count, per-file bytes (including a bounded read), total bytes, tracked-list size and elapsed scan time are bounded. Parse and manifest failures mark the snapshot incomplete and their diagnostics survive incremental cache reuse.
 - Git is invoked with fixed argument arrays, no shell, disabled terminal prompts and optional locks disabled. A dirty or moved source snapshot fails closed.
 - Incremental reuse is in-memory and keyed by path plus content hash. No persistent index database or new dependency is introduced.
 
