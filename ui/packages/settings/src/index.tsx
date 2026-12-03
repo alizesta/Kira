@@ -102,6 +102,22 @@ function parseValue(spec: SettingSpec, raw: string): unknown {
   return raw;
 }
 
+const SETTINGS_READ_BATCH_SIZE = 64;
+
+async function readSettingsInBatches(
+  client: SettingsClient,
+  specs: SettingSpec[],
+  characterId?: string
+): Promise<Record<string, unknown>> {
+  const keys = specs.filter(spec => !spec.sensitive).map(spec => spec.key);
+  const result: Record<string, unknown> = {};
+  for (let offset = 0; offset < keys.length; offset += SETTINGS_READ_BATCH_SIZE) {
+    const batch = await client.get(keys.slice(offset, offset + SETTINGS_READ_BATCH_SIZE), characterId);
+    Object.assign(result, batch);
+  }
+  return result;
+}
+
 function secretTarget(key: string): { secretKey: "tavily_api_key" | "provider_api_key"; providerId?: string } | null {
   if (key === "tavily_api_key") return { secretKey: "tavily_api_key" };
   const match = /^providers\.([a-zA-Z0-9_-]+)\.api_key$/.exec(key);
@@ -227,12 +243,7 @@ export function SettingsWorkspace({
   }, [client]);
 
   const loadValues = useCallback(async (specs: SettingSpec[]) => {
-    const readable = specs.filter(spec => !spec.sensitive);
-    if (!readable.length) {
-      setValues({});
-      return;
-    }
-    const snapshot = await client.get(readable.map(spec => spec.key), characterId);
+    const snapshot = await readSettingsInBatches(client, specs, characterId);
     setValues(snapshot);
   }, [client, characterId]);
 
@@ -249,15 +260,9 @@ export function SettingsWorkspace({
   useEffect(() => {
     if (group === "help" || catalog.length === 0) return;
     let active = true;
-    const readable = catalog.filter(spec => spec.group === group && !spec.sensitive);
-    const keys = readable.map(spec => spec.key);
+    const readable = catalog.filter(spec => spec.group === group);
     setBusy(true);
-    if (keys.length === 0) {
-      setValues({});
-      setBusy(false);
-      return () => { active = false; };
-    }
-    void client.get(keys, characterId).then(snapshot => {
+    void readSettingsInBatches(client, readable, characterId).then(snapshot => {
       if (active) {
         setValues(snapshot);
         setBusy(false);
