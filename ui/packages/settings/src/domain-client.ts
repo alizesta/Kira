@@ -4,8 +4,9 @@ export type DomainCommand =
   | "providers.get_routes" | "providers.set_default_route" | "providers.set_manual_route"
   | "providers.set_failover" | "providers.update_route" | "providers.update_provider"
   | "settings.set_secret"
-  | "vision.set_mode" | "game_mode.permissions"
-  | "skills.list" | "skills.is_enabled" | "skills.set_enabled" | "skills.uninstall"
+  | "vision.set_mode" | "vision.get_state" | "vision.set_eye_enabled" | "vision.set_profile"
+  | "vision.set_monitor" | "vision.set_budget" | "vision.allow_window" | "game_mode.permissions"
+  | "console.snapshot" | "skills.list" | "skills.is_enabled" | "skills.set_enabled" | "skills.uninstall"
   | "news.list" | "news.refresh" | "mcp.list" | "diagnostics.snapshot";
 
 export interface SettingsDomainClient {
