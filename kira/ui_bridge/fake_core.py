@@ -1,6 +1,7 @@
 """Hardware-free Core fixture for UI development and contract verification."""
 from __future__ import annotations
 
+import base64
 from datetime import datetime, timezone
 from typing import Any, Mapping
 
@@ -156,10 +157,26 @@ class FakeCore:
         latest_metadata = latest_user.get("metadata", {}) if isinstance(latest_user, Mapping) else {}
         if str(latest_metadata.get("turn_id") or "") != turn_id:
             raise ValueError("Only the latest user turn can be edited or regenerated.")
-        return [
-            dict(item)
-            for item in self.turn_attachments.get((session_id, conversation_id, turn_id), [])
-        ]
+        restored = []
+        for raw in self.turn_attachments.get((session_id, conversation_id, turn_id), []):
+            item = dict(raw)
+            kind = str(item.get("kind") or "")
+            if kind in ("image", "file"):
+                encoded = str(item.get("b64") or "")
+                item["size"] = len(base64.b64decode(encoded, validate=True)) if encoded else 0
+                suffix = str(item.get("name") or "").rsplit(".", 1)[-1].lower()
+                item["mime"] = (
+                    "image/png" if suffix == "png" else
+                    "image/jpeg" if suffix in ("jpg", "jpeg") else
+                    "image/webp" if suffix == "webp" else
+                    "image/gif" if suffix == "gif" else
+                    "application/octet-stream"
+                )
+            elif kind == "text":
+                item["size"] = len(str(item.get("text") or "").encode("utf-8"))
+                item["mime"] = "text/plain"
+            restored.append(item)
+        return restored
 
     def _archive_conversation(self, payload, _request):
         item = self.conversations.get(str(payload["conversation_id"]))
