@@ -218,24 +218,33 @@ L0  Platform: host (QtWebEngine/WebView2) · capabilities · DPI · GPU tier · 
 
 ## UI Task 4 — Chat Page (parity, then upgrade)
 
-**Status:** [~] CORE CHAT WORKSPACE + ATTACHMENT TRANSPORT IMPLEMENTED — OWNER VALIDATION PENDING.
+**Status:** [~] CHAT WORKSPACE + STREAMING + ATTACHMENT-AWARE EDIT / REGENERATE IMPLEMENTED — OWNER VISUAL / RUNTIME VALIDATION PENDING.
 
 **Scope**
 - Rebuild the chat page to match `UI_VISUAL_SPEC.md` (columns, stat cards, chat card, composer, portrait/side cards, conversation list, character tabs, mood/emotion widgets, news panel, attachments), with streaming rendering and a virtualized list; then apply the glass/neon upgrade.
 
 **Implementation progress (2026-12-03)**
-- Replaced the static Chat Preview with a production QWebChannel-backed workspace. The UI now calls the existing allowlisted Bridge commands for character profiles/activation, session list/create/activate, conversation list/create/archive, message history, message submission and cancellation.
-- Connected to the Bridge `eventReceived` signal. Request lifecycle events update the busy/error state; stream chunks are sequence-checked and rendered against the active request; completion refreshes persisted history. No fake assistant response or synthetic telemetry is generated.
-- Restored message actions through the real Core path: copy, edit a user turn (delete the persisted user/assistant pair and put the text back in the composer), regenerate an assistant turn (delete only the assistant row, then resubmit with the stable `turn_id`), and read aloud through `voice.speak`. Added the allowlisted `chat.delete_turn_messages` Bridge command with strict session/character/conversation/turn/role scoping; updated the canonical schema, dispatcher, generated Python/TypeScript contracts and owner-run dispatcher coverage.
-- Added a variable-height, measured windowed message list with overscan, real timestamps only when supplied by Core, optimistic user-message presentation and a stop action for cancellable requests.
-- Added the responsive three-column chat surface: conversation rail/search, Kira chat card/composer, character tabs, portrait, live conversation/message/session-state cards, emotion status and Core-backed news panel. Web-search and image-search toggles read/write the existing settings through the Bridge. Glass styling uses the existing palette tokens and respects reduced-transparency/motion preferences.
-- Changed both JS and Python page registries so Chat is an available Core-backed page; updated the registry regression expectation. Extended the in-memory FakeCore with session, conversation, message, settings and turn-action operations so the workspace can be contract-driven without hardware.
-- No new dependency was added. No tests, typecheck, frontend build, npm install, app launch, Qt host validation or GitHub Actions were run, in accordance with UR-10.
-- **Known remaining parity gaps:** editing/regenerating turns that contain attachments remains disabled; users can resend those files in a new message. Message actions support copy/edit/regenerate/read-aloud for text-only turns. Web-search and image-search settings toggles are wired; `/web` and `/img` command prefixes remain available through the existing Core command parser. Missing functionality is not represented as working.
-- **Owner validation pending:** install/build and launch the offline bundle; verify actual QWebChannel requests/events, submit/stop/history/archive/character switching, fa-RTL/en-LTR and narrow/wide layouts; supply the required side-by-side screenshots and scroll/typing measurements. The source visual spec still has no owner screenshot set.
+- Replaced the static Chat Preview with a production QWebChannel-backed workspace. The UI calls the allowlisted Bridge commands for character profiles/activation, session list/create/activate, conversation list/create/archive, message history, message submission and cancellation.
+- Connected to the Bridge `eventReceived` signal. Request lifecycle events update busy/error state; stream chunks are sequence-checked and rendered against the active request; completion refreshes persisted history. No fake assistant response or synthetic telemetry is generated.
+- Message actions use the real Core path: copy, edit, regenerate and read aloud through `voice.speak`. Edit/regenerate controls are now exposed only for the latest user turn. Older turns remain readable/copyable but cannot trigger a mutation the Core will reject.
+- Attachment edit/regenerate is now supported while the original request remains in the bounded in-memory request history. The UI obtains the payload through the new scoped `chat.get_turn_attachments` command, checks every attachment and its size, and restores all files before deleting any old message. Edit restores original text plus files into the composer; regenerate resubmits the same text and file payloads while preserving the original turn identity.
+- Persisted user-message metadata now contains only `original_text`, attachment names/kinds/count and the existing scoped request/session/turn identity. Raw attachment bytes are not written to SQLite. Restore is restricted to the latest user turn and the exact session, character and conversation. If the app has restarted or request payloads have expired from bounded memory, the Bridge refuses the mutation before deletion and asks the user to reattach the files.
+- Updated the canonical Bridge schema to allow attachment-only messages (empty text with at least one attachment), added `chat.get_turn_attachments` to the dispatcher, and regenerated the Python and TypeScript contracts. Both generated files were compared against schema-derived output; the current schema defines 75 commands.
+- Updated FakeCore to implement the same attachment-aware turn lifecycle and session/character/conversation ownership checks. Added regression coverage for in-memory payload restore, attachment-only messages, safe metadata persistence and cross-session isolation. Test source was edited but tests were **not run**.
+- Added a variable-height, measured windowed message list with overscan, real timestamps only when supplied by Core, optimistic user-message presentation and a stop action for cancellable requests. Switching conversations now clears stale height measurements and resets scroll; edit/regenerate actions are hidden on older turns.
+- Added the responsive three-column chat surface: conversation rail/search, Kira chat card/composer, character tabs, portrait, live conversation/message/session-state cards, emotion status and Core-backed news panel. Web-search and image-search toggles read/write the existing settings through the Bridge. The chat-side news list now shows up to six items in a vertically scrollable card; enabled composer controls have active hover/cursor states and explicit disabled styling.
+- Changed both JS and Python page registries so Chat is an available Core-backed page; updated the registry regression expectation. No new dependency was added.
+- Source-only checks confirmed the new Chat commands are present in Schema, Dispatcher and UI; generated Python/TypeScript contracts match the Schema; restore happens before deletion; attachment payloads remain out of persistent metadata; and FakeCore implements the restore path. These checks are not runtime tests.
+- No tests, typecheck, frontend build, npm install, app launch, Qt host validation or GitHub Actions were run, in accordance with UR-10.
+
+**Known limitations / owner validation**
+- Attachment bytes intentionally remain process-local. After a Kira restart or request-history expiry, an old attachment-containing turn cannot be edited/regenerated without re-upload; the UI/Core fail safely without deleting the original turn.
+- Owner must build and launch the offline bundle, verify actual QWebChannel requests/events, submit/stop/history/archive/character switching, attachment edit/regenerate, fa-RTL/en-LTR and narrow/wide layouts.
+- `docs/UI_VISUAL_SPEC.md` still has no owner screenshot set. Supply side-by-side reference/actual screenshots with Windows/DPI/effect metadata and verify scrolling/typing measurements. Pixel parity is not claimed before that review.
+- Owner-managed tests, Bridge codegen check, typecheck/build and Windows QWebChannel/WebEngine validation remain pending. Per UR-10, agents have **not** run tests, builds, npm install, app launch or GitHub Actions.
 
 **Acceptance criteria**
-- Owner side-by-side screenshot match before the upgrade; all current chat behavior preserved; smooth scroll/typing in owner measurements.
+- Owner side-by-side screenshot match before the upgrade; all current chat behavior preserved; attachment-aware edit/regenerate verified on the target host; smooth scroll/typing in owner measurements.
 
 ## UI Task 5 — Settings Framework & Pages
 
