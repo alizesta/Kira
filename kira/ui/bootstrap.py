@@ -271,6 +271,22 @@ def run_application(*, transfer_file_port: ChatTransferFilePort | None = None) -
         )
         tool_agent.set_settings(settings)
         window = MainWindow()
+        from ..news_feed import NewsFeedService
+        from ..news_post_generator import NewsPostGenerator
+
+        provider_service = container.resolve("provider_application_service")
+        character_profile_service = container.resolve("character_service")
+        news_post_generator = NewsPostGenerator(
+            router_factory=lambda character_id: provider_service.create_router(settings),
+            profile_factory=lambda character_id: (
+                character_profile_service.all_profiles(settings).get(character_id, {})
+            ),
+        )
+        news_feed_service = NewsFeedService(
+            lambda: settings,
+            DATA_DIR,
+            post_generator=news_post_generator,
+        )
         from ..app.vision_runtime import VisionRuntimeProvider, VisionRuntimeServices
         from .main_window_composition import initialize_main_window
 
@@ -324,6 +340,7 @@ def run_application(*, transfer_file_port: ChatTransferFilePort | None = None) -
             reflection_application_service=container.resolve("reflection_application_service"),
             web_search_service=container.resolve("web_search_service"),
             shared_skills_application_service=container.resolve("shared_skills_application_service"),
+            news_feed_service=news_feed_service,
             conversation_organization_application_service=container.resolve(
                 "conversation_organization_application_service"
             ),
@@ -376,6 +393,7 @@ def run_application(*, transfer_file_port: ChatTransferFilePort | None = None) -
     from ..services.mood_service import MoodStateService
     mood_service = MoodStateService()
     app.aboutToQuit.connect(mood_service.shutdown)
+    app.aboutToQuit.connect(news_feed_service.stop)
     if getattr(window, "_web_shell", None) is not None:
         app.aboutToQuit.connect(window._web_shell.shutdown)
     app.aboutToQuit.connect(ui_bridge_runtime.close)
