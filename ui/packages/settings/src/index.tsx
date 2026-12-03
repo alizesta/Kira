@@ -1,0 +1,370 @@
+import { useCallback, useEffect, useMemo, useState, type ChangeEvent } from "react";
+import { GlassButton, GlassField, GlassPanel, GlassSelect, GlassSlider, GlassSwitch, GlassTabs } from "@kira/glass";
+import { useI18n, type FontScale } from "@kira/i18n";
+import type { CSSProperties } from "react";
+
+export type SettingGroup =
+  | "appearance" | "assistant" | "characters" | "connections"
+  | "eye" | "news" | "preferences" | "skills" | "voice";
+
+export interface SettingSpec {
+  key: string;
+  type: "boolean" | "integer" | "number" | "string" | "array" | "object" | "any";
+  default: unknown;
+  scope: "global" | "character";
+  min: number | null;
+  max: number | null;
+  choices: unknown[];
+  label_key: string;
+  help_key: string;
+  group: SettingGroup;
+  requires: string[];
+  apply_mode: "live" | "next_use" | "restart";
+  sensitive: boolean;
+}
+
+export interface SettingsWriteResult {
+  key: string;
+  value?: unknown;
+  apply_mode?: "live" | "next_use" | "restart";
+  configured?: boolean;
+}
+
+export interface SettingsClient {
+  catalog(): Promise<SettingSpec[]>;
+  search(query: string, limit?: number): Promise<SettingSpec[]>;
+  get(keys: string[], characterId?: string): Promise<Record<string, unknown>>;
+  set(key: string, value: unknown, characterId?: string): Promise<SettingsWriteResult>;
+  setSecret(secretKey: "tavily_api_key" | "provider_api_key", providerId: string | undefined, value: string): Promise<SettingsWriteResult>;
+  reset(input: { key?: string; group?: string; characterId?: string }): Promise<{ reset: string[] }>;
+  export(): Promise<unknown>;
+}
+
+const GROUPS: Array<{ id: SettingGroup | "help"; en: string; fa: string }> = [
+  { id: "appearance", en: "Appearance", fa: "ظاهر" },
+  { id: "assistant", en: "Assistant / AI", fa: "دستیار و هوش مصنوعی" },
+  { id: "characters", en: "Characters", fa: "شخصیت‌ها" },
+  { id: "connections", en: "Connections", fa: "اتصال‌ها" },
+  { id: "eye", en: "Eye / Vision", fa: "چشم و بینایی" },
+  { id: "news", en: "News", fa: "خبرها" },
+  { id: "preferences", en: "Preferences", fa: "ترجیحات" },
+  { id: "skills", en: "Skills", fa: "مهارت‌ها" },
+  { id: "help", en: "Help / About", fa: "راهنما و درباره" }
+];
+
+const FIELD_LABELS: Record<string, [string, string]> = {
+  "appearance.brightness": ["روشنایی", "Brightness"],
+  "appearance.glow": ["درخشش نئون", "Neon glow"],
+  "appearance.transparency": ["شفافیت", "Transparency"],
+  "appearance.background_color": ["رنگ پس‌زمینه", "Background color"],
+  window_effect: ["جلوه پنجره", "Window effect"],
+  ui_high_contrast: ["کنتراست بالا", "High contrast"],
+  ui_reduce_transparency: ["کاهش شفافیت", "Reduce transparency"],
+  ui_reduce_motion: ["کاهش حرکت", "Reduce motion"],
+  ui_font_scale: ["اندازه متن", "Text scale"],
+  temperature: ["خلاقیت پاسخ", "Response temperature"],
+  assistant_name: ["نام دستیار", "Assistant name"],
+  model: ["مدل پیش‌فرض", "Default model"],
+  web_search: ["جست‌وجوی وب", "Web search"],
+  image_search: ["جست‌وجوی تصویر", "Image search"],
+  news_feed_enabled: ["فعال‌سازی خبرها", "Enable news feed"],
+  news_feed_interval_hours: ["فاصله به‌روزرسانی (ساعت)", "Refresh interval (hours)"],
+  desktop_vision_enabled: ["فعال‌سازی بینایی دسکتاپ", "Enable desktop vision"],
+  eye_mode_profile: ["پروفایل Eye Mode", "Eye Mode profile"],
+  start_with_windows: ["اجرا با ویندوز", "Start with Windows"],
+  always_on_top: ["همیشه روی پنجره‌ها", "Always on top"],
+  minimize_to_tray: ["کوچک‌سازی در System Tray", "Minimize to tray"],
+  close_to_tray: ["بستن به System Tray", "Close to tray"]
+};
+
+function fieldLabel(spec: SettingSpec, fa: boolean): string {
+  const known = FIELD_LABELS[spec.key];
+  return known ? known[fa ? 0 : 1] : spec.key.split(".").map(part => part.replaceAll("_", " ")).join(" · ");
+}
+
+function groupLabel(group: string, fa: boolean): string {
+  const match = GROUPS.find(item => item.id === group);
+  return match ? (fa ? match.fa : match.en) : group;
+}
+
+function applyLabel(mode: SettingSpec["apply_mode"], fa: boolean): string {
+  if (mode === "restart") return fa ? "پس از راه‌اندازی مجدد" : "After restart";
+  if (mode === "next_use") return fa ? "در استفاده بعدی" : "On next use";
+  return fa ? "فوری" : "Live";
+}
+
+function parseValue(spec: SettingSpec, raw: string): unknown {
+  if (spec.type === "integer") return Number.parseInt(raw, 10);
+  if (spec.type === "number") return Number(raw);
+  if (spec.type === "boolean") return raw === "true";
+  return raw;
+}
+
+function secretTarget(key: string): { secretKey: "tavily_api_key" | "provider_api_key"; providerId?: string } | null {
+  if (key === "tavily_api_key") return { secretKey: "tavily_api_key" };
+  const match = /^providers\.([a-zA-Z0-9_-]+)\.api_key$/.exec(key);
+  return match ? { secretKey: "provider_api_key", providerId: match[1] } : null;
+}
+
+function SettingEditor({
+  spec, value, fa, disabled, onSave, onSaveSecret
+}: {
+  spec: SettingSpec;
+  value: unknown;
+  fa: boolean;
+  disabled: boolean;
+  onSave: (value: unknown) => Promise<void>;
+  onSaveSecret: (value: string) => Promise<void>;
+}) {
+  const [draft, setDraft] = useState(String(value ?? ""));
+  const [secretDraft, setSecretDraft] = useState("");
+  useEffect(() => setDraft(String(value ?? "")), [value]);
+
+  if (spec.sensitive) {
+    return <div className="kira-setting-row">
+      <div className="kira-setting-row__heading">
+        <strong>{fieldLabel(spec, fa)}</strong>
+        <span>{fa ? "مقدار فقط هنگام ذخیره ارسال می‌شود و در خروجی تنظیمات قرار نمی‌گیرد." : "The value is only sent when saved and is excluded from settings exports."}</span>
+      </div>
+      <div className="kira-setting-row__secret">
+        <GlassField type="password" autoComplete="new-password" value={secretDraft}
+          aria-label={fieldLabel(spec, fa)} placeholder={fa ? "کلید جدید (خالی = بدون تغییر)" : "New key (blank = unchanged)"}
+          disabled={disabled} onChange={event => setSecretDraft(event.target.value)} />
+        <GlassButton disabled={disabled || !secretDraft} onClick={async () => {
+          await onSaveSecret(secretDraft);
+          setSecretDraft("");
+        }}>{fa ? "ذخیره امن" : "Save securely"}</GlassButton>
+      </div>
+    </div>;
+  }
+
+  if (spec.type === "boolean") {
+    return <div className="kira-setting-row">
+      <GlassSwitch checked={Boolean(value)} disabled={disabled}
+        label={fieldLabel(spec, fa)} onChange={next => void onSave(next)} />
+      <small>{applyLabel(spec.apply_mode, fa)}</small>
+    </div>;
+  }
+
+  if (spec.choices.length) {
+    const options = spec.choices.map(choice => ({ value: String(choice), label: String(choice) }));
+    return <div className="kira-setting-row">
+      <GlassSelect value={String(value ?? "")} options={options} disabled={disabled}
+        label={fieldLabel(spec, fa)}
+        onChange={next => void onSave(parseValue(spec, next))} />
+      <small>{applyLabel(spec.apply_mode, fa)}</small>
+    </div>;
+  }
+
+  if ((spec.type === "integer" || spec.type === "number") && spec.min !== null && spec.max !== null) {
+    return <div className="kira-setting-row">
+      <GlassSlider value={Number(value ?? spec.default)} min={spec.min} max={spec.max}
+        step={spec.type === "integer" ? 1 : 0.01} disabled={disabled}
+        label={fieldLabel(spec, fa) + ": " + String(value ?? spec.default)}
+        onChange={next => setDraft(String(next))} />
+      <div className="kira-setting-row__actions">
+        <small>{applyLabel(spec.apply_mode, fa)}</small>
+        <GlassButton disabled={disabled || Number(draft) === Number(value)} onClick={() => void onSave(parseValue(spec, draft))}>
+          {fa ? "اعمال" : "Apply"}
+        </GlassButton>
+      </div>
+    </div>;
+  }
+
+  if (spec.type === "string") {
+    return <div className="kira-setting-row">
+      <label className="kira-setting-row__label">
+        <strong>{fieldLabel(spec, fa)}</strong>
+        <GlassField value={draft} disabled={disabled} aria-label={fieldLabel(spec, fa)}
+          onChange={event => setDraft(event.target.value)}
+          onBlur={() => { if (draft !== String(value ?? "")) void onSave(draft); }}
+          onKeyDown={event => { if (event.key === "Enter") event.currentTarget.blur(); }} />
+      </label>
+      <small>{applyLabel(spec.apply_mode, fa)}</small>
+    </div>;
+  }
+
+  return <div className="kira-setting-row">
+    <strong>{fieldLabel(spec, fa)}</strong>
+    <pre className="kira-setting-row__readonly">{JSON.stringify(value ?? spec.default, null, 2)}</pre>
+    <small>{fa ? "این مقدار ساختاری فقط‌خواندنی است." : "Structured value is read-only in this editor."}</small>
+  </div>;
+}
+
+export function SettingsWorkspace({
+  client, characterId, initialGroup = "appearance"
+}: {
+  client: SettingsClient;
+  characterId?: string;
+  initialGroup?: SettingGroup | "help";
+}) {
+  const { locale, direction, setHighContrast, setReduceTransparency, setReduceMotion, setFontScale } = useI18n();
+  const fa = locale === "fa";
+  const [catalog, setCatalog] = useState<SettingSpec[]>([]);
+  const [values, setValues] = useState<Record<string, unknown>>({});
+  const [group, setGroup] = useState<SettingGroup | "help">(initialGroup);
+  const [query, setQuery] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [status, setStatus] = useState("");
+  const [loadError, setLoadError] = useState("");
+
+  const loadCatalog = useCallback(async () => {
+    setLoadError("");
+    try {
+      setCatalog(await client.catalog());
+    } catch (error) {
+      setLoadError(error instanceof Error ? error.message : String(error));
+    }
+  }, [client]);
+
+  const loadValues = useCallback(async (specs: SettingSpec[]) => {
+    const readable = specs.filter(spec => !spec.sensitive);
+    if (!readable.length) {
+      setValues({});
+      return;
+    }
+    const snapshot = await client.get(readable.map(spec => spec.key), characterId);
+    setValues(snapshot);
+  }, [client, characterId]);
+
+  useEffect(() => { void loadCatalog(); }, [loadCatalog]);
+
+  const visibleSpecs = useMemo(() => {
+    const normalized = query.trim().toLocaleLowerCase();
+    return catalog.filter(spec => spec.group === group && (
+      !normalized || [fieldLabel(spec, fa), spec.key, spec.group].join(" ").toLocaleLowerCase().includes(normalized)
+    ));
+  }, [catalog, group, query, fa]);
+
+  useEffect(() => {
+    if (group === "help" || catalog.length === 0) return;
+    let active = true;
+    setBusy(true);
+    void loadValues(catalog.filter(spec => spec.group === group))
+      .then(() => { if (active) setBusy(false); })
+      .catch(error => {
+        if (active) {
+          setLoadError(error instanceof Error ? error.message : String(error));
+          setBusy(false);
+        }
+      });
+    return () => { active = false; };
+  }, [catalog, group, loadValues]);
+
+  useEffect(() => {
+    if (values.ui_high_contrast !== undefined) setHighContrast(Boolean(values.ui_high_contrast));
+    if (values.ui_reduce_transparency !== undefined) setReduceTransparency(Boolean(values.ui_reduce_transparency));
+    if (values.ui_reduce_motion !== undefined) setReduceMotion(Boolean(values.ui_reduce_motion));
+    if (values.ui_font_scale !== undefined) setFontScale(Number(values.ui_font_scale) as FontScale);
+  }, [values, setHighContrast, setReduceTransparency, setReduceMotion, setFontScale]);
+
+  const saveValue = useCallback(async (key: string, value: unknown) => {
+    setBusy(true);
+    setStatus("");
+    try {
+      const result = await client.set(key, value, characterId);
+      setValues(current => ({ ...current, [key]: value }));
+      const spec = catalog.find(item => item.key === key);
+      setStatus((spec ? fieldLabel(spec, fa) : key) + " · " + applyLabel(result.apply_mode ?? "live", fa));
+    } catch (error) {
+      setStatus(error instanceof Error ? error.message : String(error));
+    } finally {
+      setBusy(false);
+    }
+  }, [client, characterId, catalog, fa]);
+
+  const saveSecret = useCallback(async (key: string, value: string) => {
+    const target = secretTarget(key);
+    if (!target) throw new Error("Unsupported secret setting.");
+    setBusy(true);
+    setStatus("");
+    try {
+      await client.setSecret(target.secretKey, target.providerId, value);
+      setStatus(fa ? "کلید به‌صورت امن ذخیره شد." : "Credential saved securely.");
+    } catch (error) {
+      setStatus(error instanceof Error ? error.message : String(error));
+      throw error;
+    } finally {
+      setBusy(false);
+    }
+  }, [client, fa]);
+
+  const resetGroup = async () => {
+    setBusy(true);
+    setStatus("");
+    try {
+      await client.reset({ group, characterId });
+      await loadValues(catalog.filter(spec => spec.group === group));
+      setStatus(fa ? "تنظیمات این بخش بازنشانی شد." : "Section settings were reset.");
+    } catch (error) {
+      setStatus(error instanceof Error ? error.message : String(error));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const exportSettings = async () => {
+    setBusy(true);
+    setStatus("");
+    try {
+      const payload = await client.export();
+      const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
+      const objectUrl = URL.createObjectURL(blob);
+      const anchor = document.createElement("a");
+      anchor.href = objectUrl;
+      anchor.download = "kira-settings.json";
+      anchor.click();
+      URL.revokeObjectURL(objectUrl);
+      setStatus(fa ? "خروجی تنظیمات آماده شد؛ اطلاعات محرمانه حذف شده‌اند." : "Settings exported without credentials.");
+    } catch (error) {
+      setStatus(error instanceof Error ? error.message : String(error));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const tabs = GROUPS.map(item => ({ id: item.id, label: fa ? item.fa : item.en }));
+  const style = { "--kira-settings-direction": direction } as CSSProperties;
+
+  return <section className="kira-settings" dir={direction} style={style}>
+    <header className="kira-settings__header">
+      <div>
+        <span className="kira-settings__eyebrow">KIRA · SETTINGS</span>
+        <h1>{fa ? "تنظیمات کیرا" : "Kira settings"}</h1>
+      </div>
+      <div className="kira-settings__toolbar">
+        <GlassField value={query} aria-label={fa ? "جست‌وجوی تنظیمات" : "Search settings"}
+          placeholder={fa ? "جست‌وجو..." : "Search settings..."}
+          onChange={(event: ChangeEvent<HTMLInputElement>) => setQuery(event.target.value)} />
+        <GlassButton disabled={busy} onClick={() => void exportSettings()}>{fa ? "خروجی" : "Export"}</GlassButton>
+      </div>
+    </header>
+
+    <GlassTabs label={fa ? "بخش‌های تنظیمات" : "Settings sections"} value={group}
+      onChange={next => setGroup(next as SettingGroup | "help")}
+      items={tabs} />
+
+    {group === "help" ? <GlassPanel className="kira-settings__panel">
+      <h2>{fa ? "راهنما و درباره" : "Help & About"}</h2>
+      <p>{fa ? "تنظیمات هر صفحه به‌صورت بخش‌بندی‌شده ذخیره می‌شوند. کلیدهای API در خروجی قرار نمی‌گیرند." : "Settings are organized by section. API credentials are never included in settings exports."}</p>
+    </GlassPanel> : <GlassPanel className="kira-settings__panel">
+      <div className="kira-settings__section-heading">
+        <h2>{groupLabel(group, fa)}</h2>
+        <GlassButton disabled={busy || visibleSpecs.length === 0} onClick={() => void resetGroup()}>
+          {fa ? "بازنشانی بخش" : "Reset section"}
+        </GlassButton>
+      </div>
+      {loadError && <p className="kira-settings__error" role="alert">{loadError}</p>}
+      {busy && <p className="kira-settings__status" role="status">{fa ? "در حال پردازش..." : "Working..."}</p>}
+      {!busy && visibleSpecs.length === 0 && <p>{fa ? "تنظیمی برای این جست‌وجو پیدا نشد." : "No settings match this search."}</p>}
+      <div className="kira-settings__list">
+        {visibleSpecs.map(spec => <SettingEditor key={spec.key} spec={spec}
+          value={spec.sensitive ? "" : values[spec.key] ?? spec.default}
+          fa={fa} disabled={busy}
+          onSave={value => saveValue(spec.key, value)}
+          onSaveSecret={value => saveSecret(spec.key, value)} />)}
+      </div>
+    </GlassPanel>}
+    {status && <p className="kira-settings__status" role="status">{status}</p>}
+  </section>;
+}
