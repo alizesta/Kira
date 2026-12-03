@@ -309,6 +309,25 @@ def test_fake_core_drives_chat_workspace_session_and_history_flow() -> None:
     assert history["payload"]["result"][0]["content"] == "hello from the UI"
     assert history["payload"]["result"][0]["metadata"]["attachment_count"] == 1
     assert history["payload"]["result"][0]["attachments"][0]["name"] == "notes.txt"
+    turn_id = history["payload"]["result"][0]["metadata"]["turn_id"]
+    restored = core.dispatch(request("chat.get_turn_attachments", {
+        "session_id": session_id,
+        "character_id": "kira",
+        "conversation_id": conversation_id,
+        "turn_id": turn_id,
+    }, character_id="kira"))
+    assert restored["ok"] is True
+    assert restored["payload"]["result"][0]["b64"] == "c2FmZQ=="
+
+    attachment_only = core.dispatch(request("chat.submit_message", {
+        "session_id": session_id,
+        "character_id": "kira",
+        "conversation_id": conversation_id,
+        "text": "",
+        "attachments": [{"kind": "text", "name": "empty-prompt.txt", "text": "read this"}],
+    }, character_id="kira"))
+    assert attachment_only["ok"] is True
+    assert attachment_only["payload"]["result"]["accepted"] is True
     core.close()
 
 
