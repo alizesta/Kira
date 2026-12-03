@@ -99,6 +99,8 @@ class UIBridgeRuntime:
         publisher = getattr(services, "chat_event_publisher", None)
         sources = (publisher,) if publisher is not None else ()
         runtime = cls(bindings, event_sources=sources)
+        if vision_adapter is not None:
+            vision_adapter.bind_event_hub(runtime.events)
         code_activity = getattr(getattr(context, "views", None), "code_chat", None)
         if code_activity is not None and callable(getattr(code_activity, "items", None)):
             def publish_code_activity() -> None:
