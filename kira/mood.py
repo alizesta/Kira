@@ -48,7 +48,15 @@ BEHAVIORS = ("playful", "teasing", "tsundere", "sarcastic", "quiet", "affectiona
 
 
 def _safe_character_id(character_id) -> str:
-    return re.sub(r"[^a-zA-Z0-9_-]", "", str(character_id or "kira"))[:80] or "kira"
+    """Normalize case, but reject invalid IDs instead of collapsing distinct profiles.
+
+    Sanitizing arbitrary input (for example ``re/n`` -> ``ren``) can silently
+    route one character into another character's persistent emotion namespace.
+    """
+    owner = str(character_id or "kira").strip().lower() or "kira"
+    if not re.fullmatch(r"[a-z0-9_-]{1,80}", owner):
+        raise ValueError("character_id must be 1–80 lowercase ASCII letters, digits, '_' or '-'.")
+    return owner
 
 
 def _current_character_id() -> str:
