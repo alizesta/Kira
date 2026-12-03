@@ -313,3 +313,8 @@
 }
 .kira-domain-provider__secret { min-width: 0; }
 .kira-domain-provider__secret .kira-glass-field { width: 100%; }
+
+.kira-domain-console { display: grid; gap: 12px; margin-top: 18px; padding-top: 14px; border-top: 1px solid rgba(160,130,210,.16); }
+.kira-domain-console__lines { max-height: 420px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font-family: ui-monospace, SFMono-Regular, Consolas, monospace; }
+.kira-domain-console__issues { color: var(--kira-muted); font-size: 11px; }
+.kira-domain-console__issues summary { cursor: pointer; padding: 6px 0; }
