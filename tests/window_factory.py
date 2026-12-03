@@ -51,7 +51,8 @@ def _make_window():
     from kira.chat.session_manager import SessionManager
     from kira.chat_sessions import ChatSession
     from kira.infrastructure.chat_transfer_file_adapter import LocalChatTransferFileAdapter
-    from kira.tools import ToolAgent
+    from kira.lazy_tool_agent import LazyToolAgent
+    from kira.ui.bootstrap import _create_tool_agent
     from kira.ui.main_window import MainWindow
     from kira.ui.main_window_composition import initialize_main_window
 
@@ -75,7 +76,11 @@ def _make_window():
         raise RuntimeError(f"Required application modules failed to start: {failed}")
 
     session_manager = SessionManager(ChatSession)
-    tool_agent = ToolAgent(settings, config.DATA_DIR, config.ROOT)
+    tool_agent = LazyToolAgent(
+        lambda: _create_tool_agent(settings, config.DATA_DIR, config.ROOT),
+        data_dir=config.DATA_DIR,
+    )
+    tool_agent.set_settings(settings)
     window = MainWindow()
     r = container.resolve
     initialize_main_window(

@@ -48,7 +48,7 @@ class VoiceApplicationWiringTests(unittest.TestCase):
             completion.index("speech_live = bool(self.context.session._speech_live)"),
             completion.index("self.finish_request(res)"),
         )
-        self.assertIn("if speech_live:", completion)
+        self.assertIn("if speech_live and ", completion)
 
     def test_live_transcript_is_replaceable_and_assistant_reply_is_already_streamed(self):
         adapters = self.read("kira/ui/application_adapters.py")
@@ -57,7 +57,7 @@ class VoiceApplicationWiringTests(unittest.TestCase):
         runtime = self.read("kira/ui/main_window_runtime.py")
         service = self.read("kira/app/voice_application.py")
         self.assertIn('"partial": ("partial_heard", "text")', adapters)
-        self.assertIn('listener.subscribe("partial", self.on_partial)', service)
+        self.assertIn('listener.subscribe("partial", self._on_listener_partial)', service)
         self.assertIn("def _maybe_emit_partial", listener)
         self.assertIn("segmenter.snapshot()", listener)
         self.assertIn("self._clear_voice_preview()", runtime_voice)

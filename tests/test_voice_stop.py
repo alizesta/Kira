@@ -12,7 +12,7 @@ from tests import helpers
 from tests.helpers import StreamResp, sse
 
 try:
-    from PySide6.QtWidgets import QApplication
+    from PySide6.QtWidgets import QApplication, QTextBrowser
     from PySide6.QtCore import QCoreApplication
     HAVE_QT = True
 except Exception:                                    # pragma: no cover
@@ -20,6 +20,7 @@ except Exception:                                    # pragma: no cover
 
 import time
 from kira import config, memory
+from kira.hybrid_ai import HybridRouter
 
 if HAVE_QT:
     APP = QApplication.instance() or QApplication([])
@@ -194,6 +195,19 @@ class SpeakerStopTests(unittest.TestCase):
 
 
 @unittest.skipUnless(HAVE_QT, "PySide6 not installed")
+def ctx(window):
+    return window.presentation_context
+
+
+def transcript(window):
+    return ctx(window).views.chat_page.findChild(QTextBrowser).toPlainText()
+
+
+def speaker(window):
+    """The real Speaker behind the lazy proxy used by the composed window."""
+    return ctx(window).adapters.speaker._ensure()
+
+
 class VoiceNeverBlocksChatTests(unittest.TestCase):
     def setUp(self):
         d = config.DATA_DIR / "voice_case"
@@ -216,102 +230,126 @@ class VoiceNeverBlocksChatTests(unittest.TestCase):
         self.win.show()
         APP.processEvents()
         w = self.win
-        helpers.enable(w.settings, "groq")
-        w.settings["providers"]["ollama"]["enabled"] = False
+        helpers.enable(ctx(w).services.settings, "groq")
+        ctx(w).services.settings["providers"]["ollama"]["enabled"] = False
         from kira import routes
-        routes.ensure_routes(w.settings)
-        from kira.hybrid_ai import HybridRouter
-        w.client = HybridRouter(w.settings)
+        routes.ensure_routes(ctx(w).services.settings)
+        ctx(w).session.client = HybridRouter(ctx(w).services.settings)
 
     def tearDown(self):
         w = self.win
-        w.client.cancel()
+        client = ctx(w).session.client
+        if client is not None:
+            client.cancel()
         if getattr(w, "worker", None) is not None:
             w.worker.wait(3000)
-        w.companion.close()
+        ctx(w).adapters.companion.close()
         w.close()
         APP.processEvents()
         for p in self.patches:
             p.stop()
 
     def send_and_wait(self, text):
-        self.win.input.setText(text)
-        self.win.send_message()
+        ctx(self.win).views.input.setText(text)
+        ctx(self.win).controllers.require("chat").send_message()
         end = time.time() + 8
-        while time.time() < end and self.win.busy:
+        while time.time() < end and ctx(self.win).session.busy:
             QCoreApplication.processEvents()
             time.sleep(0.01)
-        self.assertFalse(self.win.busy)
+        self.assertFalse(ctx(self.win).session.busy)
 
     def reply(self, text):
-        return mock.patch("requests.post", side_effect=lambda *a, **k: StreamResp(sse(text)))
+        """Fake the provider router so these voice tests never depend on route selection."""
+        def chat_stream(router, messages, system_prompt, temperature=0.7, on_chunk=None, **kwargs):
+            if on_chunk:
+                on_chunk(text)
+            return {"text": text, "stopped": False, "interrupted": None}
+
+        return mock.patch.object(HybridRouter, "chat_stream", chat_stream)
 
     def test_stop_raising_does_not_stop_the_message_from_being_sent(self):
         w = self.win
-        w.set_voice_enabled(True)
-        with mock.patch.object(w.speaker, "stop", side_effect=RuntimeError("deleteLater boom")), self.reply("پاسخ سالم"), \
-                mock.patch.object(w.speaker, "speak"):
+        ctx(w).controllers.require("runtime").set_voice_enabled(True)
+        with mock.patch.object(speaker(w), "stop", side_effect=RuntimeError("deleteLater boom")), self.reply("پاسخ سالم"), \
+                mock.patch.object(speaker(w), "speak"):
             self.send_and_wait("سلام")
-        text = w.chat.toPlainText()
+        text = transcript(w)
         self.assertIn("سلام", text)
         self.assertIn("پاسخ سالم", text)
         self.assertEqual(memory.recent_messages(5)[-1]["content"], "پاسخ سالم")
-        self.assertTrue(w.send_btn.isEnabled())
+        self.assertTrue(ctx(w).views.send_btn.isEnabled())
 
     def test_speak_raising_keeps_the_reply_and_reports_once(self):
         w = self.win
-        w.set_voice_enabled(True)
-        with mock.patch.object(w.speaker, "speak", side_effect=RuntimeError("tts exploded")), \
-                mock.patch.object(w.speaker, "stream_text", side_effect=RuntimeError("tts exploded")), self.reply("جواب"):
+        ctx(w).controllers.require("runtime").set_voice_enabled(True)
+        with mock.patch.object(speaker(w), "speak", side_effect=RuntimeError("tts exploded")), \
+                mock.patch.object(speaker(w), "stream_text", side_effect=RuntimeError("tts exploded")), self.reply("جواب"):
             self.send_and_wait("یک")
             self.send_and_wait("دو")
-        text = w.chat.toPlainText()
+        text = transcript(w)
         self.assertEqual(text.count("جواب"), 2)
         self.assertEqual(text.count("tts exploded"), 1)                    # voice errors are rate-limited (10 min)
-        self.assertFalse(w.busy)
+        self.assertFalse(ctx(w).session.busy)
 
     def test_voice_error_signal_then_next_message_still_works(self):
         w = self.win
-        w.speaker.error.emit("Piper local TTS: model unavailable")
+        speaker(w).error.emit("Piper local TTS: model unavailable")
         with self.reply("ادامه"):
             self.send_and_wait("پیام")
-        self.assertIn("ادامه", w.chat.toPlainText())
+        self.assertIn("ادامه", transcript(w))
+
+    def test_voice_stop_command_is_handled_immediately_while_busy(self):
+        w = self.win
+        runtime = ctx(w).controllers.require("runtime")
+        ctx(w).session.busy = True
+        try:
+            with mock.patch.object(runtime, "safe_stop_speaker") as stop, \
+                    mock.patch.object(ctx(w).controllers.require("chat"), "submit") as submit:
+                runtime.on_heard("بس کن")
+            stop.assert_called_once_with()
+            submit.assert_not_called()
+        finally:
+            ctx(w).session.busy = False
 
     def test_tts_off_never_calls_the_speaker(self):
         w = self.win
-        w.set_voice_enabled(False)
-        with mock.patch.object(w.speaker, "speak") as speak, self.reply("خاموش"):
+        ctx(w).controllers.require("runtime").set_voice_enabled(False)
+        with mock.patch.object(speaker(w), "speak") as speak, self.reply("خاموش"):
             self.send_and_wait("hi")
         speak.assert_not_called()
-        self.assertIn("خاموش", w.chat.toPlainText())
+        self.assertIn("خاموش", transcript(w))
 
     def test_tts_on_calls_the_speaker_with_the_reply_text(self):
         w = self.win
-        w.set_voice_enabled(True)
-        with mock.patch.object(w.speaker, "speak") as speak, self.reply("[happy]\nروشن"):
+        ctx(w).controllers.require("runtime").set_voice_enabled(True)
+        with mock.patch.object(speaker(w), "speak") as speak, \
+                mock.patch.object(speaker(w), "stream_text") as stream_text, \
+                mock.patch.object(speaker(w), "stream_end"), self.reply("[happy]\nروشن"):
             self.send_and_wait("hi")
-        speak.assert_called_once_with("روشن")
+        spoken = [c.args[0] for c in speak.call_args_list + stream_text.call_args_list if c.args and c.args[0]]
+        self.assertIn("روشن", "".join(spoken))
+        self.assertNotIn("[happy]", "".join(spoken))
 
     def test_toggle_voice_and_stop_button_repeatedly_while_a_player_exists(self):
         w = self.win
         for i in range(6):
-            fx = FakeFx(w.speaker)
-            w.speaker._fx, w.speaker._began = fx, True
-            w.set_voice_enabled(i % 2 == 0)
-            w.stop_btn.click()
-            w.stop_btn.click()
-            w.speaker.stop()
-            w.speaker.stop()
+            fx = FakeFx(speaker(w))
+            speaker(w)._fx, speaker(w)._began = fx, True
+            ctx(w).controllers.require("runtime").set_voice_enabled(i % 2 == 0)
+            ctx(w).views.gen_stop_btn.click()
+            ctx(w).views.gen_stop_btn.click()
+            speaker(w).stop()
+            speaker(w).stop()
             self.assertEqual(fx.deleted, 1)
-        self.assertIsNone(w.speaker._fx)
+        self.assertIsNone(speaker(w)._fx)
 
     def test_closing_the_window_while_a_player_exists(self):
         w = self.win
-        fx = FakeFx(w.speaker)
-        w.speaker._fx, w.speaker._began = fx, True
+        fx = FakeFx(speaker(w))
+        speaker(w)._fx, speaker(w)._began = fx, True
         w.close()
         self.assertEqual(fx.deleted, 1)
-        self.assertIsNone(w.speaker._fx)
+        self.assertIsNone(speaker(w)._fx)
 
 
 if __name__ == "__main__":

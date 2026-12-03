@@ -78,7 +78,8 @@ class ChatApplicationWiringTests(unittest.TestCase):
         chat = (ROOT / "kira" / "ui" / "main_window_chat.py").read_text(encoding="utf-8")
         support = (ROOT / "kira" / "ui" / "main_window_chat_support.py").read_text(encoding="utf-8")
         service = (ROOT / "kira" / "chat" / "application_service.py").read_text(encoding="utf-8")
-        self.assertIn("self.context.services.chat_application_service.max_attachments", chat)
+        controller = (ROOT / "kira" / "ui" / "controllers" / "chat_attachments.py").read_text(encoding="utf-8")
+        self.assertIn("len(self.tiles) >= self.max_files", controller)
         self.assertIn("self.context.services.chat_application_service.compose_attachments(", chat)
         self.assertNotIn("att.MAX_FILES", chat)
         self.assertNotIn("att.compose(", chat)
@@ -92,22 +93,27 @@ class ChatApplicationWiringTests(unittest.TestCase):
         vision = (ROOT / "kira" / "ui" / "main_window_attachments_vision.py").read_text(encoding="utf-8")
         self.assertNotIn('._live_vision_attachment()', chat)
         self.assertIn('build_chat_vision_context(', chat)
-        self.assertIn('"visual_observation"', vision)
-        self.assertIn('context_service.record_event(', vision)
-        self.assertIn('recent timestamped visual observations', vision)
-        self.assertIn('selected_monitor_frame_is_independent_of_foreground_window', vision)
-        self.assertIn('desktop_source_active and current is not None and desktop_allowed', vision)
-        self.assertIn('("desktop-monitor", str(privacy.selected_monitor_id or "auto"))', vision)
-        self.assertIn('(source == "game" and latest_identity != foreground_identity)', vision)
+        runtime_services = (ROOT / "kira" / "vision_runtime_services.py").read_text(encoding="utf-8")
+        self.assertIn('"visual_observation"', runtime_services)
+        self.assertIn('desktop_context_service.record_event(', runtime_services)
+        self.assertIn('recent visual observations', vision)
+        self.assertIn('selected_monitor_frame_is_independent_of_foreground_window', runtime_services)
+        self.assertIn('desktop_source_active and current is not None and desktop_allowed', runtime_services)
+        self.assertIn('("desktop-monitor", str(_service_value(privacy, "selected_monitor_id") or "auto"))', runtime_services)
+        self.assertIn('(source == "game" and latest_identity != foreground_identity)', runtime_services)
         self.assertNotIn('self._capture_desktop_frame()', vision[vision.index("    def _vision_status"):vision.index("    def build_chat_vision_context")])
 
     def test_vision_uses_an_isolated_router_and_chat_never_waits_for_vision(self):
         composition = (ROOT / "kira" / "ui" / "main_window_composition.py").read_text(encoding="utf-8")
         vision = (ROOT / "kira" / "ui" / "main_window_attachments_vision.py").read_text(encoding="utf-8")
         chat = (ROOT / "kira" / "ui" / "main_window_chat.py").read_text(encoding="utf-8")
-        self.assertIn("self.services.vision_router = self.services.provider_application_service.create_isolated_router(", composition)
-        self.assertIn("previous_router=self.session.client", composition)
-        self.assertIn("vision_router,", vision)
+        session_ui = (ROOT / "kira" / "ui" / "main_window_session.py").read_text(encoding="utf-8")
+        self.assertIn("provider_service.create_isolated_router(", session_ui)
+        self.assertIn("previous_router=session.client", session_ui)
+        self.assertIn(
+            'getattr(session, "vision_router", None)',
+            (ROOT / "kira" / "vision_runtime_services.py").read_text(encoding="utf-8"),
+        )
         self.assertNotIn("VisionAnalysisWorker(\n                self.context.session.client,", vision)
 
         chat_tree = ast.parse(chat)
@@ -142,12 +148,16 @@ class ChatApplicationWiringTests(unittest.TestCase):
         vision = (ROOT / "kira" / "ui" / "main_window_attachments_vision.py").read_text(encoding="utf-8")
         desktop_context = (ROOT / "kira" / "app" / "desktop_context.py").read_text(encoding="utf-8")
 
-        self.assertIn("images_in_turn=0 is normal", vision)
+        self.assertIn("images_in_turn=0 ", vision)
+        self.assertIn("is normal and does NOT mean the screen is unseen", vision)
         self.assertIn("answer from the latest visual observation", vision)
         self.assertIn("structured CURRENT SCREEN STATE section", vision)
         self.assertIn("freshness label is authoritative", vision)
         self.assertIn("Earlier visual observations are historical context only", vision)
-        self.assertIn("visual_observation_ready_for_chat", vision)
+        self.assertIn(
+            "visual_observation_ready_for_chat",
+            (ROOT / "kira" / "vision_runtime_services.py").read_text(encoding="utf-8"),
+        )
         self.assertNotIn('add_chat("system", "👁️ " + message', vision)
         self.assertIn("CURRENT SCREEN STATE (freshness:", desktop_context)
         self.assertIn("Latest known screen state:", desktop_context)
@@ -158,8 +168,8 @@ class ChatApplicationWiringTests(unittest.TestCase):
         lifecycle = (ROOT / "kira" / "ui" / "main_window_lifecycle.py").read_text(encoding="utf-8")
         runtime = (ROOT / "kira" / "ui" / "main_window_runtime.py").read_text(encoding="utf-8")
         self.assertIn("create_isolated_router(", lifecycle)
-        self.assertIn("previous_vision_router.cancel()", lifecycle)
-        self.assertIn('getattr(self.context.services, "vision_router", None)', runtime)
+        self.assertIn("for router in previous_vision_routers.values():", lifecycle)
+        self.assertIn('getattr(session, "vision_router", None)', runtime)
         self.assertIn("vision_router.cancel()", runtime)
 
     def test_shutdown_uses_two_phase_chat_application_disposal(self):

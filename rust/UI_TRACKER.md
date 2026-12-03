@@ -512,6 +512,16 @@ Inspected both files. **Not yet inspected** (U1/U2 must read them first): `main_
 - Focused run incl. persistence tests (with `rust/emotional_engine` installed): `14 failed, 136 passed in 17.95s`.
 - Open: `test_voice_stop` window cases still use removed `MainWindow` attributes (need porting); 7 source-structure assertions in voice/chat wiring tests need behavior-level replacements. Check whether chat UI still enforces `max_attachments`.
 
+### H2/H3 final report (2026-12-03, Linux)
+
+- Focused UI/Bridge/Voice command (pytest on `test_ui_bridge_*`, page registry, shell API, `test_voice_*` listed in H3, chat wiring, engine persistence, partial behavior): 152 passed. `tests/test_ui_engine_rollback.py`: 5 passed (unavailable engine, missing bundle, startup exception, load-failure callback, persistence across reload).
+- `python -m kira.ui_bridge.codegen --check`, `compileall kira`, `ui` typecheck, `ui-spike` build: exit 0. Built bundle opened in Chromium via file://: renders, no page errors, no http requests (no bridge).
+- Tests ported to the current composition; stale source assertions repointed to the new owner files (still structural checks).
+- Real QtWebEngine host smoke in the headless container: `switch_ui_engine(web)` returned True, then segfault while pumping events. NOT verified; must be run on Windows.
+- Page registry: Chat, Voice, Settings available; Memories is preview. Legacy surfaces in `docs/UI_INVENTORY.md` without a dedicated Web page (Characters, Appearance, Logs, etc.) were not verified feature-by-feature: owner deferral needed before cutover. Default stays `legacy`.
+- Full suite (per-module unittest, with `emotional_engine` and `memory_engine` installed): 2728 ran, 341 failures, 134 errors, 92 modules failing. Includes legacy GUI tests, missing modules and 221 benchmark failures; not all triaged. pytest-style modules are not covered by that run.
+- `stop_observation_worker` exists in `rust/memory_engine` source, so the Windows error suggests a stale built extension: rebuild with `scripts/build_rust_extension.bat`.
+
 ## H1 — Reproducible frontend install and committed lockfile
 
 **Status:** [x] IMPLEMENTED 2026-12-03 — see completion report below.
@@ -532,7 +542,7 @@ Inspected both files. **Not yet inspected** (U1/U2 must read them first): `main_
 
 ## H2 — Safe Web UI cutover readiness (keep rollback)
 
-**Status:** [ ] PARTIAL — runtime switch now persists; full call-site/inventory audit and owner gates pending.
+**Status:** [x] Code work done 2026-12-03; real WebEngine start and owner gates PENDING (default stays legacy).
 
 **Observed baseline**
 - `kira/settings_schema.py` still defaults `ui_engine` to `legacy`.
@@ -555,7 +565,7 @@ Inspected both files. **Not yet inspected** (U1/U2 must read them first): `main_
 
 ## H3 — UI/Voice regression validation and failure triage
 
-**Status:** [ ] PARTIAL — failures remain; see completion report below.
+**Status:** [x] Focused suite green 2026-12-03; full-suite failures and Windows acceptance PENDING.
 
 **Known failing baseline**
 - The latest inspected workflow run was `47063536395` (`Build Kira Update`), on commit `2051d3e45a08b8e8fe014d083a9f90e974c2911f` of `new-main` — older than the tracker baseline above. Both `portable-regression` and `windows-full-suite` failed; `package-and-release` was skipped.
