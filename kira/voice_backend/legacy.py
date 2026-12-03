@@ -132,6 +132,13 @@ class LegacyVoiceBackend:
         self._disposed = False
         self._connect_speaker_events()
 
+    def publish_event(self, event_type: str, **details: Any) -> None:
+        """Publish an application-owned event through the typed Voice event stream."""
+        name = str(event_type or "").strip()
+        if not name or len(name) > 80:
+            raise ValueError("Voice event type must contain 1 to 80 characters")
+        self._emit(name, **details)
+
     def _emit(self, event_type: str, **details: Any) -> None:
         event = VoiceEvent(event_type, dict(details), float(self._clock()))
         try:
