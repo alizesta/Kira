@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState, type ChangeEvent } from "rea
 import { GlassButton, GlassField, GlassPanel, GlassSelect, GlassSlider, GlassSwitch, GlassTabs } from "@kira/glass";
 import { useI18n, type FontScale } from "@kira/i18n";
 import type { CSSProperties } from "react";
+import "./settings.css";
 
 export type SettingGroup =
   | "appearance" | "assistant" | "characters" | "connections"
@@ -159,7 +160,7 @@ function SettingEditor({
 
   if ((spec.type === "integer" || spec.type === "number") && spec.min !== null && spec.max !== null) {
     return <div className="kira-setting-row">
-      <GlassSlider value={Number(value ?? spec.default)} min={spec.min} max={spec.max}
+      <GlassSlider value={Number(draft || value || spec.default)} min={spec.min} max={spec.max}
         step={spec.type === "integer" ? 1 : 0.01} disabled={disabled}
         label={fieldLabel(spec, fa) + ": " + (draft || String(value ?? spec.default))}
         onChange={next => setDraft(String(next))} />
@@ -245,6 +246,7 @@ export function SettingsWorkspace({
       return;
     }
     let active = true;
+    setSearchCatalog(null);
     void client.search(normalized, 200).then(results => {
       if (active) setSearchCatalog(results);
     }).catch(error => {
@@ -254,7 +256,9 @@ export function SettingsWorkspace({
   }, [client, query]);
 
   const visibleSpecs = useMemo(() => {
-    const source = searchCatalog ?? catalog;
+    const source = searchCatalog
+      ? Array.from(new Map([...searchCatalog, ...catalog].map(spec => [spec.key, spec])).values())
+      : catalog;
     const normalized = query.trim().toLocaleLowerCase();
     return source.filter(spec => spec.group === group && (
       !normalized || [fieldLabel(spec, fa), spec.key, spec.group].join(" ").toLocaleLowerCase().includes(normalized)
@@ -386,7 +390,7 @@ export function SettingsWorkspace({
     </GlassPanel> : <GlassPanel className="kira-settings__panel">
       <div className="kira-settings__section-heading">
         <h2>{groupLabel(group, fa)}</h2>
-        <GlassButton disabled={busy || visibleSpecs.length === 0} onClick={() => void resetGroup()}>
+        <GlassButton disabled={busy || !catalog.some(spec => spec.group === group)} onClick={() => void resetGroup()}>
           {fa ? "بازنشانی بخش" : "Reset section"}
         </GlassButton>
       </div>
