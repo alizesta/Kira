@@ -290,7 +290,7 @@ Primary review URLs:
 - https://github.com/SWE-agent/SWE-ReX
 - https://github.com/Aider-AI/aider
 - https://github.com/Noumenon-ai/AutoMaxFix
-- https://github.com/amazon-science/patchwork
+- https://github.com/sola-st/RepairAgent
 
 ## 18. Explicit non-goals and complexity ceilings
 
