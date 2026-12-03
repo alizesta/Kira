@@ -162,17 +162,29 @@ class RuntimeVoiceMixin:
         return resolve_google_api_key(self.context.services.settings, provider_id)
 
     def set_voice_route(self, route, reason="selected from Web Voice page"):
-        """Switch the real Local/Gemini Live route through the existing desktop owner."""
+        """Start the selected route through the existing single-owner desktop controller."""
         selected = str(route or "").strip().casefold()
         if selected not in {"local", "gemini_live"}:
             raise ValueError("route must be 'local' or 'gemini_live'")
+        if getattr(self, "_voice_session_requested", False) or str(getattr(self, "_voice_mode", "idle")) not in {"", "idle"}:
+            raise RuntimeError("Stop the active Voice route before starting another route.")
+
         page = getattr(self.context.views, "voice_page", None)
         if page is None:
             raise RuntimeError("The desktop Voice controls have not been composed.")
-        if getattr(self, "_voice_session_requested", False) or str(getattr(self, "_voice_mode", "idle")) not in {"", "idle"}:
-            self.set_live_listening(False)
         backend = self.context.services.voice_application_service.backend
-        backend.stop_mic_test()
+        mic_test = getattr(backend, "_mic_test_listener", None)
+        is_running = getattr(mic_test, "isRunning", None)
+        if not callable(is_running):
+            is_running = getattr(mic_test, "is_running", None)
+        if callable(is_running):
+            try:
+                if is_running():
+                    raise RuntimeError("Stop the microphone test and wait for its Stopped event before starting a route.")
+            except RuntimeError:
+                raise
+        elif mic_test is not None:
+            raise RuntimeError("The microphone test is still releasing its device.")
 
         def set_combo(combo, value):
             if combo is None:
@@ -210,8 +222,10 @@ class RuntimeVoiceMixin:
         set_combo(getattr(page, "gemini_provider", None), settings.get("gemini_live_provider", ""))
         set_checked(getattr(page, "local_fallback_chk", None), settings.get("voice_local_fallback", False))
         set_checked(getattr(page, "real_time_asr_chk", None), settings.get("realtime_asr_enabled", True))
-        self._voice_session_requested = True
+
         self.set_live_listening(True)
+        if not getattr(self, "_voice_session_requested", False):
+            raise RuntimeError("The selected Voice route could not start; review its Core error state.")
         state = backend.route_state()
         return {
             "route": str(getattr(state, "route", selected) or selected),

@@ -607,6 +607,14 @@ def build_service_handlers(services: Mapping[str, Any]) -> dict[str, Callable]:
             capture_active = bool(is_running(listener)) if callable(is_running) else False
             session_active = bool(getattr(voice_route_controller, "_voice_session_requested", False))
             mode = str(getattr(voice_route_controller, "_voice_mode", "idle") or "idle")
+            mic_test_listener = getattr(voice, "_mic_test_listener", None)
+            mic_test_running = getattr(mic_test_listener, "isRunning", None)
+            if not callable(mic_test_running):
+                mic_test_running = getattr(mic_test_listener, "is_running", None)
+            try:
+                mic_test_active = bool(mic_test_running()) if callable(mic_test_running) else mic_test_listener is not None
+            except RuntimeError:
+                mic_test_active = True
             speaking_method = getattr(voice_service, "is_speaking", None)
             return {
                 "route": _json_safe(voice.route_state()),
@@ -614,6 +622,7 @@ def build_service_handlers(services: Mapping[str, Any]) -> dict[str, Callable]:
                 "diagnostics": redact_secrets(voice.diagnostics()),
                 "capture_active": capture_active,
                 "voice_session_active": session_active,
+                "mic_test_active": mic_test_active,
                 "mode": mode,
                 "speaker_active": bool(speaking_method()) if callable(speaking_method) else False,
                 "character_id": str(services.get("settings", {}).get("active_character_id") or "kira"),

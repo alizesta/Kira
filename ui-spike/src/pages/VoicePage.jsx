@@ -123,6 +123,22 @@ function clampPercent(value) {
   const number = Number(value);
   return Number.isFinite(number) ? Math.max(0, Math.min(100, number)) : 0;
 }
+function collectMetricRows(value, prefix = "", depth = 0, output = []) {
+  if (depth > 5 || output.length >= 32 || !value || typeof value !== "object" || Array.isArray(value)) return output;
+  for (const [key, child] of Object.entries(value)) {
+    if (output.length >= 32) break;
+    const path = prefix ? prefix + "." + key : key;
+    if (typeof child === "number" && Number.isFinite(child) &&
+        /(p50|p95|p99|max|queue|underrun|drop|first.?audio|barge|latency|samples)/i.test(key)) {
+      const formatted = key.endsWith("_ns") ? (child / 1000000).toFixed(2) + " ms" :
+        key.endsWith("_us") ? (child / 1000).toFixed(2) + " ms" : String(child);
+      output.push({ key: path, value: formatted });
+    } else if (child && typeof child === "object" && !Array.isArray(child)) {
+      collectMetricRows(child, path, depth + 1, output);
+    }
+  }
+  return output;
+}
 
 export default function VoicePage() {
   const { locale } = useI18n();
@@ -512,6 +528,8 @@ export default function VoicePage() {
   const asrState = record(status?.diagnostics?.asr);
   const engineRows = Array.isArray(status?.engines) ? status.engines : [];
   const routeActive = Boolean(status?.voice_session_active || status?.capture_active);
+  const micTestActive = Boolean(micTest || status?.mic_test_active);
+  const metricRows = collectMetricRows(record(status?.diagnostics?.performance));
   const inputLevel = clampPercent(Number(levels.input_rms || 0) * 100);
   const outputLevel = clampPercent(Number(levels.output_rms || 0) * 100);
   const globalBusy = Boolean(busy);
@@ -553,7 +571,7 @@ export default function VoicePage() {
         </div>
         {status?.route?.reason && <small>{t.routeReason}: {String(status.route.reason)}</small>}
         <div className="kira-voice-actions">
-          <GlassButton tone="accent" disabled={globalBusy || routeActive} onClick={() => void setRoute(selectedRoute)}>{t.start}</GlassButton>
+          <GlassButton tone="accent" disabled={globalBusy || routeActive || micTestActive} onClick={() => void setRoute(selectedRoute)}>{t.start}</GlassButton>
           <GlassButton tone="quiet" disabled={globalBusy || !routeActive} onClick={() => void stopRoute()}>{t.stop}</GlassButton>
         </div>
       </GlassPanel>
@@ -576,7 +594,7 @@ export default function VoicePage() {
         </div>
         {!inputDevices.length && !outputDevices.length && <small>{t.noDevices}</small>}
         <h3>{t.micTest}</h3>
-        <GlassButton disabled={globalBusy || (routeActive && !micTest)} onClick={() => void toggleMicTest()}>
+        <GlassButton disabled={globalBusy || (routeActive && !micTestActive)} onClick={() => void toggleMicTest()}>
           {micTest ? t.stopMicTest : t.startMicTest}
         </GlassButton>
         <div className="kira-voice-level">
@@ -668,10 +686,21 @@ export default function VoicePage() {
             options={[{value:"python",label:t.python},{value:"rust",label:t.rust}]}
             onChange={value => void switchBackend(value)} />
         </div>
+        <h3>{fa ? "وضعیت موتورهای صوتی" : "Audio engine status"}</h3>
+        {engineRows.map((item,index) => <div className="kira-voice-native-row" key={String(item.engine_id || item.name || index)}>
+          <span>{String(item.name || item.engine_id || "Voice engine")}</span>
+          <small>{item.ready ? t.ready : String(item.state || t.unavailable)} · {String(item.error_code || item.error_message || (item.capabilities || []).join(", ") || "")}</small>
+        </div>)}
+        <h3>{t.native}</h3>
         <h3>{t.native}</h3>
         {Object.entries(nativeComponents).map(([name,value]) => <div className="kira-voice-native-row" key={name}>
           <span>{name}</span><small>{value.effective ? t.active : (value.available ? t.inactive : t.unavailable)} · {String(value.reason || value.source || "")}</small>
         </div>)}
+        <h3>{fa ? "معیارهای عملکرد موجود" : "Available runtime telemetry"}</h3>
+        {metricRows.length ? metricRows.map(item => <div className="kira-voice-native-row" key={item.key}>
+          <span>{item.key}</span><small>{item.value}</small>
+        </div>) : <small>{fa ? "هنوز نمونه‌ی اندازه‌گیری‌شده‌ای از Runtime دریافت نشده است." : "No runtime metric samples have been reported yet."}</small>}
+        <GlassButton disabled={globalBusy} onClick={() => void copyDiagnostics()}>{t.copy}</GlassButton>
         <GlassButton disabled={globalBusy} onClick={() => void copyDiagnostics()}>{t.copy}</GlassButton>
         <p className="kira-voice-note">{t.profileNote}</p>
       </GlassPanel>
