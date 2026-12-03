@@ -54,5 +54,9 @@ class SettingsApplicationService:
     ) -> dict[str, Any]:
         return self.store.reset(key=key, group=group, character_id=character_id)
 
+    def persist_external_mutation(self) -> None:
+        """Save mutations performed by existing Core services on the shared settings mapping."""
+        self.store.persist_external_mutation()
+
     def export(self) -> dict[str, Any]:
         return self.store.export()
