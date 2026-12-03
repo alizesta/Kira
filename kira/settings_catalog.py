@@ -135,7 +135,7 @@ def _make_spec(
     group = _group_for(key)
     sensitive = _is_sensitive(key)
     minimum, maximum = SETTING_RANGES.get(key, (None, None))
-    choices = tuple(sorted(SETTING_CHOICES.get(key, ()), key=str))
+    choices = ("flat", "frost", "refraction", "dispersion") if key == "appearance.glass_tier" else tuple(sorted(SETTING_CHOICES.get(key, ()), key=str))
     return SettingSpec(
         key=key,
         value_type=value_type or _value_type(default),
