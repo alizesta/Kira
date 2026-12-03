@@ -186,12 +186,12 @@ function CharacterResourcesEditor({
   useEffect(() => {
     const current = value && typeof value === "object" && !Array.isArray(value)
       ? value as Record<string, unknown> : {};
-    const asLines = (entry: unknown) => Array.isArray(entry) ? entry.filter(item => typeof item === "string").join("\\n") : "";
+    const asLines = (entry: unknown) => Array.isArray(entry) ? entry.filter(item => typeof item === "string").join("\n") : "";
     setSkills(asLines(current.skills));
     setMcp(asLines(current.mcp));
     setConnectors(asLines(current.connectors));
   }, [value]);
-  const parseItems = (source: string) => [...new Set(source.split(/[\\n,;]+/).map(item => item.trim()).filter(Boolean))]
+  const parseItems = (source: string) => [...new Set(source.split(/[\n,;]+/).map(item => item.trim()).filter(Boolean))]
     .slice(0, 30).map(item => item.slice(0, 120));
   return <div className="kira-setting-row kira-setting-row--stacked">
     <strong>{fa ? "منابع اختصاصی شخصیت" : "Character-specific resources"}</strong>
@@ -589,17 +589,23 @@ export function SettingsWorkspace({
     setBusy(true);
     setStatus("");
     try {
-      const result = await client.set(key, value, selectedCharacterId);
+      const providerMatch = /^providers\.([a-zA-Z0-9_-]+)\.(.+)$/.exec(key);
+      const result = providerMatch && domainClient
+        ? await domainClient.call("providers.update_provider", {
+            provider_id: providerMatch[1], changes: { [providerMatch[2]]: value }
+          })
+        : await client.set(key, value, selectedCharacterId);
       setValues(current => ({ ...current, [key]: value }));
       if (key === "ui_lang" && (value === "fa" || value === "en")) setLocale(value);
       const spec = catalog.find(item => item.key === key);
-      setStatus((spec ? fieldLabel(spec, fa) : key) + " · " + applyLabel(result.apply_mode ?? "live", fa));
+      const applyMode = (result as SettingsWriteResult | null)?.apply_mode ?? (providerMatch ? "next_use" : "live");
+      setStatus((spec ? fieldLabel(spec, fa) : key) + " · " + applyLabel(applyMode, fa));
     } catch (error) {
       setStatus(error instanceof Error ? error.message : String(error));
     } finally {
       setBusy(false);
     }
-  }, [client, selectedCharacterId, catalog, fa, setLocale]);
+  }, [client, domainClient, selectedCharacterId, catalog, fa, setLocale]);
 
   const saveSecret = useCallback(async (key: string, value: string) => {
     const target = secretTarget(key);
@@ -675,6 +681,8 @@ export function SettingsWorkspace({
     {group === "help" ? <GlassPanel className="kira-settings__panel">
       <h2>{fa ? "راهنما و درباره" : "Help & About"}</h2>
       <p>{fa ? "تنظیمات هر صفحه به‌صورت بخش‌بندی‌شده ذخیره می‌شوند. کلیدهای API در خروجی قرار نمی‌گیرند." : "Settings are organized by section. API credentials are never included in settings exports."}</p>
+      {domainClient && <DomainSettingsPanel group="help" client={domainClient}
+        characterId={selectedCharacterId} values={values} fa={fa} />}
     </GlassPanel> : <GlassPanel className="kira-settings__panel">
       <div className="kira-settings__section-heading">
         <h2>{groupLabel(group, fa)}</h2>
