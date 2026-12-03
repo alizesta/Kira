@@ -322,7 +322,7 @@ def test_session_activation_binds_only_a_character_owned_conversation() -> None:
             return session_id == session.session_id
 
     class ChatService:
-        def list_conversations(self, *, character_id):
+        def list_conversations(self, *, character_id, statuses=None):
             if character_id == "kira":
                 return [{"id": "conversation-kira"}]
             return [{"id": "conversation-other"}]
