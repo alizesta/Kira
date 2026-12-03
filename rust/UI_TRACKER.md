@@ -266,7 +266,9 @@ L0  Platform: host (QtWebEngine/WebView2) · capabilities · DPI · GPU tier · 
 
 ## UI Task 6 — Remaining Surfaces
 
-**Status:** [ ] BLOCKED — AFTER UI TASKS 3 AND 5
+**Owner:** Agent
+
+**Status:** [~] IN PROGRESS — UI TASKS 3 AND 5 HAVE CODE IMPLEMENTATIONS; AUDITING LEGACY SURFACE PARITY.
 
 **Scope**
 - Dialogs/sheets, console log, code-chat host, game audio/mode UI, attachments/vision UI, tray/notifications, and anything else found in UI Task 0.
