@@ -44,6 +44,8 @@ class NativeLocalVoiceListener:
         self._stream_splitter: StreamSplitter | None = None
         self._stream_consumed = ""
         self._stream_character_id = "kira"
+        self._playback_active = False
+        self._playback_finish_pending = False
 
     def subscribe(self, event: str, callback: Callable[..., Any]):
         name = str(event or "").strip().lower()
@@ -162,14 +164,26 @@ class NativeLocalVoiceListener:
                     elif kind == "playback_interrupted":
                         self._emit("interrupted")
                     elif kind == "playback_started":
-                        self._emit("playback_started")
+                        if not self._playback_active:
+                            self._playback_active = True
+                            self._emit("playback_started")
                     elif kind == "playback_finished":
-                        self._emit("playback_finished")
+                        self._playback_finish_pending = True
+                    elif kind in {"synthesis_failed", "playback_error", "synthesis_cancelled", "playback_cancelled"}:
+                        self._playback_finish_pending = True
                     elif kind in {"error", "asr_error"}:
                         code = str(event.get("code") or "native_voice_error")
                         self._emit("error", f"[{code}] {message or 'Native Local Voice failed'}")
                     elif kind == "device_lost":
                         self._emit("error", f"[device_lost] {message or 'Audio device disconnected'}")
+                with self._runtime_lock:
+                    active_runtime = self._runtime
+                    still_speaking = bool(active_runtime is not None and active_runtime.is_speaking())
+                if self._playback_finish_pending and not still_speaking:
+                    self._playback_finish_pending = False
+                    if self._playback_active:
+                        self._playback_active = False
+                        self._emit("playback_finished")
                 try:
                     levels = self.poll_levels()
                     self._emit("level", float(levels.get("output_level", 0.0)))
@@ -240,6 +254,7 @@ class NativeLocalVoiceListener:
             if runtime is None:
                 return False
             runtime.interrupt()
+            self._playback_finish_pending = True
             return True
 
     def is_speaking(self) -> bool:
