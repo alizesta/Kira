@@ -4,6 +4,7 @@ import unittest
 
 from kira.app.detected_capabilities import DetectedCapabilities
 from kira.app.runtime_state import RuntimeState
+from kira.provider_runtime_state import ProviderRuntimeState
 from kira.ui.window_presentation_context import WindowPresentationContext
 from kira import api_manager
 
@@ -51,6 +52,29 @@ class RuntimeStateTests(unittest.TestCase):
         controller_context.state._closing = True
         self.assertTrue(context.state._closing)
         self.assertTrue(context.runtime_state.get("_closing"))
+
+    def test_provider_health_snapshot_is_read_only_and_redacted(self):
+        state = ProviderRuntimeState()
+        self.assertEqual(state.health_snapshot(), ())
+        self.assertEqual(state.states, {})
+
+        state.update_state(
+            "route-a",
+            {
+                "health": "healthy",
+                "failures": 2,
+                "latency_ms": 35.0,
+                "last_error": "secret provider detail",
+            },
+        )
+        snapshot = state.health_snapshot()
+
+        self.assertEqual(snapshot[0]["health"], "healthy")
+        self.assertEqual(snapshot[0]["failures"], 2)
+        self.assertEqual(snapshot[0]["latency_ms"], 35.0)
+        self.assertNotIn("last_error", snapshot[0])
+        snapshot[0]["health"] = "down"
+        self.assertEqual(state.health_snapshot()[0]["health"], "healthy")
 
     def test_detected_capabilities_are_separate_and_snapshot_is_detached(self):
         first, second = DetectedCapabilities(), DetectedCapabilities()

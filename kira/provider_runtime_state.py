@@ -1,5 +1,6 @@
 """Router-scoped health, cooldown and quota state for hybrid provider execution."""
 from __future__ import annotations
+import math
 import threading
 import time
 from typing import Any
@@ -27,6 +28,36 @@ class ProviderRuntimeState:
     def state_snapshot(self, route_id: str) -> dict[str, Any]:
         with self._lock:
             return dict(self.states.setdefault(str(route_id), self._defaults()))
+
+    def health_snapshot(self) -> tuple[dict[str, Any], ...]:
+        """Return detached, metadata-only route health without creating state entries."""
+        with self._lock:
+            records = tuple(self.states.values())
+            snapshot: list[dict[str, Any]] = []
+            for record in records:
+                health = str(record.get("health", "unknown") or "unknown").casefold()
+                if health not in {"healthy", "degraded", "down", "unknown"}:
+                    health = "unknown"
+                failures = record.get("failures", 0)
+                failures = (
+                    int(failures)
+                    if isinstance(failures, int) and not isinstance(failures, bool) and failures >= 0
+                    else 0
+                )
+                latency = record.get("latency_ms")
+                if (
+                    isinstance(latency, bool)
+                    or not isinstance(latency, (int, float))
+                    or not math.isfinite(float(latency))
+                    or latency < 0
+                ):
+                    latency = None
+                snapshot.append({
+                    "health": health,
+                    "failures": failures,
+                    "latency_ms": float(latency) if latency is not None else None,
+                })
+            return tuple(snapshot)
 
     def update_state(self, route_id: str, values=None, *, increments=None) -> dict[str, Any]:
         with self._lock:

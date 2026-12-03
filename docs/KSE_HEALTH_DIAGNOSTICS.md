@@ -75,6 +75,12 @@ Events are sent as metadata-only structured records to the existing `RuntimeLogW
 - A stuck callback can occupy its own daemon worker until process exit, but cannot occupy more than one worker per registered component or block the check caller.
 - The service has no autonomous timer. KSE-10 or the application lifecycle may schedule checks using existing facilities after owner review; no second scheduler is introduced here.
 
+## Application integration
+
+Bootstrap constructs the health service only after the required modules, MainWindow composition and UI bridge composition have succeeded. It registers the service as `self_health_service` in the existing dependency container and exposes the same instance as `window._self_health_service`. A single initial snapshot starts on a daemon thread after Qt's first event-loop tick; it does not add a periodic scheduler or delay the UI. The service is closed before application modules are shut down.
+
+The application probe suite inspects only existing, read-only owners: the non-lazy core module states, Python/Rust extension availability via import specifications (no extension import), the composed Voice service ports, the UI bridge's closed/dispatcher/event state, and the existing runtime-log worker thread. Provider health reads a new metadata-only `ProviderRuntimeState.health_snapshot()` from active session routers. It never tests a route or sends a request. Before a route has real health evidence, provider readiness is `UNKNOWN`. Unconfigured, unobserved, or unavailable signals are not treated as healthy. The probe callbacks do not resolve or activate lazy services and do not touch Qt widgets.
+
 ## Verification status
 
 Focused unittest source covers snapshot typing, failure isolation, timeouts, deduplication/rate limiting, recovery, bounded history, metric-unavailable semantics, standard probe registration and read-only adapters. This change is source-authored and statically reviewed only; no local tests, CI, Windows API calls, GPU driver queries or live application probes are claimed as executed. Owner verification remains pending.

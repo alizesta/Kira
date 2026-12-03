@@ -5,6 +5,7 @@ import json
 import logging
 import os
 import sys
+import threading
 from datetime import datetime
 from pathlib import Path
 from time import perf_counter
@@ -379,6 +380,23 @@ def run_application(*, transfer_file_port: ChatTransferFilePort | None = None) -
         window.switch_ui_engine = lambda engine: switch_ui_engine(
             window, engine, ui_bridge_runtime, settings
         )
+
+        from ..kse.health import (
+            SelfHealthService,
+            build_kira_health_probes,
+            register_standard_probe_suite,
+        )
+
+        health_service = SelfHealthService()
+        health_probes = build_kira_health_probes(
+            module_manager=module_manager,
+            data_directory=DATA_DIR,
+            ui_bridge_runtime=ui_bridge_runtime,
+            voice_service=window.presentation_context.services.voice_application_service,
+            sessions_provider=lambda: tuple(session_manager.sessions_by_character.values()),
+        )
+        register_standard_probe_suite(health_service, health_probes)
+        container.register_instance("self_health_service", health_service)
         mark_phase("window_composed")
     except Exception:
         if "module_manager" in locals():
@@ -397,6 +415,8 @@ def run_application(*, transfer_file_port: ChatTransferFilePort | None = None) -
     window._module_manager = module_manager
     window._feature_module_ids = module_ids
     window._console_log_capture = console_log_capture
+    window._self_health_service = health_service
+    app.aboutToQuit.connect(health_service.close)
     from ..services.mood_service import MoodStateService
     mood_service = MoodStateService()
     app.aboutToQuit.connect(mood_service.shutdown)
@@ -433,6 +453,20 @@ def run_application(*, transfer_file_port: ChatTransferFilePort | None = None) -
             duration_ms=phases.get("event_loop_first_tick", {}).get("elapsed_ms"),
             details={"phases": phases, "memory_samples": memory_samples},
         )
+
+        def collect_initial_health_snapshot() -> None:
+            try:
+                health_service.check_health()
+            except Exception as exc:  # noqa: BLE001 - health diagnostics must not affect startup
+                logging.getLogger("kira.health").warning(
+                    "Initial health snapshot unavailable: %s", type(exc).__name__
+                )
+
+        threading.Thread(
+            target=collect_initial_health_snapshot,
+            name="KiraInitialHealthCheck",
+            daemon=True,
+        ).start()
 
         # The external launcher accepts this only after the window is composed
         # and Qt has processed its first event-loop tick.

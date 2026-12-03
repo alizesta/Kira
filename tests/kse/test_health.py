@@ -6,9 +6,11 @@ import time
 import unittest
 from tempfile import TemporaryDirectory
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
 from kira.kse.health import (
+    build_kira_health_probes,
     HealthProbe,
     HealthProbeRegistry,
     ProbeResult,
@@ -225,6 +227,110 @@ class SelfHealthServiceTests(unittest.TestCase):
         observation = run.observations[0]
         self.assertEqual(observation.status, "UNKNOWN")
         self.assertEqual(observation.reason_code, "INVALID_PROBE_RESULT")
+
+
+    def test_application_probe_suite_uses_existing_read_only_owners(self) -> None:
+        class ModuleManager:
+            def snapshot(self):
+                modules = (
+                    "memory", "mood", "characters", "chat_history", "provider",
+                    "chat_application", "session_application", "initiative_application",
+                    "voice_application",
+                )
+                return {name: "started" for name in modules}
+
+        class ProviderState:
+            def health_snapshot(self):
+                return ({"health": "healthy", "failures": 0, "latency_ms": 42.0},)
+
+        session = SimpleNamespace(client=SimpleNamespace(runtime_state=ProviderState()))
+        ui_bridge = SimpleNamespace(_closed=False, dispatcher=object(), events=object())
+        voice_service = SimpleNamespace(
+            _disposed=False, speaker=object(), listener_factory=lambda: None
+        )
+
+        with TemporaryDirectory() as directory:
+            callbacks = build_kira_health_probes(
+                module_manager=ModuleManager(),
+                data_directory=Path(directory),
+                ui_bridge_runtime=ui_bridge,
+                voice_service=voice_service,
+                sessions_provider=lambda: (session,),
+            )
+            with patch("kira.kse.health.importlib.util.find_spec", return_value=object()), patch(
+                "kira.kse.health.threading.enumerate",
+                return_value=[SimpleNamespace(name="KiraRuntimeLogWriter", is_alive=lambda: True)],
+            ):
+                results = {name: callback() for name, callback in callbacks.items()}
+
+        self.assertEqual(len(results), 10)
+        self.assertEqual(results["startup"].status, "HEALTHY")
+        self.assertEqual(results["core_services"].status, "HEALTHY")
+        self.assertEqual(results["python_extensions"].status, "HEALTHY")
+        self.assertEqual(results["rust_extensions"].status, "HEALTHY")
+        self.assertEqual(results["model_providers"].status, "HEALTHY")
+        self.assertEqual(results["storage"].status, "HEALTHY")
+        self.assertEqual(results["voice_bridge"].status, "HEALTHY")
+        self.assertEqual(results["ui_bridge"].status, "HEALTHY")
+        self.assertEqual(results["background_workers"].status, "HEALTHY")
+
+    def test_provider_probe_does_not_infer_health_without_route_evidence(self) -> None:
+        class ModuleManager:
+            def snapshot(self):
+                return {}
+
+        class ProviderState:
+            def health_snapshot(self):
+                return ({"health": "unknown"},)
+
+        callbacks = build_kira_health_probes(
+            module_manager=ModuleManager(),
+            data_directory=".",
+            ui_bridge_runtime=None,
+            voice_service=None,
+            sessions_provider=lambda: (
+                SimpleNamespace(client=SimpleNamespace(runtime_state=ProviderState())),
+            ),
+        )
+
+        result = callbacks["model_providers"]()
+
+        self.assertEqual(result.status, "UNKNOWN")
+        self.assertEqual(result.reason_code, "PROVIDER_RUNTIME_NOT_OBSERVED")
+
+    def test_metric_component_cardinality_is_bounded_and_gpu_absence_stays_visible(self) -> None:
+        service = SelfHealthService()
+        self.addCleanup(service.close)
+        for index in range(100):
+            component = f"component-{index}"
+            service.observe_operation(component, float(index), status="error")
+            service.record_restart(component)
+
+        self.assertLessEqual(len(service._operations), 24)
+        self.assertLessEqual(len(service._restarts), 24)
+        metrics = {item.name: item for item in service.collect_metrics()}
+        self.assertLessEqual(len(metrics), 64)
+        self.assertEqual(metrics["gpu_utilization_percent"].status, "UNAVAILABLE")
+        self.assertIsNone(metrics["gpu_utilization_percent"].value)
+        self.assertEqual(metrics["gpu_memory_bytes"].status, "UNAVAILABLE")
+
+    def test_one_probe_recovers_all_distinct_active_faults(self) -> None:
+        service = SelfHealthService(rate_limit_seconds=60)
+        self.addCleanup(service.close)
+        outcomes = iter((
+            ProbeResult("UNHEALTHY", "ROUTE_AUTH_FAILED"),
+            ProbeResult("DEGRADED", "ROUTE_COOLDOWN"),
+            ProbeResult("HEALTHY", "ROUTE_RECOVERED"),
+        ))
+        service.register_probe("provider.route", lambda: next(outcomes))
+
+        service.check_health()
+        service.check_health()
+        recovered = service.check_health()
+
+        self.assertEqual(len(recovered.events), 2)
+        self.assertTrue(all(event.event_type == "FAULT_RECOVERED" for event in recovered.events))
+        self.assertFalse(any(item.active for item in service.diagnostic_history()))
 
 
 if __name__ == "__main__":

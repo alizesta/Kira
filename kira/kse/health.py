@@ -7,6 +7,7 @@ create an unbounded thread/queue backlog. Diagnostics reuse RuntimeLogWriter.
 from __future__ import annotations
 
 import hashlib
+import importlib.util
 import math
 import multiprocessing
 import os
@@ -31,6 +32,7 @@ _COMPONENT_ID_RX = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$")
 _REASON_RX = re.compile(r"^[A-Z][A-Z0-9_]{0,63}$")
 _MAX_PROBES = 64
 _MAX_METRICS = 64
+_MAX_METRIC_COMPONENTS = 24
 _MAX_OPERATIONS_PER_COMPONENT = 256
 _MAX_RESTARTS_PER_COMPONENT = 128
 
@@ -549,6 +551,8 @@ class SelfHealthService:
         success = str(status or "").strip().casefold() in {"success", "succeeded", "ok", "healthy"}
         now = time.monotonic()
         with self._lock:
+            if component not in self._operations and len(self._operations) >= _MAX_METRIC_COMPONENTS:
+                self._operations.pop(next(iter(self._operations)))
             samples = self._operations.setdefault(component, deque(maxlen=_MAX_OPERATIONS_PER_COMPONENT))
             samples.append((now, float(duration_ms), not success))
             self._prune_operations(samples, now)
@@ -557,6 +561,8 @@ class SelfHealthService:
         component = _safe_id(component_id, label="component_id")
         now = time.monotonic()
         with self._lock:
+            if component not in self._restarts and len(self._restarts) >= _MAX_METRIC_COMPONENTS:
+                self._restarts.pop(next(iter(self._restarts)))
             samples = self._restarts.setdefault(component, deque(maxlen=_MAX_RESTARTS_PER_COMPONENT))
             samples.append(now)
             cutoff = now - self._operation_window_seconds
@@ -613,6 +619,20 @@ class SelfHealthService:
             self._available("health_probe_pending_depth", pending, "probes"),
             self._available("health_probe_running", running, "probes"),
         ))
+        external_by_name = {item.name: item for item in external}
+        gpu_names = {"gpu_utilization_percent", "gpu_memory_bytes"}
+        samples.append(
+            external_by_name.get(
+                "gpu_utilization_percent",
+                self._unavailable("gpu_utilization_percent", "%", "GPU_SOURCE_NOT_CONFIGURED"),
+            )
+        )
+        samples.append(
+            external_by_name.get(
+                "gpu_memory_bytes",
+                self._unavailable("gpu_memory_bytes", "bytes", "GPU_SOURCE_NOT_CONFIGURED"),
+            )
+        )
         if queue_depths:
             for name, depth in sorted(queue_depths.items()):
                 samples.append(self._available(f"queue_depth.{name}", depth, "items"))
@@ -634,18 +654,9 @@ class SelfHealthService:
                 count = sum(1 for instant in entries if now - instant <= self._operation_window_seconds)
                 samples.append(self._available(f"restart_count.{component}", count, "restarts"))
         for metric in external:
-            samples.append(metric)
+            if metric.name not in gpu_names:
+                samples.append(metric)
 
-        samples.extend((
-            self._unavailable("gpu_utilization_percent", "%", "GPU_SOURCE_NOT_CONFIGURED"),
-            self._unavailable("gpu_memory_bytes", "bytes", "GPU_SOURCE_NOT_CONFIGURED"),
-        ))
-        # A caller-supplied source may replace the explicit unavailable GPU defaults.
-        external_names = {item.name for item in external}
-        if "gpu_utilization_percent" in external_names:
-            samples = [item for item in samples if item.name != "gpu_utilization_percent"]
-        if "gpu_memory_bytes" in external_names:
-            samples = [item for item in samples if item.name != "gpu_memory_bytes"]
         return tuple(samples[:_MAX_METRICS])
 
     def close(self) -> None:
@@ -972,6 +983,141 @@ def storage_directory_probe(storage_root) -> ProbeResult:
         return ProbeResult("UNKNOWN", f"STORAGE_PROBE_{error_name or 'ERROR'}", confidence=0.0)
 
 
+def build_kira_health_probes(
+    *,
+    module_manager,
+    data_directory,
+    ui_bridge_runtime,
+    voice_service,
+    sessions_provider: Callable[[], object],
+) -> dict[str, Callable[[], ProbeResult]]:
+    """Build read-only probes from Kira's already-composed runtime owners.
+
+    This function never resolves lazy services, starts workers, opens devices,
+    imports a native extension, or sends a provider request. Unobserved provider
+    health remains UNKNOWN until a real router request has supplied evidence.
+    """
+    if not callable(sessions_provider):
+        raise TypeError("sessions_provider must be callable")
+
+    core_modules = (
+        "memory", "mood", "characters", "chat_history", "provider",
+        "chat_application", "session_application", "initiative_application",
+        "voice_application",
+    )
+
+    def startup_probe() -> ProbeResult:
+        # The service is created only after the UI and bridge composition passed.
+        return ProbeResult("HEALTHY", "BOOTSTRAP_COMPOSITION_COMPLETE")
+
+    def python_extensions_probe() -> ProbeResult:
+        missing = []
+        for module_name in ("PySide6", "numpy"):
+            try:
+                loaded = module_name in sys.modules and sys.modules[module_name] is not None
+                if not loaded and importlib.util.find_spec(module_name) is None:
+                    missing.append(module_name)
+            except (ImportError, ModuleNotFoundError, ValueError, OSError):
+                missing.append(module_name)
+        if missing:
+            return ProbeResult("UNHEALTHY", "PYTHON_CORE_EXTENSION_MISSING", severity="CRITICAL")
+        return ProbeResult("HEALTHY", "PYTHON_CORE_EXTENSIONS_AVAILABLE")
+
+    def rust_extensions_probe() -> ProbeResult:
+        missing = []
+        for module_name in ("kira_emotional_engine", "kira_memory_engine"):
+            try:
+                loaded = module_name in sys.modules and sys.modules[module_name] is not None
+                if not loaded and importlib.util.find_spec(module_name) is None:
+                    missing.append(module_name)
+            except (ImportError, ModuleNotFoundError, ValueError, OSError):
+                missing.append(module_name)
+        if not missing:
+            return ProbeResult("HEALTHY", "RUST_EXTENSIONS_AVAILABLE")
+        if len(missing) == 2:
+            return ProbeResult("UNHEALTHY", "RUST_EXTENSIONS_MISSING", severity="HIGH")
+        return ProbeResult("DEGRADED", "RUST_EXTENSION_PARTIALLY_AVAILABLE", severity="MEDIUM")
+
+    def provider_probe() -> ProbeResult:
+        try:
+            sessions = sessions_provider()
+            if isinstance(sessions, Mapping):
+                sessions = tuple(sessions.values())
+            else:
+                sessions = tuple(sessions or ())
+            seen_runtime_states: set[int] = set()
+            observed: list[str] = []
+            for session in sessions:
+                router = getattr(session, "client", None)
+                runtime_state = getattr(router, "runtime_state", None)
+                snapshot = getattr(runtime_state, "health_snapshot", None)
+                if not callable(snapshot) or id(runtime_state) in seen_runtime_states:
+                    continue
+                seen_runtime_states.add(id(runtime_state))
+                for item in snapshot():
+                    if not isinstance(item, Mapping):
+                        continue
+                    status = str(item.get("health") or "unknown").strip().casefold()
+                    if status in {"healthy", "degraded", "down", "unknown"}:
+                        observed.append(status)
+            if not observed or all(item == "unknown" for item in observed):
+                return ProbeResult("UNKNOWN", "PROVIDER_RUNTIME_NOT_OBSERVED", confidence=0.0)
+            if all(item == "healthy" for item in observed):
+                return ProbeResult("HEALTHY", "OBSERVED_PROVIDER_ROUTES_HEALTHY")
+            if all(item == "down" for item in observed):
+                return ProbeResult("UNHEALTHY", "OBSERVED_PROVIDER_ROUTES_DOWN", severity="HIGH")
+            if any(item in {"down", "degraded"} for item in observed) or "unknown" in observed:
+                return ProbeResult("DEGRADED", "OBSERVED_PROVIDER_ROUTES_PARTIALLY_AVAILABLE")
+            return ProbeResult("UNKNOWN", "PROVIDER_RUNTIME_NOT_OBSERVED", confidence=0.0)
+        except Exception as exc:
+            error_name = re.sub(r"[^A-Za-z0-9]", "_", type(exc).__name__).upper()[:40]
+            return ProbeResult("UNKNOWN", f"PROVIDER_PROBE_{error_name or 'ERROR'}", confidence=0.0)
+
+    def voice_probe() -> ProbeResult:
+        if voice_service is None:
+            return ProbeResult("UNKNOWN", "VOICE_SERVICE_NOT_COMPOSED", confidence=0.0)
+        if bool(getattr(voice_service, "_disposed", False)):
+            return ProbeResult("UNHEALTHY", "VOICE_SERVICE_DISPOSED", severity="HIGH")
+        if getattr(voice_service, "speaker", None) is None or not callable(
+            getattr(voice_service, "listener_factory", None)
+        ):
+            return ProbeResult("DEGRADED", "VOICE_SERVICE_PORTS_INCOMPLETE")
+        return ProbeResult("HEALTHY", "VOICE_SERVICE_COMPOSED")
+
+    def ui_bridge_probe() -> ProbeResult:
+        if ui_bridge_runtime is None:
+            return ProbeResult("UNKNOWN", "UI_BRIDGE_NOT_COMPOSED", confidence=0.0)
+        if bool(getattr(ui_bridge_runtime, "_closed", True)):
+            return ProbeResult("UNHEALTHY", "UI_BRIDGE_CLOSED", severity="HIGH")
+        if getattr(ui_bridge_runtime, "dispatcher", None) is None or getattr(
+            ui_bridge_runtime, "events", None
+        ) is None:
+            return ProbeResult("DEGRADED", "UI_BRIDGE_CORE_UNAVAILABLE")
+        return ProbeResult("HEALTHY", "UI_BRIDGE_COMPOSED")
+
+    def background_workers_probe() -> ProbeResult:
+        alive = any(
+            thread.name == "KiraRuntimeLogWriter" and thread.is_alive()
+            for thread in threading.enumerate()
+        )
+        if alive:
+            return ProbeResult("HEALTHY", "RUNTIME_LOG_WORKER_ALIVE")
+        return ProbeResult("UNKNOWN", "BACKGROUND_WORKER_NOT_OBSERVED", confidence=0.0)
+
+    return {
+        "startup": startup_probe,
+        "core_services": lambda: module_manager_probe(module_manager, core_modules),
+        "python_runtime": python_runtime_probe,
+        "python_extensions": python_extensions_probe,
+        "rust_extensions": rust_extensions_probe,
+        "model_providers": provider_probe,
+        "storage": lambda: storage_directory_probe(data_directory),
+        "voice_bridge": voice_probe,
+        "ui_bridge": ui_bridge_probe,
+        "background_workers": background_workers_probe,
+    }
+
+
 def register_standard_probe_suite(
     service: SelfHealthService,
     probes: Mapping[str, Callable[[], ProbeResult]],
@@ -1005,6 +1151,7 @@ __all__ = [
     "ProbeObservation",
     "ProbeResult",
     "SelfHealthService",
+    "build_kira_health_probes",
     "module_manager_probe",
     "python_runtime_probe",
     "register_standard_probe_suite",
