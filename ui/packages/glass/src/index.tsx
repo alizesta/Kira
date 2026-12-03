@@ -1,4 +1,4 @@
-import { useEffect, useRef, type ButtonHTMLAttributes, type HTMLAttributes, type InputHTMLAttributes, type ReactNode } from "react";
+import { useEffect, useId, useRef, type ButtonHTMLAttributes, type HTMLAttributes, type InputHTMLAttributes, type ReactNode } from "react";
 import "./glass.css";
 
 type Tier = "flat" | "frost" | "refraction" | "dispersion";
@@ -56,7 +56,9 @@ export function GlassSegmented({ value, options, onChange, label }: { value: str
 
 function GlassModal({ open, title, onClose, children, variant }: { open: boolean; title: string; onClose: () => void; children: ReactNode; variant: "dialog" | "sheet" }) {
   const panelRef = useRef<HTMLElement>(null);
-  const titleId = `kira-${variant}-title`;
+  const closeRef = useRef(onClose);
+  const titleId = useId();
+  closeRef.current = onClose;
   useEffect(() => {
     if (!open) return;
     const panel = panelRef.current;
@@ -65,18 +67,19 @@ function GlassModal({ open, title, onClose, children, variant }: { open: boolean
     const first = focusable()[0];
     (first ?? panel)?.focus();
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") { event.preventDefault(); onClose(); return; }
+      if (event.key === "Escape") { event.preventDefault(); closeRef.current(); return; }
       if (event.key !== "Tab") return;
       const items = Array.from(focusable());
       if (!items.length) { event.preventDefault(); panel?.focus(); return; }
       const firstItem = items[0];
       const lastItem = items[items.length - 1];
-      if (event.shiftKey && document.activeElement === firstItem) { event.preventDefault(); lastItem?.focus(); }
-      else if (!event.shiftKey && document.activeElement === lastItem) { event.preventDefault(); firstItem?.focus(); }
+      const active = document.activeElement;
+      if (event.shiftKey && (active === firstItem || !panel?.contains(active))) { event.preventDefault(); lastItem?.focus(); }
+      else if (!event.shiftKey && (active === lastItem || !panel?.contains(active))) { event.preventDefault(); firstItem?.focus(); }
     };
     document.addEventListener("keydown", onKeyDown);
     return () => { document.removeEventListener("keydown", onKeyDown); previous?.focus(); };
-  }, [open, onClose]);
+  }, [open]);
   if (!open) return null;
   const className = variant === "dialog" ? "kira-glass-dialog" : "kira-glass-sheet";
   const overlayClass = variant === "dialog" ? "kira-glass-overlay" : "kira-glass-overlay kira-glass-overlay--sheet";
