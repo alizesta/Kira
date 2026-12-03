@@ -404,6 +404,7 @@ export default function ChatWorkspace({ locale = "fa" }) {
       setActiveCharacterId(characterId);
       activeCharacterRef.current = characterId;
       setAttachments([]);
+      setKodeOutputs([]);
 
       const sessions = listOf(sessionResult);
       let session = sessions.find(item =>
@@ -569,7 +570,7 @@ export default function ChatWorkspace({ locale = "fa" }) {
 
   const selectConversation = async item => {
     const id = conversationIdOf(item);
-    if (!id || id === activeConversationRef.current) return;
+    if (isBusy || !id || id === activeConversationRef.current) return;
     setError("");
     try {
       const activated = await call("session.activate", {
@@ -579,12 +580,13 @@ export default function ChatWorkspace({ locale = "fa" }) {
       setActiveConversationId(id);
       activeConversationRef.current = id;
       setMessages([]);
+      setKodeOutputs([]);
       await loadMessages(activeCharacterRef.current, id);
     } catch (cause) { setError(cause instanceof Error ? cause.message : String(cause)); }
   };
 
   const createConversation = async () => {
-    if (!activeCharacterRef.current) return;
+    if (isBusy || !activeCharacterRef.current) return;
     setError("");
     try {
       const created = await call("chat.create_conversation", { character_id: activeCharacterRef.current }, activeCharacterRef.current);
@@ -599,6 +601,7 @@ export default function ChatWorkspace({ locale = "fa" }) {
       setActiveConversationId(id);
       activeConversationRef.current = id;
       setMessages([]);
+      setKodeOutputs([]);
       setStatusMessage(fa ? "گفتگوی تازه ساخته شد." : "New conversation created.");
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : String(cause));
@@ -606,7 +609,7 @@ export default function ChatWorkspace({ locale = "fa" }) {
   };
 
   const changeCharacter = async characterId => {
-    if (!characterId || characterId === activeCharacterRef.current) return;
+    if (isBusy || attachmentBusy || !characterId || characterId === activeCharacterRef.current) return;
     setLoading(true);
     setError("");
     try {
@@ -938,7 +941,7 @@ export default function ChatWorkspace({ locale = "fa" }) {
   };
 
   const archiveConversation = async id => {
-    if (!id || !activeCharacterRef.current) return;
+    if (isBusy || !id || !activeCharacterRef.current) return;
     try {
       const archived = await call("chat.archive_conversation", { conversation_id: id, character_id: activeCharacterRef.current }, activeCharacterRef.current);
       if (archived === false || archived?.success === false || archived?.archived === false) throw new Error(fa ? "بایگانی گفتگو ناموفق بود." : "Could not archive the conversation.");
@@ -949,6 +952,7 @@ export default function ChatWorkspace({ locale = "fa" }) {
         const nextId = selected ? conversationIdOf(selected) : "";
         setActiveConversationId(nextId);
         activeConversationRef.current = nextId;
+        setKodeOutputs([]);
         if (nextId) {
           const bound = await call("session.activate", { session_id: activeSessionRef.current, character_id: activeCharacterRef.current, conversation_id: nextId }, activeCharacterRef.current);
           if (bound !== true) throw new Error(fa ? "گفتگوی بعدی فعال نشد." : "Could not activate the next conversation.");
@@ -975,7 +979,7 @@ export default function ChatWorkspace({ locale = "fa" }) {
     <aside className="kira-conversation-rail">
       <div className="kira-rail-heading">
         <div><span className="kira-eyebrow">KIRA · CHAT</span><h2>{text.conversations}</h2></div>
-        <button className="kira-icon-button" type="button" onClick={createConversation} title={text.newChat} aria-label={text.newChat}>＋</button>
+        <button className="kira-icon-button" type="button" disabled={isBusy || loading} onClick={createConversation} title={text.newChat} aria-label={text.newChat}>＋</button>
       </div>
       <label className="kira-search">
         <span aria-hidden="true">⌕</span>
@@ -990,7 +994,7 @@ export default function ChatWorkspace({ locale = "fa" }) {
               <span className="kira-conversation-glyph">◌</span>
               <span className="kira-conversation-copy"><strong>{title}</strong><small>{item.updated_at || item.last_message_at ? formatTime(item.updated_at || item.last_message_at, locale) : (fa ? "گفتگوی ذخیره‌شده" : "Saved conversation")}</small></span>
             </button>
-            <button className="kira-conversation-archive" type="button" title={text.archived} aria-label={text.archived} onClick={event => { event.stopPropagation(); setArchiveTarget(conversationIdOf(item)); }}>⋯</button>
+            <button className="kira-conversation-archive" type="button" disabled={isBusy} title={text.archived} aria-label={text.archived} onClick={event => { event.stopPropagation(); setArchiveTarget(conversationIdOf(item)); }}>⋯</button>
           </div>;
         })}
         {!loading && filteredConversations.length === 0 && <p className="kira-empty-hint">{text.emptyConversations}</p>}
@@ -999,7 +1003,7 @@ export default function ChatWorkspace({ locale = "fa" }) {
         <span>{text.chooseCharacter}</span>
         <div className="kira-character-tabs">
           {characters.map(character => <button type="button" key={character.id}
-            className={character.id === activeCharacterId ? "is-active" : ""}
+            className={character.id === activeCharacterId ? "is-active" : ""} disabled={isBusy || loading}
             onClick={() => void changeCharacter(character.id)} title={character.name}>
             <span>{character.name.slice(0, 1).toUpperCase()}</span><small>{character.name}</small>
           </button>)}
