@@ -154,7 +154,7 @@ function CharacterProfilesPanel({
         prompt: createDraft.prompt
       }));
       await load();
-      const id = text(created.id);
+      const id = text(created.id, text(created.character_id));
       if (id) {
         setSelectedId(id);
         onCharacterChange?.(id);
@@ -173,7 +173,10 @@ function CharacterProfilesPanel({
     setBusy(true);
     setStatus("");
     try {
-      await client.call("character.delete", { character_id: selectedId });
+      const deleted = await client.call("character.delete", { character_id: selectedId });
+      if (deleted === false || asRecord(deleted).deleted === false || asRecord(deleted).success === false) {
+        throw new Error(fa ? "حذف شخصیت از هسته تأیید نشد." : "Core did not confirm character deletion.");
+      }
       await load();
       setSelectedId("kira");
       onCharacterChange?.("kira");
