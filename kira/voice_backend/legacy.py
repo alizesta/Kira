@@ -839,24 +839,37 @@ class LegacyVoiceBackend:
         return result
 
     def poll_levels(self) -> Levels:
-        if callable(self.levels_provider):
+        supplied = None
+        listener = getattr(self.voice_service, "listener", None)
+        if listener is None:
+            listener = getattr(self.voice_service, "stopping_listener", None)
+        native_poll = getattr(listener, "poll_levels", None)
+        if callable(native_poll):
+            try:
+                supplied = native_poll()
+            except Exception as exc:
+                self._emit("Error", operation="poll_levels", code="native_levels_unavailable", message=str(exc))
+        if supplied is None and callable(self.levels_provider):
             try:
                 supplied = self.levels_provider()
-                if isinstance(supplied, Levels):
-                    self._last_levels = supplied
-                elif isinstance(supplied, Mapping):
-                    self._last_levels = Levels(
-                        input_rms=max(0.0, min(1.0, float(supplied.get("input_rms", 0.0) or 0.0))),
-                        output_rms=max(0.0, min(1.0, float(supplied.get("output_rms", self._last_levels.output_rms) or 0.0))),
-                        capture_queue_depth=max(0, int(supplied.get("capture_queue_depth", 0) or 0)),
-                        playback_queue_depth=max(0, int(supplied.get("playback_queue_depth", 0) or 0)),
-                        dropped_frames=max(0, int(supplied.get("dropped_frames", 0) or 0)),
-                        underruns=max(0, int(supplied.get("underruns", 0) or 0)),
-                        captured_frames=max(0, int(supplied.get("captured_frames", 0) or 0)),
-                        played_frames=max(0, int(supplied.get("played_frames", 0) or 0)),
-                    )
-            except (TypeError, ValueError, OverflowError) as exc:
+            except Exception as exc:
                 self._emit("Error", operation="poll_levels", code="levels_unavailable", message=str(exc))
+        try:
+            if isinstance(supplied, Levels):
+                self._last_levels = supplied
+            elif isinstance(supplied, Mapping):
+                self._last_levels = Levels(
+                    input_rms=max(0.0, min(1.0, float(supplied.get("input_rms", 0.0) or 0.0))),
+                    output_rms=max(0.0, min(1.0, float(supplied.get("output_level", supplied.get("output_rms", self._last_levels.output_rms)) or 0.0))),
+                    capture_queue_depth=max(0, int(supplied.get("capture_queue_depth", 0) or 0)),
+                    playback_queue_depth=max(0, int(supplied.get("playback_queue_depth", 0) or 0)),
+                    dropped_frames=max(0, int(supplied.get("capture_drops", supplied.get("dropped_frames", 0)) or 0)),
+                    underruns=max(0, int(supplied.get("playback_underruns", supplied.get("underruns", 0)) or 0)),
+                    captured_frames=max(0, int(supplied.get("captured_samples", supplied.get("captured_frames", 0)) or 0)),
+                    played_frames=max(0, int(supplied.get("played_samples", supplied.get("played_frames", 0)) or 0)),
+                )
+        except (TypeError, ValueError, OverflowError) as exc:
+            self._emit("Error", operation="poll_levels", code="levels_unavailable", message=str(exc))
         return self._last_levels
 
     def _performance_diagnostics(self) -> dict[str, Any]:
@@ -889,6 +902,19 @@ class LegacyVoiceBackend:
             pass
         except Exception as exc:
             result["rust_text_error"] = f"{type(exc).__name__}: {exc}"
+
+        # The unified Local runtime is owned by the active listener, not Speaker.
+        for listener_name in ("listener", "stopping_listener"):
+            listener = getattr(self.voice_service, listener_name, None)
+            metrics = getattr(listener, "metrics", None)
+            if callable(metrics):
+                try:
+                    snapshot = metrics()
+                    if snapshot:
+                        result["rust_local_voice"] = snapshot
+                        break
+                except Exception as exc:
+                    result["rust_local_voice_error"] = f"{type(exc).__name__}: {exc}"
 
         # Speaker composition differs between direct and lazy Qt adapters.
         candidates = [self.voice_service]
