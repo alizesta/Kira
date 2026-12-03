@@ -241,7 +241,7 @@ L0  Platform: host (QtWebEngine/WebView2) · capabilities · DPI · GPU tier · 
 
 **Owner:** Agent (UI work; not Hana)
 
-**Status:** [~] DOMAIN EDITORS IMPLEMENTED — OWNER PERSISTENCE / BUILD / SCREENSHOT VALIDATION PENDING.
+**Status:** [~] CODE IMPLEMENTATION COMPLETE — OWNER PERSISTENCE / BUILD / TEST / SCREENSHOT VALIDATION PENDING.
 
 **Scope**
 - `SettingSpec`/store/migrations/search/apply-mode/reset/export in Core and UI; migrate pages one per change: Appearance (glass mode and tier, glow, reduce transparency/motion), Assistant/AI, Characters, Connections (providers), Eye/Vision, News, Preferences, Skills, Help. **Voice** follows Part C.
