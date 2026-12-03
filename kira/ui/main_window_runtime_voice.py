@@ -161,6 +161,74 @@ class RuntimeVoiceMixin:
         self.save_now()
         return resolve_google_api_key(self.context.services.settings, provider_id)
 
+    def set_voice_route(self, route, reason="selected from Web Voice page"):
+        """Switch the real Local/Gemini Live route through the existing desktop owner."""
+        selected = str(route or "").strip().casefold()
+        if selected not in {"local", "gemini_live"}:
+            raise ValueError("route must be 'local' or 'gemini_live'")
+        page = getattr(self.context.views, "voice_page", None)
+        if page is None:
+            raise RuntimeError("The desktop Voice controls have not been composed.")
+        if getattr(self, "_voice_session_requested", False) or str(getattr(self, "_voice_mode", "idle")) not in {"", "idle"}:
+            self.set_live_listening(False)
+        backend = self.context.services.voice_application_service.backend
+        backend.stop_mic_test()
+
+        def set_combo(combo, value):
+            if combo is None:
+                return
+            previous = combo.blockSignals(True)
+            try:
+                index = combo.findData(value)
+                if index >= 0:
+                    combo.setCurrentIndex(index)
+                elif callable(getattr(combo, "setCurrentText", None)):
+                    combo.setCurrentText(str(value or ""))
+            finally:
+                combo.blockSignals(previous)
+
+        def set_checked(widget, value):
+            if widget is None:
+                return
+            previous = widget.blockSignals(True)
+            try:
+                widget.setChecked(bool(value))
+            finally:
+                widget.blockSignals(previous)
+
+        settings = self.context.services.settings
+        set_combo(getattr(page, "voice_engine", None), selected)
+        set_combo(getattr(page, "gemini_voice", None), settings.get("gemini_voice", "Zephyr"))
+        set_combo(getattr(page, "tts_backend", None), settings.get("default_tts_backend", "piper"))
+        if getattr(page, "gemini_model", None) is not None:
+            model = str(settings.get("gemini_live_model") or "")
+            if model:
+                page.gemini_model.setCurrentText(model)
+        refresh_providers = getattr(page, "refresh_gemini_providers", None)
+        if callable(refresh_providers):
+            refresh_providers(settings)
+        set_combo(getattr(page, "gemini_provider", None), settings.get("gemini_live_provider", ""))
+        set_checked(getattr(page, "local_fallback_chk", None), settings.get("voice_local_fallback", False))
+        set_checked(getattr(page, "real_time_asr_chk", None), settings.get("realtime_asr_enabled", True))
+        self._voice_session_requested = True
+        self.set_live_listening(True)
+        state = backend.route_state()
+        return {
+            "route": str(getattr(state, "route", selected) or selected),
+            "reason": str(getattr(state, "reason", "") or reason or ""),
+            "mode": str(getattr(self, "_voice_mode", "unknown") or "unknown"),
+        }
+
+    def stop_voice_route(self):
+        """Stop the existing Local or Gemini Live session without releasing the service."""
+        self.set_live_listening(False)
+        state = self.context.services.voice_application_service.backend.route_state()
+        return {
+            "stopped": True,
+            "route": str(getattr(state, "route", "") or ""),
+            "mode": str(getattr(self, "_voice_mode", "idle") or "idle"),
+        }
+
     def _record_voice_route(self, route, reason=""):
         """Publish the active route through the typed Voice facade."""
         service = getattr(self.context.services, "voice_application_service", None)

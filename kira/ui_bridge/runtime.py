@@ -98,6 +98,30 @@ class UIBridgeRuntime:
                 "settings_writer": settings_service.write,
                 "secret_writer": settings_service.write_secret,
             })
+        # Reuse the already-composed RuntimeController for Local/Gemini Live
+        # handoff; the Bridge never opens a second microphone or playback stream.
+        voice_service = bindings.get("voice")
+        runtime_controller = None
+        if callable(getattr(controllers, "require", None)):
+            try:
+                runtime_controller = controllers.require("runtime")
+            except (KeyError, AttributeError, RuntimeError):
+                runtime_controller = None
+        if runtime_controller is not None:
+            bindings["voice_route_controller"] = runtime_controller
+            voice_backend = getattr(voice_service, "backend", None)
+            if voice_backend is not None and not callable(getattr(voice_backend, "route_setter", None)):
+                route_setter = getattr(runtime_controller, "set_voice_route", None)
+                if callable(route_setter):
+                    voice_backend.route_setter = route_setter
+        if voice_service is not None and getattr(voice_service, "backend", None) is not None:
+            from ..voice_backend.rust import RustVoiceBackend
+            bindings["voice_runtime_manager"] = RustVoiceBackend(
+                voice_service,
+                settings=bindings.get("settings", {}),
+                settings_writer=getattr(settings_service, "write", None),
+                route_controller=runtime_controller,
+            )
         publisher = getattr(services, "chat_event_publisher", None)
         sources = (publisher,) if publisher is not None else ()
         runtime = cls(bindings, event_sources=sources)

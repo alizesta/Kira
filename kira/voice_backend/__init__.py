@@ -14,6 +14,7 @@ from .contracts import (
     VoiceEvent,
 )
 from .legacy import LegacyVoiceBackend
+from .rust import RustVoiceBackend
 from .routing import (
     VOICE_SETTINGS_SCHEMA_VERSION,
     VoiceRouteDecision,
@@ -42,6 +43,7 @@ __all__ = [
     "EndpointId",
     "EngineStatus",
     "LegacyVoiceBackend",
+    "RustVoiceBackend",
     "Levels",
     "NativeFlagResolver",
     "NativeFlagState",
