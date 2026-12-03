@@ -6,6 +6,7 @@ export type CharacterId = string;
 export type BridgeCommand =
   "chat.list_conversations" |
   "chat.get_messages" |
+  "chat.delete_turn_messages" |
   "chat.create_conversation" |
   "chat.submit_message" |
   "chat.cancel_request" |
@@ -148,6 +149,13 @@ export interface CommandPayloadMap {
   conversation_id: string;
   limit?: number;
   after_id?: number;
+};
+  "chat.delete_turn_messages": {
+  session_id: string;
+  character_id: string;
+  conversation_id: string;
+  turn_id: string;
+  roles: Array<"user" | "assistant">;
 };
   "chat.create_conversation": {
   character_id: string;
