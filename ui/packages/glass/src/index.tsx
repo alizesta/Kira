@@ -91,8 +91,15 @@ function GlassModal({ open, title, onClose, closeLabel = "Close", children, vari
         !element.closest('[inert], [aria-hidden="true"]')
       );
     };
-    const initialTarget = panel?.querySelector<HTMLElement>("[autofocus]") ?? focusable()[0] ?? panel;
+    const items = focusable();
+    const initialTarget = items.find(element => element.hasAttribute("autofocus")) ?? items[0] ?? panel;
     initialTarget?.focus();
+
+    const onFocusIn = (event: FocusEvent) => {
+      if (!panel || panel.contains(event.target as Node)) return;
+      const currentItems = focusable();
+      (currentItems[0] ?? panel).focus();
+    };
 
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape" && !event.defaultPrevented) {
@@ -120,8 +127,10 @@ function GlassModal({ open, title, onClose, closeLabel = "Close", children, vari
     };
 
     document.addEventListener("keydown", onKeyDown);
+    document.addEventListener("focusin", onFocusIn);
     return () => {
       document.removeEventListener("keydown", onKeyDown);
+      document.removeEventListener("focusin", onFocusIn);
       if (previous?.isConnected) previous.focus();
     };
   }, [open]);
