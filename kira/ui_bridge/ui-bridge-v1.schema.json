@@ -275,6 +275,51 @@
       ],
       "additionalProperties": false
     },
+    "chat.delete_turn_messages": {
+      "type": "object",
+      "properties": {
+        "session_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "character_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "conversation_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "turn_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "roles": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": [
+              "user",
+              "assistant"
+            ]
+          },
+          "minItems": 1,
+          "maxItems": 2
+        }
+      },
+      "required": [
+        "session_id",
+        "character_id",
+        "conversation_id",
+        "turn_id",
+        "roles"
+      ],
+      "additionalProperties": false
+    },
     "chat.create_conversation": {
       "type": "object",
       "properties": {
