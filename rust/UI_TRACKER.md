@@ -166,6 +166,12 @@ L0  Platform: host (QtWebEngine/WebView2) · capabilities · DPI · GPU tier · 
 **Acceptance criteria**
 - Every UI Task 0 inventory item has a bridge path or a recorded decision; no secrets cross the bridge; a fake Core can drive the UI without hardware.
 
+**Implementation progress (2026-12-03)**
+- Added `kira/ui_bridge/protocol.py` and the canonical `ui-bridge-v1.schema.json`: versioned command request/response, typed event envelope, stream chunk and recoverable error contracts. Character/session/request correlation IDs are explicit; payloads are JSON-only and bounded to 32 nesting levels.
+- Added response/event credential redaction and protocol validation, plus focused owner-run coverage in `tests/test_ui_bridge_protocol.py`.
+- No third-party dependencies added. Tests/builds/app launch were not run (owner-managed verification).
+- Remaining in Task 1: service command allowlist/dispatcher, event-bus adapter, generated TypeScript types from the schema, QWebChannel and authenticated loopback WebSocket transports, fake Core and inventory-to-command coverage. Task remains IN PROGRESS.
+
 ## UI Task 2 — Frontend Foundation & Design System
 
 **Status:** [ ] BLOCKED — AFTER UI TASK G0
