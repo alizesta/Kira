@@ -490,6 +490,81 @@ Inspected both files. **Not yet inspected** (U1/U2 must read them first): `main_
 
 ---
 
+
+# Part D — Owner Handoff: Final UI/Voice Delivery Gates
+
+> **Owner direction (2026-12-03):** Hand the three remaining delivery gates below to the next higher-capability implementation agent. Claim this work in the tracker before editing. The agent must make and verify real repository changes; a status-only update is not completion.
+
+**Scope boundary:** This handoff covers (1) deterministic frontend installation / lockfile, (2) safe Web UI cutover readiness, and (3) UI/Voice validation and failure triage. It does not rewrite completed task histories or change their owner-acceptance states.
+
+**Verification-rule exception:** For these three handoff items only, the owner authorizes the assigned agent to run local dependency installation, lockfile generation, frontend build/typecheck, focused Python tests and the local full test suite when the available environment supports them. **Do not trigger GitHub Actions** as part of this work; preserve the repository's Actions quota. Hardware-dependent Voice tests, real Windows/WebEngine behavior, DPI/performance measurements and visual acceptance must remain explicitly pending unless they are actually run on the target Windows machine.
+
+## H1 — Reproducible frontend install and committed lockfile
+
+**Status:** [ ] NOT STARTED — SENIOR-AGENT HANDOFF.
+
+**Observed baseline (new-main, HEAD `577f673f4f65cb06b8237cb84d2846e430ab3159`):** `ui-spike/package.json` and `ui/package.json` pin direct dependency versions, but the recursive repository tree contains no `package-lock.json`, `npm-shrinkwrap.json`, `pnpm-lock.yaml` or `yarn.lock`. `ui-spike/README.md` identifies `ui-spike` as the production WebShell bundle entry and documents `npm install` followed by `npm run build` there. The spike imports shared `ui/` packages through the Vite aliases in `ui-spike/vite.config.js`.
+
+**Required work**
+- Inspect the two package manifests, the Vite aliases, README instructions and actual build entry point. Decide which directory is the canonical npm install root; do not create redundant lockfiles for source-only packages that are not independently installed.
+- Generate and commit the complete lockfile for the real install root. Preserve exact direct dependency pins and record the resolved transitive graph. Do not replace versions with `latest`, loosen package ranges or silently upgrade React, Vite, Glisse or Tauri.
+- Perform a clean install using the committed lockfile (`npm ci`) and build the production bundle (`npm run build`). Run the applicable TypeScript check from the correct workspace and verify every shared-package alias resolves.
+- If installation fails, identify the failing package, registry/network issue, engine requirement or peer-dependency conflict. Fix repository configuration only when justified; do not commit a partial or fabricated lockfile.
+- Record Node/npm versions, commands, exit codes, lockfile path and resulting bundle location in this tracker or the relevant build note.
+
+**Acceptance criteria**
+- The lockfile is committed at the canonical install root and matches the package manifest.
+- A clean `npm ci` succeeds without modifying the lockfile; the production `npm run build` and applicable TypeScript check pass.
+- The offline bundle contains the actual production Voice, Settings and Chat pages and resolves all shared `@kira/*` aliases. No remote runtime assets are required.
+
+## H2 — Safe Web UI cutover readiness (keep rollback)
+
+**Status:** [ ] NOT STARTED — SENIOR-AGENT HANDOFF; DESTRUCTIVE RETIREMENT REMAINS OWNER-GATED.
+
+**Observed baseline**
+- `kira/settings_schema.py` still defaults `ui_engine` to `legacy`.
+- `kira/ui/web_shell.py:requested_ui_engine()` defaults to `legacy` and fails closed for unknown values. `install_web_shell()` retains the legacy central widget and falls back when QtWebEngine or the bundle is missing or initialization/load fails.
+- `rollback_web_shell()` restores the legacy central widget. The WebShell still relies on the native Qt host for the title bar, tray, lifecycle, clipboard/notifications and other native actions. The Voice page also delegates Local/Gemini Live route ownership to the existing desktop runtime.
+- In the inspected `switch_ui_engine()` implementation, the setting is assigned in the active settings mapping; the agent must verify whether that path also persists through the canonical settings service rather than assuming that an in-memory assignment survives restart.
+
+**Required work**
+- Audit every `ui_engine`, `KIRA_UI_ENGINE`, `install_web_shell`, `switch_ui_engine` and `rollback_web_shell` call site, including startup, runtime switching, settings persistence, shutdown and exceptions during partially initialized WebEngine state.
+- Verify that selecting Web persists through the canonical settings service, that switching back to Legacy persists too, and that failed Web startup/load restores a fully usable legacy surface without duplicate widgets, leaked signals, shortcuts or double shutdown.
+- Cross-check `docs/UI_INVENTORY.md` against the actual Web page registry and Bridge commands. Do not present Preview or coming-soon routes as implemented. Confirm Chat/attachments, Settings/secret handling, Voice, Kode, Vision/Game Audio, tray, clipboard, notifications, Journal/News and diagnostics retain their documented behavior or have an explicit owner-approved deferral.
+- Separate the native Qt host responsibilities from the legacy Qt widget UI. Do not remove Qt host, QWebChannel, tray, window-frame, native-controller or Voice runtime code that the WebShell still needs.
+- Prepare the reversible rollout and document exact outstanding owner gates. Do not flip the default to `web`, delete the legacy widget UI/theme, remove rollback or claim final cutover until UI Task 4/5 runtime-persistence acceptance, UI Task 8 target-Windows measurements, call-site verification and explicit owner cutover approval are recorded.
+
+**Acceptance criteria**
+- Web and Legacy can be selected through the supported settings path and the choice survives restart.
+- Missing bundle, unavailable QtWebEngine, startup exception and load failure all return to a working Legacy UI.
+- No required native host capability or Voice device owner is removed; no hidden Preview is described as functional.
+- Any final default switch or legacy retirement has a separate explicit owner sign-off and a documented rollback plan.
+
+## H3 — UI/Voice regression validation and failure triage
+
+**Status:** [ ] NOT STARTED — SENIOR-AGENT HANDOFF; TARGET-WINDOWS ACCEPTANCE STILL SEPARATE.
+
+**Known failing baseline**
+- The latest inspected workflow run was `47063536395` (`Build Kira Update`), on commit `2051d3e45a08b8e8fe014d083a9f90e974c2911f` of `new-main` — older than the tracker baseline above. Both `portable-regression` and `windows-full-suite` failed; `package-and-release` was skipped.
+- The portable job ran 1,075 tests and ended with **48 failures, 11 errors and 11 skipped**. The Windows full-suite job also failed; its log includes UI composition failures and a Voice stop-command error. Do not describe this run as a green validation of the newer HEAD.
+- The portable log includes failures in `tests.test_chat_application_wiring`: `test_attachment_composition_and_limits_do_not_leak_into_chat_ui`, `test_eye_mode_chat_uses_rolling_context_without_per_turn_screenshot`, `test_eye_mode_observations_are_context_not_chat_messages`, `test_provider_settings_and_shutdown_manage_the_isolated_vision_router` and `test_vision_uses_an_isolated_router_and_chat_never_waits_for_vision`. Investigate whether each is a real regression or an obsolete source-structure assertion; do not weaken the test without proving equivalent behavior.
+- The Windows log reports `test_voice_stop_command_is_handled_immediately_while_busy` as an error. It also logs `AttributeError: 'Engine' object has no attribute 'stop_observation_worker'` during memory-service shutdown. Verify whether the Rust extension/bindings are stale or the API contract is mismatched; record whether it is in scope or a separate blocking regression.
+
+**Required work**
+- Reproduce the focused UI/Bridge/Voice tests first, then the full local suite where supported. At minimum inspect and exercise the existing tests: `test_kira_shell_api`, `test_ui_bridge_dispatcher`, `test_ui_bridge_events`, `test_ui_bridge_protocol`, `test_ui_bridge_vision_adapter`, `test_ui_page_registry`, `test_voice_application`, `test_voice_application_wiring`, `test_voice_backend_fake`, `test_voice_backend_legacy`, `test_voice_rust_backend`, `test_voice_settings_map`, `test_voice_stop` and the failing `test_chat_application_wiring` cases.
+- Verify Bridge code generation against the canonical schema, frontend typecheck/build, imports and syntax. Test both successful Web startup and failure rollback with controlled/fake dependencies where hardware is not required.
+- Fix actual regressions in production code. Where a test encodes an obsolete implementation detail, update it only after an equivalent behavior-level regression test exists. Never silence failures, skip tests, loosen assertions or mark a test passing without running it.
+- Record each failure with the exact command, platform, Python/Node/Rust versions, root cause, changed files and rerun result. Keep unrelated pre-existing failures visible and separate them from UI/Voice regressions.
+- Preserve Actions quota: use local verification only. Do not trigger or rerun GitHub Actions unless the owner separately requests it.
+
+**Acceptance criteria**
+- Focused UI/Bridge/Voice tests pass on the supported local environment; full-suite results and any unrelated failures are reported accurately.
+- Codegen check, Python imports/syntax, frontend typecheck and production build pass.
+- The Voice stop/error paths, character/session scoping, device-owner exclusivity and safe diagnostics export are covered by executed tests.
+- No Windows hardware, RTL/DPI, audio-device or performance acceptance is claimed without an actual target-machine run. Record these as owner-pending gates.
+
+**Completion report required:** Update H1/H2/H3 individually with commit SHA, files changed, exact commands and real results. Do not mark this handoff complete merely because lockfile/build work is done; each section has independent acceptance criteria.
+
 ## Open questions for the owner
 
 1. **Approve the direction?** Web UI (React/TypeScript) on a Core/Shell split, hosted in PySide6 first, gated by the G0 spike — with the Qt baked-glass design as Plan B.
