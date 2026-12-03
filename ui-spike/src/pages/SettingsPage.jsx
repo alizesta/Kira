@@ -2,6 +2,7 @@ import React, { useEffect, useState } from "react";
 import { SettingsWorkspace } from "@kira/settings";
 import { createQWebChannelSettingsClient } from "@kira/settings/bridge-client";
 import { GlassSurface } from "../glass/GlassSurface.jsx";
+import { useI18n } from "@kira/i18n";
 
 const copy = {
   fa: {
@@ -20,6 +21,7 @@ export default function SettingsPage({ lang = "en" }) {
   const [client, setClient] = useState(null);
   const [characterId, setCharacterId] = useState(undefined);
   const [error, setError] = useState("");
+  const { setLocale } = useI18n();
   const t = copy[lang] ?? copy.en;
 
   useEffect(() => {
@@ -34,10 +36,11 @@ export default function SettingsPage({ lang = "en" }) {
       const settingsClient = createQWebChannelSettingsClient(bridge);
       setClient(settingsClient);
       setError("");
-      void settingsClient.get(["active_character_id"]).then(snapshot => {
+      void settingsClient.get(["active_character_id", "ui_lang"]).then(snapshot => {
         if (active) {
           const value = snapshot.active_character_id;
           setCharacterId(typeof value === "string" && value.trim() ? value : undefined);
+          if (snapshot.ui_lang === "fa" || snapshot.ui_lang === "en") setLocale(snapshot.ui_lang);
         }
       }).catch(() => {
         if (active) setError(t.connectionFailed);
@@ -50,7 +53,7 @@ export default function SettingsPage({ lang = "en" }) {
       active = false;
       window.removeEventListener("kira-qt-bridge-ready", connect);
     };
-  }, [t.connectionFailed]);
+  }, [t.connectionFailed, setLocale]);
 
   if (!client) {
     return <section className="preview-page" aria-live="polite">
