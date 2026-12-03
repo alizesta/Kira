@@ -17,3 +17,11 @@
 .icon-row { flex-wrap: wrap; }
 .icon-row span { display: grid; justify-items: center; gap: .4rem; color: var(--kira-accent-soft); }
 @media (max-width: 600px) { .catalogue__header { align-items: flex-start; flex-direction: column; } }
+
+.catalogue__tier-note { color: var(--kira-text-muted); font-size: .82rem; }
+.sample--wide { grid-column: 1 / -1; }
+.sample-stack { display: grid; gap: 1rem; margin-top: 1rem; }
+.sample-stack > .kira-glass-field { max-width: 34rem; }
+.sample-stack > button { justify-self: start; }
+.kira-glass-menu__content button { display: block; width: 100%; padding: .55rem; border: 0; color: var(--kira-text); text-align: start; background: transparent; cursor: pointer; }
+.kira-glass-menu__content button:hover { background: var(--kira-accent-strong); }
