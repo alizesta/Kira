@@ -1,11 +1,22 @@
-import { useEffect, useId, useRef, type ButtonHTMLAttributes, type HTMLAttributes, type InputHTMLAttributes, type ReactNode } from "react";
+import { useEffect, useId, useRef, type ButtonHTMLAttributes, type CSSProperties, type HTMLAttributes, type InputHTMLAttributes, type ReactNode } from "react";
+import { Glass } from "glisse";
 import "./glass.css";
 
 type Tier = "flat" | "frost" | "refraction" | "dispersion";
 type SurfaceProps = HTMLAttributes<HTMLDivElement> & { tier?: Tier; interactive?: boolean; children: ReactNode };
 
 export function GlassPanel({ tier = "frost", interactive = false, className = "", children, ...props }: SurfaceProps) {
-  return <div className={["kira-glass", interactive ? "kira-glass--interactive" : "", className].filter(Boolean).join(" ")} data-glass-tier={tier} {...props}>{children}</div>;
+  const lensStyle = {
+    "--lg-glass-bend": tier === "dispersion" ? 0.58 : 0.45,
+    "--lg-glass-dispersion": tier === "dispersion" ? 0.4 : 0.08,
+    "--lg-blur": "0px",
+    "--lg-rim-shine": 0.16
+  } as CSSProperties;
+  const optical = tier === "refraction" || tier === "dispersion";
+  return <div className={["kira-glass", interactive ? "kira-glass--interactive" : "", className].filter(Boolean).join(" ")} data-glass-tier={tier} {...props}>
+    {optical && <Glass className="kira-glass__lens" style={lensStyle} aria-hidden="true" />}
+    <div className="kira-glass__content">{children}</div>
+  </div>;
 }
 
 export function GlassCard(props: SurfaceProps) {
