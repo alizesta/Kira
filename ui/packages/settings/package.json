@@ -1,0 +1,17 @@
+{
+  "name": "@kira/settings",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.tsx",
+    "./styles.css": "./src/settings.css"
+  },
+  "dependencies": {
+    "@kira/glass": "0.1.0",
+    "@kira/i18n": "0.1.0",
+    "@kira/tokens": "0.1.0",
+    "react": "19.3.0",
+    "react-dom": "19.3.0"
+  }
+}
