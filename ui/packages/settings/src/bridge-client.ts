@@ -22,6 +22,13 @@ export type SettingsBridgeInvoker = (
 ) => Promise<unknown>;
 
 function unwrap<T>(response: unknown): T {
+  if (typeof response === "string") {
+    try {
+      response = JSON.parse(response) as unknown;
+    } catch {
+      throw new Error("The settings bridge returned invalid JSON.");
+    }
+  }
   if (response && typeof response === "object") {
     const envelope = response as {
       ok?: boolean;
@@ -77,4 +84,42 @@ export function createSettingsBridgeClient(invoke: SettingsBridgeInvoker): Setti
     ),
     export: () => call<unknown>("settings.export")
   };
+}
+
+
+export interface QWebChannelDispatchBridge {
+  dispatch(rawRequest: string, callback: (rawResponse: string) => void): void;
+}
+
+/** Create a Settings client for the actual Qt WebChannel callback contract. */
+export function createQWebChannelSettingsClient(
+  bridge: QWebChannelDispatchBridge
+): SettingsClient {
+  let sequence = 0;
+  return createSettingsBridgeClient((command, payload, characterId) =>
+    new Promise<unknown>((resolve, reject) => {
+      sequence += 1;
+      const request = {
+        protocol_version: 1,
+        request_id: "settings-" + Date.now().toString(36) + "-" + sequence.toString(36),
+        command,
+        ...(characterId ? { character_id: characterId } : {}),
+        payload
+      };
+      let rawRequest: string;
+      try {
+        rawRequest = JSON.stringify(request);
+      } catch {
+        reject(new Error("The settings request could not be serialized."));
+        return;
+      }
+      bridge.dispatch(rawRequest, rawResponse => {
+        try {
+          resolve(JSON.parse(rawResponse) as unknown);
+        } catch {
+          reject(new Error("The settings bridge returned invalid JSON."));
+        }
+      });
+    })
+  );
 }
