@@ -393,3 +393,17 @@ def test_code_activity_snapshot_is_exposed_as_a_read_only_bridge_command() -> No
     assert response["ok"] is True
     assert response["payload"]["result"]["active"] is True
     assert response["payload"]["result"]["items"][0]["text"] == "Tool call"
+
+
+def test_console_snapshot_command_uses_bounded_console_service() -> None:
+    class Console:
+        def snapshot(self, *, limit=500, query="", level="all"):
+            return {"lines": ["[ERROR] matching line"], "limit": limit, "query": query, "level": level}
+
+    dispatcher = BridgeDispatcher(build_service_handlers({"console_log_capture": Console()}))
+    response = dispatcher.dispatch(request("console.snapshot", {
+        "limit": 50, "query": "matching", "level": "error"
+    }))
+    assert response["ok"] is True
+    assert response["payload"]["result"]["limit"] == 50
+    assert response["payload"]["result"]["lines"] == ["[ERROR] matching line"]
