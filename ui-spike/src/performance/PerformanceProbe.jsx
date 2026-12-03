@@ -156,7 +156,7 @@ function buildReport(active, endedAt) {
       thresholdsNote: "16.7ms and 33.3ms are nominal 60Hz frame-budget markers, not refresh-rate detection."
     },
     interactionToNextFrameMs: latency,
-    longTasksMs: summarize(active.longTasks),
+    longTasksMs: summarize(active.longTasks),\n    eventTimingMs: summarize(active.eventTimings),
     streaming: {
       chunks: active.streamChunks,
       spanMs: streamSpanMs,
@@ -262,6 +262,20 @@ function makeRecorder(phase, notes, glassTier) {
       });
       active.observer.observe({ type: "longtask", buffered: false });
     }
+    if (active.eventTimingObserverSupported) {
+      try {
+        active.eventObserver = new PerformanceObserver(list => {
+          for (const entry of list.getEntries()) {
+            if (entry.interactionId > 0 || entry.duration >= 16) {
+              boundedPush(active.eventTimings, entry.duration);
+            }
+          }
+        });
+        active.eventObserver.observe({ type: "event", buffered: false, durationThreshold: 16 });
+      } catch {
+        active.eventTimingObserverSupported = false;
+      }
+    }
   }
 
   const frameTick = now => {
@@ -279,7 +293,7 @@ function makeRecorder(phase, notes, glassTier) {
 function stopRecorder(active) {
   if (!active) return null;
   cancelAnimationFrame(active.rafId);
-  if (active.observer) active.observer.disconnect();
+  if (active.observer) active.observer.disconnect();\n  if (active.eventObserver) active.eventObserver.disconnect();
   for (const remove of active.listeners) remove();
   return buildReport(active, new Date().toISOString());
 }
@@ -290,7 +304,7 @@ export default function PerformanceProbe({ locale = "en" }) {
   const [open, setOpen] = useState(false);
   const [phase, setPhase] = useState("idle-visible");
   const [notes, setNotes] = useState("");
-  const [glassTier, setGlassTier] = useState("frost");
+  const [glassTier, setGlassTier] = useState("refraction");
   const [report, setReport] = useState(null);
   const [recording, setRecording] = useState(false);
   const recorderRef = useRef(null);
@@ -309,6 +323,7 @@ export default function PerformanceProbe({ locale = "en" }) {
   useEffect(() => {
     const root = document.documentElement;
     root.dataset.kiraGlassTier = glassTier;
+    window.dispatchEvent(new CustomEvent("kira-glass-tier-change", { detail: { tier: glassTier } }));
     return () => {
       delete root.dataset.kiraGlassTier;
     };
