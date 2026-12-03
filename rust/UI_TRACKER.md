@@ -193,7 +193,7 @@ L0  Platform: host (QtWebEngine/WebView2) · capabilities · DPI · GPU tier · 
 - Expanded `@kira/glass`: added accessible modal lifecycle for Dialog/Sheet (initial focus, focus containment, Escape, backdrop close, focus restoration), keyboard-operable tabs (arrow/Home/End), visible focus states, reduced-motion handling, and a bounded semantic progress indicator.
 - Fixed malformed literal `\\n` sequences in the glass stylesheet that were joining independent CSS rules; verified the stylesheet text no longer contains those sequences.
 - Corrected the `@kira/glass` package export from the non-existent `src/index.ts` to the actual TSX entrypoint.
-- Expanded the catalogue to cover panels/cards, all four declared tiers, character palettes, RTL/LTR switching, buttons/field/switch/slider/select/segmented/progress, menu, dialog/sheet, and neon icons. The catalogue explicitly labels refraction/dispersion as Frost fallback until the Glisse optical implementation is integrated.
+- Expanded the catalogue to cover panels/cards, all four declared tiers, character palettes, RTL/LTR switching, buttons/field/switch/slider/select/segmented/progress, menu, dialog/sheet, and neon icons. The catalogue labels the Glisse optical tiers and notes that their rendering/performance still require final-host validation.
 - Added the direct production dependency `glisse@1.0.1` (MIT) only to `@kira/glass`; its Glass surface now powers the refraction and dispersion tiers with distinct bend/dispersion settings. Glisse styles are supplied by the package; no extra runtime/provider is introduced.
 - Static source review completed for changed files and package entrypoint wiring. Per owner-managed verification rule, npm install, lockfile generation, typecheck, build, browser launch and screenshot review were **not run**. Task 2 code work is complete; owner-run verification and target-host visual/performance acceptance remain open.
 
@@ -239,7 +239,7 @@ L0  Platform: host (QtWebEngine/WebView2) · capabilities · DPI · GPU tier · 
 
 ## UI Task 7 — Accessibility, RTL/i18n & Reduced Effects
 
-**Status:** [ ] BLOCKED — AFTER UI TASK 2 (ongoing per page)
+**Status:** [~] IN PROGRESS — @Hana; COMPONENT-LEVEL ACCESSIBILITY FOUNDATION IMPLEMENTED, AUDIT / OWNER REVIEW PENDING
 
 **Scope**
 - Reduced transparency/motion, high-contrast tokens, contrast enforcement, keyboard navigation and focus ring, font scaling, RTL audit.
@@ -247,6 +247,14 @@ L0  Platform: host (QtWebEngine/WebView2) · capabilities · DPI · GPU tier · 
 **Acceptance criteria**
 - Every control keyboard-reachable with a visible focus ring; reduced transparency equals flat surfaces with equal readability; owner RTL/LTR review.
 
+**Implementation progress (2026-12-03, Hana)**
+
+- Added explicit high-contrast tokens and component overrides: opaque surfaces, stronger borders, readable text and 3px keyboard focus indicators.
+- Added an explicit reduced-transparency preference that removes backdrop filters, Glisse lens layers and glass shadows; the system `prefers-reduced-transparency` path remains supported.
+- Extended `I18nProvider` with opt-in `highContrast`, `reduceTransparency` and bounded `fontScale` (100/110/125/150). It synchronizes document-level `lang`, `dir` and root font size so portals and browser controls inherit the correct locale and scale, then restores previous document settings on cleanup.
+- Made tab keyboard navigation direction-aware in RTL and LTR, and made tab IDs unique across multiple tab groups.
+- Remaining: full component/page keyboard and screen-reader audit, measured contrast verification, font-scale layout review, owner fa/en screenshots and Windows host review. No tests/build/app launch were run (owner-managed verification rule).
+ 
 ## UI Task 8 — Performance & Windows Acceptance
 
 **Status:** [ ] BLOCKED — AFTER UI TASKS 4, 5, 6 AND 7
