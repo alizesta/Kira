@@ -335,7 +335,8 @@ function ConnectionsPanel({
     setBusy(true);
     setStatus("");
     try {
-      await client.call("providers.update_route", { route_id: routeId, changes });
+      const result = await client.call("providers.update_route", { route_id: routeId, changes });
+      if (result === false || asRecord(result).success === false) throw new Error(fa ? "Core تغییر Route را نپذیرفت." : "Core rejected the route update.");
       await load();
       setStatus(fa ? "Route به‌روزرسانی شد." : "Route updated.");
     } catch (error) {
@@ -346,30 +347,39 @@ function ConnectionsPanel({
   };
 
   const setDefault = async (routeId: string) => {
+    const previous = defaultId;
     setBusy(true);
     try {
-      await client.call("providers.set_default_route", { route_id: routeId });
+      const result = await client.call("providers.set_default_route", { route_id: routeId });
+      if (result === false || asRecord(result).success === false) throw new Error(fa ? "Core Route پیش‌فرض را نپذیرفت." : "Core rejected the default route.");
       setDefaultId(routeId);
       setStatus(fa ? "Route پیش‌فرض ذخیره شد." : "Default route saved.");
-    } catch (error) { setStatus(errorMessage(error, fa)); }
-    finally { setBusy(false); }
+    } catch (error) {
+      setDefaultId(previous);
+      setStatus(errorMessage(error, fa));
+    } finally { setBusy(false); }
   };
 
   const setManual = async (routeId: string) => {
+    const previous = manualId;
     setBusy(true);
     try {
-      await client.call("providers.set_manual_route", { route_id: routeId });
+      const result = await client.call("providers.set_manual_route", { route_id: routeId });
+      if (result === false || asRecord(result).success === false) throw new Error(fa ? "Core انتخاب دستی را نپذیرفت." : "Core rejected the manual route.");
       setManualId(routeId);
       setStatus(fa ? "انتخاب دستی ذخیره شد." : "Manual route saved.");
-    } catch (error) { setStatus(errorMessage(error, fa)); }
-    finally { setBusy(false); }
+    } catch (error) {
+      setManualId(previous);
+      setStatus(errorMessage(error, fa));
+    } finally { setBusy(false); }
   };
 
   const setFailoverValue = async (enabled: boolean) => {
     setFailover(enabled);
     setBusy(true);
     try {
-      await client.call("providers.set_failover", { enabled });
+      const result = await client.call("providers.set_failover", { enabled });
+      if (result === false || asRecord(result).success === false) throw new Error(fa ? "Core تنظیم Failover را نپذیرفت." : "Core rejected the failover setting.");
       setStatus(fa ? "تنظیم Failover ذخیره شد." : "Failover preference saved.");
     } catch (error) {
       setFailover(!enabled);
