@@ -766,11 +766,11 @@ function VisionPanel({ client, fa }: Pick<DomainPanelProps, "client" | "fa">) {
 
   useEffect(() => { void refresh().catch(error => setStatus(errorMessage(error, fa))); }, [refresh]);
 
-  const apply = async (command: string, payload: Dict, success: string) => {
+  const apply = async (command: Parameters<DomainSettingsClient["call"]>[0], payload: Dict, success: string) => {
     setBusy(true);
     setStatus("");
     try {
-      setState(asRecord(await client.call(command as never, payload)));
+      setState(asRecord(await client.call(command, payload)));
       setStatus(success);
     } catch (error) { setStatus(errorMessage(error, fa)); }
     finally { setBusy(false); }
@@ -782,7 +782,7 @@ function VisionPanel({ client, fa }: Pick<DomainPanelProps, "client" | "fa">) {
     { value: "", label: fa ? "انتخاب خودکار" : "Automatic" },
     ...monitors.map(monitor => ({
       value: String(monitor.id || ""),
-      label: String(monitor.name || monitor.id || "Monitor") + (monitor.primary ? (fa ? " · اصلی" : " · Primary") : "")
+      label: String(monitor.name || monitor.id || "Monitor") + (monitor.primary === true ? (fa ? " · اصلی" : " · Primary") : "")
     })).filter(option => option.value)
   ];
   const profileOptions = [
@@ -833,7 +833,7 @@ function VisionPanel({ client, fa }: Pick<DomainPanelProps, "client" | "fa">) {
     <div className="kira-domain-two-col">
       <div className="kira-domain-stat">
         <small>{fa ? "وضعیت Eye Mode" : "Eye Mode"}</small>
-        <strong>{state.eye_mode_enabled ? (fa ? "فعال" : "Enabled") : (fa ? "خاموش" : "Off")}</strong>
+        <strong>{state.eye_mode_enabled === true ? (fa ? "فعال" : "Enabled") : (fa ? "خاموش" : "Off")}</strong>
       </div>
       <div className="kira-domain-stat">
         <small>{fa ? "مجوز Vision Capture" : "Vision capture permission"}</small>
@@ -841,11 +841,11 @@ function VisionPanel({ client, fa }: Pick<DomainPanelProps, "client" | "fa">) {
       </div>
       <div className="kira-domain-stat">
         <small>{fa ? "Game Audio" : "Game Audio"}</small>
-        <strong>{state.game_audio_active ? (fa ? "در حال اجرا" : "Running") : permissions.game_audio_loopback === true ? (fa ? "مجاز، غیرفعال" : "Allowed, idle") : (fa ? "غیرفعال طبق پروفایل" : "Disabled by profile")}</strong>
+        <strong>{state.game_audio_active === true ? (fa ? "در حال اجرا" : "Running") : permissions.game_audio_loopback === true ? (fa ? "مجاز، غیرفعال" : "Allowed, idle") : (fa ? "غیرفعال طبق پروفایل" : "Disabled by profile")}</strong>
       </div>
       <div className="kira-domain-stat">
         <small>{fa ? "دریافت تصویر دسکتاپ" : "Desktop capture"}</small>
-        <strong>{state.capture_enabled ? (fa ? "فعال" : "Enabled") : (fa ? "غیرفعال" : "Disabled")}</strong>
+        <strong>{state.capture_enabled === true ? (fa ? "فعال" : "Enabled") : (fa ? "غیرفعال" : "Disabled")}</strong>
       </div>
     </div>
     <GlassSwitch checked={state.eye_mode_enabled === true} disabled={busy}
