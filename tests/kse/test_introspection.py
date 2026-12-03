@@ -119,6 +119,23 @@ class SelfIntrospectionTests(unittest.TestCase):
         self.assertTrue(any(item.startswith("UNREADABLE_OR_UNSAFE:linked.py") for item in snapshot.diagnostics))
         self.assertNotIn("linked.py", {item.path for item in snapshot.files})
 
+    def test_windows_junction_is_rejected_when_available(self) -> None:
+        if os.name != "nt":
+            self.skipTest("Windows junction test")
+        outside = Path(self.temp.name) / "outside"
+        outside.mkdir()
+        (outside / "escape.py").write_text("class Outside: pass\\n", encoding="utf-8")
+        junction = self.root / "junction"
+        command = 'mklink /J "{}" "{}"'.format(junction, outside)
+        result = subprocess.run(["cmd.exe", "/c", command], stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=False)
+        if result.returncode != 0:
+            self.skipTest("Junction creation is unavailable in this environment")
+        try:
+            with self.assertRaises(IntrospectionError):
+                self.service._safe_file("junction/escape.py")
+        finally:
+            junction.rmdir()
+
     def test_file_budget_marks_snapshot_incomplete(self) -> None:
         limited = SelfIntrospectionService(self.root, self.revision, max_files=1)
         snapshot = limited.build_index()
