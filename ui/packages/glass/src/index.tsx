@@ -34,16 +34,19 @@ export function GlassField({ className = "", ...props }: InputHTMLAttributes<HTM
 
 export interface GlassTabItem { id: string; label: string; disabled?: boolean }
 export function GlassTabs({ items, value, onChange, label }: { items: GlassTabItem[]; value: string; onChange: (id: string) => void; label: string }) {
+  const tabPrefix = useId();
   return <div className="kira-glass-tabs" role="tablist" aria-label={label}>
-    {items.map(item => <button key={item.id} id={`kira-tab-${item.id}`} type="button" role="tab" aria-selected={value === item.id} tabIndex={value === item.id ? 0 : -1} disabled={item.disabled} onClick={() => onChange(item.id)} onKeyDown={event => {
+    {items.map(item => <button key={item.id} id={`${tabPrefix}-tab-${item.id}`} type="button" role="tab" aria-selected={value === item.id} tabIndex={value === item.id ? 0 : -1} disabled={item.disabled} onClick={() => onChange(item.id)} onKeyDown={event => {
       if (![ "ArrowRight", "ArrowLeft", "Home", "End" ].includes(event.key)) return;
       const tabs = Array.from(event.currentTarget.parentElement?.querySelectorAll<HTMLButtonElement>('[role="tab"]:not(:disabled)') ?? []);
       if (!tabs.length) return;
       const current = tabs.indexOf(event.currentTarget);
-      const next = event.key === "Home" ? 0 : event.key === "End" ? tabs.length - 1 : (current + (event.key === "ArrowRight" ? 1 : -1) + tabs.length) % tabs.length;
+      const rtl = event.currentTarget.closest("[dir]")?.getAttribute("dir") === "rtl";
+      const forward = (event.key === "ArrowRight") !== rtl;
+      const next = event.key === "Home" ? 0 : event.key === "End" ? tabs.length - 1 : (current + (forward ? 1 : -1) + tabs.length) % tabs.length;
       event.preventDefault();
       tabs[next]?.focus();
-      const id = tabs[next]?.id.replace("kira-tab-", "");
+      const id = tabs[next]?.id.slice(`${tabPrefix}-tab-`.length);
       if (id) onChange(id);
     }}>{item.label}</button>)}
   </div>;
