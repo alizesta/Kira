@@ -13,6 +13,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable, Mapping
 
+from .. import routes as route_model
 from .generated import COMMAND_NAMES, EVENT_TYPES
 from .protocol import (
     PROTOCOL_VERSION,
@@ -449,7 +450,7 @@ def build_service_handlers(services: Mapping[str, Any]) -> dict[str, Callable]:
         settings = services.get("settings", {})
         routes = provider_service.get_routes(settings)
         raw_providers = settings.get("providers", {}) if isinstance(settings, Mapping) else {}
-        builtin_ids = set(getattr(provider_service, "BUILTIN", {}) or {})
+        builtin_ids = set(route_model.BUILTIN)
         providers = []
         if isinstance(raw_providers, Mapping):
             for provider_id, raw_config in raw_providers.items():
@@ -470,10 +471,8 @@ def build_service_handlers(services: Mapping[str, Any]) -> dict[str, Callable]:
                             safe_url = urlunsplit((parts.scheme, authority, parts.path, "", ""))
                     except ValueError:
                         safe_url = ""
-                provider_label = getattr(provider_service, "provider_label", None)
-                provider_kind = getattr(provider_service, "provider_kind", None)
-                label = provider_label(str(provider_id), config) if callable(provider_label) else str(config.get("label") or provider_id)
-                kind = provider_kind(str(provider_id), config) if callable(provider_kind) else ("local" if config.get("local") else "cloud")
+                label = route_model.provider_label(str(provider_id), config)
+                kind = route_model.provider_kind(str(provider_id), config)
                 providers.append({
                     "provider_id": str(provider_id),
                     "label": str(label),
