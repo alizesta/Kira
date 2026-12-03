@@ -714,11 +714,9 @@ function VisionPanel({
   const [permissionStatus, setPermissionStatus] = useState("");
   const options = [
     { value: "", label: fa ? "انتخاب حالت پردازش…" : "Choose processing mode…" },
-    { value: "balanced", label: fa ? "متعادل" : "Balanced" },
-    { value: "quality", label: fa ? "کیفیت" : "Quality" },
-    { value: "performance", label: fa ? "کارایی" : "Performance" },
-    { value: "low_latency", label: fa ? "تأخیر کم" : "Low latency" },
-    { value: "high_quality", label: fa ? "کیفیت بالا" : "High quality" }
+    { value: "economic", label: fa ? "اقتصادی · هر ۵ ثانیه" : "Economic · every 5 seconds" },
+    { value: "smart", label: fa ? "هوشمند · هر ۱ ثانیه" : "Smart · every 1 second" },
+    { value: "fast", label: fa ? "سریع · هر نیم‌ثانیه" : "Fast · every 0.5 seconds" }
   ];
 
   const refreshPermissions = useCallback(async () => {
