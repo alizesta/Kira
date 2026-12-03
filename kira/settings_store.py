@@ -161,18 +161,39 @@ class SettingsStore:
             raise SettingsStoreError("Secret value must be text of at most 4096 characters.")
         if secret_key == "tavily_api_key":
             target = secret_key
+            spec, concrete_key = self._require_spec(target)
+            if not spec.sensitive:
+                raise SettingsStoreError("Secret setting is not registered.")
+            apply_mode = spec.apply_mode
         elif secret_key == "provider_api_key":
-            if not isinstance(provider_id, str) or not provider_id.strip():
+            if (
+                not isinstance(provider_id, str)
+                or not provider_id.strip()
+                or provider_id != provider_id.strip()
+                or len(provider_id) > 128
+            ):
                 raise SettingsStoreError("A valid provider ID is required.")
+            providers = self._settings.get("providers")
+            provider = providers.get(provider_id) if isinstance(providers, Mapping) else None
+            if not isinstance(provider, MutableMapping):
+                raise SettingsStoreError("The selected provider is not registered.")
             target = f"providers.{provider_id}.api_key"
+            resolved = resolve_setting_spec(target)
+            if resolved is not None:
+                spec, concrete_key = resolved
+                if not spec.sensitive:
+                    raise SettingsStoreError("Secret setting is not registered.")
+                apply_mode = spec.apply_mode
+            else:
+                # Custom providers are intentionally route-managed rather than
+                # part of the fixed catalogue, but their API keys remain secret-only.
+                concrete_key = target
+                apply_mode = "next_use"
         else:
             raise SettingsStoreError("Unsupported secret setting.")
-        spec, concrete_key = self._require_spec(target)
-        if not spec.sensitive:
-            raise SettingsStoreError("Secret setting is not registered.")
         _write_path(self._settings, concrete_key, value)
         self._persist()
-        self._notify(concrete_key, None, spec.apply_mode)
+        self._notify(concrete_key, None, apply_mode)
         return {"key": concrete_key, "configured": bool(value)}
 
     def reset(self, *, key: str | None = None, group: str | None = None, character_id: str | None = None) -> dict[str, Any]:
