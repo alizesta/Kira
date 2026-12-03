@@ -914,7 +914,7 @@ class LegacyVoiceBackend:
                 self._last_levels = supplied
             elif isinstance(supplied, Mapping):
                 self._last_levels = Levels(
-                    input_rms=max(0.0, min(1.0, float(supplied.get("input_rms", 0.0) or 0.0))),
+                    input_rms=max(0.0, min(1.0, float(supplied.get("input_level", supplied.get("input_rms", 0.0)) or 0.0))),
                     output_rms=max(0.0, min(1.0, float(supplied.get("output_level", supplied.get("output_rms", self._last_levels.output_rms)) or 0.0))),
                     capture_queue_depth=max(0, int(supplied.get("capture_queue_depth", 0) or 0)),
                     playback_queue_depth=max(0, int(supplied.get("playback_queue_depth", 0) or 0)),
