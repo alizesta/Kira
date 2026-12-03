@@ -170,6 +170,55 @@ function CharacterVoiceEditor({
   </div>;
 }
 
+function CharacterResourcesEditor({
+  value, fa, disabled, onSave
+}: {
+  value: unknown;
+  fa: boolean;
+  disabled: boolean;
+  onSave: (value: unknown) => Promise<void>;
+}) {
+  const resources = value && typeof value === "object" && !Array.isArray(value)
+    ? value as Record<string, unknown> : {};
+  const [skills, setSkills] = useState("");
+  const [mcp, setMcp] = useState("");
+  const [connectors, setConnectors] = useState("");
+  useEffect(() => {
+    const current = value && typeof value === "object" && !Array.isArray(value)
+      ? value as Record<string, unknown> : {};
+    const asLines = (entry: unknown) => Array.isArray(entry) ? entry.filter(item => typeof item === "string").join("\\n") : "";
+    setSkills(asLines(current.skills));
+    setMcp(asLines(current.mcp));
+    setConnectors(asLines(current.connectors));
+  }, [value]);
+  const parseItems = (source: string) => [...new Set(source.split(/[\\n,;]+/).map(item => item.trim()).filter(Boolean))]
+    .slice(0, 30).map(item => item.slice(0, 120));
+  return <div className="kira-setting-row kira-setting-row--stacked">
+    <strong>{fa ? "منابع اختصاصی شخصیت" : "Character-specific resources"}</strong>
+    <label className="kira-setting-row__label">
+      <span>{fa ? "مهارت‌ها (هر مورد در یک خط)" : "Skills (one item per line)"}</span>
+      <textarea rows={3} value={skills} disabled={disabled} onChange={event => setSkills(event.target.value)} />
+    </label>
+    <label className="kira-setting-row__label">
+      <span>MCP</span>
+      <textarea rows={3} value={mcp} disabled={disabled} onChange={event => setMcp(event.target.value)} />
+    </label>
+    <label className="kira-setting-row__label">
+      <span>{fa ? "اتصال‌ها" : "Connectors"}</span>
+      <textarea rows={3} value={connectors} disabled={disabled} onChange={event => setConnectors(event.target.value)} />
+    </label>
+    <div className="kira-setting-row__actions">
+      <small>{fa ? "حداکثر ۳۰ مورد برای هر دسته، هر مورد حداکثر ۱۲۰ نویسه" : "Up to 30 entries per group; 120 characters per entry"}</small>
+      <GlassButton disabled={disabled} onClick={() => void onSave({
+        ...resources,
+        skills: parseItems(skills),
+        mcp: parseItems(mcp),
+        connectors: parseItems(connectors)
+      })}>{fa ? "ذخیره منابع" : "Save resources"}</GlassButton>
+    </div>
+  </div>;
+}
+
 function NewsRegionEditor({
   value, fa, disabled, onSave
 }: {
@@ -427,6 +476,10 @@ function SettingEditor({
 
   if (spec.key === "character_voice") {
     return <CharacterVoiceEditor value={value} fa={fa} disabled={disabled} onSave={onSave} />;
+  }
+
+  if (spec.key === "character_resources") {
+    return <CharacterResourcesEditor value={value} fa={fa} disabled={disabled} onSave={onSave} />;
   }
 
   if (spec.key === "news_health_region") {
