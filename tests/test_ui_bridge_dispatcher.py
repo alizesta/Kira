@@ -368,7 +368,7 @@ def test_conversation_archive_is_character_scoped_and_calls_core_signature() -> 
         archived = []
         def list_conversations(self, character_id=None, *, statuses=None):
             if character_id == "kira":
-                return [{"id": "conversation-kira", "status": "active"}]
+                return [{"id": "conversation-kira", "character_id": "kira", "status": "active"}]
             return []
         def archive_conversation(self, conversation_id):
             self.archived.append(conversation_id)
