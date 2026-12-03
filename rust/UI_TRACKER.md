@@ -509,7 +509,7 @@ Inspected both files. **Not yet inspected** (U1/U2 must read them first): `main_
 
 - Fixed production bug: `console_log_capture` was missing from `SERVICE_FIELDS`, so passing it at bootstrap raised `AttributeError`.
 - Updated stale fixtures: `tests/window_factory.py` and three bridge dispatcher tests.
-- Focused run incl. persistence tests (with `rust/emotional_engine` installed): `QObject::~QObject: Timers cannot be stopped from another thread`.
+- Focused run incl. persistence tests (with `rust/emotional_engine` installed): `14 failed, 136 passed in 17.95s`.
 - Open: `test_voice_stop` window cases still use removed `MainWindow` attributes (need porting); 7 source-structure assertions in voice/chat wiring tests need behavior-level replacements. Check whether chat UI still enforces `max_attachments`.
 
 ## H1 — Reproducible frontend install and committed lockfile
