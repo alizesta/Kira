@@ -37,6 +37,29 @@ function conversationIdOf(item) {
   return String(item?.conversation_id || item?.id || item?.uuid || "");
 }
 
+function normalizeNewsRegion(value) {
+  if (value && typeof value === "object" && !Array.isArray(value)) {
+    return {
+      city: String(value.city ?? ""),
+      country: String(value.country ?? ""),
+      confirmed: value.confirmed === true,
+      source: String(value.source ?? ""),
+      confirmed_at: String(value.confirmed_at ?? "")
+    };
+  }
+  if (typeof value === "string" && value.trim()) {
+    const parts = value.split(",").map(part => part.trim()).filter(Boolean);
+    return {
+      city: parts.length > 1 ? parts.slice(0, -1).join(", ") : (parts[0] || ""),
+      country: parts.length > 1 ? parts[parts.length - 1] : "",
+      confirmed: false,
+      source: "",
+      confirmed_at: ""
+    };
+  }
+  return { city: "", country: "", confirmed: false, source: "", confirmed_at: "" };
+}
+
 const IMAGE_ATTACHMENT_EXTENSIONS = new Set([".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp"]);
 const SUPPORTED_ATTACHMENT_EXTENSIONS = new Set([
   ...IMAGE_ATTACHMENT_EXTENSIONS,
@@ -264,7 +287,7 @@ export default function ChatWorkspace({ locale = "fa" }) {
     conversationUnpinned: "سنجاق گفتگو برداشته شد.", conversationCopied: "متن گفتگو کپی شد.", conversationTrashed: "گفتگو به سطل منتقل شد.",
     shareFailed: "کپی متن گفتگو انجام نشد.",
     attachment: "افزودن پیوست", attachmentLimit: "حداکثر ۵ فایل و مجموع ۵۰ مگابایت", removeAttachment: "حذف پیوست", captureScreen: "گرفتن تصویر از پنجره مجاز", captureScreenDone: "تصویر به پیوست‌ها اضافه شد", archiveConfirmTitle: "بایگانی گفتگو؟", archiveConfirmBody: "این گفتگو از فهرست فعال خارج می‌شود؛ تاریخچه آن حذف نخواهد شد.", confirmArchive: "بایگانی کن", cancel: "انصراف", previewAttachment: "پیش‌نمایش پیوست", activity: "فعالیت کدی", activityOpen: "جزئیات", activityEmpty: "فعلاً فعالیت کدی فعالی وجود ندارد.", activityTitle: "مراحل اجرای ابزار و کد",
-    journalOpen: "بازکردن ژورنال", journalTitle: "ژورنال", journalRegion: "منطقه خبری", journalRegionHint: "منطقه را دستی تعیین و تأیید کن؛ تشخیص خودکار موقعیت در این پوسته فعال نیست.", journalSaveRegion: "ذخیره منطقه", journalRefresh: "به‌روزرسانی فید", journalRefreshed: "درخواست به‌روزرسانی فید ارسال شد.", journalRegionSaved: "منطقه خبری ذخیره شد.",
+    journalOpen: "بازکردن ژورنال", journalTitle: "ژورنال", journalRegion: "منطقه سلامت محلی میکا", journalRegionHint: "شهر و کشور را دستی وارد کن. هشدارهای محلی فقط پس از تأیید صریح فعال می‌شوند؛ مکان‌یابی خودکار در این پوسته فعال نیست.", journalCity: "شهر", journalCountry: "کشور", journalConfirmRegion: "این منطقه را برای هشدارهای محلی میکا تأیید می‌کنم", journalConfirmed: "تأیید شده", journalNotConfirmed: "تأیید نشده", journalSaveRegion: "ذخیره منطقه", journalRefresh: "به‌روزرسانی فید", journalRefreshed: "درخواست به‌روزرسانی فید ارسال شد.", journalRegionSaved: "منطقه سلامت میکا ذخیره شد.",
     gameAudio: "صدای بازی", gameAudioRunning: "در حال شنود", gameAudioStarting: "در حال راه‌اندازی", gameAudioTranscribing: "در حال تبدیل صدا به متن", gameAudioAllowed: "با Eye Mode فعال می‌شود", gameAudioBlocked: "طبق پروفایل غیرفعال", gameAudioError: "خطای ورودی صدای بازی", refreshVision: "بازخوانی وضعیت",
     tray: "مخفی‌کردن در System Tray", trayUnavailable: "System Tray در دسترس یا فعال نیست", companion: "نمایش / مخفی‌کردن شخصیت", companionFailed: "کنترل شخصیت در دسترس نیست", webSearch: "جست‌وجوی وب", imageSearch: "جست‌وجوی تصویر", today: "امروز", error: "خطا", dismiss: "بستن",
     chooseCharacter: "شخصیت", statusReady: "آماده", unavailableData: "داده‌ای در دسترس نیست",
@@ -287,7 +310,7 @@ export default function ChatWorkspace({ locale = "fa" }) {
     conversationUnpinned: "Conversation unpinned.", conversationCopied: "Conversation transcript copied.", conversationTrashed: "Conversation moved to trash.",
     shareFailed: "Could not copy the conversation transcript.",
     attachment: "Attach files", attachmentLimit: "Up to 5 files, 50 MB combined", removeAttachment: "Remove attachment", captureScreen: "Capture approved window", captureScreenDone: "Screen capture added", archiveConfirmTitle: "Archive conversation?", archiveConfirmBody: "This conversation will leave the active list; its history will not be deleted.", confirmArchive: "Archive", cancel: "Cancel", previewAttachment: "Attachment preview", activity: "Code activity", activityOpen: "Details", activityEmpty: "No active code activity.", activityTitle: "Tool and code execution stages",
-    journalOpen: "Open Journal", journalTitle: "Journal", journalRegion: "News region", journalRegionHint: "Set and confirm the region manually; automatic location detection is not enabled in this shell.", journalSaveRegion: "Save region", journalRefresh: "Refresh feed", journalRefreshed: "Feed refresh requested.", journalRegionSaved: "News region saved.",
+    journalOpen: "Open Journal", journalTitle: "Journal", journalRegion: "Mika local health region", journalRegionHint: "Enter a city and country. Local alerts are used only after explicit confirmation; automatic location detection is not enabled in this shell.", journalCity: "City", journalCountry: "Country", journalConfirmRegion: "I confirm this region for Mika's local alerts", journalConfirmed: "Confirmed", journalNotConfirmed: "Not confirmed", journalSaveRegion: "Save region", journalRefresh: "Refresh feed", journalRefreshed: "Feed refresh requested.", journalRegionSaved: "Mika's local health region was saved.",
     gameAudio: "Game Audio", gameAudioRunning: "Listening", gameAudioStarting: "Starting", gameAudioTranscribing: "Transcribing audio", gameAudioAllowed: "Starts with Eye Mode", gameAudioBlocked: "Disabled by profile", gameAudioError: "Game audio input error", refreshVision: "Refresh status",
     tray: "Hide to System Tray", trayUnavailable: "System Tray is not available or enabled", companion: "Toggle companion", companionFailed: "Companion control is unavailable", webSearch: "Web search", imageSearch: "Image search", today: "Today", error: "Error", dismiss: "Dismiss",
     chooseCharacter: "Character", statusReady: "Ready", unavailableData: "No data available",
@@ -307,8 +330,10 @@ export default function ChatWorkspace({ locale = "fa" }) {
   const [messages, setMessages] = useState([]);
   const [mood, setMood] = useState(null);
   const [news, setNews] = useState([]);
-  const [newsRegion, setNewsRegion] = useState("");
-  const [newsRegionDraft, setNewsRegionDraft] = useState("");
+  const [newsRegion, setNewsRegion] = useState({ city: "", country: "", confirmed: false, source: "", confirmed_at: "" });
+  const [newsRegionCityDraft, setNewsRegionCityDraft] = useState("");
+  const [newsRegionCountryDraft, setNewsRegionCountryDraft] = useState("");
+  const [newsRegionConfirmed, setNewsRegionConfirmed] = useState(false);
   const [newsSheetOpen, setNewsSheetOpen] = useState(false);
   const [newsBusy, setNewsBusy] = useState(false);
   const [webSearch, setWebSearch] = useState(false);
@@ -452,8 +477,11 @@ export default function ChatWorkspace({ locale = "fa" }) {
       const settings = settingsResult?.values || settingsResult || {};
       setWebSearch(Boolean(settings.web_search));
       setImageSearch(Boolean(settings.image_search));
-      setNewsRegion(String(settings.news_health_region || ""));
-      setNewsRegionDraft(String(settings.news_health_region || ""));
+      const savedNewsRegion = normalizeNewsRegion(settings.news_health_region);
+      setNewsRegion(savedNewsRegion);
+      setNewsRegionCityDraft(savedNewsRegion.city);
+      setNewsRegionCountryDraft(savedNewsRegion.country);
+      setNewsRegionConfirmed(savedNewsRegion.confirmed);
       const availableCharacters = listOf(characterResult).map(item => ({
         ...item, id: characterIdOf(item), name: String(item?.name || item?.display_name || characterIdOf(item))
       })).filter(item => item.id);
@@ -1038,18 +1066,28 @@ export default function ChatWorkspace({ locale = "fa" }) {
   };
 
   const saveNewsRegion = async () => {
-    const region = newsRegionDraft.trim().replace(/\s+/g, " ");
-    if (!region || newsBusy) return;
+    const city = newsRegionCityDraft.trim().replace(/\s+/g, " ");
+    const country = newsRegionCountryDraft.trim().replace(/\s+/g, " ");
+    if (!city || !country || newsBusy) return;
+    const confirmed = Boolean(newsRegionConfirmed);
+    const region = {
+      city,
+      country,
+      confirmed,
+      source: confirmed ? "user_confirmed" : "",
+      confirmed_at: confirmed ? new Date().toISOString() : ""
+    };
     setNewsBusy(true);
     setError("");
     try {
       await call("settings.set", { key: "news_health_region", value: region });
       setNewsRegion(region);
-      setNewsRegionDraft(region);
       setStatusMessage(text.journalRegionSaved);
-      const refreshed = await call("news.refresh", { character_id: activeCharacterRef.current }, activeCharacterRef.current);
-      if (refreshed === false || refreshed?.success === false) throw new Error(fa ? "منطقه ذخیره شد اما refresh فید تأیید نشد." : "The region was saved, but Core did not confirm the feed refresh.");
-      setNews(listOf(await call("news.list", { character_id: activeCharacterRef.current, limit: 100 }, activeCharacterRef.current)));
+      const refreshed = await call("news.refresh", { character_id: "mika" }, "mika");
+      if (refreshed === false || refreshed?.success === false) throw new Error(fa ? "منطقه ذخیره شد اما به‌روزرسانی فید میکا تأیید نشد." : "The region was saved, but Core did not confirm Mika's feed refresh.");
+      if (activeCharacterRef.current === "mika") {
+        setNews(listOf(await call("news.list", { character_id: "mika", limit: 100 }, "mika")));
+      }
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : String(cause));
     } finally {
@@ -1478,14 +1516,37 @@ export default function ChatWorkspace({ locale = "fa" }) {
       </>}>
       <div className="kira-journal-panel">
         <p className="kira-journal-region-hint">{text.journalRegionHint}</p>
-        <label className="kira-conversation-rename-field">
-          <span>{text.journalRegion}</span>
-          <input className="kira-conversation-rename-input" maxLength={120} value={newsRegionDraft}
-            disabled={newsBusy} onChange={event => setNewsRegionDraft(event.target.value)} />
+        <div className="kira-domain-two-col">
+          <label className="kira-conversation-rename-field">
+            <span>{text.journalCity}</span>
+            <input className="kira-conversation-rename-input" maxLength={100} value={newsRegionCityDraft}
+              disabled={newsBusy} onChange={event => {
+                setNewsRegionCityDraft(event.target.value);
+                setNewsRegionConfirmed(false);
+              }} />
+          </label>
+          <label className="kira-conversation-rename-field">
+            <span>{text.journalCountry}</span>
+            <input className="kira-conversation-rename-input" maxLength={100} value={newsRegionCountryDraft}
+              disabled={newsBusy} onChange={event => {
+                setNewsRegionCountryDraft(event.target.value);
+                setNewsRegionConfirmed(false);
+              }} />
+          </label>
+        </div>
+        <label className="kira-journal-confirm">
+          <input type="checkbox" checked={newsRegionConfirmed}
+            disabled={newsBusy || !newsRegionCityDraft.trim() || !newsRegionCountryDraft.trim()}
+            onChange={event => setNewsRegionConfirmed(event.target.checked)} />
+          <span>{text.journalConfirmRegion}</span>
         </label>
         <div className="kira-journal-region-actions">
-          <small>{newsRegion ? (fa ? "منطقه ذخیره‌شده: " : "Saved region: ") + newsRegion : (fa ? "منطقه‌ای ذخیره نشده است." : "No region has been saved.")}</small>
-          <button type="button" className="kira-dialog-action" disabled={!newsRegionDraft.trim() || newsBusy}
+          <small>{newsRegion.city && newsRegion.country
+            ? (fa ? "منطقه ذخیره‌شده: " : "Saved region: ") + newsRegion.city + ", " + newsRegion.country
+              + " · " + (newsRegion.confirmed ? text.journalConfirmed : text.journalNotConfirmed)
+            : (fa ? "منطقه‌ای ذخیره نشده است." : "No region has been saved.")}</small>
+          <button type="button" className="kira-dialog-action"
+            disabled={!newsRegionCityDraft.trim() || !newsRegionCountryDraft.trim() || newsBusy}
             onClick={() => void saveNewsRegion()}>{text.journalSaveRegion}</button>
         </div>
         <div className="kira-journal-list">

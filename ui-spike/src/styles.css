@@ -326,6 +326,8 @@ footer{max-width:1540px;margin:15px auto 0;display:flex;justify-content:space-be
 
 .kira-journal-panel { display: grid; gap: 14px; }
 .kira-journal-region-hint { margin: 0; color: #a99dbb; font-size: 0.625rem; line-height: 1.7; }
+.kira-journal-confirm { display: flex; align-items: center; gap: 8px; color: #bdb2d2; font-size: 0.625rem; line-height: 1.6; }
+.kira-journal-confirm input { inline-size: 15px; block-size: 15px; accent-color: var(--cyan); }
 .kira-journal-region-actions { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; }
 .kira-journal-region-actions small { color: #8f86a8; font-size: 0.5625rem; }
 .kira-journal-list { display: grid; gap: 9px; }
