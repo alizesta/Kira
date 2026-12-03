@@ -357,7 +357,7 @@ def build_service_handlers(services: Mapping[str, Any]) -> dict[str, Callable]:
             chat = service("chat")
             if chat is None:
                 return False
-            conversations = chat.list_conversations(character_id=payload["character_id"])
+            conversations = chat.list_conversations(character_id=payload["character_id"], statuses=("active", "closed"))
             valid_ids = {
                 str(item.get("id") or item.get("conversation_id") or "")
                 for item in conversations if isinstance(item, Mapping)
