@@ -7,6 +7,8 @@ import { I18nProvider, useI18n } from "@kira/i18n";
 import { createQWebChannelSettingsClient } from "@kira/settings/bridge-client";
 import ChatWorkspace from "./chat/ChatWorkspace.jsx";
 
+const MemoriesPage = lazy(() => import("./pages/MemoriesPage.jsx"));
+const GalleryPage = lazy(() => import("./pages/GalleryPage.jsx"));
 const PreviewPage = lazy(() => import("./pages/PreviewPage.jsx"));
 const SettingsPage = lazy(() => import("./pages/SettingsPage.jsx"));
 const VoicePage = lazy(() => import("./pages/VoicePage.jsx"));
@@ -31,7 +33,7 @@ function AppContent() {
     reduceMotion, setReduceMotion,
     fontScale, setFontScale
   } = useI18n();
-  const [activePage, setActivePage] = useState("chat");
+  const [activePage, setActivePage] = useState("home");
   const fa = locale === "fa";
   const labels = words[locale];
 
@@ -113,12 +115,12 @@ function AppContent() {
       </div>
     </header>
 
-    <div className={"layout kira-ref-layout" + (activePage === "chat" ? " layout--chat" : "")} dir="ltr">
+    <div className={"layout kira-ref-layout" + (activePage === "chat" || activePage === "home" ? " layout--chat" : "")} dir="ltr">
       <GlassSurface className="nav kira-side" role="navigation" aria-label={fa ? "ناوبری اصلی" : "Main navigation"}>
-        <div className="kira-side-brand"><strong>KIRA ✦</strong><small>{labels.subtitle}</small></div>
-        {[["chat", "✉", labels.chat], ["voice", "✆", labels.voice], ["memories", "♡", labels.memories]].map(([id, icon, label]) =>
+        <div className="kira-side-brand"><span>🐱</span><strong>KIRA ✦</strong><small>{labels.subtitle}</small></div>
+        {[["home", "⌂", fa ? "خانه" : "Home"], ["chat", "✉", labels.chat], ["voice", "✆", labels.voice], ["memories", "♡", labels.memories], ["gallery", "▧", fa ? "گالری" : "Gallery"]].map(([id, icon, label]) =>
           <button key={id} type="button" className={activePage === id ? "selected" : ""} aria-current={activePage === id ? "page" : undefined} onClick={() => navigate(id)}>
-            <span>{icon}</span><small>{label}</small>{PAGE_REGISTRY[id].status !== "available" && <i>Preview</i>}
+            <span>{icon}</span><small>{label}</small>
           </button>)}
         <button type="button" onClick={() => { navigate("chat"); setTimeout(() => window.dispatchEvent(new Event("kira-open-journal")), 60); }}>
           <span>▤</span><small>{fa ? "ژورنال" : "Journal"}</small>
@@ -126,16 +128,20 @@ function AppContent() {
         <button type="button" className={activePage === "settings" ? "selected" : ""} aria-current={activePage === "settings" ? "page" : undefined} onClick={() => navigate("settings")}>
           <span>⚙</span><small>{labels.settings}</small>
         </button>
+        <div className="kira-side-card"><AvatarSlot size="small" label="Kira" /><div><strong>Kira</strong><small>● {fa ? "آنلاین" : "Online"}</small></div>
+          <p>{fa ? "همیشه کنارتم، برای هر چی که لازم داری." : "I'm always here, for whatever you need."} ♡</p></div>
         <div className="kira-side-people">
           <h4>{fa ? "افراد" : "Quick People"}</h4>
-          {["Kira", "Ren", "Mika"].map(name => <button key={name} type="button"
+          {["Ren", "Mika"].map(name => <button key={name} type="button"
             onClick={() => { navigate("chat"); window.dispatchEvent(new CustomEvent("kira-select-character", { detail: { id: name.toLowerCase() } })); }}>
-            <AvatarSlot size="small" label={name} /><small>{name}</small>
+            <AvatarSlot size="small" label={name} /><small>{name} {name === "Ren" ? "🔥" : "🌸"}</small>
           </button>)}
         </div>
       </GlassSurface>
 
-      {activePage === "chat" ? <ChatWorkspace locale={locale} /> :
+      {activePage === "chat" || activePage === "home" ? <ChatWorkspace locale={locale} /> :
+        activePage === "memories" ? <Suspense fallback={<div className="preview-page">Loading…</div>}><MemoriesPage lang={locale} /></Suspense> :
+        activePage === "gallery" ? <Suspense fallback={<div className="preview-page">Loading…</div>}><GalleryPage lang={locale} /></Suspense> :
         activePage === "settings" ? <Suspense fallback={<div className="preview-page">Loading…</div>}><SettingsPage lang={locale} /></Suspense> :
         activePage === "voice" ? <Suspense fallback={<div className="preview-page">Loading…</div>}><VoicePage /></Suspense> :
         <Suspense fallback={<div className="preview-page">Loading…</div>}><PreviewPage page={PAGE_REGISTRY[activePage]} lang={locale} /></Suspense>}

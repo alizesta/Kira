@@ -146,7 +146,7 @@ class ConfigTests(unittest.TestCase):
         }
         migrated = config._migrate_settings(source)
 
-        self.assertEqual(migrated["settings_version"], 10)
+        self.assertEqual(migrated["settings_version"], config.SETTINGS_SCHEMA_VERSION)
         self.assertTrue(migrated["ui_high_contrast"])
         self.assertTrue(migrated["ui_reduce_transparency"])
         self.assertFalse(migrated["ui_reduce_motion"])

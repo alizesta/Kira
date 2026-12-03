@@ -19,7 +19,7 @@ GEMINI_LIVE_MODELS = (
 
 # Gemini 3.1 Live Preview does not accept ProactivityConfig in its session setup.
 GEMINI_LIVE_MODELS_WITHOUT_PROACTIVE_AUDIO = frozenset({"gemini-3.1-flash-live-preview"})
-SETTINGS_SCHEMA_VERSION = 10
+SETTINGS_SCHEMA_VERSION = 11
 
 DEFAULTS = {
     "settings_version": SETTINGS_SCHEMA_VERSION,
@@ -101,7 +101,7 @@ DEFAULTS = {
     "ui_reduce_transparency": False,
     "ui_reduce_motion": False,
     "ui_font_scale": 100,
-    "ui_engine": "legacy",              # safe default; "web" opts into the bundled WebShell
+    "ui_engine": "web",                 # bundled WebShell; "legacy" is the Qt rollback
     "window_effect": "acrylic",          # Windows 11: acrylic | mica | off (ignored elsewhere)
     "click_reactions": True,
     "body_control": True,                 # chat commands move the 3D body (raise hand, turn back, bend ...; kira/body.py)

@@ -20,7 +20,9 @@ class PageRegistry:
 
     DEFAULT_PAGES = (
         PageDefinition("chat", "Chat", preview=False),
-        PageDefinition("memories", "Memories", preview=True),
+        PageDefinition("memories", "Memories", preview=False),
+        PageDefinition("home", "Home", preview=False),
+        PageDefinition("gallery", "Gallery", preview=False),
         PageDefinition("voice", "Voice", preview=False),
         PageDefinition("settings", "Settings", preview=False),
     )

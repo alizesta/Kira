@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AvatarSlot, portraitFor } from "../components/AvatarSlot.jsx";
+import { StatCards, Playlist, Quote } from "./Extras.jsx";
 import { Dialog, Sheet } from "../components/Overlay.jsx";
 
 function unwrap(raw) {
@@ -246,7 +247,7 @@ function VirtualMessageList({ messages, supplementalMessages = [], streamingText
           <div className="kira-message__meta">
             <strong>{message.role === "user" ? (locale === "fa" ? "شما" : "You") : "Kira"}</strong>
             {message.kind && message.kind !== "assistant" && <span className={"kira-message-kind kira-message-kind--" + message.kind}>{message.kind === "error" ? (locale === "fa" ? "خطا" : "Error") : message.kind === "local" ? (locale === "fa" ? "محلی" : "Local") : (locale === "fa" ? "پیام سیستم" : "System")}</span>}
-            {message.createdAt && <time>{formatTime(message.createdAt, locale)}</time>}
+            {message.createdAt && <time>{formatTime(message.createdAt, locale)}{message.role === "user" ? " ✓✓" : ""}</time>}
             {message.streaming && <span className="kira-streaming-label">{locale === "fa" ? "در حال نوشتن" : "Streaming"}</span>}
           </div>
           <p dir="auto">{message.text}</p>
@@ -328,6 +329,10 @@ export default function ChatWorkspace({ locale = "fa" }) {
   const [conversations, setConversations] = useState([]);
   const [activeConversationId, setActiveConversationId] = useState("");
   const [messages, setMessages] = useState([]);
+  const [findOpen, setFindOpen] = useState(false);
+  const [find, setFind] = useState("");
+  const [roleFilter, setRoleFilter] = useState("");
+  const [emojiOpen, setEmojiOpen] = useState(false);
   const [mood, setMood] = useState(null);
   const [news, setNews] = useState([]);
   const [newsRegion, setNewsRegion] = useState({ city: "", country: "", confirmed: false, source: "", confirmed_at: "" });
@@ -1348,6 +1353,9 @@ export default function ChatWorkspace({ locale = "fa" }) {
       <header className="kira-chat-header">
         <div><h1>{greetingTitle} ♡</h1><p>{text.greeting}</p></div>
         <div className="kira-chat-header-actions">
+          <button type="button" className="kira-header-native-action" title={fa ? "موسیقی" : "Music"} aria-label={fa ? "موسیقی" : "Music"} onClick={() => window.dispatchEvent(new Event("kira-open-music"))}>♫</button>
+          <button type="button" className="kira-header-native-action" title={fa ? "حالت شب" : "Night dim"} aria-label={fa ? "حالت شب" : "Night dim"} onClick={() => document.body.classList.toggle("kira-dim")}>☾</button>
+          <button type="button" className={"kira-header-native-action" + (newsItems.length ? " has-dot" : "")} title={text.journalTitle} aria-label={text.journalTitle} onClick={() => setNewsSheetOpen(true)}>🔔</button>
           <button type="button" className="kira-header-native-action" title={text.conversations} aria-label={text.conversations}
             aria-pressed={historyOpen} onClick={() => setHistoryOpen(open => !open)}>☰</button>
           <div className="kira-chat-header-status" role="status" aria-live="polite"><span className={bridgeReady ? "is-online" : ""} />{bridgeReady ? text.connected : text.disconnected}</div>
@@ -1371,17 +1379,21 @@ export default function ChatWorkspace({ locale = "fa" }) {
             }}>⌄</button>
         </div>
       </header>
-      <div className="kira-chat-stats" role="group" aria-label={fa ? "آمار زنده گفتگو" : "Live chat statistics"}>
-        <article><span>♡ {fa ? "همراهی ما" : "Our Bond"}</span><strong>{messages.length} {text.statMessages}</strong><small>{conversations.length} {text.statConversations}</small></article>
-        <article><span>☺ {text.mood}</span><strong>{moodName}</strong><small>{isBusy ? text.responding : (bridgeReady ? text.statusReady : text.disconnected)}</small></article>
-        <article><span>☆ {text.news}</span><strong>{String(newsItems[0]?.title || newsItems[0]?.headline || text.unavailableData)}</strong></article>
-      </div>
+      <StatCards fa={fa} total={messages.length} moodName={moodName} />
       {error && <div className="kira-chat-error" role="alert"><strong>{text.error}</strong><span>{error}</span><button type="button" aria-label={text.dismiss} onClick={() => setError("")}>×</button></div>}
       {!bridgeReady ? <div className="kira-chat-empty"><AvatarSlot size="large" /><h2>{text.unavailable}</h2><p>{text.disconnected}</p></div> :
         loading ? <div className="kira-chat-empty"><span className="kira-loading-orb" /><p>{text.loading}</p></div> :
         <div className="kira-chat-card">
+          <div className="kira-chat-toolbar">
+            <span className="kira-today">{fa ? "امروز" : "Today"}</span>
+            {findOpen && <input autoFocus value={find} onChange={event => setFind(event.target.value)} placeholder={fa ? "جستجو در پیام‌ها" : "Search messages"} />}
+            <button type="button" title={fa ? "جستجو" : "Search"} aria-label={fa ? "جستجو" : "Search"} onClick={() => { setFindOpen(open => !open); setFind(""); }}>⌕</button>
+            <button type="button" title={fa ? "فیلتر فرستنده" : "Filter by sender"} aria-label={fa ? "فیلتر فرستنده" : "Filter by sender"} onClick={() => setRoleFilter(value => value === "" ? "assistant" : value === "assistant" ? "user" : "")}>≡{roleFilter && <small> {roleFilter === "user" ? (fa ? "من" : "You") : "Kira"}</small>}</button>
+          </div>
           {messages.length === 0 && kodeOutputs.length === 0 && !streamingText ? <div className="kira-chat-empty"><AvatarSlot size="large" /><h2>{text.greeting}</h2><p>{text.noConversation}</p></div> :
-            <VirtualMessageList messages={messages} supplementalMessages={[...kodeOutputs, ...localMessages]} streamingText={streamingText} locale={locale} text={text} onMessageAction={performMessageAction} conversationId={activeConversationId} />}
+            <VirtualMessageList messages={messages.filter(item => (!roleFilter || item.role === roleFilter) && String(item.text || "").toLowerCase().includes(find.trim().toLowerCase()))} supplementalMessages={[...kodeOutputs, ...localMessages]} streamingText={streamingText} locale={locale} text={text} onMessageAction={performMessageAction} conversationId={activeConversationId} />}
+          {isBusy && <div className="kira-typing">{characterName} {fa ? "در حال نوشتن" : "is typing"}<i>●●●</i></div>}
+          {emojiOpen && <div className="kira-emoji">{["😊", "😂", "🥰", "😢", "🔥", "💜", "✨", "👍"].map(e => <button type="button" key={e} onClick={() => { setDraft(value => value + e); setEmojiOpen(false); }}>{e}</button>)}</div>}
           {attachments.length > 0 && <div className="kira-pending-attachments">
             {attachments.map(item => <div className="kira-pending-attachment" key={item.id}>
               {item.kind === "image" ? <span className="kira-pending-attachment-icon">▧</span> : <span className="kira-pending-attachment-icon">📎</span>}
@@ -1398,7 +1410,9 @@ export default function ChatWorkspace({ locale = "fa" }) {
               disabled={!bridgeReady || loading || isBusy || attachmentBusy}
               onChange={event => { void addFiles(event.target.files); event.target.value = ""; }} />
             <button className="kira-composer-tool" type="button" disabled={!bridgeReady || loading || busy || attachmentBusy}
-              title={text.attachment} aria-label={text.attachment} onClick={() => fileInputRef.current?.click()}>＋</button>
+              title={text.attachment} aria-label={text.attachment} onClick={() => fileInputRef.current?.click()}>📎</button>
+            <button className="kira-composer-tool" type="button" title={text.surprise} aria-label={text.surprise} disabled={loading} onClick={addSurprise}>✦</button>
+            <button className="kira-composer-tool" type="button" title="Emoji" aria-label="Emoji" onClick={() => setEmojiOpen(open => !open)}>☺</button>
             <button className="kira-composer-tool" type="button" disabled={!bridgeReady || loading || isBusy || attachmentBusy || !activeSessionRef.current}
               title={text.captureScreen} aria-label={text.captureScreen} onClick={() => void captureScreen()}>▣</button>
             <button className={"kira-composer-tool kira-search-toggle" + (webSearch ? " is-on" : "")} type="button"
@@ -1443,7 +1457,9 @@ export default function ChatWorkspace({ locale = "fa" }) {
           <button type="button" disabled={loading} onClick={addSurprise}>🎁 {fa ? "سورپرایز" : "Surprise"}</button>
         </div>
       </section>
-      <section className="kira-info-card">
+      <Playlist fa={fa} />
+      <Quote fa={fa} />
+      <section className="kira-info-card kira-old-mood">
         <div className="kira-card-title"><h3>{text.mood}</h3><span>✧</span></div>
         <strong>{String(moodLabel)}</strong>
         <div className="kira-info-line"><span>{text.focus}</span><b>{focusValue === undefined || focusValue === null ? "—" : String(focusValue)}</b></div>
