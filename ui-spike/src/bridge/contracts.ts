@@ -193,6 +193,7 @@ export interface CommandPayloadMap {
   "session.activate": {
   session_id: string;
   character_id: string;
+  conversation_id?: string;
 };
   "session.close": {
   session_id: string;
