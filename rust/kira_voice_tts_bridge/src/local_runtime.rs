@@ -86,6 +86,7 @@ pub(crate) struct PyLocalVoiceRuntime {
     active_asr_epoch: Option<u64>,
     barge_in_enabled: bool,
     mic_gain: f32,
+    input_level: f32,
     muted: bool,
     next_request_id: u64,
     pending_frames: VecDeque<PendingFrame>,
@@ -218,6 +219,7 @@ impl PyLocalVoiceRuntime {
             active_asr_epoch: None,
             barge_in_enabled,
             mic_gain: if mic_gain.is_finite() { mic_gain.clamp(0.5, 3.0) } else { 1.0 },
+            input_level: 0.0,
             muted: false,
             next_request_id: 1,
             pending_frames: VecDeque::new(),
@@ -295,6 +297,16 @@ impl PyLocalVoiceRuntime {
             }
         }
         mono_buffer.set_valid_samples(source_frames)?;
+        if source_frames > 0 {
+            let mut sum_squares = 0.0f64;
+            for sample in mono_buffer.f32()?.iter().take(source_frames) {
+                let value = f64::from(*sample);
+                sum_squares += value * value;
+            }
+            self.input_level = (sum_squares / source_frames as f64).sqrt().clamp(0.0, 1.0) as f32;
+        } else {
+            self.input_level = 0.0;
+        }
         let mono_frame = AudioFrame::new(self.mono_input_spec, frame.metadata, mono_buffer)?;
 
         let capacity = kira_voice_runtime::resampled_frame_count(
@@ -863,6 +875,7 @@ impl PyLocalVoiceRuntime {
         };
         let result = metrics_to_dict(py, &metrics)?;
         let output_level = self.device.as_ref().map(|device| device.output_level()).unwrap_or(0.0);
+        result.bind(py).set_item("input_level", self.input_level)?;
         result.bind(py).set_item("output_level", output_level)?;
         Ok(result)
     }
