@@ -9,7 +9,7 @@
 
 KSE-02 adds a repository-level metadata index. It does not replace `kira/tools/selfdiag.py`, which remains the existing bounded file tree/read/search surface, and it does not read runtime logs. Log inspection remains owned by the dedicated log reader. The new index is intended for deterministic symbol, dependency and module-ownership queries.
 
-The service is not yet registered as a model-visible tool or wired into the application composition root. That integration is deliberately deferred until the read-only index contract and safety fixtures are complete.
+The read-only facade is registered as `kira_self_introspect` by `kira/tools/builtin.py` during KSE-12 integration. It indexes the installed Git worktree, compares its revision with the remote `new-main` HEAD when the GitHub token is available, and returns metadata/evidence only; it never returns source contents or writes files.
 
 ## Snapshot contract
 
@@ -59,4 +59,4 @@ No hit is not proof that a behavior does not exist: unsupported languages, parse
 
 1. Owner-run execution of `python -m unittest tests.kse.test_introspection` on Windows, including the junction case where supported.
 2. Review regex-based Rust/UI extraction against compiler-grade parsers if the supported language surface expands; the current implementation intentionally adds no dependency.
-3. Connect the service to a read-only KSE query facade during KSE-12 integration, with no file-write or process-execution capability.
+3. Owner-run Windows verification of the facade and GitHub freshness check remains pending; the facade grants no file-write or process-execution capability.
