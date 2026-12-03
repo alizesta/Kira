@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AvatarSlot } from "../components/AvatarSlot.jsx";
+import { Dialog, Sheet } from "../components/Overlay.jsx";
 
 function unwrap(raw) {
   let response = raw;
