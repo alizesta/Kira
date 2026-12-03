@@ -443,6 +443,7 @@ export default function ChatWorkspace({ locale = "fa" }) {
       activeCharacterRef.current = characterId;
       setAttachments([]);
       setKodeOutputs([]);
+      setLocalMessages([]);
 
       const sessions = listOf(sessionResult);
       let session = sessions.find(item =>
@@ -656,6 +657,7 @@ export default function ChatWorkspace({ locale = "fa" }) {
       activeConversationRef.current = id;
       setMessages([]);
       setKodeOutputs([]);
+      setLocalMessages([]);
       setStatusMessage(fa ? "گفتگوی تازه ساخته شد." : "New conversation created.");
       return true;
     } catch (cause) {
