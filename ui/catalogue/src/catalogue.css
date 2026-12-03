@@ -1,0 +1,19 @@
+@import "@kira/tokens/styles.css";
+@import "@kira/glass/styles.css";
+
+.catalogue { min-height: 100vh; padding: clamp(1rem, 3vw, 2.5rem); background: radial-gradient(ellipse at 15% 0%, var(--kira-glow), transparent 42%), var(--kira-canvas); }
+.catalogue__header, .catalogue__toolbar, .catalogue__actions, .control-row, .icon-row { display: flex; align-items: center; gap: 1rem; }
+.catalogue__header { justify-content: space-between; max-width: 1100px; margin: 0 auto 2rem; }
+.catalogue__header h1 { margin: .4rem 0; font-size: clamp(1.5rem, 4vw, 2.5rem); }
+.catalogue__header p, .sample p { color: var(--kira-text-muted); }
+.eyebrow { color: var(--kira-accent-soft); font: 600 .72rem var(--kira-font-mono); letter-spacing: .12em; }
+.catalogue__toolbar { max-width: 1100px; margin: 0 auto 1.25rem; flex-wrap: wrap; }
+.catalogue__toolbar label { display: flex; align-items: center; gap: .6rem; color: var(--kira-text-muted); }
+.catalogue__toolbar select { color: var(--kira-text); background: var(--kira-surface-raised); border: 1px solid var(--kira-border); border-radius: var(--kira-radius-md); padding: .6rem; }
+.catalogue > .kira-glass-tabs { max-width: 1100px; margin: 0 auto 1rem; }
+.catalogue__grid { max-width: 1100px; margin: auto; display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,19rem),1fr)); gap: 1rem; }
+.sample { min-height: 160px; padding: 1.25rem; }
+.control-row { margin: 1rem 0; flex-wrap: wrap; }
+.icon-row { flex-wrap: wrap; }
+.icon-row span { display: grid; justify-items: center; gap: .4rem; color: var(--kira-accent-soft); }
+@media (max-width: 600px) { .catalogue__header { align-items: flex-start; flex-direction: column; } }
