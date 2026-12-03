@@ -463,3 +463,71 @@ def test_coding_stop_uses_only_the_kira_owned_session() -> None:
     ))
     assert wrong_character["ok"] is False
     assert stopped == [(code_chat, session)]
+
+
+def test_conversation_update_is_character_scoped_and_merges_only_pin_metadata() -> None:
+    records = [{
+        "id": "conversation-kira",
+        "character_id": "kira",
+        "status": "active",
+        "title": "Original",
+        "metadata": {"_ui_pinned": False, "custom": "keep"},
+    }]
+
+    class ChatService:
+        updates = []
+        def list_conversations(self, character_id=None, *, statuses=None):
+            return [
+                item for item in records
+                if item["character_id"] == character_id
+                and (statuses is None or item["status"] in statuses)
+            ]
+        def update_conversation(self, conversation_id, **changes):
+            self.updates.append((conversation_id, changes))
+            record = next(item for item in records if item["id"] == conversation_id)
+            record.update(changes)
+            return True
+
+    chat = ChatService()
+    dispatcher = BridgeDispatcher(build_service_handlers({"chat": chat}))
+    pinned = dispatcher.dispatch(request("chat.update_conversation", {
+        "character_id": "kira", "conversation_id": "conversation-kira", "pinned": True
+    }))
+    assert pinned["ok"] is True
+    assert pinned["payload"]["result"] is True
+    assert records[0]["metadata"] == {"_ui_pinned": True, "custom": "keep"}
+
+    renamed = dispatcher.dispatch(request("chat.update_conversation", {
+        "character_id": "kira", "conversation_id": "conversation-kira", "title": "Renamed"
+    }))
+    assert renamed["ok"] is True
+    assert records[0]["title"] == "Renamed"
+
+    rejected = dispatcher.dispatch(request("chat.update_conversation", {
+        "character_id": "mika", "conversation_id": "conversation-kira", "pinned": False
+    }))
+    assert rejected["ok"] is True
+    assert rejected["payload"]["result"] is False
+    assert records[0]["metadata"]["_ui_pinned"] is True
+    assert len(chat.updates) == 2
+
+
+def test_conversation_update_rejects_empty_titles_and_unowned_conversations() -> None:
+    class ChatService:
+        def list_conversations(self, character_id=None, *, statuses=None):
+            return [{
+                "id": "conversation-kira", "character_id": "kira",
+                "status": "active", "title": "Original", "metadata": {}
+            }]
+        def update_conversation(self, conversation_id, **changes):
+            raise AssertionError("invalid updates must not reach persistence")
+
+    dispatcher = BridgeDispatcher(build_service_handlers({"chat": ChatService()}))
+    empty_title = dispatcher.dispatch(request("chat.update_conversation", {
+        "character_id": "kira", "conversation_id": "conversation-kira", "title": "   "
+    }))
+    missing = dispatcher.dispatch(request("chat.update_conversation", {
+        "character_id": "kira", "conversation_id": "missing", "pinned": True
+    }))
+    assert empty_title["payload"]["result"] is False
+    assert missing["payload"]["result"] is False
