@@ -345,6 +345,7 @@ export default function ChatWorkspace({ locale = "fa" }) {
       const characterId = chosen.id;
       setActiveCharacterId(characterId);
       activeCharacterRef.current = characterId;
+      setAttachments([]);
 
       const sessions = listOf(sessionResult);
       let session = sessions.find(item =>
@@ -362,7 +363,7 @@ export default function ChatWorkspace({ locale = "fa" }) {
       setSessionId(nextSessionId);
       activeSessionRef.current = nextSessionId;
 
-      const conversationsResult = await call("chat.list_conversations", { character_id: characterId }, characterId);
+      const conversationsResult = await call("chat.list_conversations", { character_id: characterId, statuses: ["active", "closed"] }, characterId);
       const conversationItems = listOf(conversationsResult);
       setConversations(conversationItems);
       const preferredConversation = String(session?.conversation_id || "");
@@ -493,7 +494,8 @@ export default function ChatWorkspace({ locale = "fa" }) {
     setLoading(true);
     setError("");
     try {
-      await call("character.set_active", { character_id: characterId }, characterId);
+      const activatedCharacter = await call("character.set_active", { character_id: characterId }, characterId);
+      if (activatedCharacter === false || activatedCharacter?.success === false) throw new Error(fa ? "تغییر شخصیت فعال تأیید نشد." : "Core did not confirm the active character change.");
       const sessionResult = await call("session.list", {});
       const sessions = listOf(sessionResult);
       let session = sessions.find(item =>
@@ -553,6 +555,7 @@ export default function ChatWorkspace({ locale = "fa" }) {
         if (!SUPPORTED_ATTACHMENT_EXTENSIONS.has(extension)) {
           throw new Error(fa ? "این نوع فایل پشتیبانی نمی‌شود: " + file.name : "Unsupported file type: " + file.name);
         }
+        if (!file.size) throw new Error(fa ? "فایل خالی قابل پیوست نیست: " + file.name : "Empty files cannot be attached: " + file.name);
         const kind = IMAGE_ATTACHMENT_EXTENSIONS.has(extension) ? "image" : "file";
         const maxBytes = kind === "image" ? MAX_IMAGE_ATTACHMENT_BYTES : MAX_FILE_ATTACHMENT_BYTES;
         if (file.size > maxBytes) {
