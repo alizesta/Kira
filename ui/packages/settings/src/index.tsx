@@ -591,7 +591,7 @@ export function SettingsWorkspace({
     try {
       const providerMatch = /^providers\.([a-zA-Z0-9_-]+)\.(.+)$/.exec(key);
       const runtimeProviderField = providerMatch && ["enabled", "base_url", "label"].includes(providerMatch[2]);
-      const result = runtimeProviderField && domainClient
+      const result = runtimeProviderField && providerMatch && domainClient
         ? await domainClient.call("providers.update_provider", {
             provider_id: providerMatch[1], changes: { [providerMatch[2]]: value }
           })
