@@ -275,6 +275,10 @@ function ConnectionsPanel({
   const [status, setStatus] = useState("");
   const [draftModels, setDraftModels] = useState<Record<string, string>>({});
   const [routeLimits, setRouteLimits] = useState<Record<string, { timeout: string; cooldown: string }>>({});
+  const [providerCreate, setProviderCreate] = useState({ label: "", baseUrl: "", firstModel: "", apiKey: "", local: false });
+  const [providerRemovalPending, setProviderRemovalPending] = useState("");
+  const [routeCreate, setRouteCreate] = useState({ providerId: "", model: "" });
+  const [routeRemovalPending, setRouteRemovalPending] = useState("");
   const [defaultId, setDefaultId] = useState(text(values.default_route_id));
   const [manualId, setManualId] = useState(text(values.manual_route_id));
   const [failover, setFailover] = useState(values.failover_enabled !== false);
@@ -288,6 +292,9 @@ function ConnectionsPanel({
   const load = useCallback(async () => {
     const payload = await client.call("providers.get_routes");
     const snapshot = asRecord(payload);
+    if (typeof snapshot.default_route_id === "string") setDefaultId(snapshot.default_route_id);
+    if (typeof snapshot.manual_route_id === "string") setManualId(snapshot.manual_route_id);
+    if (typeof snapshot.failover_enabled === "boolean") setFailover(snapshot.failover_enabled);
     const raw = Array.isArray(payload) ? payload : Array.isArray(snapshot.routes) ? snapshot.routes : [];
     const normalized = raw.flatMap(item => {
       const row = asRecord(item);
@@ -460,6 +467,96 @@ function ConnectionsPanel({
     }
   };
 
+  const createProvider = async () => {
+    const label = providerCreate.label.trim();
+    const baseUrl = providerCreate.baseUrl.trim();
+    if (!label || !/^https?:\\/\\/\\S+$/i.test(baseUrl)) {
+      setStatus(fa ? "نام و آدرس معتبر Provider را وارد کن." : "Enter a provider name and a valid HTTP(S) URL.");
+      return;
+    }
+    setBusy(true);
+    setStatus("");
+    try {
+      const result = await client.call("providers.add_provider", {
+        label, base_url: baseUrl, local: providerCreate.local,
+        first_model: providerCreate.firstModel.trim()
+      });
+      const providerId = typeof result === "string" ? result : text(asRecord(result).provider_id);
+      if (!providerId) throw new Error(fa ? "هسته شناسه Provider جدید را برنگرداند." : "Core did not return the new provider ID.");
+      if (!providerCreate.local && providerCreate.apiKey.trim()) {
+        const secretResult = await client.call("settings.set_secret", {
+          secret_key: "provider_api_key", provider_id: providerId, value: providerCreate.apiKey.trim()
+        });
+        if (secretResult === false || asRecord(secretResult).success === false) {
+          throw new Error(fa
+            ? "Provider ساخته شد، اما ذخیره امن API Key ناموفق بود. کلید را از کارت Provider وارد کن."
+            : "Provider was created, but secure API-key storage failed. Add the key from its provider card.");
+        }
+      }
+      setProviderCreate({ label: "", baseUrl: "", firstModel: "", apiKey: "", local: false });
+      await load();
+      setStatus(fa ? "Provider جدید ساخته شد." : "Provider created.");
+    } catch (error) {
+      await load().catch(() => undefined);
+      setStatus(errorMessage(error, fa));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const removeProvider = async (providerId: string) => {
+    const selected = providers.find(item => item.provider_id === providerId);
+    if (!selected || selected.is_builtin) return;
+    setBusy(true);
+    setStatus("");
+    try {
+      const result = await client.call("providers.remove_provider", { provider_id: providerId });
+      if (result === false || asRecord(result).success === false) throw new Error(fa ? "Core حذف Provider را نپذیرفت." : "Core rejected provider removal.");
+      setProviderRemovalPending("");
+      await load();
+      setStatus(fa ? "Provider و Routeهای وابسته حذف شدند." : "Provider and its attached routes were removed.");
+    } catch (error) {
+      setStatus(errorMessage(error, fa));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const createRoute = async () => {
+    const providerId = routeCreate.providerId || providers[0]?.provider_id || "";
+    const model = routeCreate.model.trim();
+    if (!providerId || !model) return;
+    setBusy(true);
+    setStatus("");
+    try {
+      const result = await client.call("providers.add_route", { provider_id: providerId, model, enabled: true });
+      if (result === false || asRecord(result).success === false) throw new Error(fa ? "Core ساخت Route را نپذیرفت." : "Core rejected the new route.");
+      setRouteCreate(current => ({ ...current, model: "" }));
+      await load();
+      setStatus(fa ? "Route جدید ساخته شد." : "Route created.");
+    } catch (error) {
+      setStatus(errorMessage(error, fa));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const removeRoute = async (routeId: string) => {
+    setBusy(true);
+    setStatus("");
+    try {
+      const result = await client.call("providers.remove_route", { route_id: routeId });
+      if (result === false || asRecord(result).success === false) throw new Error(fa ? "Core حذف Route را نپذیرفت." : "Core rejected route removal.");
+      setRouteRemovalPending("");
+      await load();
+      setStatus(fa ? "Route حذف شد." : "Route removed.");
+    } catch (error) {
+      setStatus(errorMessage(error, fa));
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const routeOptions = routes.map(route => ({
     value: route.id, label: route.provider + " · " + route.model
   }));
@@ -474,6 +571,30 @@ function ConnectionsPanel({
     </div>
     <div className="kira-domain-provider-list">
       <h4>{fa ? "اتصال‌های Provider" : "Provider connections"}</h4>
+      <div className="kira-domain-create">
+        <h5>{fa ? "افزودن Provider" : "Add provider"}</h5>
+        <div className="kira-domain-two-col">
+          <GlassField aria-label={fa ? "نام Provider جدید" : "New provider name"}
+            placeholder={fa ? "نام اتصال" : "Provider name"} value={providerCreate.label} disabled={busy}
+            onChange={(event: ChangeEvent<HTMLInputElement>) => setProviderCreate(current => ({ ...current, label: event.target.value }))} />
+          <GlassField aria-label="Base URL" placeholder="https://api.example.com/v1"
+            value={providerCreate.baseUrl} disabled={busy}
+            onChange={(event: ChangeEvent<HTMLInputElement>) => setProviderCreate(current => ({ ...current, baseUrl: event.target.value }))} />
+        </div>
+        <GlassField aria-label={fa ? "مدل اولیه (اختیاری)" : "Initial model (optional)"}
+          placeholder={fa ? "شناسه مدل" : "Model ID"} value={providerCreate.firstModel} disabled={busy}
+          onChange={(event: ChangeEvent<HTMLInputElement>) => setProviderCreate(current => ({ ...current, firstModel: event.target.value }))} />
+        <GlassSwitch checked={providerCreate.local} disabled={busy}
+          label={fa ? "Provider محلی (بدون API Key)" : "Local provider (no API key)"}
+          onChange={local => setProviderCreate(current => ({ ...current, local, apiKey: local ? "" : current.apiKey }))} />
+        {!providerCreate.local && <GlassField type="password" autoComplete="new-password"
+          aria-label={fa ? "API Key اولیه" : "Initial API key"}
+          placeholder={fa ? "کلید API (اختیاری؛ امن ذخیره می‌شود)" : "API key (optional; stored securely)"}
+          value={providerCreate.apiKey} disabled={busy}
+          onChange={(event: ChangeEvent<HTMLInputElement>) => setProviderCreate(current => ({ ...current, apiKey: event.target.value }))} />}
+        <GlassButton disabled={busy || !providerCreate.label.trim() || !/^https?:\\/\\/\\S+$/i.test(providerCreate.baseUrl.trim())}
+          onClick={() => void createProvider()}>{fa ? "ساخت اتصال" : "Create provider"}</GlassButton>
+      </div>
       {providers.map(provider => {
         const draft = providerDrafts[provider.provider_id] ?? {
           label: provider.label, baseUrl: provider.base_url, apiKey: ""
@@ -515,6 +636,14 @@ function ConnectionsPanel({
           )} onClick={() => void saveProviderDraft(provider)}>
             {fa ? "ذخیره اتصال" : "Save provider"}
           </GlassButton>
+          {!provider.is_builtin && (providerRemovalPending === provider.provider_id
+            ? <div className="kira-domain-actions">
+                <span>{fa ? "Routeهای متصل هم حذف می‌شوند." : "Attached routes will also be removed."}</span>
+                <GlassButton disabled={busy} onClick={() => void removeProvider(provider.provider_id)}>{fa ? "تأیید حذف" : "Confirm remove"}</GlassButton>
+                <GlassButton disabled={busy} onClick={() => setProviderRemovalPending("")}>{fa ? "انصراف" : "Cancel"}</GlassButton>
+              </div>
+            : <GlassButton disabled={busy} onClick={() => setProviderRemovalPending(provider.provider_id)}>{fa ? "حذف Provider..." : "Remove provider…"}</GlassButton>)}
+
         </article>;
       })}
       {providers.length === 0 && <p>{fa ? "اطلاعات Provider از هسته دریافت نشد." : "No provider details were returned by Core."}</p>}
@@ -532,6 +661,20 @@ function ConnectionsPanel({
     <GlassSwitch checked={failover} disabled={busy}
       label={fa ? "رفتن به Route بعدی هنگام خطا" : "Fail over to the next route on errors"}
       onChange={value => void setFailoverValue(value)} />
+    <div className="kira-domain-create">
+      <h4>{fa ? "افزودن مدل به Provider" : "Add model route"}</h4>
+      <GlassSelect label="Provider"
+        value={routeCreate.providerId || providers[0]?.provider_id || ""}
+        options={providers.map(provider => ({ value: provider.provider_id, label: provider.label + " · " + provider.provider_id }))}
+        disabled={busy || providers.length === 0}
+        onChange={providerId => setRouteCreate(current => ({ ...current, providerId }))} />
+      <GlassField aria-label={fa ? "شناسه مدل جدید" : "New model ID"}
+        placeholder={fa ? "شناسه دقیق مدل" : "Exact model ID"}
+        value={routeCreate.model} disabled={busy || providers.length === 0}
+        onChange={(event: ChangeEvent<HTMLInputElement>) => setRouteCreate(current => ({ ...current, model: event.target.value }))} />
+      <GlassButton disabled={busy || providers.length === 0 || !routeCreate.model.trim()}
+        onClick={() => void createRoute()}>{fa ? "افزودن Route" : "Add route"}</GlassButton>
+    </div>
     <div className="kira-domain-route-list">
       {routes.map(route => <article className="kira-domain-route" key={route.id}>
         <div className="kira-domain-route__top">
@@ -582,6 +725,11 @@ function ConnectionsPanel({
             {fa ? "ذخیره محدودیت‌ها" : "Save limits"}
           </GlassButton>
         </div>
+          {routeRemovalPending === route.id
+            ? <><GlassButton disabled={busy} onClick={() => void removeRoute(route.id)}>{fa ? "تأیید حذف Route" : "Confirm route removal"}</GlassButton>
+                <GlassButton disabled={busy} onClick={() => setRouteRemovalPending("")}>{fa ? "انصراف" : "Cancel"}</GlassButton></>
+            : <GlassButton disabled={busy} onClick={() => setRouteRemovalPending(route.id)}>{fa ? "حذف Route..." : "Remove route…"}</GlassButton>}
+
       </article>)}
       {routes.length === 0 && <p>{fa ? "Route فعالی در کاتالوگ دریافت نشد." : "No routes were returned by Core."}</p>}
     </div>
