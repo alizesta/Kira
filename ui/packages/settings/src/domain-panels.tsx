@@ -441,7 +441,7 @@ function ConnectionsPanel({
       <h4>{fa ? "اتصال‌های Provider" : "Provider connections"}</h4>
       {providers.map(provider => {
         const draft = providerDrafts[provider.provider_id] ?? {
-          label: provider.label, baseUrl: provider.base_url, apiKey: ""
+          label: provider.label, baseUrl: provider.base_url
         };
         return <article className="kira-domain-provider" key={provider.provider_id}>
           <div className="kira-domain-route__top">
