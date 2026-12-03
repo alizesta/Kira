@@ -29,6 +29,9 @@
 18. **Evidence-based improvement:** Performance changes require reproducible before/after measurements and regression evidence. Do not optimize from guesses or claim model-weight/self-intelligence improvement.
 19. **Failure containment:** Timeouts, malformed model output, process crashes, corrupted manifests and partial writes must fail closed, preserve the known-good version and produce a typed diagnostic.
 20. **No CI quota use:** Never trigger or rerun GitHub Actions unless the owner separately requests it.
+13. **Complexity budget:** Prefer a modular monolith. Do not add microservices, brokers, vector databases, duplicate schedulers/loggers/provider gateways or per-module databases without measured need, owner approval and a Windows operations/rollback plan.
+14. **State/event boundaries:** Do not event-source all of Kira. Persist only KSE checkpoints, approvals, privileged-action audit, deployment and recovery transitions. Existing structured logs remain the diagnostic log; transient telemetry is bounded and in-process.
+15. **Process boundaries:** Keep Python intelligence/control modules in the existing Kira process. Preserve one independent minimal Rust supervisor and on-demand isolated workers; never collapse these security boundaries for convenience.
 21. **Language allocation:** Follow the approved Python + Rust ownership section below. KSE-00 validates it against the real repository and KSE-01 formalizes contracts; no broad migration or new storage/IPC stack without evidence and owner approval.
 
 ## Agent ownership and task sequencing
@@ -69,6 +72,12 @@
 10. Define end-to-end tracing from model request → plan → policy decision → ACI tool call → process → event → validation → deployment, with sensitive-data redaction, bounded queues, backpressure and event-store outage behavior.
 11. Classify each reference pattern as adopt, adapt or reject, with rationale, threat implications, Windows applicability, operational cost and owner decision required. Record exact project URLs and review date.
 12. Update both architecture documents and propose exact KSE-01 contracts/dependencies. Do not add runtime dependencies or implement production code in this design task.
+13. Choose the smallest viable deployment topology: existing Kira Python process for modular intelligence/control, one minimal independent Rust supervisor, and on-demand isolated workers. Explain why every additional process is necessary.
+14. Define a complexity budget: no mandatory broker, microservices, vector database, duplicate scheduler/logging/provider gateway, per-module database or full application event sourcing. Any exception needs measured need, owner approval, Windows packaging and rollback plan.
+15. Reuse current structured logs for diagnostics; persist only KSE checkpoints, approvals, privileged-action audit, deployment and recovery transitions. Define which telemetry is transient versus durable.
+16. Minimize IPC: typed in-process ACI facade for Python tools; only worker/supervisor boundaries cross processes. Batch related work while retaining per-action authorization and audit.
+17. Record state ownership and storage selection based on repository evidence; do not assume SQLite or transactional outbox before evaluating current stores and transaction guarantees.
+
 
 **Deliverables**
 - Updated English and Persian KSE architecture documents.
@@ -83,6 +92,9 @@
 - Crash/power-loss recovery, replay, idempotency, event-store outage and secret-redaction behavior are specified.
 - KSE-01 can define schemas without inventing missing architectural decisions.
 - No production code, dependency or permission changes in this task.
+- The initial design is a modular monolith plus one independent supervisor and on-demand workers; no distributed infrastructure is required.
+- Event persistence is limited to durable KSE lifecycle/security records; normal diagnostics reuse existing logs.
+- No duplicate store, scheduler, logger, model gateway or full event-sourcing architecture is introduced without evidence.
 
 ## KSE-00 — Repository Baseline, Capability Inventory & Threat Model
 
@@ -417,14 +429,14 @@
 | Concern | Required design | Primary task owner |
 |---|---|---|
 | Agent-Computer Interface (ACI) | Typed/versioned tool contracts; capability preflight; strict argument/path validation; bounded output; deadlines; cancellation; idempotency keys; structured errors; audit correlation. Model proposes actions only. | KSE-01 contracts; KSE-04 executor; KSE-05 integration |
-| Event model and durable journal | Versioned append-only envelope with event/aggregate/correlation/causation IDs, producer, timestamp, sensitivity, schema version and sequence. Deduplicate, redact, retain and replay safely. Transactional outbox or equivalent prevents state/event divergence; define backpressure and store-outage behavior. | KSE-01 schema; KSE-03 diagnostics; KSE-10 orchestration |
+| Event model and durable journal | Persist only KSE checkpoints, approvals, privileged-action audit, deployment and recovery transitions. Reuse existing structured logs for diagnostics; transient telemetry uses a bounded in-process dispatcher. Versioned envelopes, deduplication, redaction and replay. Outbox only for a proven cross-store atomic handoff; no full-app event sourcing. | KSE-01 schema; KSE-03 diagnostics; KSE-10 orchestration |
 | Deterministic Policy Engine | Separate from LLM reasoning. Deny by default; explicit allow/deny/approval; deny precedence; bounded grants; policy version; immutable decision record. Model and repository text cannot amend policy. | KSE-01 contract; KSE-04 enforcement; KSE-10 workflow |
 | Repair Knowledge Base | Versioned records with fault signature, applicability scope, evidence, preconditions, patch hash, validation/rollback evidence, confidence and candidate/approved/deprecated/revoked lifecycle. No promotion from one success. | KSE-07 |
 | Windows isolation profiles | Threat-tiered execution: AppContainer if compatible; otherwise restricted-token worker + ACL-protected staging + Job Objects + scrubbed environment + network denied by default. High-risk untrusted execution requires Windows Sandbox/Hyper-V or stronger disposable VM. Document weaker fallback and compatibility gaps. | KSE-04; KSE-11 acceptance |
 | Network and secrets | Egress denied by default and opened only to approved destinations/protocols. No ambient credentials. Secret broker issues short-lived scoped leases after owner authorization; secrets never enter prompts, command lines, event payloads or ordinary logs. | KSE-04; KSE-08; KSE-11 |
 | Crash/power-loss-safe deployment | Immutable version directories, durable journal, verified snapshot, Windows-appropriate atomic activation, ordered flush/recovery, supervisor reconciliation after reboot, health-gated commit and rollback that never overwrites user data. | KSE-06; KSE-04 supervisor |
 | Evaluation and replay | Golden incident corpus, deterministic replay, adversarial/prompt-injection cases, fault injection, shadow/report-only mode, false-positive/false-repair metrics and regression gates. Autonomy tier requires explicit evidence threshold. | KSE-06; KSE-07; KSE-09; KSE-11 |
-| End-to-end observability | Trace model request → plan → policy → ACI → process → event → validation → deployment with shared IDs and redaction. Bounded queues/backpressure; monitoring failure must not block core conversation. | KSE-03; KSE-10 |
+| End-to-end observability | Correlate existing logs and durable KSE audit using shared IDs. Keep transient metrics in bounded in-process queues; telemetry failure must not block conversation. Durable audit failure blocks only protected privileged actions. | KSE-03; KSE-10 |
 | Single-writer and resumability | One active writer per worktree/repository; durable checkpoints, idempotency and leases; stale-worker fencing; no duplicate external side effects after restart. | KSE-05; KSE-10 |
 | Supply-chain provenance | Signed release metadata, pinned dependency graph/lockfiles, artifact hashes, provenance/SBOM where supported, revocation and downgrade policy; separate model assets from executable code. | KSE-08 |
 
@@ -442,7 +454,16 @@ Promotion is explicit, capability-specific and reversible. A global autonomous-m
 
 Observe → correlate evidence → diagnose → propose plan → deterministic policy decision → obtain owner approval when required → execute through ACI in isolation → validate → stage deployment → supervisor activation → health gate → commit or rollback → append audit/event record → report.
 
-Every transition must be durable or safely reconstructible. Missing event store, invalid schema, policy failure, expired grant, uncertain diagnosis or failed recovery gate must fail closed for writes/deployments while preserving safe read-only diagnostics.
+Only state transitions with external side effects, approvals, privileged actions or deployment/recovery need durable checkpoints. Other telemetry may be dropped with a degraded-health signal. Missing durable audit blocks the protected action; it does not stop normal read-only conversation.
+
+### Complexity budget and default topology
+
+- Modular monolith in the existing Python Kira process for intelligence, planning, deterministic policy evaluation, ACI dispatch and orchestration.
+- One minimal independent Rust Recovery Supervisor; isolated worker processes are created on demand per approved execution job.
+- No mandatory microservices, broker, vector database, external database server, service mesh, duplicate scheduler/logger/provider gateway or full-app event sourcing.
+- ACI is in-process for Python tools. Only worker and supervisor calls cross process boundaries; batch related operations without weakening per-action controls.
+- Existing structured logs remain diagnostic truth. Durable journal is limited to approvals, policy decisions, privileged actions, checkpoints and deployment/recovery transitions.
+- Any exception requires measured benefit or explicit security need, owner approval, Windows packaging and rollback plan.
 
 ## Language & Runtime Allocation — Mandatory Agent Baseline
 
