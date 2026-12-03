@@ -410,12 +410,16 @@ class ConsoleLogCapture(QObject):
                 if token not in upper:
                     continue
             filtered.append(line)
+        issues = self._issue_registry.snapshot()
+        issue_limit = min(bounded_limit, 200)
         return {
             "lines": filtered[-bounded_limit:],
             "total": len(filtered),
             "available": len(lines),
             "limit": bounded_limit,
-            "issues": self._issue_registry.snapshot(),
+            "issues": issues[:issue_limit],
+            "issues_total": len(issues),
+            "issues_truncated": len(issues) > issue_limit,
         }
 
     def clear_visible(self) -> dict:
