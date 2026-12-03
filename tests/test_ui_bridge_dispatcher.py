@@ -300,12 +300,15 @@ def test_fake_core_drives_chat_workspace_session_and_history_flow() -> None:
         "character_id": "kira",
         "conversation_id": conversation_id,
         "text": "hello from the UI",
+        "attachments": [{"kind": "file", "name": "notes.txt", "b64": "c2FmZQ=="}],
     }))
     history = core.dispatch(request("chat.get_messages", {
         "character_id": "kira", "conversation_id": conversation_id, "limit": 100
     }))
     assert submitted["ok"] is True
     assert history["payload"]["result"][0]["content"] == "hello from the UI"
+    assert history["payload"]["result"][0]["metadata"]["attachment_count"] == 1
+    assert history["payload"]["result"][0]["attachments"][0]["name"] == "notes.txt"
     core.close()
 
 
