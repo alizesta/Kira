@@ -422,6 +422,16 @@ class LegacyVoiceBackend:
             state="active" if self.route_state().route == "gemini_live" else "available",
             capabilities=("duplex_audio", "transcription", "video"),
         ))
+        for component, flag in self.native_flags.resolve_all(self.settings).items():
+            result.append(EngineStatus(
+                engine_id=f"native:{component}",
+                name=f"Native {component.replace('_', ' ').title()}",
+                ready=flag.effective,
+                state="ready" if flag.effective else ("unavailable" if flag.enabled else "disabled"),
+                error_code="" if flag.effective or not flag.enabled else "native_component_unavailable",
+                error_message=flag.reason,
+                capabilities=("native",),
+            ))
         return result
 
     def engine_status(self, engine_id: str) -> EngineStatus:
@@ -462,7 +472,7 @@ class LegacyVoiceBackend:
                                 "active" if state.route == key else "available",
                                 capabilities=("duplex_audio", "transcription", "video"))
         native_key = key.removeprefix("native:")
-        if native_key in {"asr", "tts", "voice_text", "gemini_live_audio", "gemini_live_transport"}:
+        if native_key in {"asr", "tts", "voice_text", "local_voice", "gemini_live_audio", "gemini_live_transport"}:
             flag = self.native_flags.resolve(native_key, self.settings)
             return EngineStatus(
                 engine_id=f"native:{native_key}",
