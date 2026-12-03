@@ -169,7 +169,7 @@ class VisionSnapshotPayload(TypedDict):
     session_id: NotRequired[str]
 
 class VisionSet_ModePayload(TypedDict):
-    mode: Required[Literal['balanced', 'quality', 'performance', 'low_latency', 'high_quality']]
+    mode: Required[Literal['economic', 'smart', 'fast']]
 
 class VisionCancel_SessionPayload(TypedDict):
     session_id: Required[str]
