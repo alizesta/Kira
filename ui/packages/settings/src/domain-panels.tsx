@@ -747,76 +747,160 @@ function NewsPanel({
   </GlassPanel>;
 }
 
-function VisionPanel({
-  client, fa, values
-}: Pick<DomainPanelProps, "client" | "fa" | "values">) {
-  const [mode, setMode] = useState("");
-  const [permissions, setPermissions] = useState<Dict | null>(null);
+function VisionPanel({ client, fa }: Pick<DomainPanelProps, "client" | "fa">) {
+  const [state, setState] = useState<Dict | null>(null);
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState("");
-  const [permissionStatus, setPermissionStatus] = useState("");
-  const options = [
-    { value: "", label: fa ? "انتخاب حالت پردازش…" : "Choose processing mode…" },
-    { value: "economic", label: fa ? "اقتصادی · هر ۵ ثانیه" : "Economic · every 5 seconds" },
-    { value: "smart", label: fa ? "هوشمند · هر ۱ ثانیه" : "Smart · every 1 second" },
-    { value: "fast", label: fa ? "سریع · هر نیم‌ثانیه" : "Fast · every 0.5 seconds" }
-  ];
+  const [intervalDraft, setIntervalDraft] = useState("5");
+  const [framesDraft, setFramesDraft] = useState("6");
+  const [allowKind, setAllowKind] = useState("exe");
+  const [allowValue, setAllowValue] = useState("");
 
-  const refreshPermissions = useCallback(async () => {
-    setPermissionStatus("");
-    try {
-      setPermissions(asRecord(await client.call("game_mode.permissions", {
-        profile: text(values.eye_mode_profile, "competitive_safe")
-      })));
-    } catch (error) {
-      setPermissionStatus(errorMessage(error, fa));
-    }
-  }, [client, fa, values.eye_mode_profile]);
+  const refresh = useCallback(async () => {
+    setStatus("");
+    const next = asRecord(await client.call("vision.get_state"));
+    setState(next);
+    setIntervalDraft(String(next.interval_seconds ?? 5));
+    setFramesDraft(String(next.frames_per_minute ?? 6));
+  }, [client]);
 
-  useEffect(() => { void refreshPermissions(); }, [refreshPermissions]);
+  useEffect(() => { void refresh().catch(error => setStatus(errorMessage(error, fa))); }, [refresh]);
 
-  const apply = async (next: string) => {
-    if (!next) return;
+  const apply = async (command: string, payload: Dict, success: string) => {
     setBusy(true);
     setStatus("");
     try {
-      await client.call("vision.set_mode", { mode: next });
-      setMode(next);
-      setStatus(fa ? "حالت پردازش Vision اعمال شد." : "Vision processing mode applied.");
+      setState(asRecord(await client.call(command as never, payload)));
+      setStatus(success);
     } catch (error) { setStatus(errorMessage(error, fa)); }
     finally { setBusy(false); }
   };
 
-  const eyeProfile = text(values.eye_mode_profile, "competitive_safe");
-  const profileLabel = eyeProfile === "story"
-    ? (fa ? "داستانی" : "Story")
-    : (fa ? "ایمن رقابتی" : "Competitive safe");
-  const captureEnabled = values.desktop_vision_enabled === true;
+  const monitors = Array.isArray(state?.monitors) ? state.monitors.map(asRecord) : [];
+  const permissions = asRecord(state?.permissions);
+  const monitorOptions = [
+    { value: "", label: fa ? "انتخاب خودکار" : "Automatic" },
+    ...monitors.map(monitor => ({
+      value: String(monitor.id || ""),
+      label: String(monitor.name || monitor.id || "Monitor") + (monitor.primary ? (fa ? " · اصلی" : " · Primary") : "")
+    })).filter(option => option.value)
+  ];
+  const profileOptions = [
+    { value: "competitive_safe", label: fa ? "ایمن رقابتی" : "Competitive safe" },
+    { value: "story", label: fa ? "داستانی" : "Story" }
+  ];
+  const modeOptions = [
+    { value: "balanced", label: fa ? "متعادل" : "Balanced" },
+    { value: "quality", label: fa ? "کیفیت" : "Quality" },
+    { value: "performance", label: fa ? "کارایی" : "Performance" },
+    { value: "low_latency", label: fa ? "تأخیر کم" : "Low latency" },
+    { value: "high_quality", label: fa ? "کیفیت بالا" : "High quality" }
+  ];
+
+  const saveBudget = () => {
+    const interval = Number(intervalDraft);
+    const frames = Number(framesDraft);
+    if (!Number.isFinite(interval) || !Number.isInteger(frames)) {
+      setStatus(fa ? "مقادیر Frame Budget معتبر نیستند." : "Frame budget values are invalid.");
+      return;
+    }
+    void apply("vision.set_budget", { interval_seconds: interval, frames_per_minute: frames },
+      fa ? "محدودیت پردازش Vision ذخیره شد." : "Vision frame budget saved.");
+  };
+
+  const addAllowRule = () => {
+    if (!allowValue.trim()) return;
+    void apply("vision.allow_window", { kind: allowKind, value: allowValue.trim() },
+      fa ? "قانون مجازسازی ذخیره شد." : "Privacy allow rule saved.");
+    setAllowValue("");
+  };
+
+  if (!state) return <GlassPanel className="kira-domain-panel">
+    <div className="kira-domain-heading">
+      <h3>{fa ? "کنترل‌های Eye و Vision" : "Eye & Vision controls"}</h3>
+      <GlassButton disabled={busy} onClick={() => void refresh()}>{fa ? "بارگذاری" : "Load"}</GlassButton>
+    </div>
+    {status && <p className="kira-domain-status" role="status">{status}</p>}
+  </GlassPanel>;
 
   return <GlassPanel className="kira-domain-panel">
     <div className="kira-domain-heading">
       <div><h3>{fa ? "کنترل‌های Eye و Vision" : "Eye & Vision controls"}</h3>
-        <p>{fa ? "پروفایل Eye Mode و مجوز دریافت تصویر از تنظیمات ذخیره‌شده خوانده می‌شوند؛ حالت پردازش Vision فقط پس از انتخاب به Core اعمال می‌شود." : "Eye Mode and capture state are read from persisted settings. The Vision processing mode is applied only after an explicit selection."}</p>
+        <p>{fa ? "تغییرات از طریق کنترلر واقعی Vision اعمال می‌شوند؛ Capture همچنان تابع مجوز و Privacy Policy است." : "Changes are applied through the production Vision controller. Capture remains subject to permissions and privacy policy."}</p>
       </div>
-      <GlassButton disabled={busy} onClick={() => void refreshPermissions()}>{fa ? "بازخوانی مجوزها" : "Refresh permissions"}</GlassButton>
+      <GlassButton disabled={busy} onClick={() => void refresh()}>{fa ? "بازخوانی وضعیت" : "Refresh status"}</GlassButton>
     </div>
     <div className="kira-domain-two-col">
       <div className="kira-domain-stat">
-        <small>{fa ? "پروفایل Eye Mode" : "Eye Mode profile"}</small>
-        <strong>{profileLabel}</strong>
+        <small>{fa ? "وضعیت Eye Mode" : "Eye Mode"}</small>
+        <strong>{state.eye_mode_enabled ? (fa ? "فعال" : "Enabled") : (fa ? "خاموش" : "Off")}</strong>
       </div>
       <div className="kira-domain-stat">
-        <small>{fa ? "تنظیم دریافت تصویر" : "Desktop capture setting"}</small>
-        <strong>{captureEnabled ? (fa ? "فعال" : "Enabled") : (fa ? "غیرفعال" : "Disabled")}</strong>
+        <small>{fa ? "مجوز Vision Capture" : "Vision capture permission"}</small>
+        <strong>{permissions.vision_capture === true ? (fa ? "مجاز" : "Allowed") : (fa ? "محدود" : "Restricted")}</strong>
       </div>
       <div className="kira-domain-stat">
-        <small>{fa ? "مجوز Core برای Capture" : "Core capture permission"}</small>
-        <strong>{permissions === null ? "—" : permissions.capture === true ? (fa ? "مجاز" : "Allowed") : (fa ? "محدود" : "Restricted")}</strong>
+        <small>{fa ? "Game Audio" : "Game Audio"}</small>
+        <strong>{state.game_audio_active ? (fa ? "در حال اجرا" : "Running") : permissions.game_audio_loopback === true ? (fa ? "مجاز، غیرفعال" : "Allowed, idle") : (fa ? "غیرفعال طبق پروفایل" : "Disabled by profile")}</strong>
+      </div>
+      <div className="kira-domain-stat">
+        <small>{fa ? "دریافت تصویر دسکتاپ" : "Desktop capture"}</small>
+        <strong>{state.capture_enabled ? (fa ? "فعال" : "Enabled") : (fa ? "غیرفعال" : "Disabled")}</strong>
       </div>
     </div>
-    <GlassSelect label={fa ? "حالت پردازش Vision" : "Vision processing mode"}
-      value={mode} options={options} disabled={busy} onChange={next => void apply(next)} />
-    {permissionStatus && <p className="kira-domain-status" role="status">{permissionStatus}</p>}
+    <GlassSwitch checked={state.eye_mode_enabled === true} disabled={busy}
+      label={fa ? "فعال‌سازی Eye Mode" : "Enable Eye Mode"}
+      onChange={enabled => void apply("vision.set_eye_enabled", { enabled },
+        enabled ? (fa ? "Eye Mode فعال شد." : "Eye Mode enabled.") : (fa ? "Eye Mode خاموش شد." : "Eye Mode disabled."))} />
+    <div className="kira-domain-two-col">
+      <label className="kira-domain-field">
+        <span>{fa ? "پروفایل Eye Mode" : "Eye Mode profile"}</span>
+        <GlassSelect value={String(state.profile || "competitive_safe")} options={profileOptions} disabled={busy}
+          onChange={profile => void apply("vision.set_profile", { profile }, fa ? "پروفایل Eye Mode ذخیره شد." : "Eye Mode profile saved.")} />
+      </label>
+      <label className="kira-domain-field">
+        <span>{fa ? "حالت پردازش Vision" : "Vision processing mode"}</span>
+        <GlassSelect value={String(state.vision_mode || "balanced")} options={modeOptions} disabled={busy}
+          onChange={mode => void apply("vision.set_mode", { mode }, fa ? "حالت پردازش Vision ذخیره شد." : "Vision processing mode saved.")} />
+      </label>
+      <label className="kira-domain-field">
+        <span>{fa ? "مانیتور" : "Monitor"}</span>
+        <GlassSelect value={String(state.monitor_id || "")} options={monitorOptions} disabled={busy}
+          onChange={monitor_id => void apply("vision.set_monitor", { monitor_id }, fa ? "مانیتور انتخاب شد." : "Monitor selected.")} />
+      </label>
+    </div>
+    <div className="kira-domain-two-col">
+      <label className="kira-domain-field">
+        <span>{fa ? "حداقل فاصله فریم (ثانیه)" : "Minimum frame interval (seconds)"}</span>
+        <GlassField type="number" min="0.5" max="60" step="0.5" value={intervalDraft} disabled={busy}
+          onChange={event => setIntervalDraft(event.target.value)} />
+      </label>
+      <label className="kira-domain-field">
+        <span>{fa ? "حداکثر فریم در دقیقه" : "Maximum frames per minute"}</span>
+        <GlassField type="number" min="1" max="60" step="1" value={framesDraft} disabled={busy}
+          onChange={event => setFramesDraft(event.target.value)} />
+      </label>
+    </div>
+    <div className="kira-domain-actions">
+      <GlassButton disabled={busy} onClick={saveBudget}>{fa ? "ذخیره Frame Budget" : "Save frame budget"}</GlassButton>
+    </div>
+    <div className="kira-domain-two-col">
+      <label className="kira-domain-field">
+        <span>{fa ? "نوع قانون مجازسازی" : "Allow rule type"}</span>
+        <GlassSelect value={allowKind} options={[
+          { value: "exe", label: "Executable" }, { value: "title", label: fa ? "عنوان پنجره" : "Window title" },
+          { value: "path", label: fa ? "مسیر" : "Path" }
+        ]} disabled={busy} onChange={setAllowKind} />
+      </label>
+      <label className="kira-domain-field">
+        <span>{fa ? "مقدار قانون" : "Allow rule value"}</span>
+        <GlassField value={allowValue} disabled={busy} onChange={event => setAllowValue(event.target.value)}
+          placeholder={fa ? "نام برنامه، عنوان یا مسیر دقیق" : "Executable, title or exact path"} />
+      </label>
+    </div>
+    <div className="kira-domain-actions">
+      <GlassButton disabled={busy || !allowValue.trim()} onClick={addAllowRule}>{fa ? "افزودن قانون" : "Add allow rule"}</GlassButton>
+    </div>
     {status && <p className="kira-domain-status" role="status">{status}</p>}
   </GlassPanel>;
 }
@@ -872,7 +956,7 @@ export function DomainSettingsPanel(props: DomainPanelProps) {
     case "connections":
       return <ConnectionsPanel client={props.client} values={props.values} fa={props.fa} />;
     case "eye":
-      return <VisionPanel client={props.client} fa={props.fa} values={props.values} />;
+      return <VisionPanel client={props.client} fa={props.fa} />;
     case "news":
       return <NewsPanel client={props.client} characterId={props.characterId} fa={props.fa} />;
     case "skills":
