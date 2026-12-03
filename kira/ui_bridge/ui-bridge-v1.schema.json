@@ -1597,7 +1597,8 @@
     "bridge_error",
     "voice_event",
     "vision_event",
-    "settings_changed"
+    "settings_changed",
+    "chat.activity"
   ],
   "x-kira-decisions": {
     "attachments": "Deferred to the separate attachment-transfer contract; arbitrary filesystem paths and base64 blobs are not accepted by chat commands.",
