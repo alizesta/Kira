@@ -223,7 +223,13 @@ def test_settings_write_emits_metadata_only_change_event_and_detaches() -> None:
     from kira.settings_schema import DEFAULTS
 
     service = SettingsApplicationService(deepcopy(DEFAULTS))
-    runtime = UIBridgeRuntime({"settings_application_service": service})
+    runtime = UIBridgeRuntime({
+        "settings_application_service": service,
+        "settings_keys": service.settings_keys,
+        "settings_reader": service.read,
+        "settings_writer": service.write,
+        "secret_writer": service.write_secret,
+    })
     messages = []
     runtime.events.subscribe(messages.append)
 
