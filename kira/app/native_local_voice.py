@@ -330,21 +330,27 @@ class NativeLocalVoiceListener:
                 f"Character '{character_id}' uses '{engine}' TTS; the Rust Local runtime currently supports Piper only."
             )
         voice_id = str(profile.get("voice_id") or "").strip() or None
-        model_id = str(self.settings.get("local_voice_tts_model") or "").strip() or None
-        if voice_id and voice_id.casefold() == "mana":
-            voice_id = None
-        elif voice_id and Path(voice_id).expanduser().is_file():
-            model_id, voice_id = voice_id, None
+        if voice_id == "mana":
+            model_id = None
+        elif voice_id:
+            model_id = voice_id
+        else:
+            model_id = str(self.settings.get("local_voice_tts_model") or "").strip() or None
         return voice_id, model_id
 
-    def _speak_piece(self, text: str, character_id: str, emotion: Any = None, rate: Any = None) -> int:
+    def _speak_piece(
+        self, text: str, character_id: str, emotion: Any = None,
+        rate: Any = None, pitch: Any = None,
+    ) -> int:
         runtime = self._ready_runtime()
         cid = str(character_id or "kira").strip().lower()
         if not cid or len(cid) > 80:
             raise ValueError("character_id must be a non-empty identifier")
         voice_id, model_id = self._profile(cid)
-        effective_rate = self.settings.get("voice_rate", 0) if rate is None else rate
-        rate_milli = max(500, min(1500, 1000 + self._bounded_int(effective_rate, 0, -50, 50) * 10))
+        base_rate = self._bounded_int(self.settings.get("voice_rate", 0), 0, -50, 50)
+        session_rate = self._bounded_int(rate, 0, -50, 50)
+        effective_rate = max(-50, min(50, base_rate + session_rate))
+        rate_milli = max(500, min(1500, 1000 + effective_rate * 10))
         volume = self.settings.get("voice_volume", 0.9)
         try:
             volume_milli = max(0, min(2000, int(round(float(volume) * 1000))))
@@ -358,7 +364,11 @@ class NativeLocalVoiceListener:
             emotion_ids = ()
         prosody = resolve_prosody(emotion_ids, intensity)
         try:
-            pitch_milli = max(-550, min(550, int(round(float(prosody.get("pitch_semitones", 0.0)) * 1000))))
+            pitch_offset = float(pitch or 0) * 0.03
+        except (TypeError, ValueError, OverflowError):
+            pitch_offset = 0.0
+        try:
+            pitch_milli = max(-550, min(550, int(round((float(prosody.get("pitch_semitones", 0.0)) + pitch_offset) * 1000))))
         except (TypeError, ValueError, OverflowError):
             pitch_milli = 0
         return int(runtime.speak(
@@ -371,13 +381,16 @@ class NativeLocalVoiceListener:
             pitch_milli,
         ))
 
-    def speak(self, text: str, *, character_id: str = "kira", emotion: Any = None, rate: Any = None):
+    def speak(
+        self, text: str, *, character_id: str = "kira", emotion: Any = None,
+        rate: Any = None, pitch: Any = None,
+    ):
         from ..speech_split import split_sentences
 
         pieces = split_sentences(str(text or ""))
         request_ids = []
         for piece in pieces:
-            request_ids.append(self._speak_piece(piece, character_id, emotion, rate))
+            request_ids.append(self._speak_piece(piece, character_id, emotion, rate, pitch))
         return request_ids
 
     def stream_reset(self, character_id: str = "kira") -> None:
