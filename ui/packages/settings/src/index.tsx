@@ -127,6 +127,102 @@ function secretTarget(key: string): { secretKey: "tavily_api_key" | "provider_ap
   return match ? { secretKey: "provider_api_key", providerId: match[1] } : null;
 }
 
+function StringArrayEditor({
+  value, label, fa, disabled, onSave
+}: {
+  value: string[];
+  label: string;
+  fa: boolean;
+  disabled: boolean;
+  onSave: (value: unknown) => Promise<void>;
+}) {
+  const [draft, setDraft] = useState("");
+  const items = value.filter(item => typeof item === "string");
+  const commit = (next: string[]) => void onSave(next);
+  const add = () => {
+    const item = draft.trim();
+    if (!item || items.includes(item)) return;
+    commit([...items, item]);
+    setDraft("");
+  };
+  const move = (index: number, delta: number) => {
+    const target = index + delta;
+    if (target < 0 || target >= items.length) return;
+    const next = [...items];
+    [next[index], next[target]] = [next[target], next[index]];
+    commit(next);
+  };
+  return <div className="kira-setting-array">
+    <strong>{label}</strong>
+    <div className="kira-setting-array__add">
+      <GlassField value={draft} disabled={disabled}
+        aria-label={fa ? "مقدار جدید" : "New value"}
+        placeholder={fa ? "مقدار جدید..." : "Add a value..."}
+        onChange={event => setDraft(event.target.value)}
+        onKeyDown={event => { if (event.key === "Enter") { event.preventDefault(); add(); } }} />
+      <GlassButton disabled={disabled || !draft.trim()} onClick={add}>{fa ? "افزودن" : "Add"}</GlassButton>
+    </div>
+    {items.map((item, index) => <div className="kira-setting-array__item" key={item + "-" + index}>
+      <span>{item}</span>
+      <div>
+        <GlassButton disabled={disabled || index === 0} onClick={() => move(index, -1)}>↑</GlassButton>
+        <GlassButton disabled={disabled || index === items.length - 1} onClick={() => move(index, 1)}>↓</GlassButton>
+        <GlassButton disabled={disabled} onClick={() => commit(items.filter((_, itemIndex) => itemIndex !== index))}>
+          {fa ? "حذف" : "Remove"}
+        </GlassButton>
+      </div>
+    </div>)}
+  </div>;
+}
+
+function StructuredValueEditor({
+  value, spec, fa, disabled, onSave
+}: {
+  value: unknown;
+  spec: SettingSpec;
+  fa: boolean;
+  disabled: boolean;
+  onSave: (value: unknown) => Promise<void>;
+}) {
+  const serialized = JSON.stringify(value ?? (spec.type === "array" ? [] : {}), null, 2);
+  const [draft, setDraft] = useState(serialized);
+  const [error, setError] = useState("");
+  useEffect(() => {
+    setDraft(serialized);
+    setError("");
+  }, [serialized]);
+  const save = async () => {
+    try {
+      if (draft.length > 24000) throw new Error(fa ? "حجم داده بیش از حد مجاز است." : "Structured value is too large.");
+      const parsed: unknown = JSON.parse(draft);
+      if (spec.type === "array" && !Array.isArray(parsed)) {
+        throw new Error(fa ? "مقدار باید آرایه باشد." : "Value must be an array.");
+      }
+      if ((spec.type === "object" || spec.type === "any") &&
+          (!parsed || typeof parsed !== "object" || Array.isArray(parsed))) {
+        throw new Error(fa ? "مقدار باید یک شیء JSON باشد." : "Value must be a JSON object.");
+      }
+      await onSave(parsed);
+      setError("");
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : String(reason));
+    }
+  };
+  return <div className="kira-setting-structure">
+    <strong>{fieldLabel(spec, fa)}</strong>
+    <textarea value={draft} disabled={disabled} rows={7} spellCheck={false}
+      aria-label={fieldLabel(spec, fa)}
+      onChange={event => setDraft(event.target.value)} />
+    <div className="kira-setting-row__actions">
+      <small>{applyLabel(spec.apply_mode, fa)}</small>
+      <GlassButton disabled={disabled || draft === serialized} onClick={() => void save()}>
+        {fa ? "ذخیره ساختار" : "Save structure"}
+      </GlassButton>
+    </div>
+    {error && <small className="kira-settings__error" role="alert">{error}</small>}
+  </div>;
+}
+
 function SettingEditor({
   spec, value, fa, disabled, onSave, onSaveSecret
 }: {
@@ -231,10 +327,24 @@ function SettingEditor({
     </div>;
   }
 
+  if (spec.type === "array" && Array.isArray(value) && value.every(item => typeof item === "string")) {
+    return <div className="kira-setting-row kira-setting-row--stacked">
+      <StringArrayEditor value={value as string[]} label={fieldLabel(spec, fa)} fa={fa}
+        disabled={disabled} onSave={onSave} />
+      <small>{applyLabel(spec.apply_mode, fa)}</small>
+    </div>;
+  }
+
+  if (spec.type === "array" || spec.type === "object" || spec.type === "any") {
+    return <div className="kira-setting-row kira-setting-row--stacked">
+      <StructuredValueEditor value={value ?? spec.default} spec={spec} fa={fa}
+        disabled={disabled} onSave={onSave} />
+    </div>;
+  }
+
   return <div className="kira-setting-row">
     <strong>{fieldLabel(spec, fa)}</strong>
     <pre className="kira-setting-row__readonly">{JSON.stringify(value ?? spec.default, null, 2)}</pre>
-    <small>{fa ? "این مقدار ساختاری فقط‌خواندنی است." : "Structured value is read-only in this editor."}</small>
   </div>;
 }
 
