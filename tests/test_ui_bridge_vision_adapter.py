@@ -155,3 +155,56 @@ def test_capture_attachment_returns_only_privacy_approved_jpeg_bytes():
     assert result["kind"] == "image"
     assert result["name"] == "screen-capture.jpg"
     assert base64.b64decode(result["b64"]) == b"jpeg-frame"
+
+
+class _FakeSignal:
+    def __init__(self):
+        self.callbacks = []
+
+    def connect(self, callback):
+        self.callbacks.append(callback)
+
+    def disconnect(self, callback):
+        self.callbacks.remove(callback)
+
+    def emit(self, *args):
+        for callback in tuple(self.callbacks):
+            callback(*args)
+
+
+class _FakeGameAudioListener:
+    def __init__(self):
+        self.state = _FakeSignal()
+        self.error = _FakeSignal()
+        self.finished = _FakeSignal()
+        self.running = True
+
+    def isRunning(self):
+        return self.running
+
+
+def test_game_audio_listener_state_and_error_are_published_without_transcript_text():
+    from kira.ui_bridge.events import BridgeEventHub
+
+    adapter, _controller = _adapter()
+    listener = _FakeGameAudioListener()
+    adapter._context.adapters.game_audio_listener = listener
+    hub = BridgeEventHub()
+    received = []
+    hub.subscribe(received.append)
+    adapter.bind_event_hub(hub)
+
+    listener.state.emit("transcribing")
+    listener.error.emit("local recognizer unavailable")
+
+    event_types = [item["event"]["event_type"] for item in received]
+    assert "game_audio.state" in event_types
+    assert "game_audio.error" in event_types
+    state_payload = received[-2]["event"]["payload"]
+    error_payload = received[-1]["event"]["payload"]
+    assert state_payload["status"] == "transcribing"
+    assert state_payload["permitted"] is True
+    assert error_payload["status"] == "error"
+    assert error_payload["error"] == "local recognizer unavailable"
+    assert "transcript" not in error_payload
+    hub.close()
