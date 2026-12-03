@@ -100,6 +100,7 @@ SERVICE_FIELDS = frozenset({
     "session_application_service",
     "session_manager",
     "settings",
+    "settings_application_service",
     "shared_skills_application_service",
     "tool_agent",
     "vision_application_service",
