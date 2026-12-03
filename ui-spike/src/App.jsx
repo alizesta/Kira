@@ -70,7 +70,10 @@ function AppContent() {
   const navigate = pageId => {
     if (!resolvePage(pageId)) return;
     setActivePage(pageId);
-    window.kiraShell?.navigate(pageId);
+    const navigation = window.kiraShell?.navigate(pageId);
+    if (navigation && typeof navigation.catch === "function") {
+      void navigation.catch(() => {});
+    }
   };
 
   return <main className="app kira-app" dir={fa ? "rtl" : "ltr"}>
