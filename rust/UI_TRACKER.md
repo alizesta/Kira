@@ -218,10 +218,20 @@ L0  Platform: host (QtWebEngine/WebView2) · capabilities · DPI · GPU tier · 
 
 ## UI Task 4 — Chat Page (parity, then upgrade)
 
-**Status:** [ ] BLOCKED — AFTER UI TASKS 1, 2 AND 3
+**Status:** [~] CORE CHAT WORKSPACE IMPLEMENTED — REMAINING LEGACY CHAT ACTIONS / ATTACHMENT BRIDGE / OWNER VALIDATION PENDING.
 
 **Scope**
 - Rebuild the chat page to match `UI_VISUAL_SPEC.md` (columns, stat cards, chat card, composer, portrait/side cards, conversation list, character tabs, mood/emotion widgets, news panel, attachments), with streaming rendering and a virtualized list; then apply the glass/neon upgrade.
+
+**Implementation progress (2026-12-03)**
+- Replaced the static Chat Preview with a production QWebChannel-backed workspace. The UI now calls the existing allowlisted Bridge commands for character profiles/activation, session list/create/activate, conversation list/create/archive, message history, message submission and cancellation.
+- Connected to the Bridge `eventReceived` signal. Request lifecycle events update the busy/error state; stream chunks are sequence-checked and rendered against the active request; completion refreshes persisted history. No fake assistant response or synthetic telemetry is generated.
+- Added a variable-height, measured windowed message list with overscan, real timestamps only when supplied by Core, optimistic user-message presentation and a stop action for cancellable requests.
+- Added the responsive three-column chat surface: conversation rail/search, Kira chat card/composer, character tabs, portrait, live conversation/message/session-state cards, emotion status and Core-backed news panel. Glass styling uses the existing palette tokens and respects reduced-transparency/motion preferences.
+- Changed both JS and Python page registries so Chat is an available Core-backed page; updated the registry regression expectation.
+- No new dependency was added. No tests, typecheck, frontend build, npm install, app launch, Qt host validation or GitHub Actions were run, in accordance with UR-10.
+- **Known remaining parity gaps:** the current v1 Bridge schema does not declare an attachment payload (although the dispatcher has an optional internal `attachments` read), so the attachment control is explicitly disabled rather than sending unsupported data. Legacy edit/resend and web/search intent controls are not yet migrated. These require explicit Bridge contracts and must not be represented as working until wired.
+- **Owner validation pending:** install/build and launch the offline bundle; verify actual QWebChannel requests/events, submit/stop/history/archive/character switching, fa-RTL/en-LTR and narrow/wide layouts; supply the required side-by-side screenshots and scroll/typing measurements. The source visual spec still has no owner screenshot set.
 
 **Acceptance criteria**
 - Owner side-by-side screenshot match before the upgrade; all current chat behavior preserved; smooth scroll/typing in owner measurements.
