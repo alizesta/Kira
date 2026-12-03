@@ -552,3 +552,9 @@ footer{max-width:1540px;margin:15px auto 0;display:flex;justify-content:space-be
     outline-offset: 3px !important;
   }
 }
+
+.kira-profile-actions { display: grid; width: 100%; gap: 6px; margin-top: 12px; }
+.kira-profile-actions button { min-height: 31px; padding: 6px 9px; border: 1px solid color-mix(in srgb, var(--violet), transparent 68%); border-radius: 9px; color: #ddd1f2; background: color-mix(in srgb, var(--violet), transparent 90%); font-size: 9px; cursor: pointer; }
+.kira-profile-actions button:hover:not(:disabled) { border-color: color-mix(in srgb, var(--cyan), transparent 62%); color: white; }
+.kira-profile-actions button:disabled { opacity: .38; cursor: not-allowed; }
+.kira-message-kind--local { color: #83d8c0 !important; }
