@@ -364,17 +364,38 @@ def build_service_handlers(services: Mapping[str, Any]) -> dict[str, Callable]:
     add("memory.forget_all", "memory", "forget_all")
     add("memory.forget_conversation", "memory", "forget_conversation")
 
-    # Provider routing.
+    # Provider routing. Bridge DTO names are mapped to the Core route model names.
+    def route_changes(values):
+        changes = dict(values)
+        aliases = {
+            "timeout_seconds": "timeout",
+            "cooldown_seconds": "cooldown",
+            "context_length": "num_ctx",
+            "max_tokens": "num_predict",
+            "predict": "num_predict",
+        }
+        for external_name, core_name in aliases.items():
+            if external_name in changes:
+                changes[core_name] = changes.pop(external_name)
+        return changes
+
     for command, name in (
         ("providers.get_routes", "get_routes"),
         ("providers.set_default_route", "set_default_route"),
         ("providers.set_manual_route", "set_manual_route"),
         ("providers.set_failover", "set_failover"),
-        ("providers.update_route", "update_route"),
-        ("providers.update_provider", "update_provider"),
     ):
         add(command, "providers", name,
             lambda fn, p, r: fn(services.get("settings", {}), **p))
+
+    add("providers.update_route", "providers", "update_route",
+        lambda fn, p, r: fn(
+            services.get("settings", {}), p["route_id"], **route_changes(p["changes"])
+        ))
+    add("providers.update_provider", "providers", "update_provider",
+        lambda fn, p, r: fn(
+            services.get("settings", {}), p["provider_id"], **p["changes"]
+        ))
 
     # Voice facade. UI receives typed status/events, never backend internals.
     voice_service = service("voice")
@@ -417,11 +438,20 @@ def build_service_handlers(services: Mapping[str, Any]) -> dict[str, Callable]:
     add("vision.cancel_session", "vision", "cancel_frame_session")
     add("game_mode.permissions", "game_mode", "permissions")
 
-    # Skills are metadata/control only. MCP is a read-only registry snapshot.
-    add("skills.list", "skills", "list_installed")
-    add("skills.is_enabled", "skills", "is_enabled")
-    add("skills.set_enabled", "skills", "set_enabled")
-    add("skills.uninstall", "skills", "uninstall")
+    # Skills are a shared library with per-character enablement stored in Core settings.
+    skills_service = service("skills")
+    if skills_service is not None:
+        handlers["skills.list"] = lambda p, r: skills_service.list_installed()
+        handlers["skills.is_enabled"] = lambda p, r: p["skill_id"] in skills_service.enabled_for(
+            services.get("settings", {}), p["character_id"]
+        )
+        handlers["skills.set_enabled"] = lambda p, r: skills_service.set_enabled(
+            services.get("settings", {}), p["skill_id"], p["enabled"],
+            character_id=p.get("character_id") or r.character_id,
+        )
+        handlers["skills.uninstall"] = lambda p, r: skills_service.uninstall(
+            p["skill_id"], services.get("settings", {})
+        )
     add("mcp.list", "mcp_registry", "snapshot")
 
     # News refresh is explicit; listing never performs network access.
