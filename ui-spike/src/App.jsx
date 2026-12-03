@@ -6,7 +6,6 @@ import { GlassSwitch, GlassSegmented } from "@kira/glass";
 import { I18nProvider, useI18n } from "@kira/i18n";
 import { createQWebChannelSettingsClient } from "@kira/settings/bridge-client";
 import ChatWorkspace from "./chat/ChatWorkspace.jsx";
-import PerformanceProbe from "./performance/PerformanceProbe.jsx";
 
 const PreviewPage = lazy(() => import("./pages/PreviewPage.jsx"));
 const SettingsPage = lazy(() => import("./pages/SettingsPage.jsx"));
@@ -89,10 +88,6 @@ function AppContent() {
   return <main className="app kira-app" dir={fa ? "rtl" : "ltr"}>
     <div className="backdrop" data-glisse-backdrop><i className="orb a" /><i className="orb b" /><i className="grid" /></div>
     <header className="top">
-      <div className="brand">
-        <b className="logo">✧</b>
-        <div><strong>{labels.title}</strong><small>{labels.subtitle}</small></div>
-      </div>
       <div className="top-actions">
         <span className="live" />
         {labels.core}
@@ -115,25 +110,29 @@ function AppContent() {
         <button className="kira-language-toggle" type="button" onClick={() => setLocale(fa ? "en" : "fa")}>
           {labels.language}: {fa ? "FA" : "EN"}
         </button>
-        <PerformanceProbe locale={locale} />
       </div>
     </header>
 
-    <div className={"layout" + (activePage === "chat" ? " layout--chat" : "")}>
-      <GlassSurface className="nav" role="navigation" aria-label={fa ? "ناوبری اصلی" : "Main navigation"}>
-        <button type="button" className={activePage === "chat" ? "selected" : ""} aria-current={activePage === "chat" ? "page" : undefined} onClick={() => navigate("chat")}>
-          ◉<small>{labels.chat}</small><i>{PAGE_REGISTRY.chat.status === "available" ? labels.core : "Preview"}</i>
-        </button>
-        <button type="button" className={activePage === "memories" ? "selected" : ""} aria-current={activePage === "memories" ? "page" : undefined} onClick={() => navigate("memories")}>
-          ◇<small>{labels.memories}</small><i>Preview</i>
-        </button>
-        <button type="button" className={activePage === "voice" ? "selected" : ""} aria-current={activePage === "voice" ? "page" : undefined} onClick={() => navigate("voice")}>
-          ♫<small>{labels.voice}</small><i>{PAGE_REGISTRY.voice.status === "available" ? labels.core : "Preview"}</i>
+    <div className={"layout kira-ref-layout" + (activePage === "chat" ? " layout--chat" : "")} dir="ltr">
+      <GlassSurface className="nav kira-side" role="navigation" aria-label={fa ? "ناوبری اصلی" : "Main navigation"}>
+        <div className="kira-side-brand"><strong>KIRA ✦</strong><small>{labels.subtitle}</small></div>
+        {[["chat", "✉", labels.chat], ["voice", "✆", labels.voice], ["memories", "♡", labels.memories]].map(([id, icon, label]) =>
+          <button key={id} type="button" className={activePage === id ? "selected" : ""} aria-current={activePage === id ? "page" : undefined} onClick={() => navigate(id)}>
+            <span>{icon}</span><small>{label}</small>{PAGE_REGISTRY[id].status !== "available" && <i>Preview</i>}
+          </button>)}
+        <button type="button" onClick={() => { navigate("chat"); setTimeout(() => window.dispatchEvent(new Event("kira-open-journal")), 60); }}>
+          <span>▤</span><small>{fa ? "ژورنال" : "Journal"}</small>
         </button>
         <button type="button" className={activePage === "settings" ? "selected" : ""} aria-current={activePage === "settings" ? "page" : undefined} onClick={() => navigate("settings")}>
-          ⚙<small>{labels.settings}</small><i>{PAGE_REGISTRY.settings.status === "available" ? labels.core : "Preview"}</i>
+          <span>⚙</span><small>{labels.settings}</small>
         </button>
-        <AvatarSlot size="small" />
+        <div className="kira-side-people">
+          <h4>{fa ? "افراد" : "Quick People"}</h4>
+          {["Kira", "Ren", "Mika"].map(name => <button key={name} type="button"
+            onClick={() => { navigate("chat"); window.dispatchEvent(new CustomEvent("kira-select-character", { detail: { id: name.toLowerCase() } })); }}>
+            <AvatarSlot size="small" label={name} /><small>{name}</small>
+          </button>)}
+        </div>
       </GlassSurface>
 
       {activePage === "chat" ? <ChatWorkspace locale={locale} /> :
@@ -141,7 +140,6 @@ function AppContent() {
         activePage === "voice" ? <Suspense fallback={<div className="preview-page">Loading…</div>}><VoicePage /></Suspense> :
         <Suspense fallback={<div className="preview-page">Loading…</div>}><PreviewPage page={PAGE_REGISTRY[activePage]} lang={locale} /></Suspense>}
     </div>
-    <footer><span>Kira</span><span>React · QtWebEngine · KiraBridge</span></footer>
   </main>;
 }
 

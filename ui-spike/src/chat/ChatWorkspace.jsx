@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { AvatarSlot } from "../components/AvatarSlot.jsx";
+import { AvatarSlot, portraitFor } from "../components/AvatarSlot.jsx";
 import { Dialog, Sheet } from "../components/Overlay.jsx";
 
 function unwrap(raw) {
@@ -241,7 +241,7 @@ function VirtualMessageList({ messages, supplementalMessages = [], streamingText
       const index = start + localIndex;
       return <article className={"kira-message kira-message--" + message.role + (message.streaming ? " is-streaming" : "")}
         key={message.id} data-virtual-index={index}>
-        {message.role === "assistant" && <AvatarSlot size="small" label="Kira" />}
+        {message.role === "assistant" && <AvatarSlot size="small" label={message.character || "Kira"} />}
         <div className="kira-message__body">
           <div className="kira-message__meta">
             <strong>{message.role === "user" ? (locale === "fa" ? "شما" : "You") : "Kira"}</strong>
@@ -369,6 +369,7 @@ export default function ChatWorkspace({ locale = "fa" }) {
   const streamSequence = useRef(0);
   const fileInputRef = useRef(null);
   const activeCharacterRef = useRef("");
+  const activityWasActiveRef = useRef(false);
   const activeSessionRef = useRef("");
   const activeConversationRef = useRef("");
   const requestIdRef = useRef("");
@@ -1275,6 +1276,19 @@ export default function ChatWorkspace({ locale = "fa" }) {
     .sort((left, right) => Number(right.metadata?._ui_pinned === true) - Number(left.metadata?._ui_pinned === true)),
   [conversations, query]);
 
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const externalRef = useRef(null);
+  useEffect(() => {
+    const pick = event => externalRef.current?.character(event.detail?.id);
+    const journal = () => externalRef.current?.journal();
+    window.addEventListener("kira-select-character", pick);
+    window.addEventListener("kira-open-journal", journal);
+    return () => {
+      window.removeEventListener("kira-select-character", pick);
+      window.removeEventListener("kira-open-journal", journal);
+    };
+  }, []);
+
   const activeCharacter = characters.find(item => item.id === activeCharacterId);
   const moodLabel = mood?.label || mood?.mood || mood?.state || mood?.current_state || "—";
   const focusValue = mood?.focus ?? mood?.focus_score ?? mood?.intensity;
@@ -1282,8 +1296,20 @@ export default function ChatWorkspace({ locale = "fa" }) {
   const lastReadableMessage = [...messages, ...kodeOutputs, ...localMessages].reverse()
     .find(item => item.role === "assistant" && String(item.text || "").trim());
 
-  return <section className="kira-chat-workspace" dir={fa ? "rtl" : "ltr"}>
-    <aside className="kira-conversation-rail">
+  const characterName = activeCharacter?.name || "Kira";
+  const hour = new Date().getHours();
+  const greetingTitle = fa
+    ? (hour < 12 ? "صبح بخیر، عزیزم" : hour < 18 ? "ظهر بخیر، عزیزم" : "عصر بخیر، عزیزم")
+    : (hour < 12 ? "Good morning, darling" : hour < 18 ? "Good afternoon, darling" : "Good evening, darling");
+  const moodName = String(mood?.behavior || (moodLabel === "—" ? "—" : moodLabel));
+
+  externalRef.current = {
+    character: id => { if (id !== activeCharacterRef.current && !isBusy && !loading) void changeCharacter(id); },
+    journal: () => setNewsSheetOpen(true)
+  };
+
+  return <section className={"kira-chat-workspace" + (historyOpen ? " is-history-open" : "")} dir="ltr">
+    <aside className="kira-conversation-rail" dir={fa ? "rtl" : "ltr"}>
       <div className="kira-rail-heading">
         <div><span className="kira-eyebrow">KIRA · CHAT</span><h2>{text.conversations}</h2></div>
         <button className="kira-icon-button" type="button" disabled={isBusy || loading} onClick={createConversation} title={text.newChat} aria-label={text.newChat}>＋</button>
@@ -1318,10 +1344,12 @@ export default function ChatWorkspace({ locale = "fa" }) {
       </div>
     </aside>
 
-    <main className="kira-chat-main">
+    <main className="kira-chat-main" dir={fa ? "rtl" : "ltr"}>
       <header className="kira-chat-header">
-        <div><span className="kira-eyebrow">{text.welcome}</span><h1>{activeCharacter?.name || "Kira"}</h1><p>{text.greeting}</p></div>
+        <div><h1>{greetingTitle} ♡</h1><p>{text.greeting}</p></div>
         <div className="kira-chat-header-actions">
+          <button type="button" className="kira-header-native-action" title={text.conversations} aria-label={text.conversations}
+            aria-pressed={historyOpen} onClick={() => setHistoryOpen(open => !open)}>☰</button>
           <div className="kira-chat-header-status" role="status" aria-live="polite"><span className={bridgeReady ? "is-online" : ""} />{bridgeReady ? text.connected : text.disconnected}</div>
           <button type="button" className="kira-header-native-action" title={text.companion} aria-label={text.companion}
             onClick={async () => {
@@ -1344,9 +1372,9 @@ export default function ChatWorkspace({ locale = "fa" }) {
         </div>
       </header>
       <div className="kira-chat-stats" role="group" aria-label={fa ? "آمار زنده گفتگو" : "Live chat statistics"}>
-        <article><span>{text.statConversations}</span><strong>{conversations.length}</strong></article>
-        <article><span>{text.statMessages}</span><strong>{messages.length}</strong></article>
-        <article><span>{text.statState}</span><strong>{isBusy ? text.responding : (bridgeReady ? text.statusReady : text.disconnected)}</strong></article>
+        <article><span>♡ {fa ? "همراهی ما" : "Our Bond"}</span><strong>{messages.length} {text.statMessages}</strong><small>{conversations.length} {text.statConversations}</small></article>
+        <article><span>☺ {text.mood}</span><strong>{moodName}</strong><small>{isBusy ? text.responding : (bridgeReady ? text.statusReady : text.disconnected)}</small></article>
+        <article><span>☆ {text.news}</span><strong>{String(newsItems[0]?.title || newsItems[0]?.headline || text.unavailableData)}</strong></article>
       </div>
       {error && <div className="kira-chat-error" role="alert"><strong>{text.error}</strong><span>{error}</span><button type="button" aria-label={text.dismiss} onClick={() => setError("")}>×</button></div>}
       {!bridgeReady ? <div className="kira-chat-empty"><AvatarSlot size="large" /><h2>{text.unavailable}</h2><p>{text.disconnected}</p></div> :
@@ -1402,15 +1430,17 @@ export default function ChatWorkspace({ locale = "fa" }) {
       }
     </main>
 
-    <aside className="kira-chat-side-rail">
-      <section className="kira-profile-card">
-        <AvatarSlot size="large" label={activeCharacter?.name || "Kira"} />
-        <h2>{activeCharacter?.name || "Kira"}</h2><p>{text.profile}</p>
-        <span className={"kira-core-badge" + (bridgeReady ? " is-online" : "")}>{bridgeReady ? text.connected : text.disconnected}</span>
-        <div className="kira-profile-actions">
-          <button type="button" disabled={!bridgeReady || loading || isBusy || !lastReadableMessage}
-            onClick={() => void performMessageAction("speak", lastReadableMessage)}>{text.voiceLast}</button>
-          <button type="button" disabled={loading} onClick={addSurprise}>{text.surprise}</button>
+    <aside className="kira-chat-side-rail" dir={fa ? "rtl" : "ltr"}>
+      <section className="kira-hero-card">
+        <div className="kira-hero-portrait">
+          <img src={portraitFor(characterName)} alt={characterName} />
+          <div><h2>{characterName} ✦</h2><p>{text.profile}</p></div>
+        </div>
+        <div className="kira-hero-actions">
+          <button type="button" onClick={() => window.dispatchEvent(new CustomEvent("kira-shell-navigate", { detail: { pageId: "voice" } }))}>✆ {fa ? "تماس" : "Call"}</button>
+          <button type="button" title={text.voiceLast} disabled={!bridgeReady || loading || isBusy || !lastReadableMessage}
+            onClick={() => void performMessageAction("speak", lastReadableMessage)}>♫ {fa ? "صدا" : "Voice"}</button>
+          <button type="button" disabled={loading} onClick={addSurprise}>🎁 {fa ? "سورپرایز" : "Surprise"}</button>
         </div>
       </section>
       <section className="kira-info-card">
