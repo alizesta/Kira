@@ -35,25 +35,30 @@ const I18nContext = createContext<I18nValue | null>(null);
 type I18nProviderProps = {
   children: ReactNode;
   initialLocale?: Locale;
-  initialHighContrast?: boolean;
-  initialReduceTransparency?: boolean;
-  initialReduceMotion?: boolean;
-  initialFontScale?: FontScale;
+  highContrast?: boolean;
+  reduceTransparency?: boolean;
+  reduceMotion?: boolean;
+  fontScale?: FontScale;
 };
 
 export function I18nProvider({
   children,
   initialLocale = "fa",
-  initialHighContrast = false,
-  initialReduceTransparency = false,
-  initialReduceMotion = false,
-  initialFontScale = 100
+  highContrast: initialHighContrast,
+  reduceTransparency: initialReduceTransparency,
+  reduceMotion: initialReduceMotion,
+  fontScale: initialFontScale
 }: I18nProviderProps) {
   const [locale, setLocale] = useState<Locale>(initialLocale);
-  const [highContrast, setHighContrast] = useState(initialHighContrast);
-  const [reduceTransparency, setReduceTransparency] = useState(initialReduceTransparency);
-  const [reduceMotion, setReduceMotion] = useState(initialReduceMotion);
-  const [fontScale, setFontScale] = useState<FontScale>(initialFontScale);
+  const [highContrast, setHighContrast] = useState(initialHighContrast ?? false);
+  const [reduceTransparency, setReduceTransparency] = useState(initialReduceTransparency ?? false);
+  const [reduceMotion, setReduceMotion] = useState(initialReduceMotion ?? false);
+  const [fontScale, setFontScale] = useState<FontScale>(initialFontScale ?? 100);
+
+  useEffect(() => { if (initialHighContrast !== undefined) setHighContrast(initialHighContrast); }, [initialHighContrast]);
+  useEffect(() => { if (initialReduceTransparency !== undefined) setReduceTransparency(initialReduceTransparency); }, [initialReduceTransparency]);
+  useEffect(() => { if (initialReduceMotion !== undefined) setReduceMotion(initialReduceMotion); }, [initialReduceMotion]);
+  useEffect(() => { if (initialFontScale !== undefined) setFontScale(initialFontScale); }, [initialFontScale]);
 
   useEffect(() => {
     const root = document.documentElement;
