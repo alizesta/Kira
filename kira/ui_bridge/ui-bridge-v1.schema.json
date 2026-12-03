@@ -1366,6 +1366,33 @@
       "properties": {},
       "required": [],
       "additionalProperties": false
+    },
+    "console.snapshot": {
+      "description": "Return a bounded, redacted tail of the in-process runtime console.",
+      "properties": {
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1000
+        },
+        "query": {
+          "type": "string",
+          "maxLength": 256
+        },
+        "level": {
+          "type": "string",
+          "enum": [
+            "all",
+            "debug",
+            "info",
+            "warning",
+            "error",
+            "critical",
+            "fatal"
+          ]
+        }
+      },
+      "additionalProperties": false
     }
   },
   "x-kira-events": [
