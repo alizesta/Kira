@@ -17,7 +17,7 @@ function unwrap(raw) {
 function listOf(value) {
   if (Array.isArray(value)) return value;
   if (!value || typeof value !== "object") return [];
-  for (const key of ["items", "results", "messages", "conversations", "characters", "sessions", "news"]) {
+  for (const key of ["items", "results", "messages", "conversations", "characters", "sessions", "news", "posts"]) {
     if (Array.isArray(value[key])) return value[key];
   }
   if (["id", "character_id", "session_id", "conversation_id", "message_id"].some(key => value[key] !== undefined)) {
@@ -264,6 +264,7 @@ export default function ChatWorkspace({ locale = "fa" }) {
     conversationUnpinned: "سنجاق گفتگو برداشته شد.", conversationCopied: "متن گفتگو کپی شد.", conversationTrashed: "گفتگو به سطل منتقل شد.",
     shareFailed: "کپی متن گفتگو انجام نشد.",
     attachment: "افزودن پیوست", attachmentLimit: "حداکثر ۵ فایل و مجموع ۵۰ مگابایت", removeAttachment: "حذف پیوست", captureScreen: "گرفتن تصویر از پنجره مجاز", captureScreenDone: "تصویر به پیوست‌ها اضافه شد", archiveConfirmTitle: "بایگانی گفتگو؟", archiveConfirmBody: "این گفتگو از فهرست فعال خارج می‌شود؛ تاریخچه آن حذف نخواهد شد.", confirmArchive: "بایگانی کن", cancel: "انصراف", previewAttachment: "پیش‌نمایش پیوست", activity: "فعالیت کدی", activityOpen: "جزئیات", activityEmpty: "فعلاً فعالیت کدی فعالی وجود ندارد.", activityTitle: "مراحل اجرای ابزار و کد",
+    journalOpen: "بازکردن ژورنال", journalTitle: "ژورنال", journalRegion: "منطقه خبری", journalRegionHint: "منطقه را دستی تعیین و تأیید کن؛ تشخیص خودکار موقعیت در این پوسته فعال نیست.", journalSaveRegion: "ذخیره منطقه", journalRefresh: "به‌روزرسانی فید", journalRefreshed: "درخواست به‌روزرسانی فید ارسال شد.", journalRegionSaved: "منطقه خبری ذخیره شد.",
     gameAudio: "صدای بازی", gameAudioRunning: "در حال شنود", gameAudioStarting: "در حال راه‌اندازی", gameAudioTranscribing: "در حال تبدیل صدا به متن", gameAudioAllowed: "با Eye Mode فعال می‌شود", gameAudioBlocked: "طبق پروفایل غیرفعال", gameAudioError: "خطای ورودی صدای بازی", refreshVision: "بازخوانی وضعیت",
     tray: "مخفی‌کردن در System Tray", trayUnavailable: "System Tray در دسترس یا فعال نیست", companion: "نمایش / مخفی‌کردن شخصیت", companionFailed: "کنترل شخصیت در دسترس نیست", webSearch: "جست‌وجوی وب", imageSearch: "جست‌وجوی تصویر", today: "امروز", error: "خطا",
     chooseCharacter: "شخصیت", statusReady: "آماده", unavailableData: "داده‌ای در دسترس نیست",
@@ -285,6 +286,7 @@ export default function ChatWorkspace({ locale = "fa" }) {
     conversationUnpinned: "Conversation unpinned.", conversationCopied: "Conversation transcript copied.", conversationTrashed: "Conversation moved to trash.",
     shareFailed: "Could not copy the conversation transcript.",
     attachment: "Attach files", attachmentLimit: "Up to 5 files, 50 MB combined", removeAttachment: "Remove attachment", captureScreen: "Capture approved window", captureScreenDone: "Screen capture added", archiveConfirmTitle: "Archive conversation?", archiveConfirmBody: "This conversation will leave the active list; its history will not be deleted.", confirmArchive: "Archive", cancel: "Cancel", previewAttachment: "Attachment preview", activity: "Code activity", activityOpen: "Details", activityEmpty: "No active code activity.", activityTitle: "Tool and code execution stages",
+    journalOpen: "Open Journal", journalTitle: "Journal", journalRegion: "News region", journalRegionHint: "Set and confirm the region manually; automatic location detection is not enabled in this shell.", journalSaveRegion: "Save region", journalRefresh: "Refresh feed", journalRefreshed: "Feed refresh requested.", journalRegionSaved: "News region saved.",
     gameAudio: "Game Audio", gameAudioRunning: "Listening", gameAudioStarting: "Starting", gameAudioTranscribing: "Transcribing audio", gameAudioAllowed: "Starts with Eye Mode", gameAudioBlocked: "Disabled by profile", gameAudioError: "Game audio input error", refreshVision: "Refresh status",
     tray: "Hide to System Tray", trayUnavailable: "System Tray is not available or enabled", companion: "Toggle companion", companionFailed: "Companion control is unavailable", webSearch: "Web search", imageSearch: "Image search", today: "Today", error: "Error",
     chooseCharacter: "Character", statusReady: "Ready", unavailableData: "No data available",
@@ -303,6 +305,10 @@ export default function ChatWorkspace({ locale = "fa" }) {
   const [messages, setMessages] = useState([]);
   const [mood, setMood] = useState(null);
   const [news, setNews] = useState([]);
+  const [newsRegion, setNewsRegion] = useState("");
+  const [newsRegionDraft, setNewsRegionDraft] = useState("");
+  const [newsSheetOpen, setNewsSheetOpen] = useState(false);
+  const [newsBusy, setNewsBusy] = useState(false);
   const [webSearch, setWebSearch] = useState(false);
   const [imageSearch, setImageSearch] = useState(false);
   const [query, setQuery] = useState("");
@@ -412,13 +418,15 @@ export default function ChatWorkspace({ locale = "fa" }) {
     setError("");
     try {
       const [settingsResult, characterResult, sessionResult] = await Promise.all([
-        call("settings.get", { keys: ["active_character_id", "web_search", "image_search"] }),
+        call("settings.get", { keys: ["active_character_id", "web_search", "image_search", "news_health_region"] }),
         call("character.list", {}),
         call("session.list", {})
       ]);
       const settings = settingsResult?.values || settingsResult || {};
       setWebSearch(Boolean(settings.web_search));
       setImageSearch(Boolean(settings.image_search));
+      setNewsRegion(String(settings.news_health_region || ""));
+      setNewsRegionDraft(String(settings.news_health_region || ""));
       const availableCharacters = listOf(characterResult).map(item => ({
         ...item, id: characterIdOf(item), name: String(item?.name || item?.display_name || characterIdOf(item))
       })).filter(item => item.id);
@@ -489,7 +497,7 @@ export default function ChatWorkspace({ locale = "fa" }) {
 
       try { setMood(await call("emotion.current", { character_id: characterId }, characterId)); }
       catch { setMood(null); }
-      try { setNews(listOf(await call("news.list", { character_id: characterId, limit: 3 }, characterId))); }
+      try { setNews(listOf(await call("news.list", { character_id: characterId, limit: 6 }, characterId))); }
       catch { setNews([]); }
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : String(cause));
@@ -754,6 +762,7 @@ export default function ChatWorkspace({ locale = "fa" }) {
   const closeRenameDialog = useCallback(() => { setRenameTarget(""); setRenameDraft(""); }, []);
   const closeDeleteDialog = useCallback(() => setDeleteTarget(""), []);
   const closeActivitySheet = useCallback(() => setActivitySheetOpen(false), []);
+  const closeNewsSheet = useCallback(() => setNewsSheetOpen(false), []);
 
   const captureScreen = async () => {
     if (isBusy || attachmentBusy || !activeCharacterRef.current) return;
@@ -955,6 +964,43 @@ export default function ChatWorkspace({ locale = "fa" }) {
       setBusy(false);
       setError(cause instanceof Error ? cause.message : String(cause));
       await refreshActiveConversation();
+    }
+  };
+
+  const refreshJournal = async () => {
+    if (!activeCharacterRef.current || newsBusy) return;
+    setNewsBusy(true);
+    setError("");
+    try {
+      const refreshed = await call("news.refresh", { character_id: activeCharacterRef.current }, activeCharacterRef.current);
+      if (refreshed === false || refreshed?.success === false) throw new Error(fa ? "هسته درخواست به‌روزرسانی ژورنال را نپذیرفت." : "Core rejected the Journal refresh request.");
+      const result = await call("news.list", { character_id: activeCharacterRef.current, limit: 100 }, activeCharacterRef.current);
+      setNews(listOf(result));
+      setStatusMessage(text.journalRefreshed);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : String(cause));
+    } finally {
+      setNewsBusy(false);
+    }
+  };
+
+  const saveNewsRegion = async () => {
+    const region = newsRegionDraft.trim().replace(/\s+/g, " ");
+    if (!region || newsBusy) return;
+    setNewsBusy(true);
+    setError("");
+    try {
+      await call("settings.set", { key: "news_health_region", value: region });
+      setNewsRegion(region);
+      setNewsRegionDraft(region);
+      setStatusMessage(text.journalRegionSaved);
+      const refreshed = await call("news.refresh", { character_id: activeCharacterRef.current }, activeCharacterRef.current);
+      if (refreshed === false || refreshed?.success === false) throw new Error(fa ? "منطقه ذخیره شد اما refresh فید تأیید نشد." : "The region was saved, but Core did not confirm the feed refresh.");
+      setNews(listOf(await call("news.list", { character_id: activeCharacterRef.current, limit: 100 }, activeCharacterRef.current)));
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : String(cause));
+    } finally {
+      setNewsBusy(false);
     }
   };
 
@@ -1293,7 +1339,9 @@ export default function ChatWorkspace({ locale = "fa" }) {
         {gameAudioError && <p className="kira-game-audio-error" role="status">{gameAudioError}</p>}
       </section>
       <section className="kira-info-card kira-news-card">
-        <div className="kira-card-title"><h3>{text.news}</h3><span>◈</span></div>
+        <div className="kira-card-title"><h3>{text.news}</h3>
+          <button type="button" className="kira-activity-open" onClick={() => setNewsSheetOpen(true)}>{text.journalOpen}</button>
+        </div>
         {newsItems.length ? newsItems.map((item, index) => <div className="kira-news-item" key={item.id || item.url || index}>
           <strong>{String(item.title || item.headline || item.name || "")}</strong>
           {item.source && <small>{String(item.source)}</small>}
@@ -1354,6 +1402,38 @@ export default function ChatWorkspace({ locale = "fa" }) {
       </>}>
       <p>{conversations.find(item => conversationIdOf(item) === archiveTarget)?.title || text.conversation}</p>
     </Dialog>
+    <Sheet open={newsSheetOpen} title={text.journalTitle} dir={fa ? "rtl" : "ltr"}
+      onClose={closeNewsSheet} actions={<>
+        <button type="button" className="kira-dialog-action" onClick={closeNewsSheet}>{text.cancel}</button>
+        <button type="button" className="kira-dialog-action is-primary" disabled={newsBusy} onClick={() => void refreshJournal()}>{text.journalRefresh}</button>
+      </>}>
+      <div className="kira-journal-panel">
+        <p className="kira-journal-region-hint">{text.journalRegionHint}</p>
+        <label className="kira-conversation-rename-field">
+          <span>{text.journalRegion}</span>
+          <input className="kira-conversation-rename-input" maxLength={120} value={newsRegionDraft}
+            disabled={newsBusy} onChange={event => setNewsRegionDraft(event.target.value)} />
+        </label>
+        <div className="kira-journal-region-actions">
+          <small>{newsRegion ? (fa ? "منطقه ذخیره‌شده: " : "Saved region: ") + newsRegion : (fa ? "منطقه‌ای ذخیره نشده است." : "No region has been saved.")}</small>
+          <button type="button" className="kira-dialog-action" disabled={!newsRegionDraft.trim() || newsBusy}
+            onClick={() => void saveNewsRegion()}>{text.journalSaveRegion}</button>
+        </div>
+        <div className="kira-journal-list">
+          {news.length > 0 ? news.map((item, index) => {
+            const title = String(item.title || item.headline || item.name || (fa ? "بدون عنوان" : "Untitled"));
+            const body = String(item.summary || item.caption || item.description || item.content || "");
+            const source = String(item.source || item.publisher || "");
+            const date = formatTime(item.published_at || item.created_at, locale);
+            return <article className="kira-journal-item" key={item.id || item.url || index}>
+              <strong>{title}</strong>
+              {body && <p>{body}</p>}
+              {(source || date) && <small>{[source, date].filter(Boolean).join(" · ")}</small>}
+            </article>;
+          }) : <p className="kira-empty-hint">{text.unavailableData}</p>}
+        </div>
+      </div>
+    </Sheet>
     <Sheet open={activitySheetOpen} title={text.activityTitle} dir={fa ? "rtl" : "ltr"}
       onClose={closeActivitySheet} actions={<button type="button" className="kira-dialog-action" onClick={closeActivitySheet}>{text.cancel}</button>}>
       {activityRows.length > 0 ? <div className="kira-code-activity-list">
