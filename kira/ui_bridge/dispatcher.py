@@ -356,6 +356,27 @@ def build_service_handlers(services: Mapping[str, Any]) -> dict[str, Callable]:
             return False
         return bool(service("chat").update_conversation(payload["conversation_id"], **changes))
 
+    def export_transcript(payload, _request):
+        record = owned_conversation_record(payload, ("active", "closed"))
+        if record is None:
+            return False
+        chat = service("chat")
+        count = int(chat.message_count(payload["character_id"], payload["conversation_id"]))
+        messages = chat.get_messages(
+            max(1, count),
+            character_id=payload["character_id"],
+            conversation_id=payload["conversation_id"],
+        ) if count else []
+        return {
+            "title": str(record.get("title") or ""),
+            "messages": [
+                {"role": str(item.get("role") or ""), "content": str(item.get("content") or "")}
+                for item in messages
+                if isinstance(item, Mapping) and str(item.get("role") or "") in ("user", "assistant")
+            ],
+            "message_count": count,
+        }
+
     def archive_conversation(payload, _request):
         if not conversation_is_owned(payload, ("active", "closed")):
             return False
@@ -373,6 +394,7 @@ def build_service_handlers(services: Mapping[str, Any]) -> dict[str, Callable]:
 
     if service("chat") is not None:
         handlers["chat.update_conversation"] = update_conversation
+        handlers["chat.export_transcript"] = export_transcript
         handlers["chat.archive_conversation"] = archive_conversation
         handlers["chat.restore_conversation"] = restore_conversation
         handlers["chat.trash_conversation"] = trash_conversation
