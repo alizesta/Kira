@@ -119,7 +119,7 @@ A restricted token, ACL or Job Object alone is not represented as a complete san
 
 ## 7. Event durability, replay and idempotency
 
-Use an append-only journal with per-aggregate ordering, deduplication and explicit retention/redaction. State and event consistency requires a transactional outbox or a design with equivalent crash guarantees. Consumers must be idempotent and detect sequence gaps. Replay defaults to side-effect-free simulation; replay must not send messages, update packages, mutate the live repository or deploy.
+Use an append-only journal with per-aggregate ordering, deduplication and explicit retention/redaction. State and event consistency requires a transactional outbox or a design with equivalent crash guarantees. Consumers must be idempotent and detect sequence gaps. Replay defaults to side-effect-free simulation; replay must not send messages, update packages, mutate the live repository or deploy. Persist authorization and action intent before protected side effects, then persist the outcome. If outcome persistence fails, mark the operation uncertain and require supervisor reconciliation before retry.
 
 If telemetry is unavailable, the core conversation may continue with a degraded-health marker. Any write, repair, permission change or deployment that requires an audit record must stop when durable audit cannot be guaranteed. A bounded queue and backpressure policy prevent memory growth.
 
