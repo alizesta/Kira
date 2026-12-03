@@ -127,7 +127,7 @@ class QueryHit:
 @dataclass(frozen=True)
 class IntrospectionResult:
     query: str
-    mode: Literal["symbol", "dependency", "owner", "entry_point"]
+    mode: Literal["symbol", "dependency", "owner", "entry_point", "runtime"]
     source_revision: str
     snapshot_id: str
     hits: tuple[QueryHit, ...]
@@ -467,7 +467,7 @@ class SelfIntrospectionService:
         elif name == "module_ownership.md":
             ownership.extend(self._parse_ownership(text))
 
-        if name in MANIFEST_NAMES or name in SPECIAL_JSON:
+        if name in MANIFEST_NAMES or name in SPECIAL_JSON or (suffix == ".txt" and SPECIAL_TEXT.match(name)):
             try:
                 imports.extend(ImportRef(dependency, 0) for dependency in self._manifest_dependencies(name, text))
             except (ValueError, TypeError, tomllib.TOMLDecodeError, json.JSONDecodeError):
@@ -505,7 +505,7 @@ class SelfIntrospectionService:
         elif name == ".python-version":
             version = text.strip().splitlines()[0].strip() if text.strip() else ""
             if re.fullmatch(r"3\.\d+(?:\.\d+)?", version):
-                found.append(RuntimeRef("python", version, rel, 1))
+                found.append(RuntimeRef("python", version, rel, 0))
         elif name == ".node-version":
             version = text.strip().splitlines()[0].strip() if text.strip() else ""
             if re.fullmatch(r"v?\d+(?:\.\d+){0,2}", version):
@@ -516,7 +516,7 @@ class SelfIntrospectionService:
             except (tomllib.TOMLDecodeError, AttributeError):
                 channel = ""
             if isinstance(channel, str) and re.fullmatch(r"(?:stable|beta|nightly|\d+\.\d+(?:\.\d+)?)(?:-[A-Za-z0-9.-]+)?", channel):
-                found.append(RuntimeRef("rust", channel, rel, 1))
+                found.append(RuntimeRef("rust", channel, rel, 0))
         elif name == "rust-toolchain":
             channel = text.strip().splitlines()[0].strip() if text.strip() else ""
             if re.fullmatch(r"(?:stable|beta|nightly|\d+\.\d+(?:\.\d+)?)(?:-[A-Za-z0-9.-]+)?", channel):
@@ -530,7 +530,7 @@ class SelfIntrospectionService:
             workspace_package = (data.get("workspace") or {}).get("package") or {}
             version = package.get("rust-version") or workspace_package.get("rust-version")
             if isinstance(version, str):
-                found.append(RuntimeRef("rust", version, rel, 1))
+                found.append(RuntimeRef("rust", version, rel, 0))
         elif name == "package.json":
             try:
                 engines = json.loads(text).get("engines") or {}
@@ -538,7 +538,7 @@ class SelfIntrospectionService:
                 return found
             version = engines.get("node")
             if isinstance(version, str) and len(version) <= 80:
-                found.append(RuntimeRef("node", version, rel, 1))
+                found.append(RuntimeRef("node", version, rel, 0))
         elif name == "pyproject.toml":
             try:
                 project = tomllib.loads(text).get("project") or {}
@@ -555,7 +555,7 @@ class SelfIntrospectionService:
         suffix = Path(rel).suffix.casefold()
         if name in SPECIAL_RUNTIME_FILES:
             return "runtime_manifest"
-        if name in MANIFEST_NAMES or name in SPECIAL_JSON:
+        if name in MANIFEST_NAMES or name in SPECIAL_JSON or (suffix == ".txt" and SPECIAL_TEXT.match(name)):
             return "package_manifest"
         if suffix == ".py":
             return "python_source"
