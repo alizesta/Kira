@@ -966,8 +966,13 @@ class ChatApplicationService:
                 selected = state
                 break
 
+        try:
+            expected_attachment_count = max(0, int(latest_metadata.get("attachment_count") or 0))
+        except (TypeError, ValueError, OverflowError):
+            expected_attachment_count = 0
+        has_attachment_metadata = bool(latest_metadata.get("attachments"))
         if selected is None:
-            if int(latest_metadata.get("attachment_count") or 0) > 0:
+            if expected_attachment_count > 0 or has_attachment_metadata:
                 raise RuntimeError(
                     "The original attachment data is no longer available in this app session. "
                     "Resend the files in a new message."
@@ -977,6 +982,10 @@ class ChatApplicationService:
             RequestStatus.COMPLETED, RequestStatus.FAILED, RequestStatus.CANCELLED,
         ):
             raise RuntimeError("Wait for the current response to finish before replacing this turn.")
+        if expected_attachment_count and expected_attachment_count != len(selected.request.attachments):
+            raise RuntimeError(
+                "The original attachment payload is incomplete. Resend the files in a new message."
+            )
 
         restored: list[dict[str, Any]] = []
         total_bytes = 0
