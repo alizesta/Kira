@@ -131,7 +131,7 @@ class FakeCore:
                 "attachment_count": len(attachments),
             },
         })
-        return {"accepted": True, "request_id": turn_id}
+        return {"accepted": True}
 
     def _get_turn_attachments(self, payload, _request):
         session_id = str(payload["session_id"])
