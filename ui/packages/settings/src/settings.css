@@ -238,3 +238,59 @@
   .kira-domain-two-col { grid-template-columns: minmax(0, 1fr); }
   .kira-domain-heading { align-items: stretch; flex-direction: column; }
 }
+
+
+.kira-setting-row--stacked {
+  grid-template-columns: minmax(0, 1fr);
+}
+.kira-setting-array,
+.kira-setting-structure {
+  display: grid;
+  gap: .65rem;
+  min-width: 0;
+}
+.kira-setting-array__add,
+.kira-setting-array__item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: .55rem;
+  min-width: 0;
+}
+.kira-setting-array__add .kira-glass-field { flex: 1; min-width: 0; }
+.kira-setting-array__item {
+  padding: .55rem .65rem;
+  border-radius: .65rem;
+  background: color-mix(in srgb, var(--kira-surface-raised, #19152a) 78%, transparent);
+  overflow-wrap: anywhere;
+}
+.kira-setting-array__item > div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .3rem;
+}
+.kira-setting-structure textarea {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 8rem;
+  resize: vertical;
+  padding: .7rem .8rem;
+  color: var(--kira-text, #f4f0ff);
+  background: var(--kira-surface-raised, rgba(12, 10, 25, .7));
+  border: 1px solid var(--kira-border, rgba(220, 210, 255, .2));
+  border-radius: .75rem;
+  font: .84rem/1.5 "Cascadia Code", Consolas, monospace;
+  direction: ltr;
+  text-align: left;
+}
+.kira-setting-structure textarea:focus-visible {
+  outline: 3px solid var(--kira-focus, #c8aaff);
+  outline-offset: 2px;
+}
+@media (max-width: 580px) {
+  .kira-setting-array__add,
+  .kira-setting-array__item {
+    align-items: stretch;
+    flex-direction: column;
+  }
+}
