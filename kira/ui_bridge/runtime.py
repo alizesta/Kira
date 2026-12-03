@@ -75,6 +75,8 @@ class UIBridgeRuntime:
             "mcp_registry": getattr(services, "mcp_registry", None),
             "settings": getattr(services, "settings", {}),
             "coding_agent": getattr(services, "coding_agent_application_service", None),
+            "code_chat": getattr(getattr(context, "views", None), "code_chat", None),
+            "session_manager": getattr(services, "session_manager", None),
             "tool_agent": getattr(services, "tool_agent", None),
             "console_log_capture": getattr(services, "console_log_capture", None),
             "code_activity": getattr(getattr(context, "views", None), "kode_activity", None),
