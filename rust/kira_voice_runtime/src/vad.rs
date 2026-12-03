@@ -477,6 +477,12 @@ impl VadSegmenter {
     pub fn noise_floor(&self) -> f32 { self.noise }
     pub fn set_noise_reduction_enabled(&mut self, enabled: bool) { self.noise_reduction_enabled = enabled; }
 
+    /// Move an active utterance to a new playback generation without discarding
+    /// its captured speech. Used when a barge-in invalidates stale TTS frames.
+    pub fn advance_turn_epoch(&mut self, turn_epoch: u64) {
+        self.active_turn_epoch = Some(turn_epoch);
+    }
+
     /// Update the output reference before processing the next input frame.
     /// The value must use the same normalized amplitude scale as the microphone.
     pub fn set_playback_reference(&mut self, speaking: bool, output_level: f32) {
