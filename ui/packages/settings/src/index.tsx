@@ -192,22 +192,30 @@ function SettingEditor({
   </div>;
 }
 
-export function SettingsWorkspace({
-  client, characterId, initialGroup = "appearance"
-}: {
+export interface SettingsWorkspaceProps {
   client: SettingsClient;
   characterId?: string;
   initialGroup?: SettingGroup | "help";
-}) {
+  visibleGroups?: Array<SettingGroup | "help">;
+}
+
+export function SettingsWorkspace({
+  client, characterId, initialGroup = "appearance", visibleGroups
+}: SettingsWorkspaceProps) {
   const { locale, direction, setHighContrast, setReduceTransparency, setReduceMotion, setFontScale } = useI18n();
   const fa = locale === "fa";
   const [catalog, setCatalog] = useState<SettingSpec[]>([]);
+  const [searchCatalog, setSearchCatalog] = useState<SettingSpec[] | null>(null);
   const [values, setValues] = useState<Record<string, unknown>>({});
   const [group, setGroup] = useState<SettingGroup | "help">(initialGroup);
   const [query, setQuery] = useState("");
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState("");
   const [loadError, setLoadError] = useState("");
+  const availableGroups = useMemo(
+    () => visibleGroups ? GROUPS.filter(item => visibleGroups.includes(item.id)) : GROUPS,
+    [visibleGroups]
+  );
 
   const loadCatalog = useCallback(async () => {
     setLoadError("");
@@ -230,27 +238,54 @@ export function SettingsWorkspace({
 
   useEffect(() => { void loadCatalog(); }, [loadCatalog]);
 
+  useEffect(() => {
+    const normalized = query.trim();
+    if (!normalized) {
+      setSearchCatalog(null);
+      return;
+    }
+    let active = true;
+    void client.search(normalized, 200).then(results => {
+      if (active) setSearchCatalog(results);
+    }).catch(error => {
+      if (active) setLoadError(error instanceof Error ? error.message : String(error));
+    });
+    return () => { active = false; };
+  }, [client, query]);
+
   const visibleSpecs = useMemo(() => {
+    const source = searchCatalog ?? catalog;
     const normalized = query.trim().toLocaleLowerCase();
-    return catalog.filter(spec => spec.group === group && (
+    return source.filter(spec => spec.group === group && (
       !normalized || [fieldLabel(spec, fa), spec.key, spec.group].join(" ").toLocaleLowerCase().includes(normalized)
     ));
-  }, [catalog, group, query, fa]);
+  }, [catalog, searchCatalog, group, query, fa]);
 
   useEffect(() => {
     if (group === "help" || catalog.length === 0) return;
     let active = true;
+    const readable = catalog.filter(spec => spec.group === group && !spec.sensitive);
+    const keys = readable.map(spec => spec.key);
     setBusy(true);
-    void loadValues(catalog.filter(spec => spec.group === group))
-      .then(() => { if (active) setBusy(false); })
-      .catch(error => {
-        if (active) {
-          setLoadError(error instanceof Error ? error.message : String(error));
-          setBusy(false);
-        }
-      });
+    if (keys.length === 0) {
+      setValues({});
+      setBusy(false);
+      return () => { active = false; };
+    }
+    void client.get(keys, characterId).then(snapshot => {
+      if (active) {
+        setValues(snapshot);
+        setBusy(false);
+      }
+    }).catch(error => {
+      if (active) {
+        setLoadError(error instanceof Error ? error.message : String(error));
+        setBusy(false);
+      }
+    });
     return () => { active = false; };
-  }, [catalog, group, loadValues]);
+  }, [catalog, group, client, characterId]);
+
 
   useEffect(() => {
     if (values.ui_high_contrast !== undefined) setHighContrast(Boolean(values.ui_high_contrast));
@@ -324,7 +359,7 @@ export function SettingsWorkspace({
     }
   };
 
-  const tabs = GROUPS.map(item => ({ id: item.id, label: fa ? item.fa : item.en }));
+  const tabs = availableGroups.map(item => ({ id: item.id, label: fa ? item.fa : item.en }));
   const style = { "--kira-settings-direction": direction } as CSSProperties;
 
   return <section className="kira-settings" dir={direction} style={style}>
@@ -368,4 +403,42 @@ export function SettingsWorkspace({
     </GlassPanel>}
     {status && <p className="kira-settings__status" role="status">{status}</p>}
   </section>;
+}
+
+type SettingsPageProps = Omit<SettingsWorkspaceProps, "initialGroup" | "visibleGroups">;
+
+export function AppearanceSettingsPage(props: SettingsPageProps) {
+  return <SettingsWorkspace {...props} initialGroup="appearance" visibleGroups={["appearance"]} />;
+}
+
+export function AssistantSettingsPage(props: SettingsPageProps) {
+  return <SettingsWorkspace {...props} initialGroup="assistant" visibleGroups={["assistant"]} />;
+}
+
+export function CharactersSettingsPage(props: SettingsPageProps) {
+  return <SettingsWorkspace {...props} initialGroup="characters" visibleGroups={["characters"]} />;
+}
+
+export function ConnectionsSettingsPage(props: SettingsPageProps) {
+  return <SettingsWorkspace {...props} initialGroup="connections" visibleGroups={["connections"]} />;
+}
+
+export function EyeVisionSettingsPage(props: SettingsPageProps) {
+  return <SettingsWorkspace {...props} initialGroup="eye" visibleGroups={["eye"]} />;
+}
+
+export function NewsSettingsPage(props: SettingsPageProps) {
+  return <SettingsWorkspace {...props} initialGroup="news" visibleGroups={["news"]} />;
+}
+
+export function PreferencesSettingsPage(props: SettingsPageProps) {
+  return <SettingsWorkspace {...props} initialGroup="preferences" visibleGroups={["preferences"]} />;
+}
+
+export function SkillsSettingsPage(props: SettingsPageProps) {
+  return <SettingsWorkspace {...props} initialGroup="skills" visibleGroups={["skills"]} />;
+}
+
+export function HelpSettingsPage(props: SettingsPageProps) {
+  return <SettingsWorkspace {...props} initialGroup="help" visibleGroups={["help"]} />;
 }
