@@ -189,3 +189,30 @@ KSE-00/KSE-00.5/KSE-01 must record, not guess:
 - Retention, encryption and privacy constraints for diagnostics and repair evidence.
 
 No new database, message broker, framework, sandbox package or IPC stack is approved by this document. Any such choice requires repository evidence, dependency/license review, threat analysis and owner approval.
+
+## 13. Optimization decisions and complexity budget
+
+The reference architecture is intentionally optimized for a single-user Windows desktop application, not a cloud fleet. The first implementation is a **modular monolith with isolated execution/recovery boundaries**.
+
+| Area | Optimized decision | Reason / guardrail |
+|---|---|---|
+| Python runtime | Keep intelligence, planning, deterministic policy evaluation, ACI dispatch and orchestration in the existing Kira process as modules. | Avoid a second application, duplicated startup and cross-process overhead. Preserve module contracts and independent testability. |
+| Rust runtime | One minimal independent Recovery Supervisor. | Security/recovery boundary must survive failure or compromise of editable Python runtime. Do not duplicate orchestration or LLM policy. |
+| Worker lifecycle | On-demand isolated worker per approved job; batch related commands inside that job where safe. | Avoid one process per tool call while retaining disposable isolation and bounded resources. |
+| ACI | Typed in-process Python facade; process crossing only for worker/supervisor. | Minimize IPC latency and schema duplication; keep authorization and audit on every action. |
+| Persistence | Preserve existing stores. Add at most one isolated KSE operational store if repository audit proves current stores cannot meet isolation/transaction/backup needs. | Avoid both contaminating character memory and creating a database per subsystem. No assumption that SQLite is automatically correct. |
+| Events | Durable KSE lifecycle/security journal only; bounded in-process transient dispatcher. | No full application event sourcing or mandatory message broker. Existing structured logs remain diagnostic logs. |
+| Outbox | Use only for a proven atomic handoff between separately owned stores. | A single transaction is simpler when state and audit share one KSE store. |
+| Repository intelligence | Revision-pinned, incremental, rebuildable symbol/dependency index; no vector database initially. | Deterministic symbol search first; add embeddings only if measured recall/latency needs justify it. |
+| Concurrency | One active writer per repository; bounded parallel read-only analysis. | Avoid merge races, stale snapshots and duplicate external side effects. |
+| Scheduling | Reuse existing Kira lifecycle/background facilities; no separate always-on scheduler in the initial desktop version. | Lower idle cost and fewer recovery states. |
+| Observability | Correlation IDs in existing logs; bounded metrics in process. | Avoid a parallel logging/telemetry stack. |
+
+### Explicit complexity ceilings
+
+Initial topology is the existing Kira process + one independent Rust supervisor + zero or one on-demand worker per active execution job. No mandatory Kafka/RabbitMQ/Redis, Kubernetes, service mesh, vector database, cloud control plane, microservices, CQRS split or plugin marketplace.
+
+Do not introduce an additional process, database, broker, dependency or daemon unless the design record states: (1) measured bottleneck or concrete security boundary, (2) expected benefit, (3) operational/upgrade owner, (4) Windows packaging and permission model, (5) failure and rollback behavior, and (6) owner approval.
+
+Security boundaries are not optimization targets: the independent supervisor and isolated worker cannot be collapsed into the editable Python process merely to reduce complexity.
+
