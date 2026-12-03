@@ -1,0 +1,373 @@
+"""Static Python types for the KSE v1 wire contracts.
+
+JSON Schema files remain the canonical runtime/wire contract. These TypedDicts
+provide editor and type-checker support; they deliberately perform no runtime
+authorization or validation.
+"""
+from __future__ import annotations
+
+from typing import Any, Literal, NotRequired, TypedDict
+
+SchemaVersion = Literal["1.0"]
+Identifier = str
+Sha256 = str
+Timestamp = str
+
+Capability = Literal[
+    "repository.read", "repository.stage_write", "process.execute_bounded",
+    "tests.invoke", "package.metadata.read", "update.download_approved",
+    "deployment.activate", "recovery.execute", "network.egress", "secret.lease",
+]
+PolicyOutcome = Literal["DENY", "ALLOW", "REQUIRE_APPROVAL"]
+LifecycleState = Literal[
+    "OBSERVED", "DIAGNOSED", "PLANNED", "STAGED", "AWAITING_APPROVAL",
+    "VALIDATING", "READY", "ACTIVATING", "HEALTHY", "ROLLED_BACK",
+    "FAILED", "CANCELLED",
+]
+ToolErrorCode = Literal[
+    "INVALID_SCHEMA", "UNKNOWN_TOOL", "POLICY_DENIED", "APPROVAL_REQUIRED",
+    "APPROVAL_STALE", "GRANT_EXPIRED", "RESOURCE_OUT_OF_SCOPE",
+    "DEADLINE_EXCEEDED", "CANCELLED", "REVISION_CONFLICT",
+    "AUDIT_UNAVAILABLE", "UNKNOWN_OUTCOME", "SANDBOX_UNAVAILABLE",
+    "SECRET_LEASE_INVALID", "INTERNAL_FAILURE",
+]
+
+
+class EvidenceRef(TypedDict):
+    ref_id: Identifier
+    kind: Literal["log", "file", "commit", "tool_result", "validation", "event", "metric"]
+    revision: NotRequired[str]
+    sha256: NotRequired[Sha256]
+    uri: NotRequired[str]
+
+
+class ResourceScope(TypedDict):
+    resource_type: Literal[
+        "repository", "path", "process", "network_destination", "package",
+        "deployment", "secret_reference", "character",
+    ]
+    resource_id: Identifier
+    revision: NotRequired[str]
+    path_prefixes: NotRequired[list[str]]
+    destinations: NotRequired[list[str]]
+
+
+class ResourceLimits(TypedDict, total=False):
+    max_duration_ms: int
+    max_output_bytes: int
+    max_memory_bytes: int
+    max_cpu_percent: int
+    max_processes: int
+    max_network_bytes: int
+    max_file_changes: int
+
+
+class HealthComponent(TypedDict):
+    component_id: Identifier
+    status: Literal["HEALTHY", "DEGRADED", "UNHEALTHY", "UNKNOWN"]
+    reason_code: NotRequired[str]
+    evidence_refs: NotRequired[list[EvidenceRef]]
+
+
+class HealthSnapshot(TypedDict):
+    schema_version: SchemaVersion
+    snapshot_id: Identifier
+    captured_at: Timestamp
+    overall: Literal["HEALTHY", "DEGRADED", "UNHEALTHY", "UNKNOWN"]
+    components: list[HealthComponent]
+    correlation_id: Identifier
+    source_revision: NotRequired[str]
+
+
+class DiagnosticFinding(TypedDict):
+    schema_version: SchemaVersion
+    finding_id: Identifier
+    severity: Literal["CRITICAL", "HIGH", "MEDIUM", "LOW", "INFO"]
+    confidence: float
+    status: Literal["CONFIRMED", "LIKELY", "HYPOTHESIS", "REFUTED"]
+    summary: str
+    source_revision: str
+    evidence_refs: list[EvidenceRef]
+    created_at: Timestamp
+    correlation_id: Identifier
+    failure_scenario: NotRequired[str]
+    affected_components: NotRequired[list[Identifier]]
+
+
+class ChangeStep(TypedDict):
+    step_id: Identifier
+    description: str
+    risk: Literal["LOW", "MEDIUM", "HIGH", "CRITICAL"]
+    required_capabilities: list[str]
+
+
+class ChangePlan(TypedDict):
+    schema_version: SchemaVersion
+    plan_id: Identifier
+    base_revision: str
+    goal: str
+    steps: list[ChangeStep]
+    affected_paths: list[str]
+    required_approvals: list[str]
+    plan_sha256: Sha256
+    created_at: Timestamp
+    correlation_id: Identifier
+
+
+class PatchFile(TypedDict):
+    path: str
+    operation: Literal["ADD", "MODIFY", "DELETE", "RENAME"]
+    base_blob_sha: NotRequired[str]
+    new_blob_sha: NotRequired[str]
+    diff_sha256: NotRequired[Sha256]
+
+
+class PatchManifest(TypedDict):
+    schema_version: SchemaVersion
+    patch_id: Identifier
+    base_revision: str
+    head_revision: str
+    files: list[PatchFile]
+    patch_sha256: Sha256
+    protected_paths_touched: list[str]
+    created_at: Timestamp
+    correlation_id: Identifier
+
+
+class ValidationCheck(TypedDict):
+    check_id: Identifier
+    status: Literal["PASS", "FAIL", "BLOCKED", "NOT_RUN", "INCONCLUSIVE"]
+    detail: NotRequired[str]
+    evidence_refs: NotRequired[list[EvidenceRef]]
+
+
+class ValidationReport(TypedDict):
+    schema_version: SchemaVersion
+    report_id: Identifier
+    patch_sha256: Sha256
+    mode: Literal["STATIC", "ISOLATED", "OWNER_LOCAL", "SHADOW_REPLAY"]
+    status: Literal["PASS", "FAIL", "BLOCKED", "NOT_RUN", "INCONCLUSIVE"]
+    checks: list[ValidationCheck]
+    started_at: Timestamp
+    completed_at: Timestamp
+    correlation_id: Identifier
+    source_revision: NotRequired[str]
+
+
+class DeploymentRecord(TypedDict):
+    schema_version: SchemaVersion
+    deployment_id: Identifier
+    candidate_revision: str
+    manifest_sha256: Sha256
+    phase: Literal[
+        "PREPARED", "VERIFIED", "SNAPSHOTTED", "ACTIVATION_PENDING",
+        "ACTIVE_CANDIDATE", "HEALTHY", "ROLLBACK_PENDING",
+        "KNOWN_GOOD_ACTIVE", "REPORTED",
+    ]
+    started_at: Timestamp
+    updated_at: Timestamp
+    correlation_id: Identifier
+    previous_revision: NotRequired[str]
+    activation_ref: NotRequired[str]
+    health_report_id: NotRequired[Identifier]
+
+
+class RollbackRecord(TypedDict):
+    schema_version: SchemaVersion
+    rollback_id: Identifier
+    deployment_id: Identifier
+    reason_code: str
+    recovery_status: Literal["RESTORED", "PARTIAL", "BLOCKED", "FAILED"]
+    user_data_modified: bool
+    started_at: Timestamp
+    completed_at: Timestamp
+    evidence_refs: list[EvidenceRef]
+    correlation_id: Identifier
+    failed_revision: NotRequired[str]
+    restored_revision: NotRequired[str]
+
+
+class CapabilityGrant(TypedDict):
+    schema_version: SchemaVersion
+    grant_id: Identifier
+    subject: Identifier
+    capability: Capability
+    action: str
+    resource_scope: ResourceScope
+    limits: ResourceLimits
+    purpose: str
+    issued_at: Timestamp
+    expires_at: Timestamp
+    policy_version: str
+    correlation_id: Identifier
+    issuer: Identifier
+    signature_ref: EvidenceRef
+    approval_id: NotRequired[Identifier]
+    plan_sha256: NotRequired[Sha256]
+
+
+class PolicyDecision(TypedDict):
+    schema_version: SchemaVersion
+    decision_id: Identifier
+    outcome: PolicyOutcome
+    subject: Identifier
+    action: str
+    resource_scope: ResourceScope
+    matched_rule_ids: list[Identifier]
+    policy_version: str
+    reason_code: str
+    correlation_id: Identifier
+    evaluated_at: Timestamp
+    limits: NotRequired[ResourceLimits]
+    expires_at: NotRequired[Timestamp]
+    approval_id: NotRequired[Identifier]
+    plan_sha256: NotRequired[Sha256]
+
+
+class ApprovalRecord(TypedDict):
+    schema_version: SchemaVersion
+    approval_id: Identifier
+    actor_id: Identifier
+    decision_id: Identifier
+    plan_sha256: Sha256
+    scope: ResourceScope
+    approved_actions: list[str]
+    approved_at: Timestamp
+    expires_at: Timestamp
+    reason: NotRequired[str]
+    consumed_at: NotRequired[Timestamp]
+
+
+class ToolRequest(TypedDict):
+    schema_version: SchemaVersion
+    request_id: Identifier
+    tool_id: Identifier
+    tool_version: str
+    actor_id: Identifier
+    arguments: dict[str, Any]
+    resource_scope: ResourceScope
+    policy_decision_id: Identifier
+    deadline: Timestamp
+    correlation_id: Identifier
+    capability_grant_id: NotRequired[Identifier]
+    idempotency_key: NotRequired[Identifier]
+    causation_id: NotRequired[Identifier]
+
+
+class ToolResult(TypedDict):
+    schema_version: SchemaVersion
+    request_id: Identifier
+    status: Literal[
+        "SUCCEEDED", "PARTIAL", "DENIED", "INVALID_REQUEST", "TIMED_OUT",
+        "CANCELLED", "CONFLICT", "UNAVAILABLE", "FAILED", "UNKNOWN_OUTCOME",
+    ]
+    safe_message: str
+    started_at: Timestamp
+    completed_at: Timestamp
+    correlation_id: Identifier
+    error_code: NotRequired[ToolErrorCode]
+    output_ref: NotRequired[EvidenceRef]
+    evidence_refs: NotRequired[list[EvidenceRef]]
+
+
+class SecretLease(TypedDict):
+    schema_version: SchemaVersion
+    lease_id: Identifier
+    secret_ref: Identifier
+    subject: Identifier
+    audience: str
+    resource_scope: ResourceScope
+    permitted_operation: str
+    issued_at: Timestamp
+    expires_at: Timestamp
+    correlation_id: Identifier
+    approval_id: NotRequired[Identifier]
+    revocation_id: NotRequired[Identifier]
+
+
+class SandboxExecution(TypedDict):
+    schema_version: SchemaVersion
+    job_id: Identifier
+    profile: Literal["READ_ONLY", "RESTRICTED_WORKER", "APPCONTAINER", "DISPOSABLE_VM"]
+    executable: str
+    arguments: list[str]
+    working_root: str
+    allowed_paths: list[str]
+    environment_allowlist: list[str]
+    limits: ResourceLimits
+    network_policy: Literal["DENY_ALL", "ALLOWLIST_ONLY"]
+    deadline: Timestamp
+    grant_id: Identifier
+    correlation_id: Identifier
+
+
+class EventEnvelope(TypedDict):
+    schema_version: SchemaVersion
+    event_id: Identifier
+    aggregate_type: str
+    aggregate_id: Identifier
+    sequence: int
+    event_type: str
+    event_schema_version: str
+    producer: str
+    occurred_at: Timestamp
+    correlation_id: Identifier
+    sensitivity: Literal["PUBLIC", "INTERNAL", "PRIVATE", "SECRET_REFERENCE"]
+    causation_id: NotRequired[Identifier]
+    payload_ref: NotRequired[EvidenceRef]
+    idempotency_key: NotRequired[Identifier]
+
+
+class RepairRecord(TypedDict):
+    schema_version: SchemaVersion
+    record_id: Identifier
+    fault_signature: str
+    component: str
+    source_revision: str
+    platform: str
+    evidence_refs: list[EvidenceRef]
+    confidence: float
+    preconditions: list[str]
+    provenance: str
+    approval_state: Literal[
+        "CANDIDATE", "EVIDENCE_BACKED", "OWNER_APPROVED", "ALLOWLISTED",
+        "DEPRECATED", "REVOKED",
+    ]
+    created_at: Timestamp
+    correlation_id: Identifier
+    environment_scope: NotRequired[dict[str, Any]]
+    reproduction: NotRequired[str]
+    permitted_action: NotRequired[str]
+    patch_sha256: NotRequired[Sha256]
+    validation_refs: NotRequired[list[EvidenceRef]]
+    regression_refs: NotRequired[list[EvidenceRef]]
+    rollback_result: NotRequired[Literal["NOT_ATTEMPTED", "RESTORED", "PARTIAL", "FAILED"]]
+    expires_at: NotRequired[Timestamp]
+
+
+class EvaluationResult(TypedDict):
+    schema_version: SchemaVersion
+    evaluation_id: Identifier
+    corpus_id: Identifier
+    scenario_id: Identifier
+    source_revision: str
+    expected_outcome: str
+    observed_outcome: str
+    result: Literal["PASS", "FAIL", "INCONCLUSIVE", "NOT_RUN"]
+    metrics: dict[str, float]
+    evidence_refs: list[EvidenceRef]
+    autonomy_gate: Literal["NO_CHANGE", "ELIGIBLE_FOR_REVIEW", "REJECTED"]
+    evaluated_at: Timestamp
+    correlation_id: Identifier
+    corpus_version: NotRequired[str]
+    environment: NotRequired[str]
+
+
+__all__ = [
+    "ApprovalRecord", "Capability", "CapabilityGrant", "ChangePlan",
+    "DeploymentRecord", "DiagnosticFinding", "EventEnvelope", "EvaluationResult",
+    "EvidenceRef", "HealthSnapshot", "LifecycleState", "PatchManifest",
+    "PolicyDecision", "PolicyOutcome", "RepairRecord", "ResourceLimits",
+    "ResourceScope", "RollbackRecord", "SandboxExecution", "SecretLease",
+    "ToolErrorCode", "ToolRequest", "ToolResult", "ValidationReport",
+]
