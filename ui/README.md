@@ -4,7 +4,7 @@ Production-oriented React/TypeScript foundation, isolated from the legacy Qt UI 
 
 ## Workspaces
 - `packages/tokens` — semantic design tokens and Kira/Ren/Mika palettes.
-- `packages/glass` — centralized glass material and L3 primitives (panel/card/button/field/tabs/switch/slider/select/segmented/dialog/sheet/menu/progress).
+- `packages/glass` — centralized glass material and L3 primitives (panel/card/button/field/tabs/switch/slider/select/segmented/dialog/sheet/menu/progress), with Glisse-backed optical tiers.
 - `packages/icons` — custom neon SVG icon set.
 - `packages/i18n` — Persian/English provider with RTL/LTR direction.
 - `catalogue` — local visual review surface for characters, glass tiers and component groups.
@@ -17,9 +17,9 @@ All versions are pinned exactly. Direct dependencies:
 | @types/react / @types/react-dom | 19.2.14 / 19.2.3 | MIT | Type declarations |
 | typescript | 5.9.3 | Apache-2.0 | Type checking |
 | vite | 8.4.1 | MIT | Bundler/dev server |
-| @vitejs/plugin-react | 6.3.1 | MIT | React transform |
+| @vitejs/plugin-react | 6.3.1 | MIT | React transform |\n| glisse | 1.0.1 | MIT | Refractive glass surface for `refraction` and `dispersion` tiers |
 
-Workspace packages are private first-party code. The spike-only Glisse dependency is not imported by production packages. No Python runtime dependency or legacy startup path is changed.
+Workspace packages are private first-party code. Glisse 1.0.1 is used only by `@kira/glass` for the refraction and dispersion surface layers; it is not used as a replacement for Kira-owned controls. No Python runtime dependency or legacy startup path is changed.
 
 ## Commands
 From this directory: `npm install`, `npm run typecheck`, `npm run build`, `npm run dev`.
