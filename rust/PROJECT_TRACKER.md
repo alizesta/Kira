@@ -29,10 +29,10 @@
 18. **Evidence-based improvement:** Performance changes require reproducible before/after measurements and regression evidence. Do not optimize from guesses or claim model-weight/self-intelligence improvement.
 19. **Failure containment:** Timeouts, malformed model output, process crashes, corrupted manifests and partial writes must fail closed, preserve the known-good version and produce a typed diagnostic.
 20. **No CI quota use:** Never trigger or rerun GitHub Actions unless the owner separately requests it.
-13. **Complexity budget:** Prefer a modular monolith. Do not add microservices, brokers, vector databases, duplicate schedulers/loggers/provider gateways or per-module databases without measured need, owner approval and a Windows operations/rollback plan.
-14. **State/event boundaries:** Do not event-source all of Kira. Persist only KSE checkpoints, approvals, privileged-action audit, deployment and recovery transitions. Existing structured logs remain the diagnostic log; transient telemetry is bounded and in-process.
-15. **Process boundaries:** Keep Python intelligence/control modules in the existing Kira process. Preserve one independent minimal Rust supervisor and on-demand isolated workers; never collapse these security boundaries for convenience.
-21. **Language allocation:** Follow the approved Python + Rust ownership section below. KSE-00 validates it against the real repository and KSE-01 formalizes contracts; no broad migration or new storage/IPC stack without evidence and owner approval.
+21. **Complexity budget:** Prefer a modular monolith. Do not add microservices, brokers, vector databases, duplicate schedulers/loggers/provider gateways or per-module databases without measured need, owner approval and a Windows operations/rollback plan.
+22. **State/event boundaries:** Do not event-source all of Kira. Persist only KSE checkpoints, approvals, privileged-action audit, deployment and recovery transitions. Existing structured logs remain the diagnostic log; transient telemetry is bounded and in-process.
+23. **Process boundaries:** Keep Python intelligence/control modules in the existing Kira process. Preserve one independent minimal Rust supervisor and on-demand isolated workers; never collapse these security boundaries for convenience.
+24. **Language allocation:** Follow the approved Python + Rust ownership section below. KSE-00 validates it against the real repository and KSE-01 formalizes contracts; no broad migration or new storage/IPC stack without evidence and owner approval.
 
 ## Agent ownership and task sequencing
 
@@ -452,7 +452,7 @@ Promotion is explicit, capability-specific and reversible. A global autonomous-m
 
 ### Required end-to-end operation
 
-Observe → correlate evidence → diagnose → propose plan → deterministic policy decision → obtain owner approval when required → execute through ACI in isolation → validate → stage deployment → supervisor activation → health gate → commit or rollback → append audit/event record → report.
+Observe → correlate evidence → diagnose → propose plan → persist policy decision/approval and action intent → execute through ACI in isolation → validate → stage deployment → supervisor activation → health gate → commit or rollback → persist outcome/recovery record → report.
 
 Only state transitions with external side effects, approvals, privileged actions or deployment/recovery need durable checkpoints. Other telemetry may be dropped with a degraded-health signal. Missing durable audit blocks the protected action; it does not stop normal read-only conversation.
 
