@@ -117,12 +117,38 @@ $csvPath = Join-Path $root "kira-ui-$phaseSafe-$stamp.csv"
 $metadataPath = Join-Path $root "kira-ui-$phaseSafe-$stamp.environment.json"
 $summaryPath = Join-Path $root "kira-ui-$phaseSafe-$stamp.summary.json"
 
+function Get-TargetProcessGroup {
+    param([int]$RootProcessId)
+    $inventory = @(Get-CimInstance Win32_Process -Property ProcessId, ParentProcessId)
+    $ids = New-Object "System.Collections.Generic.HashSet[int]"
+    [void]$ids.Add($RootProcessId)
+    $changed = $true
+    while ($changed) {
+        $changed = $false
+        foreach ($item in $inventory) {
+            if ($ids.Contains([int]$item.ParentProcessId) -and $ids.Add([int]$item.ProcessId)) {
+                $changed = $true
+            }
+        }
+    }
+    $group = @()
+    foreach ($id in $ids) {
+        $process = Get-Process -Id $id -ErrorAction SilentlyContinue
+        if ($process) { $group += $process }
+    }
+    return ,$group
+}
+
 function Read-ProcessGpuUsage {
-    param([int]$TargetProcessId)
+    param([int[]]$TargetProcessIds)
     try {
         $counter = Get-Counter -Counter "\GPU Engine(*)\Utilization Percentage" -MaxSamples 1 -ErrorAction Stop
         $matched = @($counter.CounterSamples | Where-Object {
-            $_.InstanceName -match "(?i)(?:^|_)pid_$TargetProcessId(?:_|$)"
+            if ($_.InstanceName -match "(?i)(?:^|_)pid_(\d+)(?:_|$)") {
+                $TargetProcessIds -contains [int]$Matches[1]
+            } else {
+                $false
+            }
         })
         if ($matched.Count -eq 0) {
             return [ordered]@{ available = $true; totalEnginePercent = $null; engines = @() }
@@ -176,30 +202,51 @@ function Get-MetricSummary {
 
 $initial = Get-Process -Id $ProcessId -ErrorAction Stop
 $processStart = $initial.StartTime
-$previousCpu = [double]$initial.CPU
+$initialGroup = @(Get-TargetProcessGroup -RootProcessId $ProcessId)
+$previousCpuByPid = @{}
+foreach ($process in $initialGroup) {
+    $previousCpuByPid[[string]$process.Id] = [double]$process.CPU
+}
 $previousSampleTime = Get-Date
 $startTime = $previousSampleTime
 $endAt = $previousSampleTime.AddSeconds($DurationSeconds)
 $rows = [System.Collections.Generic.List[object]]::new()
 $gpuCounterAvailable = $true
 $gpuCounterError = $null
+$lastProcessTree = $initialGroup
 
-Write-Host "Sampling PID $ProcessId ($($initial.ProcessName)) for $DurationSeconds seconds."
+Write-Host "Sampling process tree rooted at PID $ProcessId ($($initial.ProcessName)) for $DurationSeconds seconds."
 Write-Host "Phase: $Phase | Interval: $IntervalMilliseconds ms"
+Write-Host "Child QtWebEngine/WebView2 renderer and GPU processes are included when parented to the root process."
 Write-Host "Keep the target UI in the requested workload state during the capture."
 
 while ((Get-Date) -lt $endAt) {
     Start-Sleep -Milliseconds $IntervalMilliseconds
     $sampleTime = Get-Date
-    $current = Get-Process -Id $ProcessId -ErrorAction SilentlyContinue
-    if (-not $current) {
-        Write-Warning "Target process exited before the capture ended."
+    $currentGroup = @(Get-TargetProcessGroup -RootProcessId $ProcessId)
+    if (-not ($currentGroup | Where-Object { $_.Id -eq $ProcessId })) {
+        Write-Warning "Target root process exited before the capture ended."
         break
     }
 
     $elapsedSeconds = [Math]::Max(0.001, ($sampleTime - $previousSampleTime).TotalSeconds)
-    $cpuPercent = [Math]::Max(0, (($current.CPU - $previousCpu) / $elapsedSeconds / $logicalProcessors) * 100)
-    $gpu = Read-ProcessGpuUsage -TargetProcessId $ProcessId
+    $cpuDelta = 0.0
+    $currentCpuByPid = @{}
+    foreach ($process in $currentGroup) {
+        $pidKey = [string]$process.Id
+        $cpuNow = [double]$process.CPU
+        if ($previousCpuByPid.ContainsKey($pidKey)) {
+            $cpuDelta += [Math]::Max(0, ($cpuNow - [double]$previousCpuByPid[$pidKey]))
+        }
+        $currentCpuByPid[$pidKey] = $cpuNow
+    }
+    $cpuPercent = [Math]::Max(0, (($cpuDelta / $elapsedSeconds / $logicalProcessors) * 100))
+    $processIds = @($currentGroup | ForEach-Object { $_.Id } | Sort-Object)
+    $workingSetBytes = ($currentGroup | Measure-Object -Property WorkingSet64 -Sum).Sum
+    $privateBytes = ($currentGroup | Measure-Object -Property PrivateMemorySize64 -Sum).Sum
+    $threadCount = ($currentGroup | ForEach-Object { $_.Threads.Count } | Measure-Object -Sum).Sum
+    $handleCount = ($currentGroup | Measure-Object -Property HandleCount -Sum).Sum
+    $gpu = Read-ProcessGpuUsage -TargetProcessIds $processIds
     if (-not $gpu.available) {
         $gpuCounterAvailable = $false
         if (-not $gpuCounterError) { $gpuCounterError = $gpu.error }
@@ -209,18 +256,21 @@ while ((Get-Date) -lt $endAt) {
         timestamp = $sampleTime.ToString("o")
         phase = $Phase
         elapsedSeconds = [Math]::Round(($sampleTime - $startTime).TotalSeconds, 3)
+        processCount = $currentGroup.Count
+        processIds = ($processIds -join ",")
         cpuPercentOfTotalMachine = [Math]::Round($cpuPercent, 3)
-        workingSetMB = [Math]::Round($current.WorkingSet64 / 1MB, 2)
-        privateBytesMB = [Math]::Round($current.PrivateMemorySize64 / 1MB, 2)
-        threads = $current.Threads.Count
-        handles = $current.HandleCount
+        workingSetMB = [Math]::Round([double]$workingSetBytes / 1MB, 2)
+        privateBytesMB = [Math]::Round([double]$privateBytes / 1MB, 2)
+        threads = [int]$threadCount
+        handles = [int]$handleCount
         processAgeSeconds = [Math]::Round(($sampleTime - $processStart).TotalSeconds, 1)
         gpuEnginePercentSummed = $gpu.totalEnginePercent
         gpuEngineCount = $gpu.engines.Count
     })
 
-    $previousCpu = [double]$current.CPU
+    $previousCpuByPid = $currentCpuByPid
     $previousSampleTime = $sampleTime
+    $lastProcessTree = $currentGroup
     Write-Progress -Activity "Kira UI performance capture" -Status "$($rows.Count) samples ($Phase)" -PercentComplete ([Math]::Min(100, (($DurationSeconds - ($endAt - (Get-Date)).TotalSeconds) / $DurationSeconds) * 100))
 }
 
@@ -241,6 +291,9 @@ $metadata = [ordered]@{
         executable = $initial.Path
         startTime = $processStart.ToString("o")
         ageAtCaptureEndSeconds = [Math]::Round(((Get-Date) - $processStart).TotalSeconds, 1)
+        includedDescendants = @($lastProcessTree | ForEach-Object {
+            [ordered]@{ id = $_.Id; name = $_.ProcessName; executable = $_.Path }
+        })
     }
     workload = [ordered]@{
         durationRequestedSeconds = $DurationSeconds
@@ -282,10 +335,10 @@ $summary = [ordered]@{
     phase = $Phase
     processId = $ProcessId
     sampleCount = $rows.Count
-    cpuPercentOfTotalMachine = Get-MetricSummary -Rows $rows.ToArray() -Property "cpuPercentOfTotalMachine"
-    workingSetMB = Get-MetricSummary -Rows $rows.ToArray() -Property "workingSetMB"
-    privateBytesMB = Get-MetricSummary -Rows $rows.ToArray() -Property "privateBytesMB"
-    gpuEnginePercentSummed = Get-MetricSummary -Rows $rows.ToArray() -Property "gpuEnginePercentSummed"
+    cpuPercentOfTotalMachine = (Get-MetricSummary -Rows $rows.ToArray() -Property "cpuPercentOfTotalMachine")
+    workingSetMB = (Get-MetricSummary -Rows $rows.ToArray() -Property "workingSetMB")
+    privateBytesMB = (Get-MetricSummary -Rows $rows.ToArray() -Property "privateBytesMB")
+    gpuEnginePercentSummed = (Get-MetricSummary -Rows $rows.ToArray() -Property "gpuEnginePercentSummed")
     note = "GPU values are per-process engine sums, not overall adapter utilization."
     csv = [System.IO.Path]::GetFileName($csvPath)
     environment = [System.IO.Path]::GetFileName($metadataPath)
