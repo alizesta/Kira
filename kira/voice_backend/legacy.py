@@ -124,7 +124,7 @@ class LegacyVoiceBackend:
             if callable(configure):
                 configure(settings)
         self._clock = clock
-        self._events: queue.SimpleQueue[VoiceEvent] = queue.SimpleQueue()
+        self._events: queue.Queue[VoiceEvent] = queue.Queue(maxsize=2048)
         self._speaker_connections: list[tuple[Any, Callable[..., Any]]] = []
         self._listener_connections: list[tuple[Any, Callable[..., Any]]] = []
         self._mic_test_listener = None
@@ -133,8 +133,18 @@ class LegacyVoiceBackend:
         self._connect_speaker_events()
 
     def _emit(self, event_type: str, **details: Any) -> None:
+        event = VoiceEvent(event_type, dict(details), float(self._clock()))
         try:
-            self._events.put(VoiceEvent(event_type, dict(details), float(self._clock())))
+            self._events.put_nowait(event)
+        except queue.Full:
+            try:
+                self._events.get_nowait()
+            except queue.Empty:
+                pass
+            try:
+                self._events.put_nowait(event)
+            except queue.Full:
+                _LOGGER.debug("Voice event queue remained full; dropped %s", event_type)
         except Exception:
             _LOGGER.debug("Could not enqueue Voice event %s", event_type, exc_info=True)
 
@@ -854,13 +864,14 @@ class LegacyVoiceBackend:
                             "transcript_partial": "TranscriptPartial",
                             "error": "AsrError",
                         }.get(kind, kind)
-                        self._events.put(VoiceEvent(mapped, dict(raw), float(self._clock())))
+                        self._emit(mapped, **dict(raw))
                 except Exception as exc:
-                    self._events.put(VoiceEvent("AsrError", {
-                        "turn_epoch": 0,
-                        "code": "event_drain_failed",
-                        "message": f"{type(exc).__name__}: {exc}",
-                    }, float(self._clock())))
+                    self._emit(
+                        "AsrError",
+                        turn_epoch=0,
+                        code="event_drain_failed",
+                        message=f"{type(exc).__name__}: {exc}",
+                    )
         result: list[VoiceEvent] = []
         for _ in range(maximum):
             try:
