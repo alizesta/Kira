@@ -96,9 +96,16 @@ button, input, select, textarea { font: inherit; }
 [data-kira-reduce-transparency="true"] .kira-glass::before,
 [data-kira-contrast="high"] .kira-glass::before { display: none !important; }
 @media (prefers-contrast: more) {
-  :root:not([data-kira-contrast="normal"]) {
+  :root[data-kira-contrast="normal"] {
     --kira-text-muted: oklch(88% 0 0);
-    --kira-border: oklch(88% 0 0 / 70%);
+    --kira-border: oklch(88% 0 0 / 76%);
+  }
+  :root[data-kira-contrast="normal"] .kira-glass {
+    border-width: 2px;
+    box-shadow: none;
+  }
+  :root[data-kira-contrast="normal"] :focus-visible {
+    outline-width: 3px;
   }
 }
 
