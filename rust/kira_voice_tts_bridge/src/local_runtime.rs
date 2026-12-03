@@ -85,6 +85,7 @@ pub(crate) struct PyLocalVoiceRuntime {
     current_turn_epoch: u64,
     active_asr_epoch: Option<u64>,
     barge_in_enabled: bool,
+    mic_gain: f32,
     muted: bool,
     next_request_id: u64,
     pending_frames: VecDeque<PendingFrame>,
@@ -97,17 +98,41 @@ fn selected_endpoint(selection: &str, input: bool) -> AudioResult<Option<kira_vo
     if selected.is_empty() || selected.eq_ignore_ascii_case("default") {
         return Ok(None);
     }
+    let mut desired_name = selected.to_owned();
+    let mut desired_host = String::new();
+    let mut desired_index = None;
+    if let Some(token) = selected.strip_prefix("kira-pa-v1:") {
+        let identity: serde_json::Value = serde_json::from_str(token)
+            .map_err(|_| AudioError::InvalidConfiguration("stored audio endpoint token is malformed"))?;
+        desired_name = identity.get("name").and_then(serde_json::Value::as_str).unwrap_or("").trim().to_owned();
+        desired_host = identity.get("hostapi").and_then(serde_json::Value::as_str).unwrap_or("").trim().to_owned();
+        desired_index = identity.get("index").and_then(serde_json::Value::as_u64)
+            .and_then(|value| usize::try_from(value).ok());
+    } else if selected.contains('|') {
+        let parts = selected.split('|').collect::<Vec<_>>();
+        if parts.len() >= 2 {
+            desired_host = parts[0].trim().to_owned();
+            desired_name = parts[1].trim().to_owned();
+            desired_index = parts.get(2).and_then(|value| value.trim().parse::<usize>().ok());
+        }
+    }
     let devices = enumerate_devices()?;
-    devices.into_iter()
-        .find(|device| {
-            (if input { device.supports_input } else { device.supports_output })
-                && (device.id.name == selected || device.id.stable_key() == selected)
-        })
-        .map(|device| Some(device.id))
-        .ok_or_else(|| AudioError::DeviceUnavailable(format!(
+    let mut matches = devices.into_iter().filter(|device| {
+        (if input { device.supports_input } else { device.supports_output })
+            && (desired_name.is_empty() || device.id.name.eq_ignore_ascii_case(&desired_name))
+            && (desired_host.is_empty() || device.id.host_api.eq_ignore_ascii_case(&desired_host))
+    }).collect::<Vec<_>>();
+    if let Some(index) = desired_index {
+        if let Some(position) = matches.iter().position(|device| device.id.index == Some(index)) {
+            return Ok(Some(matches.swap_remove(position).id));
+        }
+    }
+    matches.into_iter().next().map(|device| Some(device.id)).ok_or_else(|| {
+        AudioError::DeviceUnavailable(format!(
             "selected {} device was not found: {selected}",
             if input { "input" } else { "output" }
-        )))
+        ))
+    })
 }
 
 fn map_audio_error(error: AudioError) -> PyErr {
@@ -132,6 +157,7 @@ impl PyLocalVoiceRuntime {
         output_device: String,
         sensitivity: u16,
         barge_in_enabled: bool,
+        mic_gain: f32,
         asr_threads: u8,
         asr_timeout_seconds: u64,
         tts_timeout_seconds: u64,
@@ -188,6 +214,7 @@ impl PyLocalVoiceRuntime {
             current_turn_epoch: initial_turn_epoch,
             active_asr_epoch: None,
             barge_in_enabled,
+            mic_gain: if mic_gain.is_finite() { mic_gain.clamp(0.5, 3.0) } else { 1.0 },
             muted: false,
             next_request_id: 1,
             pending_frames: VecDeque::new(),
@@ -259,6 +286,11 @@ impl PyLocalVoiceRuntime {
         let source_frames = frame.frame_count();
         let mut mono_buffer = AudioBuffer::new(SampleFormat::F32, source_frames);
         mix_to_mono(source, frame.spec.channels(), mono_buffer.f32_capacity_mut()?)?;
+        if (self.mic_gain - 1.0).abs() > f32::EPSILON {
+            for sample in mono_buffer.f32_capacity_mut()?.iter_mut().take(source_frames) {
+                *sample = (*sample * self.mic_gain).clamp(-1.0, 1.0);
+            }
+        }
         mono_buffer.set_valid_samples(source_frames)?;
         let mono_frame = AudioFrame::new(self.mono_input_spec, frame.metadata, mono_buffer)?;
 
@@ -661,7 +693,8 @@ impl PyLocalVoiceRuntime {
     #[pyo3(signature = (
         asr_host_path, asr_model_path, asr_tokens_path, python_path, project_root, temp_dir,
         input_device="", output_device="", sensitivity=100, barge_in_enabled=true,
-        asr_threads=4, asr_timeout_seconds=30, tts_timeout_seconds=120, initial_turn_epoch=1
+        asr_threads=4, asr_timeout_seconds=30, tts_timeout_seconds=120, initial_turn_epoch=1,
+        mic_gain_milli=1000
     ))]
     fn new(
         py: Python<'_>,
@@ -675,10 +708,12 @@ impl PyLocalVoiceRuntime {
         output_device: String,
         sensitivity: u16,
         barge_in_enabled: bool,
+        mic_gain: f32,
         asr_threads: u8,
         asr_timeout_seconds: u64,
         tts_timeout_seconds: u64,
         initial_turn_epoch: u64,
+        mic_gain_milli: u16,
     ) -> PyResult<Self> {
         if !(5..=120).contains(&asr_timeout_seconds) || !(5..=120).contains(&tts_timeout_seconds) {
             return Err(PyValueError::new_err("ASR/TTS timeout must be between 5 and 120 seconds"));
@@ -690,8 +725,8 @@ impl PyLocalVoiceRuntime {
             catch_unwind(AssertUnwindSafe(|| Self::build(
                 asr_host_path, asr_model_path, asr_tokens_path, python_path,
                 project_root, temp_dir, input_device, output_device, sensitivity,
-                barge_in_enabled, asr_threads, asr_timeout_seconds, tts_timeout_seconds,
-                initial_turn_epoch,
+                barge_in_enabled, f32::from(mic_gain_milli.clamp(500, 3000)) / 1000.0,
+                asr_threads, asr_timeout_seconds, tts_timeout_seconds, initial_turn_epoch,
             )))
             .map_err(|_| AudioError::EngineFailure("native Local Voice initialization panicked".to_owned()))?
         };
