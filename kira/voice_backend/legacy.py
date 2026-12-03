@@ -730,9 +730,12 @@ class LegacyVoiceBackend:
         if self._disposed:
             return False
         native_listener = getattr(self.voice_service, "listener", None)
+        if native_listener is None:
+            native_listener = getattr(self.voice_service, "stopping_listener", None)
         wait_for_shutdown = getattr(native_listener, "wait_for_shutdown", None)
         if callable(wait_for_shutdown) and getattr(native_listener, "is_running", lambda: False)():
-            self.stop_capture()
+            if native_listener is getattr(self.voice_service, "listener", None):
+                self.stop_capture()
             if not wait_for_shutdown(8.0):
                 self._emit(
                     "Error", operation="start_mic_test", code="native_device_busy",
