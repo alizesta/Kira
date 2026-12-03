@@ -42,6 +42,48 @@
 
 # Kira Self-Evolving Engine — Tasks
 
+## KSE-00.5 — Reference Architecture & Design Gap Closure
+
+**Status:** [ ] NOT STARTED  
+**Primary agent:** Principal Systems Architect  
+**Depends on:** KSE-00  
+**Blocks:** KSE-01  
+**Goal:** Convert reviewed reference implementations and the KSE threat model into concrete, repository-compatible architecture decisions before contracts or production implementation begin.
+
+**Reference patterns to evaluate (do not copy implementations blindly)**
+- OpenHands SDK + Automation: separate agent runtime from scheduling, workspace lifecycle and operator control plane.
+- SWE-agent + SWE-ReX: separate agent policy from isolated execution; use a constrained Agent-Computer Interface (ACI).
+- Aider: evidence-backed repository maps, symbol-aware context selection and Git-aware staged edits.
+- AutoMaxFix / RepairAgent: reproducible diagnosis, scoped patching, targeted validation and explicit repair evidence. Small/research projects are pattern references, not proof of production security.
+
+**Agent instructions**
+1. Produce component and trust-boundary diagrams mapping each KSE service to Python, Rust, existing Kira runtime or owner-controlled boundary. Identify the authoritative owner of every state category.
+2. Specify a versioned ACI: typed tool schemas, capability preflight, argument/path validation, deadlines, cancellation, bounded output, idempotency, structured errors and audit correlation. The model may request actions but cannot grant its own capabilities.
+3. Specify a durable event model/journal: versioned envelope, event/aggregate IDs, per-aggregate sequence, causation/correlation IDs, producer, timestamp, sensitivity label, schema version, deduplication, retention, redaction and replay rules. Define transactional-outbox or equivalent consistency between state changes and events.
+4. Specify a deterministic Policy Engine independent of model reasoning: deny-by-default, explicit allow/deny/approval outcomes, deny precedence, capability scopes, resource budgets, policy versioning and immutable decision records. Model output and repository/log content cannot override policy.
+5. Specify a Repair Knowledge Base lifecycle: candidate → evidence-backed → owner-approved/allowlisted → deprecated/revoked. Store fault signature, environment/version scope, evidence, preconditions, patch identity, validation/rollback results and confidence. One successful repair must not silently promote a rule to autonomous use.
+6. Decide Windows sandbox profiles by threat tier. Evaluate AppContainer where compatible; otherwise restricted-token worker, dedicated ACL-protected staging root, Job Objects (CPU/memory/process/time limits), environment scrubbing and network denial by default. High-risk untrusted execution requires Windows Sandbox/Hyper-V or an equivalent stronger disposable VM. Document compatibility gaps and weaker fallback explicitly; a restricted token alone is not a complete sandbox.
+7. Specify network egress and secret handling: deny-by-default egress, destination/protocol allowlists, TLS verification, redirect and DNS/IP-rebinding protections where applicable, no ambient credentials, and a narrow secret broker issuing short-lived scoped credentials only after owner authorization. Secrets never enter prompts, command lines, event payloads or ordinary logs.
+8. Specify crash/power-loss-safe deployment: immutable version directories, durable deployment journal, pre-activation snapshot, Windows-appropriate atomic activation pointer/switch, flush/recovery ordering, supervisor reconciliation after reboot, health-gated commit and rollback that never overwrites user data.
+9. Specify evaluation before autonomy: golden incident corpus, deterministic replay, adversarial/prompt-injection cases, fault injection, shadow/report-only mode, false-positive/false-repair metrics and regression gates. Define minimum evidence for each autonomy tier.
+10. Define end-to-end tracing from model request → plan → policy decision → ACI tool call → process → event → validation → deployment, with sensitive-data redaction, bounded queues, backpressure and event-store outage behavior.
+11. Classify each reference pattern as adopt, adapt or reject, with rationale, threat implications, Windows applicability, operational cost and owner decision required. Record exact project URLs and review date.
+12. Update both architecture documents and propose exact KSE-01 contracts/dependencies. Do not add runtime dependencies or implement production code in this design task.
+
+**Deliverables**
+- Updated English and Persian KSE architecture documents.
+- docs/KSE_REFERENCE_ARCHITECTURE.md: reference comparison, component/trust-boundary diagrams, decision records, threat-to-control matrix and unresolved owner decisions.
+- Contract inventory for ACI, event envelope/journal, policy decision, repair record, sandbox execution, secret request, deployment journal and evaluation result.
+
+**Acceptance criteria**
+- Every reference-derived decision maps to a KSE task and concrete contract or documented rejection.
+- No single model process can both authorize and execute a privileged action.
+- ACI, policy, event, repair, sandbox, secret and deployment boundaries have explicit owners and fail-closed behavior.
+- Windows fallback limitations and high-risk isolation path are explicit; no unsupported sandbox-strength claims.
+- Crash/power-loss recovery, replay, idempotency, event-store outage and secret-redaction behavior are specified.
+- KSE-01 can define schemas without inventing missing architectural decisions.
+- No production code, dependency or permission changes in this task.
+
 ## KSE-00 — Repository Baseline, Capability Inventory & Threat Model
 
 **Status:** [ ] NOT STARTED  
@@ -72,27 +114,31 @@
 
 **Status:** [ ] NOT STARTED  
 **Primary agent:** Systems Architect  
-**Depends on:** KSE-00  
-**Goal:** Define stable contracts before implementation.
+**Depends on:** KSE-00, KSE-00.5  
+**Goal:** Define stable contracts before implementation, using the accepted reference architecture.
 
 **Agent instructions**
-1. Define typed models for `HealthSnapshot`, `DiagnosticFinding`, `ChangePlan`, `PatchManifest`, `ValidationReport`, `DeploymentRecord`, `RollbackRecord` and `CapabilityGrant`.
+1. Define typed models for `HealthSnapshot`, `DiagnosticFinding`, `ChangePlan`, `PatchManifest`, `ValidationReport`, `DeploymentRecord`, `RollbackRecord` and `CapabilityGrant`, `ToolRequest/ToolResult` (ACI), `PolicyDecision`, `EventEnvelope`, `RepairRecord`, `SandboxExecution`, `SecretLease` and `EvaluationResult`.
 2. Define explicit lifecycle states: observed, diagnosed, planned, staged, awaiting approval, validating, ready, activating, healthy, rolled back and failed.
-3. Define capability scopes: repository read, staged repository write, bounded process execution, test invocation (owner-gated), package metadata read, approved update download, deployment activation and recovery.
-4. Define authorization policy and approval records with actor, scope, reason, timestamp, expiry and audit correlation ID.
+3. Define capability scopes: repository read, staged repository write, bounded process execution, test invocation (owner-gated), package metadata read, approved update download, deployment activation, recovery, network egress and scoped secret lease. Bind every grant to subject, resource, action, limits, expiry and policy version.
+4. Define deterministic Policy Engine input/output and approval records with actor, scope, resource, reason, timestamp, expiry, policy version, decision explanation and audit correlation ID; specify deny precedence and fail-closed behavior.
 5. Define Python/Rust boundary only where latency, isolation or existing Rust ownership justifies it; do not move application policy into Rust without evidence.
-6. Define schema versioning, serialization, backward compatibility and migration behavior.
+6. Define schema versioning, serialization, backward compatibility, event compatibility, idempotency, correlation/causation and migration behavior. Define event ordering and transactional-outbox semantics.
 
 **Deliverables**
 - `docs/KSE_CONTRACTS.md` and versioned schema definitions in the appropriate existing package.
 - A module ownership table and sequence diagrams for repair and update.
 - A compatibility plan for existing settings/logging/application services.
+- Versioned schemas for ACI, event journal, Policy Engine, Repair Knowledge Base, sandbox execution, secret leases, deployment journal and evaluation/replay results.
 
 **Acceptance criteria**
 - No ambiguous boolean such as `allow_all`; every permission is explicit and bounded.
 - Invalid, expired or unknown grants fail closed.
 - Contracts have stable error types and correlation IDs.
 - No implementation-specific dependency is added without a recorded decision.
+- Every privileged operation is policy-authorized outside the model and invoked only through ACI; events are traceable and replay-safe.
+- Event persistence cannot silently diverge from the state transition it records.
+- Repair knowledge promotion/revocation is evidence-based and auditable.
 
 ## KSE-02 — Self-Introspection & Repository Intelligence
 
@@ -365,6 +411,38 @@
 
 ---
 
+
+## Cross-Cutting Architecture Requirements — Mandatory for KSE-02 through KSE-11
+
+| Concern | Required design | Primary task owner |
+|---|---|---|
+| Agent-Computer Interface (ACI) | Typed/versioned tool contracts; capability preflight; strict argument/path validation; bounded output; deadlines; cancellation; idempotency keys; structured errors; audit correlation. Model proposes actions only. | KSE-01 contracts; KSE-04 executor; KSE-05 integration |
+| Event model and durable journal | Versioned append-only envelope with event/aggregate/correlation/causation IDs, producer, timestamp, sensitivity, schema version and sequence. Deduplicate, redact, retain and replay safely. Transactional outbox or equivalent prevents state/event divergence; define backpressure and store-outage behavior. | KSE-01 schema; KSE-03 diagnostics; KSE-10 orchestration |
+| Deterministic Policy Engine | Separate from LLM reasoning. Deny by default; explicit allow/deny/approval; deny precedence; bounded grants; policy version; immutable decision record. Model and repository text cannot amend policy. | KSE-01 contract; KSE-04 enforcement; KSE-10 workflow |
+| Repair Knowledge Base | Versioned records with fault signature, applicability scope, evidence, preconditions, patch hash, validation/rollback evidence, confidence and candidate/approved/deprecated/revoked lifecycle. No promotion from one success. | KSE-07 |
+| Windows isolation profiles | Threat-tiered execution: AppContainer if compatible; otherwise restricted-token worker + ACL-protected staging + Job Objects + scrubbed environment + network denied by default. High-risk untrusted execution requires Windows Sandbox/Hyper-V or stronger disposable VM. Document weaker fallback and compatibility gaps. | KSE-04; KSE-11 acceptance |
+| Network and secrets | Egress denied by default and opened only to approved destinations/protocols. No ambient credentials. Secret broker issues short-lived scoped leases after owner authorization; secrets never enter prompts, command lines, event payloads or ordinary logs. | KSE-04; KSE-08; KSE-11 |
+| Crash/power-loss-safe deployment | Immutable version directories, durable journal, verified snapshot, Windows-appropriate atomic activation, ordered flush/recovery, supervisor reconciliation after reboot, health-gated commit and rollback that never overwrites user data. | KSE-06; KSE-04 supervisor |
+| Evaluation and replay | Golden incident corpus, deterministic replay, adversarial/prompt-injection cases, fault injection, shadow/report-only mode, false-positive/false-repair metrics and regression gates. Autonomy tier requires explicit evidence threshold. | KSE-06; KSE-07; KSE-09; KSE-11 |
+| End-to-end observability | Trace model request → plan → policy → ACI → process → event → validation → deployment with shared IDs and redaction. Bounded queues/backpressure; monitoring failure must not block core conversation. | KSE-03; KSE-10 |
+| Single-writer and resumability | One active writer per worktree/repository; durable checkpoints, idempotency and leases; stale-worker fencing; no duplicate external side effects after restart. | KSE-05; KSE-10 |
+| Supply-chain provenance | Signed release metadata, pinned dependency graph/lockfiles, artifact hashes, provenance/SBOM where supported, revocation and downgrade policy; separate model assets from executable code. | KSE-08 |
+
+### Autonomy tiers
+
+1. **Tier 0 — Observe:** read-only inventory, metrics and diagnostics.
+2. **Tier 1 — Recommend:** evidence-backed plans; no writes or process execution.
+3. **Tier 2 — Owner-approved staging:** scoped edits and commands in isolation after explicit approval; no live activation.
+4. **Tier 3 — Approved low-risk automation:** individually allowlisted, reversible repairs with replay evidence, strict budgets, circuit breakers and post-action verification.
+5. **Tier 4 — Deployment automation:** only after Windows acceptance of supervisor, sandbox, transactional activation, rollback and recovery. High-impact actions remain owner-gated.
+
+Promotion is explicit, capability-specific and reversible. A global autonomous-mode switch must never bypass individual policy decisions. Default posture is Tier 0/1.
+
+### Required end-to-end operation
+
+Observe → correlate evidence → diagnose → propose plan → deterministic policy decision → obtain owner approval when required → execute through ACI in isolation → validate → stage deployment → supervisor activation → health gate → commit or rollback → append audit/event record → report.
+
+Every transition must be durable or safely reconstructible. Missing event store, invalid schema, policy failure, expired grant, uncertain diagnosis or failed recovery gate must fail closed for writes/deployments while preserving safe read-only diagnostics.
 
 ## Language & Runtime Allocation — Mandatory Agent Baseline
 
