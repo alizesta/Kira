@@ -1015,7 +1015,7 @@ function VisionPanel({ client, fa }: Pick<DomainPanelProps, "client" | "fa">) {
       </label>
       <label className="kira-domain-field">
         <span>{fa ? "حالت پردازش Vision" : "Vision processing mode"}</span>
-        <GlassSelect value={String(state.vision_mode || "balanced")} options={modeOptions} disabled={busy}
+        <GlassSelect value={String(state.vision_mode || "smart")} options={modeOptions} disabled={busy}
           onChange={mode => void apply("vision.set_mode", { mode }, fa ? "حالت پردازش Vision ذخیره شد." : "Vision processing mode saved.")} />
       </label>
       <label className="kira-domain-field">
