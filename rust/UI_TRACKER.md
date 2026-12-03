@@ -174,7 +174,7 @@ L0  Platform: host (QtWebEngine/WebView2) · capabilities · DPI · GPU tier · 
 
 ## UI Task 2 — Frontend Foundation & Design System
 
-**Status:** [~] IN PROGRESS — OWNER AUTHORIZED FOUNDATION WORK; G0 HOST ACCEPTANCE STILL PENDING
+**Status:** [~] CODE IMPLEMENTATION COMPLETE — OWNER INSTALL / HOST VALIDATION / VISUAL ACCEPTANCE PENDING
 
 **Scope**
 - Repo layout for the UI workspace and toolchain (record all packages with licences); token system with per-character palettes; `@kira/glass`; components L3; custom neon icon set; i18n (fa/en) with RTL via logical properties; component catalogue for owner visual review.
@@ -188,8 +188,8 @@ L0  Platform: host (QtWebEngine/WebView2) · capabilities · DPI · GPU tier · 
 - Fixed malformed literal `\\n` sequences in the glass stylesheet that were joining independent CSS rules; verified the stylesheet text no longer contains those sequences.
 - Corrected the `@kira/glass` package export from the non-existent `src/index.ts` to the actual TSX entrypoint.
 - Expanded the catalogue to cover panels/cards, all four declared tiers, character palettes, RTL/LTR switching, buttons/field/switch/slider/select/segmented/progress, menu, dialog/sheet, and neon icons. The catalogue explicitly labels refraction/dispersion as Frost fallback until the Glisse optical implementation is integrated.
-- No new third-party dependencies. Existing exact versions and direct licence inventory remain unchanged.
-- Static source review completed for changed files and package entrypoint wiring. Per owner-managed verification rule, npm install, lockfile generation, typecheck, build, browser launch and screenshot review were **not run**. Task 2 remains IN PROGRESS until owner-run verification and visual acceptance; true refraction/dispersion remains outstanding.
+- Added the direct production dependency `glisse@1.0.1` (MIT) only to `@kira/glass`; its Glass surface now powers the refraction and dispersion tiers with distinct bend/dispersion settings. Glisse styles are supplied by the package; no extra runtime/provider is introduced.
+- Static source review completed for changed files and package entrypoint wiring. Per owner-managed verification rule, npm install, lockfile generation, typecheck, build, browser launch and screenshot review were **not run**. Task 2 code work is complete; owner-run verification and target-host visual/performance acceptance remain open.
 
 ## UI Task 3 — Shell Host, Navigation & Page Registry
 
