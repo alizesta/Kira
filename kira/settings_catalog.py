@@ -73,7 +73,7 @@ def _is_sensitive(key: str) -> bool:
 
 def _group_for(key: str) -> str:
     lowered = key.casefold()
-    if lowered.startswith("appearance.") or lowered in {"window_effect", "ui_engine"}:
+    if lowered.startswith("appearance.") or lowered in {"window_effect", "ui_engine", "ui_high_contrast", "ui_reduce_transparency", "ui_reduce_motion", "ui_font_scale"}:
         return "appearance"
     if lowered.startswith("providers.") or lowered.startswith(("routes.", "role_")) or lowered in {
         "provider_order", "network_policy", "manual_route_id", "default_route_id",
