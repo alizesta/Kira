@@ -116,6 +116,9 @@ fn selected_endpoint(selection: &str, input: bool) -> AudioResult<Option<kira_vo
             desired_index = parts.get(2).and_then(|value| value.trim().parse::<usize>().ok());
         }
     }
+    if desired_name.is_empty() {
+        return Err(AudioError::InvalidConfiguration("selected audio endpoint has no device name"));
+    }
     let devices = enumerate_devices()?;
     let mut matches = devices.into_iter().filter(|device| {
         (if input { device.supports_input } else { device.supports_output })
