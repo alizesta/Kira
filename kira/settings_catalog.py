@@ -189,7 +189,7 @@ def build_setting_specs() -> tuple[SettingSpec, ...]:
                         f"providers.{provider_id}", provider_config
                     ))
             continue
-        if isinstance(default, dict) and default:
+        if isinstance(default, dict) and default and key != "news_health_region":
             specs.extend(_walk_fixed_mapping(key, default))
         else:
             specs.append(_make_spec(key, default))

@@ -25,5 +25,12 @@ class UiEnginePersistenceTests(unittest.TestCase):
         self.assertEqual(settings["ui_engine"], "legacy")
 
 
-if __name__ == "__main__":
-    unittest.main()
+
+
+class WebChatBootstrapSettingsTests(unittest.TestCase):
+    def test_every_key_the_chat_page_reads_is_exposed(self):
+        from kira.settings_catalog import build_setting_specs
+
+        keys = {spec.key for spec in build_setting_specs()}
+        for key in ("active_character_id", "web_search", "image_search", "news_health_region"):
+            self.assertIn(key, keys)
