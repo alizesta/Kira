@@ -216,5 +216,1064 @@
       },
       "additionalProperties": false
     }
+  },
+  "x-kira-commands": {
+    "chat.list_conversations": {
+      "type": "object",
+      "properties": {
+        "character_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "statuses": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": [
+              "active",
+              "archived",
+              "trashed",
+              "closed"
+            ]
+          },
+          "maxItems": 4
+        }
+      },
+      "required": [
+        "character_id"
+      ],
+      "additionalProperties": false
+    },
+    "chat.get_messages": {
+      "type": "object",
+      "properties": {
+        "character_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "conversation_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 2000
+        },
+        "after_id": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1000000
+        }
+      },
+      "required": [
+        "character_id",
+        "conversation_id"
+      ],
+      "additionalProperties": false
+    },
+    "chat.create_conversation": {
+      "type": "object",
+      "properties": {
+        "character_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "title": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 240
+        },
+        "metadata": {
+          "type": "object",
+          "additionalProperties": true
+        }
+      },
+      "required": [
+        "character_id"
+      ],
+      "additionalProperties": false
+    },
+    "chat.submit_message": {
+      "type": "object",
+      "properties": {
+        "session_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "character_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "conversation_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "text": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100000
+        },
+        "voice": {
+          "type": "boolean"
+        },
+        "metadata": {
+          "type": "object",
+          "additionalProperties": true
+        }
+      },
+      "required": [
+        "session_id",
+        "character_id",
+        "text"
+      ],
+      "additionalProperties": false
+    },
+    "chat.cancel_request": {
+      "type": "object",
+      "properties": {
+        "request_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "partial_status": {
+          "type": "string",
+          "enum": [
+            "cancelled",
+            "interrupted"
+          ]
+        }
+      },
+      "required": [
+        "request_id"
+      ],
+      "additionalProperties": false
+    },
+    "chat.archive_conversation": {
+      "type": "object",
+      "properties": {
+        "conversation_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "character_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        }
+      },
+      "required": [
+        "conversation_id",
+        "character_id"
+      ],
+      "additionalProperties": false
+    },
+    "chat.restore_conversation": {
+      "type": "object",
+      "properties": {
+        "conversation_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "character_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        }
+      },
+      "required": [
+        "conversation_id",
+        "character_id"
+      ],
+      "additionalProperties": false
+    },
+    "chat.trash_conversation": {
+      "type": "object",
+      "properties": {
+        "conversation_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "character_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        }
+      },
+      "required": [
+        "conversation_id",
+        "character_id"
+      ],
+      "additionalProperties": false
+    },
+    "session.list": {
+      "type": "object",
+      "properties": {},
+      "required": [],
+      "additionalProperties": false
+    },
+    "session.create": {
+      "type": "object",
+      "properties": {
+        "character_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        }
+      },
+      "required": [
+        "character_id"
+      ],
+      "additionalProperties": false
+    },
+    "session.activate": {
+      "type": "object",
+      "properties": {
+        "session_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "character_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        }
+      },
+      "required": [
+        "session_id",
+        "character_id"
+      ],
+      "additionalProperties": false
+    },
+    "session.close": {
+      "type": "object",
+      "properties": {
+        "session_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "character_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        }
+      },
+      "required": [
+        "session_id",
+        "character_id"
+      ],
+      "additionalProperties": false
+    },
+    "character.list": {
+      "type": "object",
+      "properties": {},
+      "required": [],
+      "additionalProperties": false
+    },
+    "character.get": {
+      "type": "object",
+      "properties": {
+        "character_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        }
+      },
+      "required": [
+        "character_id"
+      ],
+      "additionalProperties": false
+    },
+    "character.create": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "description": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 2000
+        },
+        "prompt": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 12000
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "additionalProperties": false
+    },
+    "character.update": {
+      "type": "object",
+      "properties": {
+        "character_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "description": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 2000
+        },
+        "prompt": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 12000
+        }
+      },
+      "required": [
+        "character_id"
+      ],
+      "additionalProperties": false
+    },
+    "character.delete": {
+      "type": "object",
+      "properties": {
+        "character_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        }
+      },
+      "required": [
+        "character_id"
+      ],
+      "additionalProperties": false
+    },
+    "emotion.set_traits": {
+      "type": "object",
+      "properties": {
+        "character_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "traits": {
+          "type": "object",
+          "additionalProperties": true
+        }
+      },
+      "required": [
+        "character_id",
+        "traits"
+      ],
+      "additionalProperties": false
+    },
+    "emotion.activate_character": {
+      "type": "object",
+      "properties": {
+        "character_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "traits": {
+          "type": "object",
+          "properties": {},
+          "required": [],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "character_id"
+      ],
+      "additionalProperties": false
+    },
+    "emotion.user_message": {
+      "type": "object",
+      "properties": {
+        "character_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "text": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 10000
+        }
+      },
+      "required": [
+        "character_id",
+        "text"
+      ],
+      "additionalProperties": false
+    },
+    "emotion.model_user_states": {
+      "type": "object",
+      "properties": {
+        "character_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "states": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          },
+          "maxItems": 64
+        }
+      },
+      "required": [
+        "character_id",
+        "states"
+      ],
+      "additionalProperties": false
+    },
+    "memory.list": {
+      "type": "object",
+      "properties": {
+        "character_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        }
+      },
+      "required": [
+        "character_id"
+      ],
+      "additionalProperties": false
+    },
+    "memory.add_note": {
+      "type": "object",
+      "properties": {
+        "character_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "text": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 12000
+        }
+      },
+      "required": [
+        "character_id",
+        "text"
+      ],
+      "additionalProperties": false
+    },
+    "memory.update_item": {
+      "type": "object",
+      "properties": {
+        "character_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "item_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "text": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 12000
+        }
+      },
+      "required": [
+        "character_id",
+        "item_id",
+        "text"
+      ],
+      "additionalProperties": false
+    },
+    "memory.delete_item": {
+      "type": "object",
+      "properties": {
+        "character_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "item_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        }
+      },
+      "required": [
+        "character_id",
+        "item_id"
+      ],
+      "additionalProperties": false
+    },
+    "memory.forget_all": {
+      "type": "object",
+      "properties": {
+        "character_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        }
+      },
+      "required": [
+        "character_id"
+      ],
+      "additionalProperties": false
+    },
+    "memory.forget_conversation": {
+      "type": "object",
+      "properties": {
+        "character_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        }
+      },
+      "required": [
+        "character_id"
+      ],
+      "additionalProperties": false
+    },
+    "providers.get_routes": {
+      "type": "object",
+      "properties": {},
+      "required": [],
+      "additionalProperties": false
+    },
+    "providers.set_default_route": {
+      "type": "object",
+      "properties": {
+        "route_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        }
+      },
+      "required": [
+        "route_id"
+      ],
+      "additionalProperties": false
+    },
+    "providers.set_manual_route": {
+      "type": "object",
+      "properties": {
+        "route_id": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 256
+        }
+      },
+      "required": [
+        "route_id"
+      ],
+      "additionalProperties": false
+    },
+    "providers.set_failover": {
+      "type": "object",
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "enabled"
+      ],
+      "additionalProperties": false
+    },
+    "providers.update_route": {
+      "type": "object",
+      "properties": {
+        "route_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "changes": {
+          "type": "object",
+          "properties": {
+            "label": {
+              "type": "string",
+              "minLength": 0,
+              "maxLength": 120
+            },
+            "model": {
+              "type": "string",
+              "minLength": 0,
+              "maxLength": 256
+            },
+            "enabled": {
+              "type": "boolean"
+            },
+            "timeout_seconds": {
+              "type": "number",
+              "minimum": 1,
+              "maximum": 600
+            },
+            "cooldown_seconds": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 3600
+            },
+            "context_length": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 2000000
+            },
+            "max_tokens": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 1000000
+            },
+            "predict": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 1000000
+            }
+          },
+          "required": [],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "route_id",
+        "changes"
+      ],
+      "additionalProperties": false
+    },
+    "providers.update_provider": {
+      "type": "object",
+      "properties": {
+        "provider_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "changes": {
+          "type": "object",
+          "properties": {
+            "label": {
+              "type": "string",
+              "minLength": 0,
+              "maxLength": 120
+            },
+            "base_url": {
+              "type": "string",
+              "minLength": 0,
+              "maxLength": 2048
+            },
+            "enabled": {
+              "type": "boolean"
+            },
+            "api_key": {
+              "type": "string",
+              "minLength": 0,
+              "maxLength": 4096
+            }
+          },
+          "required": [],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "provider_id",
+        "changes"
+      ],
+      "additionalProperties": false
+    },
+    "voice.status": {
+      "type": "object",
+      "properties": {},
+      "required": [],
+      "additionalProperties": false
+    },
+    "voice.command": {
+      "type": "object",
+      "properties": {
+        "operation": {
+          "type": "string",
+          "enum": [
+            "start",
+            "stop",
+            "start_capture",
+            "stop_capture",
+            "release_output_for_live_route",
+            "interrupt",
+            "start_mic_test",
+            "stop_mic_test"
+          ]
+        }
+      },
+      "required": [
+        "operation"
+      ],
+      "additionalProperties": false
+    },
+    "voice.settings_snapshot": {
+      "type": "object",
+      "properties": {},
+      "required": [],
+      "additionalProperties": false
+    },
+    "voice.update_settings": {
+      "type": "object",
+      "properties": {
+        "values": {
+          "type": "object",
+          "additionalProperties": true
+        }
+      },
+      "required": [
+        "values"
+      ],
+      "additionalProperties": false
+    },
+    "voice.speak": {
+      "type": "object",
+      "properties": {
+        "character_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "text": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 12000
+        },
+        "test": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "character_id",
+        "text"
+      ],
+      "additionalProperties": false
+    },
+    "vision.snapshot": {
+      "type": "object",
+      "properties": {
+        "session_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        }
+      },
+      "required": [],
+      "additionalProperties": false
+    },
+    "vision.set_mode": {
+      "type": "object",
+      "properties": {
+        "mode": {
+          "type": "string",
+          "enum": [
+            "balanced",
+            "quality",
+            "performance",
+            "low_latency",
+            "high_quality"
+          ]
+        }
+      },
+      "required": [
+        "mode"
+      ],
+      "additionalProperties": false
+    },
+    "vision.cancel_session": {
+      "type": "object",
+      "properties": {
+        "session_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        }
+      },
+      "required": [
+        "session_id"
+      ],
+      "additionalProperties": false
+    },
+    "game_mode.permissions": {
+      "type": "object",
+      "properties": {
+        "profile": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 64
+        }
+      },
+      "required": [
+        "profile"
+      ],
+      "additionalProperties": false
+    },
+    "skills.list": {
+      "type": "object",
+      "properties": {},
+      "required": [],
+      "additionalProperties": false
+    },
+    "skills.is_enabled": {
+      "type": "object",
+      "properties": {
+        "skill_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "character_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        }
+      },
+      "required": [
+        "skill_id",
+        "character_id"
+      ],
+      "additionalProperties": false
+    },
+    "skills.set_enabled": {
+      "type": "object",
+      "properties": {
+        "skill_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "enabled": {
+          "type": "boolean"
+        },
+        "character_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        }
+      },
+      "required": [
+        "skill_id",
+        "enabled"
+      ],
+      "additionalProperties": false
+    },
+    "skills.uninstall": {
+      "type": "object",
+      "properties": {
+        "skill_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        }
+      },
+      "required": [
+        "skill_id"
+      ],
+      "additionalProperties": false
+    },
+    "news.list": {
+      "type": "object",
+      "properties": {
+        "character_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100
+        }
+      },
+      "required": [
+        "character_id"
+      ],
+      "additionalProperties": false
+    },
+    "news.refresh": {
+      "type": "object",
+      "properties": {
+        "character_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        }
+      },
+      "required": [
+        "character_id"
+      ],
+      "additionalProperties": false
+    },
+    "settings.get": {
+      "type": "object",
+      "properties": {
+        "keys": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "maxItems": 128
+        }
+      },
+      "required": [
+        "keys"
+      ],
+      "additionalProperties": false
+    },
+    "settings.set": {
+      "type": "object",
+      "properties": {
+        "key": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "value": {},
+        "character_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        }
+      },
+      "required": [
+        "key",
+        "value"
+      ],
+      "additionalProperties": false
+    },
+    "settings.set_secret": {
+      "type": "object",
+      "properties": {
+        "secret_key": {
+          "type": "string",
+          "enum": [
+            "tavily_api_key",
+            "provider_api_key"
+          ]
+        },
+        "provider_id": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 128
+        },
+        "value": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 4096
+        }
+      },
+      "required": [
+        "secret_key",
+        "value"
+      ],
+      "additionalProperties": false
+    },
+    "diagnostics.snapshot": {
+      "type": "object",
+      "properties": {},
+      "required": [],
+      "additionalProperties": false
+    },
+    "mcp.list": {
+      "type": "object",
+      "properties": {},
+      "required": [],
+      "additionalProperties": false
+    },
+    "character.set_active": {
+      "type": "object",
+      "properties": {
+        "character_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        }
+      },
+      "required": [
+        "character_id"
+      ],
+      "additionalProperties": false
+    },
+    "emotion.current": {
+      "type": "object",
+      "properties": {
+        "character_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "query": {
+          "type": "string",
+          "maxLength": 1000
+        }
+      },
+      "required": [
+        "character_id"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "x-kira-events": [
+    "request_submitted",
+    "request_started",
+    "request_completed",
+    "request_failed",
+    "request_cancelled",
+    "stream_started",
+    "stream_chunk_received",
+    "stream_completed",
+    "stream_interrupted",
+    "session_created",
+    "session_activated",
+    "session_deactivated",
+    "session_closed",
+    "session_failed",
+    "message_saved",
+    "history_loaded",
+    "persistence_failed",
+    "command_dispatch_started",
+    "command_dispatch_completed",
+    "command_dispatch_failed",
+    "conversation_archived",
+    "conversation_restored",
+    "conversation_trashed",
+    "conversation_restored_from_trash",
+    "conversation_permanently_deleted",
+    "conversation_metadata_updated",
+    "bridge_error",
+    "voice_event",
+    "vision_event",
+    "settings_changed"
+  ],
+  "x-kira-decisions": {
+    "attachments": "Deferred to the separate attachment-transfer contract; arbitrary filesystem paths and base64 blobs are not accepted by chat commands.",
+    "mcp": "Only read-only registry snapshots are exposed. Tool execution remains behind ToolAgent permissions and confirmation policy.",
+    "news": "News listing never performs network refresh; refresh is an explicit command.",
+    "settings": "Reads are allowlisted and recursively redacted. Secret writes use settings.set_secret and never echo submitted values.",
+    "diagnostics": "Only an injected diagnostics provider may expose snapshots; raw logs, prompts and credentials are not bridged."
   }
 }

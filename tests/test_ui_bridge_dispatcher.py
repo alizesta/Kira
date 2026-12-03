@@ -1,0 +1,110 @@
+from __future__ import annotations
+
+from kira.ui_bridge.dispatcher import BridgeDispatcher
+from kira.ui_bridge.events import BridgeEventHub
+from kira.ui_bridge.fake_core import FakeCore
+from kira.ui_bridge.protocol import PROTOCOL_VERSION
+
+
+def request(command, payload, **extra):
+    return {
+        "protocol_version": PROTOCOL_VERSION,
+        "request_id": "test-request",
+        "command": command,
+        "payload": payload,
+        **extra,
+    }
+
+
+def test_fake_core_drives_chat_without_hardware() -> None:
+    core = FakeCore()
+    response = core.dispatch(request(
+        "chat.submit_message",
+        {"session_id": "s1", "character_id": "kira", "text": "hello"},
+    ))
+    assert response["ok"] is True
+    assert response["payload"]["result"]["accepted"] is True
+    assert core.calls == [(
+        "chat.submit_message",
+        {"session_id": "s1", "character_id": "kira", "text": "hello"},
+    )]
+    core.close()
+
+
+def test_dispatcher_rejects_unknown_commands_and_invalid_payloads() -> None:
+    dispatcher = BridgeDispatcher()
+    unknown = dispatcher.dispatch(request("filesystem.read", {}))
+    invalid = dispatcher.dispatch(request("chat.submit_message", {"text": "missing session"}))
+    assert unknown["error"]["code"] == "invalid_request"
+    assert invalid["error"]["code"] == "invalid_request"
+
+
+def test_dispatcher_never_echoes_credentials() -> None:
+    dispatcher = BridgeDispatcher({
+        "settings.set_secret": lambda payload, _request: {
+            "saved": True, "provider_api_key": payload["value"]
+        }
+    })
+    response = dispatcher.dispatch(request(
+        "settings.set_secret",
+        {"secret_key": "provider_api_key", "value": "secret-value"},
+    ))
+    assert response["ok"] is True
+    assert response["payload"]["result"]["provider_api_key"] == "[REDACTED]"
+
+
+def test_dispatcher_reports_missing_service_as_recoverable() -> None:
+    dispatcher = BridgeDispatcher()
+    response = dispatcher.dispatch(request("memory.list", {"character_id": "mika"}))
+    assert response["ok"] is False
+    assert response["error"]["code"] == "feature_unavailable"
+    assert response["error"]["recoverable"] is True
+
+
+def test_event_hub_forwards_events_and_sequenced_streams() -> None:
+    hub = BridgeEventHub()
+    received = []
+    hub.subscribe(received.append)
+    event = hub.publish("request_started", {"api_key": "never-echo"})
+    first = hub.publish_stream("s1", "hello", request_id="r1")
+    second = hub.publish_stream("s1", " world", request_id="r1")
+    final = hub.publish_stream("s1", "", request_id="r1", done=True)
+    assert event.payload["api_key"] == "[REDACTED]"
+    streams = [item["stream"] for item in received if item["kind"] == "stream"]
+    assert [item["sequence"] for item in streams] == [1, 2, 3]
+    assert streams[-1]["done"] is True
+    assert first.sequence == 1 and second.sequence == 2 and final.sequence == 3
+    hub.close()
+
+
+def test_event_hub_detaches_source_subscriptions() -> None:
+    class Source:
+        def __init__(self):
+            self.callbacks = {}
+        def subscribe(self, event_type, callback):
+            self.callbacks[event_type] = callback
+            return lambda: self.callbacks.pop(event_type, None)
+
+    source = Source()
+    hub = BridgeEventHub()
+    hub.attach(source, ("request_started",))
+    assert "request_started" in source.callbacks
+    hub.close()
+    assert source.callbacks == {}
+
+
+def test_custom_character_ids_are_supported_by_the_schema() -> None:
+    dispatcher = BridgeDispatcher({
+        "emotion.current": lambda payload, _request: {"character_id": payload["character_id"]}
+    })
+    response = dispatcher.dispatch(request(
+        "emotion.current", {"character_id": "custom_123456"},
+        character_id="custom_123456",
+    ))
+    assert response["ok"] is True
+    assert response["payload"]["result"]["character_id"] == "custom_123456"
+
+
+def test_qt_transports_are_optional_without_qt_imports() -> None:
+    from kira.ui_bridge.transports import QT_TRANSPORTS_AVAILABLE
+    assert isinstance(QT_TRANSPORTS_AVAILABLE, bool)

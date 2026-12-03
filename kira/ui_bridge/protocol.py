@@ -9,7 +9,7 @@ from datetime import datetime, timezone
 from typing import Any, Mapping
 from uuid import uuid4
 
-PROTOCOL_VERSION = 1
+from .generated import EVENT_TYPES, PROTOCOL_VERSION
 _SECRET_KEYS = frozenset({
     "api_key", "apikey", "authorization", "access_token", "refresh_token",
     "password", "secret", "token", "credential", "private_key",
@@ -51,12 +51,22 @@ def _json_value(value: Any, *, depth: int = 0) -> Any:
     raise BridgeProtocolError(f"unsupported JSON value: {type(value).__name__}")
 
 
+def _is_secret_key(key: Any) -> bool:
+    normalized = "".join(char for char in str(key).casefold() if char.isalnum())
+    return (
+        normalized in {"apikey", "providerapikey", "tavilyapikey", "authorization",
+                       "accesstoken", "refreshtoken", "password", "passwd",
+                       "secret", "token", "credential", "credentials", "privatekey"}
+        or normalized.endswith(("apikey", "accesstoken", "refreshtoken",
+                                "clientsecret", "password", "credential"))
+    )
+
+
 def redact_secrets(value: Any) -> Any:
     """Return a JSON-safe copy with credential-like mapping values masked."""
     if isinstance(value, Mapping):
         return {
-            str(key): ("[REDACTED]" if str(key).casefold() in _SECRET_KEYS
-                       else redact_secrets(item))
+            str(key): ("[REDACTED]" if _is_secret_key(key) else redact_secrets(item))
             for key, item in value.items()
         }
     if isinstance(value, (list, tuple)):
@@ -74,6 +84,8 @@ class BridgeError:
     def __post_init__(self) -> None:
         _identifier(self.code, "error.code")
         _identifier(self.message, "error.message")
+        if not isinstance(self.details, Mapping):
+            raise BridgeProtocolError("error.details must be an object")
         object.__setattr__(self, "details", _json_value(redact_secrets(self.details)))
 
 
@@ -89,9 +101,12 @@ class CommandRequest:
         _identifier(self.command, "command")
         _identifier(self.request_id, "request_id")
         _identifier(self.character_id, "character_id", required=False)
-        if self.protocol_version != PROTOCOL_VERSION:
+        if isinstance(self.protocol_version, bool) or self.protocol_version != PROTOCOL_VERSION:
             raise BridgeProtocolError("unsupported protocol version")
-        object.__setattr__(self, "payload", _json_value(redact_secrets(self.payload)))
+        if not isinstance(self.payload, Mapping):
+            raise BridgeProtocolError("request payload must be an object")
+        # Requests may carry user-entered secrets to Core; responses and events redact them.
+        object.__setattr__(self, "payload", _json_value(self.payload))
 
 
 @dataclass(frozen=True, slots=True)
@@ -104,8 +119,10 @@ class CommandResponse:
 
     def __post_init__(self) -> None:
         _identifier(self.request_id, "request_id")
-        if self.protocol_version != PROTOCOL_VERSION:
+        if isinstance(self.protocol_version, bool) or self.protocol_version != PROTOCOL_VERSION:
             raise BridgeProtocolError("unsupported protocol version")
+        if not isinstance(self.payload, Mapping):
+            raise BridgeProtocolError("response payload must be an object")
         if not isinstance(self.ok, bool):
             raise BridgeProtocolError("response ok must be a boolean")
         if self.ok and self.error is not None:
@@ -132,8 +149,16 @@ class EventEnvelope:
         _identifier(self.character_id, "character_id", required=False)
         _identifier(self.session_id, "session_id", required=False)
         _identifier(self.request_id, "request_id", required=False)
-        if self.protocol_version != PROTOCOL_VERSION:
+        if isinstance(self.protocol_version, bool) or self.protocol_version != PROTOCOL_VERSION:
             raise BridgeProtocolError("unsupported protocol version")
+        if not isinstance(self.payload, Mapping):
+            raise BridgeProtocolError("event payload must be an object")
+        try:
+            parsed = datetime.fromisoformat(self.timestamp.replace("Z", "+00:00"))
+        except (TypeError, ValueError) as exc:
+            raise BridgeProtocolError("event timestamp must be ISO-8601") from exc
+        if parsed.tzinfo is None or parsed.utcoffset() is None:
+            raise BridgeProtocolError("event timestamp must include a timezone")
         object.__setattr__(self, "payload", _json_value(redact_secrets(self.payload)))
 
 
@@ -149,9 +174,11 @@ class StreamChunk:
     def __post_init__(self) -> None:
         _identifier(self.stream_id, "stream_id")
         _identifier(self.request_id, "request_id", required=False)
-        if self.protocol_version != PROTOCOL_VERSION:
+        if isinstance(self.protocol_version, bool) or self.protocol_version != PROTOCOL_VERSION:
             raise BridgeProtocolError("unsupported protocol version")
-        if not isinstance(self.sequence, int) or self.sequence < 0:
+        if not isinstance(self.done, bool):
+            raise BridgeProtocolError("stream done must be a boolean")
+        if not isinstance(self.sequence, int) or isinstance(self.sequence, bool) or self.sequence < 0:
             raise BridgeProtocolError("stream sequence must be a non-negative integer")
         if not isinstance(self.chunk, str):
             raise BridgeProtocolError("stream chunk must be a string")

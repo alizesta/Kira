@@ -8,8 +8,9 @@ This workspace is isolated from production. It does not alter Kira startup, runt
 - Flat, frost and refraction-tier controls; the actual refraction effect must be confirmed on each host.
 - Local streaming-text fixture and elapsed-time display.
 - PySide6 QtWebEngine host and Tauri 2 / WebView2 scaffold.
+- QWebChannel `kiraBridge` endpoint backed by `FakeCore`, exposing the same versioned command/event contract without hardware or production services.
 
-The sample reply is local fixture text. There is no Kira Core, KiraBridge, provider, memory, or voice connection.
+The sample reply is local fixture text. The host exposes a hardware-free `FakeCore` through `window.kiraBridge` so the transport contract can be exercised. It is not connected to production chat, provider, memory, or voice services; the Tauri shell is not connected yet.
 
 ## Pinned direct JavaScript dependencies
 
@@ -39,7 +40,7 @@ In this directory:
 
 For Tauri/WebView2, after the frontend install, run:
     npm run tauri dev
-The Tauri scaffold is intentionally not wired into the production app.
+The Tauri scaffold is intentionally not wired into the production app. The QWebChannel bridge in this spike uses `FakeCore`; production service composition remains a separate integration step.
 
 ## Measurements to record in docs/UI_PLATFORM_DECISION.md
 1. Confirm live refraction over the marked backdrop in each host; frost-only is not a pass.

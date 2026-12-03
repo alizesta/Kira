@@ -13,6 +13,7 @@ from PySide6.QtWebChannel import QWebChannel
 from PySide6.QtWebEngineWidgets import QWebEngineView
 
 from kira.winfx import apply_effect, supported
+from kira.ui_bridge import FakeCore, QWebChannelBridge
 
 
 class EchoBridge(QObject):
@@ -49,7 +50,12 @@ class SpikeWindow(QMainWindow):
         self.view = QWebEngineView(root)
         self.channel = QWebChannel(self.view.page())
         self.bridge = EchoBridge(self)
+        self.fake_core = FakeCore()
+        self.kira_bridge = QWebChannelBridge(
+            self.fake_core.dispatcher, self.fake_core.events, self
+        )
         self.channel.registerObject("bridge", self.bridge)
+        self.channel.registerObject("kiraBridge", self.kira_bridge)
         self.view.page().setWebChannel(self.channel)
         self.view.loadFinished.connect(self.install_channel_script)
         self.view.load(QUrl.fromLocalFile(str(index)))
@@ -66,6 +72,7 @@ class SpikeWindow(QMainWindow):
           tag.onload = () => {
             new QWebChannel(qt.webChannelTransport, channel => {
               window.kiraQtBridge = channel.objects.bridge;
+              window.kiraBridge = channel.objects.kiraBridge;
               window.dispatchEvent(new Event('kira-qt-bridge-ready'));
             });
           };
@@ -73,6 +80,11 @@ class SpikeWindow(QMainWindow):
         })();
         """
         self.view.page().runJavaScript(script)
+
+    def closeEvent(self, event) -> None:
+        self.kira_bridge.close()
+        self.fake_core.close()
+        super().closeEvent(event)
 
     def apply_window_effect(self, effect: str) -> None:
         completed = apply_effect(int(self.winId()), effect)

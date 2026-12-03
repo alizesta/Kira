@@ -167,10 +167,16 @@ L0  Platform: host (QtWebEngine/WebView2) · capabilities · DPI · GPU tier · 
 - Every UI Task 0 inventory item has a bridge path or a recorded decision; no secrets cross the bridge; a fake Core can drive the UI without hardware.
 
 **Implementation progress (2026-12-03)**
-- Added `kira/ui_bridge/protocol.py` and the canonical `ui-bridge-v1.schema.json`: versioned command request/response, typed event envelope, stream chunk and recoverable error contracts. Character/session/request correlation IDs are explicit; payloads are JSON-only and bounded to 32 nesting levels.
-- Added response/event credential redaction and protocol validation, plus focused owner-run coverage in `tests/test_ui_bridge_protocol.py`.
-- No third-party dependencies added. Tests/builds/app launch were not run (owner-managed verification).
-- Remaining in Task 1: service command allowlist/dispatcher, event-bus adapter, generated TypeScript types from the schema, QWebChannel and authenticated loopback WebSocket transports, fake Core and inventory-to-command coverage. Task remains IN PROGRESS.
+- Retained `kira/ui_bridge/` as the sole bridge package; no duplicate implementation or third-party dependency was added.
+- Expanded `ui-bridge-v1.schema.json` into the canonical source for 55 allowlisted command payload models, 28 event types, the versioned request/response/event/stream envelopes, and explicit decisions for attachments, MCP execution, news refresh, settings and diagnostics.
+- Added `codegen.py` plus generated Python `generated.py` TypedDict payload models and `ui-spike/src/bridge/contracts.ts` TypeScript contracts. The dispatcher checks the generated Python command/event registries against the JSON Schema at startup.
+- Added `dispatcher.py`: schema-driven payload validation, explicit handler registration, recoverable unavailable-feature errors, safe JSON serialization, local-path suppression, recursive secret redaction on Core-to-UI responses, allowlisted settings access, and service adapters for chat/session, characters/emotion, memory, providers, voice, vision, game mode, skills, news, settings, diagnostics and read-only MCP registry snapshots. Custom character IDs are supported.
+- Added `events.py`: adapts the existing typed ChatEvent publisher, forwards versioned event envelopes and sequenced stream chunks, supports unsubscribe and deterministic shutdown.
+- Added `transports.py` and `runtime.py`: QWebChannel in-process transport plus optional QtWebSockets loopback transport bound to localhost, with a per-launch random token and local-origin validation. No transport starts implicitly.
+- Added `FakeCore` and registered it as `window.kiraBridge` in the isolated Qt spike host, retaining the existing echo endpoint for the G0 latency benchmark. Updated the spike README to state that this bridge is fake and not connected to production services.
+- Added dispatcher/event/fake-core coverage in `tests/test_ui_bridge_dispatcher.py` and expanded `tests/test_ui_bridge_protocol.py`. User-entered secrets may be sent only on explicit UI-to-Core writes; responses/events redact them. Generic settings writes require an explicit key allowlist.
+- **Still remaining before Task 1 can be marked DONE:** wire `UIBridgeRuntime` to the production composition root with actual service instances and the shared ChatEvent publisher; verify each service adapter against runtime signatures and fill any missing bindings; run `python -m kira.ui_bridge.codegen --check` and owner-managed tests; validate both Qt transports on the owner machine.
+- No tests, builds, app launch, npm install or GitHub Actions were run, in accordance with the UI tracker's owner-run verification rule. Task remains IN PROGRESS.
 
 ## UI Task 2 — Frontend Foundation & Design System
 
