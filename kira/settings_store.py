@@ -14,6 +14,7 @@ from .settings_catalog import (
     exportable_settings,
     resolve_setting_spec,
 )
+from .settings_schema import DEFAULTS
 
 
 class SettingsStoreError(ValueError):
@@ -99,10 +100,7 @@ class SettingsStore:
         return matches
 
     def get(self, key: str, *, character_id: str | None = None) -> Any:
-        resolved = resolve_setting_spec(key)
-        if resolved is None:
-            raise SettingsStoreError(f"Unknown setting: {key}")
-        spec, concrete_key = resolved
+        spec, concrete_key = self._require_spec(key)
         if spec.sensitive:
             return {"configured": self._secret_is_configured(concrete_key)}
         if spec.scope == "character":
@@ -150,18 +148,18 @@ class SettingsStore:
         if secret_key == "tavily_api_key":
             target = secret_key
         elif secret_key == "provider_api_key":
-            if not isinstance(provider_id, str) or not provider_id.strip() or "." in provider_id or "/" in provider_id:
+            if not isinstance(provider_id, str) or not provider_id.strip():
                 raise SettingsStoreError("A valid provider ID is required.")
             target = f"providers.{provider_id}.api_key"
         else:
             raise SettingsStoreError("Unsupported secret setting.")
-        resolved = resolve_setting_spec(target)
-        if resolved is None or not resolved[0].sensitive:
+        spec, concrete_key = self._require_spec(target)
+        if not spec.sensitive:
             raise SettingsStoreError("Secret setting is not registered.")
-        _write_path(self._settings, target, value)
+        _write_path(self._settings, concrete_key, value)
         self._persist()
-        self._notify(target, None, resolved[0].apply_mode)
-        return {"key": target, "configured": bool(value)}
+        self._notify(concrete_key, None, spec.apply_mode)
+        return {"key": concrete_key, "configured": bool(value)}
 
     def reset(self, *, key: str | None = None, group: str | None = None, character_id: str | None = None) -> dict[str, Any]:
         if bool(key) == bool(group):
@@ -169,8 +167,7 @@ class SettingsStore:
         if group is not None and group not in SETTING_GROUPS:
             raise SettingsStoreError(f"Unknown settings group: {group}")
         if key is not None:
-            resolved = self._require_spec(key)
-            targets = [(resolved[0], resolved[1])]
+            targets = [self._require_spec(key)]
         else:
             targets = [(spec, spec.key) for spec in SETTING_SPECS if spec.group == group]
         changed: list[str] = []
@@ -180,27 +177,12 @@ class SettingsStore:
             if spec.scope == "character":
                 cid = self._character_id(character_id)
                 profiles = self._settings.get(concrete_key)
-                if isinstance(profiles, MutableMapping):
+                if isinstance(profiles, MutableMapping) and cid in profiles:
                     profiles.pop(cid, None)
                     changed.append(concrete_key)
                 continue
-            if "{provider_id}" in concrete_key:
-                provider_map = self._settings.get("providers")
-                if not isinstance(provider_map, Mapping):
-                    continue
-                for provider_id in tuple(provider_map):
-                    provider_path = concrete_key.replace("{provider_id}", str(provider_id))
-                    provider_default_path = provider_path
-                    default_value = _read_path(
-                        {"providers": __import__("kira.settings_schema", fromlist=["DEFAULTS"]).DEFAULTS["providers"]},
-                        provider_default_path,
-                        None,
-                    )
-                    if default_value is not None:
-                        _write_path(self._settings, provider_path, default_value)
-                        changed.append(provider_path)
-                continue
-            _write_path(self._settings, concrete_key, spec.default)
+            default_value = _read_path(DEFAULTS, concrete_key, spec.default)
+            _write_path(self._settings, concrete_key, default_value)
             changed.append(concrete_key)
         if changed:
             self._persist()
