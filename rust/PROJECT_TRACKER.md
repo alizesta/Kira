@@ -116,7 +116,7 @@ Until KSE-04 is done, Kira never executes code she wrote; she only commits it af
 
 ## KSE-00.5 — Reference Architecture & Design Gap Closure
 
-**Status:** [~] IN PROGRESS — @Principal Systems Architect  
+**Status:** [x] IMPLEMENTATION COMPLETE — OWNER VERIFICATION PENDING (`docs/KSE_REFERENCE_ARCHITECTURE.md`; English/Persian architecture links updated; design/source review only; no Windows runtime, sandbox, IPC, deployment or fault-injection checks run)  
 **Primary agent:** Principal Systems Architect  
 **Depends on:** KSE-00  
 **Blocks:** KSE-01  
@@ -167,7 +167,7 @@ Until KSE-04 is done, Kira never executes code she wrote; she only commits it af
 
 ## KSE-01 — Architecture Contracts & Capability Model
 
-**Status:** [ ] NOT STARTED  
+**Status:** [~] IN PROGRESS — @Systems Architect  
 **Primary agent:** Systems Architect  
 **Depends on:** KSE-00, KSE-00.5  
 **Goal:** Define stable contracts before implementation, using the accepted reference architecture.
