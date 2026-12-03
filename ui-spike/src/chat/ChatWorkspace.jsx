@@ -215,7 +215,7 @@ export default function ChatWorkspace({ locale = "fa" }) {
     loading: "در حال بارگذاری...", retry: "تلاش دوباره", mood: "حال‌وهوا", focus: "تمرکز",
     news: "خبرها", profile: "همراه هوشمند", online: "وضعیت هسته", connected: "متصل",
     disconnected: "قطع اتصال", archived: "بایگانی", emptyConversations: "گفتگویی پیدا نشد.",
-    attachment: "افزودن پیوست", attachmentLimit: "حداکثر ۵ فایل و مجموع ۵۰ مگابایت", removeAttachment: "حذف پیوست", webSearch: "جست‌وجوی وب", imageSearch: "جست‌وجوی تصویر", today: "امروز", error: "خطا",
+    attachment: "افزودن پیوست", attachmentLimit: "حداکثر ۵ فایل و مجموع ۵۰ مگابایت", removeAttachment: "حذف پیوست", captureScreen: "گرفتن تصویر از پنجره مجاز", captureScreenDone: "تصویر به پیوست‌ها اضافه شد", webSearch: "جست‌وجوی وب", imageSearch: "جست‌وجوی تصویر", today: "امروز", error: "خطا",
     chooseCharacter: "شخصیت", statusReady: "آماده", unavailableData: "داده‌ای در دسترس نیست",
     actionCopy: "کپی", actionEdit: "ویرایش نوبت", actionRegenerate: "تولید دوباره", actionSpeak: "خواندن با صدا",
     retrying: "در حال اتصال مجدد...", statConversations: "گفتگوها", statMessages: "پیام‌ها", statState: "وضعیت پاسخ", responding: "در حال پاسخ"
@@ -227,7 +227,7 @@ export default function ChatWorkspace({ locale = "fa" }) {
     loading: "Loading...", retry: "Retry", mood: "Mood", focus: "Focus",
     news: "News", profile: "AI companion", online: "Core status", connected: "Connected",
     disconnected: "Disconnected", archived: "Archive", emptyConversations: "No conversations found.",
-    attachment: "Attach files", attachmentLimit: "Up to 5 files, 50 MB combined", removeAttachment: "Remove attachment", webSearch: "Web search", imageSearch: "Image search", today: "Today", error: "Error",
+    attachment: "Attach files", attachmentLimit: "Up to 5 files, 50 MB combined", removeAttachment: "Remove attachment", captureScreen: "Capture approved window", captureScreenDone: "Screen capture added", webSearch: "Web search", imageSearch: "Image search", today: "Today", error: "Error",
     chooseCharacter: "Character", statusReady: "Ready", unavailableData: "No data available",
     actionCopy: "Copy", actionEdit: "Edit turn", actionRegenerate: "Regenerate", actionSpeak: "Read aloud",
     retrying: "Reconnecting...", statConversations: "Conversations", statMessages: "Messages", statState: "Response state", responding: "Responding"
@@ -586,6 +586,35 @@ export default function ChatWorkspace({ locale = "fa" }) {
 
   const removeAttachment = id => setAttachments(current => current.filter(item => item.id !== id));
 
+  const captureScreen = async () => {
+    if (busy || attachmentBusy || !activeCharacterRef.current) return;
+    setAttachmentBusy(true);
+    setError("");
+    try {
+      if (attachments.length >= MAX_ATTACHMENT_COUNT) throw new Error(fa ? "حداکثر ۵ فایل را می‌توان پیوست کرد." : "You can attach up to 5 files.");
+      const captured = await call("vision.capture_attachment", {}, activeCharacterRef.current);
+      const b64 = String(captured?.b64 || "");
+      const size = Number(captured?.size || 0);
+      const total = attachments.reduce((sum, item) => sum + item.size, 0);
+      if (!b64 || !size || size > MAX_IMAGE_ATTACHMENT_BYTES || total + size > MAX_ATTACHMENT_TOTAL_BYTES) {
+        throw new Error(fa ? "تصویر گرفته‌شده از محدودیت حجم پیوست بیشتر است." : "Captured image exceeds the attachment size limit.");
+      }
+      setAttachments(current => [...current, {
+        id: "capture-" + Date.now().toString(36) + "-" + (requestSequence.current++).toString(36),
+        name: String(captured.name || "screen-capture.jpg"),
+        kind: "image",
+        b64,
+        size,
+        mime: "image/jpeg"
+      }]);
+      setStatusMessage(text.captureScreenDone);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : String(cause));
+    } finally {
+      setAttachmentBusy(false);
+    }
+  };
+
   const submit = async event => {
     event?.preventDefault?.();
     const messageText = draft.trim();
@@ -833,6 +862,8 @@ export default function ChatWorkspace({ locale = "fa" }) {
               onChange={event => { void addFiles(event.target.files); event.target.value = ""; }} />
             <button className="kira-composer-tool" type="button" disabled={!bridgeReady || loading || busy || attachmentBusy}
               title={text.attachment} aria-label={text.attachment} onClick={() => fileInputRef.current?.click()}>＋</button>
+            <button className="kira-composer-tool" type="button" disabled={!bridgeReady || loading || busy || attachmentBusy || !activeSessionRef.current}
+              title={text.captureScreen} aria-label={text.captureScreen} onClick={() => void captureScreen()}>▣</button>
             <button className={"kira-composer-tool kira-search-toggle" + (webSearch ? " is-on" : "")} type="button"
               aria-pressed={webSearch} title={text.webSearch} aria-label={text.webSearch}
               onClick={() => void updateSearchSetting("web_search", !webSearch)}>⌕</button>
