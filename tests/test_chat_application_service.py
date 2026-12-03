@@ -842,3 +842,51 @@ class ChatApplicationServiceTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+    def test_request_file_attachments_are_decoded_and_managed(self):
+        encoded = base64.b64encode(b"print('from managed file')\n").decode("ascii")
+        with tempfile.TemporaryDirectory() as temp:
+            manager = AttachmentManager(Path(temp) / "managed")
+            service = ChatApplicationService(
+                persistence=self.persistence,
+                system_prompt_builder=lambda *_args, **_kwargs: "",
+                worker_factory=self._worker_factory,
+                on_dispatch=self.dispatched.append,
+                attachment_manager=manager,
+            )
+            submission = service.submit_message(
+                "kira", "inspect this source",
+                [{"name": "source.py", "kind": "file", "b64": encoded}],
+            )
+            prepared = service.prepare_request_attachments(
+                submission.request.request_id, text="inspect this source"
+            )
+            self.assertEqual(prepared["prepared_count"], 1)
+            self.assertIn("print('from managed file')", prepared["files"][0]["text"])
+            service.complete_local_request(submission.request.request_id)
+            service.dispose()
+            manager.close()
+
+    def test_request_attachment_total_payload_limit_cleans_partial_uploads(self):
+        with tempfile.TemporaryDirectory() as temp:
+            manager = AttachmentManager(Path(temp) / "limited", max_file_bytes=10)
+            service = ChatApplicationService(
+                persistence=self.persistence,
+                system_prompt_builder=lambda *_args, **_kwargs: "",
+                worker_factory=self._worker_factory,
+                on_dispatch=self.dispatched.append,
+                attachment_manager=manager,
+            )
+            encoded = base64.b64encode(b"123456").decode("ascii")
+            with self.assertRaises(ValueError):
+                service.submit_message(
+                    "kira", "two files",
+                    [
+                        {"name": "one.txt", "kind": "file", "b64": encoded},
+                        {"name": "two.txt", "kind": "file", "b64": encoded},
+                    ],
+                )
+            self.assertEqual(manager.list_attachments(session_id="kira"), [])
+            service.dispose()
+            manager.close()
