@@ -228,7 +228,7 @@ L0  Platform: host (QtWebEngine/WebView2) · capabilities · DPI · GPU tier · 
 
 ## UI Task 5 — Settings Framework & Pages
 
-**Status:** [~] IN PROGRESS — @Hana; CORE SETTINGS SERVICE + REUSABLE UI WORKSPACE IMPLEMENTED; DOMAIN PAGE MIGRATION / WEB SHELL REGISTRATION PENDING.
+**Status:** [~] IN PROGRESS — @Hana; CORE SETTINGS SERVICE + WEB SHELL SETTINGS ROUTE IMPLEMENTED; DOMAIN-SPECIFIC EDITORS / OWNER VALIDATION PENDING.
 
 **Scope**
 - `SettingSpec`/store/migrations/search/apply-mode/reset/export in Core and UI; migrate pages one per change: Appearance (glass mode and tier, glow, reduce transparency/motion), Assistant/AI, Characters, Connections (providers), Eye/Vision, News, Preferences, Skills, Help. **Voice** follows Part C.
@@ -243,11 +243,13 @@ L0  Platform: host (QtWebEngine/WebView2) · capabilities · DPI · GPU tier · 
 - Added schema v9→v10 migration for accessibility preferences; added persisted `appearance.glass_tier` choices (`flat`, `frost`, `refraction`, `dispersion`). Existing unknown user settings remain in the shared settings mapping when known settings are updated.
 - Added `@kira/settings`: searchable bilingual group workspace, glass controls for booleans/enums/numbers/strings, safe password-only credential editing, group reset and credential-redacted JSON export. Added Qt WebChannel callback adapter using the actual `dispatch(raw_request, callback)` contract.
 - Exported registerable page components for Appearance, Assistant/AI, Characters, Connections, Eye/Vision, News, Preferences, Skills and Help/About. Voice is intentionally kept in Part C. Added package integration notes and scalar-read batching to stay below the bridge request limit.
+- Registered Settings in the actual `ui-spike` WebShell bundle: Vite aliases the production `@kira/*` packages, the Settings navigation route lazy-loads `SettingsPage`, and it uses the real Qt `dispatch(raw_request, callback)` bridge adapter. Without Core it shows an explicit unavailable state, not mock settings. The Python page registry now marks Settings as available; Memories and Voice remain Preview.
+- Loads token/Glass styles into the WebShell bundle and initializes the app locale from the persisted `ui_lang` setting. Settings supports both fa-RTL and en-LTR, persists language changes, and displays `active_character_id` as read-only metadata.
 - Added owner-run regression coverage in `tests/test_settings_application.py`, `tests/test_ui_bridge_dispatcher.py` and `tests/test_config.py` for validation, character isolation, secret-safe export, migration, reset, Bridge commands and event teardown.
 
 **Still remaining before Task 5 can be marked DONE**
-- Register the new page components in the actual WebShell frontend bundle and replace the Settings Preview route; the current `ui-spike` route is still deliberately read-only.
-- Replace generic read-only array/object editors with domain-aware controls: provider/route management, character profile management, vision/eye controls, news configuration, skills registry and diagnostics/help metadata.
+- Build and launch the owner bundle, verify the real QWebChannel Settings route, and review owner Persian RTL / English LTR screenshots; the code is wired but not runtime-validated.
+- Replace the remaining read-only array/object editors with domain-aware controls: provider/route management, character profile management, vision/eye controls, news configuration, skills registry and diagnostics/help metadata. The current reusable page fully edits scalar values and secrets only.
 - Verify persistence round-trips for the full legacy settings inventory, confirm each existing page's settings mapping and apply behavior, and perform owner Persian RTL / English LTR review.
 - Run owner-managed tests, bridge codegen check, typecheck/build and Windows QWebChannel/WebEngine validation. Per UR-10, agents have **not** run tests, builds, npm install, app launch or GitHub Actions.
 
