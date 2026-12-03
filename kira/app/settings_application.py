@@ -27,6 +27,9 @@ class SettingsApplicationService:
     def settings_keys(self) -> tuple[str, ...]:
         return tuple(item["key"] for item in self.store.catalog() if not item["sensitive"])
 
+    def subscribe_changes(self, callback: Callable[[str, str | None, str], Any]) -> Callable[[], None]:
+        return self.store.subscribe_changes(callback)
+
     def catalog(self) -> list[dict[str, Any]]:
         return self.store.catalog()
 
