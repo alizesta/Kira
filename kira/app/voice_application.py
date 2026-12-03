@@ -175,6 +175,8 @@ class VoiceApplicationService(VoiceService):
         """Enable the unified Rust owner only when its required engines/profiles are compatible."""
         if not resolve_native_flag("local_voice", self.settings).effective:
             return False
+        if not bool(self.settings.get("local_voice_tts", True)):
+            return False
         try:
             engine_id, _model_id = self.asr_manager.select(self.settings)
         except Exception:
@@ -215,6 +217,17 @@ class VoiceApplicationService(VoiceService):
             if self._native_local_voice_enabled()
             else self.listener_factory()
         )
+        if isinstance(listener, NativeLocalVoiceListener):
+            for event_name, signal_name in (
+                ("playback_started", "started"),
+                ("playback_finished", "finished"),
+                ("interrupted", "cancelled"),
+                ("level", "level"),
+            ):
+                signal = getattr(self.speaker, signal_name, None)
+                emit = getattr(signal, "emit", None)
+                if callable(emit):
+                    listener.subscribe(event_name, emit)
         listener.subscribe("heard", self.on_heard)
         if callable(self.on_partial):
             listener.subscribe("partial", self.on_partial)
@@ -279,6 +292,9 @@ class VoiceApplicationService(VoiceService):
         self._settings = value
         set_native_settings_provider(lambda: self._settings)
         self.speaker.settings = value
+        for listener in (self.listener, self.stopping_listener):
+            if isinstance(listener, NativeLocalVoiceListener):
+                listener.settings = value
         self.asr_manager.set_settings(value)
         backend = getattr(self, "backend", None)
         if backend is not None:
@@ -486,6 +502,11 @@ class VoiceApplicationService(VoiceService):
         self.speaker.stream_end()
 
     def play_file(self, path: str) -> None:
+        native_listener = self._active_native_local_listener()
+        if native_listener is not None:
+            self.stop_recording()
+            if not native_listener.wait_for_shutdown(8.0):
+                raise RuntimeError("Rust Local Voice did not release its audio devices for file playback")
         self.speaker.play_file(path)
 
     def is_speaking(self) -> bool:
