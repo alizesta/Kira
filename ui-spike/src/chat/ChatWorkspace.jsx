@@ -37,6 +37,13 @@ function conversationIdOf(item) {
 }
 
 const IMAGE_ATTACHMENT_EXTENSIONS = new Set([".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp"]);
+const SUPPORTED_ATTACHMENT_EXTENSIONS = new Set([
+  ...IMAGE_ATTACHMENT_EXTENSIONS,
+  ".txt", ".md", ".rst", ".json", ".jsonl", ".csv", ".tsv", ".log", ".py", ".pyi", ".js", ".jsx", ".ts", ".tsx",
+  ".html", ".htm", ".css", ".scss", ".xml", ".yaml", ".yml", ".toml", ".ini", ".cfg", ".conf", ".bat", ".cmd",
+  ".ps1", ".sh", ".sql", ".java", ".kt", ".kts", ".c", ".h", ".cpp", ".hpp", ".cs", ".go", ".rs", ".php",
+  ".rb", ".swift", ".dart", ".vue", ".svelte", ".gradle", ".properties", ".pdf", ".docx", ".zip"
+]);
 const MAX_ATTACHMENT_COUNT = 5;
 const MAX_ATTACHMENT_TOTAL_BYTES = 50 * 1024 * 1024;
 const MAX_IMAGE_ATTACHMENT_BYTES = 15 * 1024 * 1024;
@@ -541,6 +548,9 @@ export default function ChatWorkspace({ locale = "fa" }) {
       for (const file of files) {
         const dot = file.name.lastIndexOf(".");
         const extension = dot >= 0 ? file.name.slice(dot).toLowerCase() : "";
+        if (!SUPPORTED_ATTACHMENT_EXTENSIONS.has(extension)) {
+          throw new Error(fa ? "این نوع فایل پشتیبانی نمی‌شود: " + file.name : "Unsupported file type: " + file.name);
+        }
         const kind = IMAGE_ATTACHMENT_EXTENSIONS.has(extension) ? "image" : "file";
         const maxBytes = kind === "image" ? MAX_IMAGE_ATTACHMENT_BYTES : MAX_FILE_ATTACHMENT_BYTES;
         if (file.size > maxBytes) {
