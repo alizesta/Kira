@@ -1027,7 +1027,7 @@ function VisionPanel({ client, fa }: Pick<DomainPanelProps, "client" | "fa">) {
     <div className="kira-domain-two-col">
       <label className="kira-domain-field">
         <span>{fa ? "حداقل فاصله فریم (ثانیه)" : "Minimum frame interval (seconds)"}</span>
-        <GlassField type="number" min="0.5" max="60" step="0.5" value={intervalDraft} disabled={busy}
+        <GlassField type="number" min="1" max="60" step="1" value={intervalDraft} disabled={busy}
           onChange={event => setIntervalDraft(event.target.value)} />
       </label>
       <label className="kira-domain-field">
