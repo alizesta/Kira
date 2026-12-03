@@ -256,6 +256,13 @@ export default function ChatWorkspace({ locale = "fa" }) {
     loading: "در حال بارگذاری...", retry: "تلاش دوباره", mood: "حال‌وهوا", focus: "تمرکز",
     news: "خبرها", profile: "همراه هوشمند", online: "وضعیت هسته", connected: "متصل",
     disconnected: "قطع اتصال", archived: "بایگانی", emptyConversations: "گفتگویی پیدا نشد.",
+    conversationOptions: "گزینه‌های گفتگو", renameConversation: "تغییر نام", shareConversation: "کپی متن گفتگو",
+    pinConversation: "سنجاق کردن", unpinConversation: "برداشتن سنجاق", deleteConversation: "انتقال به سطل",
+    renameTitle: "تغییر نام گفتگو", renamePlaceholder: "نام گفتگو", renameConfirm: "ذخیره نام",
+    deleteConfirmTitle: "انتقال گفتگو به سطل؟", deleteConfirmBody: "تاریخچه حذف دائمی نمی‌شود و در سطل قابل بازیابی خواهد بود.",
+    deleteConfirm: "انتقال به سطل", conversationRenamed: "نام گفتگو ذخیره شد.", conversationPinned: "گفتگو سنجاق شد.",
+    conversationUnpinned: "سنجاق گفتگو برداشته شد.", conversationCopied: "متن گفتگو کپی شد.", conversationTrashed: "گفتگو به سطل منتقل شد.",
+    shareFailed: "کپی متن گفتگو انجام نشد.",
     attachment: "افزودن پیوست", attachmentLimit: "حداکثر ۵ فایل و مجموع ۵۰ مگابایت", removeAttachment: "حذف پیوست", captureScreen: "گرفتن تصویر از پنجره مجاز", captureScreenDone: "تصویر به پیوست‌ها اضافه شد", archiveConfirmTitle: "بایگانی گفتگو؟", archiveConfirmBody: "این گفتگو از فهرست فعال خارج می‌شود؛ تاریخچه آن حذف نخواهد شد.", confirmArchive: "بایگانی کن", cancel: "انصراف", previewAttachment: "پیش‌نمایش پیوست", activity: "فعالیت کدی", activityOpen: "جزئیات", activityEmpty: "فعلاً فعالیت کدی فعالی وجود ندارد.", activityTitle: "مراحل اجرای ابزار و کد",
     gameAudio: "صدای بازی", gameAudioRunning: "در حال شنود", gameAudioStarting: "در حال راه‌اندازی", gameAudioTranscribing: "در حال تبدیل صدا به متن", gameAudioAllowed: "با Eye Mode فعال می‌شود", gameAudioBlocked: "طبق پروفایل غیرفعال", gameAudioError: "خطای ورودی صدای بازی", refreshVision: "بازخوانی وضعیت",
     tray: "مخفی‌کردن در System Tray", trayUnavailable: "System Tray در دسترس یا فعال نیست", companion: "نمایش / مخفی‌کردن شخصیت", companionFailed: "کنترل شخصیت در دسترس نیست", webSearch: "جست‌وجوی وب", imageSearch: "جست‌وجوی تصویر", today: "امروز", error: "خطا",
@@ -270,6 +277,13 @@ export default function ChatWorkspace({ locale = "fa" }) {
     loading: "Loading...", retry: "Retry", mood: "Mood", focus: "Focus",
     news: "News", profile: "AI companion", online: "Core status", connected: "Connected",
     disconnected: "Disconnected", archived: "Archive", emptyConversations: "No conversations found.",
+    conversationOptions: "Conversation options", renameConversation: "Rename", shareConversation: "Copy transcript",
+    pinConversation: "Pin conversation", unpinConversation: "Unpin conversation", deleteConversation: "Move to trash",
+    renameTitle: "Rename conversation", renamePlaceholder: "Conversation title", renameConfirm: "Save title",
+    deleteConfirmTitle: "Move conversation to trash?", deleteConfirmBody: "The history will not be permanently deleted and can be restored from trash.",
+    deleteConfirm: "Move to trash", conversationRenamed: "Conversation renamed.", conversationPinned: "Conversation pinned.",
+    conversationUnpinned: "Conversation unpinned.", conversationCopied: "Conversation transcript copied.", conversationTrashed: "Conversation moved to trash.",
+    shareFailed: "Could not copy the conversation transcript.",
     attachment: "Attach files", attachmentLimit: "Up to 5 files, 50 MB combined", removeAttachment: "Remove attachment", captureScreen: "Capture approved window", captureScreenDone: "Screen capture added", archiveConfirmTitle: "Archive conversation?", archiveConfirmBody: "This conversation will leave the active list; its history will not be deleted.", confirmArchive: "Archive", cancel: "Cancel", previewAttachment: "Attachment preview", activity: "Code activity", activityOpen: "Details", activityEmpty: "No active code activity.", activityTitle: "Tool and code execution stages",
     gameAudio: "Game Audio", gameAudioRunning: "Listening", gameAudioStarting: "Starting", gameAudioTranscribing: "Transcribing audio", gameAudioAllowed: "Starts with Eye Mode", gameAudioBlocked: "Disabled by profile", gameAudioError: "Game audio input error", refreshVision: "Refresh status",
     tray: "Hide to System Tray", trayUnavailable: "System Tray is not available or enabled", companion: "Toggle companion", companionFailed: "Companion control is unavailable", webSearch: "Web search", imageSearch: "Image search", today: "Today", error: "Error",
@@ -296,6 +310,10 @@ export default function ChatWorkspace({ locale = "fa" }) {
   const [attachments, setAttachments] = useState([]);
   const [attachmentPreview, setAttachmentPreview] = useState(null);
   const [archiveTarget, setArchiveTarget] = useState("");
+  const [conversationMenuTarget, setConversationMenuTarget] = useState("");
+  const [renameTarget, setRenameTarget] = useState("");
+  const [renameDraft, setRenameDraft] = useState("");
+  const [deleteTarget, setDeleteTarget] = useState("");
   const [activityRows, setActivityRows] = useState([]);
   const [activityVisibleRows, setActivityVisibleRows] = useState([]);
   const [activityStatus, setActivityStatus] = useState("");
@@ -602,7 +620,7 @@ export default function ChatWorkspace({ locale = "fa" }) {
   };
 
   const createConversation = async () => {
-    if (isBusy || !activeCharacterRef.current) return;
+    if (isBusy || !activeCharacterRef.current) return false;
     setError("");
     try {
       const created = await call("chat.create_conversation", { character_id: activeCharacterRef.current }, activeCharacterRef.current);
@@ -619,8 +637,10 @@ export default function ChatWorkspace({ locale = "fa" }) {
       setMessages([]);
       setKodeOutputs([]);
       setStatusMessage(fa ? "گفتگوی تازه ساخته شد." : "New conversation created.");
+      return true;
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : String(cause));
+      return false;
     }
   };
 
@@ -722,6 +742,9 @@ export default function ChatWorkspace({ locale = "fa" }) {
   const removeAttachment = id => setAttachments(current => current.filter(item => item.id !== id));
   const closeAttachmentSheet = useCallback(() => setAttachmentPreview(null), []);
   const closeArchiveDialog = useCallback(() => setArchiveTarget(""), []);
+  const closeConversationMenu = useCallback(() => setConversationMenuTarget(""), []);
+  const closeRenameDialog = useCallback(() => { setRenameTarget(""); setRenameDraft(""); }, []);
+  const closeDeleteDialog = useCallback(() => setDeleteTarget(""), []);
   const closeActivitySheet = useCallback(() => setActivitySheetOpen(false), []);
 
   const captureScreen = async () => {
@@ -956,6 +979,125 @@ export default function ChatWorkspace({ locale = "fa" }) {
     }
   };
 
+  const selectedConversation = id => conversations.find(item => conversationIdOf(item) === id);
+
+  const updateConversationTitle = async () => {
+    const id = renameTarget;
+    const title = renameDraft.trim().replace(/\\s+/g, " ");
+    if (!id || !title || isBusy) return;
+    try {
+      const updated = await call("chat.update_conversation", {
+        character_id: activeCharacterRef.current,
+        conversation_id: id,
+        title
+      }, activeCharacterRef.current);
+      if (updated !== true) throw new Error(fa ? "هسته تغییر نام را تأیید نکرد." : "Core did not confirm the title update.");
+      setConversations(current => current.map(item =>
+        conversationIdOf(item) === id ? { ...item, title } : item
+      ));
+      setStatusMessage(text.conversationRenamed);
+      closeRenameDialog();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : String(cause));
+    }
+  };
+
+  const toggleConversationPin = async id => {
+    if (!id || isBusy) return;
+    const item = selectedConversation(id);
+    const pinned = item?.metadata?._ui_pinned === true;
+    try {
+      const updated = await call("chat.update_conversation", {
+        character_id: activeCharacterRef.current,
+        conversation_id: id,
+        pinned: !pinned
+      }, activeCharacterRef.current);
+      if (updated !== true) throw new Error(fa ? "هسته وضعیت سنجاق را تأیید نکرد." : "Core did not confirm the pin update.");
+      setConversations(current => current.map(row => conversationIdOf(row) === id
+        ? { ...row, metadata: { ...(row.metadata || {}), _ui_pinned: !pinned } }
+        : row
+      ));
+      setStatusMessage(pinned ? text.conversationUnpinned : text.conversationPinned);
+      closeConversationMenu();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : String(cause));
+    }
+  };
+
+  const shareConversation = async id => {
+    if (!id || isBusy) return;
+    try {
+      const transcript = [];
+      let afterId = 0;
+      let pageCount = 0;
+      while (pageCount < 100) {
+        const page = listOf(await call("chat.get_messages", {
+          character_id: activeCharacterRef.current,
+          conversation_id: id,
+          limit: 2000,
+          after_id: afterId
+        }, activeCharacterRef.current));
+        if (!page.length) break;
+        transcript.push(...page);
+        const lastId = Number(page[page.length - 1]?.id);
+        if (!Number.isSafeInteger(lastId) || lastId <= afterId || page.length < 2000) break;
+        afterId = lastId;
+        pageCount += 1;
+      }
+      const conversation = selectedConversation(id);
+      const lines = ["# " + String(conversation?.title || (fa ? "گفتگو" : "Conversation")).trim()];
+      for (const message of transcript) {
+        const role = String(message?.role || "").toLowerCase();
+        if (role !== "user" && role !== "assistant") continue;
+        const body = String(message?.content ?? message?.text ?? "").trim();
+        if (!body) continue;
+        const speaker = role === "user" ? (fa ? "شما" : "You") : (fa ? "دستیار" : "Assistant");
+        lines.push(speaker + ":\n" + body);
+      }
+      await window.navigator.clipboard.writeText(lines.join("\n\n"));
+      setStatusMessage(text.conversationCopied);
+      closeConversationMenu();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : text.shareFailed);
+    }
+  };
+
+  const trashConversation = async id => {
+    if (!id || isBusy) return;
+    const wasActive = id === activeConversationRef.current;
+    try {
+      if (wasActive) {
+        const created = await createConversation();
+        if (!created) throw new Error(fa ? "پیش از انتقال گفتگو، ساخت گفتگوی تازه ناموفق بود." : "Could not create a replacement chat before moving this conversation to trash.");
+      }
+      const result = await call("chat.trash_conversation", {
+        character_id: activeCharacterRef.current,
+        conversation_id: id
+      }, activeCharacterRef.current);
+      if (result === false || result?.success === false) throw new Error(fa ? "انتقال گفتگو به سطل تأیید نشد." : "Core did not confirm moving the conversation to trash.");
+      setConversations(current => current.filter(item => conversationIdOf(item) !== id));
+      setKodeOutputs([]);
+      setStatusMessage(text.conversationTrashed);
+      closeDeleteDialog();
+    } catch (cause) {
+      if (wasActive) {
+        try {
+          const bound = await call("session.activate", {
+            session_id: activeSessionRef.current,
+            character_id: activeCharacterRef.current,
+            conversation_id: id
+          }, activeCharacterRef.current);
+          if (bound === true) {
+            activeConversationRef.current = id;
+            setActiveConversationId(id);
+            await loadMessages(activeCharacterRef.current, id);
+          }
+        } catch { /* Preserve the original failure for the user. */ }
+      }
+      setError(cause instanceof Error ? cause.message : String(cause));
+    }
+  };
+
   const archiveConversation = async id => {
     if (isBusy || !id || !activeCharacterRef.current) return;
     try {
@@ -981,10 +1123,13 @@ export default function ChatWorkspace({ locale = "fa" }) {
     }
   };
 
-  const filteredConversations = useMemo(() => conversations.filter(item => {
-    const title = String(item.title || item.name || item.preview || "");
-    return title.toLocaleLowerCase().includes(query.toLocaleLowerCase());
-  }), [conversations, query]);
+  const filteredConversations = useMemo(() => conversations
+    .filter(item => {
+      const title = String(item.title || item.name || item.preview || "");
+      return title.toLocaleLowerCase().includes(query.toLocaleLowerCase());
+    })
+    .sort((left, right) => Number(right.metadata?._ui_pinned === true) - Number(left.metadata?._ui_pinned === true)),
+  [conversations, query]);
 
   const activeCharacter = characters.find(item => item.id === activeCharacterId);
   const moodLabel = mood?.label || mood?.mood || mood?.state || mood?.current_state || "—";
@@ -1006,11 +1151,11 @@ export default function ChatWorkspace({ locale = "fa" }) {
           const id = conversationIdOf(item);
           const title = String(item.title || item.name || item.preview || (fa ? "گفتگو" : "Conversation " + (index + 1)));
           return <div className={"kira-conversation-row" + (id === activeConversationId ? " is-active" : "")} key={id || index}>
-            <button type="button" className="kira-conversation-select" onClick={() => void selectConversation(item)}>
-              <span className="kira-conversation-glyph">◌</span>
+            <button type="button" className="kira-conversation-select" disabled={isBusy} onClick={() => void selectConversation(item)}>
+              <span className="kira-conversation-glyph">{item.metadata?._ui_pinned === true ? "◆" : "◌"}</span>
               <span className="kira-conversation-copy"><strong>{title}</strong><small>{item.updated_at || item.last_message_at ? formatTime(item.updated_at || item.last_message_at, locale) : (fa ? "گفتگوی ذخیره‌شده" : "Saved conversation")}</small></span>
             </button>
-            <button className="kira-conversation-archive" type="button" disabled={isBusy} title={text.archived} aria-label={text.archived} onClick={event => { event.stopPropagation(); setArchiveTarget(conversationIdOf(item)); }}>⋯</button>
+            <button className="kira-conversation-archive" type="button" disabled={isBusy} title={text.conversationOptions} aria-label={text.conversationOptions} onClick={event => { event.stopPropagation(); setConversationMenuTarget(conversationIdOf(item)); }}>⋯</button>
           </div>;
         })}
         {!loading && filteredConversations.length === 0 && <p className="kira-empty-hint">{text.emptyConversations}</p>}
@@ -1157,6 +1302,51 @@ export default function ChatWorkspace({ locale = "fa" }) {
       </section>
       <button className="kira-reload-button" type="button" disabled={loading} onClick={() => void loadWorkspace()}>{loading ? text.loading : text.retry}</button>
     </aside>
+    <Dialog open={Boolean(conversationMenuTarget)} title={text.conversationOptions}
+      dir={fa ? "rtl" : "ltr"} onClose={closeConversationMenu}>
+      <div className="kira-conversation-menu">
+        <button type="button" disabled={isBusy} onClick={() => {
+          const item = selectedConversation(conversationMenuTarget);
+          setRenameDraft(String(item?.title || ""));
+          setRenameTarget(conversationMenuTarget);
+          closeConversationMenu();
+        }}>{text.renameConversation}</button>
+        <button type="button" disabled={isBusy} onClick={() => void shareConversation(conversationMenuTarget)}>{text.shareConversation}</button>
+        <button type="button" disabled={isBusy} onClick={() => void toggleConversationPin(conversationMenuTarget)}>
+          {selectedConversation(conversationMenuTarget)?.metadata?._ui_pinned === true ? text.unpinConversation : text.pinConversation}
+        </button>
+        <button type="button" disabled={isBusy} onClick={() => {
+          setArchiveTarget(conversationMenuTarget);
+          closeConversationMenu();
+        }}>{text.archived}</button>
+        <button type="button" className="is-danger" disabled={isBusy} onClick={() => {
+          setDeleteTarget(conversationMenuTarget);
+          closeConversationMenu();
+        }}>{text.deleteConversation}</button>
+      </div>
+    </Dialog>
+    <Dialog open={Boolean(renameTarget)} title={text.renameTitle} dir={fa ? "rtl" : "ltr"}
+      onClose={closeRenameDialog}
+      actions={<>
+        <button type="button" className="kira-dialog-action" onClick={closeRenameDialog}>{text.cancel}</button>
+        <button type="button" className="kira-dialog-action is-primary" disabled={!renameDraft.trim() || isBusy}
+          onClick={() => void updateConversationTitle()}>{text.renameConfirm}</button>
+      </>}>
+      <label className="kira-domain-field">
+        <span>{text.renamePlaceholder}</span>
+        <input className="kira-conversation-rename-input" maxLength={120} value={renameDraft}
+          disabled={isBusy} onChange={event => setRenameDraft(event.target.value)} />
+      </label>
+    </Dialog>
+    <Dialog open={Boolean(deleteTarget)} title={text.deleteConfirmTitle} description={text.deleteConfirmBody}
+      dir={fa ? "rtl" : "ltr"} onClose={closeDeleteDialog}
+      actions={<>
+        <button type="button" className="kira-dialog-action" onClick={closeDeleteDialog}>{text.cancel}</button>
+        <button type="button" className="kira-dialog-action is-danger" disabled={isBusy}
+          onClick={() => void trashConversation(deleteTarget)}>{text.deleteConfirm}</button>
+      </>}>
+      <p>{selectedConversation(deleteTarget)?.title || text.conversations}</p>
+    </Dialog>
     <Dialog open={Boolean(archiveTarget)} title={text.archiveConfirmTitle} description={text.archiveConfirmBody}
       dir={fa ? "rtl" : "ltr"} onClose={closeArchiveDialog}
       actions={<>
