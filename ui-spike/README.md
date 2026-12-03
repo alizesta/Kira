@@ -8,6 +8,7 @@ The React/Vite workspace remains an offline bundle. Production PySide6 startup c
 - Flat, frost and refraction-tier controls; the actual refraction effect must be confirmed on each host.
 - Core-backed chat workspace with conversation/session commands, streamed responses, cancellation, history and a virtualized message list.
 - Conversation sidebar parity: rename, pin/unpin, complete transcript export via Core, archive and soft-delete to trash; ownership is checked against the selected character in the Bridge.
+- Native dashboard actions: Surprise adds a local suggestion without a model request; Read latest speaks the last real assistant reply through Core voice.speak.
 - Journal/News sheet with Core-backed feed refresh and explicit manual region confirmation; automatic location detection is intentionally not exposed in the WebShell.
 - Kode progress/output bridge and Kira-scoped stop command; generated Kode markup is converted to text before it reaches React.
 - Game Audio status events (starting/listening/transcribing/stopped/error), Eye Mode/monitor/frame-budget/privacy controls and explicit privacy-gated screen capture.
@@ -21,8 +22,9 @@ Chat now uses the production QWebChannel Bridge for character/session/conversati
 
 
 ## Native host boundaries and current limits
+- Read latest uses the real Core voice.speak command; Surprise is explicitly local-only and never submits a model request.
 
-- The React shell does not imitate the Windows system tray or custom titlebar. Tray menu, DWM Mica/Acrylic, frameless hit-testing and the legacy Kode project/approval dialogs remain native Qt surfaces. The WebShell exposes only explicit host actions (hide to tray, toggle companion, show notification, copy text).
+- The React shell does not imitate the Windows system tray or custom titlebar. Tray menu, DWM Mica/Acrylic, frameless hit-testing and the legacy Kode project/approval dialogs remain native Qt surfaces. The WebShell exposes only explicit host actions (hide to tray, toggle main window, toggle companion, show notification, copy text). Return-valued QWebChannel host slots are exposed to React as asynchronous Promises; callers await their actual results.
 - Kode keeps its existing Core dispatch, project selection, approval and command-execution workflow. Only safe plain-text output and progress events are mirrored into the WebShell. Raw Game Audio transcripts are never emitted to the web UI; only policy-filtered listener state and bounded error messages are exposed.
 - Journal region is a user-confirmed text setting. Automatic geolocation has not been enabled in the WebShell.
 - Attachment-bearing turns still cannot be edited or regenerated. The operator can resend their text and attachments as a new message.
