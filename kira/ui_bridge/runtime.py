@@ -92,6 +92,27 @@ class UIBridgeRuntime:
         publisher = getattr(services, "chat_event_publisher", None)
         sources = (publisher,) if publisher is not None else ()
         runtime = cls(bindings, event_sources=sources)
+        code_activity = getattr(getattr(context, "views", None), "code_chat", None)
+        if code_activity is not None and callable(getattr(code_activity, "items", None)):
+            def publish_code_activity() -> None:
+                state = getattr(context, "state", None)
+                rows = code_activity.items()
+                visible_rows = code_activity.visible_rows()
+                runtime.events.publish(
+                    "chat.activity",
+                    {
+                        "active": bool(code_activity.active),
+                        "status": str(code_activity.status_text or ""),
+                        "items": [{"text": str(text), "state": str(status)} for text, status in rows],
+                        "visible_rows": [{"text": str(text), "state": str(status)} for text, status in visible_rows],
+                    },
+                    character_id=getattr(state, "active_character_id", None) or getattr(state, "_active_character_id", None),
+                    session_id=getattr(state, "active_session_id", None) or getattr(state, "_active_session_id", None),
+                    request_id=getattr(state, "active_request_id", None) or getattr(state, "_active_request_id", None),
+                )
+
+            runtime.events.attach_signal(code_activity, "changed", publish_code_activity)
+            publish_code_activity()
         return runtime
 
     def create_qwebchannel_object(self, parent=None) -> QWebChannelBridge:
