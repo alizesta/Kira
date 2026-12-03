@@ -43,86 +43,14 @@ try {
       $relative=[string]$entry.path
       $normalized=$relative.Replace('\','/')
       $segments=@($normalized -split '/')
+      $invalidSegments=@($segments | Where-Object { [string]::IsNullOrWhiteSpace($_) -or $_ -eq '.' -or $_ -eq '..' })
       if (
         [string]::IsNullOrWhiteSpace($normalized) -or
         [IO.Path]::IsPathRooted($normalized) -or
         $normalized -match '^[A-Za-z]:' -or
-        ($segments | Where-Object { [string]::IsNullOrWhiteSpace($_) -or $_ -eq '.' -or $_ -eq '..' }).Count -gt 0
+        $invalidSegments.Count -gt 0
       ) { throw 'Backup manifest contains an unsafe relative path.' }
-      if ([string]$entry.sha256 -notmatch '^[0-9a-fA-F]{64}
-  $previousHead=(Get-Content -LiteralPath (Join-Path $snapshot 'PREVIOUS_COMMIT.txt') -Raw).Trim()
-  $previousBranch=(Get-Content -LiteralPath (Join-Path $snapshot 'PREVIOUS_BRANCH.txt') -Raw).Trim()
-  $updatedCommitFile=Join-Path $snapshot 'UPDATED_COMMIT.txt'
-  $expectedCurrentHead=if (Test-Path -LiteralPath $updatedCommitFile) { (Get-Content -LiteralPath $updatedCommitFile -Raw).Trim() } else { '' }
-  $updatedBranchFile=Join-Path $snapshot 'UPDATED_BRANCH.txt'
-  $expectedCurrentBranch=if (Test-Path -LiteralPath $updatedBranchFile) { (Get-Content -LiteralPath $updatedBranchFile -Raw).Trim() } else { '' }
-  $fullSourceSnapshot=if (Test-Path -LiteralPath (Join-Path $snapshot 'FULL_SOURCE_SNAPSHOT.txt')) { (Get-Content -LiteralPath (Join-Path $snapshot 'FULL_SOURCE_SNAPSHOT.txt') -Raw).Trim() } else { '0' }
-  $stashFile=Join-Path $snapshot 'PRE_UPDATE_STASH.txt'
-  $preservedStash=if (Test-Path -LiteralPath $stashFile) { (Get-Content -LiteralPath $stashFile -Raw).Trim() } else { '' }
-  if ($previousHead) {
-    $currentBranch=(& git -C $RepoRoot branch --show-current 2>$null | Select-Object -First 1)
-    if ($LASTEXITCODE -ne 0) { throw 'Git unavailable; source revision cannot be restored safely.' }
-    if ($expectedCurrentBranch) {
-      if ($currentBranch -ne $expectedCurrentBranch) { throw "Current branch '$currentBranch' differs from the recorded update branch '$expectedCurrentBranch'." }
-    } elseif ($currentBranch -ne $previousBranch) {
-      throw "Current branch '$currentBranch' differs from backed-up '$previousBranch' and no update branch was recorded."
-    }
-    $currentHead=(& git -C $RepoRoot rev-parse HEAD 2>$null | Select-Object -First 1)
-    if ($LASTEXITCODE -ne 0) { throw 'Could not read current Git revision.' }
-    if ($expectedCurrentHead) {
-      if ($currentHead -ne $expectedCurrentHead) { throw "Current HEAD '$currentHead' is not the update revision '$expectedCurrentHead'; refusing to discard later commits." }
-    } elseif ($currentHead -ne $previousHead) {
-      throw 'The update revision was not recorded and HEAD has moved; refusing an unsafe rollback.'
-    }
-    & git -C $RepoRoot diff --quiet
-    if ($LASTEXITCODE -ne 0) { throw 'Working tree has uncommitted changes; rollback stopped.' }
-    & git -C $RepoRoot diff --cached --quiet
-    if ($LASTEXITCODE -ne 0) { throw 'Index has staged changes; rollback stopped.' }
-    & git -C $RepoRoot reset --hard $previousHead
-    if ($LASTEXITCODE -ne 0) { throw 'Could not restore previous Git revision.' }
-  } else {
-    if ($fullSourceSnapshot -ne '1') { throw 'No previous Git commit exists and the backup is not a complete source snapshot; refusing a partial rollback.' }
-    if (-not $expectedCurrentHead -or -not $expectedCurrentBranch) { throw 'First-checkout rollback metadata is incomplete; refusing an unsafe restore.' }
-    $currentBranch=(& git -C $RepoRoot branch --show-current 2>$null | Select-Object -First 1)
-    if ($LASTEXITCODE -ne 0 -or $currentBranch -ne $expectedCurrentBranch) { throw 'Current branch differs from the recorded first-checkout update branch.' }
-    $currentHead=(& git -C $RepoRoot rev-parse HEAD 2>$null | Select-Object -First 1)
-    if ($LASTEXITCODE -ne 0 -or $currentHead -ne $expectedCurrentHead) { throw 'Current HEAD differs from the recorded first-checkout update; refusing to remove later commits.' }
-    & git -C $RepoRoot diff --quiet
-    if ($LASTEXITCODE -ne 0) { throw 'Working tree has uncommitted changes; rollback stopped.' }
-    & git -C $RepoRoot diff --cached --quiet
-    if ($LASTEXITCODE -ne 0) { throw 'Index has staged changes; rollback stopped.' }
-
-    # There is no prior Git tree to reset to. Remove only files tracked by the
-    # new checkout that were not present in the complete pre-update snapshot.
-    $savedPaths=@{}
-    foreach($file in $files) {
-      $relative=$file.FullName.Substring($snapshot.Length).TrimStart([char[]]@('\','/')).Replace('\','/')
-      $savedPaths[$relative]=$true
-    }
-    $trackedAfter=@(& git -C $RepoRoot ls-files)
-    if ($LASTEXITCODE -ne 0) { throw 'Could not enumerate first-checkout tracked files.' }
-    foreach($relative in $trackedAfter) {
-      $relativePath=$relative.Replace('\','/')
-      if (-not $savedPaths.ContainsKey($relativePath)) {
-        $target=Join-Path $RepoRoot $relative
-        if (Test-Path -LiteralPath $target -PathType Leaf) { Remove-Item -LiteralPath $target -Force }
-      }
-    }
-  }
-  foreach($file in $files) {
-    $relative=$file.FullName.Substring($snapshot.Length).TrimStart([char[]]@('\','/'))
-    $target=Join-Path $RepoRoot $relative; $parent=Split-Path -Parent $target
-    if (-not (Test-Path -LiteralPath $parent)) { New-Item -ItemType Directory -Path $parent -Force | Out-Null }
-    Copy-Item -LiteralPath $file.FullName -Destination $target -Force
-  }
-  if ($previousHead) { Write-Host "[ROLLBACK] Restored revision and $expected files from $stamp." } else { Write-Host "[ROLLBACK] Restored complete pre-Git source snapshot and $expected files from $stamp; current branch remains $expectedCurrentBranch." }
-  if ($preservedStash) {
-    Write-Host "[STASH] Your pre-update changes remain safely stashed at $preservedStash."
-    Write-Host "[STASH] Review them before restoring with: git stash apply $preservedStash"
-  }
-  exit 0
-} catch { Write-Error $_; exit 1 }
- -or $null -eq $entry.length -or [long]$entry.length -lt 0) {
+      if ([string]$entry.sha256 -notmatch '^[0-9a-fA-F]{64}$' -or $null -eq $entry.length -or [long]$entry.length -lt 0) {
         throw 'Backup manifest contains invalid file metadata.'
       }
       if ($expectedHashes.ContainsKey($normalized)) { throw 'Backup manifest contains a duplicate path.' }
@@ -163,80 +91,7 @@ try {
       $metadataAttributes=[IO.File]::GetAttributes($metadataPath)
       if (($metadataAttributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) { throw "Backup metadata is a reparse point: $metadataName" }
       $expectedMetadataProperty=$manifest.metadata_sha256.PSObject.Properties[$metadataName]
-      if ($null -eq $expectedMetadataProperty -or [string]$expectedMetadataProperty.Value -notmatch '^[0-9a-fA-F]{64}
-  $previousHead=(Get-Content -LiteralPath (Join-Path $snapshot 'PREVIOUS_COMMIT.txt') -Raw).Trim()
-  $previousBranch=(Get-Content -LiteralPath (Join-Path $snapshot 'PREVIOUS_BRANCH.txt') -Raw).Trim()
-  $updatedCommitFile=Join-Path $snapshot 'UPDATED_COMMIT.txt'
-  $expectedCurrentHead=if (Test-Path -LiteralPath $updatedCommitFile) { (Get-Content -LiteralPath $updatedCommitFile -Raw).Trim() } else { '' }
-  $updatedBranchFile=Join-Path $snapshot 'UPDATED_BRANCH.txt'
-  $expectedCurrentBranch=if (Test-Path -LiteralPath $updatedBranchFile) { (Get-Content -LiteralPath $updatedBranchFile -Raw).Trim() } else { '' }
-  $fullSourceSnapshot=if (Test-Path -LiteralPath (Join-Path $snapshot 'FULL_SOURCE_SNAPSHOT.txt')) { (Get-Content -LiteralPath (Join-Path $snapshot 'FULL_SOURCE_SNAPSHOT.txt') -Raw).Trim() } else { '0' }
-  $stashFile=Join-Path $snapshot 'PRE_UPDATE_STASH.txt'
-  $preservedStash=if (Test-Path -LiteralPath $stashFile) { (Get-Content -LiteralPath $stashFile -Raw).Trim() } else { '' }
-  if ($previousHead) {
-    $currentBranch=(& git -C $RepoRoot branch --show-current 2>$null | Select-Object -First 1)
-    if ($LASTEXITCODE -ne 0) { throw 'Git unavailable; source revision cannot be restored safely.' }
-    if ($expectedCurrentBranch) {
-      if ($currentBranch -ne $expectedCurrentBranch) { throw "Current branch '$currentBranch' differs from the recorded update branch '$expectedCurrentBranch'." }
-    } elseif ($currentBranch -ne $previousBranch) {
-      throw "Current branch '$currentBranch' differs from backed-up '$previousBranch' and no update branch was recorded."
-    }
-    $currentHead=(& git -C $RepoRoot rev-parse HEAD 2>$null | Select-Object -First 1)
-    if ($LASTEXITCODE -ne 0) { throw 'Could not read current Git revision.' }
-    if ($expectedCurrentHead) {
-      if ($currentHead -ne $expectedCurrentHead) { throw "Current HEAD '$currentHead' is not the update revision '$expectedCurrentHead'; refusing to discard later commits." }
-    } elseif ($currentHead -ne $previousHead) {
-      throw 'The update revision was not recorded and HEAD has moved; refusing an unsafe rollback.'
-    }
-    & git -C $RepoRoot diff --quiet
-    if ($LASTEXITCODE -ne 0) { throw 'Working tree has uncommitted changes; rollback stopped.' }
-    & git -C $RepoRoot diff --cached --quiet
-    if ($LASTEXITCODE -ne 0) { throw 'Index has staged changes; rollback stopped.' }
-    & git -C $RepoRoot reset --hard $previousHead
-    if ($LASTEXITCODE -ne 0) { throw 'Could not restore previous Git revision.' }
-  } else {
-    if ($fullSourceSnapshot -ne '1') { throw 'No previous Git commit exists and the backup is not a complete source snapshot; refusing a partial rollback.' }
-    if (-not $expectedCurrentHead -or -not $expectedCurrentBranch) { throw 'First-checkout rollback metadata is incomplete; refusing an unsafe restore.' }
-    $currentBranch=(& git -C $RepoRoot branch --show-current 2>$null | Select-Object -First 1)
-    if ($LASTEXITCODE -ne 0 -or $currentBranch -ne $expectedCurrentBranch) { throw 'Current branch differs from the recorded first-checkout update branch.' }
-    $currentHead=(& git -C $RepoRoot rev-parse HEAD 2>$null | Select-Object -First 1)
-    if ($LASTEXITCODE -ne 0 -or $currentHead -ne $expectedCurrentHead) { throw 'Current HEAD differs from the recorded first-checkout update; refusing to remove later commits.' }
-    & git -C $RepoRoot diff --quiet
-    if ($LASTEXITCODE -ne 0) { throw 'Working tree has uncommitted changes; rollback stopped.' }
-    & git -C $RepoRoot diff --cached --quiet
-    if ($LASTEXITCODE -ne 0) { throw 'Index has staged changes; rollback stopped.' }
-
-    # There is no prior Git tree to reset to. Remove only files tracked by the
-    # new checkout that were not present in the complete pre-update snapshot.
-    $savedPaths=@{}
-    foreach($file in $files) {
-      $relative=$file.FullName.Substring($snapshot.Length).TrimStart([char[]]@('\','/')).Replace('\','/')
-      $savedPaths[$relative]=$true
-    }
-    $trackedAfter=@(& git -C $RepoRoot ls-files)
-    if ($LASTEXITCODE -ne 0) { throw 'Could not enumerate first-checkout tracked files.' }
-    foreach($relative in $trackedAfter) {
-      $relativePath=$relative.Replace('\','/')
-      if (-not $savedPaths.ContainsKey($relativePath)) {
-        $target=Join-Path $RepoRoot $relative
-        if (Test-Path -LiteralPath $target -PathType Leaf) { Remove-Item -LiteralPath $target -Force }
-      }
-    }
-  }
-  foreach($file in $files) {
-    $relative=$file.FullName.Substring($snapshot.Length).TrimStart([char[]]@('\','/'))
-    $target=Join-Path $RepoRoot $relative; $parent=Split-Path -Parent $target
-    if (-not (Test-Path -LiteralPath $parent)) { New-Item -ItemType Directory -Path $parent -Force | Out-Null }
-    Copy-Item -LiteralPath $file.FullName -Destination $target -Force
-  }
-  if ($previousHead) { Write-Host "[ROLLBACK] Restored revision and $expected files from $stamp." } else { Write-Host "[ROLLBACK] Restored complete pre-Git source snapshot and $expected files from $stamp; current branch remains $expectedCurrentBranch." }
-  if ($preservedStash) {
-    Write-Host "[STASH] Your pre-update changes remain safely stashed at $preservedStash."
-    Write-Host "[STASH] Review them before restoring with: git stash apply $preservedStash"
-  }
-  exit 0
-} catch { Write-Error $_; exit 1 }
-) {
+      if ($null -eq $expectedMetadataProperty -or [string]$expectedMetadataProperty.Value -notmatch '^[0-9a-fA-F]{64}$') {
         throw "Backup metadata hash is missing: $metadataName"
       }
       $actualMetadataHash=(Get-FileHash -LiteralPath $metadataPath -Algorithm SHA256 -ErrorAction Stop).Hash.ToLowerInvariant()
