@@ -216,7 +216,8 @@ export default function ChatWorkspace({ locale = "fa" }) {
     loading: "در حال بارگذاری...", retry: "تلاش دوباره", mood: "حال‌وهوا", focus: "تمرکز",
     news: "خبرها", profile: "همراه هوشمند", online: "وضعیت هسته", connected: "متصل",
     disconnected: "قطع اتصال", archived: "بایگانی", emptyConversations: "گفتگویی پیدا نشد.",
-    attachment: "افزودن پیوست", attachmentLimit: "حداکثر ۵ فایل و مجموع ۵۰ مگابایت", removeAttachment: "حذف پیوست", captureScreen: "گرفتن تصویر از پنجره مجاز", captureScreenDone: "تصویر به پیوست‌ها اضافه شد", archiveConfirmTitle: "بایگانی گفتگو؟", archiveConfirmBody: "این گفتگو از فهرست فعال خارج می‌شود؛ تاریخچه آن حذف نخواهد شد.", confirmArchive: "بایگانی کن", cancel: "انصراف", previewAttachment: "پیش‌نمایش پیوست", activity: "فعالیت کدی", activityOpen: "جزئیات", activityEmpty: "فعلاً فعالیت کدی فعالی وجود ندارد.", activityTitle: "مراحل اجرای ابزار و کد", webSearch: "جست‌وجوی وب", imageSearch: "جست‌وجوی تصویر", today: "امروز", error: "خطا",
+    attachment: "افزودن پیوست", attachmentLimit: "حداکثر ۵ فایل و مجموع ۵۰ مگابایت", removeAttachment: "حذف پیوست", captureScreen: "گرفتن تصویر از پنجره مجاز", captureScreenDone: "تصویر به پیوست‌ها اضافه شد", archiveConfirmTitle: "بایگانی گفتگو؟", archiveConfirmBody: "این گفتگو از فهرست فعال خارج می‌شود؛ تاریخچه آن حذف نخواهد شد.", confirmArchive: "بایگانی کن", cancel: "انصراف", previewAttachment: "پیش‌نمایش پیوست", activity: "فعالیت کدی", activityOpen: "جزئیات", activityEmpty: "فعلاً فعالیت کدی فعالی وجود ندارد.", activityTitle: "مراحل اجرای ابزار و کد",
+    gameAudio: "صدای بازی", gameAudioRunning: "در حال شنود", gameAudioAllowed: "با Eye Mode فعال می‌شود", gameAudioBlocked: "طبق پروفایل غیرفعال", gameAudioError: "خطای ورودی صدای بازی", refreshVision: "بازخوانی وضعیت", webSearch: "جست‌وجوی وب", imageSearch: "جست‌وجوی تصویر", today: "امروز", error: "خطا",
     chooseCharacter: "شخصیت", statusReady: "آماده", unavailableData: "داده‌ای در دسترس نیست",
     actionCopy: "کپی", actionEdit: "ویرایش نوبت", actionRegenerate: "تولید دوباره", actionSpeak: "خواندن با صدا",
     retrying: "در حال اتصال مجدد...", statConversations: "گفتگوها", statMessages: "پیام‌ها", statState: "وضعیت پاسخ", responding: "در حال پاسخ"
@@ -228,7 +229,8 @@ export default function ChatWorkspace({ locale = "fa" }) {
     loading: "Loading...", retry: "Retry", mood: "Mood", focus: "Focus",
     news: "News", profile: "AI companion", online: "Core status", connected: "Connected",
     disconnected: "Disconnected", archived: "Archive", emptyConversations: "No conversations found.",
-    attachment: "Attach files", attachmentLimit: "Up to 5 files, 50 MB combined", removeAttachment: "Remove attachment", captureScreen: "Capture approved window", captureScreenDone: "Screen capture added", archiveConfirmTitle: "Archive conversation?", archiveConfirmBody: "This conversation will leave the active list; its history will not be deleted.", confirmArchive: "Archive", cancel: "Cancel", previewAttachment: "Attachment preview", activity: "Code activity", activityOpen: "Details", activityEmpty: "No active code activity.", activityTitle: "Tool and code execution stages", webSearch: "Web search", imageSearch: "Image search", today: "Today", error: "Error",
+    attachment: "Attach files", attachmentLimit: "Up to 5 files, 50 MB combined", removeAttachment: "Remove attachment", captureScreen: "Capture approved window", captureScreenDone: "Screen capture added", archiveConfirmTitle: "Archive conversation?", archiveConfirmBody: "This conversation will leave the active list; its history will not be deleted.", confirmArchive: "Archive", cancel: "Cancel", previewAttachment: "Attachment preview", activity: "Code activity", activityOpen: "Details", activityEmpty: "No active code activity.", activityTitle: "Tool and code execution stages",
+    gameAudio: "Game Audio", gameAudioRunning: "Listening", gameAudioAllowed: "Starts with Eye Mode", gameAudioBlocked: "Disabled by profile", gameAudioError: "Game audio input error", refreshVision: "Refresh status", webSearch: "Web search", imageSearch: "Image search", today: "Today", error: "Error",
     chooseCharacter: "Character", statusReady: "Ready", unavailableData: "No data available",
     actionCopy: "Copy", actionEdit: "Edit turn", actionRegenerate: "Regenerate", actionSpeak: "Read aloud",
     retrying: "Reconnecting...", statConversations: "Conversations", statMessages: "Messages", statState: "Response state", responding: "Responding"
@@ -257,6 +259,9 @@ export default function ChatWorkspace({ locale = "fa" }) {
   const [activityStatus, setActivityStatus] = useState("");
   const [activityActive, setActivityActive] = useState(false);
   const [activitySheetOpen, setActivitySheetOpen] = useState(false);
+  const [gameAudioActive, setGameAudioActive] = useState(false);
+  const [gameAudioPermitted, setGameAudioPermitted] = useState(false);
+  const [gameAudioError, setGameAudioError] = useState("");
   const [attachmentBusy, setAttachmentBusy] = useState(false);
   const [busy, setBusy] = useState(false);
   const [activeRequestId, setActiveRequestId] = useState("");
@@ -396,6 +401,16 @@ export default function ChatWorkspace({ locale = "fa" }) {
         setActivityStatus("");
         setActivityActive(false);
       }
+      try {
+        const vision = await call("vision.get_state", {}, characterId);
+        setGameAudioActive(vision?.game_audio_active === true);
+        setGameAudioPermitted(vision?.game_audio_permitted === true);
+        setGameAudioError("");
+      } catch {
+        setGameAudioActive(false);
+        setGameAudioPermitted(false);
+        setGameAudioError("");
+      }
 
       try { setMood(await call("emotion.current", { character_id: characterId }, characterId)); }
       catch { setMood(null); }
@@ -459,6 +474,13 @@ export default function ChatWorkspace({ locale = "fa" }) {
         setActivityVisibleRows(Array.isArray(payload.visible_rows) ? payload.visible_rows : []);
         setActivityStatus(String(payload.status || ""));
         setActivityActive(payload.active === true);
+      }
+      if (type === "game_audio.state" || type === "game_audio.error") {
+        const payload = event.payload || {};
+        setGameAudioActive(payload.active === true);
+        setGameAudioPermitted(payload.permitted === true);
+        if (type === "game_audio.error") setGameAudioError(String(payload.error || (fa ? "خطای صدای بازی" : "Game Audio error")));
+        else setGameAudioError("");
       }
       if (type === "request_started" || type === "request_submitted") setBusy(true);
       if (type === "message_saved" || type === "history_loaded") void refreshActiveConversation();
@@ -946,6 +968,24 @@ export default function ChatWorkspace({ locale = "fa" }) {
               <small>{String(row.text || "")}</small>
             </div>)
           : <p className="kira-empty-hint">{text.activityEmpty}</p>}
+      </section>
+      <section className="kira-info-card kira-game-audio-card">
+        <div className="kira-card-title">
+          <h3>{text.gameAudio}</h3>
+          <button type="button" className="kira-activity-open" disabled={loading}
+            onClick={() => void call("vision.get_state", {}, activeCharacterId).then(vision => {
+              setGameAudioActive(vision?.game_audio_active === true);
+              setGameAudioPermitted(vision?.game_audio_permitted === true);
+              setGameAudioError("");
+            }).catch(cause => setGameAudioError(cause instanceof Error ? cause.message : String(cause)))}>
+            {text.refreshVision}
+          </button>
+        </div>
+        <strong>{gameAudioActive ? text.gameAudioRunning : gameAudioPermitted ? text.gameAudioAllowed : text.gameAudioBlocked}</strong>
+        <p className="kira-empty-hint">{gameAudioPermitted
+          ? (fa ? "شنود فقط هنگام فعال بودن Eye Mode و با مجوز پروفایل انجام می‌شود." : "Loopback starts only while Eye Mode is active and the profile grants permission.")
+          : (fa ? "پروفایل فعلی اجازه دریافت صدای بازی را نمی‌دهد." : "The current Game Mode profile does not permit game-audio capture.")}</p>
+        {gameAudioError && <p className="kira-game-audio-error" role="status">{gameAudioError}</p>}
       </section>
       <section className="kira-info-card kira-news-card">
         <div className="kira-card-title"><h3>{text.news}</h3><span>◈</span></div>
