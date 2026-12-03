@@ -7,7 +7,7 @@ import urllib.parse
 import unittest
 from unittest import mock
 
-from kira.tools.registry import ToolError, SENSITIVE
+from kira.tools.registry import ToolError, SENSITIVE, ToolRegistry, Tool, NEEDS_CONFIRM, OK
 from kira.tools.selfgithub import SelfGitHubTools, TOKEN_ENV
 
 
@@ -197,6 +197,29 @@ class SelfGitHubTests(unittest.TestCase):
         commit_body = next(body for method, path, body in self.api.requests if method == "POST" and path.endswith("/git/commits"))
         self.assertIn("kira: revert", commit_body["message"])
         self.assertIn("[skip ci]", commit_body["message"])
+
+    def test_registry_preserves_private_approval_binding_until_confirmation(self):
+        registry = ToolRegistry()
+
+        def precheck(args):
+            if args.get("_kse_head"):
+                self.assertEqual(args["_kse_head"], "a" * 40)
+                self.assertEqual(args["_kse_digest"], "b" * 64)
+                return args
+            return {**args, "_kse_head": "a" * 40, "_kse_digest": "b" * 64}
+
+        registry.register(Tool(
+            "kira_github_fake", "test approval binding", lambda args: "committed",
+            (), SENSITIVE, confirm_summary=lambda args: "full diff",
+            precheck=precheck,
+        ))
+        pending = registry.execute("kira_github_fake", {})
+        self.assertEqual(pending.status, NEEDS_CONFIRM)
+        self.assertEqual(pending.args["_kse_digest"], "b" * 64)
+        registry.access.grant("kira_github_fake", pending.args)
+        result = registry.execute("kira_github_fake", pending.args, confirmed=True)
+        self.assertEqual(result.status, OK)
+        self.assertEqual(result.text, "committed")
 
     def test_commit_tools_require_sensitive_confirmation(self):
         from kira.tools.access import PathPolicy
