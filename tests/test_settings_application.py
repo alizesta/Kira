@@ -62,6 +62,20 @@ def test_secret_writes_are_separate_and_export_omits_credentials():
     assert service.read(["providers.groq.api_key"])["providers.groq.api_key"] == {"configured": True}
 
 
+def test_glass_tier_and_accessibility_settings_are_validated():
+    service = SettingsApplicationService(_settings())
+
+    result = service.write("appearance.glass_tier", "refraction")
+    assert result["apply_mode"] == "live"
+    assert service.read(["appearance.glass_tier"])["appearance.glass_tier"] == "refraction"
+    service.write("ui_font_scale", 125)
+    assert service.read(["ui_font_scale"])["ui_font_scale"] == 125
+    with pytest.raises(SettingsStoreError):
+        service.write("appearance.glass_tier", "blur")
+    with pytest.raises(SettingsStoreError):
+        service.write("ui_font_scale", 200)
+
+
 def test_reset_group_and_apply_mode():
     settings = _settings()
     service = SettingsApplicationService(settings)
