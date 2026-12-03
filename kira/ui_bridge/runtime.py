@@ -29,6 +29,43 @@ class UIBridgeRuntime:
         for source in event_sources:
             self.events.attach(source)
 
+    @classmethod
+    def from_application_context(cls, context: Any) -> "UIBridgeRuntime":
+        """Build the real service map from MainWindow's existing Core composition.
+
+        This does not start a transport; the WebShell owns transport lifetime.
+        Optional services/adapters remain unavailable until the application
+        composition explicitly provides them.
+        """
+        services = getattr(context, "services", None)
+        if services is None:
+            raise TypeError("application context must expose services")
+        bindings = {
+            "chat": getattr(services, "chat_application_service", None),
+            "sessions": getattr(services, "session_application_service", None),
+            "characters": getattr(services, "character_service", None),
+            "mood": getattr(services, "mood_service", None),
+            "memory": getattr(services, "memory_service", None),
+            "providers": getattr(services, "provider_application_service", None),
+            "voice": getattr(services, "voice_application_service", None),
+            "vision": getattr(services, "vision_application_service", None),
+            "game_mode": getattr(services, "game_mode_application_service", None),
+            "skills": getattr(services, "shared_skills_application_service", None),
+            "news": getattr(services, "news_feed_service", None),
+            "mcp_registry": getattr(services, "mcp_registry", None),
+            "settings": getattr(services, "settings", {}),
+        }
+        for optional in (
+            "settings_keys", "settings_reader", "settings_writer",
+            "secret_writer", "diagnostics",
+        ):
+            value = getattr(services, optional, None)
+            if value is not None:
+                bindings[optional] = value
+        publisher = getattr(services, "chat_event_publisher", None)
+        sources = (publisher,) if publisher is not None else ()
+        return cls(bindings, event_sources=sources)
+
     def create_qwebchannel_object(self, parent=None) -> QWebChannelBridge:
         if self._closed:
             raise RuntimeError("UI bridge runtime is closed")

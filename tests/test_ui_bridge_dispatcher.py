@@ -1,7 +1,10 @@
 from __future__ import annotations
 
+from types import SimpleNamespace
+
 from kira.ui_bridge.dispatcher import BridgeDispatcher
 from kira.ui_bridge.events import BridgeEventHub
+from kira.ui_bridge.runtime import UIBridgeRuntime
 from kira.ui_bridge.fake_core import FakeCore
 from kira.ui_bridge.protocol import PROTOCOL_VERSION
 
@@ -103,6 +106,36 @@ def test_custom_character_ids_are_supported_by_the_schema() -> None:
     ))
     assert response["ok"] is True
     assert response["payload"]["result"]["character_id"] == "custom_123456"
+
+
+def test_runtime_maps_production_context_and_detaches_chat_events() -> None:
+    class Publisher:
+        def __init__(self):
+            self.callbacks = {}
+        def subscribe(self, event_type, callback):
+            self.callbacks[event_type] = callback
+            return lambda: self.callbacks.pop(event_type, None)
+
+    publisher = Publisher()
+    services = SimpleNamespace(
+        chat_application_service=object(),
+        session_application_service=object(),
+        character_service=object(),
+        mood_service=object(),
+        memory_service=object(),
+        provider_application_service=object(),
+        voice_application_service=object(),
+        vision_application_service=object(),
+        game_mode_application_service=object(),
+        shared_skills_application_service=object(),
+        chat_event_publisher=publisher,
+        settings={},
+    )
+    runtime = UIBridgeRuntime.from_application_context(SimpleNamespace(services=services))
+    assert runtime.dispatcher.commands
+    assert publisher.callbacks
+    runtime.close()
+    assert publisher.callbacks == {}
 
 
 def test_qt_transports_are_optional_without_qt_imports() -> None:
