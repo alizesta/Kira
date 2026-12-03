@@ -3,7 +3,6 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 from typing import Any, Mapping
-from uuid import uuid4
 
 from .dispatcher import BridgeDispatcher
 from .events import BridgeEventHub
