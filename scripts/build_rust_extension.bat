@@ -243,6 +243,10 @@ if errorlevel 1 (
     echo ERROR: Could not clean the kira-voice-ezafe-host build artifacts.
     exit /b 1
 )
+rem Newer Cargo nests OUT_DIR one level deeper, so ort-sys 2.0.0-rc.10 copies its
+rem DLLs under target\release\build and needs these folders to exist already.
+if not exist "..\target\release\build\examples" mkdir "..\target\release\build\examples"
+if not exist "..\target\release\build\deps" mkdir "..\target\release\build\deps"
 cargo build --release -p kira-voice-ezafe-host
 if errorlevel 1 (
     popd
@@ -250,6 +254,7 @@ if errorlevel 1 (
     exit /b 1
 )
 popd
+if exist "rust\target\release\build\DirectML.dll" copy /y "rust\target\release\build\DirectML.dll" "rust\target\release\" >nul
 if not exist "rust\target\release\kira_voice_ezafe_host.exe" (
     echo ERROR: Cargo did not produce rust\target\release\kira_voice_ezafe_host.exe.
     exit /b 1
