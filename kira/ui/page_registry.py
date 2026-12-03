@@ -12,7 +12,7 @@ class PageDefinition:
 class PageRegistry:
     """Track available pages without constructing hidden page content."""
     DEFAULT_PAGES = (
-        PageDefinition("chat", "Chat"),
+        PageDefinition("chat", "Chat", preview=True),
         PageDefinition("memories", "Memories", preview=True),
         PageDefinition("voice", "Voice", preview=True),
         PageDefinition("settings", "Settings", preview=True),
