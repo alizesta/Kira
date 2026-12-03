@@ -313,6 +313,7 @@ export default function PerformanceProbe({ locale = "en" }) {
   const [report, setReport] = useState(null);
   const [recording, setRecording] = useState(false);
   const recorderRef = useRef(null);
+  const panelRef = useRef(null);
 
   useEffect(() => {
     const onKeyDown = event => {
@@ -337,6 +338,55 @@ export default function PerformanceProbe({ locale = "en" }) {
   useEffect(() => () => {
     if (recorderRef.current) stopRecorder(recorderRef.current);
   }, []);
+
+  useEffect(() => {
+    if (!open) return undefined;
+    const panel = panelRef.current;
+    const previousFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const focusable = () => [...(panel?.querySelectorAll(
+      'button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])'
+    ) ?? [])].filter(element =>
+      element instanceof HTMLElement &&
+      !element.closest('[inert], [aria-hidden="true"]') &&
+      element.getClientRects().length > 0
+    );
+    const items = focusable();
+    (items[0] ?? panel)?.focus();
+
+    const onKeyDown = event => {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        setOpen(false);
+        return;
+      }
+      if (event.key !== "Tab" || !panel) return;
+      const currentItems = focusable();
+      if (!currentItems.length) {
+        event.preventDefault();
+        panel.focus();
+        return;
+      }
+      const index = currentItems.indexOf(document.activeElement);
+      if (event.shiftKey && (index === 0 || index < 0)) {
+        event.preventDefault();
+        currentItems[currentItems.length - 1].focus();
+      } else if (!event.shiftKey && (index === currentItems.length - 1 || index < 0)) {
+        event.preventDefault();
+        currentItems[0].focus();
+      }
+    };
+    const onFocusIn = event => {
+      if (!panel || panel.contains(event.target)) return;
+      (focusable()[0] ?? panel).focus();
+    };
+    document.addEventListener("keydown", onKeyDown);
+    document.addEventListener("focusin", onFocusIn);
+    return () => {
+      document.removeEventListener("keydown", onKeyDown);
+      document.removeEventListener("focusin", onFocusIn);
+      if (previousFocus?.isConnected) previousFocus.focus();
+    };
+  }, [open]);
 
   const start = () => {
     if (recorderRef.current) return;
@@ -378,7 +428,7 @@ export default function PerformanceProbe({ locale = "en" }) {
     {open && <div className="kira-performance-probe__backdrop" onMouseDown={event => {
       if (event.target === event.currentTarget) setOpen(false);
     }}>
-      <section className="kira-performance-probe" role="dialog" aria-modal="true" aria-labelledby="kira-performance-title" dir={fa ? "rtl" : "ltr"}>
+      <section ref={panelRef} className="kira-performance-probe" role="dialog" aria-modal="true" aria-labelledby="kira-performance-title" dir={fa ? "rtl" : "ltr"} tabIndex={-1}>
         <header>
           <div><small>KIRA · UI TASK 8</small><h2 id="kira-performance-title">{t.title}</h2></div>
           <button type="button" onClick={() => setOpen(false)} aria-label={t.close}>×</button>
