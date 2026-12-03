@@ -130,6 +130,11 @@ def initialize_main_window(
     self.services.web_search_service = web_search_service
     self.services.game_mode_application_service = game_mode_application_service
     self.services.settings = settings
+    from ..app.settings_application import SettingsApplicationService
+    from ..config import save_settings
+    self.services.settings_application_service = SettingsApplicationService(
+        settings, save_callback=save_settings
+    )
     self.services.provider_application_service = provider_application_service
     self.services.runtime_settings_application_service = runtime_settings_application_service
     self.services.shared_skills_application_service = shared_skills_application_service
