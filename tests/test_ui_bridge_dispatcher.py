@@ -154,3 +154,62 @@ def test_provider_route_adapter_injects_settings_mapping() -> None:
 def test_qt_transports_are_optional_without_qt_imports() -> None:
     from kira.ui_bridge.transports import QT_TRANSPORTS_AVAILABLE
     assert isinstance(QT_TRANSPORTS_AVAILABLE, bool)
+
+
+
+def test_settings_service_commands_catalog_search_reset_and_safe_export() -> None:
+    from copy import deepcopy
+
+    from kira.app.settings_application import SettingsApplicationService
+    from kira.settings_schema import DEFAULTS
+
+    settings = deepcopy(DEFAULTS)
+    service = SettingsApplicationService(settings)
+    service.write("appearance.glow", 17)
+    service.write_secret("provider_api_key", "groq", "bridge-secret")
+
+    runtime = UIBridgeRuntime({
+        "settings_application_service": service,
+        "settings_keys": service.settings_keys,
+        "settings_reader": service.read,
+        "settings_writer": service.write,
+        "secret_writer": service.write_secret,
+    })
+    catalog = runtime.dispatcher.dispatch(request("settings.catalog", {}))
+    assert catalog["ok"] is True
+    assert any(
+        item["key"] == "appearance.glow"
+        for item in catalog["payload"]["result"]
+    )
+
+    search = runtime.dispatcher.dispatch(request(
+        "settings.search", {"query": "appearance.glow", "limit": 10}
+    ))
+    assert search["ok"] is True
+    assert any(
+        item["key"] == "appearance.glow"
+        for item in search["payload"]["result"]
+    )
+
+    read = runtime.dispatcher.dispatch(request(
+        "settings.get", {"keys": ["appearance.glow"]}
+    ))
+    assert read["ok"] is True
+    assert read["payload"]["result"]["appearance.glow"] == 17
+
+    write = runtime.dispatcher.dispatch(request(
+        "settings.set", {"key": "appearance.glow", "value": 61}
+    ))
+    assert write["ok"] is True
+    assert settings["appearance"]["glow"] == 61
+
+    reset = runtime.dispatcher.dispatch(request(
+        "settings.reset", {"group": "appearance"}
+    ))
+    assert reset["ok"] is True
+    assert settings["appearance"]["glow"] == DEFAULTS["appearance"]["glow"]
+
+    exported = runtime.dispatcher.dispatch(request("settings.export", {}))
+    assert exported["ok"] is True
+    assert "bridge-secret" not in str(exported["payload"]["result"])
+    runtime.close()
