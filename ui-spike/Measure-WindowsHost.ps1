@@ -204,6 +204,7 @@ $initial = Get-Process -Id $ProcessId -ErrorAction Stop
 $processStart = $initial.StartTime
 $initialGroup = @(Get-TargetProcessGroup -RootProcessId $ProcessId)
 $previousCpuByPid = @{}
+$seenProcessInfo = @{}
 foreach ($process in $initialGroup) {
     $previousCpuByPid[[string]$process.Id] = [double]$process.CPU
     $seenProcessInfo[[string]$process.Id] = [ordered]@{ id = $process.Id; name = $process.ProcessName; executable = $process.Path }
@@ -214,8 +215,6 @@ $endAt = $previousSampleTime.AddSeconds($DurationSeconds)
 $rows = [System.Collections.Generic.List[object]]::new()
 $gpuCounterAvailable = $true
 $gpuCounterError = $null
-$lastProcessTree = $initialGroup
-$seenProcessInfo = @{}
 
 Write-Host "Sampling process tree rooted at PID $ProcessId ($($initial.ProcessName)) for $DurationSeconds seconds."
 Write-Host "Phase: $Phase | Interval: $IntervalMilliseconds ms"
@@ -273,7 +272,6 @@ while ((Get-Date) -lt $endAt) {
 
     $previousCpuByPid = $currentCpuByPid
     $previousSampleTime = $sampleTime
-    $lastProcessTree = $currentGroup
     Write-Progress -Activity "Kira UI performance capture" -Status "$($rows.Count) samples ($Phase)" -PercentComplete ([Math]::Min(100, (($DurationSeconds - ($endAt - (Get-Date)).TotalSeconds) / $DurationSeconds) * 100))
 }
 
