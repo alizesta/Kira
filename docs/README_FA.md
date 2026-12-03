@@ -18,6 +18,8 @@
 - [معماری جامع](ARCHITECTURE_MASTER.md) — مرزبندی زیرسامانه‌ها و ترکیب فعلی برنامه.
 - [مالکیت ماژول‌ها](MODULE_OWNERSHIP.md) — قرارداد مالکیت و وابستگی‌ها.
 - [نقشهٔ راه معماری](ARCHITECTURE_ROADMAP.md) — بدهی فنی تأییدشده و ترتیب کارهای مهندسی.
+- [موتور خودتکاملی کیرا](KIRA_SELF_EVOLVING_ARCHITECTURE_FA.md) — معماری خودشناسی، تعمیر، به‌روزرسانی، استقرار و بازیابی کنترل‌شده.
+- [آرشیو ترکر رابط کاربری](UI_TRACKER_ARCHIVE_2026-12-03.md) و [آرشیو ترکر صوت](VOICE_RUNTIME_TRACKER_ARCHIVE_2026-12-03.md) — سوابق کامل کارهای بسته‌شده.
 
 ## جفت مستندات انگلیسی و فارسی
 
@@ -65,6 +67,7 @@
 | [Web Research](WEB_RESEARCH.md) | [تحقیق چندمنبعی وب](WEB_RESEARCH_FA.md) |
 | [Windows 11 Checklist](WINDOWS11_CHECKLIST.md) | [چک‌لیست Windows 11](WINDOWS11_CHECKLIST_FA.md) |
 | [Windows Control Layer](WINDOWS_CONTROL.md) | [لایهٔ کنترل ویندوز](WINDOWS_CONTROL_FA.md) |
+| [Kira Self-Evolving Engine](KIRA_SELF_EVOLVING_ARCHITECTURE.md) | [موتور خودتکاملی کیرا](KIRA_SELF_EVOLVING_ARCHITECTURE_FA.md) |
 
 ## مراجع مهندسی که فعلاً فقط انگلیسی هستند
 
