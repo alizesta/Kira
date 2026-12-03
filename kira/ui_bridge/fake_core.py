@@ -66,9 +66,10 @@ class FakeCore:
 
     def _list_conversations(self, payload, _request):
         character_id = str(payload["character_id"])
+        statuses = set(payload.get("statuses") or ("active",))
         return [
             item for item in self.conversations.values()
-            if item["character_id"] == character_id and item.get("status") == "active"
+            if item["character_id"] == character_id and item.get("status") in statuses
         ]
 
     def _get_messages(self, payload, _request):
