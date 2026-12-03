@@ -287,7 +287,8 @@ Until KSE-04 is done, Kira never executes code she wrote; she only commits it af
 
 ## KSE-03 — Health Monitoring, Structured Diagnostics & Fault Detection
 
-**Status:** [ ] NOT STARTED  
+**Status:** [~] IN PROGRESS — @Hana
+**Progress (2026-12-04):** Claimed for implementation. Scope is a fail-isolated, read-only health probe registry with typed snapshots, bounded deduplicated diagnostics and safe resource metrics; existing runtime logger remains the single log sink. No runtime policy or UI-loop changes planned.  
 **Primary agent:** Runtime Observability Agent  
 **Depends on:** KSE-01; may use KSE-02 read-only metadata  
 **Goal:** Detect real failures without destabilizing Kira.
