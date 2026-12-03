@@ -377,7 +377,7 @@ def run_application(*, transfer_file_port: ChatTransferFilePort | None = None) -
     mood_service = MoodStateService()
     app.aboutToQuit.connect(mood_service.shutdown)
     if getattr(window, "_web_shell", None) is not None:
-        app.aboutToQuit.connect(window._web_shell.close)
+        app.aboutToQuit.connect(window._web_shell.shutdown)
     app.aboutToQuit.connect(ui_bridge_runtime.close)
     app.aboutToQuit.connect(module_manager.shutdown)
     app.aboutToQuit.connect(event_bus.close)
