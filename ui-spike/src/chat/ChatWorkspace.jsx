@@ -331,7 +331,7 @@ export default function ChatWorkspace({ locale = "fa" }) {
 
       try { setMood(await call("emotion.current", { character_id: characterId }, characterId)); }
       catch { setMood(null); }
-      try { setNews(listOf(await call("news.list", {}))); }
+      try { setNews(listOf(await call("news.list", { character_id: characterId, limit: 3 }, characterId))); }
       catch { setNews([]); }
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : String(cause));
