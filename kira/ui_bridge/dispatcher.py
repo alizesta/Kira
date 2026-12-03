@@ -551,25 +551,24 @@ def build_service_handlers(services: Mapping[str, Any]) -> dict[str, Callable]:
     add("vision.cancel_session", "vision", "cancel_frame_session")
     add("game_mode.permissions", "game_mode", "permissions")
 
-    # Skills are a shared library with per-character enablement stored in Core settings.
+    # Skills own their persistence; the Bridge passes only their application-level arguments.
     skills_service = service("skills")
     if skills_service is not None:
         handlers["skills.list"] = lambda p, r: skills_service.list_installed()
-        handlers["skills.is_enabled"] = lambda p, r: p["skill_id"] in skills_service.enabled_for(
-            services.get("settings", {}), p["character_id"]
+        handlers["skills.is_enabled"] = lambda p, r: skills_service.is_enabled(
+            p["skill_id"], p.get("character_id") or r.character_id
         )
+
         def set_skill_enabled(payload, request):
-            result = skills_service.set_enabled(
-                services.get("settings", {}), payload["skill_id"], payload["enabled"],
+            skills_service.set_enabled(
+                payload["skill_id"],
+                payload["enabled"],
                 character_id=payload.get("character_id") or request.character_id,
             )
-            persist_settings_after_mutation()
-            return result
+            return True
 
         def uninstall_skill(payload, request):
-            result = skills_service.uninstall(payload["skill_id"], services.get("settings", {}))
-            persist_settings_after_mutation()
-            return result
+            return skills_service.uninstall(payload["skill_id"])
 
         handlers["skills.set_enabled"] = set_skill_enabled
         handlers["skills.uninstall"] = uninstall_skill
