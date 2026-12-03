@@ -111,10 +111,12 @@ class BridgeEventHub:
                 ]
 
         with self._lock:
-            if self._closed:
-                detach()
-                raise RuntimeError("event hub is closed")
-            self._source_unsubscribes.append(detach)
+            closed = self._closed
+            if not closed:
+                self._source_unsubscribes.append(detach)
+        if closed:
+            detach()
+            raise RuntimeError("event hub is closed")
         return detach
 
     def attach(self, source: Any, event_types: tuple[str, ...] | None = None) -> Callable[[], None]:
