@@ -114,6 +114,7 @@ function AppContent() {
         <button className="kira-language-toggle" type="button" onClick={() => setLocale(fa ? "en" : "fa")}>
           {labels.language}: {fa ? "FA" : "EN"}
         </button>
+        <PerformanceProbe locale={locale} />
       </div>
     </header>
 
