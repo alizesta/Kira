@@ -110,7 +110,8 @@ export type BridgeEventType =
   "voice_event" |
   "vision_event" |
   "settings_changed" |
-  "chat.activity";
+  "chat.activity" |
+  "chat.code_output";
 
 export interface BridgeError {
   code: string;
