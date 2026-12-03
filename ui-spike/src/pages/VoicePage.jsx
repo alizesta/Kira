@@ -103,6 +103,14 @@ const GEMINI_VOICES = [
 function record(value) {
   return value && typeof value === "object" && !Array.isArray(value) ? value : {};
 }
+function endpointPayload(value) {
+  const endpoint = record(value);
+  const payload = { name: String(endpoint.name || "").trim() };
+  const hostApi = String(endpoint.host_api || "").trim();
+  if (hostApi) payload.host_api = hostApi;
+  if (Number.isInteger(endpoint.index) && endpoint.index >= 0) payload.index = endpoint.index;
+  return payload;
+}
 function deviceLabel(device) {
   return String(device.label || device.endpoint?.name || device.setting_value || "Audio device");
 }
@@ -345,7 +353,7 @@ export default function VoicePage() {
     const device = devices.find(item => item.direction === direction && String(item.setting_value) === String(settingValue));
     if (!device || !device.endpoint) return;
     const settingKey = direction === "input" ? "mic_device" : "output_device";
-    const operationPayload = { operation: "select_devices", [direction === "input" ? "input_device" : "output_device"]: device.endpoint };
+    const operationPayload = { operation: "select_devices", [direction === "input" ? "input_device" : "output_device"]: endpointPayload(device.endpoint) };
     setBusy("device");
     setError("");
     try {
@@ -384,10 +392,11 @@ export default function VoicePage() {
     setBusy("model");
     setError("");
     try {
-      await saveMany({
+      const saved = await saveMany({
         local_voice_asr_backend: engineId,
         local_voice_asr_model: modelId
       });
+      if (!saved) return;
       await call("voice.install_model", { engine_id: engineId, model_id: modelId });
       setModelInstalling(true);
       setLastSaved(t.installAccepted);
