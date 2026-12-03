@@ -289,9 +289,9 @@ Until KSE-04 is done, Kira never executes code she wrote; she only commits it af
 
 ## KSE-03 — Health Monitoring, Structured Diagnostics & Fault Detection
 
-**Status:** [~] IN PROGRESS — @Hana
-**Progress (2026-12-04):** Claimed for implementation. Scope is a fail-isolated, read-only health probe registry with typed snapshots, bounded deduplicated diagnostics and safe resource metrics; existing runtime logger remains the single log sink. No runtime policy or UI-loop changes planned.  
-**Primary agent:** Runtime Observability Agent  
+**Status:** [x] IMPLEMENTATION COMPLETE — OWNER VERIFICATION PENDING (`kira/kse/health.py`, `tests/kse/test_health.py`, `docs/KSE_HEALTH_DIAGNOSTICS.md`; source review only; tests, CI and Windows runtime not run)
+**Progress (2026-12-04):** Added `SelfHealthService`, typed probe results/events/metrics, a bounded registry with per-probe daemon workers and deadlines, explicit UNKNOWN handling for missing/late/failing probes, standard startup/core/Python/Rust/provider/storage/voice/UI/background probe slots, module-manager/storage adapters, fault deduplication and rate-limited history with first/last-seen counts and recovery events, secret-safe export, correlation IDs, and stdlib resource/queue/latency/error/restart metrics. GPU metrics remain UNAVAILABLE unless a platform adapter supplies a validated sample. Existing `RuntimeLogWriter` remains the only log sink. Added 10 focused test cases. Static source review only; owner-run tests/builds/Windows validation remain pending.  
+**Primary agent:** Hana  
 **Depends on:** KSE-01; may use KSE-02 read-only metadata  
 **Goal:** Detect real failures without destabilizing Kira.
 

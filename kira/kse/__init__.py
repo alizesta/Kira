@@ -1,7 +1,33 @@
-"""Kira Self-Evolving Engine contract package.
+"""Kira Self-Evolving Engine contracts and bounded runtime services."""
 
-Runtime integration is introduced by later KSE implementation tasks. The
-versioned JSON Schemas under ``schemas/`` are the current contract source.
-"""
+from .health import (
+    DiagnosticRecord,
+    HealthEvent,
+    HealthProbe,
+    HealthProbeRegistry,
+    HealthRun,
+    MetricSample,
+    ProbeObservation,
+    ProbeResult,
+    SelfHealthService,
+    module_manager_probe,
+    python_runtime_probe,
+    register_standard_probe_suite,
+    storage_directory_probe,
+)
 
-__all__: tuple[str, ...] = ()
+__all__ = [
+    "DiagnosticRecord",
+    "HealthEvent",
+    "HealthProbe",
+    "HealthProbeRegistry",
+    "HealthRun",
+    "MetricSample",
+    "ProbeObservation",
+    "ProbeResult",
+    "SelfHealthService",
+    "module_manager_probe",
+    "python_runtime_probe",
+    "register_standard_probe_suite",
+    "storage_directory_probe",
+]
