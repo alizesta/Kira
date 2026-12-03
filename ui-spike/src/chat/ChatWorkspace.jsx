@@ -983,7 +983,7 @@ export default function ChatWorkspace({ locale = "fa" }) {
 
   const updateConversationTitle = async () => {
     const id = renameTarget;
-    const title = renameDraft.trim().replace(/\\s+/g, " ");
+    const title = renameDraft.trim().replace(/\s+/g, " ");
     if (!id || !title || isBusy) return;
     try {
       const updated = await call("chat.update_conversation", {
@@ -1323,10 +1323,10 @@ export default function ChatWorkspace({ locale = "fa" }) {
         <button type="button" className="kira-dialog-action is-primary" disabled={!renameDraft.trim() || isBusy}
           onClick={() => void updateConversationTitle()}>{text.renameConfirm}</button>
       </>}>
-      <label className="kira-domain-field">
+      <label className="kira-conversation-rename-field">
         <span>{text.renamePlaceholder}</span>
         <input className="kira-conversation-rename-input" maxLength={120} value={renameDraft}
-          disabled={isBusy} onChange={event => setRenameDraft(event.target.value)} />
+          disabled={isBusy} onChange={event => setRenameDraft(event.target.value)} onKeyDown={event => { if (event.key === "Enter") void updateConversationTitle(); }} />
       </label>
     </Dialog>
     <Dialog open={Boolean(deleteTarget)} title={text.deleteConfirmTitle} description={text.deleteConfirmBody}
