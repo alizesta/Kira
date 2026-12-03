@@ -1,0 +1,522 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://kira.local/schemas/v1/security.schema.json",
+  "title": "KSE Security and ACI Contracts v1",
+  "$defs": {
+    "Capability": {
+      "type": "string",
+      "enum": [
+        "repository.read",
+        "repository.stage_write",
+        "process.execute_bounded",
+        "tests.invoke",
+        "package.metadata.read",
+        "update.download_approved",
+        "deployment.activate",
+        "recovery.execute",
+        "network.egress",
+        "secret.lease"
+      ]
+    },
+    "PolicyOutcome": {
+      "type": "string",
+      "enum": [
+        "DENY",
+        "ALLOW",
+        "REQUIRE_APPROVAL"
+      ]
+    },
+    "SideEffectClass": {
+      "type": "string",
+      "enum": [
+        "READ_ONLY",
+        "STAGED_WRITE",
+        "EXTERNAL_WRITE",
+        "PRIVILEGED"
+      ]
+    },
+    "ToolStatus": {
+      "type": "string",
+      "enum": [
+        "SUCCEEDED",
+        "PARTIAL",
+        "DENIED",
+        "INVALID_REQUEST",
+        "TIMED_OUT",
+        "CANCELLED",
+        "CONFLICT",
+        "UNAVAILABLE",
+        "FAILED",
+        "UNKNOWN_OUTCOME"
+      ]
+    },
+    "CapabilityGrant": {
+      "type": "object",
+      "properties": {
+        "schema_version": {
+          "const": "1.0"
+        },
+        "grant_id": {
+          "$ref": "common.schema.json#/$defs/Identifier"
+        },
+        "subject": {
+          "$ref": "common.schema.json#/$defs/Identifier"
+        },
+        "capability": {
+          "$ref": "#/$defs/Capability"
+        },
+        "action": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "resource_scope": {
+          "$ref": "common.schema.json#/$defs/ResourceScope"
+        },
+        "limits": {
+          "$ref": "common.schema.json#/$defs/ResourceLimits"
+        },
+        "purpose": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 512
+        },
+        "issued_at": {
+          "$ref": "common.schema.json#/$defs/Timestamp"
+        },
+        "expires_at": {
+          "$ref": "common.schema.json#/$defs/Timestamp"
+        },
+        "policy_version": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "approval_id": {
+          "$ref": "common.schema.json#/$defs/Identifier"
+        },
+        "plan_sha256": {
+          "$ref": "common.schema.json#/$defs/Sha256"
+        },
+        "correlation_id": {
+          "$ref": "common.schema.json#/$defs/Identifier"
+        },
+        "issuer": {
+          "const": "kse.policy"
+        },
+        "signature_ref": {
+          "$ref": "common.schema.json#/$defs/Identifier"
+        }
+      },
+      "required": [
+        "schema_version",
+        "grant_id",
+        "subject",
+        "capability",
+        "action",
+        "resource_scope",
+        "limits",
+        "purpose",
+        "issued_at",
+        "expires_at",
+        "policy_version",
+        "correlation_id",
+        "issuer",
+        "signature_ref"
+      ],
+      "additionalProperties": false
+    },
+    "PolicyDecision": {
+      "type": "object",
+      "properties": {
+        "schema_version": {
+          "const": "1.0"
+        },
+        "decision_id": {
+          "$ref": "common.schema.json#/$defs/Identifier"
+        },
+        "outcome": {
+          "$ref": "#/$defs/PolicyOutcome"
+        },
+        "subject": {
+          "$ref": "common.schema.json#/$defs/Identifier"
+        },
+        "action": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "resource_scope": {
+          "$ref": "common.schema.json#/$defs/ResourceScope"
+        },
+        "matched_rule_ids": {
+          "type": "array",
+          "items": {
+            "$ref": "common.schema.json#/$defs/Identifier"
+          },
+          "maxItems": 128,
+          "uniqueItems": true
+        },
+        "policy_version": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "limits": {
+          "$ref": "common.schema.json#/$defs/ResourceLimits"
+        },
+        "expires_at": {
+          "$ref": "common.schema.json#/$defs/Timestamp"
+        },
+        "reason_code": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "approval_id": {
+          "$ref": "common.schema.json#/$defs/Identifier"
+        },
+        "plan_sha256": {
+          "$ref": "common.schema.json#/$defs/Sha256"
+        },
+        "correlation_id": {
+          "$ref": "common.schema.json#/$defs/Identifier"
+        },
+        "evaluated_at": {
+          "$ref": "common.schema.json#/$defs/Timestamp"
+        }
+      },
+      "required": [
+        "schema_version",
+        "decision_id",
+        "outcome",
+        "subject",
+        "action",
+        "resource_scope",
+        "matched_rule_ids",
+        "policy_version",
+        "reason_code",
+        "correlation_id",
+        "evaluated_at"
+      ],
+      "additionalProperties": false
+    },
+    "ApprovalRecord": {
+      "type": "object",
+      "properties": {
+        "schema_version": {
+          "const": "1.0"
+        },
+        "approval_id": {
+          "$ref": "common.schema.json#/$defs/Identifier"
+        },
+        "actor_id": {
+          "$ref": "common.schema.json#/$defs/Identifier"
+        },
+        "decision_id": {
+          "$ref": "common.schema.json#/$defs/Identifier"
+        },
+        "plan_sha256": {
+          "$ref": "common.schema.json#/$defs/Sha256"
+        },
+        "scope": {
+          "$ref": "common.schema.json#/$defs/ResourceScope"
+        },
+        "approved_actions": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 128
+          },
+          "minItems": 1,
+          "maxItems": 64,
+          "uniqueItems": true
+        },
+        "reason": {
+          "type": "string",
+          "maxLength": 1024
+        },
+        "approved_at": {
+          "$ref": "common.schema.json#/$defs/Timestamp"
+        },
+        "expires_at": {
+          "$ref": "common.schema.json#/$defs/Timestamp"
+        },
+        "consumed_at": {
+          "$ref": "common.schema.json#/$defs/Timestamp"
+        }
+      },
+      "required": [
+        "schema_version",
+        "approval_id",
+        "actor_id",
+        "decision_id",
+        "plan_sha256",
+        "scope",
+        "approved_actions",
+        "approved_at",
+        "expires_at"
+      ],
+      "additionalProperties": false
+    },
+    "ToolRequest": {
+      "type": "object",
+      "properties": {
+        "schema_version": {
+          "const": "1.0"
+        },
+        "request_id": {
+          "$ref": "common.schema.json#/$defs/Identifier"
+        },
+        "tool_id": {
+          "$ref": "common.schema.json#/$defs/Identifier"
+        },
+        "tool_version": {
+          "type": "string",
+          "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$"
+        },
+        "actor_id": {
+          "$ref": "common.schema.json#/$defs/Identifier"
+        },
+        "arguments": {
+          "type": "object"
+        },
+        "resource_scope": {
+          "$ref": "common.schema.json#/$defs/ResourceScope"
+        },
+        "capability_grant_id": {
+          "$ref": "common.schema.json#/$defs/Identifier"
+        },
+        "policy_decision_id": {
+          "$ref": "common.schema.json#/$defs/Identifier"
+        },
+        "deadline": {
+          "$ref": "common.schema.json#/$defs/Timestamp"
+        },
+        "idempotency_key": {
+          "$ref": "common.schema.json#/$defs/Identifier"
+        },
+        "correlation_id": {
+          "$ref": "common.schema.json#/$defs/Identifier"
+        },
+        "causation_id": {
+          "$ref": "common.schema.json#/$defs/Identifier"
+        }
+      },
+      "required": [
+        "schema_version",
+        "request_id",
+        "tool_id",
+        "tool_version",
+        "actor_id",
+        "arguments",
+        "resource_scope",
+        "policy_decision_id",
+        "deadline",
+        "correlation_id"
+      ],
+      "additionalProperties": false
+    },
+    "ToolResult": {
+      "type": "object",
+      "properties": {
+        "schema_version": {
+          "const": "1.0"
+        },
+        "request_id": {
+          "$ref": "common.schema.json#/$defs/Identifier"
+        },
+        "status": {
+          "$ref": "#/$defs/ToolStatus"
+        },
+        "error_code": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "safe_message": {
+          "type": "string",
+          "maxLength": 2048
+        },
+        "output_ref": {
+          "$ref": "common.schema.json#/$defs/EvidenceRef"
+        },
+        "evidence_refs": {
+          "type": "array",
+          "items": {
+            "$ref": "common.schema.json#/$defs/EvidenceRef"
+          },
+          "maxItems": 128
+        },
+        "started_at": {
+          "$ref": "common.schema.json#/$defs/Timestamp"
+        },
+        "completed_at": {
+          "$ref": "common.schema.json#/$defs/Timestamp"
+        },
+        "correlation_id": {
+          "$ref": "common.schema.json#/$defs/Identifier"
+        }
+      },
+      "required": [
+        "schema_version",
+        "request_id",
+        "status",
+        "safe_message",
+        "started_at",
+        "completed_at",
+        "correlation_id"
+      ],
+      "additionalProperties": false
+    },
+    "SecretLease": {
+      "type": "object",
+      "properties": {
+        "schema_version": {
+          "const": "1.0"
+        },
+        "lease_id": {
+          "$ref": "common.schema.json#/$defs/Identifier"
+        },
+        "secret_ref": {
+          "$ref": "common.schema.json#/$defs/Identifier"
+        },
+        "subject": {
+          "$ref": "common.schema.json#/$defs/Identifier"
+        },
+        "audience": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "resource_scope": {
+          "$ref": "common.schema.json#/$defs/ResourceScope"
+        },
+        "permitted_operation": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "issued_at": {
+          "$ref": "common.schema.json#/$defs/Timestamp"
+        },
+        "expires_at": {
+          "$ref": "common.schema.json#/$defs/Timestamp"
+        },
+        "approval_id": {
+          "$ref": "common.schema.json#/$defs/Identifier"
+        },
+        "revocation_id": {
+          "$ref": "common.schema.json#/$defs/Identifier"
+        },
+        "correlation_id": {
+          "$ref": "common.schema.json#/$defs/Identifier"
+        }
+      },
+      "required": [
+        "schema_version",
+        "lease_id",
+        "secret_ref",
+        "subject",
+        "audience",
+        "resource_scope",
+        "permitted_operation",
+        "issued_at",
+        "expires_at",
+        "correlation_id"
+      ],
+      "additionalProperties": false,
+      "description": "Contains secret references only. Secret values MUST NOT be serialized."
+    },
+    "SandboxExecution": {
+      "type": "object",
+      "properties": {
+        "schema_version": {
+          "const": "1.0"
+        },
+        "job_id": {
+          "$ref": "common.schema.json#/$defs/Identifier"
+        },
+        "profile": {
+          "type": "string",
+          "enum": [
+            "READ_ONLY",
+            "RESTRICTED_WORKER",
+            "APPCONTAINER",
+            "DISPOSABLE_VM"
+          ]
+        },
+        "executable": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1024
+        },
+        "arguments": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 4096
+          },
+          "maxItems": 256
+        },
+        "working_root": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1024
+        },
+        "allowed_paths": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 1024
+          },
+          "maxItems": 128,
+          "uniqueItems": true
+        },
+        "environment_allowlist": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[A-Z_][A-Z0-9_]{0,63}$"
+          },
+          "maxItems": 128,
+          "uniqueItems": true
+        },
+        "limits": {
+          "$ref": "common.schema.json#/$defs/ResourceLimits"
+        },
+        "network_policy": {
+          "type": "string",
+          "enum": [
+            "DENY_ALL",
+            "ALLOWLIST_ONLY"
+          ]
+        },
+        "deadline": {
+          "$ref": "common.schema.json#/$defs/Timestamp"
+        },
+        "grant_id": {
+          "$ref": "common.schema.json#/$defs/Identifier"
+        },
+        "correlation_id": {
+          "$ref": "common.schema.json#/$defs/Identifier"
+        }
+      },
+      "required": [
+        "schema_version",
+        "job_id",
+        "profile",
+        "executable",
+        "arguments",
+        "working_root",
+        "allowed_paths",
+        "environment_allowlist",
+        "limits",
+        "network_policy",
+        "deadline",
+        "grant_id",
+        "correlation_id"
+      ],
+      "additionalProperties": false
+    }
+  }
+}
