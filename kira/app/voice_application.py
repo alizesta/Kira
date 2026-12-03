@@ -263,6 +263,13 @@ class VoiceApplicationService(VoiceService):
         )
         self.on_error(value)
 
+    def _on_listener_runtime_error(self, message: str) -> None:
+        value = str(message or "")
+        self._publish_voice_event(
+            "Error", operation="native_local_runtime", code="recoverable_runtime_error",
+            message=value, recoverable=True,
+        )
+
     def _on_listener_note(self, message: str) -> None:
         value = str(message or "")
         self._publish_voice_event("Note", operation="listener", message=value)
@@ -305,6 +312,8 @@ class VoiceApplicationService(VoiceService):
         listener.subscribe("state", self._on_listener_state)
         listener.subscribe("error", self._on_listener_error)
         listener.subscribe("note", self._on_listener_note)
+        if isinstance(listener, NativeLocalVoiceListener):
+            listener.subscribe("runtime_error", self._on_listener_runtime_error)
         listener.subscribe("finished", lambda current=listener: self._listener_finished(current))
         self.listener = listener
         try:
