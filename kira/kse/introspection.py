@@ -217,6 +217,7 @@ class SelfIntrospectionService:
             if cached is not None and cached.sha256 == digest and rel == "docs/MODULE_OWNERSHIP.md":
                 ownership.extend(self._parse_ownership(raw.decode("utf-8", "replace")))
 
+        self._verify_source_snapshot()
         indexed.sort(key=lambda item: item.path)
         ownership.sort(key=lambda item: (item.task, item.module, item.line))
         manifest = "\n".join(f"{item.path}\0{item.sha256}" for item in indexed)
