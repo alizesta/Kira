@@ -36,19 +36,45 @@ function conversationIdOf(item) {
   return String(item?.conversation_id || item?.id || item?.uuid || "");
 }
 
+const IMAGE_ATTACHMENT_EXTENSIONS = new Set([".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp"]);
+const MAX_ATTACHMENT_COUNT = 5;
+const MAX_ATTACHMENT_TOTAL_BYTES = 50 * 1024 * 1024;
+const MAX_IMAGE_ATTACHMENT_BYTES = 15 * 1024 * 1024;
+const MAX_FILE_ATTACHMENT_BYTES = 50 * 1024 * 1024;
+const ATTACHMENT_ACCEPT = "image/*,.txt,.md,.rst,.json,.jsonl,.csv,.tsv,.log,.py,.pyi,.js,.jsx,.ts,.tsx,.html,.htm,.css,.scss,.xml,.yaml,.yml,.toml,.ini,.cfg,.conf,.bat,.cmd,.ps1,.sh,.sql,.java,.kt,.kts,.c,.h,.cpp,.hpp,.cs,.go,.rs,.php,.rb,.swift,.dart,.vue,.svelte,.gradle,.properties,.pdf,.docx,.zip";
+
+function readFileAsBase64(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error("Could not read " + file.name));
+    reader.onload = () => {
+      const dataUrl = String(reader.result || "");
+      const separator = dataUrl.indexOf(",");
+      if (separator < 0) reject(new Error("Invalid file encoding: " + file.name));
+      else resolve(dataUrl.slice(separator + 1));
+    };
+    reader.readAsDataURL(file);
+  });
+}
+
 function normalizeMessage(item, index) {
   const roleValue = String(item?.role || item?.speaker || item?.author || item?.type || "").toLowerCase();
   const role = roleValue.includes("user") || roleValue === "human" ? "user" : "assistant";
   const text = item?.text ?? item?.content ?? item?.message ?? item?.body ?? "";
   const metadata = item?.metadata && typeof item.metadata === "object" ? item.metadata : {};
-  const attachments = Array.isArray(item?.attachments) ? item.attachments :
+  const attachmentItems = Array.isArray(item?.attachments) ? item.attachments :
     Array.isArray(metadata.attachments) ? metadata.attachments : [];
+  const normalizedAttachments = attachmentItems.map((attachment, attachmentIndex) => ({
+    name: String(attachment?.name || attachment?.filename || "attachment-" + (attachmentIndex + 1)),
+    kind: String(attachment?.kind || "file")
+  }));
   return {
     id: String(item?.id ?? item?.message_id ?? item?.uuid ?? "message-" + index),
     role,
     text: typeof text === "string" ? text : String(text ?? ""),
     turnId: String(metadata.turn_id || metadata.request_id || item?.turn_id || item?.request_id || ""),
-    attachmentCount: attachments.length || Number(metadata.attachment_count || 0) || (metadata.has_attachments ? 1 : 0),
+    attachments: normalizedAttachments,
+    attachmentCount: normalizedAttachments.length || Number(metadata.attachment_count || 0) || (metadata.has_attachments ? 1 : 0),
     createdAt: item?.created_at || item?.timestamp || item?.time || null
   };
 }
@@ -179,7 +205,7 @@ export default function ChatWorkspace({ locale = "fa" }) {
     loading: "در حال بارگذاری...", retry: "تلاش دوباره", mood: "حال‌وهوا", focus: "تمرکز",
     news: "خبرها", profile: "همراه هوشمند", online: "وضعیت هسته", connected: "متصل",
     disconnected: "قطع اتصال", archived: "بایگانی", emptyConversations: "گفتگویی پیدا نشد.",
-    attachment: "پیوست (هنوز از Bridge پشتیبانی نمی‌شود)", webSearch: "جست‌وجوی وب", imageSearch: "جست‌وجوی تصویر", today: "امروز", error: "خطا",
+    attachment: "افزودن پیوست", attachmentLimit: "حداکثر ۵ فایل و مجموع ۵۰ مگابایت", removeAttachment: "حذف پیوست", webSearch: "جست‌وجوی وب", imageSearch: "جست‌وجوی تصویر", today: "امروز", error: "خطا",
     chooseCharacter: "شخصیت", statusReady: "آماده", unavailableData: "داده‌ای در دسترس نیست",
     actionCopy: "کپی", actionEdit: "ویرایش نوبت", actionRegenerate: "تولید دوباره", actionSpeak: "خواندن با صدا",
     retrying: "در حال اتصال مجدد...", statConversations: "گفتگوها", statMessages: "پیام‌ها", statState: "وضعیت پاسخ", responding: "در حال پاسخ"
@@ -191,7 +217,7 @@ export default function ChatWorkspace({ locale = "fa" }) {
     loading: "Loading...", retry: "Retry", mood: "Mood", focus: "Focus",
     news: "News", profile: "AI companion", online: "Core status", connected: "Connected",
     disconnected: "Disconnected", archived: "Archive", emptyConversations: "No conversations found.",
-    attachment: "Attachment (not available through the Bridge yet)", webSearch: "Web search", imageSearch: "Image search", today: "Today", error: "Error",
+    attachment: "Attach files", attachmentLimit: "Up to 5 files, 50 MB combined", removeAttachment: "Remove attachment", webSearch: "Web search", imageSearch: "Image search", today: "Today", error: "Error",
     chooseCharacter: "Character", statusReady: "Ready", unavailableData: "No data available",
     actionCopy: "Copy", actionEdit: "Edit turn", actionRegenerate: "Regenerate", actionSpeak: "Read aloud",
     retrying: "Reconnecting...", statConversations: "Conversations", statMessages: "Messages", statState: "Response state", responding: "Responding"
@@ -212,12 +238,14 @@ export default function ChatWorkspace({ locale = "fa" }) {
   const [imageSearch, setImageSearch] = useState(false);
   const [query, setQuery] = useState("");
   const [draft, setDraft] = useState("");
+  const [attachments, setAttachments] = useState([]);
   const [busy, setBusy] = useState(false);
   const [activeRequestId, setActiveRequestId] = useState("");
   const [streamingText, setStreamingText] = useState("");
   const [statusMessage, setStatusMessage] = useState("");
   const requestSequence = useRef(0);
   const streamSequence = useRef(0);
+  const fileInputRef = useRef(null);
   const activeCharacterRef = useRef("");
   const activeSessionRef = useRef("");
   const activeConversationRef = useRef("");
@@ -497,10 +525,51 @@ export default function ChatWorkspace({ locale = "fa" }) {
     }
   };
 
+  const addFiles = async fileList => {
+    const files = Array.from(fileList || []);
+    if (!files.length) return;
+    try {
+      if (attachments.length + files.length > MAX_ATTACHMENT_COUNT) {
+        throw new Error(fa ? "حداکثر ۵ فایل را می‌توان پیوست کرد." : "You can attach up to 5 files.");
+      }
+      const existingBytes = attachments.reduce((sum, item) => sum + item.size, 0);
+      const added = [];
+      let addedBytes = 0;
+      for (const file of files) {
+        const dot = file.name.lastIndexOf(".");
+        const extension = dot >= 0 ? file.name.slice(dot).toLowerCase() : "";
+        const kind = IMAGE_ATTACHMENT_EXTENSIONS.has(extension) ? "image" : "file";
+        const maxBytes = kind === "image" ? MAX_IMAGE_ATTACHMENT_BYTES : MAX_FILE_ATTACHMENT_BYTES;
+        if (file.size > maxBytes) {
+          throw new Error(fa ? "حجم فایل از محدودیت مجاز بیشتر است: " + file.name : "File exceeds the supported size: " + file.name);
+        }
+        addedBytes += file.size;
+        if (existingBytes + addedBytes > MAX_ATTACHMENT_TOTAL_BYTES) {
+          throw new Error(fa ? "مجموع پیوست‌ها نباید بیشتر از ۵۰ مگابایت باشد." : "Combined attachments must not exceed 50 MB.");
+        }
+        const b64 = await readFileAsBase64(file);
+        added.push({
+          id: "attachment-" + Date.now().toString(36) + "-" + (requestSequence.current++).toString(36),
+          name: file.name,
+          kind,
+          b64,
+          size: file.size,
+          mime: file.type || (kind === "image" ? "image/*" : "application/octet-stream")
+        });
+      }
+      setAttachments(current => [...current, ...added]);
+      setError("");
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : String(cause));
+    }
+  };
+
+  const removeAttachment = id => setAttachments(current => current.filter(item => item.id !== id));
+
   const submit = async event => {
     event?.preventDefault?.();
     const messageText = draft.trim();
-    if (!messageText || busy || !activeCharacterRef.current || !activeSessionRef.current) return;
+    if ((!messageText && attachments.length === 0) || busy || !activeCharacterRef.current || !activeSessionRef.current) return;
     setError("");
     setStatusMessage("");
     let conversationId = activeConversationRef.current;
@@ -509,12 +578,20 @@ export default function ChatWorkspace({ locale = "fa" }) {
         const created = await call("chat.create_conversation", { character_id: activeCharacterRef.current }, activeCharacterRef.current);
         conversationId = conversationIdOf(created);
         if (!conversationId) throw new Error(fa ? "ساخت گفتگو ناموفق بود." : "Could not create a conversation.");
-        const item = { ...created, id: conversationId, title: messageText.slice(0, 48) };
+        const bound = await call("session.activate", {
+          session_id: activeSessionRef.current, character_id: activeCharacterRef.current, conversation_id: conversationId
+        }, activeCharacterRef.current);
+        if (bound !== true) throw new Error(fa ? "گفتگوی تازه فعال نشد." : "Could not activate the new conversation.");
+        const item = { ...created, id: conversationId, title: messageText.slice(0, 48) || (fa ? "پیوست‌ها" : "Attachments") };
         setConversations(current => [item, ...current]);
         setActiveConversationId(conversationId);
         activeConversationRef.current = conversationId;
       }
-      const optimistic = { id: "pending-" + Date.now(), role: "user", text: messageText, createdAt: null, pending: true };
+      const submittedAttachments = attachments.map(({ kind, name, b64 }) => ({ kind, name, b64 }));
+      const optimistic = {
+        id: "pending-" + Date.now(), role: "user", text: messageText, createdAt: null, pending: true,
+        attachmentCount: attachments.length, attachments: attachments.map(item => ({ name: item.name, kind: item.kind }))
+      };
       setMessages(current => [...current, optimistic]);
       setDraft("");
       setBusy(true);
@@ -525,8 +602,11 @@ export default function ChatWorkspace({ locale = "fa" }) {
         character_id: activeCharacterRef.current,
         conversation_id: conversationId,
         text: messageText,
-        voice: false
+        voice: false,
+        attachments: submittedAttachments
       }, activeCharacterRef.current);
+      if (result?.accepted === false) throw new Error(fa ? "هسته پیام یا پیوست‌ها را نپذیرفت." : "Core rejected the message or attachments.");
+      setAttachments([]);
       const requestId = String(result?.request_id || result?.requestId || "");
       if (requestId) {
         setActiveRequestId(requestId);
@@ -538,6 +618,7 @@ export default function ChatWorkspace({ locale = "fa" }) {
     } catch (cause) {
       setBusy(false);
       setMessages(current => current.filter(item => !String(item.id).startsWith("pending-")));
+      setDraft(messageText);
       setError(cause instanceof Error ? cause.message : String(cause));
     }
   };
@@ -716,8 +797,20 @@ export default function ChatWorkspace({ locale = "fa" }) {
         <div className="kira-chat-card">
           {messages.length === 0 && !streamingText ? <div className="kira-chat-empty"><AvatarSlot size="large" /><h2>{text.greeting}</h2><p>{text.noConversation}</p></div> :
             <VirtualMessageList messages={messages} streamingText={streamingText} locale={locale} text={text} onMessageAction={performMessageAction} />}
+          {attachments.length > 0 && <div className="kira-pending-attachments">
+            {attachments.map(item => <div className="kira-pending-attachment" key={item.id}>
+              {item.kind === "image" ? <span className="kira-pending-attachment-icon">▧</span> : <span className="kira-pending-attachment-icon">📎</span>}
+              <span title={item.name}>{item.name}</span>
+              <button type="button" onClick={() => removeAttachment(item.id)} title={text.removeAttachment} aria-label={text.removeAttachment}>×</button>
+            </div>)}
+            <small>{text.attachmentLimit}</small>
+          </div>}
           <form className="kira-composer" onSubmit={submit}>
-            <button className="kira-composer-tool" type="button" disabled title={text.attachment} aria-label={text.attachment}>＋</button>
+            <input ref={fileInputRef} className="kira-file-input" type="file" multiple accept={ATTACHMENT_ACCEPT}
+              disabled={!bridgeReady || loading || busy}
+              onChange={event => { void addFiles(event.target.files); event.target.value = ""; }} />
+            <button className="kira-composer-tool" type="button" disabled={!bridgeReady || loading || busy}
+              title={text.attachment} aria-label={text.attachment} onClick={() => fileInputRef.current?.click()}>＋</button>
             <button className={"kira-composer-tool kira-search-toggle" + (webSearch ? " is-on" : "")} type="button"
               aria-pressed={webSearch} title={text.webSearch} aria-label={text.webSearch}
               onClick={() => void updateSearchSetting("web_search", !webSearch)}>⌕</button>
@@ -733,7 +826,7 @@ export default function ChatWorkspace({ locale = "fa" }) {
                 }
               }} />
             {busy ? <button className="kira-send-button is-stop" type="button" onClick={cancel} title={text.stop} aria-label={text.stop}>■</button> :
-              <button className="kira-send-button" type="submit" disabled={!draft.trim() || !bridgeReady || loading} title={text.send} aria-label={text.send}>➤</button>}
+              <button className="kira-send-button" type="submit" disabled={(!draft.trim() && attachments.length === 0) || !bridgeReady || loading} title={text.send} aria-label={text.send}>➤</button>}
           </form>
           <div className="kira-composer-footer"><span>{statusMessage || (fa ? "Enter برای ارسال · Shift + Enter برای خط جدید" : "Enter to send · Shift + Enter for a new line")}</span><span>{busy ? (fa ? "در حال پاسخ‌گویی..." : "Kira is responding...") : text.statusReady}</span></div>
         </div>
