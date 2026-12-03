@@ -58,7 +58,11 @@ export type BridgeCommand =
   "diagnostics.snapshot" |
   "mcp.list" |
   "character.set_active" |
-  "emotion.current";
+  "emotion.current" |
+  "settings.catalog" |
+  "settings.search" |
+  "settings.reset" |
+  "settings.export";
 export type BridgeEventType =
   "request_submitted" |
   "request_started" |
@@ -341,6 +345,17 @@ export interface CommandPayloadMap {
   character_id: string;
   query?: string;
 };
+  "settings.catalog": Record<string, never>;
+  "settings.search": {
+  query: string;
+  limit?: number;
+};
+  "settings.reset": {
+  key?: string;
+  group?: string;
+  character_id?: string;
+};
+  "settings.export": Record<string, never>;
 }
 
 export type PayloadFor<C extends BridgeCommand> = CommandPayloadMap[C];
