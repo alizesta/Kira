@@ -333,6 +333,11 @@ function ConnectionsPanel({
       }
     ])));
     setProviders(normalizedProviders);
+    setRouteCreate(current => ({
+      ...current,
+      providerId: normalizedProviders.some(provider => provider.provider_id === current.providerId)
+        ? current.providerId : normalizedProviders[0]?.provider_id || ""
+    }));
     setProviderDrafts(current => Object.fromEntries(normalizedProviders.map(provider => [
       provider.provider_id,
       current[provider.provider_id] ?? {
@@ -408,9 +413,12 @@ function ConnectionsPanel({
     setBusy(true);
     setStatus("");
     try {
-      await client.call("providers.update_provider", {
+      const result = await client.call("providers.update_provider", {
         provider_id: providerId, changes
       });
+      if (result === false || asRecord(result).success === false) {
+        throw new Error(fa ? "Core تغییرات Provider را نپذیرفت." : "Core rejected provider changes.");
+      }
       await load();
       setStatus(fa ? "تنظیمات Provider ذخیره شد." : "Provider settings saved.");
     } catch (error) {
