@@ -55,7 +55,7 @@ export function GlassSegmented({ value, options, onChange, label }: { value: str
 }
 
 function GlassModal({ open, title, onClose, children, variant }: { open: boolean; title: string; onClose: () => void; children: ReactNode; variant: "dialog" | "sheet" }) {
-  const panelRef = useRef<HTMLElement>(null);
+  const panelRef = useRef<HTMLElement | null>(null);
   const closeRef = useRef(onClose);
   const titleId = useId();
   closeRef.current = onClose;
