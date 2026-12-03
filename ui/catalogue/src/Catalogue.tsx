@@ -24,6 +24,7 @@ export function Catalogue() {
   const [sheetOpen, setSheetOpen] = useState(false);
   const [progress, setProgress] = useState(64);
   const tabPanelId = "kira-catalogue-tab-panel";
+  const tabIdPrefix = "kira-catalogue-tabs";
 
   return <main className="catalogue" data-kira-character={character} style={paletteStyle(character) as CSSProperties} dir={direction}>
     <header className="catalogue__header">
@@ -46,14 +47,14 @@ export function Catalogue() {
       </fieldset>
     </section>
 
-    <GlassTabs panelId={tabPanelId} label={fa ? "گروه اجزا" : "Component groups"} items={[
+    <GlassTabs idPrefix={tabIdPrefix} panelId={tabPanelId} label={fa ? "گروه اجزا" : "Component groups"} items={[
       {id:"panels",label:fa ? "پنل‌ها" : "Surfaces"},
       {id:"controls",label:fa ? "کنترل‌ها" : "Controls"},
       {id:"overlays",label:fa ? "لایه‌ها" : "Overlays"},
       {id:"icons",label:fa ? "آیکون‌ها" : "Icons"}
     ]} value={tab} onChange={setTab} />
 
-    <section id={tabPanelId} className="catalogue__grid" role="tabpanel" tabIndex={0} aria-label={fa ? "محتوای گروه اجزا" : "Component group content"}>
+    <section id={tabPanelId} className="catalogue__grid" role="tabpanel" tabIndex={0} aria-labelledby={`${tabIdPrefix}-tab-${tab}`}>
       {tab === "panels" && <>
         <GlassPanel tier={tier} className="sample"><h2>GlassPanel</h2><p>{fa ? "سطح پایه با چهار رده کیفیت" : "Base surface with four quality tiers"}</p></GlassPanel>
         <GlassCard tier={tier} className="sample"><h2>GlassCard</h2><p>Matte glass · Neon rim</p></GlassCard>
