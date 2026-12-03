@@ -54,17 +54,25 @@ function AppContent() {
   }, [setLocale]);
 
   useEffect(() => {
+    let nativeLifecycleActive = false;
+    const activateNativePage = () => {
+      if (!window.kiraShell?.notifyPageLifecycle) return;
+      window.kiraShell.notifyPageLifecycle(activePage, true);
+      nativeLifecycleActive = true;
+    };
     const nativeNavigate = event => {
       const pageId = event.detail?.pageId;
       if (resolvePage(pageId)) setActivePage(pageId);
     };
     window.addEventListener("kira-shell-navigate", nativeNavigate);
+    window.addEventListener("kira-qt-bridge-ready", activateNativePage);
     window.dispatchEvent(new CustomEvent("kira-page-activated", { detail: { pageId: activePage } }));
-    window.kiraShell?.notifyPageLifecycle(activePage, true);
+    activateNativePage();
     return () => {
       window.removeEventListener("kira-shell-navigate", nativeNavigate);
+      window.removeEventListener("kira-qt-bridge-ready", activateNativePage);
       window.dispatchEvent(new CustomEvent("kira-page-deactivated", { detail: { pageId: activePage } }));
-      window.kiraShell?.notifyPageLifecycle(activePage, false);
+      if (nativeLifecycleActive) window.kiraShell?.notifyPageLifecycle(activePage, false);
     };
   }, [activePage]);
 
