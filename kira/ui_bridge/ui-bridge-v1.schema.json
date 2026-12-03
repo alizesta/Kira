@@ -1393,6 +1393,84 @@
         }
       },
       "additionalProperties": false
+    },
+    "providers.add_provider": {
+      "type": "object",
+      "properties": {
+        "label": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "base_url": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2048
+        },
+        "local": {
+          "type": "boolean"
+        },
+        "first_model": {
+          "type": "string",
+          "maxLength": 256
+        }
+      },
+      "required": [
+        "label",
+        "base_url"
+      ],
+      "additionalProperties": false
+    },
+    "providers.remove_provider": {
+      "type": "object",
+      "properties": {
+        "provider_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        }
+      },
+      "required": [
+        "provider_id"
+      ],
+      "additionalProperties": false
+    },
+    "providers.add_route": {
+      "type": "object",
+      "properties": {
+        "provider_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "model": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "enabled": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "provider_id",
+        "model"
+      ],
+      "additionalProperties": false
+    },
+    "providers.remove_route": {
+      "type": "object",
+      "properties": {
+        "route_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        }
+      },
+      "required": [
+        "route_id"
+      ],
+      "additionalProperties": false
     }
   },
   "x-kira-events": [
