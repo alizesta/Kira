@@ -6,11 +6,11 @@ The React/Vite workspace remains an offline bundle. Production PySide6 startup c
 - React + Vite page with 8 Glisse-backed glass surfaces.
 - Persian RTL / English LTR toggle.
 - Flat, frost and refraction-tier controls; the actual refraction effect must be confirmed on each host.
-- Read-only chat visual preview; no mock messages, streaming or runtime metrics.
+- Core-backed chat workspace with conversation/session commands, streamed responses, cancellation, history and a virtualized message list.
 - PySide6 QtWebEngine host and Tauri 2 / WebView2 scaffold.
 - Production PySide6 WebShell exposes the real `UIBridgeRuntime` over QWebChannel; the standalone `qt_host.py` demo continues to expose a hardware-free `FakeCore`.
 
-The Chat surface is currently a read-only visual Preview; it does not send messages or display fabricated runtime metrics. Memories and Voice remain Preview routes. Settings is now a Core-backed page in the WebShell bundle: when the production QWebChannel is present it reads and writes the canonical settings service, otherwise it displays an explicit unavailable state without mock data. Production PySide6 startup opts in by setting `ui_engine` to `web` in settings or launching with `KIRA_UI_ENGINE=web`. Missing bundles, unavailable QtWebEngine, or load failures fall back to the legacy UI. The standalone `qt_host.py` continues to use FakeCore for transport demonstrations.
+Chat now uses the production QWebChannel Bridge for character/session/conversation/history/message operations and streamed response events; it does not fabricate messages or runtime metrics. Attachment upload and legacy edit/resend plus web/search intent actions are not yet wired and remain visibly unavailable. Memories and Voice remain Preview routes. Settings is now a Core-backed page in the WebShell bundle: when the production QWebChannel is present it reads and writes the canonical settings service, otherwise it displays an explicit unavailable state without mock data. Production PySide6 startup opts in by setting `ui_engine` to `web` in settings or launching with `KIRA_UI_ENGINE=web`. Missing bundles, unavailable QtWebEngine, or load failures fall back to the legacy UI. The standalone `qt_host.py` continues to use FakeCore for transport demonstrations.
 
 ## Pinned direct JavaScript dependencies
 
