@@ -130,6 +130,7 @@ def initialize_main_window(
     self.services.reflection_application_service = reflection_application_service
     self.services.web_search_service = web_search_service
     self.services.game_mode_application_service = game_mode_application_service
+    self.services.console_log_capture = console_log_capture
     self.services.settings = settings
     from ..app.settings_application import SettingsApplicationService
     from ..config import save_settings
