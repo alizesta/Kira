@@ -32,7 +32,7 @@ class FakeGitHub:
 
         if path.endswith("/git/ref/heads/new-main") and method == "GET":
             data = {"object": {"sha": self.head}}
-        elif path.endswith("/git/ref/heads/new-main") and method == "PATCH":
+        elif path.endswith("/git/refs/heads/new-main") and method == "PATCH":
             self.head = body["sha"]
             self.ref_updates += 1
             data = {"object": {"sha": self.head}}
