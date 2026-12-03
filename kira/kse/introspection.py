@@ -340,6 +340,33 @@ class SelfIntrospectionService:
         evidence_status = "FOUND" if hits else ("NOT_FOUND_COMPLETE" if snapshot.complete else "UNAVAILABLE_INCOMPLETE")
         return IntrospectionResult(term, mode, snapshot.source_revision, snapshot.snapshot_id, tuple(hits), snapshot.complete, freshness, evidence_status)
 
+    @staticmethod
+    def read_head(repository_root: str | Path, timeout_seconds: float = DEFAULT_TIMEOUT_SECONDS) -> str:
+        root = Path(repository_root).expanduser().resolve(strict=True)
+        env = {
+            "PATH": os.environ.get("PATH", ""),
+            "GIT_CONFIG_NOSYSTEM": "1",
+            "GIT_CONFIG_GLOBAL": os.devnull,
+            "GIT_OPTIONAL_LOCKS": "0",
+            "GIT_TERMINAL_PROMPT": "0",
+        }
+        for key in ("SYSTEMROOT", "WINDIR", "HOME", "USERPROFILE"):
+            if os.environ.get(key):
+                env[key] = os.environ[key]
+        try:
+            result = subprocess.run(
+                ["git", "rev-parse", "--verify", "HEAD"],
+                cwd=root, env=env, stdin=subprocess.DEVNULL,
+                stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                timeout=timeout_seconds, check=False, shell=False,
+            )
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            raise IntrospectionError("Unable to read the installed Git revision.") from exc
+        revision = result.stdout.decode("ascii", "strict").strip().lower()
+        if result.returncode != 0 or not re.fullmatch(r"[0-9a-f]{40}", revision):
+            raise IntrospectionError("Installed source does not expose a valid Git HEAD.")
+        return revision
+
     def _verify_source_snapshot(self) -> None:
         env = {
             "PATH": os.environ.get("PATH", ""),
