@@ -709,6 +709,16 @@ class LegacyVoiceBackend:
     def start_mic_test(self) -> bool:
         if self._disposed:
             return False
+        native_listener = getattr(self.voice_service, "listener", None)
+        wait_for_shutdown = getattr(native_listener, "wait_for_shutdown", None)
+        if callable(wait_for_shutdown) and getattr(native_listener, "is_running", lambda: False)():
+            self.stop_capture()
+            if not wait_for_shutdown(8.0):
+                self._emit(
+                    "Error", operation="start_mic_test", code="native_device_busy",
+                    message="Rust Local Voice did not release the microphone for the test listener",
+                )
+                return False
         if callable(self.mic_test_start_callback):
             result = self.mic_test_start_callback()
             return result is not False
@@ -801,6 +811,9 @@ class LegacyVoiceBackend:
             return False
 
     def interrupt(self) -> bool:
+        return bool(self.run_controller_command("interrupt", self._interrupt_impl))
+
+    def _interrupt_impl(self) -> bool:
         interrupted = False
         if callable(self.interrupt_callback):
             try:
