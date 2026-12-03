@@ -590,7 +590,8 @@ export function SettingsWorkspace({
     setStatus("");
     try {
       const providerMatch = /^providers\.([a-zA-Z0-9_-]+)\.(.+)$/.exec(key);
-      const result = providerMatch && domainClient
+      const runtimeProviderField = providerMatch && ["enabled", "base_url", "label"].includes(providerMatch[2]);
+      const result = runtimeProviderField && domainClient
         ? await domainClient.call("providers.update_provider", {
             provider_id: providerMatch[1], changes: { [providerMatch[2]]: value }
           })
@@ -598,7 +599,7 @@ export function SettingsWorkspace({
       setValues(current => ({ ...current, [key]: value }));
       if (key === "ui_lang" && (value === "fa" || value === "en")) setLocale(value);
       const spec = catalog.find(item => item.key === key);
-      const applyMode = (result as SettingsWriteResult | null)?.apply_mode ?? (providerMatch ? "next_use" : "live");
+      const applyMode = (result as SettingsWriteResult | null)?.apply_mode ?? (runtimeProviderField ? "next_use" : "live");
       setStatus((spec ? fieldLabel(spec, fa) : key) + " · " + applyLabel(applyMode, fa));
     } catch (error) {
       setStatus(error instanceof Error ? error.message : String(error));
