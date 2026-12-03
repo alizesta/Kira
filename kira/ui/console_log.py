@@ -418,6 +418,13 @@ class ConsoleLogCapture(QObject):
             "issues": self._issue_registry.snapshot(),
         }
 
+    def clear_visible(self) -> dict:
+        """Clear only the in-app console view; persisted logs and issue history remain intact."""
+        self._backlog.clear()
+        if self._widget is not None:
+            self._widget.clear()
+        return {"cleared": True, "persistent_logs_preserved": True}
+
     def write_line(self, line: str, *, source: str = "runtime",
                    recorded_at: datetime | None = None, persist: bool = True):
         rendered = self._writer.write_line(
