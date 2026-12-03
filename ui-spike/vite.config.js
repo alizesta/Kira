@@ -13,6 +13,7 @@ export default defineConfig({
     dedupe: ["react", "react-dom"],
     alias: {
       "@kira/settings/bridge-client": path.join(uiRoot, "packages/settings/src/bridge-client.ts"),
+      "@kira/settings/domain-client": path.join(uiRoot, "packages/settings/src/domain-client.ts"),
       "@kira/settings": path.join(uiRoot, "packages/settings/src/index.tsx"),
       "@kira/glass/styles.css": path.join(uiRoot, "packages/glass/src/glass.css"),
       "@kira/glass": path.join(uiRoot, "packages/glass/src/index.tsx"),

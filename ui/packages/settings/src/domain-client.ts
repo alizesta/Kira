@@ -9,7 +9,9 @@ export type DomainCommand =
   | "vision.set_mode" | "vision.get_state" | "vision.set_eye_enabled" | "vision.set_profile"
   | "vision.set_monitor" | "vision.set_budget" | "vision.allow_window" | "game_mode.permissions"
   | "console.snapshot" | "console.clear" | "skills.list" | "skills.is_enabled" | "skills.set_enabled" | "skills.uninstall"
-  | "news.list" | "news.refresh" | "mcp.list" | "diagnostics.snapshot";
+  | "news.list" | "news.refresh" | "mcp.list" | "diagnostics.snapshot"
+  | "voice.devices" | "voice.levels" | "voice.events" | "voice.model_catalog"
+  | "voice.install_model" | "voice.cancel_model_install" | "voice.transcribe_file";
 
 export interface SettingsDomainClient {
   call(command: DomainCommand, payload?: Record<string, unknown>): Promise<unknown>;

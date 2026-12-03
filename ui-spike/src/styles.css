@@ -725,3 +725,44 @@ footer{max-width:1540px;margin:15px auto 0;display:flex;justify-content:space-be
   .kira-performance-probe__results { grid-template-columns: minmax(0,1fr); }
   .kira-performance-probe__results > button { grid-column: auto; }
 }
+
+
+/* Core-backed Voice page */
+.kira-voice-page{min-width:0;max-width:1500px;margin:0 auto;padding:clamp(14px,2vw,26px);display:flex;flex-direction:column;gap:14px;overflow:auto;max-height:calc(100vh - 118px);color:var(--text-primary,#f4f1ff)}
+.kira-voice-header{display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap}
+.kira-voice-header h1,.kira-voice-intro h1{margin:0;font-size:clamp(21px,2vw,28px);color:var(--text-primary,#fff)}
+.kira-voice-header p,.kira-voice-intro p{margin:5px 0 0;color:var(--text-muted,#b8b2d5);font-size:13px}
+.kira-voice-actions{display:flex;align-items:center;gap:9px;flex-wrap:wrap}
+.kira-voice-dot{width:8px;height:8px;border-radius:50%;background:var(--text-muted,#8d84a7);box-shadow:0 0 8px currentColor}
+.kira-voice-dot.is-active{background:var(--status-success,#63e6bd);color:var(--status-success,#63e6bd)}
+.kira-voice-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;align-items:start}
+.kira-voice-card{min-width:0;display:flex;flex-direction:column;gap:11px;padding:16px}
+.kira-voice-card h2,.kira-voice-events h2{margin:0;font-size:16px}
+.kira-voice-card h3{font-size:13px;margin:5px 0 0;color:var(--text-muted,#c6bfe0)}
+.kira-voice-card p,.kira-voice-card small,.kira-voice-events small{font-size:12px;line-height:1.65;color:var(--text-muted,#b8b2d5)}
+.kira-voice-field{display:flex;flex-direction:column;gap:6px;min-width:0}
+.kira-voice-field>span{font-size:12px;color:var(--text-muted,#d0c9e4)}
+.kira-voice-field input[type=file]{max-width:100%;font-size:12px;color:var(--text-muted,#d0c9e4)}
+.kira-voice-route-state{display:flex;align-items:center;justify-content:space-between;padding:10px 12px;border-radius:12px;background:var(--glass-surface-soft,rgba(80,68,132,.16));border:1px solid var(--glass-border,rgba(166,142,255,.18))}
+.kira-voice-route-state strong{font-size:14px}
+.kira-voice-route-state span{font-size:12px;color:var(--text-muted,#c6bfe0)}
+.kira-voice-level{display:grid;gap:8px;margin-top:8px}
+.kira-voice-level>span{font-size:11px;color:var(--text-muted,#b8b2d5)}
+.kira-voice-status-line{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.kira-voice-status-line .is-ready{color:var(--status-success,#63e6bd)}.kira-voice-status-line .is-warning{color:var(--status-warning,#f7c66a)}
+.kira-voice-backend{display:grid;gap:9px;padding:10px;border:1px solid var(--glass-border,rgba(166,142,255,.18));border-radius:12px;background:var(--glass-surface-soft,rgba(70,58,122,.13))}
+.kira-voice-native-row,.kira-voice-event{display:grid;grid-template-columns:minmax(90px,.7fr) minmax(0,1.3fr);gap:10px;padding:7px 0;border-bottom:1px solid var(--glass-border,rgba(170,155,225,.12))}
+.kira-voice-native-row span,.kira-voice-event strong{font-size:12px;overflow-wrap:anywhere}
+.kira-voice-native-row small,.kira-voice-event small{font-size:11px;overflow-wrap:anywhere}
+.kira-voice-alert{padding:12px 14px;border:1px solid var(--status-danger-border,rgba(255,115,145,.35))}
+.kira-voice-alert p{margin:5px 0 0;font-size:12px;overflow-wrap:anywhere}
+.kira-voice-note{margin:0;padding:8px 10px;border-radius:10px;background:var(--glass-surface-soft,rgba(108,95,158,.12));font-size:11px}
+.kira-voice-transcript{max-height:190px;overflow:auto;padding:10px;border-radius:10px;background:var(--glass-surface-soft,rgba(28,23,54,.42));border:1px solid var(--glass-border,rgba(166,142,255,.18))}
+.kira-voice-transcript p{white-space:pre-wrap;overflow-wrap:anywhere;margin:6px 0 0}
+.kira-voice-events{padding:15px}
+.kira-voice-event{grid-template-columns:minmax(140px,.7fr) auto;align-items:center}
+.kira-voice-event p{grid-column:1/-1;margin:0;white-space:pre-wrap;overflow-wrap:anywhere;font-size:11px}
+.kira-voice-intro{margin:10vh auto;max-width:540px;padding:24px}
+@media(max-width:900px){.kira-voice-grid{grid-template-columns:minmax(0,1fr)}.kira-voice-page{max-height:calc(100vh - 102px)}}
+@media(forced-colors:active){.kira-voice-route-state,.kira-voice-backend,.kira-voice-transcript,.kira-voice-note{border:1px solid CanvasText}}
+@media(prefers-reduced-transparency:reduce){.kira-voice-card,.kira-voice-events,.kira-voice-intro{backdrop-filter:none!important;background:Canvas!important}}

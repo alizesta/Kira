@@ -1,0 +1,718 @@
+import React, { useCallback, useEffect, useRef, useState } from "react";
+import {
+  GlassButton,
+  GlassField,
+  GlassPanel,
+  GlassSelect,
+  GlassSlider,
+  GlassSwitch,
+  GlassSegmented,
+  GlassProgress
+} from "@kira/glass";
+import { createQWebChannelDomainClient } from "@kira/settings/domain-client";
+import { useI18n } from "@kira/i18n";
+
+const WORDS = {
+  fa: {
+    title:"تنظیمات صدا", subtitle:"کنترل مستقیم Voice Runtime از طریق Core",
+    unavailable:"برای استفاده از این صفحه، WebShell دسکتاپ باید به Core متصل باشد.",
+    connecting:"در حال اتصال به Voice Runtime…", connected:"اتصال به Core برقرار است",
+    refresh:"به‌روزرسانی", route:"مسیر مکالمه", local:"محلی", live:"Gemini Live",
+    start:"شروع مکالمه", stop:"توقف مکالمه", idle:"آماده", active:"فعال",
+    routeReason:"علت انتخاب مسیر", devices:"دستگاه‌های صوتی", input:"میکروفن",
+    output:"بلندگو", choose:"انتخاب دستگاه", noDevices:"دستگاهی شناسایی نشد",
+    micTest:"تست میکروفن", startMicTest:"شروع تست", stopMicTest:"توقف تست",
+    inputLevel:"سطح ورودی", outputLevel:"سطح خروجی", recognition:"تشخیص گفتار (STT)",
+    asrEngine:"موتور تشخیص", asrModel:"مدل تشخیص", capabilities:"قابلیت‌ها",
+    install:"دانلود و نصب مدل", cancelInstall:"لغو نصب", ready:"آماده",
+    notReady:"آماده نیست", speech:"تولید گفتار (TTS)", ttsEngine:"موتور گفتار",
+    rate:"سرعت گفتار", volume:"بلندی صدا", testText:"متن آزمایش",
+    sampleText:"سلام، من کیرا هستم. صدای من را می‌شنوی؟", testVoice:"آزمایش صدا",
+    speakReplies:"خواندن پاسخ‌ها", streamSpeech:"خواندن پیوسته",
+    localASR:"ASR محلی", localTTS:"TTS محلی", realtime:"تشخیص زنده محلی",
+    barge:"قطع صدای کیرا با صحبت کاربر", fallback:"بازگشت به Local هنگام قطع Live",
+    gemini:"تنظیمات Gemini Live", provider:"شناسه اتصال Google", model:"مدل Live",
+    geminiVoice:"صدای Gemini", proactive:"پاسخ صوتی پیش‌دستانه",
+    wav:"آزمایش فایل WAV", chooseWav:"انتخاب فایل WAV (حداکثر ۱۰ مگابایت)",
+    transcribe:"تبدیل گفتار به متن", transcribing:"در حال پردازش فایل…",
+    transcript:"متن تشخیص داده‌شده", transcriptPending:"نتیجه پس از پایان پردازش نمایش داده می‌شود.",
+    diagnostics:"وضعیت Runtime و Diagnostics", backend:"Backend", python:"Python",
+    rust:"Rust", switchBackend:"تغییر Backend", copy:"کپی Diagnostics",
+    native:"کامپوننت‌های Native", events:"رویدادهای Voice",
+    noEvents:"رویداد تازه‌ای وجود ندارد", error:"خطا", saved:"ذخیره شد",
+    busy:"در حال اجرا…", unavailable:"در دسترس نیست", available:"در دسترس",
+    inactive:"غیرفعال", selectBackend:"برای تغییر Backend ابتدا مکالمه، تست میکروفن و پخش صدا را متوقف کن.",
+    maxWav:"حداکثر اندازه فایل WAV برابر ۱۰ مگابایت است.",
+    wavOnly:"فقط فایل WAV پشتیبانی می‌شود.", bridgeError:"ارتباط با Voice Bridge برقرار نشد.",
+    routeLocalHelp:"میکروفن → Shenava → مدل گفت‌وگو → TTS",
+    routeLiveHelp:"مکالمه‌ی دوطرفه‌ی زنده از مسیر Gemini Live",
+    noCatalog:"فهرست موتورهای ASR در دسترس نیست.",
+    profileNote:"پروفایل صدای هر شخصیت در Core حفظ می‌شود؛ این صفحه تنظیمات عمومی Voice را تغییر می‌دهد.",
+    selected:"انتخاب‌شده", default:"پیش‌فرض", hotplug:"فهرست دستگاه‌های صوتی تغییر کرد.",
+    installAccepted:"درخواست نصب مدل ثبت شد.", micBusy:"میکروفن در حال استفاده است.",
+    unknown:"نامشخص", cancel:"لغو", settings:"تنظیمات"
+  },
+  en: {
+    title:"Voice settings", subtitle:"Direct controls for Kira's Voice Runtime",
+    unavailable:"The desktop WebShell must be connected to Core to use this page.",
+    connecting:"Connecting to Voice Runtime…", connected:"Connected to Core",
+    refresh:"Refresh", route:"Conversation route", local:"Local", live:"Gemini Live",
+    start:"Start conversation", stop:"Stop conversation", idle:"Ready", active:"Active",
+    routeReason:"Route reason", devices:"Audio devices", input:"Microphone",
+    output:"Speaker", choose:"Select device", noDevices:"No device was detected",
+    micTest:"Microphone test", startMicTest:"Start test", stopMicTest:"Stop test",
+    inputLevel:"Input level", outputLevel:"Output level", recognition:"Speech recognition (STT)",
+    asrEngine:"Recognition engine", asrModel:"Recognition model", capabilities:"Capabilities",
+    install:"Download and install model", cancelInstall:"Cancel installation", ready:"Ready",
+    notReady:"Not ready", speech:"Speech synthesis (TTS)", ttsEngine:"Speech engine",
+    rate:"Speech rate", volume:"Volume", testText:"Test text",
+    sampleText:"Hello, I am Kira. Can you hear my voice?", testVoice:"Test voice",
+    speakReplies:"Speak replies", streamSpeech:"Stream speech",
+    localASR:"Local ASR", localTTS:"Local TTS", realtime:"Local real-time recognition",
+    barge:"Interrupt Kira when the user speaks", fallback:"Use Local if Live disconnects",
+    gemini:"Gemini Live settings", provider:"Google connection ID", model:"Live model",
+    geminiVoice:"Gemini voice", proactive:"Proactive audio responses",
+    wav:"WAV file test", chooseWav:"Choose WAV file (maximum 10 MB)",
+    transcribe:"Transcribe file", transcribing:"Processing file…",
+    transcript:"Recognized text", transcriptPending:"The result will appear when processing finishes.",
+    diagnostics:"Runtime status and diagnostics", backend:"Backend", python:"Python",
+    rust:"Rust", switchBackend:"Switch backend", copy:"Copy diagnostics",
+    native:"Native components", events:"Voice events",
+    noEvents:"No recent events", error:"Error", saved:"Saved",
+    busy:"Working…", unavailable:"Unavailable", available:"Available",
+    inactive:"Inactive", selectBackend:"Stop the conversation, microphone test and playback before switching the backend.",
+    maxWav:"The WAV file limit is 10 MB.",
+    wavOnly:"Only WAV files are supported.", bridgeError:"Could not connect to the Voice Bridge.",
+    routeLocalHelp:"Microphone → Shenava → chat model → TTS",
+    routeLiveHelp:"Real-time full-duplex conversation through Gemini Live",
+    noCatalog:"The ASR engine catalogue is unavailable.",
+    profileNote:"Per-character voice profiles remain in Core; this page edits global Voice settings.",
+    selected:"Selected", default:"Default", hotplug:"The available audio devices changed.",
+    installAccepted:"Model installation request accepted.", micBusy:"The microphone is in use.",
+    unknown:"Unknown", cancel:"Cancel", settings:"Settings"
+  }
+};
+
+const GEMINI_VOICES = [
+  "Zephyr","Puck","Charon","Kore","Fenrir","Leda","Orus","Aoede","Callirrhoe",
+  "Autonoe","Enceladus","Iapetus","Umbriel","Algieba","Despina","Erinome",
+  "Algenib","Rasalgethi","Laomedeia","Achernar","Alnilam","Schedar","Gacrux",
+  "Pulcherrima","Achird","Zubenelgenubi","Vindemiatrix","Sadachbia","Sadaltager","Sulafat"
+];
+
+function record(value) {
+  return value && typeof value === "object" && !Array.isArray(value) ? value : {};
+}
+function deviceLabel(device) {
+  return String(device.label || device.endpoint?.name || device.setting_value || "Audio device");
+}
+function eventTitle(item) {
+  const details = record(item.details);
+  const engine = details.engine_id ? " · " + details.engine_id : "";
+  return String(item.type || "VoiceEvent") + engine;
+}
+function clampPercent(value) {
+  const number = Number(value);
+  return Number.isFinite(number) ? Math.max(0, Math.min(100, number)) : 0;
+}
+
+export default function VoicePage() {
+  const { locale } = useI18n();
+  const fa = locale === "fa";
+  const t = WORDS[locale] || WORDS.en;
+  const bridgeRef = useRef(null);
+  const clientRef = useRef(null);
+  const deviceFingerprintRef = useRef("");
+  const [clientReady, setClientReady] = useState(false);
+  const [connected, setConnected] = useState(false);
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState("");
+  const [status, setStatus] = useState(null);
+  const [settings, setSettings] = useState({});
+  const [devices, setDevices] = useState([]);
+  const [levels, setLevels] = useState({});
+  const [catalog, setCatalog] = useState([]);
+  const [events, setEvents] = useState([]);
+  const [micTest, setMicTest] = useState(false);
+  const [modelInstalling, setModelInstalling] = useState(false);
+  const [wavFile, setWavFile] = useState(null);
+  const [transcribing, setTranscribing] = useState(false);
+  const [transcript, setTranscript] = useState("");
+  const [sampleText, setSampleText] = useState(t.sampleText);
+  const [lastSaved, setLastSaved] = useState("");
+  const [hotplugNote, setHotplugNote] = useState("");
+
+  useEffect(() => {
+    setSampleText(current => current || t.sampleText);
+  }, [t.sampleText]);
+
+  const load = useCallback(async activeClient => {
+    const api = activeClient || clientRef.current;
+    if (!api) return;
+    setBusy("refresh");
+    setError("");
+    try {
+      const [nextStatus, snapshot, nextDevices, nextCatalog] = await Promise.all([
+        api.call("voice.status"),
+        api.call("voice.settings_snapshot"),
+        api.call("voice.devices"),
+        api.call("voice.model_catalog")
+      ]);
+      const values = record(record(snapshot).values);
+      setStatus(record(nextStatus));
+      setSettings(values);
+      const list = Array.isArray(nextDevices) ? nextDevices : [];
+      setDevices(list);
+      setCatalog(Array.isArray(nextCatalog) ? nextCatalog : []);
+      deviceFingerprintRef.current = list
+        .map(item => String(item.direction) + "|" + String(item.endpoint?.stable_key || item.endpoint?.name || "") + "|" + String(item.setting_value || ""))
+        .sort().join(";");
+      setConnected(true);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : t.bridgeError);
+      setConnected(false);
+    } finally {
+      setBusy("");
+    }
+  }, [t.bridgeError]);
+
+  useEffect(() => {
+    let active = true;
+    let connectedBridge = null;
+    const connect = () => {
+      const bridge = window.kiraBridge;
+      if (!active || !bridge || typeof bridge.dispatch !== "function" || bridge === connectedBridge) return;
+      connectedBridge = bridge;
+      bridgeRef.current = bridge;
+      const api = createQWebChannelDomainClient(bridge);
+      clientRef.current = api;
+      setClientReady(true);
+      void load(api);
+    };
+    const onReady = () => connect();
+    window.addEventListener("kira-qt-bridge-ready", onReady);
+    connect();
+    return () => {
+      active = false;
+      window.removeEventListener("kira-qt-bridge-ready", onReady);
+      bridgeRef.current = null;
+      clientRef.current = null;
+      setClientReady(false);
+    };
+  }, [load]);
+
+  const call = useCallback(async (command, payload = {}) => {
+    const api = clientRef.current;
+    if (!api) throw new Error(t.unavailable);
+    return api.call(command, payload);
+  }, [t.unavailable]);
+
+  const refreshDevices = useCallback(async () => {
+    const result = await call("voice.devices");
+    const list = Array.isArray(result) ? result : [];
+    const fingerprint = list
+      .map(item => String(item.direction) + "|" + String(item.endpoint?.stable_key || item.endpoint?.name || "") + "|" + String(item.setting_value || ""))
+      .sort().join(";");
+    if (deviceFingerprintRef.current && fingerprint !== deviceFingerprintRef.current) {
+      setHotplugNote(t.hotplug);
+    }
+    deviceFingerprintRef.current = fingerprint;
+    setDevices(list);
+  }, [call, t.hotplug]);
+
+  useEffect(() => {
+    if (!clientReady) return undefined;
+    let active = true;
+    const pollVoice = async () => {
+      if (!active || document.visibilityState === "hidden") return;
+      try {
+        const result = await call("voice.events", { limit: 32 });
+        const batch = Array.isArray(result) ? result : [];
+        if (batch.length) {
+          setEvents(previous => [...batch.slice().reverse(), ...previous].slice(0, 30));
+          for (const item of batch) {
+            const details = record(item.details);
+            if (item.type === "FileTranscriptionCompleted") {
+              setTranscribing(false);
+              setTranscript(String(details.transcript || ""));
+              setError("");
+            } else if (item.type === "FileTranscriptionFailed") {
+              setTranscribing(false);
+              setError(String(details.message || "WAV transcription failed."));
+            } else if (item.type === "ModelInstallStarted") {
+              setModelInstalling(true);
+            } else if (item.type === "ModelInstallCompleted") {
+              setModelInstalling(false);
+              void load();
+            } else if (item.type === "ModelInstallFailed") {
+              setModelInstalling(false);
+              setError(String(details.message || "Model installation failed."));
+            } else if (item.type === "Stopped" && details.source === "mic_test") {
+              setMicTest(false);
+            }
+          }
+        }
+      } catch (cause) {
+        if (active) setError(cause instanceof Error ? cause.message : t.bridgeError);
+      }
+
+      const current = record(status);
+      if (current.capture_active || current.voice_session_active || micTest) {
+        try {
+          setLevels(record(await call("voice.levels")));
+        } catch (_) {}
+      }
+    };
+    const pollTimer = window.setInterval(() => { void pollVoice(); }, 700);
+    const deviceTimer = window.setInterval(() => {
+      if (document.visibilityState !== "hidden") void refreshDevices().catch(() => {});
+    }, 6000);
+    return () => {
+      active = false;
+      window.clearInterval(pollTimer);
+      window.clearInterval(deviceTimer);
+    };
+  }, [clientReady, call, status, micTest, load, refreshDevices, t.bridgeError]);
+
+  const save = useCallback(async (key, value) => {
+    setBusy(key);
+    setError("");
+    try {
+      const result = record(await call("voice.update_settings", { values: { [key]: value } }));
+      const snapshot = record(result.snapshot);
+      if (snapshot.values) setSettings(record(snapshot.values));
+      else setSettings(previous => ({ ...previous, [key]: value }));
+      setLastSaved(key);
+      return true;
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Voice setting update failed.");
+      return false;
+    } finally {
+      setBusy("");
+    }
+  }, [call]);
+
+  const saveMany = useCallback(async values => {
+    setBusy("settings");
+    setError("");
+    try {
+      const result = record(await call("voice.update_settings", { values }));
+      const snapshot = record(result.snapshot);
+      setSettings(snapshot.values ? record(snapshot.values) : previous => ({ ...previous, ...values }));
+      setLastSaved(Object.keys(values).join(", "));
+      return true;
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Voice settings update failed.");
+      return false;
+    } finally {
+      setBusy("");
+    }
+  }, [call]);
+
+  const settingSwitch = (key, label) => (
+    <GlassSwitch key={key} checked={Boolean(settings[key])} disabled={Boolean(busy)}
+      label={label} onChange={value => { void save(key, value); }} />
+  );
+
+  const setRoute = async route => {
+    setBusy("route");
+    setError("");
+    try {
+      await call("voice.command", { operation: "set_route", route, reason: "selected from Voice page" });
+      await load();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Voice route failed.");
+    } finally {
+      setBusy("");
+    }
+  };
+
+  const stopRoute = async () => {
+    setBusy("route");
+    setError("");
+    try {
+      await call("voice.command", { operation: "stop_primary" });
+      setMicTest(false);
+      await load();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Could not stop Voice.");
+    } finally {
+      setBusy("");
+    }
+  };
+
+  const selectDevice = async (direction, settingValue) => {
+    const device = devices.find(item => item.direction === direction && String(item.setting_value) === String(settingValue));
+    if (!device || !device.endpoint) return;
+    const settingKey = direction === "input" ? "mic_device" : "output_device";
+    const operationPayload = { operation: "select_devices", [direction === "input" ? "input_device" : "output_device"]: device.endpoint };
+    setBusy("device");
+    setError("");
+    try {
+      await call("voice.command", operationPayload);
+      setSettings(previous => ({ ...previous, [settingKey]: device.setting_value }));
+      await refreshDevices();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Audio device selection failed.");
+    } finally {
+      setBusy("");
+    }
+  };
+
+  const toggleMicTest = async () => {
+    setBusy("mic-test");
+    setError("");
+    try {
+      const started = await call("voice.command", { operation: micTest ? "stop_mic_test" : "start_mic_test" });
+      if (started === false && !micTest) throw new Error(t.micBusy);
+      setMicTest(!micTest);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Microphone test failed.");
+    } finally {
+      setBusy("");
+    }
+  };
+
+  const startInstall = async () => {
+    const engineId = String(settings.local_voice_asr_backend || "shenava");
+    const engine = catalog.find(item => item.id === engineId);
+    const modelId = String(settings.local_voice_asr_model || engine?.default_model || "");
+    if (!modelId) {
+      setError(fa ? "ابتدا موتور و مدل ASR را انتخاب کن." : "Select an ASR engine and model first.");
+      return;
+    }
+    setBusy("model");
+    setError("");
+    try {
+      await saveMany({
+        local_voice_asr_backend: engineId,
+        local_voice_asr_model: modelId
+      });
+      await call("voice.install_model", { engine_id: engineId, model_id: modelId });
+      setModelInstalling(true);
+      setLastSaved(t.installAccepted);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Model installation failed.");
+    } finally {
+      setBusy("");
+    }
+  };
+
+  const cancelInstall = async () => {
+    try {
+      const result = record(await call("voice.cancel_model_install"));
+      if (!result.cancelled) setModelInstalling(false);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Could not cancel installation.");
+    }
+  };
+
+  const testVoice = async () => {
+    setBusy("speak");
+    setError("");
+    try {
+      const characterId = String(status?.character_id || "kira");
+      const result = await call("voice.speak", {
+        character_id: characterId,
+        text: sampleText.trim() || t.sampleText,
+        test: true
+      });
+      if (result === false) throw new Error("Voice test could not be started.");
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "TTS test failed.");
+    } finally {
+      setBusy("");
+    }
+  };
+
+  const transcribeWav = async () => {
+    if (!wavFile) return;
+    if (!wavFile.name.toLowerCase().endsWith(".wav")) {
+      setError(t.wavOnly);
+      return;
+    }
+    if (wavFile.size > 10 * 1024 * 1024) {
+      setError(t.maxWav);
+      return;
+    }
+    setBusy("wav");
+    setTranscript("");
+    setError("");
+    try {
+      const bytes = new Uint8Array(await wavFile.arrayBuffer());
+      let binary = "";
+      const chunkSize = 0x8000;
+      for (let offset = 0; offset < bytes.length; offset += chunkSize) {
+        const chunk = bytes.subarray(offset, Math.min(bytes.length, offset + chunkSize));
+        let part = "";
+        for (let index = 0; index < chunk.length; index += 1) part += String.fromCharCode(chunk[index]);
+        binary += part;
+      }
+      await call("voice.transcribe_file", {
+        filename: wavFile.name,
+        audio_b64: window.btoa(binary)
+      });
+      setTranscribing(true);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "WAV transcription failed.");
+    } finally {
+      setBusy("");
+    }
+  };
+
+  const switchBackend = async backend => {
+    if (!window.confirm(t.selectBackend)) return;
+    setBusy("backend");
+    setError("");
+    try {
+      const result = await call("voice.command", { operation: "set_backend", backend });
+      setStatus(previous => ({ ...record(previous), backend: record(result) }));
+      await load();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Voice backend switch failed.");
+    } finally {
+      setBusy("");
+    }
+  };
+
+  const copyDiagnostics = async () => {
+    const body = JSON.stringify({ status, settings, devices, levels }, null, 2);
+    try {
+      if (typeof window.kiraShell?.copyText === "function") await window.kiraShell.copyText(body);
+      else await navigator.clipboard.writeText(body);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Could not copy diagnostics.");
+    }
+  };
+
+  const selectedRoute = String(settings.voice_engine || status?.route?.route || "gemini_live");
+  const activeRoute = String(status?.route?.route || selectedRoute);
+  const asrEngine = String(settings.local_voice_asr_backend || "shenava");
+  const selectedEngine = catalog.find(item => item.id === asrEngine);
+  const modelOptions = (selectedEngine?.models || []).map(item => ({
+    value: String(item.id),
+    label: String(item.label || item.id) + (item.size_mb ? " · " + item.size_mb + " MB" : "")
+  }));
+  if (!modelOptions.length && selectedEngine?.default_model) {
+    modelOptions.push({ value: selectedEngine.default_model, label: selectedEngine.default_model });
+  }
+  const inputDevices = devices.filter(item => item.direction === "input" && item.available !== false);
+  const outputDevices = devices.filter(item => item.direction === "output" && item.available !== false);
+  const backendState = record(status?.backend);
+  const nativeComponents = record(status?.diagnostics?.native_components);
+  const asrState = record(status?.diagnostics?.asr);
+  const engineRows = Array.isArray(status?.engines) ? status.engines : [];
+  const routeActive = Boolean(status?.voice_session_active || status?.capture_active);
+  const inputLevel = clampPercent(Number(levels.input_rms || 0) * 100);
+  const outputLevel = clampPercent(Number(levels.output_rms || 0) * 100);
+  const globalBusy = Boolean(busy);
+
+  if (!connected) {
+    return <section className="kira-voice-page" aria-live="polite">
+      <GlassPanel tier="frost" className="kira-voice-intro">
+        <h1>{t.title}</h1>
+        <p>{error || t.unavailable}</p>
+        <small>{clientReady ? t.connecting : t.unavailable}</small>
+        <GlassButton disabled={!clientReady || globalBusy} onClick={() => void load()}>{t.refresh}</GlassButton>
+      </GlassPanel>
+    </section>;
+  }
+
+  return <section className="kira-voice-page">
+    <header className="kira-voice-header">
+      <div><h1>{t.title}</h1><p>{t.subtitle}</p></div>
+      <div className="kira-voice-actions">
+        <span className={routeActive ? "kira-voice-dot is-active" : "kira-voice-dot"} />
+        <small>{t.connected}</small>
+        <GlassButton disabled={globalBusy} onClick={() => void load()}>{t.refresh}</GlassButton>
+      </div>
+    </header>
+
+    {error && <GlassPanel tier="frost" className="kira-voice-alert" role="alert"><strong>{t.error}</strong><p>{error}</p></GlassPanel>}
+    {hotplugNote && <p className="kira-voice-note" role="status">{hotplugNote}</p>}
+
+    <div className="kira-voice-grid">
+      <GlassPanel tier="frost" className="kira-voice-card">
+        <h2>{t.route}</h2>
+        <GlassSegmented label={t.route} value={selectedRoute}
+          options={[{value:"local",label:t.local},{value:"gemini_live",label:t.live}]}
+          onChange={value => setSettings(previous => ({ ...previous, voice_engine: value }))} />
+        <p>{selectedRoute === "local" ? t.routeLocalHelp : t.routeLiveHelp}</p>
+        <div className="kira-voice-route-state">
+          <strong>{routeActive ? t.active : t.idle}</strong>
+          <span>{activeRoute === "gemini_live" ? t.live : t.local}</span>
+        </div>
+        {status?.route?.reason && <small>{t.routeReason}: {String(status.route.reason)}</small>}
+        <div className="kira-voice-actions">
+          <GlassButton tone="accent" disabled={globalBusy || routeActive} onClick={() => void setRoute(selectedRoute)}>{t.start}</GlassButton>
+          <GlassButton tone="quiet" disabled={globalBusy || !routeActive} onClick={() => void stopRoute()}>{t.stop}</GlassButton>
+        </div>
+      </GlassPanel>
+
+      <GlassPanel tier="frost" className="kira-voice-card">
+        <h2>{t.devices}</h2>
+        <div className="kira-voice-field">
+          <span>{t.input}</span>
+          <GlassSelect value={String(settings.mic_device || inputDevices.find(item => item.selected)?.setting_value || "")}
+            options={inputDevices.map(item => ({value:String(item.setting_value),label:deviceLabel(item)}))}
+            label={t.choose} disabled={globalBusy || !inputDevices.length}
+            onChange={value => void selectDevice("input", value)} />
+        </div>
+        <div className="kira-voice-field">
+          <span>{t.output}</span>
+          <GlassSelect value={String(settings.output_device || outputDevices.find(item => item.selected)?.setting_value || "")}
+            options={outputDevices.map(item => ({value:String(item.setting_value),label:deviceLabel(item)}))}
+            label={t.choose} disabled={globalBusy || !outputDevices.length}
+            onChange={value => void selectDevice("output", value)} />
+        </div>
+        {!inputDevices.length && !outputDevices.length && <small>{t.noDevices}</small>}
+        <h3>{t.micTest}</h3>
+        <GlassButton disabled={globalBusy || (routeActive && !micTest)} onClick={() => void toggleMicTest()}>
+          {micTest ? t.stopMicTest : t.startMicTest}
+        </GlassButton>
+        <div className="kira-voice-level">
+          <span>{t.inputLevel}</span><GlassProgress value={inputLevel} label={t.inputLevel} />
+          <span>{t.outputLevel}</span><GlassProgress value={outputLevel} label={t.outputLevel} />
+        </div>
+      </GlassPanel>
+
+      <GlassPanel tier="frost" className="kira-voice-card">
+        <h2>{t.recognition}</h2>
+        <GlassSelect value={asrEngine}
+          options={catalog.map(item => ({value:String(item.id),label:String(item.label || item.id)}))}
+          label={t.asrEngine} disabled={globalBusy || !catalog.length}
+          onChange={value => {
+            const engine = catalog.find(item => item.id === value);
+            const values = { local_voice_asr_backend: value };
+            if (engine?.default_model) values.local_voice_asr_model = engine.default_model;
+            void saveMany(values);
+          }} />
+        <GlassSelect value={String(settings.local_voice_asr_model || selectedEngine?.default_model || "")}
+          options={modelOptions} label={t.asrModel} disabled={globalBusy || !modelOptions.length}
+          onChange={value => void save("local_voice_asr_model", value)} />
+        <div className="kira-voice-status-line">
+          <span className={asrState.ready ? "is-ready" : "is-warning"}>{asrState.ready ? t.ready : t.notReady}</span>
+          <small>{String(asrState.error_code || asrState.state || t.unknown)}</small>
+        </div>
+        <p className="kira-voice-note">{t.capabilities}: {(engineRows.find(item => item.engine_id === asrEngine)?.capabilities || []).join(", ") || "—"}</p>
+        <GlassButton disabled={globalBusy || modelInstalling || routeActive} onClick={() => void startInstall()}>{t.install}</GlassButton>
+        {modelInstalling && <GlassButton tone="quiet" disabled={globalBusy} onClick={() => void cancelInstall()}>{t.cancelInstall}</GlassButton>}
+      </GlassPanel>
+
+      <GlassPanel tier="frost" className="kira-voice-card">
+        <h2>{t.speech}</h2>
+        <GlassSelect value={String(settings.default_tts_backend || "piper")}
+          options={[{value:"piper",label:"Piper"},{value:"kitten",label:"Kitten"},{value:"gemini_cloud",label:"Gemini Cloud"}]}
+          label={t.ttsEngine} disabled={globalBusy}
+          onChange={value => {
+            const values = { default_tts_backend: value };
+            if (value === "piper" || value === "kitten") values.tts_engine = value;
+            void saveMany(values);
+          }} />
+        <div className="kira-voice-field">
+          <span>{t.rate} · {Number(settings.voice_rate ?? 0)}</span>
+          <GlassSlider min={-30} max={30} step={1} value={Number(settings.voice_rate ?? 0)}
+            label={t.rate} disabled={globalBusy} onChange={value => void save("voice_rate", value)} />
+        </div>
+        <div className="kira-voice-field">
+          <span>{t.volume} · {Number(settings.voice_volume ?? 0.9).toFixed(2)}</span>
+          <GlassSlider min={0} max={1} step={0.05} value={Number(settings.voice_volume ?? 0.9)}
+            label={t.volume} disabled={globalBusy} onChange={value => void save("voice_volume", value)} />
+        </div>
+        <div className="kira-voice-field">
+          <span>{t.testText}</span>
+          <GlassField value={sampleText} disabled={globalBusy} onChange={event => setSampleText(event.target.value)} />
+        </div>
+        <GlassButton tone="accent" disabled={globalBusy || !sampleText.trim()} onClick={() => void testVoice()}>{t.testVoice}</GlassButton>
+        {settingSwitch("speak_replies", t.speakReplies)}
+        {settingSwitch("stream_speech", t.streamSpeech)}
+        {settingSwitch("local_voice_tts", t.localTTS)}
+      </GlassPanel>
+
+      <GlassPanel tier="frost" className="kira-voice-card">
+        <h2>{t.gemini}</h2>
+        <div className="kira-voice-field">
+          <span>{t.provider}</span>
+          <GlassField value={String(settings.gemini_live_provider || "")} disabled={globalBusy}
+            onChange={event => setSettings(previous => ({...previous,gemini_live_provider:event.target.value}))}
+            onBlur={() => void save("gemini_live_provider", String(settings.gemini_live_provider || ""))} />
+        </div>
+        <div className="kira-voice-field">
+          <span>{t.model}</span>
+          <GlassField value={String(settings.gemini_live_model || "")} disabled={globalBusy}
+            onChange={event => setSettings(previous => ({...previous,gemini_live_model:event.target.value}))}
+            onBlur={() => void save("gemini_live_model", String(settings.gemini_live_model || ""))} />
+        </div>
+        <GlassSelect value={String(settings.gemini_voice || "Zephyr")}
+          options={GEMINI_VOICES.map(value => ({value,label:value}))}
+          label={t.geminiVoice} disabled={globalBusy} onChange={value => void save("gemini_voice", value)} />
+        {settingSwitch("voice_local_fallback", t.fallback)}
+        {settingSwitch("gemini_live_proactive_audio", t.proactive)}
+      </GlassPanel>
+
+      <GlassPanel tier="frost" className="kira-voice-card">
+        <h2>{t.diagnostics}</h2>
+        <div className="kira-voice-backend">
+          <span>{t.backend}: {backendState.selected === "rust" ? t.rust : t.python}</span>
+          <small>{backendState.reason || (backendState.available ? t.available : t.unavailable)}</small>
+          <GlassSegmented label={t.switchBackend} value={backendState.selected || "python"}
+            options={[{value:"python",label:t.python},{value:"rust",label:t.rust}]}
+            onChange={value => void switchBackend(value)} />
+        </div>
+        <h3>{t.native}</h3>
+        {Object.entries(nativeComponents).map(([name,value]) => <div className="kira-voice-native-row" key={name}>
+          <span>{name}</span><small>{value.effective ? t.active : (value.available ? t.inactive : t.unavailable)} · {String(value.reason || value.source || "")}</small>
+        </div>)}
+        <GlassButton disabled={globalBusy} onClick={() => void copyDiagnostics()}>{t.copy}</GlassButton>
+        <p className="kira-voice-note">{t.profileNote}</p>
+      </GlassPanel>
+
+      <GlassPanel tier="frost" className="kira-voice-card">
+        <h2>{t.wav}</h2>
+        <div className="kira-voice-field">
+          <span>{t.chooseWav}</span>
+          <input type="file" accept=".wav,audio/wav" disabled={globalBusy || transcribing}
+            onChange={event => setWavFile(event.target.files?.[0] || null)} />
+        </div>
+        <GlassButton disabled={globalBusy || !wavFile || transcribing} onClick={() => void transcribeWav()}>
+          {transcribing ? t.transcribing : t.transcribe}
+        </GlassButton>
+        {transcript && <div className="kira-voice-transcript"><strong>{t.transcript}</strong><p>{transcript}</p></div>}
+        {transcribing && <small>{t.transcriptPending}</small>}
+      </GlassPanel>
+
+      <GlassPanel tier="frost" className="kira-voice-card kira-voice-card--advanced">
+        <h2>{t.settings}</h2>
+        {settingSwitch("realtime_asr_enabled", t.realtime)}
+        {settingSwitch("local_voice_asr", t.localASR)}
+        {settingSwitch("barge_in", t.barge)}
+        <div className="kira-voice-field">
+          <span>{t.inputLevel} · {Number(settings.mic_gain ?? 100)}%</span>
+          <GlassSlider min={50} max={300} step={5} value={Number(settings.mic_gain ?? 100)}
+            label={t.inputLevel} disabled={globalBusy} onChange={value => void save("mic_gain", value)} />
+        </div>
+        <div className="kira-voice-field">
+          <span>{t.input} sensitivity · {Number(settings.mic_sensitivity ?? 100)}%</span>
+          <GlassSlider min={50} max={200} step={5} value={Number(settings.mic_sensitivity ?? 100)}
+            label={t.input + " sensitivity"} disabled={globalBusy} onChange={value => void save("mic_sensitivity", value)} />
+        </div>
+        <div className="kira-voice-field">
+          <span>Wake timeout · {Number(settings.wake_timeout ?? 25)} s</span>
+          <GlassSlider min={5} max={120} step={1} value={Number(settings.wake_timeout ?? 25)}
+            label="Wake timeout" disabled={globalBusy} onChange={value => void save("wake_timeout", value)} />
+        </div>
+        {lastSaved && <p className="kira-voice-note" role="status">{t.saved}: {lastSaved}</p>}
+      </GlassPanel>
+    </div>
+
+    <GlassPanel tier="frost" className="kira-voice-events">
+      <h2>{t.events}</h2>
+      {!events.length && <small>{t.noEvents}</small>}
+      {events.map((item,index) => <div className="kira-voice-event" key={String(item.timestamp)+"-"+index}>
+        <strong>{eventTitle(item)}</strong>
+        <small>{item.timestamp ? new Date(Number(item.timestamp) * 1000).toLocaleTimeString(locale) : ""}</small>
+        <p>{String(record(item.details).message || record(item.details).reason || "")}</p>
+      </div>)}
+    </GlassPanel>
+  </section>;
+}

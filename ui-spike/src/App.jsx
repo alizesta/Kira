@@ -10,6 +10,7 @@ import PerformanceProbe from "./performance/PerformanceProbe.jsx";
 
 const PreviewPage = lazy(() => import("./pages/PreviewPage.jsx"));
 const SettingsPage = lazy(() => import("./pages/SettingsPage.jsx"));
+const VoicePage = lazy(() => import("./pages/VoicePage.jsx"));
 
 const words = {
   fa: { title: "کیرا", subtitle: "همراه هوشمند تو", chat: "گفت‌وگو", memories: "حافظه", voice: "صدا", settings: "تنظیمات", language: "زبان", core: "هسته" },
@@ -127,7 +128,7 @@ function AppContent() {
           ◇<small>{labels.memories}</small><i>Preview</i>
         </button>
         <button type="button" className={activePage === "voice" ? "selected" : ""} aria-current={activePage === "voice" ? "page" : undefined} onClick={() => navigate("voice")}>
-          ♫<small>{labels.voice}</small><i>Preview</i>
+          ♫<small>{labels.voice}</small><i>{PAGE_REGISTRY.voice.status === "available" ? labels.core : "Preview"}</i>
         </button>
         <button type="button" className={activePage === "settings" ? "selected" : ""} aria-current={activePage === "settings" ? "page" : undefined} onClick={() => navigate("settings")}>
           ⚙<small>{labels.settings}</small><i>{PAGE_REGISTRY.settings.status === "available" ? labels.core : "Preview"}</i>
@@ -137,6 +138,7 @@ function AppContent() {
 
       {activePage === "chat" ? <ChatWorkspace locale={locale} /> :
         activePage === "settings" ? <Suspense fallback={<div className="preview-page">Loading…</div>}><SettingsPage lang={locale} /></Suspense> :
+        activePage === "voice" ? <Suspense fallback={<div className="preview-page">Loading…</div>}><VoicePage /></Suspense> :
         <Suspense fallback={<div className="preview-page">Loading…</div>}><PreviewPage page={PAGE_REGISTRY[activePage]} lang={locale} /></Suspense>}
     </div>
     <footer><span>Kira</span><span>React · QtWebEngine · KiraBridge</span></footer>
