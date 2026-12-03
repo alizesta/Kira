@@ -1,0 +1,246 @@
+param(
+  [Parameter(Mandatory=$true)][string]$RepoRoot,
+  [Parameter(Mandatory=$true)][string]$DataRoot,
+  [Parameter(Mandatory=$true)][string]$Pythonw,
+  [Parameter(Mandatory=$true)][string]$LogPath,
+  [ValidateRange(15,300)][int]$TimeoutSeconds = 90,
+  [ValidateRange(15,600)][int]$CrashWindowSeconds = 120
+)
+$ErrorActionPreference = 'Stop'
+
+function Write-GuardLog([string]$Message) {
+  $line = '[{0}] {1}' -f (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'), $Message
+  try { Add-Content -LiteralPath $script:LogPath -Value $line -Encoding UTF8 } catch {}
+}
+
+function Show-GuardMessage([string]$Message) {
+  try {
+    Add-Type -AssemblyName System.Windows.Forms -ErrorAction Stop
+    [System.Windows.Forms.MessageBox]::Show(
+      $Message, 'Project Kira',
+      [System.Windows.Forms.MessageBoxButtons]::OK,
+      [System.Windows.Forms.MessageBoxIcon]::Warning
+    ) | Out-Null
+  } catch { Write-GuardLog $Message }
+}
+
+function Write-JsonState([string]$Path, [object]$Value) {
+  $temporary = $Path + '.tmp'
+  $json = $Value | ConvertTo-Json -Depth 6
+  [IO.File]::WriteAllText($temporary, $json, (New-Object System.Text.UTF8Encoding($false)))
+  Move-Item -LiteralPath $temporary -Destination $Path -Force
+}
+
+function Stop-ProcessTree([int]$ProcessId) {
+  if ($ProcessId -gt 0) {
+    & taskkill.exe /PID $ProcessId /T /F 2>$null | Out-Null
+  }
+}
+
+function Invoke-StartupRecovery([string]$Reason, [string]$FailedRevision, [string]$CurrentBranch) {
+  $backupRoot = Join-Path $script:RepoRoot 'backup_prev'
+  $latestFile = Join-Path $backupRoot 'LATEST.txt'
+  $restoredRevision = ''
+  $rollbackSucceeded = $false
+  $rollbackReason = 'No matching verified pre-update snapshot exists.'
+
+  try {
+    if (Test-Path -LiteralPath $latestFile) {
+      $stamp = (Get-Content -LiteralPath $latestFile -Raw).Trim()
+      if ($stamp -match '^\d{8}_\d{6}_\d{3}$') {
+        $snapshot = Join-Path $backupRoot $stamp
+        $updatedFile = Join-Path $snapshot 'UPDATED_COMMIT.txt'
+        $updatedBranchFile = Join-Path $snapshot 'UPDATED_BRANCH.txt'
+        $previousFile = Join-Path $snapshot 'PREVIOUS_COMMIT.txt'
+        $fullSnapshotFile = Join-Path $snapshot 'FULL_SOURCE_SNAPSHOT.txt'
+        $updated = if (Test-Path -LiteralPath $updatedFile) { (Get-Content -LiteralPath $updatedFile -Raw).Trim().ToLowerInvariant() } else { '' }
+        $updatedBranch = if (Test-Path -LiteralPath $updatedBranchFile) { (Get-Content -LiteralPath $updatedBranchFile -Raw).Trim() } else { '' }
+        $previous = if (Test-Path -LiteralPath $previousFile) { (Get-Content -LiteralPath $previousFile -Raw).Trim().ToLowerInvariant() } else { '' }
+        $fullSnapshot = if (Test-Path -LiteralPath $fullSnapshotFile) { (Get-Content -LiteralPath $fullSnapshotFile -Raw).Trim() } else { '0' }
+
+        if ($updated -eq $FailedRevision -and $updatedBranch -eq $CurrentBranch -and $previous -match '^[0-9a-f]{40}$') {
+          $lastGoodFile = Join-Path $script:GuardDir 'LAST_GOOD.txt'
+          $lastGood = if (Test-Path -LiteralPath $lastGoodFile) { (Get-Content -LiteralPath $lastGoodFile -Raw).Trim().ToLowerInvariant() } else { '' }
+          if (-not $lastGood -or $lastGood -eq $previous) {
+            $rollbackHelper = Join-Path $script:RepoRoot 'scripts\rollback_update.ps1'
+            if (Test-Path -LiteralPath $rollbackHelper) {
+              & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $rollbackHelper -RepoRoot $script:RepoRoot -BackupRoot $backupRoot
+              if ($LASTEXITCODE -eq 0) {
+                $candidate = (& git -C $script:RepoRoot rev-parse --verify HEAD 2>$null | Select-Object -First 1)
+                if ($LASTEXITCODE -eq 0 -and $candidate.Trim().ToLowerInvariant() -eq $previous) {
+                  $restoredRevision = $previous
+                  $rollbackSucceeded = $true
+                  $rollbackReason = 'Previous committed revision restored.'
+                } else {
+                  $rollbackReason = 'Rollback returned success but the previous HEAD could not be verified.'
+                }
+              } else {
+                $rollbackReason = 'The rollback helper reported failure.'
+              }
+            } else {
+              $rollbackReason = 'The protected rollback helper is missing.'
+            }
+          } else {
+            $rollbackReason = 'The backup revision differs from the last known-good revision.'
+          }
+        } elseif ($fullSnapshot -eq '1' -and -not $previous) {
+          $rollbackReason = 'This is a first checkout without a committed known-good revision; automatic Git rollback is unavailable.'
+        } else {
+          $rollbackReason = 'The latest backup does not match the failed revision and branch.'
+        }
+      }
+    }
+  } catch {
+    $rollbackReason = 'Recovery verification failed: ' + $_.Exception.GetType().Name
+  }
+
+  $block = [ordered]@{
+    failed_revision = $FailedRevision
+    restored_revision = $restoredRevision
+    branch = $CurrentBranch
+    rollback_succeeded = $rollbackSucceeded
+    reason = $Reason
+    recovery = $rollbackReason
+    recorded_at = (Get-Date).ToUniversalTime().ToString('o')
+  }
+  try { Write-JsonState (Join-Path $script:GuardDir 'BLOCKED.json') $block } catch {}
+  if ($rollbackSucceeded) {
+    [IO.File]::WriteAllText((Join-Path $script:GuardDir 'LAST_GOOD.txt'), $restoredRevision)
+  }
+  Remove-Item -LiteralPath $script:PendingFile -Force -ErrorAction SilentlyContinue
+  Remove-Item -LiteralPath $script:HealthFile -Force -ErrorAction SilentlyContinue
+  Write-GuardLog "STARTUP FAILURE: $Reason"
+  Write-GuardLog "Recovery: $rollbackReason"
+  if ($rollbackSucceeded) {
+    $message = "Kira could not start safely. Previous known-good revision $restoredRevision was restored automatically." + [Environment]::NewLine + "Updates are blocked until the owner fixes/reverts GitHub and removes: " + (Join-Path $script:GuardDir 'BLOCKED.json')
+  } else {
+    $message = "Kira could not start safely and automatic rollback was not possible. No further update will be attempted." + [Environment]::NewLine + "Recovery detail: $rollbackReason" + [Environment]::NewLine + "Owner action is required. Block marker: " + (Join-Path $script:GuardDir 'BLOCKED.json')
+  }
+  Show-GuardMessage $message
+}
+
+try {
+  $script:RepoRoot = [IO.Path]::GetFullPath($RepoRoot)
+  $script:DataRoot = [IO.Path]::GetFullPath($DataRoot)
+  $script:GuardDir = Join-Path $script:DataRoot 'startup_guard'
+  $script:LogPath = [IO.Path]::GetFullPath($LogPath)
+  $script:PendingFile = Join-Path $script:GuardDir 'PENDING.json'
+  $script:HealthFile = Join-Path $script:GuardDir 'HEALTHY.json'
+  New-Item -ItemType Directory -Path $script:GuardDir -Force | Out-Null
+  $logDirectory = Split-Path -Parent $script:LogPath
+  if (-not (Test-Path -LiteralPath $logDirectory)) { New-Item -ItemType Directory -Path $logDirectory -Force | Out-Null }
+
+  if (-not (Test-Path -LiteralPath $Pythonw -PathType Leaf)) { throw 'The configured pythonw.exe does not exist.' }
+  $head = (& git -C $script:RepoRoot rev-parse --verify HEAD 2>$null | Select-Object -First 1)
+  if ($LASTEXITCODE -ne 0 -or -not $head -or $head.Trim() -notmatch '^[0-9a-fA-F]{40}$') {
+    throw 'A valid committed Git HEAD is required for guarded startup.'
+  }
+  $head = $head.Trim().ToLowerInvariant()
+  $branch = (& git -C $script:RepoRoot branch --show-current 2>$null | Select-Object -First 1)
+  if ($LASTEXITCODE -ne 0 -or $branch.Trim() -ne 'new-main') {
+    throw 'Guarded startup is restricted to the new-main worktree.'
+  }
+
+  $blockFile = Join-Path $script:GuardDir 'BLOCKED.json'
+  if (Test-Path -LiteralPath $blockFile) {
+    $block = Get-Content -LiteralPath $blockFile -Raw | ConvertFrom-Json
+    if (-not $block.rollback_succeeded -or -not $block.restored_revision -or $head -ne $block.restored_revision) {
+      Write-GuardLog "START BLOCKED: failed revision $($block.failed_revision) requires owner recovery."
+      Show-GuardMessage ("Kira startup is blocked because the failed revision has not been safely restored or cleared." + [Environment]::NewLine + "Fix/revert GitHub, then remove: " + $blockFile)
+      exit 1
+    }
+    Write-GuardLog "Starting restored known-good revision $head; GitHub updates remain blocked by BLOCKED.json."
+  }
+
+  $nonce = [guid]::NewGuid().ToString('N')
+  Remove-Item -LiteralPath $script:HealthFile -Force -ErrorAction SilentlyContinue
+  Write-JsonState $script:PendingFile ([ordered]@{
+    revision = $head
+    branch = $branch.Trim()
+    nonce = $nonce
+    started_at = (Get-Date).ToUniversalTime().ToString('o')
+  })
+
+  foreach ($path in @(
+    (Join-Path $script:DataRoot 'logs\startup.stdout.log'),
+    (Join-Path $script:DataRoot 'logs\startup.stderr.log')
+  )) {
+    if ((Test-Path -LiteralPath $path) -and (Get-Item -LiteralPath $path).Length -gt 5242880) {
+      Move-Item -LiteralPath $path -Destination ($path + '.1') -Force
+    }
+  }
+
+  $oldHealth = $env:KIRA_STARTUP_HEALTH_FILE
+  $oldGuard = $env:KIRA_STARTUP_GUARD_DIR
+  $oldNonce = $env:KIRA_STARTUP_NONCE
+  $oldRevision = $env:KIRA_STARTUP_REVISION
+  try {
+    $env:KIRA_STARTUP_HEALTH_FILE = $script:HealthFile
+    $env:KIRA_STARTUP_GUARD_DIR = $script:GuardDir
+    $env:KIRA_STARTUP_NONCE = $nonce
+    $env:KIRA_STARTUP_REVISION = $head
+    $process = Start-Process -FilePath $Pythonw -ArgumentList @('-m', 'kira.main') -WorkingDirectory $script:RepoRoot -PassThru -WindowStyle Hidden -RedirectStandardOutput (Join-Path $script:DataRoot 'logs\startup.stdout.log') -RedirectStandardError (Join-Path $script:DataRoot 'logs\startup.stderr.log')
+  } finally {
+    $env:KIRA_STARTUP_HEALTH_FILE = $oldHealth
+    $env:KIRA_STARTUP_GUARD_DIR = $oldGuard
+    $env:KIRA_STARTUP_NONCE = $oldNonce
+    $env:KIRA_STARTUP_REVISION = $oldRevision
+  }
+
+  $deadline = (Get-Date).AddSeconds($TimeoutSeconds)
+  $healthy = $false
+  $failureReason = ''
+  while ((Get-Date) -lt $deadline) {
+    $process.Refresh()
+    if ($process.HasExited) {
+      $failureReason = "Kira exited with code $($process.ExitCode) before its startup health signal."
+      break
+    }
+    if ((Test-Path -LiteralPath $script:HealthFile) -and (Get-Item -LiteralPath $script:HealthFile).Length -lt 4096) {
+      try {
+        $health = Get-Content -LiteralPath $script:HealthFile -Raw | ConvertFrom-Json
+        if (
+          $health.status -eq 'healthy' -and $health.nonce -eq $nonce -and
+          $health.revision -eq $head -and [int]$health.pid -eq $process.Id
+        ) {
+          $healthy = $true
+          break
+        }
+      } catch {}
+    }
+    Start-Sleep -Milliseconds 250
+  }
+
+  if (-not $healthy -and -not $failureReason) {
+    $failureReason = "No valid Qt first-event-loop health signal arrived within $TimeoutSeconds seconds."
+  }
+
+  if ($healthy) {
+    [IO.File]::WriteAllText((Join-Path $script:GuardDir 'LAST_GOOD.txt'), $head)
+    Remove-Item -LiteralPath $script:PendingFile -Force -ErrorAction SilentlyContinue
+    Remove-Item -LiteralPath $script:HealthFile -Force -ErrorAction SilentlyContinue
+    Write-GuardLog "STARTUP HEALTHY: revision $head; process $($process.Id)."
+    $healthyAt = Get-Date
+    $process.WaitForExit()
+    $process.Refresh()
+    $runtime = ((Get-Date) - $healthyAt).TotalSeconds
+    if ($process.ExitCode -ne 0 -and $runtime -le $CrashWindowSeconds) {
+      $failureReason = "Kira exited with code $($process.ExitCode) within the $CrashWindowSeconds-second startup crash window."
+    } else {
+      if ($process.ExitCode -ne 0) {
+        Write-GuardLog "Application exited with code $($process.ExitCode) after the startup crash window; no automatic rollback."
+      } else {
+        Write-GuardLog "Application closed normally."
+      }
+      exit 0
+    }
+  }
+
+  Stop-ProcessTree $process.Id
+  Invoke-StartupRecovery $failureReason $head $branch.Trim()
+  exit 1
+} catch {
+  Write-GuardLog ("GUARD ERROR: " + $_.Exception.GetType().Name)
+  Show-GuardMessage ("Kira's startup guard could not verify a safe launch: " + $_.Exception.Message + [Environment]::NewLine + "No unverified update will be attempted.")
+  exit 1
+}
