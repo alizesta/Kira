@@ -5,7 +5,7 @@ import { GlassSurface } from "./glass/GlassSurface.jsx";
 import { GlassSwitch, GlassSegmented } from "@kira/glass";
 import { I18nProvider, useI18n } from "@kira/i18n";
 import { createQWebChannelSettingsClient } from "@kira/settings/bridge-client";
-import { Icon } from "./components/Icon.jsx";
+import { Icon, EMBLEM } from "./components/Icon.jsx";
 import ChatWorkspace from "./chat/ChatWorkspace.jsx";
 
 const MemoriesPage = lazy(() => import("./pages/MemoriesPage.jsx"));
@@ -92,18 +92,18 @@ function AppContent() {
     <div className="backdrop" data-glisse-backdrop><i className="orb a" /><i className="orb b" /><i className="grid" /></div>
     <div className={"layout kira-ref-layout" + (activePage === "chat" || activePage === "home" ? " layout--chat" : "")} dir="ltr">
       <GlassSurface className="nav kira-side" role="navigation" aria-label={fa ? "ناوبری اصلی" : "Main navigation"}>
-        <div className="kira-side-brand"><strong>🐱 KIRA ✦</strong><small>Your AI Companion</small></div>
-        {[["home", "Home", "خانه"], ["chat", "Chat", "گفت‌وگو"], ["voice", "Voice Call", "تماس صوتی"], ["memories", "Memories", "حافظه‌ها"], ["gallery", "Gallery", "گالری"], ["journal", "Journal", "ژورنال"], ["settings", "Settings", "تنظیمات"]].map(([id, en, faLabel]) =>
+        <div className="kira-side-brand"><strong><Icon name="cat" size={34} /> KIRA <Icon name="sparkle" size={18} /></strong><small>Your AI Companion</small></div>
+        {[["home", "Home", "خانه"], ["chat", "Chat", "گفت‌وگو"], ["voice", "Voice Call", "تماس صوتی"], ["memories", "Memories", "حافظه‌ها"], ["gallery", "Gallery", "گالری"], ["aiwu", "AIWU", "AIWU"], ["settings", "Settings", "تنظیمات"]].map(([id, en, faLabel]) =>
           <button key={id} type="button" className={activePage === id ? "selected" : ""} aria-current={activePage === id ? "page" : undefined}
-            onClick={() => { if (id !== "journal") return navigate(id); navigate("chat"); setTimeout(() => window.dispatchEvent(new Event("kira-open-journal")), 60); }}>
+            onClick={() => { if (id !== "aiwu") return navigate(id); navigate("chat"); setTimeout(() => window.dispatchEvent(new Event("kira-open-aiwu")), 60); }}>
             <Icon name={id} /><small dir="auto">{fa ? faLabel : en}</small>
           </button>)}
         <div id="kira-side-conversations" />
         <div className="kira-side-people">
           <h4>{fa ? "افراد" : "Quick People"}</h4>
-          {["Kira", "Ren", "Mika"].map(name => <button key={name} type="button"
+          {["Kira", "Ren", "Mika"].map(name => <button key={name} type="button" data-character={name.toLowerCase()}
             onClick={() => { navigate("chat"); window.dispatchEvent(new CustomEvent("kira-select-character", { detail: { id: name.toLowerCase() } })); }}>
-            <AvatarSlot size="small" label={name} /><small>{name}<em>● {fa ? "آنلاین" : "Online"}</em></small>
+            <AvatarSlot size="small" label={name} /><small>{name}<em><Icon name={EMBLEM[name.toLowerCase()]} /> {fa ? "آنلاین" : "Online"}</em></small>
           </button>)}
         </div>
       </GlassSurface>
