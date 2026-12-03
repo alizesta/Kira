@@ -91,6 +91,32 @@ class BridgeEventHub:
         })
         return stream
 
+    def attach_signal(self, source: Any, signal_name: str, callback: Callable[[], Any]) -> Callable[[], None]:
+        """Attach a Qt-style signal to the event hub with deterministic teardown."""
+        signal = getattr(source, signal_name, None)
+        connect = getattr(signal, "connect", None)
+        disconnect = getattr(signal, "disconnect", None)
+        if not callable(connect) or not callable(disconnect):
+            raise TypeError("signal source must expose connect/disconnect")
+        connect(callback)
+
+        def detach() -> None:
+            try:
+                disconnect(callback)
+            except (RuntimeError, TypeError):
+                _LOGGER.debug("Could not detach UI bridge signal listener")
+            with self._lock:
+                self._source_unsubscribes = [
+                    item for item in self._source_unsubscribes if item is not detach
+                ]
+
+        with self._lock:
+            if self._closed:
+                detach()
+                raise RuntimeError("event hub is closed")
+            self._source_unsubscribes.append(detach)
+        return detach
+
     def attach(self, source: Any, event_types: tuple[str, ...] | None = None) -> Callable[[], None]:
         subscribe = getattr(source, "subscribe", None)
         if not callable(subscribe):
