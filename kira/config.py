@@ -284,6 +284,16 @@ def _migrate_v8_to_v9(data, warnings=None):
     return data
 
 
+def _migrate_v9_to_v10(data, warnings=None):
+    """Persist the accessibility preferences introduced by the new Settings UI."""
+    for key in (
+        "ui_high_contrast", "ui_reduce_transparency",
+        "ui_reduce_motion", "ui_font_scale",
+    ):
+        data.setdefault(key, deepcopy(DEFAULTS[key]))
+    return data
+
+
 def _migrate_settings(saved, *, warnings=None):
     """Apply each schema migration once to a private copy, reporting side effects explicitly."""
     if not isinstance(saved, dict):
@@ -310,6 +320,7 @@ def _migrate_settings(saved, *, warnings=None):
         6: lambda value: _migrate_v6_to_v7(value, warnings=warnings),
         7: lambda value: _migrate_v7_to_v8(value, warnings=warnings),
         8: lambda value: _migrate_v8_to_v9(value, warnings=warnings),
+        9: lambda value: _migrate_v9_to_v10(value, warnings=warnings),
     }
     while version < SETTINGS_SCHEMA_VERSION:
         migrated = migrations[version](migrated)
