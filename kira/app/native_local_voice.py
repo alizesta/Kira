@@ -29,15 +29,23 @@ class NativeLocalVoiceListener:
         "playback_started", "playback_finished", "level",
     })
 
-    def __init__(self, settings: dict[str, Any], asr_manager: Any) -> None:
+    def __init__(
+        self,
+        settings: dict[str, Any],
+        asr_manager: Any,
+        *,
+        runtime_factory: Callable[[], Any] | None = None,
+        use_qt_relay: bool = True,
+    ) -> None:
         if not isinstance(settings, dict):
             raise TypeError("settings must be a mutable dictionary")
         if asr_manager is None:
             raise TypeError("asr_manager is required")
         self.settings = settings
         self.asr_manager = asr_manager
+        self._runtime_factory = runtime_factory
         self._callbacks: dict[str, list[Callable[..., Any]]] = {name: [] for name in self._EVENTS}
-        self._relay = self._create_qt_relay()
+        self._relay = self._create_qt_relay() if use_qt_relay else None
         self._stop = threading.Event()
         self._ready = threading.Event()
         self._thread: threading.Thread | None = None
@@ -197,6 +205,8 @@ class NativeLocalVoiceListener:
             return default
 
     def _build_runtime(self):
+        if callable(self._runtime_factory):
+            return self._runtime_factory()
         import kira_voice_tts_bridge
         from .. import local_voice
         from ..native_shenava import ShenavaNativeWorker
