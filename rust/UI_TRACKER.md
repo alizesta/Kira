@@ -456,6 +456,7 @@ Inspected both files. **Not yet inspected** (U1/U2 must read them first): `main_
 - Added ASR engine/model catalogue, persisted engine/model settings, cancellable background model installation and WAV-file transcription. The Bridge accepts only RIFF/WAVE files up to 10 MiB, uses a temporary file and deletes it after inference.
 - Added TTS backend/rate/volume controls and a Core-backed speech test; Gemini Live provider/model/voice, Local fallback, proactive-audio and existing Voice switches are persisted through the Settings service. Character-specific TTS profiles remain outside the generic settings payload.
 - Added explicit Persian Ezafe backend/load/error status, native-component availability, runtime performance metrics and a bounded Voice event feed. Microphone/speaker meters poll at 25 Hz only while capture, a route, mic test or playback is active and stop while the page is hidden.
+- Follow-up static review removed duplicated Native-components and Diagnostics-copy controls from the Voice page; no Bridge or runtime contract changed.
 - Diagnostics export is scoped to runtime/device/engine/metric fields; it omits settings, transcripts, local model/cache paths and raw audio. Added regression coverage with the Rust backend tests; tests were authored but not run.
 
 **Owner validation pending**
