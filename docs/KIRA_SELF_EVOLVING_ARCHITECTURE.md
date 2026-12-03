@@ -48,6 +48,61 @@ Any failed gate leads to `ROLLBACK → REPORT`. A deployment is not successful m
 The tracker assigns a single primary agent role to each task: Architecture, Runtime/Observability, Security/Sandbox, Coding Agent, Validation, Recovery/Deployment, Repair, Update/Dependencies, Optimization, and Orchestration. Agents must claim tasks, avoid overlapping file ownership, record dependencies, and hand off concrete artifacts rather than status-only notes.
 
 
+## 6A. Reference architecture and cross-cutting control plane
+
+KSE adopts patterns, not whole products. OpenHands informs separation of agent runtime from scheduling/workspace lifecycle; SWE-agent/SWE-ReX informs separation of reasoning from isolated execution and a constrained ACI; Aider informs evidence-backed repository maps and Git-aware changes; AutoMaxFix/RepairAgent inform reproducible fault-to-patch-to-validation workflows. These projects are references, not proof their security controls are suitable for Kira or Windows. Detailed adopt/adapt/reject decisions belong in docs/KSE_REFERENCE_ARCHITECTURE.md.
+
+### Logical architecture and ownership
+
+- **Application integration (existing Kira/Python):** user requests, existing settings/storage/logging, model/provider adapters and character-aware services.
+- **Intelligence plane (Python):** repository intelligence, agent loop, context assembly, change planning, diagnostic interpretation, repair planning, evaluation and maintenance orchestration. It has no direct privileged host authority.
+- **Control plane (Python contracts + deterministic policy):** ACI registry, approval workflow, capability grants, budgets, task state and policy decisions. Model reasoning cannot modify policy or mint grants.
+- **Execution/recovery plane (Rust trusted core where justified):** independent Recovery Supervisor, authenticated local IPC, capability enforcement, sandbox process lifecycle, deployment activation and rollback primitives. Supervisor is outside the editable application trust domain.
+- **Isolated execution environments:** per-task disposable worktrees/staging roots and threat-tiered Windows worker/VM profiles. Tools are reachable only through ACI and policy-approved capabilities.
+- **Durable evidence plane:** event journal, audit trail, repository index metadata, repair knowledge, validation/replay artifacts and deployment journal. Reuse existing persistence where suitable; isolate KSE operational metadata from character memory and user content.
+
+The model is an untrusted planner, not an authority. The policy engine makes deterministic decisions; ACI is the only route to tools; the supervisor is the final enforcement/recovery boundary.
+
+### Agent-Computer Interface (ACI)
+
+Every tool has a versioned schema: tool ID/version, input/output schema, required capability, resource scope, side-effect class, timeout, output limit, idempotency behavior and audit classification. Each invocation validates schema and canonicalized paths/arguments, obtains a current policy decision and unexpired grant, enforces working-directory/file/process/network/resource budgets, supports cancellation and bounded output, returns typed success/failure/partial/timeout/denied results with correlation IDs, and emits a redacted audit event.
+
+No raw shell, arbitrary filesystem access or implicit credential inheritance is exposed to the model. Compound tools declare their complete side-effect envelope. Retries are allowed only for explicitly idempotent operations or with a durable idempotency key.
+
+### Event journal and consistency
+
+A versioned event envelope contains event ID, aggregate ID, per-aggregate sequence, event type/schema version, producer, timestamp, correlation ID, causation ID, sensitivity label and payload reference. Events are append-only; corrections are compensating events, not silent mutation. Define retention, encryption-at-rest where supported, redaction, access control, export and deletion/legal-retention behavior.
+
+State changes and corresponding events commit consistently through a transactional outbox or equivalent design proven against crash injection. Consumers are idempotent, tolerate duplicates and detect sequence gaps. Replay is deterministic and side-effect-free by default; external effects require replay-disabled mode or simulated adapters. Event-store outage/backpressure must not block the core conversation loop; writes, repairs and deployments fail closed if required audit durability is unavailable.
+
+### Deterministic Policy Engine and approvals
+
+Policy evaluation is separate from LLM output and returns exactly one of DENY, ALLOW or REQUIRE_APPROVAL, with policy version, matched rule IDs, scope, limits, expiry and decision ID. Deny takes precedence. Missing policy, unknown action, malformed arguments, expired grant or policy-engine failure means deny. Grants bind actor/agent, action, resource, path/destination, limits, purpose and expiry. Approvals are one-time or explicitly bounded, tied to a plan/patch hash and invalidated when the plan changes. The model cannot approve its own action or expand a grant.
+
+### Repair Knowledge Base
+
+Store repair knowledge as versioned records, not free-form model memory. Each record contains fault signature, affected component/version/platform, diagnostic evidence, confidence/calibration, preconditions, permitted action, patch hash, validation/replay evidence, rollback outcome, provenance, approval state and expiry. Lifecycle: CANDIDATE → EVIDENCE_BACKED → OWNER_APPROVED/ALLOWLISTED → DEPRECATED/REVOKED. One successful repair is insufficient for promotion. Repeated failures, regressions, changed environment or revoked provenance disable the rule. Unknown faults remain report-only.
+
+### Windows sandbox and network/secret boundary
+
+Select isolation by risk, not convenience:
+- For low-risk bounded tools, use a dedicated non-admin worker, restricted token, ACL-protected staging root, Job Objects for CPU/memory/process/time limits, strict handle inheritance, environment scrubbing and network denied by default.
+- Prefer AppContainer for untrusted processes when the workload is compatible and the capability profile is verified.
+- High-risk code/dependency execution requires disposable Windows Sandbox/Hyper-V or equivalent stronger boundary. A restricted token or Job Object alone is not a complete security sandbox.
+- Never fall back silently to weaker isolation. If the required profile is unavailable, block the operation or request owner approval for a documented lower-risk alternative.
+
+Network egress is deny-by-default. A broker enforces destination, port and protocol allowlists, TLS validation, redirect policy and DNS/IP resolution checks; no arbitrary proxy or ambient system credentials. A separate secret broker may issue short-lived, audience/resource-scoped leases after owner authorization. Secret values never enter model prompts, command lines, event payloads, patch context or ordinary logs; redact at source and sink.
+
+### Transactional deployment, crash recovery and evaluation
+
+Keep immutable versioned application directories and user data on separate managed paths. Before activation, verify candidate hash/signature, free space, compatibility, backup and rollback target; persist a deployment journal with monotonic phases. Use a Windows-appropriate atomic activation pointer/switch and explicit durable flush ordering. On boot/restart, the independent supervisor reconciles incomplete journal states and either completes a provably safe transition or restores the known-good version. Commit only after bounded post-activation health checks; rollback never rewrites user data. Power-loss behavior must be failure-injection tested on the target filesystem.
+
+Before autonomy increases, maintain a golden incident corpus with expected diagnosis/action, deterministic replay adapters, adversarial prompt-injection samples, malformed tool outputs, fault-injection scenarios and regression metrics. Run new diagnosis/repair policies in shadow/report-only mode first. Track precision, recall where labels exist, false repair rate, rollback rate, recurrence and time-to-detect/recover. Autonomy is granted per capability and repair class only after owner review of evidence.
+
+### Autonomy levels and safe degradation
+
+Default to Tier 0/1 (observe/recommend). Tier 2 allows owner-approved staging in isolation. Tier 3 permits only individually allowlisted reversible low-risk repairs. Tier 4 permits deployment automation only after Windows acceptance of supervisor, sandbox, transactional activation and rollback. Promotion is explicit and reversible per capability; no global switch bypasses policy. If the event store, policy engine, supervisor or required sandbox is unavailable, fail closed for writes/deployment and preserve safe read-only diagnostics.
+
 ## 6. Language and runtime allocation
 
 The approved baseline is **hybrid Python + Rust**, not a wholesale rewrite.
