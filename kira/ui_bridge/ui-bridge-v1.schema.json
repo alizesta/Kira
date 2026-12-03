@@ -1608,6 +1608,25 @@
       "description": "Clear only the visible console view without deleting persisted logs or issue history.",
       "properties": {},
       "additionalProperties": false
+    },
+    "coding.stop": {
+      "description": "Stop the active Kode analysis or command for the Kira session only.",
+      "properties": {
+        "session_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "character_id": {
+          "type": "string",
+          "const": "kira"
+        }
+      },
+      "required": [
+        "session_id",
+        "character_id"
+      ],
+      "additionalProperties": false
     }
   },
   "x-kira-events": [
