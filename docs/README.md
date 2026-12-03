@@ -18,6 +18,8 @@ For existing documents, both language files are kept side by side. Update the En
 - [Architecture Master](ARCHITECTURE_MASTER.md) — current subsystem boundaries and composition.
 - [Module Ownership](MODULE_OWNERSHIP.md) — ownership and dependency contracts.
 - [Architecture Roadmap](ARCHITECTURE_ROADMAP.md) — confirmed technical debt and ordered engineering work.
+- [Kira Self-Evolving Engine](KIRA_SELF_EVOLVING_ARCHITECTURE.md) — controlled self-inspection, repair, update, deployment and recovery architecture.
+- [UI Tracker Archive](UI_TRACKER_ARCHIVE_2026-12-03.md) and [Voice Runtime Tracker Archive](VOICE_RUNTIME_TRACKER_ARCHIVE_2026-12-03.md) — completed workstream history.
 
 ## English and Persian document pairs
 
@@ -65,6 +67,7 @@ The English document is the source; the Persian document is its translation.
 | [Web Research](WEB_RESEARCH.md) | [تحقیق چندمنبعی وب](WEB_RESEARCH_FA.md) |
 | [Windows 11 Checklist](WINDOWS11_CHECKLIST.md) | [چک‌لیست Windows 11](WINDOWS11_CHECKLIST_FA.md) |
 | [Windows Control Layer](WINDOWS_CONTROL.md) | [لایهٔ کنترل ویندوز](WINDOWS_CONTROL_FA.md) |
+| [Kira Self-Evolving Engine](KIRA_SELF_EVOLVING_ARCHITECTURE.md) | [موتور خودتکاملی کیرا](KIRA_SELF_EVOLVING_ARCHITECTURE_FA.md) |
 
 ## English-only engineering references
 
