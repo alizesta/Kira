@@ -1027,29 +1027,20 @@ export default function ChatWorkspace({ locale = "fa" }) {
   const shareConversation = async id => {
     if (!id || isBusy) return;
     try {
-      const transcript = [];
-      let afterId = 0;
-      let pageCount = 0;
-      while (pageCount < 100) {
-        const page = listOf(await call("chat.get_messages", {
-          character_id: activeCharacterRef.current,
-          conversation_id: id,
-          limit: 2000,
-          after_id: afterId
-        }, activeCharacterRef.current));
-        if (!page.length) break;
-        transcript.push(...page);
-        const lastId = Number(page[page.length - 1]?.id);
-        if (!Number.isSafeInteger(lastId) || lastId <= afterId || page.length < 2000) break;
-        afterId = lastId;
-        pageCount += 1;
+      const exported = await call("chat.export_transcript", {
+        character_id: activeCharacterRef.current,
+        conversation_id: id
+      }, activeCharacterRef.current);
+      if (exported === false || !Array.isArray(exported?.messages)) {
+        throw new Error(fa ? "خروجی گفتگو از هسته دریافت نشد." : "Core did not return a conversation transcript.");
       }
       const conversation = selectedConversation(id);
-      const lines = ["# " + String(conversation?.title || (fa ? "گفتگو" : "Conversation")).trim()];
-      for (const message of transcript) {
+      const title = String(exported.title || conversation?.title || (fa ? "گفتگو" : "Conversation")).trim();
+      const lines = ["# " + title];
+      for (const message of exported.messages) {
         const role = String(message?.role || "").toLowerCase();
         if (role !== "user" && role !== "assistant") continue;
-        const body = String(message?.content ?? message?.text ?? "").trim();
+        const body = String(message?.content || "").trim();
         if (!body) continue;
         const speaker = role === "user" ? (fa ? "شما" : "You") : (fa ? "دستیار" : "Assistant");
         lines.push(speaker + ":\n" + body);
