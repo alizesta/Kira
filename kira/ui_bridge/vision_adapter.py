@@ -14,6 +14,7 @@ class VisionBridgeAdapter:
         self._controller = presentation_context.controllers.require("attachments_vision")
         self._event_hub = None
         self._audio_listener = None
+        self._audio_status = "inactive"
         self._audio_unsubscribes: list[Any] = []
 
     @staticmethod
@@ -52,8 +53,11 @@ class VisionBridgeAdapter:
             "profile": profile,
             "permitted": bool(permissions.get("game_audio_loopback", False)),
         }
+        payload["status"] = self._audio_status
         if error:
             payload["error"] = str(error)[:512]
+            self._audio_status = "error"
+            payload["status"] = self._audio_status
             hub.publish("game_audio.error", payload)
         else:
             hub.publish("game_audio.state", payload)
@@ -65,17 +69,25 @@ class VisionBridgeAdapter:
         self._detach_audio_signals()
         self._audio_listener = listener
         if listener is None:
+            self._audio_status = "inactive"
             self._publish_audio_state(active=False)
             return
+        self._audio_status = "starting" if bool(getattr(listener, "isRunning", lambda: False)()) else "inactive"
         hub = self._event_hub
         if hub is not None:
             def on_error(message: str) -> None:
                 self._publish_audio_state(error=message)
 
             def on_finished() -> None:
+                self._audio_status = "stopped"
                 self._publish_audio_state(active=False)
 
+            def on_state(status: str) -> None:
+                self._audio_status = str(status or "unknown")[:32]
+                self._publish_audio_state()
+
             for signal_name, callback in (
+                ("state", on_state),
                 ("error", on_error),
                 ("finished", on_finished),
             ):
@@ -123,6 +135,7 @@ class VisionBridgeAdapter:
             "frames_per_minute": int(frames_per_minute),
             "permissions": dict(permissions) if isinstance(permissions, Mapping) else {},
             "game_audio_active": game_audio_active,
+            "game_audio_status": self._audio_status,
             "game_audio_permitted": bool(self._read(permissions, "game_audio_loopback", False)),
             "monitors": monitors,
         }
