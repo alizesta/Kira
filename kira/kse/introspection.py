@@ -70,13 +70,19 @@ class SymbolRef:
 
 
 @dataclass(frozen=True)
+class ImportRef:
+    module: str
+    line: int
+
+
+@dataclass(frozen=True)
 class IndexedFile:
     path: str
     sha256: str
     size_bytes: int
     kind: str
     symbols: tuple[SymbolRef, ...] = ()
-    imports: tuple[str, ...] = ()
+    imports: tuple[ImportRef, ...] = ()
     is_entry_point: bool = False
 
 
@@ -258,8 +264,14 @@ class SelfIntrospectionService:
         elif mode == "dependency":
             target = term.replace(".", "/").strip("/")
             for entry in snapshot.files:
-                if any(term in imported.casefold() or target in imported.casefold().replace(".", "/") for imported in entry.imports):
-                    hits.append(QueryHit(entry.path, "imports:" + ",".join(i for i in entry.imports if term in i.casefold() or target in i.casefold().replace(".", "/"))[:512], snapshot.source_revision, entry.sha256))
+                matches = [
+                    item for item in entry.imports
+                    if term in item.module.casefold()
+                    or target in item.module.casefold().replace(".", "/")
+                ]
+                if matches:
+                    evidence = ",".join(f"{item.module}:{item.line}" for item in matches)[:512]
+                    hits.append(QueryHit(entry.path, "imports:" + evidence, snapshot.source_revision, entry.sha256))
                     if len(hits) >= limit:
                         break
         elif mode == "owner":
@@ -388,7 +400,7 @@ class SelfIntrospectionService:
             return IndexedFile(rel, digest, len(raw), "binary_or_non_utf8"), ["NON_UTF8_SKIPPED:" + rel], ownership
 
         symbols: list[SymbolRef] = []
-        imports: list[str] = []
+        imports: list[ImportRef] = []
         suffix = Path(rel).suffix.casefold()
         name = Path(rel).name.casefold()
         kind = self._file_kind(rel)
@@ -403,21 +415,21 @@ class SelfIntrospectionService:
                     if isinstance(node, PY_SYMBOLS):
                         symbols.append(SymbolRef(node.name, type(node).__name__.lower(), node.lineno))
                     elif isinstance(node, ast.Import):
-                        imports.extend(alias.name for alias in node.names)
+                        imports.extend(ImportRef(alias.name, node.lineno) for alias in node.names)
                     elif isinstance(node, ast.ImportFrom) and node.module:
-                        imports.append("." * node.level + node.module)
+                        imports.append(ImportRef("." * node.level + node.module, node.lineno))
         elif suffix == ".rs":
             symbols.extend(SymbolRef(match.group(2), match.group(1), text.count("\n", 0, match.start()) + 1) for match in RUST_SYMBOL.finditer(text))
-            imports.extend(match.group(1).strip() for match in RUST_IMPORT.finditer(text))
+            imports.extend(ImportRef(match.group(1).strip(), text.count("\n", 0, match.start()) + 1) for match in RUST_IMPORT.finditer(text))
         elif suffix in {".ts", ".tsx", ".js", ".jsx"}:
             symbols.extend(SymbolRef(match.group(1), "export", text.count("\n", 0, match.start()) + 1) for match in JS_SYMBOL.finditer(text))
-            imports.extend(match.group(1) for match in JS_IMPORT.finditer(text))
+            imports.extend(ImportRef(match.group(1), text.count("\n", 0, match.start()) + 1) for match in JS_IMPORT.finditer(text))
         elif name == "module_ownership.md":
             ownership.extend(self._parse_ownership(text))
 
         if name in MANIFEST_NAMES or name in SPECIAL_JSON:
             try:
-                imports.extend(self._manifest_dependencies(name, text))
+                imports.extend(ImportRef(dependency, 0) for dependency in self._manifest_dependencies(name, text))
             except (ValueError, TypeError, tomllib.TOMLDecodeError, json.JSONDecodeError):
                 diagnostics.append(f"MANIFEST_PARSE_FAILED:{rel}")
 
@@ -427,7 +439,7 @@ class SelfIntrospectionService:
             size_bytes=len(raw),
             kind=kind,
             symbols=tuple(sorted(set(symbols), key=lambda s: (s.name.casefold(), s.line, s.kind))),
-            imports=tuple(sorted(set(imports), key=str.casefold)),
+            imports=tuple(sorted(set(imports), key=lambda item: (item.module.casefold(), item.line))),
             is_entry_point=self._is_entry_point(rel),
         ), diagnostics, ownership
 
@@ -506,6 +518,6 @@ class SelfIntrospectionService:
 
 
 __all__ = [
-    "IndexSnapshot", "IndexedFile", "IntrospectionError", "IntrospectionResult",
+    "ImportRef", "IndexSnapshot", "IndexedFile", "IntrospectionError", "IntrospectionResult",
     "OwnershipRef", "QueryHit", "SelfIntrospectionService", "SymbolRef",
 ]
