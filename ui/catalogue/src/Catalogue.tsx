@@ -3,7 +3,7 @@ import {
   GlassButton, GlassCard, GlassDialog, GlassField, GlassMenu, GlassPanel, GlassProgress,
   GlassSegmented, GlassSelect, GlassSheet, GlassSlider, GlassSwitch, GlassTabs
 } from "@kira/glass";
-import { useI18n } from "@kira/i18n";
+import { useI18n, type FontScale } from "@kira/i18n";
 import { NeonIcon } from "@kira/neon-icons";
 import { paletteStyle, type CharacterId, type GlassTier } from "@kira/tokens";
 
@@ -11,7 +11,7 @@ const tiers: GlassTier[] = ["flat", "frost", "refraction", "dispersion"];
 const chars: CharacterId[] = ["kira", "ren", "mika"];
 
 export function Catalogue() {
-  const { locale, setLocale, direction } = useI18n();
+  const { locale, setLocale, direction, highContrast, setHighContrast, reduceTransparency, setReduceTransparency, reduceMotion, setReduceMotion, fontScale, setFontScale } = useI18n();
   const fa = locale === "fa";
   const [character, setCharacter] = useState<CharacterId>("kira");
   const [tier, setTier] = useState<GlassTier>("frost");
@@ -23,6 +23,7 @@ export function Catalogue() {
   const [dialogOpen, setDialogOpen] = useState(false);
   const [sheetOpen, setSheetOpen] = useState(false);
   const [progress, setProgress] = useState(64);
+  const tabPanelId = "kira-catalogue-tab-panel";
 
   return <main className="catalogue" data-kira-character={character} style={paletteStyle(character) as CSSProperties} dir={direction}>
     <header className="catalogue__header">
@@ -34,16 +35,25 @@ export function Catalogue() {
       <label>{fa ? "شخصیت" : "Character"}<select value={character} onChange={event => setCharacter(event.target.value as CharacterId)}>{chars.map(id => <option key={id} value={id}>{id}</option>)}</select></label>
       <label>{fa ? "رده شیشه" : "Glass tier"}<select value={tier} onChange={event => setTier(event.target.value as GlassTier)}>{tiers.map(value => <option key={value}>{value}</option>)}</select></label>
       <span className="catalogue__tier-note">{tier === "refraction" || tier === "dispersion" ? (fa ? "اپتیک Glisse؛ نیازمند تأیید روی میزبان نهایی" : "Glisse optics; pending final host validation") : ""}</span>
+      <fieldset className="catalogue__a11y" aria-label={fa ? "تنظیمات دسترس‌پذیری" : "Accessibility preferences"}>
+        <legend>{fa ? "دسترس‌پذیری" : "Accessibility"}</legend>
+        <GlassSwitch checked={highContrast} onChange={setHighContrast} label={fa ? "کنتراست بالا" : "High contrast"} />
+        <GlassSwitch checked={reduceTransparency} onChange={setReduceTransparency} label={fa ? "کاهش شفافیت" : "Reduce transparency"} />
+        <GlassSwitch checked={reduceMotion} onChange={setReduceMotion} label={fa ? "کاهش حرکت" : "Reduce motion"} />
+        <GlassSelect label={fa ? "اندازه متن" : "Text size"} value={String(fontScale)} onChange={value => setFontScale(Number(value) as FontScale)} options={[
+          {value:"100",label:"100%"},{value:"110",label:"110%"},{value:"125",label:"125%"},{value:"150",label:"150%"}
+        ]} />
+      </fieldset>
     </section>
 
-    <GlassTabs label={fa ? "گروه اجزا" : "Component groups"} items={[
+    <GlassTabs panelId={tabPanelId} label={fa ? "گروه اجزا" : "Component groups"} items={[
       {id:"panels",label:fa ? "پنل‌ها" : "Surfaces"},
       {id:"controls",label:fa ? "کنترل‌ها" : "Controls"},
       {id:"overlays",label:fa ? "لایه‌ها" : "Overlays"},
       {id:"icons",label:fa ? "آیکون‌ها" : "Icons"}
     ]} value={tab} onChange={setTab} />
 
-    <section className="catalogue__grid" role="tabpanel" aria-label={tab}>
+    <section id={tabPanelId} className="catalogue__grid" role="tabpanel" tabIndex={0} aria-label={fa ? "محتوای گروه اجزا" : "Component group content"}>
       {tab === "panels" && <>
         <GlassPanel tier={tier} className="sample"><h2>GlassPanel</h2><p>{fa ? "سطح پایه با چهار رده کیفیت" : "Base surface with four quality tiers"}</p></GlassPanel>
         <GlassCard tier={tier} className="sample"><h2>GlassCard</h2><p>Matte glass · Neon rim</p></GlassCard>
@@ -77,11 +87,11 @@ export function Catalogue() {
       {tab === "icons" && <GlassPanel tier={tier} className="sample"><h2>NeonIcon</h2><div className="icon-row">{(["chat","memory","voice","settings","spark","send"] as const).map(name => <span key={name}><NeonIcon name={name} size={30} />{name}</span>)}</div></GlassPanel>}
     </section>
 
-    <GlassDialog open={dialogOpen} title={fa ? "نمونه پنجره" : "Dialog preview"} onClose={() => setDialogOpen(false)}>
+    <GlassDialog open={dialogOpen} title={fa ? "نمونه پنجره" : "Dialog preview"} closeLabel={fa ? "بستن پنجره" : "Close dialog"} onClose={() => setDialogOpen(false)}>
       <p>{fa ? "فوکوس داخل پنجره نگه داشته می‌شود. Escape یا کلیک بیرون آن را می‌بندد." : "Focus is trapped inside. Escape or clicking outside closes this dialog."}</p>
       <GlassButton tone="accent" onClick={() => setDialogOpen(false)}>{fa ? "بستن" : "Close"}</GlassButton>
     </GlassDialog>
-    <GlassSheet open={sheetOpen} title={fa ? "نمونه برگه" : "Sheet preview"} onClose={() => setSheetOpen(false)}>
+    <GlassSheet open={sheetOpen} title={fa ? "نمونه برگه" : "Sheet preview"} closeLabel={fa ? "بستن برگه" : "Close sheet"} onClose={() => setSheetOpen(false)}>
       <p>{fa ? "برگه واکنش‌گرا با پشتیبانی از صفحه‌کلید." : "Responsive sheet with keyboard support."}</p>
       <GlassButton onClick={() => setSheetOpen(false)}>{fa ? "بستن" : "Close"}</GlassButton>
     </GlassSheet>
