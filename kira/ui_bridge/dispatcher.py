@@ -567,7 +567,14 @@ def build_service_handlers(services: Mapping[str, Any]) -> dict[str, Callable]:
         handlers["voice.speak"] = voice_speak
 
     # Vision and game-mode policy. Snapshot is a policy request, not raw capture.
-    add("vision.set_mode", "vision", "set_mode")
+    add("vision.get_state", "vision_adapter", "snapshot")
+    add("vision.set_eye_enabled", "vision_adapter", "set_eye_enabled")
+    add("vision.set_profile", "vision_adapter", "set_profile")
+    add("vision.set_mode", "vision_adapter", "set_mode")
+    add("vision.set_monitor", "vision_adapter", "set_monitor")
+    add("vision.set_budget", "vision_adapter", "set_budget")
+    add("vision.allow_window", "vision_adapter", "allow_window")
+    add("vision.capture_attachment", "vision_adapter", "capture_attachment")
     add("vision.snapshot", "vision", "snapshot", lambda fn, p, r: fn(session_id=p.get("session_id")))
     add("vision.cancel_session", "vision", "cancel_frame_session")
     add("game_mode.permissions", "game_mode", "permissions")
