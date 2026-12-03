@@ -608,7 +608,12 @@ export default function ChatWorkspace({ locale = "fa" }) {
         if (stream.request_id && requestIdRef.current && stream.request_id !== requestIdRef.current) return;
         if (Number(stream.sequence || 0) <= streamSequence.current) return;
         streamSequence.current = Number(stream.sequence || 0);
-        if (stream.chunk) setStreamingText(value => value + stream.chunk);
+        if (stream.chunk) {
+          setStreamingText(value => value + stream.chunk);
+          window.dispatchEvent(new CustomEvent("kira-performance-stream-chunk", {
+            detail: { sequence: Number(stream.sequence || 0), chunkLength: String(stream.chunk).length }
+          }));
+        }
         if (stream.done) {
           setBusy(false);
           setActiveRequestId("");
