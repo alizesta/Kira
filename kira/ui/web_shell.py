@@ -182,11 +182,12 @@ if WEB_ENGINE_AVAILABLE:
             self.view.setPage(self.page)
 
             web_settings = self.view.settings()
-            # The bundle loads its own sibling assets without granting the page
-            # read access to arbitrary file:// URLs elsewhere on the machine.
+            # The bundle is an ES module loaded over file://; without file access
+            # Chromium blocks its sibling assets and the page stays blank.
+            # Navigation stays confined to the bundle and remote access is off.
             web_settings.setAttribute(
                 QWebEngineSettings.WebAttribute.LocalContentCanAccessFileUrls,
-                False,
+                True,
             )
             web_settings.setAttribute(
                 QWebEngineSettings.WebAttribute.LocalContentCanAccessRemoteUrls,
