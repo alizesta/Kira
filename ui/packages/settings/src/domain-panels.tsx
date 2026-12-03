@@ -1108,6 +1108,20 @@ function HelpDiagnosticsPanel({
   const consoleLines = Array.isArray(consoleData.lines) ? consoleData.lines.map(line => String(line)) : [];
   const consoleIssues = Array.isArray(consoleData.issues) ? consoleData.issues : [];
 
+  const clearConsole = async () => {
+    setConsoleBusy(true);
+    setStatus("");
+    try {
+      const result = asRecord(await client.call("console.clear"));
+      if (result.cleared !== true) throw new Error(fa ? "پاک‌سازی نمای کنسول تأیید نشد." : "Core did not confirm the console view was cleared.");
+      setConsoleSnapshot(current => ({
+        ...asRecord(current), lines: [], total: 0, available: 0, limit: 500
+      }));
+      setStatus(fa ? "نمای کنسول پاک شد؛ فایل‌های لاگ و سوابق خطا حفظ شدند." : "Visible console cleared; persisted logs and issue history were preserved.");
+    } catch (error) { setStatus(errorMessage(error, fa)); }
+    finally { setConsoleBusy(false); }
+  };
+
   return <GlassPanel className="kira-domain-panel">
     <div className="kira-domain-heading">
       <div><h3>{fa ? "اطلاعات و عیب‌یابی" : "About & diagnostics"}</h3>
@@ -1128,7 +1142,10 @@ function HelpDiagnosticsPanel({
         <div><h4>{fa ? "لاگ کنسول" : "Console log"}</h4>
           <small>{fa ? String(consoleData.total ?? 0) + " خط مطابق فیلتر از " + String(consoleData.available ?? 0) + " خط" : String(consoleData.total ?? 0) + " matching of " + String(consoleData.available ?? 0) + " available lines"}</small>
         </div>
-        <GlassButton disabled={consoleBusy} onClick={() => void refreshConsole()}>{fa ? "فیلتر و بازخوانی" : "Filter & refresh"}</GlassButton>
+        <div className="kira-domain-console__actions">
+          <GlassButton disabled={consoleBusy} onClick={() => void refreshConsole()}>{fa ? "فیلتر و بازخوانی" : "Filter & refresh"}</GlassButton>
+          <GlassButton disabled={consoleBusy || Number(consoleData.available || 0) === 0} onClick={() => void clearConsole()}>{fa ? "پاک‌کردن نمای فعلی" : "Clear visible log"}</GlassButton>
+        </div>
       </div>
       <div className="kira-domain-two-col">
         <label className="kira-domain-field">
