@@ -420,6 +420,19 @@ def build_service_handlers(services: Mapping[str, Any]) -> dict[str, Callable]:
     add("news.list", "news", "list_posts")
     add("news.refresh", "news", "refresh_character_async")
 
+    settings_service = services.get("settings_application_service")
+    if settings_service is not None:
+        handlers["settings.catalog"] = lambda p, r: settings_service.catalog()
+        handlers["settings.search"] = lambda p, r: settings_service.search(
+            p["query"], limit=p.get("limit", 50)
+        )
+        handlers["settings.reset"] = lambda p, r: settings_service.reset(
+            key=p.get("key"),
+            group=p.get("group"),
+            character_id=p.get("character_id") or r.character_id,
+        )
+        handlers["settings.export"] = lambda p, r: settings_service.export()
+
     # Settings/diagnostics require dedicated safe adapters.
     allowed_settings = frozenset(str(key) for key in (services.get("settings_keys") or ()))
     settings_reader = services.get("settings_reader")
