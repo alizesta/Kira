@@ -266,7 +266,7 @@ export default function ChatWorkspace({ locale = "fa" }) {
     attachment: "افزودن پیوست", attachmentLimit: "حداکثر ۵ فایل و مجموع ۵۰ مگابایت", removeAttachment: "حذف پیوست", captureScreen: "گرفتن تصویر از پنجره مجاز", captureScreenDone: "تصویر به پیوست‌ها اضافه شد", archiveConfirmTitle: "بایگانی گفتگو؟", archiveConfirmBody: "این گفتگو از فهرست فعال خارج می‌شود؛ تاریخچه آن حذف نخواهد شد.", confirmArchive: "بایگانی کن", cancel: "انصراف", previewAttachment: "پیش‌نمایش پیوست", activity: "فعالیت کدی", activityOpen: "جزئیات", activityEmpty: "فعلاً فعالیت کدی فعالی وجود ندارد.", activityTitle: "مراحل اجرای ابزار و کد",
     journalOpen: "بازکردن ژورنال", journalTitle: "ژورنال", journalRegion: "منطقه خبری", journalRegionHint: "منطقه را دستی تعیین و تأیید کن؛ تشخیص خودکار موقعیت در این پوسته فعال نیست.", journalSaveRegion: "ذخیره منطقه", journalRefresh: "به‌روزرسانی فید", journalRefreshed: "درخواست به‌روزرسانی فید ارسال شد.", journalRegionSaved: "منطقه خبری ذخیره شد.",
     gameAudio: "صدای بازی", gameAudioRunning: "در حال شنود", gameAudioStarting: "در حال راه‌اندازی", gameAudioTranscribing: "در حال تبدیل صدا به متن", gameAudioAllowed: "با Eye Mode فعال می‌شود", gameAudioBlocked: "طبق پروفایل غیرفعال", gameAudioError: "خطای ورودی صدای بازی", refreshVision: "بازخوانی وضعیت",
-    tray: "مخفی‌کردن در System Tray", trayUnavailable: "System Tray در دسترس یا فعال نیست", companion: "نمایش / مخفی‌کردن شخصیت", companionFailed: "کنترل شخصیت در دسترس نیست", webSearch: "جست‌وجوی وب", imageSearch: "جست‌وجوی تصویر", today: "امروز", error: "خطا",
+    tray: "مخفی‌کردن در System Tray", trayUnavailable: "System Tray در دسترس یا فعال نیست", companion: "نمایش / مخفی‌کردن شخصیت", companionFailed: "کنترل شخصیت در دسترس نیست", webSearch: "جست‌وجوی وب", imageSearch: "جست‌وجوی تصویر", today: "امروز", error: "خطا", dismiss: "بستن",
     chooseCharacter: "شخصیت", statusReady: "آماده", unavailableData: "داده‌ای در دسترس نیست",
     actionCopy: "کپی", actionEdit: "ویرایش نوبت", actionRegenerate: "تولید دوباره", actionSpeak: "خواندن با صدا",
     retrying: "در حال اتصال مجدد...", statConversations: "گفتگوها", statMessages: "پیام‌ها", statState: "وضعیت پاسخ", responding: "در حال پاسخ"
@@ -288,7 +288,7 @@ export default function ChatWorkspace({ locale = "fa" }) {
     attachment: "Attach files", attachmentLimit: "Up to 5 files, 50 MB combined", removeAttachment: "Remove attachment", captureScreen: "Capture approved window", captureScreenDone: "Screen capture added", archiveConfirmTitle: "Archive conversation?", archiveConfirmBody: "This conversation will leave the active list; its history will not be deleted.", confirmArchive: "Archive", cancel: "Cancel", previewAttachment: "Attachment preview", activity: "Code activity", activityOpen: "Details", activityEmpty: "No active code activity.", activityTitle: "Tool and code execution stages",
     journalOpen: "Open Journal", journalTitle: "Journal", journalRegion: "News region", journalRegionHint: "Set and confirm the region manually; automatic location detection is not enabled in this shell.", journalSaveRegion: "Save region", journalRefresh: "Refresh feed", journalRefreshed: "Feed refresh requested.", journalRegionSaved: "News region saved.",
     gameAudio: "Game Audio", gameAudioRunning: "Listening", gameAudioStarting: "Starting", gameAudioTranscribing: "Transcribing audio", gameAudioAllowed: "Starts with Eye Mode", gameAudioBlocked: "Disabled by profile", gameAudioError: "Game audio input error", refreshVision: "Refresh status",
-    tray: "Hide to System Tray", trayUnavailable: "System Tray is not available or enabled", companion: "Toggle companion", companionFailed: "Companion control is unavailable", webSearch: "Web search", imageSearch: "Image search", today: "Today", error: "Error",
+    tray: "Hide to System Tray", trayUnavailable: "System Tray is not available or enabled", companion: "Toggle companion", companionFailed: "Companion control is unavailable", webSearch: "Web search", imageSearch: "Image search", today: "Today", error: "Error", dismiss: "Dismiss",
     chooseCharacter: "Character", statusReady: "Ready", unavailableData: "No data available",
     actionCopy: "Copy", actionEdit: "Edit turn", actionRegenerate: "Regenerate", actionSpeak: "Read aloud",
     retrying: "Reconnecting...", statConversations: "Conversations", statMessages: "Messages", statState: "Response state", responding: "Responding"
@@ -1189,14 +1189,14 @@ export default function ChatWorkspace({ locale = "fa" }) {
       </div>
       <label className="kira-search">
         <span aria-hidden="true">⌕</span>
-        <input value={query} onChange={event => setQuery(event.target.value)} placeholder={text.search} />
+        <input aria-label={text.search} value={query} onChange={event => setQuery(event.target.value)} placeholder={text.search} />
       </label>
-      <div className="kira-conversation-list">
+      <div className="kira-conversation-list" role="list" aria-label={text.conversations}>
         {filteredConversations.map((item, index) => {
           const id = conversationIdOf(item);
           const title = String(item.title || item.name || item.preview || (fa ? "گفتگو" : "Conversation " + (index + 1)));
-          return <div className={"kira-conversation-row" + (id === activeConversationId ? " is-active" : "")} key={id || index}>
-            <button type="button" className="kira-conversation-select" disabled={isBusy} onClick={() => void selectConversation(item)}>
+          return <div className={"kira-conversation-row" + (id === activeConversationId ? " is-active" : "")} key={id || index} role="listitem">
+            <button type="button" className="kira-conversation-select" disabled={isBusy} aria-current={id === activeConversationId ? "true" : undefined} onClick={() => void selectConversation(item)}>
               <span className="kira-conversation-glyph">{item.metadata?._ui_pinned === true ? "◆" : "◌"}</span>
               <span className="kira-conversation-copy"><strong>{title}</strong><small>{item.updated_at || item.last_message_at ? formatTime(item.updated_at || item.last_message_at, locale) : (fa ? "گفتگوی ذخیره‌شده" : "Saved conversation")}</small></span>
             </button>
@@ -1207,9 +1207,9 @@ export default function ChatWorkspace({ locale = "fa" }) {
       </div>
       <div className="kira-character-picker">
         <span>{text.chooseCharacter}</span>
-        <div className="kira-character-tabs">
+        <div className="kira-character-tabs" role="group" aria-label={text.chooseCharacter}>
           {characters.map(character => <button type="button" key={character.id}
-            className={character.id === activeCharacterId ? "is-active" : ""} disabled={isBusy || loading}
+            className={character.id === activeCharacterId ? "is-active" : ""} aria-pressed={character.id === activeCharacterId} disabled={isBusy || loading}
             onClick={() => void changeCharacter(character.id)} title={character.name}>
             <span>{character.name.slice(0, 1).toUpperCase()}</span><small>{character.name}</small>
           </button>)}
@@ -1221,7 +1221,7 @@ export default function ChatWorkspace({ locale = "fa" }) {
       <header className="kira-chat-header">
         <div><span className="kira-eyebrow">{text.welcome}</span><h1>{activeCharacter?.name || "Kira"}</h1><p>{text.greeting}</p></div>
         <div className="kira-chat-header-actions">
-          <div className="kira-chat-header-status"><span className={bridgeReady ? "is-online" : ""} />{bridgeReady ? text.connected : text.disconnected}</div>
+          <div className="kira-chat-header-status" role="status" aria-live="polite"><span className={bridgeReady ? "is-online" : ""} />{bridgeReady ? text.connected : text.disconnected}</div>
           <button type="button" className="kira-header-native-action" title={text.companion} aria-label={text.companion}
             onClick={() => {
               const ok = window.kiraShell?.toggleCompanion?.() === true;
@@ -1234,12 +1234,12 @@ export default function ChatWorkspace({ locale = "fa" }) {
             }}>⌄</button>
         </div>
       </header>
-      <div className="kira-chat-stats" aria-label={fa ? "آمار زنده گفتگو" : "Live chat statistics"}>
+      <div className="kira-chat-stats" role="group" aria-label={fa ? "آمار زنده گفتگو" : "Live chat statistics"}>
         <article><span>{text.statConversations}</span><strong>{conversations.length}</strong></article>
         <article><span>{text.statMessages}</span><strong>{messages.length}</strong></article>
         <article><span>{text.statState}</span><strong>{isBusy ? text.responding : (bridgeReady ? text.statusReady : text.disconnected)}</strong></article>
       </div>
-      {error && <div className="kira-chat-error" role="alert"><strong>{text.error}</strong><span>{error}</span><button type="button" onClick={() => setError("")}>×</button></div>}
+      {error && <div className="kira-chat-error" role="alert"><strong>{text.error}</strong><span>{error}</span><button type="button" aria-label={text.dismiss} onClick={() => setError("")}>×</button></div>}
       {!bridgeReady ? <div className="kira-chat-empty"><AvatarSlot size="large" /><h2>{text.unavailable}</h2><p>{text.disconnected}</p></div> :
         loading ? <div className="kira-chat-empty"><span className="kira-loading-orb" /><p>{text.loading}</p></div> :
         <div className="kira-chat-card">
@@ -1257,7 +1257,7 @@ export default function ChatWorkspace({ locale = "fa" }) {
           <form className="kira-composer" onSubmit={submit}
             onDragOver={event => event.preventDefault()}
             onDrop={event => { event.preventDefault(); void addFiles(event.dataTransfer.files); }}>
-            <input ref={fileInputRef} className="kira-file-input" type="file" multiple accept={ATTACHMENT_ACCEPT}
+            <input ref={fileInputRef} className="kira-file-input" type="file" tabIndex={-1} aria-hidden="true" multiple accept={ATTACHMENT_ACCEPT}
               disabled={!bridgeReady || loading || isBusy || attachmentBusy}
               onChange={event => { void addFiles(event.target.files); event.target.value = ""; }} />
             <button className="kira-composer-tool" type="button" disabled={!bridgeReady || loading || busy || attachmentBusy}
@@ -1270,7 +1270,7 @@ export default function ChatWorkspace({ locale = "fa" }) {
             <button className={"kira-composer-tool kira-search-toggle" + (imageSearch ? " is-on" : "")} type="button"
               aria-pressed={imageSearch} title={text.imageSearch} aria-label={text.imageSearch}
               onClick={() => void updateSearchSetting("image_search", !imageSearch)}>▧</button>
-            <textarea value={draft} rows={1} disabled={!bridgeReady || loading || isBusy}
+            <textarea aria-label={text.composer} value={draft} rows={1} disabled={!bridgeReady || loading || isBusy}
               placeholder={text.composer} onChange={event => setDraft(event.target.value)}
               onKeyDown={event => {
                 if (event.key === "Enter" && !event.shiftKey) {
