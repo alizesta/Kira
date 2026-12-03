@@ -1,0 +1,119 @@
+.kira-settings {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  color: var(--kira-text, #f4f0ff);
+  min-width: 0;
+}
+
+.kira-settings__header,
+.kira-settings__section-heading,
+.kira-settings__toolbar,
+.kira-setting-row__actions,
+.kira-setting-row__secret {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: .8rem;
+}
+
+.kira-settings__header h1,
+.kira-settings__section-heading h2 {
+  margin: .25rem 0;
+}
+
+.kira-settings__eyebrow {
+  color: var(--kira-accent, #b89aff);
+  font: 600 .72rem/1.2 "Cascadia Code", monospace;
+  letter-spacing: .12em;
+}
+
+.kira-settings__toolbar {
+  min-width: min(26rem, 48%);
+}
+
+.kira-settings__toolbar .kira-glass-field {
+  flex: 1;
+  min-width: 8rem;
+}
+
+.kira-settings__panel {
+  padding: clamp(1rem, 2vw, 1.5rem);
+}
+
+.kira-settings__list {
+  display: grid;
+  gap: .65rem;
+}
+
+.kira-setting-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: .5rem 1rem;
+  padding: .85rem .95rem;
+  border: 1px solid var(--kira-border, rgba(220, 210, 255, .18));
+  border-radius: .9rem;
+  background: color-mix(in srgb, var(--kira-surface, #211d31) 72%, transparent);
+  min-width: 0;
+}
+
+.kira-setting-row > small,
+.kira-setting-row__heading > span {
+  color: var(--kira-text-muted, #b9b0cd);
+  font-size: .78rem;
+}
+
+.kira-setting-row__heading,
+.kira-setting-row__label {
+  display: grid;
+  gap: .55rem;
+  min-width: 0;
+}
+
+.kira-setting-row__secret {
+  grid-column: 1 / -1;
+}
+
+.kira-setting-row__secret .kira-glass-field {
+  flex: 1;
+  min-width: 0;
+}
+
+.kira-setting-row__readonly {
+  grid-column: 1 / -1;
+  max-height: 12rem;
+  overflow: auto;
+  margin: 0;
+  padding: .65rem;
+  border-radius: .6rem;
+  background: rgba(0, 0, 0, .24);
+  direction: ltr;
+  text-align: left;
+}
+
+.kira-settings__status {
+  color: var(--kira-accent-soft, #d9c8ff);
+  font-size: .85rem;
+}
+
+.kira-settings__error {
+  color: var(--kira-danger, #ff8b9c);
+}
+
+@media (max-width: 760px) {
+  .kira-settings__header,
+  .kira-settings__toolbar {
+    align-items: stretch;
+    flex-direction: column;
+    min-width: 0;
+  }
+
+  .kira-setting-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .kira-setting-row__actions {
+    justify-content: flex-start;
+  }
+}
