@@ -531,3 +531,45 @@ def test_conversation_update_rejects_empty_titles_and_unowned_conversations() ->
     }))
     assert empty_title["payload"]["result"] is False
     assert missing["payload"]["result"] is False
+
+
+def test_conversation_transcript_export_returns_only_owned_user_and_assistant_messages() -> None:
+    records = [{
+        "id": "conversation-kira",
+        "character_id": "kira",
+        "status": "active",
+        "title": "Project notes",
+        "metadata": {},
+    }]
+
+    class ChatService:
+        def list_conversations(self, character_id=None, *, statuses=None):
+            return [item for item in records if item["character_id"] == character_id]
+        def message_count(self, character_id, conversation_id):
+            assert character_id == "kira"
+            assert conversation_id == "conversation-kira"
+            return 3
+        def get_messages(self, limit, *, character_id, conversation_id):
+            assert limit == 3
+            return [
+                {"role": "user", "content": "Hello", "metadata": {"secret": "not exported"}},
+                {"role": "system", "content": "internal event"},
+                {"role": "assistant", "content": "World"},
+            ]
+
+    dispatcher = BridgeDispatcher(build_service_handlers({"chat": ChatService()}))
+    response = dispatcher.dispatch(request("chat.export_transcript", {
+        "character_id": "kira", "conversation_id": "conversation-kira"
+    }))
+    assert response["ok"] is True
+    exported = response["payload"]["result"]
+    assert exported["title"] == "Project notes"
+    assert exported["message_count"] == 3
+    assert exported["messages"] == [
+        {"role": "user", "content": "Hello"},
+        {"role": "assistant", "content": "World"},
+    ]
+    denied = dispatcher.dispatch(request("chat.export_transcript", {
+        "character_id": "mika", "conversation_id": "conversation-kira"
+    }))
+    assert denied["payload"]["result"] is False
