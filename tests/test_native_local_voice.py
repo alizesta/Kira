@@ -106,6 +106,27 @@ class NativeLocalVoiceListenerTests(unittest.TestCase):
         self.assertTrue(listener.interrupt())
         self.assertEqual(runtime.interrupts, 1)
 
+    def test_recoverable_engine_error_does_not_close_capture_runtime(self):
+        runtime = _FakeRuntime([{
+            "type": "error",
+            "code": "asr_runtime_error",
+            "message": "temporary inference timeout",
+        }])
+        listener, runtime = self.make_listener(runtime=runtime)
+        runtime_errors = []
+        reported = threading.Event()
+        listener.subscribe("runtime_error", lambda message: (runtime_errors.append(message), reported.set()))
+
+        listener.start()
+        self.assertTrue(reported.wait(2.0))
+        self.assertTrue(listener.is_running())
+        self.assertFalse(runtime.closed)
+
+        listener.stop()
+        self.assertTrue(listener.wait_for_shutdown(2.0))
+        self.assertTrue(runtime.closed)
+        self.assertIn("asr_runtime_error", runtime_errors[0])
+
     def test_native_transcripts_keep_cleanup_and_turn_hold_before_delivery(self):
         runtime = _FakeRuntime([{"type": "transcript_final", "text": "سلام کیرا"}])
         listener, runtime = self.make_listener(runtime=runtime)
