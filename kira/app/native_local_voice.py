@@ -300,6 +300,7 @@ class NativeLocalVoiceListener:
                         self._speech_active = False
                         self._emit("state", "transcribing")
                     elif kind == "playback_interrupted":
+                        self._playback_finish_pending = True
                         self._emit("interrupted")
                     elif kind == "playback_started":
                         if not self._playback_active:
