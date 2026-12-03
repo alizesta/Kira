@@ -10,7 +10,7 @@ export default defineConfig({
   plugins: [react()],
   base: "./",
   resolve: {
-    dedupe: ["react", "react-dom"],
+    dedupe: ["react", "react-dom", "glisse"],
     alias: {
       "@kira/settings/bridge-client": path.join(uiRoot, "packages/settings/src/bridge-client.ts"),
       "@kira/settings/domain-client": path.join(uiRoot, "packages/settings/src/domain-client.ts"),
