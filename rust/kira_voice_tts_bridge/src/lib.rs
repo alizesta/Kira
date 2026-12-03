@@ -1,3 +1,5 @@
+mod local_runtime;
+
 use kira_voice_runtime::{
     decode_wav_for_output, enumerate_devices, AudioBuffer, AudioError, AudioPlaybackRuntime, AudioResult,
     PiperProcessBackend, PiperWavAdapter, RuntimeEvent, TtsEngineKind, TtsEvent, TtsProfileSnapshot,
@@ -629,7 +631,8 @@ fn validate_settings_snapshot(payload: &str) -> PyResult<String> {
 
 #[pymodule]
 fn kira_voice_tts_bridge(module: &Bound<'_, PyModule>) -> PyResult<()> {
-    module.add_class::<PyTtsRuntime>()?;\n    module.add_class::<local_runtime::PyLocalVoiceRuntime>()?;
+    module.add_class::<PyTtsRuntime>()?;
+    module.add_class::<local_runtime::PyLocalVoiceRuntime>()?;
     module.add_function(wrap_pyfunction!(resolve_route, module)?)?;
     module.add_function(wrap_pyfunction!(validate_settings_snapshot, module)?)?;
     Ok(())
