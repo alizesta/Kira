@@ -257,7 +257,7 @@ export default function ChatWorkspace({ locale = "fa" }) {
     news: "خبرها", profile: "همراه هوشمند", online: "وضعیت هسته", connected: "متصل",
     disconnected: "قطع اتصال", archived: "بایگانی", emptyConversations: "گفتگویی پیدا نشد.",
     attachment: "افزودن پیوست", attachmentLimit: "حداکثر ۵ فایل و مجموع ۵۰ مگابایت", removeAttachment: "حذف پیوست", captureScreen: "گرفتن تصویر از پنجره مجاز", captureScreenDone: "تصویر به پیوست‌ها اضافه شد", archiveConfirmTitle: "بایگانی گفتگو؟", archiveConfirmBody: "این گفتگو از فهرست فعال خارج می‌شود؛ تاریخچه آن حذف نخواهد شد.", confirmArchive: "بایگانی کن", cancel: "انصراف", previewAttachment: "پیش‌نمایش پیوست", activity: "فعالیت کدی", activityOpen: "جزئیات", activityEmpty: "فعلاً فعالیت کدی فعالی وجود ندارد.", activityTitle: "مراحل اجرای ابزار و کد",
-    gameAudio: "صدای بازی", gameAudioRunning: "در حال شنود", gameAudioAllowed: "با Eye Mode فعال می‌شود", gameAudioBlocked: "طبق پروفایل غیرفعال", gameAudioError: "خطای ورودی صدای بازی", refreshVision: "بازخوانی وضعیت",
+    gameAudio: "صدای بازی", gameAudioRunning: "در حال شنود", gameAudioStarting: "در حال راه‌اندازی", gameAudioTranscribing: "در حال تبدیل صدا به متن", gameAudioAllowed: "با Eye Mode فعال می‌شود", gameAudioBlocked: "طبق پروفایل غیرفعال", gameAudioError: "خطای ورودی صدای بازی", refreshVision: "بازخوانی وضعیت",
     tray: "مخفی‌کردن در System Tray", trayUnavailable: "System Tray در دسترس یا فعال نیست", companion: "نمایش / مخفی‌کردن شخصیت", companionFailed: "کنترل شخصیت در دسترس نیست", webSearch: "جست‌وجوی وب", imageSearch: "جست‌وجوی تصویر", today: "امروز", error: "خطا",
     chooseCharacter: "شخصیت", statusReady: "آماده", unavailableData: "داده‌ای در دسترس نیست",
     actionCopy: "کپی", actionEdit: "ویرایش نوبت", actionRegenerate: "تولید دوباره", actionSpeak: "خواندن با صدا",
@@ -271,7 +271,7 @@ export default function ChatWorkspace({ locale = "fa" }) {
     news: "News", profile: "AI companion", online: "Core status", connected: "Connected",
     disconnected: "Disconnected", archived: "Archive", emptyConversations: "No conversations found.",
     attachment: "Attach files", attachmentLimit: "Up to 5 files, 50 MB combined", removeAttachment: "Remove attachment", captureScreen: "Capture approved window", captureScreenDone: "Screen capture added", archiveConfirmTitle: "Archive conversation?", archiveConfirmBody: "This conversation will leave the active list; its history will not be deleted.", confirmArchive: "Archive", cancel: "Cancel", previewAttachment: "Attachment preview", activity: "Code activity", activityOpen: "Details", activityEmpty: "No active code activity.", activityTitle: "Tool and code execution stages",
-    gameAudio: "Game Audio", gameAudioRunning: "Listening", gameAudioAllowed: "Starts with Eye Mode", gameAudioBlocked: "Disabled by profile", gameAudioError: "Game audio input error", refreshVision: "Refresh status",
+    gameAudio: "Game Audio", gameAudioRunning: "Listening", gameAudioStarting: "Starting", gameAudioTranscribing: "Transcribing audio", gameAudioAllowed: "Starts with Eye Mode", gameAudioBlocked: "Disabled by profile", gameAudioError: "Game audio input error", refreshVision: "Refresh status",
     tray: "Hide to System Tray", trayUnavailable: "System Tray is not available or enabled", companion: "Toggle companion", companionFailed: "Companion control is unavailable", webSearch: "Web search", imageSearch: "Image search", today: "Today", error: "Error",
     chooseCharacter: "Character", statusReady: "Ready", unavailableData: "No data available",
     actionCopy: "Copy", actionEdit: "Edit turn", actionRegenerate: "Regenerate", actionSpeak: "Read aloud",
@@ -304,6 +304,7 @@ export default function ChatWorkspace({ locale = "fa" }) {
   const [kodeOutputs, setKodeOutputs] = useState([]);
   const [gameAudioActive, setGameAudioActive] = useState(false);
   const [gameAudioPermitted, setGameAudioPermitted] = useState(false);
+  const [gameAudioStatus, setGameAudioStatus] = useState("inactive");
   const [gameAudioError, setGameAudioError] = useState("");
   const [trayAvailable, setTrayAvailable] = useState(false);
   const [attachmentBusy, setAttachmentBusy] = useState(false);
@@ -451,10 +452,12 @@ export default function ChatWorkspace({ locale = "fa" }) {
         const vision = await call("vision.get_state", {}, characterId);
         setGameAudioActive(vision?.game_audio_active === true);
         setGameAudioPermitted(vision?.game_audio_permitted === true);
+        setGameAudioStatus(String(vision?.game_audio_status || "inactive"));
         setGameAudioError("");
       } catch {
         setGameAudioActive(false);
         setGameAudioPermitted(false);
+        setGameAudioStatus("inactive");
         setGameAudioError("");
       }
 
@@ -544,6 +547,7 @@ export default function ChatWorkspace({ locale = "fa" }) {
         const payload = event.payload || {};
         setGameAudioActive(payload.active === true);
         setGameAudioPermitted(payload.permitted === true);
+        setGameAudioStatus(String(payload.status || "inactive"));
         if (type === "game_audio.error") {
           const message = String(payload.error || (fa ? "خطای صدای بازی" : "Game Audio error"));
           setGameAudioError(message);
@@ -1118,12 +1122,15 @@ export default function ChatWorkspace({ locale = "fa" }) {
             onClick={() => void call("vision.get_state", {}, activeCharacterId).then(vision => {
               setGameAudioActive(vision?.game_audio_active === true);
               setGameAudioPermitted(vision?.game_audio_permitted === true);
+              setGameAudioStatus(String(vision?.game_audio_status || "inactive"));
               setGameAudioError("");
             }).catch(cause => setGameAudioError(cause instanceof Error ? cause.message : String(cause)))}>
             {text.refreshVision}
           </button>
         </div>
-        <strong>{gameAudioActive ? text.gameAudioRunning : gameAudioPermitted ? text.gameAudioAllowed : text.gameAudioBlocked}</strong>
+        <strong>{gameAudioActive
+          ? gameAudioStatus === "starting" ? text.gameAudioStarting : gameAudioStatus === "transcribing" ? text.gameAudioTranscribing : text.gameAudioRunning
+          : gameAudioPermitted ? text.gameAudioAllowed : text.gameAudioBlocked}</strong>
         <p className="kira-empty-hint">{gameAudioPermitted
           ? (fa ? "شنود فقط هنگام فعال بودن Eye Mode و با مجوز پروفایل انجام می‌شود." : "Loopback starts only while Eye Mode is active and the profile grants permission.")
           : (fa ? "پروفایل فعلی اجازه دریافت صدای بازی را نمی‌دهد." : "The current Game Mode profile does not permit game-audio capture.")}</p>
