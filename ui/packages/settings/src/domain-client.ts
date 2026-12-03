@@ -3,6 +3,8 @@ export type DomainCommand =
   | "character.delete" | "character.set_active"
   | "providers.get_routes" | "providers.set_default_route" | "providers.set_manual_route"
   | "providers.set_failover" | "providers.update_route" | "providers.update_provider"
+  | "providers.add_provider" | "providers.remove_provider"
+  | "providers.add_route" | "providers.remove_route"
   | "settings.set_secret"
   | "vision.set_mode" | "vision.get_state" | "vision.set_eye_enabled" | "vision.set_profile"
   | "vision.set_monitor" | "vision.set_budget" | "vision.allow_window" | "game_mode.permissions"
