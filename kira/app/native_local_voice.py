@@ -1,0 +1,323 @@
+"""Opt-in adapter for the Rust-owned full-duplex Local Voice runtime."""
+from __future__ import annotations
+
+import os
+from pathlib import Path
+import sys
+import tempfile
+import threading
+import time
+from typing import Any, Callable
+
+from ..speech_split import StreamSplitter, strip_think
+from ..voice_prosody import resolve_prosody
+
+
+class NativeLocalVoiceListener:
+    """VoiceListenerPort backed by one Rust LocalVoiceRuntime instance.
+
+    Rust owns the CPAL capture/playback streams, VAD, ASR scheduling and Piper
+    playback. This Python thread only polls bounded typed events and forwards
+    them to the application callbacks.
+    """
+
+    _EVENTS = frozenset({"heard", "partial", "interrupted", "state", "error", "note", "finished"})
+
+    def __init__(self, settings: dict[str, Any], asr_manager: Any) -> None:
+        if not isinstance(settings, dict):
+            raise TypeError("settings must be a mutable dictionary")
+        if asr_manager is None:
+            raise TypeError("asr_manager is required")
+        self.settings = settings
+        self.asr_manager = asr_manager
+        self._callbacks: dict[str, list[Callable[..., Any]]] = {name: [] for name in self._EVENTS}
+        self._stop = threading.Event()
+        self._ready = threading.Event()
+        self._thread: threading.Thread | None = None
+        self._runtime: Any = None
+        self._runtime_lock = threading.RLock()
+        self._runtime_error: BaseException | None = None
+        self._muted = False
+        self._stream_splitter: StreamSplitter | None = None
+        self._stream_consumed = ""
+        self._stream_character_id = "kira"
+
+    def subscribe(self, event: str, callback: Callable[..., Any]):
+        name = str(event or "").strip().lower()
+        if name not in self._EVENTS:
+            raise ValueError(f"unsupported native Voice event: {event!r}")
+        if not callable(callback):
+            raise TypeError("event callback must be callable")
+        self._callbacks[name].append(callback)
+
+        def unsubscribe() -> None:
+            try:
+                self._callbacks[name].remove(callback)
+            except ValueError:
+                pass
+
+        return unsubscribe
+
+    def _emit(self, event: str, *args: Any) -> None:
+        for callback in tuple(self._callbacks.get(event, ())):
+            try:
+                callback(*args)
+            except Exception:
+                # UI callbacks must not terminate the audio polling owner.
+                continue
+
+    @staticmethod
+    def _bounded_int(value: Any, default: int, low: int, high: int) -> int:
+        try:
+            return max(low, min(high, int(value)))
+        except (TypeError, ValueError, OverflowError):
+            return default
+
+    def _build_runtime(self):
+        import kira_voice_tts_bridge
+        from .. import local_voice
+        from ..native_shenava import ShenavaNativeWorker
+
+        engine_id, model_id = self.asr_manager.select(self.settings)
+        if str(engine_id).strip().lower() != "shenava":
+            raise RuntimeError(
+                "Rust Local Voice requires the Shenava ASR engine; select Shenava or disable local_voice_runtime."
+            )
+        model_path, tokens_path = local_voice._resolve_shenava_model_files(model_id)
+        host_path = ShenavaNativeWorker.resolve_host_path()
+        root = Path(__file__).resolve().parents[2]
+        temp_dir = Path(tempfile.gettempdir()) / "kira_local_voice_native"
+        try:
+            threads = self._bounded_int(os.environ.get("KIRA_ASR_THREADS", 4), 4, 1, 8)
+            asr_timeout = self._bounded_int(os.environ.get("KIRA_ASR_TIMEOUT_SECONDS", 30), 30, 5, 120)
+            tts_timeout = self._bounded_int(os.environ.get("KIRA_TTS_TIMEOUT_SECONDS", 120), 120, 5, 120)
+        except Exception:
+            threads, asr_timeout, tts_timeout = 4, 30, 120
+        return kira_voice_tts_bridge.LocalVoiceRuntime(
+            str(host_path),
+            str(model_path),
+            str(tokens_path),
+            sys.executable,
+            str(root),
+            str(temp_dir),
+            str(self.settings.get("mic_device") or "").strip(),
+            str(self.settings.get("output_device") or "").strip(),
+            self._bounded_int(self.settings.get("mic_sensitivity", 100), 100, 50, 200),
+            bool(self.settings.get("barge_in", True)),
+            threads,
+            asr_timeout,
+            tts_timeout,
+            1,
+        )
+
+    def start(self) -> None:
+        if self.is_running():
+            return
+        self._stop.clear()
+        self._ready.clear()
+        self._runtime_error = None
+        self._thread = threading.Thread(
+            target=self._run,
+            name="Kira-Rust-LocalVoice",
+            daemon=True,
+        )
+        self._thread.start()
+
+    def _run(self) -> None:
+        runtime = None
+        try:
+            self._emit("state", "loading")
+            runtime = self._build_runtime()
+            with self._runtime_lock:
+                self._runtime = runtime
+                if self._muted:
+                    runtime.set_muted(True)
+            self._ready.set()
+            self._emit("state", "listening")
+            while not self._stop.is_set():
+                with self._runtime_lock:
+                    current = self._runtime
+                    events = current.poll_events() if current is not None else ()
+                for event in events or ():
+                    if not isinstance(event, dict):
+                        continue
+                    kind = str(event.get("type") or "").strip().lower()
+                    message = str(event.get("message") or "")
+                    if kind == "transcript_final":
+                        transcript = str(event.get("text") or "").strip()
+                        if transcript:
+                            self._emit("heard", transcript)
+                        self._emit("state", "listening")
+                    elif kind == "transcript_partial":
+                        transcript = str(event.get("text") or "").strip()
+                        if transcript:
+                            self._emit("partial", transcript)
+                    elif kind == "speech_started":
+                        self._emit("state", "hearing")
+                    elif kind == "speech_ended":
+                        self._emit("state", "transcribing")
+                    elif kind == "playback_interrupted":
+                        self._emit("interrupted")
+                    elif kind in {"error", "asr_error"}:
+                        code = str(event.get("code") or "native_voice_error")
+                        self._emit("error", f"[{code}] {message or 'Native Local Voice failed'}")
+                    elif kind == "device_lost":
+                        self._emit("error", f"[device_lost] {message or 'Audio device disconnected'}")
+                self._stop.wait(0.01)
+        except BaseException as exc:
+            self._runtime_error = exc
+            self._ready.set()
+            self._emit("error", f"Rust Local Voice initialization/runtime failed: {type(exc).__name__}: {exc}")
+        finally:
+            with self._runtime_lock:
+                current, self._runtime = self._runtime, None
+            if current is not None:
+                try:
+                    current.close()
+                except Exception as exc:
+                    self._emit("error", f"Rust Local Voice shutdown failed: {type(exc).__name__}: {exc}")
+            elif runtime is not None:
+                try:
+                    runtime.close()
+                except Exception:
+                    pass
+            self._emit("state", "stopped")
+            self._emit("finished")
+
+    def stop(self) -> None:
+        self._stop.set()
+
+    def is_running(self) -> bool:
+        thread = self._thread
+        return bool(thread is not None and thread.is_alive())
+
+    def wait_for_shutdown(self, timeout: float = 5.0) -> bool:
+        thread = self._thread
+        if thread is None:
+            return True
+        thread.join(max(0.0, float(timeout)))
+        return not thread.is_alive()
+
+    def _ready_runtime(self, timeout: float = 10.0):
+        if not self._ready.wait(max(0.0, float(timeout))):
+            raise RuntimeError("Rust Local Voice is still initializing")
+        if self._runtime_error is not None:
+            raise RuntimeError(str(self._runtime_error)) from self._runtime_error
+        runtime = self._runtime
+        if runtime is None:
+            raise RuntimeError("Rust Local Voice session is not running")
+        return runtime
+
+    def set_muted(self, muted: bool) -> None:
+        self._muted = bool(muted)
+        with self._runtime_lock:
+            runtime = self._runtime
+            if runtime is not None:
+                runtime.set_muted(self._muted)
+
+    def begin_speaking(self) -> None:
+        # Rust detects playback directly from the shared device owner's output queue.
+        return None
+
+    def end_speaking(self) -> None:
+        return None
+
+    def interrupt(self) -> bool:
+        with self._runtime_lock:
+            runtime = self._runtime
+            if runtime is None:
+                return False
+            runtime.interrupt()
+            return True
+
+    def is_speaking(self) -> bool:
+        with self._runtime_lock:
+            runtime = self._runtime
+            return bool(runtime is not None and runtime.is_speaking())
+
+    def _profile(self, character_id: str) -> tuple[str | None, str | None]:
+        profiles = self.settings.get("character_tts_profiles")
+        profile = profiles.get(character_id, {}) if isinstance(profiles, dict) else {}
+        if not isinstance(profile, dict):
+            profile = {}
+        engine = str(profile.get("engine") or self.settings.get("default_tts_backend") or self.settings.get("tts_engine") or "piper").strip().lower()
+        if engine != "piper":
+            raise RuntimeError(
+                f"Character '{character_id}' uses '{engine}' TTS; the Rust Local runtime currently supports Piper only."
+            )
+        voice_id = str(profile.get("voice_id") or "").strip() or None
+        model_id = str(self.settings.get("local_voice_tts_model") or "").strip() or None
+        if voice_id and voice_id.casefold() == "mana":
+            voice_id = None
+        elif voice_id and Path(voice_id).expanduser().is_file():
+            model_id, voice_id = voice_id, None
+        return voice_id, model_id
+
+    def _speak_piece(self, text: str, character_id: str, emotion: Any = None, rate: Any = None) -> int:
+        runtime = self._ready_runtime()
+        cid = str(character_id or "kira").strip().lower()
+        if not cid or len(cid) > 80:
+            raise ValueError("character_id must be a non-empty identifier")
+        voice_id, model_id = self._profile(cid)
+        effective_rate = self.settings.get("voice_rate", 0) if rate is None else rate
+        rate_milli = max(500, min(1500, 1000 + self._bounded_int(effective_rate, 0, -50, 50) * 10))
+        volume = self.settings.get("voice_volume", 0.9)
+        try:
+            volume_milli = max(0, min(2000, int(round(float(volume) * 1000))))
+        except (TypeError, ValueError, OverflowError):
+            volume_milli = 900
+        emotion_ids = emotion.get("emotions", ()) if isinstance(emotion, dict) else emotion
+        intensity = emotion.get("intensity") if isinstance(emotion, dict) else None
+        prosody = resolve_prosody(emotion_ids or (), intensity)
+        try:
+            pitch_milli = max(-550, min(550, int(round(float(prosody.get("pitch_semitones", 0.0)) * 1000))))
+        except (TypeError, ValueError, OverflowError):
+            pitch_milli = 0
+        return int(runtime.speak(
+            str(text),
+            cid,
+            voice_id,
+            model_id,
+            rate_milli,
+            volume_milli,
+            pitch_milli,
+        ))
+
+    def speak(self, text: str, *, character_id: str = "kira", emotion: Any = None, rate: Any = None):
+        from ..speech_split import split_sentences
+
+        pieces = split_sentences(str(text or ""))
+        request_ids = []
+        for piece in pieces:
+            request_ids.append(self._speak_piece(piece, character_id, emotion, rate))
+        return request_ids
+
+    def stream_reset(self, character_id: str = "kira") -> None:
+        self._stream_splitter = StreamSplitter()
+        self._stream_consumed = ""
+        self._stream_character_id = str(character_id or "kira").strip().lower()
+
+    def stream_text(self, full_text: str, final: bool = False, *, character_id: str | None = None, emotion: Any = None):
+        cid = str(character_id or self._stream_character_id or "kira").strip().lower()
+        if cid != self._stream_character_id or self._stream_splitter is None:
+            self.stream_reset(cid)
+        clean = strip_think(full_text or "")
+        delta = clean[len(self._stream_consumed):] if len(clean) >= len(self._stream_consumed) else ""
+        if len(clean) >= len(self._stream_consumed):
+            self._stream_consumed = clean
+        pieces = self._stream_splitter.push(delta)
+        if final:
+            pieces.extend(self._stream_splitter.flush())
+        return [self._speak_piece(piece, cid, emotion) for piece in pieces]
+
+    def stream_end(self, *, emotion: Any = None):
+        if self._stream_splitter is None:
+            return []
+        pieces = self._stream_splitter.flush()
+        self._stream_splitter = None
+        self._stream_consumed = ""
+        return [self._speak_piece(piece, self._stream_character_id, emotion) for piece in pieces]
+
+    def close_output_for_handoff(self) -> bool:
+        self.stop()
+        return self.wait_for_shutdown(8.0)
