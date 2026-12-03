@@ -532,5 +532,5 @@ Crate/module names are a starting proposal, not permission to duplicate an exist
 - Existing settings, character voice profiles and UI behavior are preserved.
 - Parity corpora pass; the default voice path no longer requires `ffmpeg` or `transformers`.
 - Voice Task 0B decisions are recorded; fault-containment behavior is verified.
-- Owner build/import, tests, real Windows audio verification, soak and performance measurements are explicitly recorded.
+- Owner build/import, tests, real Windows audio verification, soak and performance measurements are explicitly recorded as PASS, FAIL, PENDING or WAIVED; unrun gates are never represented as passed.
 - No GitHub Actions workflow is run unless the owner explicitly changes the rule.
