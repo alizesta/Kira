@@ -4,6 +4,8 @@
 **Active task tracker:** [`../rust/PROJECT_TRACKER.md`](../rust/PROJECT_TRACKER.md)  
 **Historical workstreams:** [Voice Runtime tracker archive](VOICE_RUNTIME_TRACKER_ARCHIVE_2026-12-03.md) · [UI tracker archive](UI_TRACKER_ARCHIVE_2026-12-03.md)
 
+**Reference design decisions:** [KSE Reference Architecture](KSE_REFERENCE_ARCHITECTURE.md) — component/trust-boundary diagrams, repository-grounded ownership, ACI and event contracts, Windows isolation tiers, threat-to-control matrix, reference comparison and complexity budget. This is an architecture target; Windows runtime acceptance remains pending.
+
 ## 1. Objective
 
 KSE is the controlled self-maintenance and self-evolution subsystem for Kira. It will let Kira inspect its own installation, diagnose faults, prepare code changes, repair supported defects, update approved components, optimize measurable behavior, and recover from failed deployments.
@@ -78,7 +80,7 @@ KSE adopts patterns, not whole products. OpenHands informs separation of agent r
 - **Isolated execution environments:** per-task disposable worktrees/staging roots and threat-tiered Windows worker/VM profiles. Tools are reachable only through ACI and policy-approved capabilities.
 - **Durable evidence plane:** event journal, audit trail, repository index metadata, repair knowledge, validation/replay artifacts and deployment journal. Reuse existing persistence where suitable; isolate KSE operational metadata from character memory and user content.
 
-The model is an untrusted planner, not an authority. The policy evaluator is a small deterministic Python module; the Rust supervisor independently verifies the signed/bounded capability grant at the OS/process boundary. ACI is the only route to tools; the supervisor is the final enforcement/recovery boundary. This avoids duplicating two full policy engines.
+The model is an untrusted planner, not an authority. The policy evaluator is a small deterministic Python module; the Rust supervisor independently verifies the integrity, audience, expiry, scope and limits of the bounded capability grant at the OS/process boundary. ACI is the only route to tools; the supervisor is the final process/deployment enforcement and recovery boundary. This avoids duplicating two full policy engines.
 
 ### Agent-Computer Interface (ACI)
 
