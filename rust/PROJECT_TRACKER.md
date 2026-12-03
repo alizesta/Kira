@@ -29,6 +29,7 @@
 18. **Evidence-based improvement:** Performance changes require reproducible before/after measurements and regression evidence. Do not optimize from guesses or claim model-weight/self-intelligence improvement.
 19. **Failure containment:** Timeouts, malformed model output, process crashes, corrupted manifests and partial writes must fail closed, preserve the known-good version and produce a typed diagnostic.
 20. **No CI quota use:** Never trigger or rerun GitHub Actions unless the owner separately requests it.
+21. **Language allocation:** Follow the approved Python + Rust ownership section below. KSE-00 validates it against the real repository and KSE-01 formalizes contracts; no broad migration or new storage/IPC stack without evidence and owner approval.
 
 ## Agent ownership and task sequencing
 
@@ -363,6 +364,43 @@
 - Unattended operation is enabled only for individually accepted low-risk capabilities.
 
 ---
+
+
+## Language & Runtime Allocation — Mandatory Agent Baseline
+
+**Approved architectural baseline:** KSE uses a **hybrid Python + Rust architecture**. This is the default implementation direction for every agent. It is not permission to rewrite existing subsystems or to add Rust/Python boundaries without evidence.
+
+### Python ownership — application intelligence and orchestration
+Use Python for:
+- AI/model-provider integration, prompt/context assembly, reasoning and task planning.
+- Coding-agent workflows, repository intelligence, change planning and patch generation.
+- Maintenance orchestration, scheduling, task/checkpoint state and human-approval workflows.
+- Diagnostic interpretation, repair planning, policy orchestration and operator-facing reports.
+- Integration with existing Kira application services and existing Python packages.
+
+Python owns application-level policy and workflows unless KSE-00 demonstrates a concrete reason to place a narrowly scoped primitive elsewhere.
+
+### Rust ownership — independent, security-sensitive runtime primitives
+Use Rust for:
+- The independent Recovery Supervisor and its minimal trusted core.
+- Sandboxed process execution, capability enforcement and bounded OS/process controls.
+- Deployment activation/rollback primitives and integrity-sensitive manifest verification where process isolation or memory safety materially helps.
+- Low-level health/process monitoring or resource-control components only when profiling and platform evidence justify them.
+
+Rust components must expose narrow, versioned interfaces. They must not become a second application-policy layer or duplicate Python orchestration.
+
+### Shared and boundary rules
+- **Existing UI and Voice implementations:** preserve their current language/framework and integration contracts. They are closed workstreams; do not migrate or redesign them as part of KSE.
+- **Repository indexing, repair, update and optimization:** default to Python orchestration; use Rust only for a demonstrated performance, isolation or OS-control requirement.
+- **Persistence:** use the repository's existing storage layer when suitable. SQLite is the proposed store for KSE operational metadata (task state, checkpoints, indexes/metadata and audit references), not a replacement for character memory, conversation history or user data. KSE-00/KSE-01 must verify existing storage choices before introducing it.
+- **Contracts:** use explicit, typed, versioned JSON-compatible schemas at process boundaries. Prefer existing PyO3 integration for justified in-process Python↔Rust calls; use authenticated local IPC for the independent supervisor. Do not introduce both mechanisms for the same boundary without a documented need.
+- **Platform:** Windows is the primary owner-acceptance target. Keep OS-specific code behind narrow adapters and do not infer Windows correctness from Linux/container behavior.
+- **Models/providers:** remain provider-agnostic; no model vendor or local model is hard-coded into the architecture.
+
+### Validation responsibility
+KSE-00 must audit the actual repository, current dependencies, runtime ownership, existing PyO3/IPC facilities and storage layer. It may propose a narrowly scoped exception with evidence, but must not silently change this allocation. KSE-01 records final contracts and any approved exceptions. No wholesale language migration, new framework, database or IPC stack may be introduced merely because it appears architecturally attractive.
+
+**Agent instruction:** Before implementation, identify which side of this allocation owns each changed module and explain any cross-language boundary in the task report. If a proposed change violates this baseline, stop and document the evidence and required owner decision.
 
 ## Global Definition of Done
 
