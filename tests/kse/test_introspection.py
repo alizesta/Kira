@@ -31,6 +31,7 @@ class SelfIntrospectionTests(unittest.TestCase):
         self.git("add", "-A")
         self.git("commit", "-qm", "fixture baseline")
         self.revision = self.git("rev-parse", "HEAD").strip()
+        self.assertEqual(SelfIntrospectionService.read_head(self.root), self.revision)
         self.service = SelfIntrospectionService(self.root, self.revision)
 
     def tearDown(self) -> None:
@@ -96,10 +97,15 @@ class SelfIntrospectionTests(unittest.TestCase):
         self.git("add", "malformed.py", "bad-package/package.json")
         self.git("commit", "-qm", "add malformed source fixtures")
         revision = self.git("rev-parse", "HEAD").strip()
-        snapshot = SelfIntrospectionService(self.root, revision).build_index()
+        service = SelfIntrospectionService(self.root, revision)
+        snapshot = service.build_index()
         self.assertFalse(snapshot.complete)
         self.assertTrue(any(item.startswith("PYTHON_PARSE_FAILED:malformed.py:") for item in snapshot.diagnostics))
         self.assertIn("MANIFEST_PARSE_FAILED:bad-package/package.json", snapshot.diagnostics)
+        repeated = service.build_index()
+        self.assertFalse(repeated.complete)
+        unavailable = service.query("MissingSymbol", current_revision=revision)
+        self.assertEqual(unavailable.evidence_status, "UNAVAILABLE_INCOMPLETE")
 
     def test_stale_revision_and_dirty_tree_fail_closed(self) -> None:
         (self.root / "src" / "behavior.py").write_text("class Changed: pass\n", encoding="utf-8")
