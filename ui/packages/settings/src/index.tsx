@@ -206,7 +206,6 @@ export function SettingsWorkspace({
   const { locale, direction, setHighContrast, setReduceTransparency, setReduceMotion, setFontScale } = useI18n();
   const fa = locale === "fa";
   const [catalog, setCatalog] = useState<SettingSpec[]>([]);
-  const [searchCatalog, setSearchCatalog] = useState<SettingSpec[] | null>(null);
   const [values, setValues] = useState<Record<string, unknown>>({});
   const [group, setGroup] = useState<SettingGroup | "help">(initialGroup);
   const [query, setQuery] = useState("");
@@ -239,31 +238,13 @@ export function SettingsWorkspace({
 
   useEffect(() => { void loadCatalog(); }, [loadCatalog]);
 
-  useEffect(() => {
-    const normalized = query.trim();
-    if (!normalized) {
-      setSearchCatalog(null);
-      return;
-    }
-    let active = true;
-    setSearchCatalog(null);
-    void client.search(normalized, 200).then(results => {
-      if (active) setSearchCatalog(results);
-    }).catch(error => {
-      if (active) setLoadError(error instanceof Error ? error.message : String(error));
-    });
-    return () => { active = false; };
-  }, [client, query]);
 
   const visibleSpecs = useMemo(() => {
-    const source = searchCatalog
-      ? Array.from(new Map([...searchCatalog, ...catalog].map(spec => [spec.key, spec])).values())
-      : catalog;
     const normalized = query.trim().toLocaleLowerCase();
-    return source.filter(spec => spec.group === group && (
+    return catalog.filter(spec => spec.group === group && (
       !normalized || [fieldLabel(spec, fa), spec.key, spec.group].join(" ").toLocaleLowerCase().includes(normalized)
     ));
-  }, [catalog, searchCatalog, group, query, fa]);
+  }, [catalog, group, query, fa]);
 
   useEffect(() => {
     if (group === "help" || catalog.length === 0) return;
