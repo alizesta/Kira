@@ -8,7 +8,7 @@ export type DomainCommand =
   | "settings.set_secret"
   | "vision.set_mode" | "vision.get_state" | "vision.set_eye_enabled" | "vision.set_profile"
   | "vision.set_monitor" | "vision.set_budget" | "vision.allow_window" | "game_mode.permissions"
-  | "console.snapshot" | "skills.list" | "skills.is_enabled" | "skills.set_enabled" | "skills.uninstall"
+  | "console.snapshot" | "console.clear" | "skills.list" | "skills.is_enabled" | "skills.set_enabled" | "skills.uninstall"
   | "news.list" | "news.refresh" | "mcp.list" | "diagnostics.snapshot";
 
 export interface SettingsDomainClient {
