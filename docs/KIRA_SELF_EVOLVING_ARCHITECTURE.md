@@ -61,7 +61,7 @@ KSE adopts patterns, not whole products. OpenHands informs separation of agent r
 - **Isolated execution environments:** per-task disposable worktrees/staging roots and threat-tiered Windows worker/VM profiles. Tools are reachable only through ACI and policy-approved capabilities.
 - **Durable evidence plane:** event journal, audit trail, repository index metadata, repair knowledge, validation/replay artifacts and deployment journal. Reuse existing persistence where suitable; isolate KSE operational metadata from character memory and user content.
 
-The model is an untrusted planner, not an authority. The policy engine makes deterministic decisions; ACI is the only route to tools; the supervisor is the final enforcement/recovery boundary.
+The model is an untrusted planner, not an authority. The policy evaluator is a small deterministic Python module; the Rust supervisor independently verifies the signed/bounded capability grant at the OS/process boundary. ACI is the only route to tools; the supervisor is the final enforcement/recovery boundary. This avoids duplicating two full policy engines.
 
 ### Agent-Computer Interface (ACI)
 
@@ -71,9 +71,9 @@ No raw shell, arbitrary filesystem access or implicit credential inheritance is 
 
 ### Event journal and consistency
 
-A versioned event envelope contains event ID, aggregate ID, per-aggregate sequence, event type/schema version, producer, timestamp, correlation ID, causation ID, sensitivity label and payload reference. Events are append-only; corrections are compensating events, not silent mutation. Define retention, encryption-at-rest where supported, redaction, access control, export and deletion/legal-retention behavior.
+A versioned envelope is used only for durable KSE workflow/audit events (approvals, policy decisions, privileged tool invocations, deployment phases and recovery outcomes), not every UI, voice or application event. It contains event ID, aggregate ID, per-aggregate sequence where ordering matters, event/schema version, producer, timestamp, correlation/causation IDs, sensitivity label and payload reference. Existing structured logs remain the diagnostic log; transient metrics use a bounded in-process dispatcher. Events are append-only and redacted; define retention, access and export rules.
 
-State changes and corresponding events commit consistently through a transactional outbox or equivalent design proven against crash injection. Consumers are idempotent, tolerate duplicates and detect sequence gaps. Replay is deterministic and side-effect-free by default; external effects require replay-disabled mode or simulated adapters. Event-store outage/backpressure must not block the core conversation loop; writes, repairs and deployments fail closed if required audit durability is unavailable.
+Keep authoritative state in its owning service. Use one transaction when state and audit record share the KSE store; use a transactional outbox only when an atomic cross-store handoff is genuinely required. Consumers are idempotent and detect duplicates/gaps. Replay is deterministic and side-effect-free by default. Telemetry loss may degrade observability but must not block normal conversation; a privileged action that requires durable authorization/audit evidence fails closed if that evidence cannot be committed.
 
 ### Deterministic Policy Engine and approvals
 
@@ -102,6 +102,40 @@ Before autonomy increases, maintain a golden incident corpus with expected diagn
 ### Autonomy levels and safe degradation
 
 Default to Tier 0/1 (observe/recommend). Tier 2 allows owner-approved staging in isolation. Tier 3 permits only individually allowlisted reversible low-risk repairs. Tier 4 permits deployment automation only after Windows acceptance of supervisor, sandbox, transactional activation and rollback. Promotion is explicit and reversible per capability; no global switch bypasses policy. If the event store, policy engine, supervisor or required sandbox is unavailable, fail closed for writes/deployment and preserve safe read-only diagnostics.
+
+## 5A. Optimized deployment shape — modular monolith with isolated trust boundaries
+
+**Decision:** Keep KSE operationally small. Do not turn every logical component into a service or process. Separate components by code ownership and trust boundary; introduce a process boundary only where it provides real isolation or independent recovery.
+
+### Runtime topology
+- **Existing Kira Python application:** host the intelligence plane, repository indexer, planner, repair workflow, orchestrator, deterministic policy evaluator and ACI dispatcher as modular packages in the existing application process. Keep these modules independently testable and typed; do not create a second Kira application or duplicate provider/settings/logging stacks.
+- **One independent Rust Recovery Supervisor:** a small separately launched process with a deliberately narrow API. It owns worker creation/termination, final capability enforcement, deployment activation and rollback. It does not host LLM logic, scheduling, repository analysis or application policy.
+- **On-demand isolated worker:** start a bounded worker only for an approved execution job; reuse it for a small batch of commands within the same job when isolation semantics permit, then terminate it. Never keep a general-purpose privileged worker alive.
+- **No mandatory distributed control plane:** no Kubernetes, message broker, service mesh, Redis, Kafka or always-on scheduler is required for the initial Windows desktop deployment.
+
+### Persistence and event strategy
+- Preserve existing Kira stores and their ownership boundaries. Do not put KSE operational state into character memory, chat history or evidence/fact stores.
+- KSE-00 must inspect actual transaction, backup, concurrency and migration behavior before selecting storage. Prefer one isolated KSE operational SQLite database if the current storage layer cannot safely host KSE tables; do not create one database per subsystem.
+- Do **not** event-source the whole application. Keep normal application state in its owning services. Persist only durable KSE workflow checkpoints, approvals, policy decisions, security-relevant tool invocations, deployment phases and recovery outcomes.
+- Use an in-process bounded event dispatcher for transient telemetry. Send only events requiring durability/audit to the KSE journal. Existing structured logs remain the diagnostic log; correlate them with trace/run IDs instead of creating a parallel log platform.
+- A transactional outbox is required only when a state mutation and durable event must be atomic. Otherwise use a single transaction in the KSE store. Do not add an outbox abstraction to unrelated Kira subsystems.
+
+### Boundary and performance rules
+- ACI is a typed in-process facade for Python tools, not an RPC server. Only calls crossing into the isolated worker or Rust supervisor cross a process boundary.
+- Batch related filesystem/process operations into a job to reduce IPC overhead while preserving per-action authorization, limits and audit records.
+- Keep supervisor IPC narrow, local and authenticated. Prefer an OS-protected Windows named pipe after KSE-00 confirms packaging and ACL feasibility; do not introduce multiple IPC mechanisms for the same boundary.
+- Start with one active write/repair/deployment task per repository. Permit bounded parallel read-only analysis only when it cannot observe inconsistent staged state.
+- Indexes, embeddings and derived repository maps are rebuildable caches, not authoritative state. Store source revision/hash and invalidate on mismatch; avoid a separate vector database unless measured retrieval quality/scale proves it necessary.
+- Use one shared correlation/trace context across Python, worker and Rust. Keep metrics in memory or existing telemetry unless retention is explicitly required.
+
+### Complexity budgets and non-goals
+- Initial topology target: existing Kira process + one independent Rust supervisor + zero or one on-demand worker per active execution job.
+- No mandatory external database, broker, vector database, container runtime or cloud control plane.
+- No duplicate scheduler, settings system, logging system, model gateway, permission engine or repository index.
+- No full event sourcing, CQRS split, microservices, plugin marketplace or multi-agent concurrency in the first implementation.
+- Add a new process, store, dependency or service only with a recorded bottleneck/security requirement, measured benefit, operational owner, Windows packaging plan and rollback path.
+
+This topology is the default optimization target, not a reason to weaken isolation. The supervisor and worker boundaries remain mandatory even when the rest of KSE is in-process.
 
 ## 6. Language and runtime allocation
 
