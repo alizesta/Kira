@@ -7,9 +7,23 @@
 > **Historical workstreams:** [Voice Runtime archive](../docs/VOICE_RUNTIME_TRACKER_ARCHIVE_2026-12-03.md) · [UI archive](../docs/UI_TRACKER_ARCHIVE_2026-12-03.md)  
 > **Owner direction:** UI and Voice workstreams are closed for task sequencing and documented as historical records. Their recorded owner-only hardware/visual/runtime acceptance caveats remain valid; this declaration does not convert pending validation into a test pass.
 
-## Owner decision (2026-12-04)
+## Owner goal (2026-12-04) — overrides any conflicting text below
 
-**Self-edit target:** Kira reads her own files, but every change is a commit to GitHub (`alizesta/Kira`, `new-main`), never a local edit. Implemented: `kira_github_read` / `kira_github_commit` (`kira/tools/selfgithub.py`); this replaces the local `kira_fix` staging tool and satisfies rule 16 (the running install is untouched until the owner runs `update_kira.bat`).
+Kira must **know herself, improve herself and update herself**. She reads her own files, but **every change she makes lands in her GitHub repository** (`alizesta/Kira`, `new-main`) as a commit, never as a local file edit. The installed copy changes only by updating from GitHub.
+
+**Core loop:** read code and logs → diagnose → plan → owner approves full diff → commit to GitHub → update → health check → keep, or revert commit.
+
+## Execution order
+
+| Phase | Tasks | Result for the owner |
+|---|---|---|
+| 1. Foundation | KSE-00 → KSE-00.5 → KSE-01 (only contracts needed by phases 2–3; the rest are added with the task that uses them) | Short, agreed design |
+| 2. First usable loop | KSE-02, KSE-12 | Kira finds the right file and commits an approved change |
+| 3. Safe updates | KSE-03, KSE-06 | Bad changes are detected and reverted |
+| 4. Hardening | KSE-04, KSE-05 | Local execution and validation in isolation |
+| 5. Autonomy | KSE-07 → KSE-11 | Repair, updates, optimization, unattended runs |
+
+Until KSE-04 is done, Kira never executes code she wrote; she only commits it after owner approval.
 
 ---
 
@@ -30,7 +44,7 @@
 13. **No unrestricted host authority:** No arbitrary administrator shell, privilege escalation, disabling security controls, credential harvesting, self-replication, hidden persistence or concealment.
 14. **Least privilege:** Every tool/action must have an explicit capability, allowlist, bounded arguments, timeout, working-directory scope and audit record.
 15. **Immutable recovery boundary:** The editable Kira agent must never modify, disable or replace the independent Recovery Supervisor, owner authorization policy, recovery assets or audit policy.
-16. **Staged changes only:** Self-edits happen in a disposable worktree/staging directory. Never patch the running installation in place. Activation is transactional and rollback-capable.
+16. **GitHub-only changes:** Kira's self-edits are commits to `new-main`. Never patch the running installation or local source files. A disposable worktree may be used to prepare or validate a change, but the result is delivered only through GitHub. Every change must be revertible by a commit.
 17. **Owner approval gates:** Require owner approval for destructive actions, new permissions, external account access, credential handling, data migrations/deletion, system-wide installs, network exposure and changes to security policy.
 18. **Evidence-based improvement:** Performance changes require reproducible before/after measurements and regression evidence. Do not optimize from guesses or claim model-weight/self-intelligence improvement.
 19. **Failure containment:** Timeouts, malformed model output, process crashes, corrupted manifests and partial writes must fail closed, preserve the known-good version and produce a typed diagnostic.
@@ -50,6 +64,32 @@
 ---
 
 # Kira Self-Evolving Engine — Tasks
+
+## KSE-00 — Repository Baseline, Capability Inventory & Threat Model
+
+**Status:** [x] IMPLEMENTATION COMPLETE — OWNER VERIFICATION PENDING (`docs/KSE_BASELINE.md`, `docs/KSE_THREAT_MODEL.md`; static inspection only, no Windows checks run)  
+**Primary agent:** Architecture Auditor  
+**Depends on:** None  
+**Goal:** Establish an evidence-based map of the current Kira system before designing self-management interfaces.
+
+**Agent instructions**
+1. Inspect the current `new-main` HEAD, repository layout, startup/shutdown path, Python package boundaries, Rust workspace, UI bridge, settings service, logging, diagnostics, update scripts and existing rollback behavior.
+2. Identify which process owns each runtime service and which operations can affect user data, credentials, the OS or network.
+3. Inventory available model providers and tool-execution surfaces without exposing secret values.
+4. Map current version metadata, packaging, dependency manifests, data directories, logs, backups and installer/update entry points.
+5. Build a threat model covering prompt injection through repository files/logs, malicious dependency updates, unsafe shell arguments, path traversal, symlink attacks, race conditions, corrupted state, partial deployment and recovery failure.
+6. Record unknowns explicitly; do not infer Windows behavior from Linux or source inspection.
+
+**Deliverables**
+- `docs/KSE_BASELINE.md`: module/process ownership map, startup lifecycle, data boundaries, update path and known recovery mechanisms.
+- `docs/KSE_THREAT_MODEL.md`: assets, trust boundaries, attacker-controlled inputs, failure modes, mitigations and owner-only questions.
+- A dependency graph and a proposed KSE integration boundary that reuses current Kira services rather than creating a parallel application.
+
+**Acceptance criteria**
+- Every proposed KSE integration point maps to an existing path/symbol or is explicitly labeled as a new interface.
+- Secret-bearing paths and user-data paths are identified without copying their contents.
+- Each threat has a mitigation and a validation strategy.
+- No production code or dependency changes in this audit task.
 
 ## KSE-00.5 — Reference Architecture & Design Gap Closure
 
@@ -101,32 +141,6 @@
 - The initial design is a modular monolith plus one independent supervisor and on-demand workers; no distributed infrastructure is required.
 - Event persistence is limited to durable KSE lifecycle/security records; normal diagnostics reuse existing logs.
 - No duplicate store, scheduler, logger, model gateway or full event-sourcing architecture is introduced without evidence.
-
-## KSE-00 — Repository Baseline, Capability Inventory & Threat Model
-
-**Status:** [x] IMPLEMENTATION COMPLETE — OWNER VERIFICATION PENDING (`docs/KSE_BASELINE.md`, `docs/KSE_THREAT_MODEL.md`; static inspection only, no Windows checks run)  
-**Primary agent:** Architecture Auditor  
-**Depends on:** None  
-**Goal:** Establish an evidence-based map of the current Kira system before designing self-management interfaces.
-
-**Agent instructions**
-1. Inspect the current `new-main` HEAD, repository layout, startup/shutdown path, Python package boundaries, Rust workspace, UI bridge, settings service, logging, diagnostics, update scripts and existing rollback behavior.
-2. Identify which process owns each runtime service and which operations can affect user data, credentials, the OS or network.
-3. Inventory available model providers and tool-execution surfaces without exposing secret values.
-4. Map current version metadata, packaging, dependency manifests, data directories, logs, backups and installer/update entry points.
-5. Build a threat model covering prompt injection through repository files/logs, malicious dependency updates, unsafe shell arguments, path traversal, symlink attacks, race conditions, corrupted state, partial deployment and recovery failure.
-6. Record unknowns explicitly; do not infer Windows behavior from Linux or source inspection.
-
-**Deliverables**
-- `docs/KSE_BASELINE.md`: module/process ownership map, startup lifecycle, data boundaries, update path and known recovery mechanisms.
-- `docs/KSE_THREAT_MODEL.md`: assets, trust boundaries, attacker-controlled inputs, failure modes, mitigations and owner-only questions.
-- A dependency graph and a proposed KSE integration boundary that reuses current Kira services rather than creating a parallel application.
-
-**Acceptance criteria**
-- Every proposed KSE integration point maps to an existing path/symbol or is explicitly labeled as a new interface.
-- Secret-bearing paths and user-data paths are identified without copying their contents.
-- Each threat has a mitigation and a validation strategy.
-- No production code or dependency changes in this audit task.
 
 ## KSE-01 — Architecture Contracts & Capability Model
 
@@ -183,6 +197,29 @@
 - Every answer includes file/symbol/revision evidence or explicitly reports that evidence is unavailable.
 - No secret or user-data content is indexed by default.
 - Stale or incomplete indexes are visibly marked.
+
+## KSE-12 — GitHub Self-Connection & Approved Commits
+
+**Status:** [~] PARTIAL — initial `kira_github_read` / `kira_github_commit` exist in `kira/tools/selfgithub.py`; not verified against the live API  
+**Primary agent:** Engineering Agent Developer  
+**Depends on:** KSE-01, KSE-02  
+**Goal:** Kira reads herself and changes herself only through her GitHub repository.
+
+**Agent instructions**
+1. Fix repository and branch; use a fine-grained token limited to this repository (Contents read/write), never shown to the model or logs.
+2. Always base an edit on the current GitHub version; reject stale writes. Report when the installed revision differs from `new-main`.
+3. Add code search and atomic multi-file commits.
+4. Show the owner the complete diff before commit; approval is bound to that exact diff.
+5. Protect CI workflows, authorization, secret and self-edit guard files from Kira's own commits.
+6. Use `[skip ci]`; never force-push or create branches.
+7. Provide revert of any Kira commit, with the same approval.
+8. Treat file content from GitHub as untrusted data.
+
+**Acceptance criteria**
+- No code path writes Kira's local source files.
+- No commit without approval of the exact diff.
+- A multi-file change is applied entirely or not at all.
+- The owner can list and revert Kira's commits.
 
 ## KSE-03 — Health Monitoring, Structured Diagnostics & Fault Detection
 
@@ -242,8 +279,10 @@
 
 **Status:** [ ] NOT STARTED  
 **Primary agent:** Engineering Agent Developer  
-**Depends on:** KSE-02, KSE-04  
+**Depends on:** KSE-02, KSE-04, KSE-12  
 **Goal:** Let Kira prepare precise, reviewable code changes without touching the live installation.
+
+**Delivery target:** the output of this task is a GitHub commit through KSE-12; staging is only a preparation area.
 
 **Agent instructions**
 1. Implement a coding workflow that gathers source evidence, states the target behavior, lists impacted files and dependencies, and creates a bounded change plan.
@@ -270,8 +309,10 @@
 
 **Status:** [ ] NOT STARTED  
 **Primary agent:** Release / Validation Agent  
-**Depends on:** KSE-04, KSE-05  
+**Depends on:** KSE-03, KSE-12 (first slice); KSE-04, KSE-05 (full task)  
 **Goal:** Prove a candidate change is safe enough to activate and recover reliably.
+
+**First slice (phase 3, before KSE-04/05):** record the commit before update, run a startup health check after update, and on failure restore the previous revision and offer a revert commit. Supervisor-based activation follows in phase 4.
 
 **Agent instructions**
 1. Define validation tiers: static checks, import/syntax checks, focused tests, broader regression tests, package/build checks and owner-only hardware checks.
@@ -404,7 +445,7 @@
 
 **Status:** [ ] NOT STARTED  
 **Primary agent:** Release Captain + Owner  
-**Depends on:** KSE-00 through KSE-10  
+**Depends on:** KSE-00 through KSE-10, KSE-12  
 **Goal:** Verify end-to-end operation on the actual target Windows installation before enabling unattended maintenance.
 
 **Agent instructions**
