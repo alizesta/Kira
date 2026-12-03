@@ -383,13 +383,37 @@ export default function ChatWorkspace({ locale = "fa" }) {
     }
   }), [fa, text.unavailable]);
 
+  const callShell = useCallback(async (method, ...args) => {
+    const nativeMethod = window.kiraShell?.[method];
+    if (typeof nativeMethod !== "function") return false;
+    return await nativeMethod(...args);
+  }, []);
+
+  const refreshTrayAvailability = useCallback(async () => {
+    try {
+      const available = await callShell("hasSystemTray");
+      setTrayAvailable(available === true);
+    } catch {
+      setTrayAvailable(false);
+    }
+  }, [callShell]);
+
+  const notifyShell = useCallback((title, message) => {
+    void callShell("showNotification", title, message).catch(() => {});
+  }, [callShell]);
+
   const copyToClipboard = useCallback(async value => {
-    const nativeCopy = window.kiraShell?.copyText;
-    if (typeof nativeCopy === "function" && nativeCopy(String(value ?? "")) === true) return;
+    let copied = false;
+    try {
+      copied = await callShell("copyText", String(value ?? ""));
+    } catch {
+      copied = false;
+    }
+    if (copied === true) return;
     const writeText = window.navigator?.clipboard?.writeText;
     if (typeof writeText !== "function") throw new Error(fa ? "کلیپ‌بورد در میزبان در دسترس نیست." : "Clipboard access is unavailable in this host.");
     await writeText.call(window.navigator.clipboard, String(value ?? ""));
-  }, [fa]);
+  }, [callShell, fa]);
 
   const loadMessages = useCallback(async (characterId, conversationId) => {
     if (!characterId || !conversationId) {
@@ -511,21 +535,29 @@ export default function ChatWorkspace({ locale = "fa" }) {
   }, [call, fa, loadMessages]);
 
   useEffect(() => {
+    let active = true;
     const ready = () => {
       setBridgeReady(Boolean(window.kiraBridge?.dispatch));
-      setTrayAvailable(window.kiraShell?.hasSystemTray?.() === true);
+      void callShell("hasSystemTray").then(result => {
+        if (active) setTrayAvailable(result === true);
+      }).catch(() => {
+        if (active) setTrayAvailable(false);
+      });
     };
     window.addEventListener("kira-qt-bridge-ready", ready);
     ready();
-    return () => window.removeEventListener("kira-qt-bridge-ready", ready);
-  }, []);
+    return () => {
+      active = false;
+      window.removeEventListener("kira-qt-bridge-ready", ready);
+    };
+  }, [callShell]);
 
   useEffect(() => {
     if (bridgeReady) {
-      setTrayAvailable(window.kiraShell?.hasSystemTray?.() === true);
+      void refreshTrayAvailability();
       void loadWorkspace();
     }
-  }, [bridgeReady, loadWorkspace]);
+  }, [bridgeReady, loadWorkspace, refreshTrayAvailability]);
 
   const refreshActiveConversation = useCallback(async () => {
     if (activeCharacterRef.current && activeConversationRef.current) {
@@ -571,7 +603,7 @@ export default function ChatWorkspace({ locale = "fa" }) {
         setActivityStatus(String(payload.status || ""));
         setActivityActive(nextActive);
         if (wasActive && !nextActive && document.hidden) {
-          window.kiraShell?.showNotification?.(text.activity, String(payload.status || text.statusReady));
+          notifyShell(text.activity, String(payload.status || text.statusReady));
         }
       }
       if (type === "chat.code_output") {
@@ -595,7 +627,7 @@ export default function ChatWorkspace({ locale = "fa" }) {
         if (type === "game_audio.error") {
           const message = String(payload.error || (fa ? "خطای صدای بازی" : "Game Audio error"));
           setGameAudioError(message);
-          if (document.hidden) window.kiraShell?.showNotification?.(text.gameAudioError, message);
+          if (document.hidden) notifyShell(text.gameAudioError, message);
         } else setGameAudioError("");
       }
       if (type === "request_started" || type === "request_submitted") setBusy(true);
@@ -603,7 +635,7 @@ export default function ChatWorkspace({ locale = "fa" }) {
       if (type === "request_completed" || type === "request_failed" || type === "request_cancelled") {
         if (event.request_id && requestIdRef.current && event.request_id !== requestIdRef.current) return;
         if (document.hidden && !activityWasActiveRef.current && type !== "request_cancelled") {
-          window.kiraShell?.showNotification?.(
+          notifyShell(
             type === "request_failed" ? text.error : "Kira",
             type === "request_failed" ? String(event.payload?.message || text.error) : (fa ? "پاسخ آماده است." : "A response is ready.")
           );
@@ -620,7 +652,7 @@ export default function ChatWorkspace({ locale = "fa" }) {
     return () => {
       try { bridge.eventReceived.disconnect(onEvent); } catch { /* Qt may already be shutting down. */ }
     };
-  }, [fa, refreshActiveConversation]);
+  }, [fa, refreshActiveConversation, notifyShell, text.activity, text.statusReady, text.gameAudioError, text.error]);
 
   const selectConversation = async item => {
     const id = conversationIdOf(item);
@@ -1247,14 +1279,22 @@ export default function ChatWorkspace({ locale = "fa" }) {
         <div className="kira-chat-header-actions">
           <div className="kira-chat-header-status" role="status" aria-live="polite"><span className={bridgeReady ? "is-online" : ""} />{bridgeReady ? text.connected : text.disconnected}</div>
           <button type="button" className="kira-header-native-action" title={text.companion} aria-label={text.companion}
-            onClick={() => {
-              const ok = window.kiraShell?.toggleCompanion?.() === true;
-              if (!ok) setError(text.companionFailed);
+            onClick={async () => {
+              try {
+                const ok = await callShell("toggleCompanion");
+                if (!ok) setError(text.companionFailed);
+              } catch {
+                setError(text.companionFailed);
+              }
             }}>☺</button>
           <button type="button" className="kira-header-native-action" title={text.tray} aria-label={text.tray}
-            disabled={!trayAvailable} onClick={() => {
-              const ok = window.kiraShell?.hideToTray?.() === true;
-              if (!ok) setError(text.trayUnavailable);
+            disabled={!trayAvailable} onClick={async () => {
+              try {
+                const ok = await callShell("hideToTray");
+                if (!ok) setError(text.trayUnavailable);
+              } catch {
+                setError(text.trayUnavailable);
+              }
             }}>⌄</button>
         </div>
       </header>
