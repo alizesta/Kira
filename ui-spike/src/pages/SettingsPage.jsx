@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { SettingsWorkspace } from "@kira/settings";
 import { createQWebChannelSettingsClient } from "@kira/settings/bridge-client";
+import { createQWebChannelDomainClient } from "@kira/settings/domain-client";
 import { GlassSurface } from "../glass/GlassSurface.jsx";
 import { useI18n } from "@kira/i18n";
 
@@ -19,6 +20,7 @@ const copy = {
 
 export default function SettingsPage({ lang = "en" }) {
   const [client, setClient] = useState(null);
+  const [domainClient, setDomainClient] = useState(null);
   const [characterId, setCharacterId] = useState(undefined);
   const [error, setError] = useState("");
   const { setLocale } = useI18n();
@@ -35,6 +37,7 @@ export default function SettingsPage({ lang = "en" }) {
 
       const settingsClient = createQWebChannelSettingsClient(bridge);
       setClient(settingsClient);
+      setDomainClient(createQWebChannelDomainClient(bridge));
       setError("");
       void settingsClient.get(["active_character_id", "ui_lang"]).then(snapshot => {
         if (active) {
@@ -55,7 +58,7 @@ export default function SettingsPage({ lang = "en" }) {
     };
   }, [t.connectionFailed, setLocale]);
 
-  if (!client) {
+  if (!client || !domainClient) {
     return <section className="preview-page" aria-live="polite">
       <GlassSurface className="preview-card">
         <h1>{t.title}</h1>
@@ -66,6 +69,6 @@ export default function SettingsPage({ lang = "en" }) {
 
   return <section className="settings-page">
     {error && <p className="settings-page__error" role="alert">{error}</p>}
-    <SettingsWorkspace client={client} characterId={characterId} />
+    <SettingsWorkspace client={client} domainClient={domainClient} characterId={characterId} />
   </section>;
 }
