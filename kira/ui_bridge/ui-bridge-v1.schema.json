@@ -1656,6 +1656,27 @@
         "character_id"
       ],
       "additionalProperties": false
+    },
+    "chat.export_transcript": {
+      "description": "Export the complete plain-text transcript of a conversation owned by the supplied character.",
+      "type": "object",
+      "properties": {
+        "conversation_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "character_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        }
+      },
+      "required": [
+        "conversation_id",
+        "character_id"
+      ],
+      "additionalProperties": false
     }
   },
   "x-kira-events": [
