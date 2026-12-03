@@ -248,19 +248,21 @@ L0  Platform: host (QtWebEngine/WebView2) · capabilities · DPI · GPU tier · 
 
 **Implementation progress (2026-12-03, Agent takeover)**
 - Retained the existing Core `SettingSpec` catalog/store/application service, per-character isolation, schema migration, secure secret write path, metadata-only settings events, safe export and group reset.
-- Completed the reusable bilingual settings workspace with scalar, enum, range, string, array and structured-object editors; fixed character-resource newline parsing and kept credentials out of ordinary reads/exports.
-- Provider/route domain editor supports route model/enabled changes, default/manual selection and failover. Provider `enabled`, `base_url` and `label` edits now go through `providers.update_provider`; other catalogued provider fields use the settings service, and API keys use the secret-only path.
-- Character profile editor supports list/create/update/delete/activate and now checks Core mutation results before reporting success.
-- Eye/Vision panel shows the persisted Eye Mode profile and desktop-capture setting, reads actual Core capture permissions, and applies a runtime processing mode only after explicit selection (no fabricated default mode).
-- News panel reads/refreshes the selected character's feed; feed enablement, refresh interval and health region remain editable through the typed settings controls.
-- Skills registry supports per-character enablement and shared-library uninstall with mutation-result checks.
-- Help/About now actually renders the diagnostics panel; it reads both the diagnostics snapshot and MCP registry on explicit user request.
-- Provider, route, character, vision, news, skills and diagnostics operations use existing allowlisted Bridge commands. No new dependency was added.
+- Completed the reusable bilingual settings workspace with scalar, enum, range, string, string-array and structured-object editors; added guided character voice/resource and confirmed health-region editors. Credentials remain excluded from ordinary settings reads and exports.
+- Connections now supports Provider create/update/enable/remove and Route create/update/enable/remove, default/manual selection, failover, model selection and bounded timeout/cooldown. Removing a custom Provider also removes its attached Routes; built-in Providers cannot be deleted.
+- New Provider creation never sends an API key in the provider-create payload. Keys use the dedicated secret command; provider snapshots expose only `has_api_key` and redact URL user-info, query and fragment data.
+- Added allowlisted Bridge commands for Provider and Route lifecycle operations. The canonical JSON Schema, generated Python payload models, generated TypeScript contracts and Settings domain-command union were synchronized. The generated contract outputs were compared against the schema-derived output.
+- Character profile editor supports list/create/update/delete/activate. Provider, Route and character mutations persist through the canonical Settings application service instead of remaining only in the in-memory settings map.
+- Skills now call the actual `SharedSkillsApplicationService` API; per-character enablement and shared-library uninstall use its own persistence path.
+- Eye/Vision panel shows persisted Eye Mode and desktop-capture preferences, reads actual capture permissions, and exposes only Core-supported modes (`economic`, `smart`, `fast`).
+- NewsFeedService is now composed into the WebShell Bridge with the existing character profile and provider-router factories, scheduled according to News settings, stopped on application shutdown, and treated as optional so feed storage failure does not prevent chat startup. News refresh remains an explicit UI action.
+- Help/About reads diagnostics and MCP registry metadata only after an explicit request. No new npm or Python dependency was added.
+- Source-level checks confirmed the generated Bridge outputs match the JSON Schema and that the new Settings commands are present in the client, dispatcher and UI. These checks are not a substitute for runtime tests.
 - No tests, typecheck, frontend build, npm install, app launch, Windows/Qt validation or GitHub Actions were run, per UR-10.
 
 **Still remaining before Task 5 can be marked DONE**
-- Owner-run persistence round-trips for the complete legacy settings inventory, including provider configuration, character-scoped values, secrets and reset/export redaction.
-- Build and launch the owner bundle; verify real QWebChannel commands, apply modes, route/provider mutations and Windows persistence.
+- Owner-run persistence round-trips for the complete legacy settings inventory, including Provider configuration, character-scoped values, secrets, migrations and reset/export redaction.
+- Build and launch the owner bundle; verify real QWebChannel commands, apply modes, Provider/Route/character/Skills mutations, scheduled News behavior and Windows persistence.
 - Review owner Persian RTL / English LTR screenshots and responsive behavior.
 - Run owner-managed tests, Bridge codegen check, typecheck/build and Windows QWebChannel/WebEngine validation. Per UR-10, agents have **not** run tests, builds, npm install, app launch or GitHub Actions.
 
