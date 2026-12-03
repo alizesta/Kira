@@ -1,0 +1,304 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://kira.local/schemas/v1/evidence.schema.json",
+  "title": "KSE Evidence and Evaluation Contracts v1",
+  "$defs": {
+    "Sensitivity": {
+      "type": "string",
+      "enum": [
+        "PUBLIC",
+        "INTERNAL",
+        "PRIVATE",
+        "SECRET_REFERENCE"
+      ]
+    },
+    "EventEnvelope": {
+      "type": "object",
+      "properties": {
+        "schema_version": {
+          "const": "1.0"
+        },
+        "event_id": {
+          "$ref": "common.schema.json#/$defs/Identifier"
+        },
+        "aggregate_type": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "aggregate_id": {
+          "$ref": "common.schema.json#/$defs/Identifier"
+        },
+        "sequence": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "event_type": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "event_schema_version": {
+          "type": "string",
+          "pattern": "^[0-9]+\\.[0-9]+$"
+        },
+        "producer": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "occurred_at": {
+          "$ref": "common.schema.json#/$defs/Timestamp"
+        },
+        "correlation_id": {
+          "$ref": "common.schema.json#/$defs/Identifier"
+        },
+        "causation_id": {
+          "$ref": "common.schema.json#/$defs/Identifier"
+        },
+        "sensitivity": {
+          "$ref": "#/$defs/Sensitivity"
+        },
+        "payload_ref": {
+          "$ref": "common.schema.json#/$defs/EvidenceRef"
+        },
+        "idempotency_key": {
+          "$ref": "common.schema.json#/$defs/Identifier"
+        }
+      },
+      "required": [
+        "schema_version",
+        "event_id",
+        "aggregate_type",
+        "aggregate_id",
+        "sequence",
+        "event_type",
+        "event_schema_version",
+        "producer",
+        "occurred_at",
+        "correlation_id",
+        "sensitivity"
+      ],
+      "additionalProperties": false
+    },
+    "RepairRecord": {
+      "type": "object",
+      "properties": {
+        "schema_version": {
+          "const": "1.0"
+        },
+        "record_id": {
+          "$ref": "common.schema.json#/$defs/Identifier"
+        },
+        "fault_signature": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 512
+        },
+        "component": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "source_revision": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "platform": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "environment_scope": {
+          "type": "object",
+          "maxProperties": 32
+        },
+        "evidence_refs": {
+          "type": "array",
+          "items": {
+            "$ref": "common.schema.json#/$defs/EvidenceRef"
+          },
+          "minItems": 1,
+          "maxItems": 128
+        },
+        "reproduction": {
+          "type": "string",
+          "maxLength": 4096
+        },
+        "confidence": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "preconditions": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 1024
+          },
+          "maxItems": 64
+        },
+        "permitted_action": {
+          "type": "string",
+          "maxLength": 256
+        },
+        "patch_sha256": {
+          "$ref": "common.schema.json#/$defs/Sha256"
+        },
+        "validation_refs": {
+          "type": "array",
+          "items": {
+            "$ref": "common.schema.json#/$defs/EvidenceRef"
+          },
+          "maxItems": 128
+        },
+        "regression_refs": {
+          "type": "array",
+          "items": {
+            "$ref": "common.schema.json#/$defs/EvidenceRef"
+          },
+          "maxItems": 128
+        },
+        "rollback_result": {
+          "type": "string",
+          "enum": [
+            "NOT_ATTEMPTED",
+            "RESTORED",
+            "PARTIAL",
+            "FAILED"
+          ]
+        },
+        "provenance": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 512
+        },
+        "approval_state": {
+          "type": "string",
+          "enum": [
+            "CANDIDATE",
+            "EVIDENCE_BACKED",
+            "OWNER_APPROVED",
+            "ALLOWLISTED",
+            "DEPRECATED",
+            "REVOKED"
+          ]
+        },
+        "created_at": {
+          "$ref": "common.schema.json#/$defs/Timestamp"
+        },
+        "expires_at": {
+          "$ref": "common.schema.json#/$defs/Timestamp"
+        },
+        "correlation_id": {
+          "$ref": "common.schema.json#/$defs/Identifier"
+        }
+      },
+      "required": [
+        "schema_version",
+        "record_id",
+        "fault_signature",
+        "component",
+        "source_revision",
+        "platform",
+        "evidence_refs",
+        "confidence",
+        "preconditions",
+        "provenance",
+        "approval_state",
+        "created_at",
+        "correlation_id"
+      ],
+      "additionalProperties": false
+    },
+    "EvaluationResult": {
+      "type": "object",
+      "properties": {
+        "schema_version": {
+          "const": "1.0"
+        },
+        "evaluation_id": {
+          "$ref": "common.schema.json#/$defs/Identifier"
+        },
+        "corpus_id": {
+          "$ref": "common.schema.json#/$defs/Identifier"
+        },
+        "corpus_version": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "scenario_id": {
+          "$ref": "common.schema.json#/$defs/Identifier"
+        },
+        "source_revision": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "environment": {
+          "type": "string",
+          "maxLength": 256
+        },
+        "expected_outcome": {
+          "type": "string",
+          "maxLength": 1024
+        },
+        "observed_outcome": {
+          "type": "string",
+          "maxLength": 1024
+        },
+        "result": {
+          "type": "string",
+          "enum": [
+            "PASS",
+            "FAIL",
+            "INCONCLUSIVE",
+            "NOT_RUN"
+          ]
+        },
+        "metrics": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "number"
+          },
+          "maxProperties": 64
+        },
+        "evidence_refs": {
+          "type": "array",
+          "items": {
+            "$ref": "common.schema.json#/$defs/EvidenceRef"
+          },
+          "maxItems": 128
+        },
+        "autonomy_gate": {
+          "type": "string",
+          "enum": [
+            "NO_CHANGE",
+            "ELIGIBLE_FOR_REVIEW",
+            "REJECTED"
+          ]
+        },
+        "evaluated_at": {
+          "$ref": "common.schema.json#/$defs/Timestamp"
+        },
+        "correlation_id": {
+          "$ref": "common.schema.json#/$defs/Identifier"
+        }
+      },
+      "required": [
+        "schema_version",
+        "evaluation_id",
+        "corpus_id",
+        "scenario_id",
+        "source_revision",
+        "expected_outcome",
+        "observed_outcome",
+        "result",
+        "metrics",
+        "evidence_refs",
+        "autonomy_gate",
+        "evaluated_at",
+        "correlation_id"
+      ],
+      "additionalProperties": false
+    }
+  }
+}
