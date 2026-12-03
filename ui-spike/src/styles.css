@@ -260,3 +260,10 @@ footer{max-width:1540px;margin:15px auto 0;display:flex;justify-content:space-be
 .kira-dialog-action.is-primary { border-color: rgba(115,206,225,.4); color: #f0fbff; background: rgba(50,132,160,.38); }
 .kira-dialog-action.is-danger { border-color: rgba(255,120,150,.36); color: #ffdbe4; background: rgba(150,45,80,.28); }
 .kira-dialog-action:focus-visible,.kira-dialog__close:focus-visible { outline: 2px solid var(--cyan); outline-offset: 2px; }
+
+.kira-activity-card > strong { display: block; margin: 10px 0; color: #e9dfff; font-size: 11px; }
+.kira-activity-open { padding: 4px 8px; border: 1px solid color-mix(in srgb, var(--cyan), transparent 72%); border-radius: 8px; color: #bceef5; background: color-mix(in srgb, var(--cyan), transparent 92%); font-size: 8px; cursor: pointer; }
+.kira-activity-row { display: flex; align-items: flex-start; gap: 8px; padding: 7px 0; border-top: 1px solid color-mix(in srgb, var(--violet), transparent 86%); }
+.kira-activity-row > span { flex: 0 0 14px; color: var(--cyan); font-size: 11px; }
+.kira-activity-row small { color: #b8aecb; font-size: 9px; line-height: 1.6; overflow-wrap: anywhere; }
+.kira-code-activity-list { display: grid; gap: 2px; }
