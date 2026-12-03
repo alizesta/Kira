@@ -68,18 +68,28 @@ function readFileAsBase64(file) {
 function normalizeMessage(item, index) {
   const roleValue = String(item?.role || item?.speaker || item?.author || item?.type || "").toLowerCase();
   const role = roleValue.includes("user") || roleValue === "human" ? "user" : "assistant";
-  const text = item?.text ?? item?.content ?? item?.message ?? item?.body ?? "";
   const metadata = item?.metadata && typeof item.metadata === "object" ? item.metadata : {};
+  const rawText = item?.text ?? item?.content ?? item?.message ?? item?.body ?? "";
+  const contentText = typeof rawText === "string" ? rawText : String(rawText ?? "");
   const attachmentItems = Array.isArray(item?.attachments) ? item.attachments :
     Array.isArray(metadata.attachments) ? metadata.attachments : [];
-  const normalizedAttachments = attachmentItems.map((attachment, attachmentIndex) => ({
-    name: String(attachment?.name || attachment?.filename || "attachment-" + (attachmentIndex + 1)),
-    kind: String(attachment?.kind || "file")
-  }));
+  const storedMarkers = [...contentText.matchAll(/\[(فایل|تصویر) ضمیمه:\s*([^\]]+)\]/g)];
+  const normalizedAttachments = attachmentItems.length > 0
+    ? attachmentItems.map((attachment, attachmentIndex) => ({
+      name: String(attachment?.name || attachment?.filename || "attachment-" + (attachmentIndex + 1)),
+      kind: String(attachment?.kind || "file")
+    }))
+    : storedMarkers.map(match => ({
+      name: String(match[2] || "attachment"),
+      kind: match[1] === "تصویر" ? "image" : "file"
+    }));
+  const originalText = typeof metadata.original_text === "string"
+    ? metadata.original_text
+    : contentText.split(/\n\n\[(?:فایل|تصویر) ضمیمه:/, 1)[0];
   return {
     id: String(item?.id ?? item?.message_id ?? item?.uuid ?? "message-" + index),
     role,
-    text: typeof text === "string" ? text : String(text ?? ""),
+    text: originalText,
     turnId: String(metadata.turn_id || metadata.request_id || item?.turn_id || item?.turnId || item?.request_id || ""),
     attachments: normalizedAttachments,
     attachmentCount: normalizedAttachments.length || Number(metadata.attachment_count || item?.attachmentCount || 0) || (metadata.has_attachments ? 1 : 0),
@@ -688,7 +698,10 @@ export default function ChatWorkspace({ locale = "fa" }) {
         setActiveConversationId(conversationId);
         activeConversationRef.current = conversationId;
       }
-      const submittedAttachments = attachments.map(({ kind, name, b64 }) => ({ kind, name, b64 }));
+      const submittedAttachments = attachments.map(({ kind, name, b64, text }) => ({
+        kind, name, ...(typeof b64 === "string" ? { b64 } : {}),
+        ...(typeof text === "string" ? { text } : {})
+      }));
       const optimistic = {
         id: "pending-" + Date.now(), role: "user", text: messageText, createdAt: null, pending: true,
         attachmentCount: attachments.length, attachments: attachments.map(item => ({ name: item.name, kind: item.kind }))
@@ -745,11 +758,50 @@ export default function ChatWorkspace({ locale = "fa" }) {
       setError(fa ? "پیام کاربر برای این نوبت در تاریخچه پیدا نشد." : "The user message for this turn was not found.");
       return;
     }
-    if (userMessage.attachmentCount > 0) {
-      setError(fa ? "ویرایش یا تولید دوباره نوبت‌های دارای پیوست در حال حاضر پشتیبانی نمی‌شود؛ متن و فایل‌ها را در پیام تازه دوباره ارسال کن." : "Editing or regenerating turns with attachments is not supported; resend the text and files as a new message.");
-      return;
-    }
     try {
+      let restoredAttachments = [];
+      if (userMessage.attachmentCount > 0) {
+        const payload = await call("chat.get_turn_attachments", {
+          session_id: activeSessionRef.current,
+          character_id: activeCharacterRef.current,
+          conversation_id: activeConversationRef.current,
+          turn_id: message.turnId
+        }, activeCharacterRef.current);
+        if (!Array.isArray(payload) || payload.length !== userMessage.attachmentCount) {
+          throw new Error(fa
+            ? "محتوای اصلی همه پیوست‌ها در دسترس نیست؛ فایل‌ها را در پیام تازه دوباره بارگذاری کن."
+            : "The original payload for every attachment is not available. Reattach the files in a new message.");
+        }
+        let restoredBytes = 0;
+        restoredAttachments = payload.map((item, index) => {
+          const kind = String(item?.kind || "");
+          const name = String(item?.name || "attachment-" + (index + 1));
+          const size = Number(item?.size || 0);
+          if (!["image", "file", "text"].includes(kind) || !Number.isFinite(size) || size <= 0) {
+            throw new Error(fa ? "اطلاعات پیوست ذخیره‌شده معتبر نیست." : "Stored attachment metadata is invalid.");
+          }
+          const limit = kind === "image" ? MAX_IMAGE_ATTACHMENT_BYTES : MAX_FILE_ATTACHMENT_BYTES;
+          if (size > limit) throw new Error(fa ? "حجم پیوست از حد مجاز بیشتر است." : "An attachment exceeds its supported size.");
+          const b64 = typeof item?.b64 === "string" ? item.b64 : "";
+          const text = typeof item?.text === "string" ? item.text : undefined;
+          if ((kind === "image" || kind === "file") && !b64) {
+            throw new Error(fa ? "محتوای پیوست قابل بازیابی نیست." : "The attachment payload could not be restored.");
+          }
+          if (kind === "text" && text === undefined) {
+            throw new Error(fa ? "محتوای متنی پیوست قابل بازیابی نیست." : "The text attachment could not be restored.");
+          }
+          restoredBytes += size;
+          return {
+            id: "restored-" + message.turnId + "-" + index,
+            name, kind, b64, text, size,
+            mime: String(item?.mime || (kind === "image" ? "image/jpeg" : kind === "text" ? "text/plain" : "application/octet-stream"))
+          };
+        });
+        if (restoredBytes > MAX_ATTACHMENT_TOTAL_BYTES) {
+          throw new Error(fa ? "مجموع حجم پیوست‌ها از حد مجاز بیشتر است." : "Combined attachment size exceeds the supported limit.");
+        }
+      }
+
       const roles = action === "edit" ? ["user", "assistant"] : ["assistant"];
       const deleted = await call("chat.delete_turn_messages", {
         session_id: activeSessionRef.current,
@@ -762,7 +814,10 @@ export default function ChatWorkspace({ locale = "fa" }) {
       await loadMessages(activeCharacterRef.current, activeConversationRef.current);
       if (action === "edit") {
         setDraft(userMessage.text);
-        setStatusMessage(fa ? "نوبت قبلی حذف شد؛ متن برای ویرایش در کادر پیام قرار گرفت." : "Previous turn removed; its text is ready to edit.");
+        setAttachments(restoredAttachments);
+        setStatusMessage(fa
+          ? "نوبت قبلی حذف شد؛ متن و پیوست‌ها برای ویرایش در کادر پیام قرار گرفتند."
+          : "Previous turn removed; its text and attachments are ready to edit.");
         return;
       }
       setBusy(true);
@@ -774,8 +829,13 @@ export default function ChatWorkspace({ locale = "fa" }) {
         conversation_id: activeConversationRef.current,
         text: userMessage.text,
         voice: false,
+        attachments: restoredAttachments.map(({ kind, name, b64, text }) => ({
+          kind, name, ...(typeof b64 === "string" && b64 ? { b64 } : {}),
+          ...(typeof text === "string" ? { text } : {})
+        })),
         metadata: { replace_user: true, turn_id: message.turnId }
       }, activeCharacterRef.current);
+      if (result?.accepted === false) throw new Error(fa ? "هسته درخواست تولید دوباره را نپذیرفت." : "Core rejected the regeneration request.");
       const requestId = String(result?.request_id || result?.requestId || "");
       if (requestId) {
         setActiveRequestId(requestId);
