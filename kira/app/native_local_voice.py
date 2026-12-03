@@ -139,6 +139,7 @@ class NativeLocalVoiceListener:
                     runtime.set_muted(True)
             self._ready.set()
             self._emit("state", "listening")
+            next_level_at = 0.0
             while not self._stop.is_set():
                 with self._runtime_lock:
                     current = self._runtime
@@ -172,9 +173,11 @@ class NativeLocalVoiceListener:
                     elif kind in {"synthesis_failed", "playback_error", "synthesis_cancelled", "playback_cancelled"}:
                         self._playback_finish_pending = True
                     elif kind in {"error", "asr_error"}:
+                        self._playback_finish_pending = True
                         code = str(event.get("code") or "native_voice_error")
                         self._emit("error", f"[{code}] {message or 'Native Local Voice failed'}")
                     elif kind == "device_lost":
+                        self._playback_finish_pending = True
                         self._emit("error", f"[device_lost] {message or 'Audio device disconnected'}")
                 with self._runtime_lock:
                     active_runtime = self._runtime
@@ -184,11 +187,14 @@ class NativeLocalVoiceListener:
                     if self._playback_active:
                         self._playback_active = False
                         self._emit("playback_finished")
-                try:
-                    levels = self.poll_levels()
-                    self._emit("level", float(levels.get("output_level", 0.0)))
-                except Exception:
-                    pass
+                now = time.monotonic()
+                if now >= next_level_at:
+                    try:
+                        levels = self.poll_levels()
+                        self._emit("level", float(levels.get("output_level", 0.0)))
+                    except Exception:
+                        pass
+                    next_level_at = now + 0.05
                 self._stop.wait(0.01)
         except BaseException as exc:
             self._runtime_error = exc
@@ -207,6 +213,10 @@ class NativeLocalVoiceListener:
                     runtime.close()
                 except Exception:
                     pass
+            if self._playback_active:
+                self._playback_active = False
+                self._playback_finish_pending = False
+                self._emit("playback_finished")
             self._emit("state", "stopped")
             self._emit("finished")
 
@@ -305,7 +315,11 @@ class NativeLocalVoiceListener:
             volume_milli = 900
         emotion_ids = emotion.get("emotions", ()) if isinstance(emotion, dict) else emotion
         intensity = emotion.get("intensity") if isinstance(emotion, dict) else None
-        prosody = resolve_prosody(emotion_ids or (), intensity)
+        if isinstance(emotion_ids, str):
+            emotion_ids = (emotion_ids,)
+        elif not isinstance(emotion_ids, (list, tuple, set)):
+            emotion_ids = ()
+        prosody = resolve_prosody(emotion_ids, intensity)
         try:
             pitch_milli = max(-550, min(550, int(round(float(prosody.get("pitch_semitones", 0.0)) * 1000))))
         except (TypeError, ValueError, OverflowError):
