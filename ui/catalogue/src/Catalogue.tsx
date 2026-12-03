@@ -33,7 +33,7 @@ export function Catalogue() {
     <section className="catalogue__toolbar" aria-label={fa ? "تنظیمات پیش‌نمایش" : "Preview settings"}>
       <label>{fa ? "شخصیت" : "Character"}<select value={character} onChange={event => setCharacter(event.target.value as CharacterId)}>{chars.map(id => <option key={id} value={id}>{id}</option>)}</select></label>
       <label>{fa ? "رده شیشه" : "Glass tier"}<select value={tier} onChange={event => setTier(event.target.value as GlassTier)}>{tiers.map(value => <option key={value}>{value}</option>)}</select></label>
-      <span className="catalogue__tier-note">{tier === "refraction" || tier === "dispersion" ? (fa ? "فعلاً با ظاهر Frost؛ اپتیک واقعی در مرحله Glisse" : "Frost fallback; optical effect awaits Glisse integration") : ""}</span>
+      <span className="catalogue__tier-note">{tier === "refraction" || tier === "dispersion" ? (fa ? "اپتیک Glisse؛ نیازمند تأیید روی میزبان نهایی" : "Glisse optics; pending final host validation") : ""}</span>
     </section>
 
     <GlassTabs label={fa ? "گروه اجزا" : "Component groups"} items={[
