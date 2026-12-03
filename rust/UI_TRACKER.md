@@ -3,7 +3,7 @@
 > **Scope:** Rebuild Kira's user interface from scratch on the best-suited technology, keeping the current chat page look (or improving it) and giving every other page the same **matte frosted-glass + neon** language. Covers the architecture, tabs/navigation, settings and the Voice settings page. Companion to [`PROJECT_TRACKER.md`](PROJECT_TRACKER.md) (rules 1–18 apply; testing is owner-managed, rule 6).
 > **Rule 10 is lifted only for the tasks in this file.** The 3D/animated avatar is **out of scope for now**; the UI reserves a slot for it (see A5).
 > **Voice architecture:** [`VOICE_RUST_ARCHITECTURE_FA.md`](VOICE_RUST_ARCHITECTURE_FA.md).
-> **Last Updated:** 2026-12-02 · **Status of this file:** decision proposal + task plan; no UI code has been changed. The platform choice is gated by UI Task G0.
+> **Last Updated:** 2026-12-03 · **Status of this file:** implementation is underway. Completed-code, owner-validation and sequencing-waiver states are recorded separately per task.
 
 ---
 
@@ -228,13 +228,28 @@ L0  Platform: host (QtWebEngine/WebView2) · capabilities · DPI · GPU tier · 
 
 ## UI Task 5 — Settings Framework & Pages
 
-**Status:** [~] IN PROGRESS — @Hana; SETTINGS CATALOG / STORE FOUNDATION
+**Status:** [~] IN PROGRESS — @Hana; CORE SETTINGS SERVICE + REUSABLE UI WORKSPACE IMPLEMENTED; DOMAIN PAGE MIGRATION / WEB SHELL REGISTRATION PENDING.
 
 **Scope**
 - `SettingSpec`/store/migrations/search/apply-mode/reset/export in Core and UI; migrate pages one per change: Appearance (glass mode and tier, glow, reduce transparency/motion), Assistant/AI, Characters, Connections (providers), Eye/Vision, News, Preferences, Skills, Help. **Voice** follows Part C.
 
-**Acceptance criteria**
-- All legacy keys round-trip; per-character scoping preserved; secrets never exported by default; owner-run key round-trip tests.
+**Implementation progress (2026-12-03, Hana)**
+
+- Added `kira/settings_catalog.py`: derives typed `SettingSpec` metadata from the canonical `settings_schema.DEFAULTS`, choices and ranges. Includes group, scope, sensitivity and `live | next_use | restart` apply-mode metadata; provider settings are registered by their concrete provider IDs.
+- Added `kira/settings_store.py` and `SettingsApplicationService`: catalog/search/read/write, type/range/choice validation, per-character settings isolation by `character_id`, separate secret writes, section/key reset, safe export and metadata-only change subscriptions. Mutable Core settings are not exposed through the service facade.
+- Composed the service into `WindowPresentationContext` using the existing settings mapping and `save_settings` persistence path; no second settings file or parallel defaults store was introduced.
+- Extended the versioned UI Bridge schema with `settings.catalog`, `settings.search`, `settings.reset` and `settings.export`; regenerated and source-compared the Python and TypeScript contracts against the canonical schema. Existing `settings.get`, `settings.set` and `settings.set_secret` now use the new service bindings.
+- Added metadata-only `settings_changed` event forwarding with teardown on bridge shutdown. Changed values and credentials are not included in the event payload.
+- Added schema v9→v10 migration for accessibility preferences; added persisted `appearance.glass_tier` choices (`flat`, `frost`, `refraction`, `dispersion`). Existing unknown user settings remain in the shared settings mapping when known settings are updated.
+- Added `@kira/settings`: searchable bilingual group workspace, glass controls for booleans/enums/numbers/strings, safe password-only credential editing, group reset and credential-redacted JSON export. Added Qt WebChannel callback adapter using the actual `dispatch(raw_request, callback)` contract.
+- Exported registerable page components for Appearance, Assistant/AI, Characters, Connections, Eye/Vision, News, Preferences, Skills and Help/About. Voice is intentionally kept in Part C. Added package integration notes and scalar-read batching to stay below the bridge request limit.
+- Added owner-run regression coverage in `tests/test_settings_application.py`, `tests/test_ui_bridge_dispatcher.py` and `tests/test_config.py` for validation, character isolation, secret-safe export, migration, reset, Bridge commands and event teardown.
+
+**Still remaining before Task 5 can be marked DONE**
+- Register the new page components in the actual WebShell frontend bundle and replace the Settings Preview route; the current `ui-spike` route is still deliberately read-only.
+- Replace generic read-only array/object editors with domain-aware controls: provider/route management, character profile management, vision/eye controls, news configuration, skills registry and diagnostics/help metadata.
+- Verify persistence round-trips for the full legacy settings inventory, confirm each existing page's settings mapping and apply behavior, and perform owner Persian RTL / English LTR review.
+- Run owner-managed tests, bridge codegen check, typecheck/build and Windows QWebChannel/WebEngine validation. Per UR-10, agents have **not** run tests, builds, npm install, app launch or GitHub Actions.
 
 ## UI Task 6 — Remaining Surfaces
 
