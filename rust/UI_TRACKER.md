@@ -333,21 +333,29 @@ L0  Platform: host (QtWebEngine/WebView2) · capabilities · DPI · GPU tier · 
  
 ## UI Task 8 — Performance & Windows Acceptance
 
-**Status:** [~] IN PROGRESS — @Hana; MEASUREMENT HARNESS / OWNER WINDOWS RUN PENDING.
+**Status:** [~] MEASUREMENT TOOLING IMPLEMENTED — OWNER WINDOWS MEASUREMENTS / ACCEPTANCE PENDING — @Hana.
 
 **Dependencies:** UI Tasks 4, 5, 6 and 7 have code implementations recorded. Tasks 4 and 5 still require their separate owner runtime/persistence acceptance; this task does not waive those gates.
 
 **Scope**
 - Owner-run measurements on the reference machine: startup, idle CPU/GPU (visible and hidden), frame time (scroll/typing/page switch), streaming chat, memory, DPI 100/125/150 %, each glass tier and flat, long-session soak.
 
-**Implementation plan**
-- Add an opt-in in-app browser performance recorder (startup/navigation metadata, frame intervals, long tasks, typing/scroll/page-switch and streaming event-to-frame timings) with downloadable JSON output.
-- Add an owner-run Windows process sampler for CPU, working set/private bytes, process age and per-process GPU engine utilization, plus OS/display/DPI/driver metadata.
-- Document a repeatable workload matrix for legacy-vs-web, visibility, glass tiers, DPI and soak runs. No measurement result is accepted until captured on the owner machine.
+**Implementation (2026-12-03, Hana)**
+- Added an opt-in Performance control to the Web UI. The capture panel closes during recording and can be reopened with Ctrl+Alt+Shift+P.
+- Browser report records animation-frame intervals and P50/P95/P99/max, nominal 16.7/33.3 ms frame-budget counts, Long Task and Event Timing durations when supported, typing/scroll/navigation event-to-frame latency, real Core stream chunk count/rate and chunk-to-frame latency, visibility transitions, navigation/paint timing, JS heap when exposed, viewport, devicePixelRatio, locale/direction, glass tier and reduced-effect state. It does not capture chat text or attachments.
+- Added a measurement-only Flat / Frost / Glisse Refraction tier switch. Flat uses opaque surfaces, Frost uses blur-only surfaces, and Refraction uses the Glisse Glass adapter over the explicitly marked local backdrop; owner must visually confirm refraction rather than infer it from the selector.
+- Added `ui-spike/Measure-WindowsHost.ps1` to sample process CPU, working set/private bytes, threads/handles, process age and per-process GPU Engine counters; environment JSON captures Windows build, CPU/RAM, GPU/driver, system DPI, Python/PySide6/Qt/QtWebEngine when available, WebView2/Node and PowerShell versions. The script outputs raw CSV, environment metadata and P50/P95/P99 summary JSON. GPU engine sums are explicitly not whole-adapter utilization.
+- Added `docs/UI_PERFORMANCE_PROTOCOL.md` with matched workload matrix for startup, idle visible/hidden, scroll, typing, navigation, real streaming, Flat/Frost/Refraction, 100/125/150% DPI, legacy-vs-web and 30-minute soak. It includes a results ledger that remains OWNER PENDING.
+- No new dependency was added.
+
+**Owner measurements / acceptance pending**
+- Run on the reference Windows machine with environment and workload details; retain browser JSON, Windows CSV, environment JSON and summary JSON for every run.
+- Record cold-launch-to-usable duration, compare legacy Qt and Web UI under the same workload, visually verify live Refraction, and record Windows 100/125/150% DPI behavior.
+- Complete keyboard/resize/RTL screenshots as part of the Windows visual review. No host/performance target is marked passed until actual measurements are supplied.
+- Source review only. No tests, npm install, frontend build, app launch, Windows sampler execution or GitHub Actions were run, per UR-10 / PROJECT_TRACKER rule 6.
 
 **Acceptance criteria**
-- Results with environment, host versions, tool versions, sampling interval and workload recorded; targets not reported as achieved without measurements (rule 15).
-- Owner-run validation is pending. Agents must not run the app, build, tests or CI (UR-10 / PROJECT_TRACKER rule 6).
+- Results with environment and workload recorded; targets not reported as achieved without measurements (rule 15).
 
 ## UI Task 9 — Cutover & Legacy Retirement
 
