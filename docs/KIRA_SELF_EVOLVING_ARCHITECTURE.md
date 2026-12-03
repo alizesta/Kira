@@ -47,6 +47,22 @@ Any failed gate leads to `ROLLBACK → REPORT`. A deployment is not successful m
 
 The tracker assigns a single primary agent role to each task: Architecture, Runtime/Observability, Security/Sandbox, Coding Agent, Validation, Recovery/Deployment, Repair, Update/Dependencies, Optimization, and Orchestration. Agents must claim tasks, avoid overlapping file ownership, record dependencies, and hand off concrete artifacts rather than status-only notes.
 
+
+## 6. Language and runtime allocation
+
+The approved baseline is **hybrid Python + Rust**, not a wholesale rewrite.
+
+- **Python** owns application intelligence and orchestration: model/provider integration, reasoning and planning, coding-agent workflows, repository intelligence, diagnostics interpretation, repair planning, scheduling, checkpoints and approval workflows. It integrates with existing Kira application services.
+- **Rust** owns narrowly scoped, security-sensitive runtime primitives: the independent Recovery Supervisor, sandboxed process execution, capability enforcement, bounded OS/process controls, and integrity-sensitive activation/rollback primitives where isolation or memory safety provides a concrete benefit.
+- **Existing UI and Voice stacks** retain their current languages, frameworks and contracts. They are not migration targets for KSE.
+- **Shared services** such as indexing, repair, updates and optimization default to Python orchestration. Rust is used only when measured performance, process isolation or OS-control requirements justify it.
+- **Persistence** reuses the current storage layer where suitable. SQLite is a candidate for KSE operational metadata only (task state, checkpoints, index metadata and audit references); it must not replace character memory, conversation history or user data. KSE-00/KSE-01 must inspect existing storage before adding it.
+- **Cross-language contracts** are typed, explicit, versioned and JSON-compatible. Prefer existing PyO3 integration for justified in-process calls; use authenticated local IPC for the independent supervisor. Avoid duplicate bridges.
+- **Windows** is the primary owner-acceptance platform. Platform-specific code stays behind narrow adapters; Linux/container checks do not prove Windows behavior.
+- **Model providers** remain replaceable and provider-agnostic.
+
+KSE-00 must verify this allocation against the actual repository, dependencies, PyO3/IPC facilities and storage layer. KSE-01 formalizes the contracts. Any exception requires concrete evidence and an explicit owner decision. Agents must not initiate a broad language migration or add a new database/framework/IPC stack based only on preference.
+
 ## 6. Definition of done
 
 KSE is complete only when:
