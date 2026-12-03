@@ -519,3 +519,36 @@ footer{max-width:1540px;margin:15px auto 0;display:flex;justify-content:space-be
   }
   .app .backdrop .orb { filter: none; }
 }
+
+
+/* System high-contrast preference applies unless the app preference is explicit. */
+@media (prefers-contrast: more) {
+  :root[data-kira-contrast="normal"] .app .glass-surface,
+  :root[data-kira-contrast="normal"] .kira-chat-workspace .kira-conversation-rail,
+  :root[data-kira-contrast="normal"] .kira-chat-workspace .kira-chat-card,
+  :root[data-kira-contrast="normal"] .kira-chat-workspace .kira-profile-card,
+  :root[data-kira-contrast="normal"] .kira-chat-workspace .kira-info-card,
+  :root[data-kira-contrast="normal"] .kira-chat-workspace .kira-composer,
+  :root[data-kira-contrast="normal"] .kira-chat-workspace .kira-pending-attachment,
+  :root[data-kira-contrast="normal"] .kira-chat-workspace .kira-chat-stats article {
+    color: #fff !important;
+    background: #090909 !important;
+    border: 2px solid #fff !important;
+    box-shadow: none !important;
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+  }
+  :root[data-kira-contrast="normal"] .kira-chat-workspace .kira-message__body p,
+  :root[data-kira-contrast="normal"] .kira-chat-workspace :is(input, textarea, select) {
+    color: #fff !important;
+    background: #050505 !important;
+    border-color: #fff !important;
+  }
+  :root[data-kira-contrast="normal"] .kira-chat-workspace :is(small, .kira-eyebrow, .kira-message__meta, .kira-info-line, .kira-empty-hint, .kira-composer-footer, .kira-news-item small) {
+    color: #ededed !important;
+  }
+  :root[data-kira-contrast="normal"] .app :focus-visible {
+    outline: 3px solid #fff !important;
+    outline-offset: 3px !important;
+  }
+}
