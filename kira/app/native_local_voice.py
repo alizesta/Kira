@@ -217,6 +217,11 @@ class NativeLocalVoiceListener:
             tts_timeout = self._bounded_int(os.environ.get("KIRA_TTS_TIMEOUT_SECONDS", 120), 120, 5, 120)
         except Exception:
             threads, asr_timeout, tts_timeout = 4, 30, 120
+        try:
+            mic_gain = float(self.settings.get("mic_gain", 100)) / 100.0
+        except (TypeError, ValueError, OverflowError):
+            mic_gain = 1.0
+        mic_gain_milli = max(500, min(3000, int(round(mic_gain * 1000))))
         return kira_voice_tts_bridge.LocalVoiceRuntime(
             str(host_path),
             str(model_path),
@@ -232,6 +237,7 @@ class NativeLocalVoiceListener:
             asr_timeout,
             tts_timeout,
             1,
+            mic_gain_milli,
         )
 
     def start(self) -> None:
