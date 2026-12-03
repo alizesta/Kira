@@ -46,6 +46,7 @@ ALLOWED_SUFFIXES = frozenset({
     ".js", ".jsx", ".html", ".css", ".qss", ".bat", ".cmd", ".ps1",
 })
 SPECIAL_JSON = frozenset({"package.json", "tsconfig.json"})
+SPECIAL_RUNTIME_FILES = frozenset({".python-version", ".node-version", "rust-toolchain", "rust-toolchain.toml"})
 SPECIAL_TEXT = re.compile(r"^(?:requirements(?:[-_][a-z0-9_-]+)?\.txt|constraints(?:[-_][a-z0-9_-]+)?\.txt)$", re.I)
 PY_SYMBOLS = (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)
 RUST_SYMBOL = re.compile(r"\bpub\s+(?:async\s+)?(fn|struct|enum|trait|mod|type|const|static)\s+([A-Za-z_][A-Za-z0-9_]*)")
@@ -384,6 +385,8 @@ class SelfIntrospectionService:
             return False
         name = parts[-1]
         suffix = Path(name).suffix
+        if name in SPECIAL_RUNTIME_FILES:
+            return True
         if suffix == ".json":
             return name in SPECIAL_JSON or name.endswith(".schema.json")
         if suffix == ".txt":
@@ -421,6 +424,7 @@ class SelfIntrospectionService:
         suffix = Path(rel).suffix.casefold()
         name = Path(rel).name.casefold()
         kind = self._file_kind(rel)
+        runtime_versions = self._runtime_versions(rel, text)
 
         if suffix == ".py":
             try:
@@ -458,6 +462,7 @@ class SelfIntrospectionService:
             symbols=tuple(sorted(set(symbols), key=lambda s: (s.name.casefold(), s.line, s.kind))),
             imports=tuple(sorted(set(imports), key=lambda item: (item.module.casefold(), item.line))),
             is_entry_point=self._is_entry_point(rel),
+            runtime_versions=tuple(runtime_versions),
         ), diagnostics, ownership
 
     @staticmethod
@@ -470,9 +475,67 @@ class SelfIntrospectionService:
         } or name.startswith(("vite.config.", "webpack.config."))
 
     @staticmethod
+    def _runtime_versions(rel: str, text: str) -> list[RuntimeRef]:
+        name = Path(rel).name.casefold()
+        found: list[RuntimeRef] = []
+        if name in {"install.bat", "install.cmd"}:
+            for line_number, line in enumerate(text.splitlines(), 1):
+                match = re.search(r"(?i)Python\s+(3\.\d+)\s*/\s*(3\.\d+)", line)
+                if match:
+                    found.append(RuntimeRef("python", f"{match.group(1)}-{match.group(2)}", rel, line_number))
+        elif name == ".python-version":
+            version = text.strip().splitlines()[0].strip() if text.strip() else ""
+            if re.fullmatch(r"3\.\d+(?:\.\d+)?", version):
+                found.append(RuntimeRef("python", version, rel, 1))
+        elif name == ".node-version":
+            version = text.strip().splitlines()[0].strip() if text.strip() else ""
+            if re.fullmatch(r"v?\d+(?:\.\d+){0,2}", version):
+                found.append(RuntimeRef("node", version.lstrip("v"), rel, 1))
+        elif name == "rust-toolchain.toml":
+            try:
+                channel = tomllib.loads(text).get("toolchain", {}).get("channel", "")
+            except (tomllib.TOMLDecodeError, AttributeError):
+                channel = ""
+            if isinstance(channel, str) and re.fullmatch(r"(?:stable|beta|nightly|\d+\.\d+(?:\.\d+)?)(?:-[A-Za-z0-9.-]+)?", channel):
+                found.append(RuntimeRef("rust", channel, rel, 1))
+        elif name == "rust-toolchain":
+            channel = text.strip().splitlines()[0].strip() if text.strip() else ""
+            if re.fullmatch(r"(?:stable|beta|nightly|\d+\.\d+(?:\.\d+)?)(?:-[A-Za-z0-9.-]+)?", channel):
+                found.append(RuntimeRef("rust", channel, rel, 1))
+        elif name == "cargo.toml":
+            try:
+                data = tomllib.loads(text)
+            except tomllib.TOMLDecodeError:
+                return found
+            package = data.get("package") or {}
+            workspace_package = (data.get("workspace") or {}).get("package") or {}
+            version = package.get("rust-version") or workspace_package.get("rust-version")
+            if isinstance(version, str):
+                found.append(RuntimeRef("rust", version, rel, 1))
+        elif name == "package.json":
+            try:
+                engines = json.loads(text).get("engines") or {}
+            except (ValueError, TypeError):
+                return found
+            version = engines.get("node")
+            if isinstance(version, str) and len(version) <= 80:
+                found.append(RuntimeRef("node", version, rel, 1))
+        elif name == "pyproject.toml":
+            try:
+                project = tomllib.loads(text).get("project") or {}
+            except tomllib.TOMLDecodeError:
+                return found
+            version = project.get("requires-python")
+            if isinstance(version, str) and len(version) <= 80:
+                found.append(RuntimeRef("python", version, rel, 1))
+        return found
+
+    @staticmethod
     def _file_kind(rel: str) -> str:
         name = Path(rel).name.casefold()
         suffix = Path(rel).suffix.casefold()
+        if name in SPECIAL_RUNTIME_FILES:
+            return "runtime_manifest"
         if name in MANIFEST_NAMES or name in SPECIAL_JSON:
             return "package_manifest"
         if suffix == ".py":
