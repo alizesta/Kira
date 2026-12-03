@@ -167,7 +167,8 @@ Until KSE-04 is done, Kira never executes code she wrote; she only commits it af
 
 ## KSE-01 — Architecture Contracts & Capability Model
 
-**Status:** [~] IN PROGRESS — @Systems Architect  
+**Status:** [~] IN PROGRESS — @Systems Architect
+**Progress (2026-12-04):** Contract v1 schema bundle added under `kira/kse/schemas/v1/` (`common`, `security`, `workflow`, `evidence`); `docs/KSE_CONTRACTS.md` defines lifecycle, capability/policy semantics, ACI sequence, stable errors, journal consistency, Python/Rust ownership and migration constraints. All four JSON files parsed successfully and `$ref` targets were reviewed statically. Runtime adapters, conformance fixtures, schema validator integration and owner-run verification remain.  
 **Primary agent:** Systems Architect  
 **Depends on:** KSE-00, KSE-00.5  
 **Goal:** Define stable contracts before implementation, using the accepted reference architecture.
