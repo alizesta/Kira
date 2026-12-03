@@ -27,7 +27,7 @@ class MoodStateService:
         traits: dict[str, Any] | None,
         operation: Callable[[], _Result],
     ) -> _Result:
-        if not character_id:
+        if character_id is None:
             return operation()
         with self.character_scope(character_id, traits):
             return operation()
