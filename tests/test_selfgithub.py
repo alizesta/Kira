@@ -26,8 +26,8 @@ class FakeGitHub:
         self.parent_sha = "0" * 40
         self.target_message = "kira: test change"
         self.content_refs = {
-            ("kira/a.py", self.target_sha): ("x = 1\\n", "b" * 40),
-            ("kira/a.py", self.parent_sha): ("x = 0\\n", "c" * 40),
+            ("kira/a.py", self.target_sha): ("x = 1\n", "b" * 40),
+            ("kira/a.py", self.parent_sha): ("x = 0\n", "c" * 40),
         }
 
     def opener(self, req, timeout):
