@@ -350,8 +350,11 @@ def run_application(*, transfer_file_port: ChatTransferFilePort | None = None) -
         ui_bridge_runtime = UIBridgeRuntime.from_application_context(
             window.presentation_context
         )
-        from .web_shell import install_web_shell
+        from .web_shell import install_web_shell, switch_ui_engine
         install_web_shell(window, ui_bridge_runtime, settings=settings)
+        window.switch_ui_engine = lambda engine: switch_ui_engine(
+            window, engine, ui_bridge_runtime, settings
+        )
         mark_phase("window_composed")
     except Exception:
         if "module_manager" in locals():
@@ -373,6 +376,8 @@ def run_application(*, transfer_file_port: ChatTransferFilePort | None = None) -
     from ..services.mood_service import MoodStateService
     mood_service = MoodStateService()
     app.aboutToQuit.connect(mood_service.shutdown)
+    if getattr(window, "_web_shell", None) is not None:
+        app.aboutToQuit.connect(window._web_shell.close)
     app.aboutToQuit.connect(ui_bridge_runtime.close)
     app.aboutToQuit.connect(module_manager.shutdown)
     app.aboutToQuit.connect(event_bus.close)
