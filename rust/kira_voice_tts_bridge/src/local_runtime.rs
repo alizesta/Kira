@@ -85,6 +85,7 @@ pub(crate) struct PyLocalVoiceRuntime {
     current_turn_epoch: u64,
     active_asr_epoch: Option<u64>,
     barge_in_enabled: bool,
+    muted: bool,
     next_request_id: u64,
     pending_frames: VecDeque<PendingFrame>,
     submitted_frames: VecDeque<SubmittedFrame>,
@@ -187,6 +188,7 @@ impl PyLocalVoiceRuntime {
             current_turn_epoch: initial_turn_epoch,
             active_asr_epoch: None,
             barge_in_enabled,
+            muted: false,
             next_request_id: 1,
             pending_frames: VecDeque::new(),
             submitted_frames: VecDeque::new(),
@@ -300,7 +302,7 @@ impl PyLocalVoiceRuntime {
         let speaking = device.playback.outstanding() > 0
             || self.scheduler.as_ref().is_some_and(|scheduler| !scheduler.is_idle());
         let output_level = device.output_level();
-        if speaking && !self.barge_in_enabled {
+        if self.muted || (speaking && !self.barge_in_enabled) {
             return Ok(());
         }
 
@@ -756,6 +758,13 @@ impl PyLocalVoiceRuntime {
             Ok(Ok(request_id)) => Ok(request_id),
             Ok(Err(error)) => Err(map_audio_error(error)),
             Err(_) => Err(PyRuntimeError::new_err("native Local Voice TTS operation panicked")),
+        }
+    }
+
+    fn set_muted(&mut self, muted: bool) -> PyResult<()> {
+        match catch_unwind(AssertUnwindSafe(|| { self.muted = muted; })) {
+            Ok(()) => Ok(()),
+            Err(_) => Err(PyRuntimeError::new_err("native Local Voice mute operation panicked")),
         }
     }
 
