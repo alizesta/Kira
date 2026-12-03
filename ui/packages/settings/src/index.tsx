@@ -127,6 +127,104 @@ function secretTarget(key: string): { secretKey: "tavily_api_key" | "provider_ap
   return match ? { secretKey: "provider_api_key", providerId: match[1] } : null;
 }
 
+function CharacterVoiceEditor({
+  value, fa, disabled, onSave
+}: {
+  value: unknown;
+  fa: boolean;
+  disabled: boolean;
+  onSave: (value: unknown) => Promise<void>;
+}) {
+  const voice = value && typeof value === "object" && !Array.isArray(value)
+    ? value as Record<string, unknown> : {};
+  const [rate, setRate] = useState(String(voice.voice_rate ?? 0));
+  const [volume, setVolume] = useState(String(voice.voice_volume ?? 0.9));
+  useEffect(() => {
+    setRate(String(voice.voice_rate ?? 0));
+    setVolume(String(voice.voice_volume ?? 0.9));
+  }, [value]);
+  const parsedRate = Number(rate);
+  const parsedVolume = Number(volume);
+  const valid = Number.isInteger(parsedRate) && parsedRate >= -30 && parsedRate <= 30
+    && Number.isFinite(parsedVolume) && parsedVolume >= 0 && parsedVolume <= 1;
+  return <div className="kira-setting-row kira-setting-row--stacked">
+    <strong>{fa ? "پروفایل صدای شخصیت" : "Character voice profile"}</strong>
+    <div className="kira-domain-two-col">
+      <label className="kira-setting-row__label">
+        <span>{fa ? "سرعت گفتار" : "Speech rate"} ({rate})</span>
+        <GlassField type="number" min={-30} max={30} step={1} value={rate} disabled={disabled}
+          onChange={event => setRate(event.target.value)} />
+      </label>
+      <label className="kira-setting-row__label">
+        <span>{fa ? "بلندی صدا" : "Voice volume"} ({volume})</span>
+        <GlassField type="number" min={0} max={1} step={0.05} value={volume} disabled={disabled}
+          onChange={event => setVolume(event.target.value)} />
+      </label>
+    </div>
+    <div className="kira-setting-row__actions">
+      <small>{fa ? "محدوده مجاز: سرعت ‎−۳۰ تا ۳۰، بلندی ۰ تا ۱" : "Allowed range: rate −30 to 30, volume 0 to 1"}</small>
+      <GlassButton disabled={disabled || !valid} onClick={() => void onSave({
+        voice_rate: parsedRate, voice_volume: parsedVolume
+      })}>{fa ? "ذخیره صدا" : "Save voice"}</GlassButton>
+    </div>
+  </div>;
+}
+
+function NewsRegionEditor({
+  value, fa, disabled, onSave
+}: {
+  value: unknown;
+  fa: boolean;
+  disabled: boolean;
+  onSave: (value: unknown) => Promise<void>;
+}) {
+  const initial = value && typeof value === "object" && !Array.isArray(value)
+    ? value as Record<string, unknown> : {};
+  const [city, setCity] = useState(String(initial.city ?? ""));
+  const [country, setCountry] = useState(String(initial.country ?? ""));
+  const [confirmed, setConfirmed] = useState(initial.confirmed === true);
+  useEffect(() => {
+    const current = value && typeof value === "object" && !Array.isArray(value)
+      ? value as Record<string, unknown> : {};
+    setCity(String(current.city ?? ""));
+    setCountry(String(current.country ?? ""));
+    setConfirmed(current.confirmed === true);
+  }, [value]);
+  const save = () => void onSave({
+    city: city.trim(),
+    country: country.trim(),
+    confirmed,
+    source: confirmed ? "user_confirmed" : "",
+    confirmed_at: confirmed ? new Date().toISOString() : ""
+  });
+  return <div className="kira-setting-row kira-setting-row--stacked">
+    <strong>{fa ? "منطقه سلامت محلی میکا" : "Mika local health region"}</strong>
+    <div className="kira-domain-two-col">
+      <label className="kira-setting-row__label">
+        <span>{fa ? "شهر" : "City"}</span>
+        <GlassField value={city} disabled={disabled} onChange={event => {
+          setCity(event.target.value); setConfirmed(false);
+        }} />
+      </label>
+      <label className="kira-setting-row__label">
+        <span>{fa ? "کشور" : "Country"}</span>
+        <GlassField value={country} disabled={disabled} onChange={event => {
+          setCountry(event.target.value); setConfirmed(false);
+        }} />
+      </label>
+    </div>
+    <GlassSwitch checked={confirmed} disabled={disabled || !city.trim() || !country.trim()}
+      label={fa ? "این منطقه را برای هشدارهای محلی تأیید می‌کنم" : "I confirm this region for local alerts"}
+      onChange={setConfirmed} />
+    <div className="kira-setting-row__actions">
+      <small>{fa ? "تا زمانی که منطقه را تأیید نکنی، هشدار محلی فعال نمی‌شود." : "Local alerts stay off until you explicitly confirm this region."}</small>
+      <GlassButton disabled={disabled || !city.trim() || !country.trim()} onClick={save}>
+        {fa ? "ذخیره منطقه" : "Save region"}
+      </GlassButton>
+    </div>
+  </div>;
+}
+
 function StringArrayEditor({
   value, label, fa, disabled, onSave
 }: {
@@ -325,6 +423,14 @@ function SettingEditor({
       </label>
       <small>{applyLabel(spec.apply_mode, fa)}</small>
     </div>;
+  }
+
+  if (spec.key === "character_voice") {
+    return <CharacterVoiceEditor value={value} fa={fa} disabled={disabled} onSave={onSave} />;
+  }
+
+  if (spec.key === "news_health_region") {
+    return <NewsRegionEditor value={value} fa={fa} disabled={disabled} onSave={onSave} />;
   }
 
   if (spec.type === "array" && Array.isArray(value) && value.every(item => typeof item === "string")) {
