@@ -97,6 +97,7 @@ DEFAULTS = {
     "mic_sensitivity": 100,               # 50-200 %: lower = ignores more room noise
     "barge_in": True,                     # talking over Kira stops her (headphones give the best result)
     "ui_lang": "en",
+    "ui_engine": "legacy",              # safe default; "web" opts into the bundled WebShell
     "window_effect": "acrylic",          # Windows 11: acrylic | mica | off (ignored elsewhere)
     "click_reactions": True,
     "body_control": True,                 # chat commands move the 3D body (raise hand, turn back, bend ...; kira/body.py)
@@ -172,6 +173,7 @@ SETTING_CHOICES = {
     "web_depth": frozenset({"basic", "advanced"}),
     "eye_mode_profile": frozenset({"competitive_safe", "story"}),
     "ui_lang": frozenset({"en", "fa"}),
+    "ui_engine": frozenset({"legacy", "web"}),
     "window_effect": frozenset({"acrylic", "mica", "off"}),
     "embedding_backend": frozenset({"off", "ollama", "provider"}),
     "brain_mode": frozenset({"auto", "surface_only", "off"}),
