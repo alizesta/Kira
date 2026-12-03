@@ -206,8 +206,9 @@ class VoiceApplicationService(VoiceService):
                         return False
         return self.tts_bridge.default_engine == "piper"
 
-    def _active_native_local_listener(self):
-        for listener in (self.listener, self.stopping_listener):
+    def _active_native_local_listener(self, *, include_stopping: bool = False):
+        listeners = (self.listener, self.stopping_listener) if include_stopping else (self.listener,)
+        for listener in listeners:
             if isinstance(listener, NativeLocalVoiceListener) and listener.is_running():
                 return listener
         return None
@@ -454,7 +455,7 @@ class VoiceApplicationService(VoiceService):
 
     def release_output_for_live_route(self) -> None:
         """Release the unified Local device owner before Gemini Live opens the same endpoints."""
-        native_listener = self._active_native_local_listener()
+        native_listener = self._active_native_local_listener(include_stopping=True)
         if native_listener is not None:
             self.stop_recording()
             if not native_listener.wait_for_shutdown(8.0):
@@ -528,7 +529,7 @@ class VoiceApplicationService(VoiceService):
         self.speaker.stream_end()
 
     def play_file(self, path: str) -> None:
-        native_listener = self._active_native_local_listener()
+        native_listener = self._active_native_local_listener(include_stopping=True)
         if native_listener is not None:
             self.stop_recording()
             if not native_listener.wait_for_shutdown(8.0):
