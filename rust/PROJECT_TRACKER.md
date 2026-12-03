@@ -167,8 +167,8 @@ Until KSE-04 is done, Kira never executes code she wrote; she only commits it af
 
 ## KSE-01 — Architecture Contracts & Capability Model
 
-**Status:** [~] IN PROGRESS — @Systems Architect
-**Progress (2026-12-04):** Contract v1 schema bundle added under `kira/kse/schemas/v1/` (`common`, `security`, `workflow`, `evidence`) with package initializers; `docs/KSE_CONTRACTS.md` defines lifecycle, capability/policy semantics, ACI sequence, stable errors, journal consistency, Python/Rust ownership and migration constraints. All four JSON files parsed successfully and all cross-schema `$ref` targets resolved in static inspection. Runtime adapters, conformance fixtures, schema validator integration and owner-run verification remain.  
+**Status:** [x] IMPLEMENTATION COMPLETE — OWNER VERIFICATION PENDING (`docs/KSE_CONTRACTS.md`, `kira/kse/models.py`, `kira/kse/schemas/`; schemas and typed models defined; static contract review only; no tests, builds, runtime adapters, sandbox, IPC or Windows verification run)
+**Progress (2026-12-04):** Added Python 3.11+ `TypedDict` models for every KSE-01 workflow/security/evidence record, a standard-library schema resource loader, and repair/update sequence diagrams plus module ownership and compatibility/migration rules. Aligned `CANCELLED` across lifecycle documentation and schema; corrected capability signature reference typing. All four JSON schemas parsed; all cross-schema `$ref` targets resolved; required contract model declarations are present. No runtime dependency added. Owner verification remains pending.  
 **Primary agent:** Systems Architect  
 **Depends on:** KSE-00, KSE-00.5  
 **Goal:** Define stable contracts before implementation, using the accepted reference architecture.
@@ -198,7 +198,8 @@ Until KSE-04 is done, Kira never executes code she wrote; she only commits it af
 
 ## KSE-02 — Self-Introspection & Repository Intelligence
 
-**Status:** [ ] NOT STARTED  
+**Status:** [~] IN PROGRESS — @Repository Intelligence Agent
+**Progress (2026-12-04):** Started source-level design against the existing read-only `kira/tools/selfdiag.py` and KSE baseline. The new service must build a bounded, revision-bound index without duplicating existing file access or indexing logs, secrets, private data, caches or generated output. Implementation and fixtures are pending.  
 **Primary agent:** Repository Intelligence Agent  
 **Depends on:** KSE-01  
 **Goal:** Let Kira understand its own code and installed components using deterministic evidence.
