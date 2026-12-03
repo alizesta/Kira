@@ -11,7 +11,7 @@ export function GlassPanel({ tier = "frost", interactive = false, className = ""
     "--lg-glass-dispersion": tier === "dispersion" ? 0.4 : 0.08,
     "--lg-blur": "0px",
     "--lg-rim-shine": 0.16
-  } as CSSProperties;
+  } as unknown as CSSProperties;
   const optical = tier === "refraction" || tier === "dispersion";
   return <div className={["kira-glass", interactive ? "kira-glass--interactive" : "", className].filter(Boolean).join(" ")} data-glass-tier={tier} {...props}>
     {optical && <Glass className="kira-glass__lens" style={lensStyle} aria-hidden="true" />}
