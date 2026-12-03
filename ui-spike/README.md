@@ -6,9 +6,9 @@ The React/Vite workspace remains an offline bundle. Production PySide6 startup c
 - React + Vite page with 8 Glisse-backed glass surfaces.
 - Persian RTL / English LTR toggle.
 - Flat, frost and refraction-tier controls; the actual refraction effect must be confirmed on each host.
-- Local streaming-text fixture and elapsed-time display.
+- Read-only chat visual preview; no mock messages, streaming or runtime metrics.
 - PySide6 QtWebEngine host and Tauri 2 / WebView2 scaffold.
-- QWebChannel `kiraBridge` endpoint backed by `FakeCore`, exposing the same versioned command/event contract without hardware or production services.
+- Production PySide6 WebShell exposes the real `UIBridgeRuntime` over QWebChannel; the standalone `qt_host.py` demo continues to expose a hardware-free `FakeCore`.
 
 The Chat surface is currently a read-only visual Preview; it does not send messages or display fabricated runtime metrics. Memories, Voice and Settings are also Preview routes until their production page work is completed. Production PySide6 startup opts in by setting `ui_engine` to `web` in settings or launching with `KIRA_UI_ENGINE=web`. Missing bundles, unavailable QtWebEngine, or load failures fall back to the legacy UI. The standalone `qt_host.py` continues to use FakeCore for transport demonstrations.
 
