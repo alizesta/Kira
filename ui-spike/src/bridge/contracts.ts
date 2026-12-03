@@ -77,7 +77,8 @@ export type BridgeCommand =
   "vision.allow_window" |
   "vision.capture_attachment" |
   "chat.activity_snapshot" |
-  "chat.get_turn_attachments";
+  "chat.get_turn_attachments" |
+  "console.clear";
 export type BridgeEventType =
   "request_submitted" |
   "request_started" |
@@ -417,6 +418,7 @@ export interface CommandPayloadMap {
   conversation_id: string;
   turn_id: string;
 };
+  "console.clear": unknown;
 }
 
 export type PayloadFor<C extends BridgeCommand> = CommandPayloadMap[C];
