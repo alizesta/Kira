@@ -9,7 +9,7 @@ from .bluetooth import BluetoothTools
 from .fileagent import register_file_agent
 from .selfdiag import SelfDiagTools
 from .kira_log_reader import KiraLogReader
-from .selffix import SelfFixTools
+from .selfgithub import SelfGitHubTools
 from .fileops import FileTools
 from .registry import ToolRegistry, Tool, Param, ToolError, READ, ACTION, SENSITIVE
 from .webtools import register_web_tools
@@ -99,15 +99,17 @@ def build_registry(policy: PathPolicy) -> ToolRegistry:
                        Param("lines", "integer", "maximum diagnostic findings to include (1-100); raw log lines are never returned", False, 100)),
                       READ, ("selfdiag",), max_chars=14000))
 
-    reg.register(Tool("kira_fix", "prepare a FIX for Kira's own code in a separate folder (kira_fixes/); the running program is never changed, the user copies the files over",
-                      SelfFixTools(policy).run,
-                      (Param("action", "string", "copy=copy a program file there, edit=replace one exact text in the copy, write=whole new content, diff=show changes, list=packages", True, "list",
-                             ("copy", "edit", "write", "diff", "list")),
-                       Param("path", "string", "program file, e.g. kira/websearch.py"),
-                       Param("old", "string", "edit: exact current text (must occur once)"), Param("new", "string", "edit: replacement text"),
-                       Param("content", "string", "write: complete file text"),
-                       Param("name", "string", "fix package folder name, default latest", False, "latest")),
-                      ACTION, ("selfdiag",), max_chars=13000))
+    github = SelfGitHubTools()
+    reg.register(Tool("kira_github_read", "read one of Kira's own source files as it is on GitHub (do this before editing)", github.read,
+                      (Param("path", "string", "repo file, e.g. kira/websearch.py", True),
+                       Param("start", "integer", "character offset to continue from", False, 0)),
+                      READ, ("selfdiag",), max_chars=13000, backend="python"))
+    reg.register(Tool("kira_github_commit", "change Kira's own code: commit ONE file to her GitHub repository (never the local files); user confirms", github.commit,
+                      (Param("path", "string", "repo file", True),
+                       Param("old", "string", "exact current text (must occur once)"), Param("new", "string", "replacement text"),
+                       Param("content", "string", "full text, only for a NEW file"),
+                       Param("message", "string", "short commit message", True)),
+                      SENSITIVE, ("selfdiag",), confirm_summary=github.summary, precheck=github.precheck, backend="python"))
 
     # ---------------- level 2: ordinary actions ----------------
     reg.register(Tool("open_path", "open a file (default program) or a folder (File Explorer) inside the allowed folders", apps.open_path,

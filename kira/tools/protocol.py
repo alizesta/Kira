@@ -347,6 +347,7 @@ def is_actionable_intent(text: str) -> bool:
 GATES = {
     "selfdiag": _rx(
         r"لاگ", r"\blogs?\b", r"traceback", r"عیب\s*یابی", r"خود\s*عیب", r"باگ", r"ارور", r"خطا",
+        r"گیت\s*هاب", r"\bgithub\b", r"خودت(?:و|\s*(?:رو|را))\s*(?:بهتر|بهبود|[آا]پدیت|به\s*روز|درست)",
         r"\bcrash\b", r"کرش", r"\berror\b", r"\bfail(?:ed|ure|over)?\b",
         r"کد\s*(?:خودت|کیرا)", r"سورس\s*(?:کیرا|خودت)", r"your\s+(?:own\s+)?(?:code|logs)",
         r"فایل\s*(?:ها\s*)?ی?\s*خودت", r"چرا\s*(?:کار\s*نمی|خراب|هنگ|کند)",

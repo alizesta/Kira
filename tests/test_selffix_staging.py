@@ -69,13 +69,6 @@ class SelfFixStagingTests(unittest.TestCase):
         with self.assertRaises(ToolError):
             self.run_(action="write", path="kira/a.py", content='k = "[پنهان‌شده]"\n')
 
-    def test_registered_as_action_level(self):
-        from kira.tools.builtin import build_registry
-        from kira.tools.registry import ACTION
-        reg = build_registry(PathPolicy({}, self.data, self.app))
-        tool = reg.get("kira_fix") if hasattr(reg, "get") else reg.tools["kira_fix"]
-        self.assertEqual(tool.level, ACTION)
-
 
 if __name__ == "__main__":
     unittest.main()

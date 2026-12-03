@@ -1,3 +1,6 @@
+## Kira edits her own code on GitHub (2026-12-04)
+- New `kira_github_read` / `kira_github_commit` replace the local `kira_fix` tool. One confirmed commit to `new-main` with `[skip ci]`; CI files and write guards are protected. Needs env var `KIRA_GITHUB_TOKEN`.
+
 ## 2026-12-02 — Gemini chat failover responsiveness
 - Gemini chat now has a configurable 12-second first-response-byte deadline (5–30 seconds); after the first byte, the normal per-Route read timeout applies to the rest of the response, for both SSE and JSON.
 - HTTP 429/503 and read timeouts place the affected endpoint/model in a 3–5 minute model-scoped cooldown (default 4 minutes). Daily-quota 429 blocks expire with that same window; only `no_free` (no free-tier quota for the model) remains permanent. The model is skipped across matching Routes during that window and automatically becomes eligible again; existing Hydrogen/manual/Route priority order is preserved.

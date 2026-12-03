@@ -1,3 +1,6 @@
+## GitHub self-edit (2026-12-04)
+- `kira/tools/selfgithub.py`, registered in `builtin.py`; tests `tests/test_selfgithub.py`. KSE gap review is at the top of `rust/PROJECT_TRACKER.md`. Not verified against the live GitHub API.
+
 ## Voice responsiveness and Eye Vision interaction — handoff (2026-12-02)
 - Branch: `new-main`; no new branch and no GitHub Actions workflow.
 - Local voice: `kira/listener.py` now skips the redundant full-utterance partial ASR decode by default (`local_asr_partial_preview=False`); it can be re-enabled in settings at the cost of capture-loop latency. `kira/vad.py` shortens the extra end-silence allowance for short utterances from 180 ms to 100 ms. `kira/speech_text.py` reduces post-transcription grace (terminal punctuation 450→300 ms, ordinary end 850→600 ms, soft punctuation 1300→850 ms, connector allowance 1500→950 ms, short-fragment allowance 1000→750 ms).
