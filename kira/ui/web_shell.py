@@ -217,7 +217,26 @@ if WEB_ENGINE_AVAILABLE:
               tag.src = 'qrc:///qtwebchannel/qwebchannel.js';
               tag.onload = () => new QWebChannel(qt.webChannelTransport, channel => {
                 window.kiraBridge = channel.objects.kiraBridge;
-                window.kiraShell = channel.objects.kiraShell;
+                const nativeShell = channel.objects.kiraShell;
+                const invokeShell = (method, ...args) => new Promise((resolve, reject) => {
+                  try {
+                    nativeShell[method](...args, result => resolve(result));
+                  } catch (error) {
+                    reject(error);
+                  }
+                });
+                window.kiraShell = {
+                  pageChanged: nativeShell.pageChanged,
+                  pageLifecycleChanged: nativeShell.pageLifecycleChanged,
+                  navigate: pageId => invokeShell('navigate', pageId),
+                  hasSystemTray: () => invokeShell('hasSystemTray'),
+                  hideToTray: () => invokeShell('hideToTray'),
+                  toggleMainWindow: () => invokeShell('toggleMainWindow'),
+                  toggleCompanion: () => invokeShell('toggleCompanion'),
+                  copyText: value => invokeShell('copyText', value),
+                  showNotification: (title, message) => invokeShell('showNotification', title, message),
+                  notifyPageLifecycle: (pageId, active) => nativeShell.notifyPageLifecycle(pageId, active)
+                };
                 window.kiraShell.pageChanged.connect(pageId => window.dispatchEvent(
                   new CustomEvent('kira-shell-navigate', {detail: {pageId}})
                 ));
