@@ -308,11 +308,15 @@ export default function ChatWorkspace({ locale = "fa" }) {
       activeCharacterRef.current = characterId;
 
       const sessions = listOf(sessionResult);
-      let session = sessions.find(item => String(item.character_id || item.cid || "") === characterId);
+      let session = sessions.find(item =>
+        String(item.character_id || item.cid || "") === characterId &&
+        ["created", "idle", "active"].includes(String(item.status || "").toLowerCase())
+      );
       if (!session || !session.session_id) {
         session = await call("session.create", { character_id: characterId }, characterId);
       } else {
-        await call("session.activate", { session_id: session.session_id, character_id: characterId }, characterId);
+        const activated = await call("session.activate", { session_id: session.session_id, character_id: characterId }, characterId);
+        if (activated !== true) session = await call("session.create", { character_id: characterId }, characterId);
       }
       const nextSessionId = String(session?.session_id || "");
       if (!nextSessionId) throw new Error(fa ? "نشست فعال دریافت نشد." : "No active session was returned.");
@@ -327,6 +331,7 @@ export default function ChatWorkspace({ locale = "fa" }) {
       const selectedId = selected ? conversationIdOf(selected) : "";
       setActiveConversationId(selectedId);
       activeConversationRef.current = selectedId;
+      if (selectedId) await call("session.activate", { session_id: nextSessionId, character_id: characterId, conversation_id: selectedId }, characterId);
       await loadMessages(characterId, selectedId);
 
       try { setMood(await call("emotion.current", { character_id: characterId }, characterId)); }
@@ -406,12 +411,17 @@ export default function ChatWorkspace({ locale = "fa" }) {
   const selectConversation = async item => {
     const id = conversationIdOf(item);
     if (!id || id === activeConversationRef.current) return;
-    setActiveConversationId(id);
-    activeConversationRef.current = id;
-    setMessages([]);
     setError("");
-    try { await loadMessages(activeCharacterRef.current, id); }
-    catch (cause) { setError(cause instanceof Error ? cause.message : String(cause)); }
+    try {
+      const activated = await call("session.activate", {
+        session_id: activeSessionRef.current, character_id: activeCharacterRef.current, conversation_id: id
+      }, activeCharacterRef.current);
+      if (activated !== true) throw new Error(fa ? "تغییر گفتگوی فعال ناموفق بود." : "Could not activate the selected conversation.");
+      setActiveConversationId(id);
+      activeConversationRef.current = id;
+      setMessages([]);
+      await loadMessages(activeCharacterRef.current, id);
+    } catch (cause) { setError(cause instanceof Error ? cause.message : String(cause)); }
   };
 
   const createConversation = async () => {
@@ -421,6 +431,10 @@ export default function ChatWorkspace({ locale = "fa" }) {
       const created = await call("chat.create_conversation", { character_id: activeCharacterRef.current }, activeCharacterRef.current);
       const id = conversationIdOf(created);
       if (!id) throw new Error(fa ? "شناسه گفتگوی تازه دریافت نشد." : "Core did not return a conversation id.");
+      const activated = await call("session.activate", {
+        session_id: activeSessionRef.current, character_id: activeCharacterRef.current, conversation_id: id
+      }, activeCharacterRef.current);
+      if (activated !== true) throw new Error(fa ? "گفتگوی تازه فعال نشد." : "Could not activate the new conversation.");
       const item = { ...created, id, title: created.title || (fa ? "گفتگوی تازه" : "New conversation") };
       setConversations(current => [item, ...current.filter(row => conversationIdOf(row) !== id)]);
       setActiveConversationId(id);
@@ -440,9 +454,15 @@ export default function ChatWorkspace({ locale = "fa" }) {
       await call("character.set_active", { character_id: characterId }, characterId);
       const sessionResult = await call("session.list", {});
       const sessions = listOf(sessionResult);
-      let session = sessions.find(item => String(item.character_id || item.cid || "") === characterId);
+      let session = sessions.find(item =>
+        String(item.character_id || item.cid || "") === characterId &&
+        ["created", "idle", "active"].includes(String(item.status || "").toLowerCase())
+      );
       if (!session || !session.session_id) session = await call("session.create", { character_id: characterId }, characterId);
-      else await call("session.activate", { session_id: session.session_id, character_id: characterId }, characterId);
+      else {
+        const activated = await call("session.activate", { session_id: session.session_id, character_id: characterId }, characterId);
+        if (activated !== true) session = await call("session.create", { character_id: characterId }, characterId);
+      }
       const nextSessionId = String(session?.session_id || "");
       if (!nextSessionId) throw new Error(fa ? "نشست شخصیت فعال نشد." : "Could not activate the character session.");
       setActiveCharacterId(characterId);
@@ -456,6 +476,7 @@ export default function ChatWorkspace({ locale = "fa" }) {
       const id = selected ? conversationIdOf(selected) : "";
       setActiveConversationId(id);
       activeConversationRef.current = id;
+      if (id) await call("session.activate", { session_id: nextSessionId, character_id: characterId, conversation_id: id }, characterId);
       await loadMessages(characterId, id);
       try { setMood(await call("emotion.current", { character_id: characterId }, characterId)); }
       catch { setMood(null); }
@@ -615,6 +636,7 @@ export default function ChatWorkspace({ locale = "fa" }) {
         const nextId = selected ? conversationIdOf(selected) : "";
         setActiveConversationId(nextId);
         activeConversationRef.current = nextId;
+        if (nextId) await call("session.activate", { session_id: activeSessionRef.current, character_id: activeCharacterRef.current, conversation_id: nextId }, activeCharacterRef.current);
         await loadMessages(activeCharacterRef.current, nextId);
       }
     } catch (cause) {
