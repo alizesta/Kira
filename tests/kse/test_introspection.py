@@ -5,6 +5,7 @@ run local tests or CI on the owner's behalf.
 """
 from __future__ import annotations
 
+import json
 import os
 import shutil
 import subprocess
@@ -13,6 +14,7 @@ import unittest
 from pathlib import Path
 
 from kira.kse.introspection import IntrospectionError, SelfIntrospectionService
+from kira.kse.tools import SelfIntrospectionTools
 
 FIXTURE_ROOT = Path(__file__).parents[1] / "fixtures" / "kse_introspection"
 
@@ -79,6 +81,20 @@ class SelfIntrospectionTests(unittest.TestCase):
         self.assertTrue(any(hit.path.endswith("install.bat") for hit in entry.hits))
         self.assertEqual(symbol.freshness, "CURRENT")
         self.assertEqual(symbol.evidence_status, "FOUND")
+
+    def test_read_only_facade_returns_revision_bound_evidence_without_source_text(self) -> None:
+        class GitHubStub:
+            def head(self):
+                return self_revision
+
+        self_revision = self.revision
+        facade = SelfIntrospectionTools(self.root, GitHubStub())
+        output = facade.run({"query": "BehaviorEngine", "mode": "symbol", "limit": 5})
+        payload = json.loads(output.split("\\n", 1)[1])
+        self.assertEqual(payload["freshness"], "CURRENT")
+        self.assertEqual(payload["evidence_status"], "FOUND")
+        self.assertTrue(payload["hits"])
+        self.assertNotIn("class BehaviorEngine", output)
 
     def test_private_generated_and_secret_files_are_not_indexed(self) -> None:
         snapshot = self.service.build_index()
