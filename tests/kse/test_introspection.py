@@ -61,12 +61,18 @@ class SelfIntrospectionTests(unittest.TestCase):
         dependency = self.service.query("src.behavior", mode="dependency", current_revision=self.revision)
         owner = self.service.query("SelfIntrospectionService", mode="owner", current_revision=self.revision)
         runtime = self.service.query("python", mode="runtime", current_revision=self.revision)
+        rust_runtime = self.service.query("rust", mode="runtime", current_revision=self.revision)
+        node_runtime = self.service.query("node", mode="runtime", current_revision=self.revision)
+        cargo_member = self.service.query("workspace-member:rust-core", mode="dependency", current_revision=self.revision)
         entry = self.service.query("install.bat", mode="entry_point", current_revision=self.revision)
 
         self.assertTrue(any(hit.path.endswith("src/behavior.py") and ":3" in hit.evidence for hit in symbol.hits))
         self.assertTrue(any(hit.path.endswith("src/consumer.py") and "src.behavior:1" in hit.evidence for hit in dependency.hits))
         self.assertTrue(any(hit.path.endswith("docs/MODULE_OWNERSHIP.md") for hit in owner.hits))
         self.assertTrue(any(hit.path.endswith("install.bat") for hit in runtime.hits))
+        self.assertTrue(any(hit.path.endswith("Cargo.toml") for hit in rust_runtime.hits))
+        self.assertTrue(any(hit.path.endswith("package.json") for hit in node_runtime.hits))
+        self.assertTrue(any(hit.path.endswith("Cargo.toml") for hit in cargo_member.hits))
         self.assertTrue(any(hit.path.endswith("install.bat") for hit in entry.hits))
         self.assertEqual(symbol.freshness, "CURRENT")
 
@@ -83,6 +89,7 @@ class SelfIntrospectionTests(unittest.TestCase):
         snapshot = self.service.build_index()
         self.assertTrue(snapshot.complete)
         self.assertTrue(any(item.startswith("PYTHON_PARSE_FAILED:malformed.py:") for item in snapshot.diagnostics))
+        self.assertIn("MANIFEST_PARSE_FAILED:bad-package/package.json", snapshot.diagnostics)
 
     def test_stale_revision_and_dirty_tree_fail_closed(self) -> None:
         (self.root / "src" / "behavior.py").write_text("class Changed: pass\n", encoding="utf-8")
