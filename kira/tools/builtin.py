@@ -138,7 +138,7 @@ def build_registry(policy: PathPolicy) -> ToolRegistry:
                       github.revert,
                       (Param("commit", "string", "full or abbreviated SHA of a Kira-authored commit", True),),
                       SENSITIVE, ("selfdiag",), confirm_summary=github.summary_revert, precheck=github.precheck_revert,
-                      backend="python", max_chars=2000))
+                      backend="python", max_chars=24000))
 
     # ---------------- level 2: ordinary actions ----------------
     reg.register(Tool("open_path", "open a file (default program) or a folder (File Explorer) inside the allowed folders", apps.open_path,
