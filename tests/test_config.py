@@ -135,6 +135,27 @@ class ConfigTests(unittest.TestCase):
         self.assertFalse(from_v2["providers"]["ollama"]["enabled"])
         self.assertFalse(from_v2["routes"][0]["enabled"])
 
+    def test_v9_migration_adds_accessibility_preferences_without_overwriting_existing_values(self):
+        source = {
+            "settings_version": 9,
+            "ui_high_contrast": True,
+            "ui_reduce_transparency": True,
+            "ui_font_scale": 125,
+            "assistant_name": "Preserve this",
+            "user_extension": {"keep": True},
+        }
+        migrated = config._migrate_settings(source)
+
+        self.assertEqual(migrated["settings_version"], 10)
+        self.assertTrue(migrated["ui_high_contrast"])
+        self.assertTrue(migrated["ui_reduce_transparency"])
+        self.assertFalse(migrated["ui_reduce_motion"])
+        self.assertEqual(migrated["ui_font_scale"], 125)
+        self.assertEqual(migrated["assistant_name"], "Preserve this")
+        self.assertEqual(migrated["user_extension"], {"keep": True})
+        self.assertEqual(config._migrate_settings(migrated), migrated)
+        self.assertNotIn("ui_reduce_motion", source)
+
     def test_current_version_route_repair_is_persisted(self):
         self.path.write_text(
             json.dumps({
