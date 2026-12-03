@@ -72,7 +72,7 @@ class VisionBridgeAdapter:
             self._audio_status = "inactive"
             self._publish_audio_state(active=False)
             return
-        self._audio_status = "starting" if bool(getattr(listener, "isRunning", lambda: False)()) else "inactive"
+        self._audio_status = "listening" if bool(getattr(listener, "isRunning", lambda: False)()) else "inactive"
         hub = self._event_hub
         if hub is not None:
             def on_error(message: str) -> None:
@@ -101,6 +101,7 @@ class VisionBridgeAdapter:
 
 
     def snapshot(self) -> dict[str, Any]:
+        self._sync_game_audio_listener()
         context = self._context
         settings = context.services.settings
         controller = self._controller
