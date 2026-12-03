@@ -3,7 +3,9 @@ import { AvatarSlot } from "./components/AvatarSlot.jsx";
 import { PAGE_REGISTRY, resolvePage } from "./navigation/pageRegistry.js";
 import { Button, Switch } from "glisse";
 import { GlassSurface } from "./glass/GlassSurface.jsx";
+import { I18nProvider, useI18n } from "@kira/i18n";
 const PreviewPage = lazy(() => import("./pages/PreviewPage.jsx"));
+const SettingsPage = lazy(() => import("./pages/SettingsPage.jsx"));
 
 const words = {
  fa: { title:"کیرا", subtitle:"همراه هوشمند تو", chat:"گفت‌وگو", memories:"حافظه", voice:"صدا", settings:"تنظیمات", welcome:"خوش برگشتی", prompt:"امروز از کجا شروع کنیم؟", mood:"حال‌وهوا", focus:"تمرکز", composer:"پیامت را برای کیرا بنویس...", send:"ارسال", stream:"نمایش پاسخ جریانی", language:"زبان", quality:"کیفیت شیشه", flat:"تخت", frost:"مات", refract:"شکست نور", glow:"نور نئون", ready:"آماده‌به‌کار", note:"نمونه مستقل؛ بدون اتصال به Core" },
@@ -11,8 +13,9 @@ const words = {
 };
 function Glyph({ children }) { return <span className="glyph" aria-hidden="true">{children}</span>; }
 
-export default function App() {
- const [lang,setLang]=useState("fa"), [tier,setTier]=useState("refract"), [glow,setGlow]=useState(true);
+function AppContent() {
+ const { locale: lang, setLocale } = useI18n();
+ const [tier,setTier]=useState("refract"), [glow,setGlow]=useState(true);
  const [bridgeStats,setBridgeStats]=useState(""), [bridgeReady,setBridgeReady]=useState(false), [activePage,setActivePage]=useState("chat");
  const t=words[lang], rtl=lang==="fa";
  useEffect(()=>{const ready=()=>{setBridgeReady(Boolean(window.kiraBridge));window.kiraShell?.notifyPageLifecycle(activePage,true);};window.addEventListener("kira-qt-bridge-ready",ready);ready();return()=>{window.removeEventListener("kira-qt-bridge-ready",ready);};},[activePage]);
@@ -21,9 +24,9 @@ export default function App() {
  const benchmarkBridge=async()=>{const bridge=window.kiraBridge;if(!bridge?.dispatch)return;const samples=[];for(let i=0;i<500;i++){const start=performance.now();await new Promise(resolve=>bridge.dispatch(JSON.stringify({protocol_version:1,request_id:`bridge-bench-${i}`,command:"__benchmark__",payload:{}}),()=>{samples.push(performance.now()-start);resolve();}));}samples.sort((x,y)=>x-y);const median=(samples[249]+samples[250])/2;const p95=samples[Math.ceil(samples.length*.95)-1];setBridgeStats(`median ${median.toFixed(2)} ms · P95 ${p95.toFixed(2)} ms · n=500`);};
  return <main className={"app "+(glow?"glow":"")} dir={rtl?"rtl":"ltr"} data-tier={tier}>
   <div className="backdrop" {...(tier === "refract" ? { "data-glisse-backdrop": "" } : {})}><i className="orb a"/><i className="orb b"/><i className="grid"/></div>
-  <header className="top"><div className="brand"><b className="logo">✧</b><div><strong>{t.title}</strong><small>{t.subtitle}</small></div></div><div className="top-actions"><span className="live"/>{t.ready}<Button size="sm" onClick={()=>setLang(rtl?"en":"fa")}>{t.language}: {rtl?"FA":"EN"}</Button></div></header>
+  <header className="top"><div className="brand"><b className="logo">✧</b><div><strong>{t.title}</strong><small>{t.subtitle}</small></div></div><div className="top-actions"><span className="live"/>{t.ready}<Button size="sm" onClick={()=>setLocale(rtl?"en":"fa")}>{t.language}: {rtl?"FA":"EN"}</Button></div></header>
   <div className="layout">
-   <GlassSurface className="nav"><button className={activePage==="chat"?"selected":""} aria-current={activePage==="chat"?"page":undefined} onClick={()=>navigate("chat")}>◉<small>{PAGE_REGISTRY.chat.label[lang]}</small><i>Preview</i></button><button className={activePage==="memories"?"selected":""} aria-current={activePage==="memories"?"page":undefined} onClick={()=>navigate("memories")}>◇<small>{PAGE_REGISTRY.memories.label[lang]}</small><i>Preview</i></button><button className={activePage==="voice"?"selected":""} aria-current={activePage==="voice"?"page":undefined} onClick={()=>navigate("voice")}>♫<small>{PAGE_REGISTRY.voice.label[lang]}</small><i>Preview</i></button><button className={activePage==="settings"?"selected":""} aria-current={activePage==="settings"?"page":undefined} onClick={()=>navigate("settings")}>⚙<small>{PAGE_REGISTRY.settings.label[lang]}</small><i>Preview</i></button><AvatarSlot size="small"/></GlassSurface>
+   <GlassSurface className="nav"><button className={activePage==="chat"?"selected":""} aria-current={activePage==="chat"?"page":undefined} onClick={()=>navigate("chat")}>◉<small>{PAGE_REGISTRY.chat.label[lang]}</small><i>Preview</i></button><button className={activePage==="memories"?"selected":""} aria-current={activePage==="memories"?"page":undefined} onClick={()=>navigate("memories")}>◇<small>{PAGE_REGISTRY.memories.label[lang]}</small><i>Preview</i></button><button className={activePage==="voice"?"selected":""} aria-current={activePage==="voice"?"page":undefined} onClick={()=>navigate("voice")}>♫<small>{PAGE_REGISTRY.voice.label[lang]}</small><i>Preview</i></button><button className={activePage==="settings"?"selected":""} aria-current={activePage==="settings"?"page":undefined} onClick={()=>navigate("settings")}>⚙<small>{PAGE_REGISTRY.settings.label[lang]}</small><i>{PAGE_REGISTRY.settings.status === "available" ? "Core" : "Preview"}</i></button><AvatarSlot size="small"/></GlassSurface>
    {activePage==="chat" ? <section className="center">
     <div className="welcome"><div><small>✦ {t.ready}</small><h1>{t.welcome}</h1><p>{t.prompt}</p></div><span className="spark">✧</span></div>
     
@@ -32,7 +35,7 @@ export default function App() {
      <div className="composer"><input placeholder={t.composer} disabled/><Button variant="filled" aria-label={t.send} disabled>➤</Button></div>
      <div className="tools"><small>{t.note}</small></div>
     </GlassSurface>
-   </section> : <Suspense fallback={<div className="preview-page">Loading…</div>}><PreviewPage page={PAGE_REGISTRY[activePage]} lang={lang}/></Suspense>}
+   </section> : activePage==="settings" ? <Suspense fallback={<div className="preview-page">Loading…</div>}><SettingsPage lang={lang}/></Suspense> : <Suspense fallback={<div className="preview-page">Loading…</div>}><PreviewPage page={PAGE_REGISTRY[activePage]} lang={lang}/></Suspense>}
    <aside className="side">
     <GlassSurface className="profile"><AvatarSlot size="large"/><h2>Kira</h2><small>AI Companion</small><p className="status">● {t.ready}</p></GlassSurface>
     <GlassSurface className="controls"><h3>Spike controls</h3><label htmlFor="tier">{t.quality}</label><select id="tier" value={tier} onChange={e=>setTier(e.target.value)}><option value="flat">{t.flat}</option><option value="frost">{t.frost}</option><option value="refract">{t.refract}</option></select><div className="switch"><span>{t.glow}</span><Switch checked={glow} onCheckedChange={setGlow}/></div></GlassSurface>
@@ -41,4 +44,8 @@ export default function App() {
   </div>
   <footer><span>Kira UI platform spike</span><span>React · Vite · Glisse · Offline bundle</span></footer>
  </main>;
+}
+
+export default function App() {
+ return <I18nProvider initialLocale="fa"><AppContent /></I18nProvider>;
 }
