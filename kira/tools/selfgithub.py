@@ -525,8 +525,10 @@ class SelfGitHubTools:
             seen.add(rel.casefold())
             target_content, target_blob = self._fetch_at(rel, target_sha)
             current_content, current_blob = self._fetch(rel)
-            if target_content is None or current_blob != target_blob:
+            if current_blob != target_blob:
                 raise ToolError(f"فایل {rel} بعد از Commit هدف تغییر کرده یا قابل تأیید نیست؛ Revert خودکار ایمن نیست.")
+            if target_content is None and status != "removed":
+                raise ToolError(f"نسخهٔ Commit هدف برای {rel} قابل بازیابی نیست.")
 
             if status == "renamed":
                 previous = self._path({"path": item.get("previous_filename")}, True)
