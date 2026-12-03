@@ -30,6 +30,7 @@ def initialize_main_window(
     desktop_context_application_service=None,
     runtime_settings_application_service=None,
     shared_skills_application_service=None,
+    news_feed_service=None,
     conversation_organization_application_service=None,
     chat_search_application_service=None,
     chat_transfer_application_service=None,
@@ -138,6 +139,7 @@ def initialize_main_window(
     self.services.provider_application_service = provider_application_service
     self.services.runtime_settings_application_service = runtime_settings_application_service
     self.services.shared_skills_application_service = shared_skills_application_service
+    self.services.news_feed_service = news_feed_service
     self.services.conversation_organization_application_service = conversation_organization_application_service
     self.services.chat_search_application_service = chat_search_application_service
     self.services.chat_transfer_application_service = chat_transfer_application_service
