@@ -120,7 +120,6 @@ class NativeLocalVoiceListener:
             return
         self._deliver(event, *args)
 
-    @staticmethod
     def _is_hallucination(self, text: str) -> bool:
         native = call_rust("is_hallucination", str(text or ""), settings=self.settings)
         return bool(native) if native is not None else is_hallucination(text)
@@ -372,7 +371,8 @@ class NativeLocalVoiceListener:
             raise RuntimeError("Rust Local Voice is still initializing")
         if self._runtime_error is not None:
             raise RuntimeError(str(self._runtime_error)) from self._runtime_error
-        runtime = self._runtime
+        with self._runtime_lock:
+            runtime = self._runtime
         if runtime is None:
             raise RuntimeError("Rust Local Voice session is not running")
         return runtime
