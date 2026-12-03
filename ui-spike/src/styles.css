@@ -560,3 +560,168 @@ footer{max-width:1540px;margin:15px auto 0;display:flex;justify-content:space-be
 .kira-profile-actions button:hover:not(:disabled) { border-color: color-mix(in srgb, var(--cyan), transparent 62%); color: white; }
 .kira-profile-actions button:disabled { opacity: .38; cursor: not-allowed; }
 .kira-message-kind--local { color: #83d8c0 !important; }
+
+
+/* UI Task 8: owner-operated browser-side performance capture. */
+.kira-performance-trigger {
+  display: inline-flex;
+  min-height: 30px;
+  align-items: center;
+  gap: 6px;
+  padding: 0 10px;
+  border: 1px solid rgba(177,143,255,.32);
+  border-radius: 10px;
+  color: #e8e0fb;
+  background: rgba(31,22,55,.72);
+  font-size: .6875rem;
+  cursor: pointer;
+}
+.kira-performance-trigger:hover { border-color: var(--cyan); }
+.kira-performance-trigger:focus-visible,
+.kira-performance-probe :focus-visible,
+.kira-performance-stop:focus-visible {
+  outline: 3px solid var(--cyan);
+  outline-offset: 3px;
+}
+.kira-performance-probe__backdrop {
+  position: fixed;
+  z-index: 2400;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 16px;
+  background: rgba(5,4,13,.78);
+}
+.kira-performance-probe {
+  display: grid;
+  gap: 12px;
+  width: min(540px, 100%);
+  max-height: min(88vh, 760px);
+  overflow: auto;
+  padding: 18px;
+  border: 1px solid rgba(177,143,255,.42);
+  border-radius: 20px;
+  color: #eeeaff;
+  background: #151126;
+  box-shadow: 0 24px 70px rgba(0,0,0,.55);
+  font-size: .75rem;
+}
+.kira-performance-probe > header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+.kira-performance-probe > header small { color: var(--cyan); font-size: .625rem; letter-spacing: .08em; }
+.kira-performance-probe h2 { margin: 4px 0; font-size: 1.05rem; }
+.kira-performance-probe p { margin: 0; color: #c6bddb; line-height: 1.7; }
+.kira-performance-probe > header button {
+  width: 32px;
+  height: 32px;
+  border: 1px solid rgba(177,143,255,.35);
+  border-radius: 9px;
+  color: inherit;
+  background: rgba(255,255,255,.06);
+  cursor: pointer;
+}
+.kira-performance-probe > label { display: grid; gap: 6px; color: #d4cbe6; }
+.kira-performance-probe select,
+.kira-performance-probe textarea {
+  width: 100%;
+  min-width: 0;
+  padding: 9px 10px;
+  border: 1px solid rgba(177,143,255,.35);
+  border-radius: 10px;
+  color: #f2edff;
+  background: #0d0a1b;
+  font: inherit;
+}
+.kira-performance-probe textarea { resize: vertical; }
+.kira-performance-probe__hint,
+.kira-performance-probe > small,
+.kira-performance-probe__empty { color: #a99fbd !important; font-size: .6875rem; }
+.kira-performance-probe__primary {
+  min-height: 38px;
+  padding: 8px 14px;
+  border: 1px solid rgba(53,217,242,.5);
+  border-radius: 10px;
+  color: #fff;
+  background: rgba(65,115,151,.44);
+  font: inherit;
+  cursor: pointer;
+}
+.kira-performance-probe__status { display: flex; align-items: center; gap: 8px; color: #a8f2d4; }
+.kira-performance-probe__status .is-recording {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #ff718f;
+  box-shadow: 0 0 12px rgba(255,113,143,.75);
+}
+.kira-performance-probe__results {
+  display: grid;
+  grid-template-columns: repeat(2,minmax(0,1fr));
+  gap: 8px;
+}
+.kira-performance-probe__results > div {
+  display: grid;
+  gap: 4px;
+  padding: 9px;
+  border: 1px solid rgba(177,143,255,.24);
+  border-radius: 10px;
+  background: rgba(255,255,255,.035);
+}
+.kira-performance-probe__results > div span { color: #a99fbd; font-size: .65rem; }
+.kira-performance-probe__results > div strong { color: #f1eaff; font-size: .95rem; font-variant-numeric: tabular-nums; }
+.kira-performance-probe__results > button { grid-column: 1 / -1; }
+.kira-performance-stop {
+  position: fixed;
+  z-index: 2450;
+  inset-block-end: 18px;
+  inset-inline-end: 18px;
+  min-height: 42px;
+  padding: 8px 14px;
+  border: 1px solid rgba(255,113,143,.65);
+  border-radius: 12px;
+  color: #fff;
+  background: rgba(118,32,62,.96);
+  box-shadow: 0 8px 28px rgba(0,0,0,.38);
+  font: inherit;
+  font-size: .75rem;
+  cursor: pointer;
+}
+
+/* The three measurement tiers are explicit: solid, blur-only and Glisse refraction. */
+[data-kira-glass-tier="flat"] .glass-surface {
+  background: rgba(23,19,38,.98) !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  box-shadow: none !important;
+}
+[data-kira-glass-tier="flat"] .glass-surface::before,
+[data-kira-glass-tier="flat"] .glass-surface::after { display: none !important; }
+[data-kira-glass-tier="frost"] .glass-surface {
+  background: rgba(25,18,49,.68) !important;
+  backdrop-filter: blur(24px) saturate(155%) !important;
+  -webkit-backdrop-filter: blur(24px) saturate(155%) !important;
+}
+[data-kira-glass-tier="refraction"] .glass-surface {
+  background: rgba(25,18,49,.55) !important;
+  backdrop-filter: blur(24px) saturate(155%) !important;
+  -webkit-backdrop-filter: blur(24px) saturate(155%) !important;
+}
+[data-kira-glass-tier="high"] .glass-surface { border-color: #fff !important; }
+
+[data-kira-reduce-transparency="true"] .kira-performance-probe,
+[data-kira-contrast="high"] .kira-performance-probe {
+  background: #090909 !important;
+  border-color: #fff !important;
+  box-shadow: none !important;
+}
+[data-kira-contrast="high"] .kira-performance-probe { color: #fff !important; }
+[data-kira-contrast="high"] .kira-performance-probe :is(p, small, label, strong) { color: #fff !important; }
+@media (max-width: 560px) {
+  .kira-performance-trigger span { display: none; }
+  .kira-performance-probe__results { grid-template-columns: minmax(0,1fr); }
+  .kira-performance-probe__results > button { grid-column: auto; }
+}
