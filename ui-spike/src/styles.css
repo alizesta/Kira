@@ -313,3 +313,13 @@ footer{max-width:1540px;margin:15px auto 0;display:flex;justify-content:space-be
 @media (max-width: 720px) {
   .kira-chat-workspace .kira-news-card { max-height: 260px; }
 }
+
+.kira-conversation-menu { display: grid; gap: 7px; }
+.kira-conversation-menu button { min-height: 38px; padding: 8px 12px; border: 1px solid color-mix(in srgb, var(--violet), transparent 78%); border-radius: 10px; color: #e7dffa; text-align: start; background: rgba(25,17,48,.58); font-size: 11px; cursor: pointer; }
+.kira-conversation-menu button:hover:not(:disabled) { border-color: color-mix(in srgb, var(--cyan), transparent 72%); background: color-mix(in srgb, var(--violet), transparent 87%); }
+.kira-conversation-menu button.is-danger { border-color: rgba(255,120,150,.22); color: #ffd5df; }
+.kira-conversation-rename-field { display: grid; gap: 7px; color: #bcb0d4; font-size: 10px; }
+.kira-conversation-rename-input { width: 100%; min-height: 38px; padding: 8px 11px; border: 1px solid color-mix(in srgb, var(--violet), transparent 56%); border-radius: 10px; outline: none; color: #f0ebff; background: rgba(9,7,22,.72); font: inherit; font-size: 12px; }
+.kira-conversation-rename-input:focus { border-color: var(--cyan); box-shadow: 0 0 0 2px color-mix(in srgb, var(--cyan), transparent 86%); }
+.kira-conversation-menu button:focus-visible { outline: 2px solid var(--cyan); outline-offset: 2px; }
+.kira-conversation-menu button:disabled { opacity: .42; cursor: not-allowed; }
