@@ -284,7 +284,6 @@ export interface CommandPayloadMap {
   label?: string;
   base_url?: string;
   enabled?: boolean;
-  api_key?: string;
 };
 };
   "voice.status": Record<string, never>;
@@ -304,7 +303,7 @@ export interface CommandPayloadMap {
   session_id?: string;
 };
   "vision.set_mode": {
-  mode: "balanced" | "quality" | "performance" | "low_latency" | "high_quality";
+  mode: "economic" | "smart" | "fast";
 };
   "vision.cancel_session": {
   session_id: string;
