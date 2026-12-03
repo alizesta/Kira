@@ -33,22 +33,25 @@ export function GlassField({ className = "", ...props }: InputHTMLAttributes<HTM
 }
 
 export interface GlassTabItem { id: string; label: string; disabled?: boolean }
-export function GlassTabs({ items, value, onChange, label }: { items: GlassTabItem[]; value: string; onChange: (id: string) => void; label: string }) {
+export function GlassTabs({ items, value, onChange, label, panelId }: { items: GlassTabItem[]; value: string; onChange: (id: string) => void; label: string; panelId?: string }) {
   const tabPrefix = useId();
-  return <div className="kira-glass-tabs" role="tablist" aria-label={label}>
-    {items.map(item => <button key={item.id} id={`${tabPrefix}-tab-${item.id}`} type="button" role="tab" aria-selected={value === item.id} tabIndex={value === item.id ? 0 : -1} disabled={item.disabled} onClick={() => onChange(item.id)} onKeyDown={event => {
-      if (![ "ArrowRight", "ArrowLeft", "Home", "End" ].includes(event.key)) return;
-      const tabs = Array.from(event.currentTarget.parentElement?.querySelectorAll<HTMLButtonElement>('[role="tab"]:not(:disabled)') ?? []);
-      if (!tabs.length) return;
-      const current = tabs.indexOf(event.currentTarget);
-      const rtl = event.currentTarget.closest("[dir]")?.getAttribute("dir") === "rtl";
-      const forward = (event.key === "ArrowRight") !== rtl;
-      const next = event.key === "Home" ? 0 : event.key === "End" ? tabs.length - 1 : (current + (forward ? 1 : -1) + tabs.length) % tabs.length;
-      event.preventDefault();
-      tabs[next]?.focus();
-      const id = tabs[next]?.id.slice(`${tabPrefix}-tab-`.length);
-      if (id) onChange(id);
-    }}>{item.label}</button>)}
+  return <div className="kira-glass-tabs" role="tablist" aria-label={label} aria-orientation="horizontal">
+    {items.map(item => <button key={item.id} id={`${tabPrefix}-tab-${item.id}`} data-tab-id={item.id}
+      type="button" role="tab" aria-selected={value === item.id} aria-controls={panelId}
+      tabIndex={value === item.id ? 0 : -1} disabled={item.disabled}
+      onClick={() => onChange(item.id)} onKeyDown={event => {
+        if (!["ArrowRight", "ArrowLeft", "Home", "End"].includes(event.key)) return;
+        const tabs = Array.from(event.currentTarget.parentElement?.querySelectorAll<HTMLButtonElement>('[role="tab"]:not(:disabled)') ?? []);
+        if (!tabs.length) return;
+        const current = tabs.indexOf(event.currentTarget);
+        const rtl = event.currentTarget.closest("[dir]")?.getAttribute("dir") === "rtl";
+        const forward = (event.key === "ArrowRight") !== rtl;
+        const next = event.key === "Home" ? 0 : event.key === "End" ? tabs.length - 1 : (current + (forward ? 1 : -1) + tabs.length) % tabs.length;
+        event.preventDefault();
+        tabs[next]?.focus();
+        const id = tabs[next]?.dataset.tabId;
+        if (id) onChange(id);
+      }}>{item.label}</button>)}
   </div>;
 }
 
@@ -68,48 +71,76 @@ export function GlassSegmented({ value, options, onChange, label }: { value: str
   return <div className="kira-glass-segmented" role="group" aria-label={label}>{options.map(option => <button type="button" key={option.value} aria-pressed={value === option.value} onClick={() => onChange(option.value)}>{option.label}</button>)}</div>;
 }
 
-function GlassModal({ open, title, onClose, children, variant }: { open: boolean; title: string; onClose: () => void; children: ReactNode; variant: "dialog" | "sheet" }) {
+function GlassModal({ open, title, onClose, closeLabel = "Close", children, variant }: { open: boolean; title: string; onClose: () => void; closeLabel?: string; children: ReactNode; variant: "dialog" | "sheet" }) {
   const panelRef = useRef<HTMLElement | null>(null);
   const closeRef = useRef(onClose);
   const titleId = useId();
   closeRef.current = onClose;
+
   useEffect(() => {
     if (!open) return;
     const panel = panelRef.current;
     const previous = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    const focusable = () => panel?.querySelectorAll<HTMLElement>('a[href], button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])') ?? [];
-    const first = focusable()[0];
-    (first ?? panel)?.focus();
+    const focusable = () => {
+      const candidates = Array.from(panel?.querySelectorAll<HTMLElement>(
+        'a[href], area[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), summary, iframe, [contenteditable="true"], [tabindex]:not([tabindex="-1"])'
+      ) ?? []);
+      return candidates.filter(element =>
+        element.getClientRects().length > 0 &&
+        !element.closest('[inert], [aria-hidden="true"]')
+      );
+    };
+    const initialTarget = panel?.querySelector<HTMLElement>("[autofocus]") ?? focusable()[0] ?? panel;
+    initialTarget?.focus();
+
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") { event.preventDefault(); closeRef.current(); return; }
+      if (event.key === "Escape" && !event.defaultPrevented) {
+        event.preventDefault();
+        closeRef.current();
+        return;
+      }
       if (event.key !== "Tab") return;
-      const items = Array.from(focusable());
-      if (!items.length) { event.preventDefault(); panel?.focus(); return; }
+      const items = focusable();
+      if (!items.length) {
+        event.preventDefault();
+        panel?.focus();
+        return;
+      }
       const firstItem = items[0];
       const lastItem = items[items.length - 1];
       const active = document.activeElement;
-      if (event.shiftKey && (active === firstItem || !panel?.contains(active))) { event.preventDefault(); lastItem?.focus(); }
-      else if (!event.shiftKey && (active === lastItem || !panel?.contains(active))) { event.preventDefault(); firstItem?.focus(); }
+      if (event.shiftKey && (active === firstItem || !panel?.contains(active))) {
+        event.preventDefault();
+        lastItem.focus();
+      } else if (!event.shiftKey && (active === lastItem || !panel?.contains(active))) {
+        event.preventDefault();
+        firstItem.focus();
+      }
     };
+
     document.addEventListener("keydown", onKeyDown);
-    return () => { document.removeEventListener("keydown", onKeyDown); previous?.focus(); };
+    return () => {
+      document.removeEventListener("keydown", onKeyDown);
+      if (previous?.isConnected) previous.focus();
+    };
   }, [open]);
+
   if (!open) return null;
   const className = variant === "dialog" ? "kira-glass-dialog" : "kira-glass-sheet";
   const overlayClass = variant === "dialog" ? "kira-glass-overlay" : "kira-glass-overlay kira-glass-overlay--sheet";
-  return <div className={overlayClass} onMouseDown={event => { if (event.target === event.currentTarget) onClose(); }}>
+  return <div className={overlayClass} onMouseDown={event => { if (event.target === event.currentTarget) closeRef.current(); }}>
     <section ref={panelRef} tabIndex={-1} className={`kira-glass ${className}`} role="dialog" aria-modal="true" aria-labelledby={titleId}>
-      <header><h2 id={titleId}>{title}</h2><button type="button" className="kira-glass-button kira-glass-button--quiet" onClick={onClose} aria-label="Close">×</button></header>
+      <header><h2 id={titleId}>{title}</h2><button type="button" className="kira-glass-button kira-glass-button--quiet" onClick={() => closeRef.current()} aria-label={closeLabel}>×</button></header>
       {children}
     </section>
   </div>;
 }
 
-export function GlassDialog(props: { open: boolean; title: string; onClose: () => void; children: ReactNode }) {
+export function GlassDialog(props: { open: boolean; title: string; onClose: () => void; closeLabel?: string; children: ReactNode }) {
   return <GlassModal {...props} variant="dialog" />;
 }
 
-export function GlassSheet(props: { open: boolean; title: string; onClose: () => void; children: ReactNode }) {
+export function GlassSheet(props: { open: boolean; title: string; onClose: () => void; closeLabel?: string; children: ReactNode }) {
   return <GlassModal {...props} variant="sheet" />;
 }
 
@@ -120,7 +151,7 @@ export function GlassMenu({ label, children }: { label: string; children: ReactN
 export function GlassProgress({ value, max = 100, label }: { value: number; max?: number; label: string }) {
   const safeMax = Number.isFinite(max) && max > 0 ? max : 100;
   const safeValue = Number.isFinite(value) ? Math.min(safeMax, Math.max(0, value)) : 0;
-  return <div className="kira-glass-progress" role="progressbar" aria-label={label} aria-valuemin={0} aria-valuemax={safeMax} aria-valuenow={safeValue}>
+  return <div className="kira-glass-progress" role="progressbar" aria-label={label} aria-valuemin={0} aria-valuemax={safeMax} aria-valuenow={safeValue} aria-valuetext={`${Math.round((safeValue / safeMax) * 100)}%`}>
     <span className="kira-glass-progress__track"><span style={{ inlineSize: `${(safeValue / safeMax) * 100}%` }} /></span>
     <span className="kira-glass-progress__value">{Math.round((safeValue / safeMax) * 100)}%</span>
   </div>;
