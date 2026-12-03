@@ -678,12 +678,14 @@ export function SettingsWorkspace({
       onChange={next => setGroup(next as SettingGroup | "help")}
       items={tabs} />
 
-    {group === "help" ? <GlassPanel className="kira-settings__panel">
-      <h2>{fa ? "راهنما و درباره" : "Help & About"}</h2>
-      <p>{fa ? "تنظیمات هر صفحه به‌صورت بخش‌بندی‌شده ذخیره می‌شوند. کلیدهای API در خروجی قرار نمی‌گیرند." : "Settings are organized by section. API credentials are never included in settings exports."}</p>
+    {group === "help" ? <>
+      <GlassPanel className="kira-settings__panel">
+        <h2>{fa ? "راهنما و درباره" : "Help & About"}</h2>
+        <p>{fa ? "تنظیمات هر صفحه به‌صورت بخش‌بندی‌شده ذخیره می‌شوند. کلیدهای API در خروجی قرار نمی‌گیرند." : "Settings are organized by section. API credentials are never included in settings exports."}</p>
+      </GlassPanel>
       {domainClient && <DomainSettingsPanel group="help" client={domainClient}
         characterId={selectedCharacterId} values={values} fa={fa} />}
-    </GlassPanel> : <GlassPanel className="kira-settings__panel">
+    </> : <GlassPanel className="kira-settings__panel">
       <div className="kira-settings__section-heading">
         <h2>{groupLabel(group, fa)}</h2>
         <GlassButton disabled={busy || !catalog.some(spec => spec.group === group)} onClick={() => void resetGroup()}>
