@@ -75,7 +75,8 @@ export type BridgeCommand =
   "vision.set_monitor" |
   "vision.set_budget" |
   "vision.allow_window" |
-  "vision.capture_attachment";
+  "vision.capture_attachment" |
+  "chat.activity_snapshot";
 export type BridgeEventType =
   "request_submitted" |
   "request_started" |
@@ -106,7 +107,8 @@ export type BridgeEventType =
   "bridge_error" |
   "voice_event" |
   "vision_event" |
-  "settings_changed";
+  "settings_changed" |
+  "chat.activity";
 
 export interface BridgeError {
   code: string;
@@ -407,6 +409,7 @@ export interface CommandPayloadMap {
   "vision.set_budget": unknown;
   "vision.allow_window": unknown;
   "vision.capture_attachment": unknown;
+  "chat.activity_snapshot": unknown;
 }
 
 export type PayloadFor<C extends BridgeCommand> = CommandPayloadMap[C];
