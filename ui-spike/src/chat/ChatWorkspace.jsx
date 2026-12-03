@@ -227,7 +227,8 @@ export default function ChatWorkspace({ locale = "fa" }) {
     news: "خبرها", profile: "همراه هوشمند", online: "وضعیت هسته", connected: "متصل",
     disconnected: "قطع اتصال", archived: "بایگانی", emptyConversations: "گفتگویی پیدا نشد.",
     attachment: "افزودن پیوست", attachmentLimit: "حداکثر ۵ فایل و مجموع ۵۰ مگابایت", removeAttachment: "حذف پیوست", captureScreen: "گرفتن تصویر از پنجره مجاز", captureScreenDone: "تصویر به پیوست‌ها اضافه شد", archiveConfirmTitle: "بایگانی گفتگو؟", archiveConfirmBody: "این گفتگو از فهرست فعال خارج می‌شود؛ تاریخچه آن حذف نخواهد شد.", confirmArchive: "بایگانی کن", cancel: "انصراف", previewAttachment: "پیش‌نمایش پیوست", activity: "فعالیت کدی", activityOpen: "جزئیات", activityEmpty: "فعلاً فعالیت کدی فعالی وجود ندارد.", activityTitle: "مراحل اجرای ابزار و کد",
-    gameAudio: "صدای بازی", gameAudioRunning: "در حال شنود", gameAudioAllowed: "با Eye Mode فعال می‌شود", gameAudioBlocked: "طبق پروفایل غیرفعال", gameAudioError: "خطای ورودی صدای بازی", refreshVision: "بازخوانی وضعیت", webSearch: "جست‌وجوی وب", imageSearch: "جست‌وجوی تصویر", today: "امروز", error: "خطا",
+    gameAudio: "صدای بازی", gameAudioRunning: "در حال شنود", gameAudioAllowed: "با Eye Mode فعال می‌شود", gameAudioBlocked: "طبق پروفایل غیرفعال", gameAudioError: "خطای ورودی صدای بازی", refreshVision: "بازخوانی وضعیت",
+    tray: "مخفی‌کردن در System Tray", trayUnavailable: "System Tray در دسترس یا فعال نیست", companion: "نمایش / مخفی‌کردن شخصیت", companionFailed: "کنترل شخصیت در دسترس نیست", webSearch: "جست‌وجوی وب", imageSearch: "جست‌وجوی تصویر", today: "امروز", error: "خطا",
     chooseCharacter: "شخصیت", statusReady: "آماده", unavailableData: "داده‌ای در دسترس نیست",
     actionCopy: "کپی", actionEdit: "ویرایش نوبت", actionRegenerate: "تولید دوباره", actionSpeak: "خواندن با صدا",
     retrying: "در حال اتصال مجدد...", statConversations: "گفتگوها", statMessages: "پیام‌ها", statState: "وضعیت پاسخ", responding: "در حال پاسخ"
@@ -240,7 +241,8 @@ export default function ChatWorkspace({ locale = "fa" }) {
     news: "News", profile: "AI companion", online: "Core status", connected: "Connected",
     disconnected: "Disconnected", archived: "Archive", emptyConversations: "No conversations found.",
     attachment: "Attach files", attachmentLimit: "Up to 5 files, 50 MB combined", removeAttachment: "Remove attachment", captureScreen: "Capture approved window", captureScreenDone: "Screen capture added", archiveConfirmTitle: "Archive conversation?", archiveConfirmBody: "This conversation will leave the active list; its history will not be deleted.", confirmArchive: "Archive", cancel: "Cancel", previewAttachment: "Attachment preview", activity: "Code activity", activityOpen: "Details", activityEmpty: "No active code activity.", activityTitle: "Tool and code execution stages",
-    gameAudio: "Game Audio", gameAudioRunning: "Listening", gameAudioAllowed: "Starts with Eye Mode", gameAudioBlocked: "Disabled by profile", gameAudioError: "Game audio input error", refreshVision: "Refresh status", webSearch: "Web search", imageSearch: "Image search", today: "Today", error: "Error",
+    gameAudio: "Game Audio", gameAudioRunning: "Listening", gameAudioAllowed: "Starts with Eye Mode", gameAudioBlocked: "Disabled by profile", gameAudioError: "Game audio input error", refreshVision: "Refresh status",
+    tray: "Hide to System Tray", trayUnavailable: "System Tray is not available or enabled", companion: "Toggle companion", companionFailed: "Companion control is unavailable", webSearch: "Web search", imageSearch: "Image search", today: "Today", error: "Error",
     chooseCharacter: "Character", statusReady: "Ready", unavailableData: "No data available",
     actionCopy: "Copy", actionEdit: "Edit turn", actionRegenerate: "Regenerate", actionSpeak: "Read aloud",
     retrying: "Reconnecting...", statConversations: "Conversations", statMessages: "Messages", statState: "Response state", responding: "Responding"
@@ -272,6 +274,7 @@ export default function ChatWorkspace({ locale = "fa" }) {
   const [gameAudioActive, setGameAudioActive] = useState(false);
   const [gameAudioPermitted, setGameAudioPermitted] = useState(false);
   const [gameAudioError, setGameAudioError] = useState("");
+  const [trayAvailable, setTrayAvailable] = useState(false);
   const [attachmentBusy, setAttachmentBusy] = useState(false);
   const [busy, setBusy] = useState(false);
   const [activeRequestId, setActiveRequestId] = useState("");
@@ -434,14 +437,20 @@ export default function ChatWorkspace({ locale = "fa" }) {
   }, [call, fa, loadMessages]);
 
   useEffect(() => {
-    const ready = () => setBridgeReady(Boolean(window.kiraBridge?.dispatch));
+    const ready = () => {
+      setBridgeReady(Boolean(window.kiraBridge?.dispatch));
+      setTrayAvailable(window.kiraShell?.hasSystemTray?.() === true);
+    };
     window.addEventListener("kira-qt-bridge-ready", ready);
     ready();
     return () => window.removeEventListener("kira-qt-bridge-ready", ready);
   }, []);
 
   useEffect(() => {
-    if (bridgeReady) void loadWorkspace();
+    if (bridgeReady) {
+      setTrayAvailable(window.kiraShell?.hasSystemTray?.() === true);
+      void loadWorkspace();
+    }
   }, [bridgeReady, loadWorkspace]);
 
   const refreshActiveConversation = useCallback(async () => {
@@ -489,8 +498,11 @@ export default function ChatWorkspace({ locale = "fa" }) {
         const payload = event.payload || {};
         setGameAudioActive(payload.active === true);
         setGameAudioPermitted(payload.permitted === true);
-        if (type === "game_audio.error") setGameAudioError(String(payload.error || (fa ? "خطای صدای بازی" : "Game Audio error")));
-        else setGameAudioError("");
+        if (type === "game_audio.error") {
+          const message = String(payload.error || (fa ? "خطای صدای بازی" : "Game Audio error"));
+          setGameAudioError(message);
+          if (document.hidden) window.kiraShell?.showNotification?.(text.gameAudioError, message);
+        } else setGameAudioError("");
       }
       if (type === "request_started" || type === "request_submitted") setBusy(true);
       if (type === "message_saved" || type === "history_loaded") void refreshActiveConversation();
@@ -944,7 +956,19 @@ export default function ChatWorkspace({ locale = "fa" }) {
     <main className="kira-chat-main">
       <header className="kira-chat-header">
         <div><span className="kira-eyebrow">{text.welcome}</span><h1>{activeCharacter?.name || "Kira"}</h1><p>{text.greeting}</p></div>
-        <div className="kira-chat-header-status"><span className={bridgeReady ? "is-online" : ""} />{bridgeReady ? text.connected : text.disconnected}</div>
+        <div className="kira-chat-header-actions">
+          <div className="kira-chat-header-status"><span className={bridgeReady ? "is-online" : ""} />{bridgeReady ? text.connected : text.disconnected}</div>
+          <button type="button" className="kira-header-native-action" title={text.companion} aria-label={text.companion}
+            onClick={() => {
+              const ok = window.kiraShell?.toggleCompanion?.() === true;
+              if (!ok) setError(text.companionFailed);
+            }}>☺</button>
+          <button type="button" className="kira-header-native-action" title={text.tray} aria-label={text.tray}
+            disabled={!trayAvailable} onClick={() => {
+              const ok = window.kiraShell?.hideToTray?.() === true;
+              if (!ok) setError(text.trayUnavailable);
+            }}>⌄</button>
+        </div>
       </header>
       <div className="kira-chat-stats" aria-label={fa ? "آمار زنده گفتگو" : "Live chat statistics"}>
         <article><span>{text.statConversations}</span><strong>{conversations.length}</strong></article>
