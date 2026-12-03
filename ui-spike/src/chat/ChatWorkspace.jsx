@@ -222,7 +222,7 @@ function VirtualMessageList({ messages, supplementalMessages = [], streamingText
         <div className="kira-message__body">
           <div className="kira-message__meta">
             <strong>{message.role === "user" ? (locale === "fa" ? "شما" : "You") : "Kira"}</strong>
-            {message.kind && message.kind !== "assistant" && <span className={"kira-message-kind kira-message-kind--" + message.kind}>{message.kind === "error" ? (locale === "fa" ? "خطا" : "Error") : (locale === "fa" ? "پیام سیستم" : "System")}</span>}
+            {message.kind && message.kind !== "assistant" && <span className={"kira-message-kind kira-message-kind--" + message.kind}>{message.kind === "error" ? (locale === "fa" ? "خطا" : "Error") : message.kind === "local" ? (locale === "fa" ? "محلی" : "Local") : (locale === "fa" ? "پیام سیستم" : "System")}</span>}
             {message.createdAt && <time>{formatTime(message.createdAt, locale)}</time>}
             {message.streaming && <span className="kira-streaming-label">{locale === "fa" ? "در حال نوشتن" : "Streaming"}</span>}
           </div>
@@ -269,6 +269,7 @@ export default function ChatWorkspace({ locale = "fa" }) {
     tray: "مخفی‌کردن در System Tray", trayUnavailable: "System Tray در دسترس یا فعال نیست", companion: "نمایش / مخفی‌کردن شخصیت", companionFailed: "کنترل شخصیت در دسترس نیست", webSearch: "جست‌وجوی وب", imageSearch: "جست‌وجوی تصویر", today: "امروز", error: "خطا", dismiss: "بستن",
     chooseCharacter: "شخصیت", statusReady: "آماده", unavailableData: "داده‌ای در دسترس نیست",
     actionCopy: "کپی", actionEdit: "ویرایش نوبت", actionRegenerate: "تولید دوباره", actionSpeak: "خواندن با صدا",
+    surprise: "غافلگیرم کن", surpriseLocal: "پیشنهاد محلی · بدون درخواست مدل", voiceLast: "خواندن آخرین پاسخ"
     retrying: "در حال اتصال مجدد...", statConversations: "گفتگوها", statMessages: "پیام‌ها", statState: "وضعیت پاسخ", responding: "در حال پاسخ"
   } : {
     welcome: "Welcome back", greeting: "Where shall we begin today?", conversations: "Conversations",
@@ -291,6 +292,7 @@ export default function ChatWorkspace({ locale = "fa" }) {
     tray: "Hide to System Tray", trayUnavailable: "System Tray is not available or enabled", companion: "Toggle companion", companionFailed: "Companion control is unavailable", webSearch: "Web search", imageSearch: "Image search", today: "Today", error: "Error", dismiss: "Dismiss",
     chooseCharacter: "Character", statusReady: "Ready", unavailableData: "No data available",
     actionCopy: "Copy", actionEdit: "Edit turn", actionRegenerate: "Regenerate", actionSpeak: "Read aloud",
+    surprise: "Surprise me", surpriseLocal: "Local suggestion · no model request", voiceLast: "Read latest answer"
     retrying: "Reconnecting...", statConversations: "Conversations", statMessages: "Messages", statState: "Response state", responding: "Responding"
   };
 
@@ -326,6 +328,7 @@ export default function ChatWorkspace({ locale = "fa" }) {
   const [activityActive, setActivityActive] = useState(false);
   const [activitySheetOpen, setActivitySheetOpen] = useState(false);
   const [kodeOutputs, setKodeOutputs] = useState([]);
+  const [localMessages, setLocalMessages] = useState([]);
   const [gameAudioActive, setGameAudioActive] = useState(false);
   const [gameAudioPermitted, setGameAudioPermitted] = useState(false);
   const [gameAudioStatus, setGameAudioStatus] = useState("inactive");
@@ -631,6 +634,7 @@ export default function ChatWorkspace({ locale = "fa" }) {
       activeConversationRef.current = id;
       setMessages([]);
       setKodeOutputs([]);
+      setLocalMessages([]);
       await loadMessages(activeCharacterRef.current, id);
     } catch (cause) { setError(cause instanceof Error ? cause.message : String(cause)); }
   };
@@ -851,6 +855,21 @@ export default function ChatWorkspace({ locale = "fa" }) {
       setDraft(messageText);
       setError(cause instanceof Error ? cause.message : String(cause));
     }
+  };
+
+  const addSurprise = () => {
+    const suggestions = fa
+      ? ["یه ایده تازه را با هم بررسی کنیم.", "امروز یک چیز کوچک و جالب یاد بگیریم.", "یک سؤال غیرمنتظره برای شروع: چه چیزی این روزها کنجکاوت کرده؟"]
+      : ["Let's explore a fresh idea together.", "Let's learn one small, interesting thing today.", "An unexpected starter: what has made you curious lately?"];
+    const suggestion = suggestions[Math.floor(Math.random() * suggestions.length)];
+    setLocalMessages(current => [...current, {
+      id: "local-surprise-" + Date.now().toString(36),
+      role: "assistant",
+      kind: "local",
+      text: suggestion,
+      createdAt: null
+    }]);
+    setStatusMessage(text.surpriseLocal);
   };
 
   const performMessageAction = async (action, message) => {
@@ -1156,6 +1175,7 @@ export default function ChatWorkspace({ locale = "fa" }) {
         setActiveConversationId(nextId);
         activeConversationRef.current = nextId;
         setKodeOutputs([]);
+        setLocalMessages([]);
         if (nextId) {
           const bound = await call("session.activate", { session_id: activeSessionRef.current, character_id: activeCharacterRef.current, conversation_id: nextId }, activeCharacterRef.current);
           if (bound !== true) throw new Error(fa ? "گفتگوی بعدی فعال نشد." : "Could not activate the next conversation.");
@@ -1180,6 +1200,8 @@ export default function ChatWorkspace({ locale = "fa" }) {
   const moodLabel = mood?.label || mood?.mood || mood?.state || mood?.current_state || "—";
   const focusValue = mood?.focus ?? mood?.focus_score ?? mood?.intensity;
   const newsItems = news.slice(0, 6);
+  const lastReadableMessage = [...messages, ...kodeOutputs, ...localMessages].reverse()
+    .find(item => item.role === "assistant" && String(item.text || "").trim());
 
   return <section className="kira-chat-workspace" dir={fa ? "rtl" : "ltr"}>
     <aside className="kira-conversation-rail">
@@ -1244,7 +1266,7 @@ export default function ChatWorkspace({ locale = "fa" }) {
         loading ? <div className="kira-chat-empty"><span className="kira-loading-orb" /><p>{text.loading}</p></div> :
         <div className="kira-chat-card">
           {messages.length === 0 && kodeOutputs.length === 0 && !streamingText ? <div className="kira-chat-empty"><AvatarSlot size="large" /><h2>{text.greeting}</h2><p>{text.noConversation}</p></div> :
-            <VirtualMessageList messages={messages} supplementalMessages={kodeOutputs} streamingText={streamingText} locale={locale} text={text} onMessageAction={performMessageAction} conversationId={activeConversationId} />}
+            <VirtualMessageList messages={messages} supplementalMessages={[...kodeOutputs, ...localMessages]} streamingText={streamingText} locale={locale} text={text} onMessageAction={performMessageAction} conversationId={activeConversationId} />}
           {attachments.length > 0 && <div className="kira-pending-attachments">
             {attachments.map(item => <div className="kira-pending-attachment" key={item.id}>
               {item.kind === "image" ? <span className="kira-pending-attachment-icon">▧</span> : <span className="kira-pending-attachment-icon">📎</span>}
@@ -1298,6 +1320,11 @@ export default function ChatWorkspace({ locale = "fa" }) {
         <AvatarSlot size="large" label={activeCharacter?.name || "Kira"} />
         <h2>{activeCharacter?.name || "Kira"}</h2><p>{text.profile}</p>
         <span className={"kira-core-badge" + (bridgeReady ? " is-online" : "")}>{bridgeReady ? text.connected : text.disconnected}</span>
+        <div className="kira-profile-actions">
+          <button type="button" disabled={!bridgeReady || loading || isBusy || !lastReadableMessage}
+            onClick={() => void performMessageAction("speak", lastReadableMessage)}>{text.voiceLast}</button>
+          <button type="button" disabled={loading} onClick={addSurprise}>{text.surprise}</button>
+        </div>
       </section>
       <section className="kira-info-card">
         <div className="kira-card-title"><h3>{text.mood}</h3><span>✧</span></div>
