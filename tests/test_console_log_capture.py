@@ -181,6 +181,34 @@ class ConsoleLogCaptureTests(unittest.TestCase):
             capture.restore()
 
 
+    def test_snapshot_bounds_persistent_issue_payload(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            capture = ConsoleLogCapture(log_directory=Path(temporary))
+            try:
+                capture._issue_registry._issues = {
+                    str(index): {
+                        "fingerprint": str(index),
+                        "severity": "error",
+                        "message": f"Error {index}",
+                        "first_seen": "2026-12-03T00:00:00+00:00",
+                        "last_seen": "2026-12-03T00:00:00+00:00",
+                        "count": 1,
+                    }
+                    for index in range(250)
+                }
+
+                snapshot = capture.snapshot(limit=500)
+                self.assertEqual(len(snapshot["issues"]), 200)
+                self.assertEqual(snapshot["issues_total"], 250)
+                self.assertTrue(snapshot["issues_truncated"])
+
+                smaller = capture.snapshot(limit=10)
+                self.assertEqual(len(smaller["issues"]), 10)
+                self.assertEqual(smaller["issues_total"], 250)
+                self.assertTrue(smaller["issues_truncated"])
+            finally:
+                capture.restore()
+
     def test_clear_visible_keeps_persisted_log_file(self):
         with tempfile.TemporaryDirectory() as temporary:
             log_dir = Path(temporary)
