@@ -55,6 +55,17 @@ class KodeActivityPanel(QObject):
             return []
         return self.items()[-_SHOWN_ROWS:]
 
+    def snapshot(self) -> dict:
+        """Serializable progress state for the WebShell code-activity host."""
+        return {
+            "active": self._active,
+            "status": self.status_text,
+            "items": [{"text": text, "state": state} for text, state in self.items()],
+            "visible_rows": [
+                {"text": text, "state": state} for text, state in self.visible_rows()
+            ],
+        }
+
     def _add(self, text: str, state: str, key: str | None) -> dict:
         row = {"text": text, "state": state, "key": key}
         self._rows.append(row)
