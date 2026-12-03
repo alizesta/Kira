@@ -8,12 +8,29 @@ from __future__ import annotations
 import json
 import os
 import re
+import stat
 from datetime import datetime, timezone
 from pathlib import Path
 
 
 _REVISION_RE = re.compile(r"^[0-9a-f]{40}$", re.I)
 _NONCE_RE = re.compile(r"^[0-9a-f]{32}$", re.I)
+
+
+def _is_link_or_reparse(path: Path) -> bool:
+    try:
+        if path.is_symlink():
+            return True
+        is_junction = getattr(path, "is_junction", None)
+        if callable(is_junction) and is_junction():
+            return True
+        attributes = getattr(path.lstat(), "st_file_attributes", 0)
+        reparse_flag = getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0)
+        return bool(reparse_flag and attributes & reparse_flag)
+    except FileNotFoundError:
+        return False
+    except OSError:
+        return True
 
 
 def signal_startup_healthy() -> bool:
@@ -27,11 +44,14 @@ def signal_startup_healthy() -> bool:
         return False
 
     try:
-        guard_dir = Path(guard_value).expanduser().resolve(strict=True)
+        guard_candidate = Path(guard_value).expanduser()
+        if _is_link_or_reparse(guard_candidate):
+            return False
+        guard_dir = guard_candidate.resolve(strict=True)
         target = Path(target_value).expanduser()
         if target.name != "HEALTHY.json" or target.parent.resolve(strict=True) != guard_dir:
             return False
-        if guard_dir.is_symlink() or target.is_symlink():
+        if _is_link_or_reparse(target):
             return False
         guard_dir.mkdir(parents=True, exist_ok=True)
         payload = {

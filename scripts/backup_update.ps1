@@ -34,13 +34,25 @@ try {
   $free=(Get-PSDrive -Name $rootDrive -ErrorAction Stop).Free
   if ($free -lt ($backupBytes + 512MB)) { throw "Insufficient space for snapshot: backup needs about $([math]::Ceiling($backupBytes/1MB)) MB plus 512 MB safety margin." }
   $saved=0
+  $manifestEntries = New-Object System.Collections.Generic.List[object]
   foreach($relative in $tracked) {
     $source=Join-Path $RepoRoot $relative
     if (-not (Test-Path -LiteralPath $source -PathType Leaf)) { continue }
     if (-not $snapshotAllFiles -and $extensions -notcontains [IO.Path]::GetExtension($source).ToLowerInvariant()) { continue }
     $target=Join-Path $destination $relative; $parent=Split-Path -Parent $target
     if (-not (Test-Path -LiteralPath $parent)) { New-Item -ItemType Directory -Path $parent -Force | Out-Null }
-    Copy-Item -LiteralPath $source -Destination $target -Force; $saved++
+    Copy-Item -LiteralPath $source -Destination $target -Force
+    $backupInfo = Get-Item -LiteralPath $target -Force
+    if ($backupInfo.PSIsContainer -or (($backupInfo.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0)) {
+      throw "Backup target is not a regular file: $relative"
+    }
+    $backupHash = (Get-FileHash -LiteralPath $target -Algorithm SHA256 -ErrorAction Stop).Hash.ToLowerInvariant()
+    $manifestEntries.Add([pscustomobject]@{
+      path = ([string]$relative).Replace('\','/')
+      length = [long]$backupInfo.Length
+      sha256 = $backupHash
+    })
+    $saved++
   }
   if ($saved -eq 0) { throw 'No files found; refusing empty snapshot.' }
   [IO.File]::WriteAllText((Join-Path $destination 'PREVIOUS_COMMIT.txt'),$head)
@@ -50,6 +62,28 @@ try {
   [IO.File]::WriteAllText((Join-Path $destination 'PRE_UPDATE_STASH.txt'),'')
   [IO.File]::WriteAllText((Join-Path $destination 'UPDATED_BRANCH.txt'),'')
   [IO.File]::WriteAllText((Join-Path $destination 'FULL_SOURCE_SNAPSHOT.txt'),$(if($snapshotAllFiles){'1'}else{'0'}))
+
+  $metadataHashes = [ordered]@{}
+  foreach($metadataName in @('PREVIOUS_COMMIT.txt','PREVIOUS_BRANCH.txt','BACKUP_FILE_COUNT.txt','FULL_SOURCE_SNAPSHOT.txt')) {
+    $metadataPath = Join-Path $destination $metadataName
+    $metadataHashes[$metadataName] = (Get-FileHash -LiteralPath $metadataPath -Algorithm SHA256 -ErrorAction Stop).Hash.ToLowerInvariant()
+  }
+  $sortedEntries = @($manifestEntries.ToArray() | Sort-Object -Property path)
+  $manifest = [ordered]@{
+    schema_version = 2
+    file_count = $saved
+    files = $sortedEntries
+    metadata_sha256 = $metadataHashes
+  }
+  $manifestJson = $manifest | ConvertTo-Json -Depth 6
+  # Write the format marker first: an interrupted v2 backup must fail closed, not be treated as legacy.
+  [IO.File]::WriteAllText((Join-Path $destination 'BACKUP_FORMAT_VERSION.txt'),'2')
+  [IO.File]::WriteAllText(
+    (Join-Path $destination 'BACKUP_MANIFEST.json'),
+    $manifestJson,
+    (New-Object System.Text.UTF8Encoding($false))
+  )
+
   if (-not (Test-Path $BackupRoot)) { New-Item -ItemType Directory -Path $BackupRoot -Force | Out-Null }
   $temp=Join-Path $BackupRoot 'LATEST.tmp'; [IO.File]::WriteAllText($temp,$stamp)
   Move-Item -LiteralPath $temp -Destination (Join-Path $BackupRoot 'LATEST.txt') -Force

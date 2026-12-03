@@ -28,6 +28,27 @@ class StartupHealthTests(unittest.TestCase):
             self.assertEqual(payload["revision"], "b" * 40)
             self.assertEqual(payload["pid"], os.getpid())
 
+    def test_symlink_guard_directory_is_rejected(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            real_guard = root / "real_guard"
+            real_guard.mkdir()
+            linked_guard = root / "linked_guard"
+            try:
+                linked_guard.symlink_to(real_guard, target_is_directory=True)
+            except (OSError, NotImplementedError):
+                self.skipTest("directory symlinks are unavailable")
+            target = linked_guard / "HEALTHY.json"
+            env = {
+                "KIRA_STARTUP_HEALTH_FILE": str(target),
+                "KIRA_STARTUP_GUARD_DIR": str(linked_guard),
+                "KIRA_STARTUP_NONCE": "a" * 32,
+                "KIRA_STARTUP_REVISION": "b" * 40,
+            }
+            with mock.patch.dict(os.environ, env, clear=False):
+                self.assertFalse(signal_startup_healthy())
+            self.assertFalse((real_guard / "HEALTHY.json").exists())
+
     def test_missing_nonce_or_wrong_target_is_rejected(self):
         with tempfile.TemporaryDirectory() as temporary:
             guard = Path(temporary) / "startup_guard"

@@ -1,6 +1,6 @@
 # KSE-04A — Minimal Windows Startup Guard
 
-**Status:** Implementation in progress — owner Windows verification pending  
+**Status:** Implementation complete — owner Windows verification pending  
 **Entry points:** `start_kira.bat` → `scripts/startup_guard.ps1` → `.venv/Scripts/pythonw.exe -m kira.main`
 
 ## Startup health contract
@@ -20,6 +20,8 @@
 4. It invokes the existing protected `scripts/rollback_update.ps1`. That helper verifies the expected updated HEAD and branch before resetting the current local branch to the previous committed revision. It does not touch the separate Kira data directory.
 5. The launcher verifies the restored HEAD, records it as last-good, writes `startup_guard/BLOCKED.json`, and informs the owner. The updater refuses to fetch/reapply changes while this marker exists.
 6. The owner must fix/revert the failed GitHub revision, inspect the recovery record, and manually remove `BLOCKED.json` before updating again. There is no automatic retry loop.
+
+New pre-update snapshots use format v2: each copied file has a relative-path, byte-length and SHA-256 entry in BACKUP_MANIFEST.json. The manifest also pins the immutable previous-commit, previous-branch, file-count and full-snapshot metadata. Rollback verifies the manifest, every file hash, path containment and reparse-point state before it performs any Git reset or file copy. A v2 marker with a missing or malformed manifest is rejected. Existing snapshots without a format marker remain readable through the legacy count-only path so an already-installed version can still recover; that compatibility path is explicitly weaker and does not receive the v2 integrity guarantee.
 
 If no matching committed pre-update revision exists (for example, a first checkout without a prior Git commit), the guard does not claim rollback succeeded. It blocks startup/update and requests owner recovery. A failed rollback is also fail-closed.
 

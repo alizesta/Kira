@@ -316,12 +316,12 @@ Until KSE-04 is done, Kira never executes code she wrote; she only commits it af
 
 ## KSE-04A — Minimal Startup Guard
 
-**Status:** [~] IN PROGRESS — @Hana  
+**Status:** [x] IMPLEMENTATION COMPLETE — OWNER VERIFICATION PENDING (`scripts/startup_guard.ps1`, `kira/startup_health.py`, `scripts/backup_update.ps1`, `scripts/rollback_update.ps1`, launcher/updater integration, startup and updater safety tests; static review only; Windows execution and tests not run)  
 **Primary agent:** Hana  
 **Depends on:** KSE-00, KSE-01  
 **Goal:** Recover from a bad self-commit even when Kira cannot start.
 
-**Progress (2026-12-04):** @Hana claimed the existing launcher-side guard work. Reviewing direct and indirect launch paths, known-good snapshot provenance, crash-loop/rollback state, and KSE-12 protection before making scoped changes. Owner-run Windows verification remains disabled under the current task workflow.
+**Progress (2026-12-04):** @Hana reviewed the launcher/autostart/update/rollback chain and KSE-12 protected-path list. Completed nonce + exact-revision/PID startup acknowledgement, bounded Qt-first-tick health gate, early crash detection, matching branch/revision rollback checks, update blocking after failure, and v2 SHA-256 backup manifests with path/reparse-point validation before restore. Legacy unversioned snapshots remain readable through the explicitly weaker count-only compatibility path. Added regression-test source for manifest verification and symlink health-directory rejection. Owner-run tests, PowerShell execution, Windows rollback simulation and CI were not run.
 
 **Agent instructions**
 1. A small launcher-side guard outside the Python application and protected from Kira's commits; extend the existing start/update/rollback scripts first.
