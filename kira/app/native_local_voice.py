@@ -369,8 +369,14 @@ class NativeLocalVoiceListener:
             pitch_offset = 0.0
         try:
             pitch_milli = max(-550, min(550, int(round((float(prosody.get("pitch_semitones", 0.0)) + pitch_offset) * 1000))))
+            length_scale_milli = max(500, min(1500, int(round(float(prosody.get("length_scale", 1.0)) * 1000))))
+            noise_scale_milli = max(500, min(900, int(round(float(prosody.get("noise_scale", 0.667)) * 1000))))
+            noise_w_milli = max(600, min(950, int(round(float(prosody.get("noise_w", 0.8)) * 1000))))
+            comma_pause_ms = max(0, min(1500, int(prosody.get("pause_comma_ms", 180))))
+            sentence_pause_ms = max(0, min(2500, int(prosody.get("pause_sentence_ms", 320))))
         except (TypeError, ValueError, OverflowError):
-            pitch_milli = 0
+            pitch_milli, length_scale_milli, noise_scale_milli = 0, 1000, 667
+            noise_w_milli, comma_pause_ms, sentence_pause_ms = 800, 180, 320
         return int(runtime.speak(
             str(text),
             cid,
@@ -379,6 +385,11 @@ class NativeLocalVoiceListener:
             rate_milli,
             volume_milli,
             pitch_milli,
+            length_scale_milli,
+            noise_scale_milli,
+            noise_w_milli,
+            comma_pause_ms,
+            sentence_pause_ms,
         ))
 
     def speak(
