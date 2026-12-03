@@ -182,6 +182,15 @@ L0  Platform: host (QtWebEngine/WebView2) · capabilities · DPI · GPU tier · 
 **Acceptance criteria**
 - Components render in fa-RTL and en-LTR, in every glass tier and flat; no hex outside tokens; owner screenshot review.
 
+**Implementation progress (2026-12-03, Hana)**
+
+- Expanded `@kira/glass`: added accessible modal lifecycle for Dialog/Sheet (initial focus, focus containment, Escape, backdrop close, focus restoration), keyboard-operable tabs (arrow/Home/End), visible focus states, reduced-motion handling, and a bounded semantic progress indicator.
+- Fixed malformed literal `\\n` sequences in the glass stylesheet that were joining independent CSS rules; verified the stylesheet text no longer contains those sequences.
+- Corrected the `@kira/glass` package export from the non-existent `src/index.ts` to the actual TSX entrypoint.
+- Expanded the catalogue to cover panels/cards, all four declared tiers, character palettes, RTL/LTR switching, buttons/field/switch/slider/select/segmented/progress, menu, dialog/sheet, and neon icons. The catalogue explicitly labels refraction/dispersion as Frost fallback until the Glisse optical implementation is integrated.
+- No new third-party dependencies. Existing exact versions and direct licence inventory remain unchanged.
+- Static source review completed for changed files and package entrypoint wiring. Per owner-managed verification rule, npm install, lockfile generation, typecheck, build, browser launch and screenshot review were **not run**. Task 2 remains IN PROGRESS until owner-run verification and visual acceptance; true refraction/dispersion remains outstanding.
+
 ## UI Task 3 — Shell Host, Navigation & Page Registry
 
 **Status:** [ ] BLOCKED — AFTER UI TASKS 1 AND 2
