@@ -93,6 +93,7 @@ SERVICE_FIELDS = frozenset({
     "initiative_application_service",
     "memory_service",
     "mood_service",
+    "news_feed_service",
     "ollama_client",
     "provider_application_service",
     "reflection_application_service",
