@@ -201,7 +201,7 @@ class CapabilityGrant(TypedDict):
     policy_version: str
     correlation_id: Identifier
     issuer: Identifier
-    signature_ref: EvidenceRef
+    signature_ref: Identifier
     approval_id: NotRequired[Identifier]
     plan_sha256: NotRequired[Sha256]
 
