@@ -23,3 +23,18 @@ footer{max-width:1540px;margin:15px auto 0;display:flex;justify-content:space-be
 @media(max-width:720px){.app{padding:12px 9px}.layout{display:flex;flex-direction:column}.nav{min-height:0;width:100%;flex-direction:row;justify-content:space-around}.nav button{height:52px}.center,.side{width:100%}.side{display:grid;grid-template-columns:1fr 1fr}.telemetry{grid-column:1/-1}.stats{gap:7px}.stat{padding:9px}.stat b{font-size:13px}footer{flex-wrap:wrap;gap:5px}}
 @media(prefers-reduced-transparency:reduce){.glass-surface{backdrop-filter:none;-webkit-backdrop-filter:none;background:#17112bf7}}
 @media(prefers-reduced-motion:reduce){*,*:before,*:after{animation-duration:.01ms!important;transition-duration:.01ms!important;scroll-behavior:auto!important}}
+
+
+/* Task 3: navigation states, truthful preview pages, and static AvatarSlot. */
+.nav button { position: relative; }
+.nav button i { display: block; margin-top: 2px; color: var(--muted, #a9a7d8); font-size: 9px; font-style: normal; }
+.nav button:focus-visible { outline: 2px solid rgba(174, 137, 255, .95); outline-offset: 3px; }
+.avatar-slot { display: inline-flex; flex: 0 0 auto; overflow: hidden; align-items: center; justify-content: center; border-radius: 50%; border: 1px solid rgba(190, 154, 255, .58); background: rgba(30, 22, 58, .8); box-shadow: 0 0 18px rgba(146, 91, 255, .22); }
+.avatar-slot img { display: block; width: 100%; height: 100%; object-fit: cover; object-position: center 24%; }
+.avatar-slot--small { width: 42px; height: 42px; }
+.avatar-slot--large { width: 112px; height: 112px; margin: 0 auto 12px; }
+.preview-page { display: grid; min-width: 0; min-height: 0; flex: 1; align-content: center; justify-items: center; padding: clamp(20px, 5vw, 72px); }
+.preview-card { width: min(100%, 760px); padding: clamp(24px, 4vw, 48px); }
+.preview-card h1 { margin: 12px 0; }
+.preview-card p { line-height: 1.8; }
+.preview-note { color: var(--muted, #a9a7d8); font-size: .92em; }
