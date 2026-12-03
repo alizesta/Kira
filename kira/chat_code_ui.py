@@ -186,6 +186,9 @@ class Kode(QObject):
             name = characters.display_name(w.settings) if kind == "assistant" else ""
         ui_dir = "rtl" if w.settings.get("ui_lang", "fa") == "fa" else "ltr"
         w.chat.append(message_html(kind, name, "", ui_dir, body_html, accent=w.accent()))
+        publish_web_output = getattr(w, "publish_code_output", None)
+        if callable(publish_web_output):
+            publish_web_output(kind, body_html)
         bar = w.chat.verticalScrollBar()
         bar.setValue(bar.maximum())
 
