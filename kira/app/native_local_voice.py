@@ -279,8 +279,11 @@ class NativeLocalVoiceListener:
                         self._emit("state", "listening")
                     elif kind == "transcript_partial":
                         transcript = str(event.get("text") or "").strip()
-                        if transcript:
-                            self._emit("partial", transcript)
+                        if transcript and not self._is_hallucination(transcript):
+                            self.fixes.refresh()
+                            cleaned = self._clean_speech_transcript(transcript)
+                            if cleaned:
+                                self._emit_partial(cleaned)
                     elif kind == "speech_started":
                         self._speech_active = True
                         self._emit("state", "hearing")
