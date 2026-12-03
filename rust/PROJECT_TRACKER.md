@@ -1,7 +1,7 @@
 # Kira Project Tracker — Self-Evolving Engine (KSE)
 
 > **Active Branch:** `new-main`  
-> **Last Updated:** 2026-12-03  
+> **Last Updated:** 2026-12-04  
 > **Active Scope:** Kira Self-Evolving Engine: introspection, monitoring, diagnosis, safe self-editing, repair, update, recovery, optimization and autonomous orchestration.  
 > **Architecture:** [KSE Architecture](../docs/KIRA_SELF_EVOLVING_ARCHITECTURE.md) · [Persian](../docs/KIRA_SELF_EVOLVING_ARCHITECTURE_FA.md)  
 > **Historical workstreams:** [Voice Runtime archive](../docs/VOICE_RUNTIME_TRACKER_ARCHIVE_2026-12-03.md) · [UI archive](../docs/UI_TRACKER_ARCHIVE_2026-12-03.md)  
@@ -168,7 +168,7 @@ Until KSE-04 is done, Kira never executes code she wrote; she only commits it af
 ## KSE-01 — Architecture Contracts & Capability Model
 
 **Status:** [~] IN PROGRESS — @Systems Architect
-**Progress (2026-12-04):** Contract v1 schema bundle added under `kira/kse/schemas/v1/` (`common`, `security`, `workflow`, `evidence`); `docs/KSE_CONTRACTS.md` defines lifecycle, capability/policy semantics, ACI sequence, stable errors, journal consistency, Python/Rust ownership and migration constraints. All four JSON files parsed successfully and `$ref` targets were reviewed statically. Runtime adapters, conformance fixtures, schema validator integration and owner-run verification remain.  
+**Progress (2026-12-04):** Contract v1 schema bundle added under `kira/kse/schemas/v1/` (`common`, `security`, `workflow`, `evidence`) with package initializers; `docs/KSE_CONTRACTS.md` defines lifecycle, capability/policy semantics, ACI sequence, stable errors, journal consistency, Python/Rust ownership and migration constraints. All four JSON files parsed successfully and all cross-schema `$ref` targets resolved in static inspection. Runtime adapters, conformance fixtures, schema validator integration and owner-run verification remain.  
 **Primary agent:** Systems Architect  
 **Depends on:** KSE-00, KSE-00.5  
 **Goal:** Define stable contracts before implementation, using the accepted reference architecture.
