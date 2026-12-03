@@ -22,7 +22,7 @@ class PageRegistry:
         PageDefinition("chat", "Chat", preview=True),
         PageDefinition("memories", "Memories", preview=True),
         PageDefinition("voice", "Voice", preview=True),
-        PageDefinition("settings", "Settings", preview=True),
+        PageDefinition("settings", "Settings", preview=False),
     )
 
     def __init__(self, pages: tuple[PageDefinition, ...] | None = None) -> None:
