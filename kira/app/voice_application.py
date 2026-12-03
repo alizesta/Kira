@@ -173,6 +173,7 @@ class VoiceApplicationService(VoiceService):
 
     def _native_local_voice_enabled(self) -> bool:
         """Enable the unified Rust owner only when its required engines/profiles are compatible."""
+        self._sync_tts_settings()
         if not resolve_native_flag("local_voice", self.settings).effective:
             return False
         if not bool(self.settings.get("local_voice_tts", True)):
