@@ -275,3 +275,30 @@ def test_chat_turn_delete_adapter_uses_scoped_turn_arguments() -> None:
     assert response["ok"] is True
     assert response["payload"]["result"]["deleted"] == 1
     assert response["payload"]["result"]["turn_id"] == "turn-1"
+
+
+def test_fake_core_drives_chat_workspace_session_and_history_flow() -> None:
+    core = FakeCore()
+    settings = core.dispatch(request("settings.get", {"keys": ["active_character_id"]}))
+    characters = core.dispatch(request("character.list", {}))
+    sessions = core.dispatch(request("session.list", {}))
+    assert settings["payload"]["result"]["values"]["active_character_id"] == "kira"
+    assert characters["payload"]["result"][0]["id"] == "kira"
+    assert sessions["payload"]["result"] == []
+
+    session = core.dispatch(request("session.create", {"character_id": "kira"}))
+    session_id = session["payload"]["result"]["session_id"]
+    conversation = core.dispatch(request("chat.create_conversation", {"character_id": "kira"}))
+    conversation_id = conversation["payload"]["result"]["id"]
+    submitted = core.dispatch(request("chat.submit_message", {
+        "session_id": session_id,
+        "character_id": "kira",
+        "conversation_id": conversation_id,
+        "text": "hello from the UI",
+    }))
+    history = core.dispatch(request("chat.get_messages", {
+        "character_id": "kira", "conversation_id": conversation_id, "limit": 100
+    }))
+    assert submitted["ok"] is True
+    assert history["payload"]["result"][0]["content"] == "hello from the UI"
+    core.close()
