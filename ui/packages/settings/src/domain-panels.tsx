@@ -528,35 +528,76 @@ function NewsPanel({
   </GlassPanel>;
 }
 
-function VisionPanel({ client, fa }: Pick<DomainPanelProps, "client" | "fa">) {
-  const [mode, setMode] = useState("balanced");
+function VisionPanel({
+  client, fa, values
+}: Pick<DomainPanelProps, "client" | "fa" | "values">) {
+  const [mode, setMode] = useState("");
+  const [permissions, setPermissions] = useState<Dict | null>(null);
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState("");
+  const [permissionStatus, setPermissionStatus] = useState("");
   const options = [
+    { value: "", label: fa ? "انتخاب حالت پردازش…" : "Choose processing mode…" },
     { value: "balanced", label: fa ? "متعادل" : "Balanced" },
     { value: "quality", label: fa ? "کیفیت" : "Quality" },
     { value: "performance", label: fa ? "کارایی" : "Performance" },
     { value: "low_latency", label: fa ? "تأخیر کم" : "Low latency" },
     { value: "high_quality", label: fa ? "کیفیت بالا" : "High quality" }
   ];
+
+  const refreshPermissions = useCallback(async () => {
+    setPermissionStatus("");
+    try {
+      setPermissions(asRecord(await client.call("game_mode.permissions")));
+    } catch (error) {
+      setPermissionStatus(errorMessage(error, fa));
+    }
+  }, [client, fa]);
+
+  useEffect(() => { void refreshPermissions(); }, [refreshPermissions]);
+
   const apply = async (next: string) => {
-    setMode(next);
+    if (!next) return;
     setBusy(true);
     setStatus("");
     try {
       await client.call("vision.set_mode", { mode: next });
-      setStatus(fa ? "حالت بینایی اعمال شد." : "Vision mode applied.");
+      setMode(next);
+      setStatus(fa ? "حالت پردازش Vision اعمال شد." : "Vision processing mode applied.");
     } catch (error) { setStatus(errorMessage(error, fa)); }
     finally { setBusy(false); }
   };
+
+  const eyeProfile = text(values.eye_mode_profile, "competitive_safe");
+  const profileLabel = eyeProfile === "story"
+    ? (fa ? "داستانی" : "Story")
+    : (fa ? "ایمن رقابتی" : "Competitive safe");
+  const captureEnabled = values.desktop_vision_enabled === true;
+
   return <GlassPanel className="kira-domain-panel">
     <div className="kira-domain-heading">
-      <div><h3>{fa ? "پروفایل پردازش Vision" : "Vision processing profile"}</h3>
-        <p>{fa ? "این گزینه مسیر پردازش را در سرویس Vision تغییر می‌دهد؛ مجوزهای مشاهده صفحه جداگانه کنترل می‌شوند." : "Changes the Vision service processing mode. Screen-capture permissions remain separately controlled."}</p>
+      <div><h3>{fa ? "کنترل‌های Eye و Vision" : "Eye & Vision controls"}</h3>
+        <p>{fa ? "پروفایل Eye Mode و مجوز دریافت تصویر از تنظیمات ذخیره‌شده خوانده می‌شوند؛ حالت پردازش Vision فقط پس از انتخاب به Core اعمال می‌شود." : "Eye Mode and capture state are read from persisted settings. The Vision processing mode is applied only after an explicit selection."}</p>
+      </div>
+      <GlassButton disabled={busy} onClick={() => void refreshPermissions()}>{fa ? "بازخوانی مجوزها" : "Refresh permissions"}</GlassButton>
+    </div>
+    <div className="kira-domain-two-col">
+      <div className="kira-domain-stat">
+        <small>{fa ? "پروفایل Eye Mode" : "Eye Mode profile"}</small>
+        <strong>{profileLabel}</strong>
+      </div>
+      <div className="kira-domain-stat">
+        <small>{fa ? "تنظیم دریافت تصویر" : "Desktop capture setting"}</small>
+        <strong>{captureEnabled ? (fa ? "فعال" : "Enabled") : (fa ? "غیرفعال" : "Disabled")}</strong>
+      </div>
+      <div className="kira-domain-stat">
+        <small>{fa ? "مجوز Core برای Capture" : "Core capture permission"}</small>
+        <strong>{permissions === null ? "—" : permissions.capture === true ? (fa ? "مجاز" : "Allowed") : (fa ? "محدود" : "Restricted")}</strong>
       </div>
     </div>
-    <GlassSelect label={fa ? "حالت پردازش" : "Processing mode"}
+    <GlassSelect label={fa ? "حالت پردازش Vision" : "Vision processing mode"}
       value={mode} options={options} disabled={busy} onChange={next => void apply(next)} />
+    {permissionStatus && <p className="kira-domain-status" role="status">{permissionStatus}</p>}
     {status && <p className="kira-domain-status" role="status">{status}</p>}
   </GlassPanel>;
 }
@@ -565,25 +606,42 @@ function HelpDiagnosticsPanel({
   client, fa
 }: Pick<DomainPanelProps, "client" | "fa">) {
   const [snapshot, setSnapshot] = useState<unknown>(null);
+  const [mcpSnapshot, setMcpSnapshot] = useState<unknown>(null);
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState("");
   const refresh = async () => {
     setBusy(true);
     setStatus("");
-    try {
-      setSnapshot(await client.call("diagnostics.snapshot"));
-      setStatus(fa ? "اطلاعات عیب‌یابی بارگذاری شد." : "Diagnostics loaded.");
-    } catch (error) { setStatus(errorMessage(error, fa)); }
-    finally { setBusy(false); }
+    const [diagnostics, mcp] = await Promise.allSettled([
+      client.call("diagnostics.snapshot"),
+      client.call("mcp.list")
+    ]);
+    if (diagnostics.status === "fulfilled") setSnapshot(diagnostics.value);
+    if (mcp.status === "fulfilled") setMcpSnapshot(mcp.value);
+    const failures = [diagnostics, mcp].filter(result => result.status === "rejected");
+    if (failures.length) {
+      const reason = failures[0].status === "rejected" ? failures[0].reason : null;
+      setStatus(errorMessage(reason, fa));
+    } else {
+      setStatus(fa ? "اطلاعات عیب‌یابی و فهرست MCP بارگذاری شد." : "Diagnostics and MCP registry loaded.");
+    }
+    setBusy(false);
   };
   return <GlassPanel className="kira-domain-panel">
     <div className="kira-domain-heading">
       <div><h3>{fa ? "اطلاعات و عیب‌یابی" : "About & diagnostics"}</h3>
-        <p>{fa ? "اطلاعات تشخیصی فقط با درخواست تو از Core خوانده می‌شود." : "Diagnostic metadata is read from Core only when requested."}</p>
+        <p>{fa ? "اطلاعات تشخیصی و رجیستری MCP فقط با درخواست صریح از Core خوانده می‌شوند." : "Diagnostic metadata and the MCP registry are read from Core only on explicit request."}</p>
       </div>
       <GlassButton disabled={busy} onClick={() => void refresh()}>{fa ? "دریافت اطلاعات" : "Load diagnostics"}</GlassButton>
     </div>
-    {snapshot !== null && <pre className="kira-domain-json">{JSON.stringify(snapshot, null, 2)}</pre>}
+    {snapshot !== null && <>
+      <h4>{fa ? "وضعیت Runtime" : "Runtime diagnostics"}</h4>
+      <pre className="kira-domain-json">{JSON.stringify(snapshot, null, 2)}</pre>
+    </>}
+    {mcpSnapshot !== null && <>
+      <h4>{fa ? "رجیستری MCP" : "MCP registry"}</h4>
+      <pre className="kira-domain-json">{JSON.stringify(mcpSnapshot, null, 2)}</pre>
+    </>}
     {status && <p className="kira-domain-status" role="status">{status}</p>}
   </GlassPanel>;
 }
@@ -595,7 +653,7 @@ export function DomainSettingsPanel(props: DomainPanelProps) {
     case "connections":
       return <ConnectionsPanel client={props.client} values={props.values} fa={props.fa} />;
     case "eye":
-      return <VisionPanel client={props.client} fa={props.fa} />;
+      return <VisionPanel client={props.client} fa={props.fa} values={props.values} />;
     case "news":
       return <NewsPanel client={props.client} characterId={props.characterId} fa={props.fa} />;
     case "skills":
