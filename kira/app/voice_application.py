@@ -229,19 +229,27 @@ class VoiceApplicationService(VoiceService):
             except Exception:
                 pass
 
+    def _native_listener_attached(self) -> bool:
+        return any(
+            isinstance(listener, NativeLocalVoiceListener)
+            for listener in (self.listener, self.stopping_listener)
+        )
+
     def _on_listener_heard(self, text: str) -> None:
         value = str(text or "")
-        self._publish_voice_event("TranscriptFinal", turn_epoch=0, role="user", text=value)
+        if self._native_listener_attached():
+            self._publish_voice_event("TranscriptFinal", turn_epoch=0, role="user", text=value)
         self.on_heard(value)
 
     def _on_listener_partial(self, text: str) -> None:
         value = str(text or "")
-        self._publish_voice_event("TranscriptPartial", turn_epoch=0, text=value)
+        if self._native_listener_attached():
+            self._publish_voice_event("TranscriptPartial", turn_epoch=0, text=value)
         if callable(self.on_partial):
             self.on_partial(value)
 
     def _on_listener_interrupted(self) -> None:
-        self._publish_voice_event("PlaybackInterrupted", turn_epoch=0, source="microphone_barge_in")
+        # The Speaker.cancelled signal publishes PlaybackInterrupted exactly once.
         self.on_interrupted()
 
     def _on_listener_state(self, state: str) -> None:
@@ -251,7 +259,7 @@ class VoiceApplicationService(VoiceService):
     def _on_listener_error(self, message: str) -> None:
         value = str(message or "")
         self._publish_voice_event(
-            "Error", operation="listener", code="listener_error", message=value
+            "ListenerError", operation="listener", code="listener_error", message=value
         )
         self.on_error(value)
 
